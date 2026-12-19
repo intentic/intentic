@@ -87,9 +87,9 @@ const state = (
 const statusOf = (measures: readonly Measure[], id: Measure["id"]): Measure["status"] | undefined => measures.find((measure) => measure.id === id)?.status;
 
 describe("defaults", () => {
-    it("keep earlier policies except the thirty-day restore-point window", () => {
+    it("keep earlier policies except the copies that only grow: restore points, converted documents and raw output", () => {
         const settings = defaults();
-        expect(settings.retention).toEqual({ transcriptDays: 0, restorePointKeepDays: 30, privacyVaultDays: 0, cacheDays: 0, rawOutputDays: 0 });
+        expect(settings.retention).toEqual({ transcriptDays: 0, restorePointKeepDays: 30, privacyVaultDays: 0, cacheDays: 30, rawOutputDays: 14 });
         expect(settings.audit.recordReads).toBe(false);
         expect(settings.productAnalytics).toBe(true);
         expect(settings.aiNotice.show).toBe(false);

@@ -13,8 +13,9 @@ import type { HistorySpace } from "./checkout-space.js";
 //   draws while the level stands), and again only after the disk has been back over REAP_BELOW, so a volume that
 //   hovers at 9% is said once, not every minute.
 // Fractions of the volume rather than bytes: the same 50 GB is a crisis on a 200 GB disk and a margin on 4 TB.
-// (2026-11-03) REAP_BELOW is the default of the settings' `diskReapBelowPercent`: on a disk the sandbox shares with other
-// sandboxes and the owner's own containers (a local engine), the owner may want room kept sooner.
+// (2026-12-19) REAP_BELOW was the default of a setting, `diskReapBelowPercent`, which nobody set differently from what the
+// sandbox can judge for itself: build output is regenerable, so reaping it early costs a rebuild and reaping it late costs
+// the disk. It is the sandbox's own number now.
 const REAP_BELOW = 0.15;
 const LOW_BELOW = 0.1;
 const CRITICAL_BELOW = 0.05;
@@ -54,7 +55,7 @@ export interface PressureRelief {
 
 export interface DiskPressureDeps {
     readonly read: () => Promise<HistorySpace>;
-    // The reaping threshold as a fraction of the volume, read each tick; REAP_BELOW where nothing sets it.
+    // The reaping threshold as a fraction of the volume, read each tick; REAP_BELOW where nothing sets it (a test's lever).
     readonly reapBelow?: () => Promise<number>;
     // Removes settled checkouts' build output until `enough`; resolves how many checkouts it took some from.
     readonly reap: (enough: () => Promise<boolean>) => Promise<number>;
@@ -168,6 +169,17 @@ export const createDiskPressureWatch = (deps: DiskPressureDeps): DiskPressureWat
 // The one watch this daemon runs, for the route to read; undefined where no watch runs (a guest sharing the volume).
 let active: DiskPressureWatch | undefined;
 export const activeDiskPressure = (): DiskPressure => active?.state() ?? UNMEASURED;
+
+// WHEN BUILDS WRITE LESS (2026-12-19). Three switches that cut what a Rust build puts on the disk (line tables only for debug
+// info, no incremental cache, a layer of dependencies shared between checkouts) were the owner's to turn on; nobody had a
+// reason to leave them off on a disk that was filling, and a debugger's missing locals or one big crate rebuilt whole are
+// the price only a short disk should pay. So the sandbox turns them on by itself, from the one reading the watch keeps: the
+// volume is under pressure, or small enough (a 200 GB disk holds ten Rust checkouts) or short enough (under 50 GB free
+// whatever the fraction) that it soon will be. Unmeasured, where no watch runs, is not pressure.
+const SMALL_VOLUME_BYTES = 200 * 1024 ** 3;
+const SHORT_FREE_BYTES = 50 * 1024 ** 3;
+export const underDiskPressure = (pressure: Pick<DiskPressure, "level" | "freeBytes" | "totalBytes" | "measuredAt">): boolean =>
+    pressure.measuredAt > 0 && (pressure.level !== "ok" || pressure.totalBytes < SMALL_VOLUME_BYTES || pressure.freeBytes < SHORT_FREE_BYTES);
 
 const EVERY_MS = 60_000;
 const WARMUP_MS = 30_000;

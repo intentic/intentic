@@ -102,7 +102,7 @@ export const ConnectionProblemSchema = z.object({
 export type ConnectionProblem = z.infer<typeof ConnectionProblemSchema>;
 
 export const ConnectionStateSchema = z.object({
-    // The PostHog card's connection id on the Capabilities page.
+    // The PostHog card's connection id on the Connections page.
     id: z.string(),
     host: z.string(),
     project: z.string().optional(),
@@ -144,5 +144,6 @@ export const routes = {
     snapshot: `/snapshot`,
     refresh: `/refresh`,
     finding: (id: string, verb: FindingAction) => `/findings/${encodeURIComponent(id)}/${verb}`,
+    // allow(route-literal): this extension's own backend route, not an address in the app.
     wire: (connection: string) => `/connections/${encodeURIComponent(connection)}/wire`,
 } as const;

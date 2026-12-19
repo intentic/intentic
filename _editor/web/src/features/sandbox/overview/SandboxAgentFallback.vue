@@ -9,7 +9,8 @@ import ShelfSkeleton from "../agent-settings/skills/ShelfSkeleton.vue";
 // nothing can be done before the settings are read), and only what the settings decide as bars. Every row in these
 // groups is titled, described and ends in a control.
 
-const { section } = defineProps<{ section: `jobs` | `instructions` | `tools` | `finishing` }>();
+// `simple`: the page's Simple side, the four rows the answers decide (AgentFromAnswers.vue).
+const { section } = defineProps<{ section: `jobs` | `instructions` | `tools` | `finishing` | `simple` }>();
 
 const t = useT();
 
@@ -24,7 +25,8 @@ const SETUP_NAMES = [`w-10`, `w-16`, `w-12`];
 <template>
     <!-- The category's own column (SandboxAgent's gap-6), so the wait is one region a reader is told about. -->
     <div role="status" aria-busy="true" :aria-label="t(`ui.status.loading`)" class="flex flex-col gap-6">
-        <div v-if="section === `jobs`" class="flex flex-col gap-4">
+        <RowGroup v-if="section === `simple`" :label="t(`sandbox.agentFromAnswers.group`)"><SkeletonRows :rows="4" description control /></RowGroup>
+        <div v-else-if="section === `jobs`" class="flex flex-col gap-4">
             <Section :label="t(`sandbox.agentModels.notAssigned`)" :heading="2">
                 <template #actions>
                     <Button size="small" tier="boring" :label="t(`sandbox.agentModels.placeSuggested`)" disabled>

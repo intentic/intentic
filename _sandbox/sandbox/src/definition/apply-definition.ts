@@ -119,7 +119,7 @@ export const definitionActions = (definition: SandboxDefinition): NeedsAction[] 
     if (definition.capabilities.length > 0) {
         actions.push({
             subject: "Reconnect capabilities",
-            detail: `Each connection arrives listed but unauthenticated. Open these on the Capabilities view and enter the credential each one asks for: ${definition.capabilities.map((capability) => `${capability.id} (${capability.kind})`).join(", ")}.`,
+            detail: `Each connection arrives listed but unauthenticated. Open these on the Connections page and enter the credential each one asks for: ${definition.capabilities.map((capability) => `${capability.id} (${capability.kind})`).join(", ")}.`,
         });
     }
     if (definition.secrets.length > 0) {

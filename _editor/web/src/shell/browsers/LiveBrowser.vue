@@ -54,7 +54,7 @@ import { postTurnControl } from "../../client/sandbox/streams/turnStream";
 import { useOperation, useOperations } from "../../workbench/operations/operations";
 import { loopbackPreviewTarget, pickTarget, type PreviewTarget } from "../../models/preview/previewModel";
 import { usePreviewTargets } from "../../features/preview/usePreviewTargets";
-import { noAppsLine, stateOf, tintOf } from "../../features/preview/targetWords";
+import { stateOf, tintOf } from "../../features/preview/targetWords";
 import PreviewTab from "../../features/preview/PreviewTab.vue";
 import PreviewStage from "../../features/preview/PreviewStage.vue";
 import { phoneById, phonePickerGroups, phoneUserAgent, storePhoneId, storedPhoneId } from "../../features/preview/phoneModels";
@@ -79,9 +79,9 @@ import PointLayer from "../../features/browsers/pointing/PointLayer.vue";
 import PointPanel from "../../features/browsers/pointing/PointPanel.vue";
 import PointToggle from "../../features/browsers/pointing/PointToggle.vue";
 
-// EVERYTHING LIVE THE SANDBOX SHOWS, AS TABS OF ONE BROWSER: the live apps its dev servers serve (framed straight from
-// them, not streamed), the windows of its own Chromium (streamed), its desktop and each window on that desktop
-// (streamed). One per window, mounted above the router (PoppablePanels.vue) and moved, never rebuilt, between /browsers,
+// EVERYTHING LIVE THE SANDBOX SHOWS, AS TABS OF ONE BROWSER: the windows of its own Chromium (streamed), its desktop and
+// each window on that desktop (streamed), and the previews of the apps Apps opened (framed straight from their servers,
+// not streamed). Apps are listed, run and opened from Apps (features/run/), not from here. One per window, mounted above the router (PoppablePanels.vue) and moved, never rebuilt, between /browsers,
 // the side panel and a window of its own; parked, the framed apps keep their state and the streams pause.
 //
 // The strip leads with the reader's pins (apps, the desktop, its windows), then the pages of every open web window, each
@@ -874,7 +874,9 @@ const openLauncher = (anchor: HTMLElement): void => {
 };
 
 const WEB_ITEM = `web`;
-// The way to the Run view, ending the Apps group: where what is not running yet is started, here or on a computer.
+// The way to Apps, the one place apps are listed, run and previewed (2026-12-19: this launcher listed every app until
+// then, a second list of them; Browsers keeps the agents' windows and the desktop). An app's preview still opens here as
+// a pinned tab once Apps asks for it.
 const RUN_ITEM = `run`;
 const runReachable = useRunReachable();
 const runItem = computed(() =>
@@ -882,7 +884,7 @@ const runItem = computed(() =>
         ? [
               {
                   key: RUN_ITEM,
-                  label: t(`browsers.launcher.startIn`, { section: t(`run.view.title`) }),
+                  label: t(`browsers.launcher.openApps`),
                   detail: t(`browsers.launcher.runDetail`),
                   icon: `play` as const,
                   elsewhere: true,
@@ -891,19 +893,6 @@ const runItem = computed(() =>
         : [],
 );
 const pinnedKeys = computed(() => new Set(pinned.value.map(tabKey)));
-const appItems = computed(() =>
-    targets.value.map((target) => {
-        const key = tabKey({ kind: `preview`, id: target.id });
-        return {
-            key,
-            label: target.label,
-            detail: target.detail === undefined ? stateOf(target) : `${target.detail} · ${stateOf(target)}`,
-            icon: `eye` as const,
-            tint: tintOf(target),
-            open: pinnedKeys.value.has(key),
-        };
-    }),
-);
 // The desktop is a maintainer's to drive (the daemon refuses the rest), so only they are offered it.
 const deskItems = computed(() =>
     canShip.value
@@ -912,11 +901,7 @@ const deskItems = computed(() =>
 );
 const launchGroups = computed<readonly LaunchGroup[]>(() => [
     { label: ``, items: [{ key: WEB_ITEM, label: t(`browsers.browsers.newTab`), detail: t(`browsers.launcher.webDetail`), icon: `globe` }] },
-    {
-        label: t(`browsers.launcher.apps`),
-        items: [...appItems.value, ...runItem.value],
-        empty: noAppsLine(appsRead.value),
-    },
+    ...(runItem.value.length === 0 ? [] : [{ label: t(`browsers.launcher.apps`), items: runItem.value }]),
     ...(deskItems.value.length === 0 ? [] : [{ label: t(`shared.desktop`), items: deskItems.value }]),
 ]);
 // The start page's own offer: everything but a web tab, which its search box already is.

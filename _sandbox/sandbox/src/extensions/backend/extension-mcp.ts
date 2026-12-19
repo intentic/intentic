@@ -5,7 +5,7 @@ import { RESERVED_MCP_SERVER_NAMES } from "@intentic/sandbox-contract/policy/res
 import { type ToolServer, toolServerForCard, toolServersOf } from "@intentic/extension-manifest";
 import type { Context } from "hono";
 import type { AgentTool } from "../../agent/tools/agent-tools.js";
-import type { MountTarget, RpcMessage, TurnLease } from "../../agent/tools/turn-mounts.js";
+import type { InboxMountSource, MountTarget, RpcMessage, TurnLease } from "../../agent/tools/turn-mounts.js";
 import type { MountCall, MountEndpoints } from "../../agent/tools/turn-mounts.routes.js";
 import type { AppEnv } from "../../app-env.js";
 import { cachedEnabledExtensions, contributionFor, contributionRegistry } from "../../capabilities/contributions.js";
@@ -13,6 +13,7 @@ import type { Services } from "../../composition.js";
 import { type ExtensionHost, extensionGranted, type InstalledExtension } from "../../capabilities/extension-inventory/installed-extensions.js";
 import { BACKEND_CARD_HEADER, BACKEND_HOST_HEADER } from "./backend-host-config.js";
 import { forwardToBackend } from "./backend-proxy.js";
+import { INBOX_PURPOSE, INBOX_SERVER } from "../turn/inbox-mcp.js";
 import type { ToolRequest } from "./backend-tools.js";
 import { extensionProcessKey } from "../../capabilities/extension-dirs.js";
 import { opt } from "../../opt.js";
@@ -85,11 +86,34 @@ const holdingsOf = async (host: ExtensionHost, granted: readonly Capability[]): 
 const needsHeld = (server: ToolServer, extension: InstalledExtension, held: ReadonlySet<string>): boolean =>
     server.needs === undefined || server.needs.some((need) => held.has(need === "browser" || need === "owner-browser" ? need : `${extension.id}/${need}`));
 
+// What one granted extension serves this turn: its servers mounted under its own name (one named after a daemon server
+// is skipped rather than allowed to shadow it), and (2026-12-19) those whose findings join the one inbox server
+// (`contributes.tools.inbox`, inbox-mcp.ts) instead of mounting a name of their own.
+const extensionServesOf = (
+    extension: InstalledExtension,
+    held: ReadonlySet<string>,
+): { readonly own: readonly ToolServer[]; readonly inbox: readonly InboxMountSource[] } => {
+    const own: ToolServer[] = [];
+    const inbox: InboxMountSource[] = [];
+    const name = extension.manifest.name;
+    for (const server of toolServersOf(extension.manifest)) {
+        if (server.perCard !== undefined || !servable(extension, server) || !needsHeld(server, extension, held)) {
+            continue;
+        }
+        if (server.inbox === undefined) {
+            own.push(...(RESERVED_MCP_SERVER_NAMES.has(name) ? [] : [server]));
+        } else if (server.serve.by === "host") {
+            inbox.push({ extension: extension.id, name, ...server.inbox });
+        }
+    }
+    return { own, inbox };
+};
+
 // One server per granted card whose kind serves tools, named by the card's id like mcp-kind cards and peers, and one per
 // enabled extension serving tools of its own that the role's `extensions` shelf grants (absent: every one), named by
 // the extension's `name`, where the turn holds what it needs. The card is the grant for the first, the extension for the
-// second, so neither mounts into a turn whose role was not given it. A server named after a daemon server is skipped
-// rather than allowed to shadow it.
+// second, so neither mounts into a turn whose role was not given it. Every granted inbox source mounts as one `inbox`
+// server, after the rest.
 export const extensionMcpToolsOf = async (
     services: ExtensionHost,
     granted: readonly Capability[],
@@ -107,16 +131,17 @@ export const extensionMcpToolsOf = async (
         }
     }
     const held = await holdingsOf(services, granted);
-    for (const extension of await cachedEnabledExtensions(services)) {
-        if (!extensionGranted(extensions, extension.id)) {
-            continue;
-        }
-        const name = extension.manifest.name;
-        for (const server of toolServersOf(extension.manifest)) {
-            if (server.perCard === undefined && servable(extension, server) && !RESERVED_MCP_SERVER_NAMES.has(name) && needsHeld(server, extension, held)) {
-                tools.push(lease.open({ name, target: targetOf(extension, server, undefined) }));
-            }
-        }
+    const inbox: InboxMountSource[] = [];
+    for (const extension of (await cachedEnabledExtensions(services)).filter(({ id }) => extensionGranted(extensions, id))) {
+        const serves = extensionServesOf(extension, held);
+        // A server its manifest calls rarely needed waits behind a loader in a Claude turn (run/harness/devices-on-demand.ts).
+        tools.push(...serves.own.map((server) => ({ ...lease.open({ name: extension.manifest.name, target: targetOf(extension, server, undefined) }), ...opt("onDemand", server.onDemand) })));
+        inbox.push(...serves.inbox);
+    }
+    if (inbox.length > 0) {
+        // Held behind its loader as a rarely needed extension server is (`onDemand`), by a runtime that holds any.
+        const mount: AgentTool & { readonly onDemand?: string } = { ...lease.open({ name: INBOX_SERVER, target: { kind: "inbox", sources: inbox } }), onDemand: INBOX_PURPOSE };
+        tools.push(mount);
     }
     return tools;
 };

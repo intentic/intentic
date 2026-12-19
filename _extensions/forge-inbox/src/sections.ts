@@ -70,9 +70,9 @@ export const repoGroupsOf = (items: readonly Item[], repos: readonly string[]): 
 export const telling = (item: Item, inView: readonly Item[]): readonly string[] =>
     inView.length < 3 ? item.labels : item.labels.filter((label) => !inView.every((other) => other.labels.includes(label)));
 
-// What stands between a pull request and a merge, or what is true of an issue, in a few words; undefined when the
-// section already says it.
-const factOf = (item: Item): string | undefined => {
+/** What stands between a pull request and a merge, or what is true of an issue, in a few words; undefined when the
+ *  section already says it. */
+export const factOf = (item: Item): string | undefined => {
     if (item.lane === `closed`) {
         return t(`describe.closedHere`);
     }

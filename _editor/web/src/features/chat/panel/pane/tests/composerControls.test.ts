@@ -85,19 +85,19 @@ describe(`the row and its overflow`, () => {
     it(`keeps each control in the overflow at this chat's default, and brings a set one into the row`, () => {
         const { chat, mode, runState, row } = rowOf();
         expect(keys(row)).toEqual([`mode`, `startFrom`, `role`, `runThrough`, `land`]);
-        expect(row.inRow.value).toEqual({ mode: false, placement: false, startFrom: false, role: false, runThrough: false, voice: false, land: false });
+        expect(row.inRow.value).toEqual({ mode: false, placement: false, startFrom: false, seal: false, role: false, runThrough: false, voice: false, land: false });
         expect(row.laterOffered.value).toBe(true);
 
         mode.value = `plan`;
         chat.selection.apply({ kind: `set`, picks: { actsAs: `backend` } });
         chat.autoLandDraft.value = true;
         expect(keys(row)).toEqual([`startFrom`, `runThrough`]);
-        expect(row.inRow.value).toEqual({ mode: true, placement: false, startFrom: false, role: true, runThrough: false, voice: false, land: true });
+        expect(row.inRow.value).toEqual({ mode: true, placement: false, startFrom: false, seal: false, role: true, runThrough: false, voice: false, land: true });
 
         // A loop takes the send somewhere a booking cannot follow: the send's caret offers no later then.
         runState.value = `loop`;
         expect(keys(row)).toEqual([`startFrom`]);
-        expect(row.inRow.value).toEqual({ mode: true, placement: false, startFrom: false, role: true, runThrough: true, voice: false, land: true });
+        expect(row.inRow.value).toEqual({ mode: true, placement: false, startFrom: false, seal: false, role: true, runThrough: true, voice: false, land: true });
         expect(row.laterOffered.value).toBe(false);
     });
 

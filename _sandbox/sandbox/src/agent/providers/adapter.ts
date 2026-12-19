@@ -104,7 +104,7 @@ export interface TurnContext {
     readonly base: TurnBase;
     // Workspace-relative attachments, already resolved to absolute paths and escape-checked by the route.
     readonly attachmentPaths: readonly string[];
-    // The tree as the daemon reaches it; anything the daemon itself touches (hashline edits, the dependency probe) must
+    // The tree as the daemon reaches it; anything the daemon itself touches (the dependency probe) must
     // use this, not effectiveCwd.
     readonly localCwd: string;
     // The workspace root as the agent sees it; what a session id is looked up against.

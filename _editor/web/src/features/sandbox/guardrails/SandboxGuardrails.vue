@@ -14,6 +14,9 @@ import GuardrailPosture from "./GuardrailPosture.vue";
 import GuardrailsSandbox from "./GuardrailsSandbox.vue";
 import GuardrailRow from "../../../parts/sandbox/GuardrailRow.vue";
 import GuardrailsOutline from "./GuardrailsOutline.vue";
+import GuardrailExceptions from "./GuardrailExceptions.vue";
+import DetailSwitch from "../../../parts/sandbox/DetailSwitch.vue";
+import { usePageDetail } from "../../../parts/sandbox/pageDetail";
 
 // Guardrails: what the sandbox does wherever it would stop for a person (docs/architecture/guardrails.md). The posture
 // first, Comfort or Secure, with how many use cases answer otherwise; then every use case, grouped by the question a
@@ -23,8 +26,17 @@ import GuardrailsOutline from "./GuardrailsOutline.vue";
 // made is Activity's; one line says so at the foot. Until 2026-12-02 each of these was a switch of its own in
 // settings.json, which the agent can write; the guardrails document is not.
 
+// THE POSTURE AND ITS EXCEPTIONS (2026-12-19). Simple is the one answer, Comfort or Secure, and every place this sandbox
+// answers otherwise (GuardrailExceptions.vue), each taken back with one press, with the yeses given to single
+// conversations counted beside them. This page is the one owner of what waits for a person's yes: an agent's question by
+// day (`agents.questions`) and at night (`agents.nightQuestions`) included, which the Agent page, the night hours, the
+// board's moon and a conversation's menu show and link here. Advanced is every use case with its own answer, in the
+// groups below, behind the page's one switch beside its title (parts/sandbox/pageDetail.ts).
 const t = useT();
 const { loaded: settingsRead } = useSandboxSettings();
+const SIMPLE_ANCHORS: ReadonlySet<string> = new Set([`guardrails-posture`, `guardrails-exceptions`]);
+const detail = usePageDetail(`guardrails`, () => t(`sandbox.sandboxNav.guardrails`), (id) => id.startsWith(`guardrails-`) && !SIMPLE_ANCHORS.has(id));
+const { advanced, level } = detail;
 </script>
 
 <template>
@@ -34,19 +46,26 @@ const { loaded: settingsRead } = useSandboxSettings();
         <!-- The first screen as it lands, the same outline the wait for this page's code draws (GuardrailsOutline.vue). -->
         <template #fallback><GuardrailsOutline /></template>
         <div class="@container flex flex-col gap-6">
+            <!-- The page's switch, where no hub draws it beside the title. -->
+            <div v-if="!detail.hosted" class="flex justify-end">
+                <DetailSwitch v-model="level" page :label="t(`sandbox.sandboxNav.guardrails`)" />
+            </div>
             <GuardrailPosture />
-            <GuardrailsSandbox />
-            <GuardrailGroup group="computers" data-setting="guardrails-computers" />
-            <GuardrailGroup group="secrets" data-setting="guardrails-secrets" />
-            <GuardrailGroup group="agents" data-setting="guardrails-agents" />
-            <GuardrailActions />
-            <GuardrailAdmission />
-            <GuardrailGroup group="capabilities" data-setting="guardrails-capabilities" />
-            <RowGroup data-setting="guardrails-money" :label="groupTitle(`money`)">
-                <GuardrailRow use-case="payments" />
-                <GuardrailPaymentCap />
-            </RowGroup>
-            <AgentSafetyPolicy />
+            <GuardrailExceptions />
+            <template v-if="advanced">
+                <GuardrailsSandbox />
+                <GuardrailGroup group="computers" data-setting="guardrails-computers" />
+                <GuardrailGroup group="secrets" data-setting="guardrails-secrets" />
+                <GuardrailGroup group="agents" data-setting="guardrails-agents" />
+                <GuardrailActions />
+                <GuardrailAdmission />
+                <GuardrailGroup group="capabilities" data-setting="guardrails-capabilities" />
+                <RowGroup data-setting="guardrails-money" :label="groupTitle(`money`)">
+                    <GuardrailRow use-case="payments" />
+                    <GuardrailPaymentCap />
+                </RowGroup>
+                <AgentSafetyPolicy />
+            </template>
             <SectionLink :text="t(`sandbox.guardrails.record`)" :to="activityPart(`commands`)" :label="t(`sandbox.guardrails.recordLink`)" />
         </div>
     </Await>

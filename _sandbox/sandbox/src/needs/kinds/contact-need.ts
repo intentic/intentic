@@ -9,7 +9,7 @@ import type { ContactRow } from "../../s2s/contacts/contacts-store.js";
 import type { Answered, AskContext, Met, NeedKindHandler, Resolved } from "../need-kinds.js";
 
 // Another sandbox added or accepted as a contact: an agent never makes or
-// accepts one itself, so `messages contacts add|accept` raises this card and a person's press carries it out, the
+// accepts one itself, so `contacts add|accept` raises this card and a person's press carries it out, the
 // handshake's request or the accept, under the grants the card shows. One exception, the owner's to make: with
 // `contacts.agentMayAccept` on, an automation's turn accepts a waiting request itself when it gives messages only.
 
@@ -29,12 +29,12 @@ const MESSAGES_ONLY: S2sGrants = S2sGrantsSchema.parse({});
 
 const addedMet = (address: string): Met => ({
     result: `Asked ${address} to be a contact of this sandbox.`,
-    use: ["It is a contact once that sandbox accepts: `messages contacts` shows its state, and a message sent before then waits for it."],
+    use: ["It is a contact once that sandbox accepts: `contacts` shows its state, and a message sent before then waits for it."],
 });
 
 const acceptedMet = (address: string): Met => ({
     result: `${address} is a contact of this sandbox now.`,
-    use: ["`messages send` reaches it, and what it sends arrives as messages."],
+    use: ["`contacts send` reaches it, and what it sends arrives as messages."],
 });
 
 const resolveAdd = async (deps: ContactNeedDeps, ask: Extract<NeedAsk, { kind: "contact" }>): Promise<Resolved> => {
@@ -55,7 +55,7 @@ const resolveAdd = async (deps: ContactNeedDeps, ask: Extract<NeedAsk, { kind: "
 const resolveAccept = async (deps: ContactNeedDeps, ask: Extract<NeedAsk, { kind: "contact" }>, context: AskContext): Promise<Resolved> => {
     const row = ask.contactId === undefined ? undefined : await deps.contact(ask.contactId);
     if (row?.state !== "pending-in") {
-        return { kind: "refused", code: "invalid", message: "Nothing was asked: an accept names a contact request waiting here (`messages contacts`)." };
+        return { kind: "refused", code: "invalid", message: "Nothing was asked: an accept names a contact request waiting here (`contacts`)." };
     }
     if (sameGrants(ask.grants, MESSAGES_ONLY) && (await deps.agentMayAccept(context.conversationId))) {
         const accepted = await deps.accept(row.id, ask.grants);

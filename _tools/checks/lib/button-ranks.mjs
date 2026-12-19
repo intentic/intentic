@@ -88,8 +88,10 @@ const readButton = ({ path, source, scan }, { attrs, selfClosing, index }, own) 
         branches: own === undefined ? [] : [own],
         excused,
     };
-    const end = selfClosing === `` ? scan.indexOf(`</Button>`, index) : -1;
-    const found = excused ? [] : ownFindings(attrs, end === -1 ? attrs : scan.slice(index, end)).map((why) => ({ at: where, why }));
+    // The formatter may break a close as `</Button` and `>` on the next line: the first close after the open is its own.
+    const end = selfClosing === `` ? scan.slice(index).search(/<\/Button\s*>/u) : -1;
+    const close = end === -1 ? -1 : index + end;
+    const found = excused ? [] : ownFindings(attrs, close === -1 ? attrs : scan.slice(index, close)).map((why) => ({ at: where, why }));
     return { button, found };
 };
 

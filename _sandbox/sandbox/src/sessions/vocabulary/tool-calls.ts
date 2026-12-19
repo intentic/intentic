@@ -34,7 +34,7 @@ export interface CalledTool {
     readonly input: unknown;
 }
 
-// @playwright/mcp's screenshot under either server spelling a runtime uses (`mcp__web__…`, `web.…`).
+// @playwright/mcp's screenshot under either server spelling a runtime uses (`mcp__browser__…`, `browser.…`).
 const isScreenshotCall = (name: string): boolean => name.endsWith(`__${SCREENSHOT_VERB}`) || name.endsWith(`.${SCREENSHOT_VERB}`);
 
 // The two calls whose answer can be a picture, so a stream remembers only those inputs until their result.

@@ -41,8 +41,7 @@ export interface ViewBadge {
     // neutral: an inventory, nothing owed.
     // info: the resting tone for actionable work.
     // warning: a risk being carried.
-    // danger: something is broken; use sparingly.
-    // Absent means info.
+    // danger: something is broken; use sparingly. Absent means info.
     readonly tone?: "neutral" | "info" | "warning" | "danger" | undefined;
     // What happened and how much; rendered after the view's name, so phrase it as a continuation, not a sentence.
     readonly tooltip?: string | undefined;
@@ -63,12 +62,11 @@ export interface ViewAskAction {
     readonly run: () => Promise<void>;
 }
 
-// Something a person owes this view a decision on, drawn until 2026-10-12 in the host's Needs you inbox beside what
-// agents were waiting on. The view stays where the thing is handled in depth (edited, scheduled, looked back on); the
-// ask was only the decision.
+// Something a person owed a view a decision on, drawn until 2026-10-12 in the host's Needs you inbox beside what agents
+// were waiting on; the view stayed where the thing is handled in depth (edited, scheduled, looked back on).
 /**
- * @deprecated The host draws no asks since 2026-10-12, when its Needs you inbox left the editor: a view's badge on its
- * own tile is what says a person owes it something. Kept so a 2.x extension that declares asks still type-checks.
+ * @deprecated The host draws no asks off a view since 2026-10-12, when its Needs you inbox left the editor. Hand them to
+ * `api.asks.register` (session/asks.ts, 2.82.0) instead. Kept so a 2.x extension that declares asks still type-checks.
  */
 export interface ViewAsk {
     // Stable for as long as the ask stands; the inbox keeps its selection by it.
@@ -184,8 +182,8 @@ export interface ViewRegistration {
     // keep it cheap, pure and non-writing. Requires `badge: true` on the manifest entry.
     readonly badge?: ((activation: Activation) => ViewBadge | undefined) | undefined;
     /**
-     * @deprecated Ignored: the host draws no asks since its Needs you inbox left the editor (2026-10-12). Say what a
-     * person owes the view with `badge`; the field stays so a 2.x extension that sets it still type-checks.
+     * @deprecated Ignored: the host draws no asks off a view since its Needs you inbox left the editor (2026-10-12). Hand
+     * them to `api.asks.register` (2.82.0); the field stays so a 2.x extension that sets it still type-checks.
      */
     readonly asks?: (() => readonly ViewAsk[]) | undefined;
     // Declare the query (not a fetcher) the loader should read ahead of need; use the same key your view's
@@ -532,6 +530,8 @@ export interface IntenticApi {
     readonly operations: import("./session/operations.js").OperationsApi; // Work that outlives its view, in the editor's ledger (operations.ts, 2.76.0).
     readonly autosave: import("./session/autosave.js").AutosaveApi; // Saves the host holds and sends, per record (autosave.ts, 2.76.0).
     readonly notify: import("./session/notify.js").NotifyApi; // The app's receipts, for an outcome no open view can say (notify.ts, 2.76.0).
+    readonly inbox?: import("./session/inbox.js").InboxApi; // One Inbox of findings across sources (inbox.ts, 2.81.0); absent on an older host.
+    readonly asks?: import("./session/asks.js").AsksApi; // One Asks page of what waits on a person (asks.ts, 2.82.0); absent on an older host.
     // The app's pages, one constructor each, as the editor names them (`links.capabilities()`, `links.agent(id)`,
     // `links.extension("pipelines", undefined, { query: { repo } })`): what `navigate` and `href` take. A link names the
     // page, not its address, so the host draws it in the frame and the sandbox the reader is in, and a page the editor

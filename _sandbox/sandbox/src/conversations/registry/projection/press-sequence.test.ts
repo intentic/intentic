@@ -297,7 +297,7 @@ describe("a turn held for a press alone, across a restart", () => {
         expect(before.agents.entry("c1")?.limitHold).toMatchObject({ reason: "stopped", pressOnly: true });
 
         // The restart: a daemon whose answer to a stop is to retry.
-        const settings = { get: async () => SandboxSettingsSchema.parse({ stopPolicy: "retry" }), onSet: () => () => undefined };
+        const settings = { get: async () => SandboxSettingsSchema.parse({ turnBreaks: { stopped: "retry" } }), onSet: () => () => undefined };
         const standings = { of: () => "idle" as const, causesOf: () => [], refresh: async () => false, forget: () => {} };
         const after = await pressingFleet(createFleet(store, standings, noPresences(), { settings }));
         expect(restoreLimitHolds({ agents: after.agents, conversations: after.conversations, logger: silent })).toBe(1);
@@ -356,7 +356,7 @@ describe("a turn a restart caught coming back by itself", () => {
         expect(before.agents.get("c1")).toMatchObject({ status: "resuming", press: { kind: "none" } });
 
         const policy = answerAfter;
-        const settings = { get: async () => SandboxSettingsSchema.parse({ stopPolicy: policy, outagePolicy: policy }), onSet: () => () => undefined };
+        const settings = { get: async () => SandboxSettingsSchema.parse({ turnBreaks: { stopped: policy, outage: policy } }), onSet: () => () => undefined };
         const standings = { of: () => "idle" as const, causesOf: () => [], refresh: async () => false, forget: () => {} };
         const after = await pressingFleet(createFleet(store, standings, noPresences(), { settings }));
         expect(restoreLimitHolds({ agents: after.agents, conversations: after.conversations, logger: silent })).toBe(1);

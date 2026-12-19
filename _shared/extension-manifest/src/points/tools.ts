@@ -9,6 +9,9 @@ import type { ContributionPoint } from "../contribution-point.js";
 // joined by single slashes, with none leading or trailing. The regex says all of it, so the authoring schema does too.
 export const TOOL_PATH = /^[a-z0-9][a-z0-9-]*(?:\/[a-z0-9][a-z0-9-]*)*$/;
 
+// An MCP tool's name as a server lists it: what `inbox` names its list and brief tools by.
+const TOOL_NAME = /^[a-zA-Z0-9_-]{1,64}$/;
+
 export const ToolsContributionSchema = z
     .object({
         perCard: z
@@ -32,12 +35,29 @@ export const ToolsContributionSchema = z
             .describe(
                 "What a turn must hold for the server to mount into it, any one of: `browser`, a sandbox browser account (a browser card or an identity); `owner-browser`, one of the owner's own browsers; or the id of one of this extension's own `cli` cards, a card of that kind. For tools that can do nothing without one: a turn holding none never sees them, so their names cost its requests nothing. Absent ⇒ every turn. Not with `perCard`, whose server already mounts only with its card.",
             ),
+        onDemand: z
+            .string()
+            .min(1)
+            .max(200)
+            .optional()
+            .describe(
+                "For tools most turns never call: one line saying what they are for. A Claude Code turn then starts without their schemas and lists them only when its loader, `mcp__reach__<name>`, is called, described by this line; every other runtime mounts them as usual. Absent ⇒ listed from a turn's first request.",
+            ),
         path: z
             .string()
             .regex(TOOL_PATH)
             .optional()
             .describe(
                 "Where the MCP endpoint answers, without a leading or trailing slash: on the process's port, or in your backend's own namespace when your `server` bundle speaks MCP itself. Absent with no `process` ⇒ the host serves what `api.tools.serve` returns, which is what you want: the host owns the transport, the deadlines and the card lookup. With `perCard`, a request arrives at `<path>/<card id>`.",
+            ),
+        inbox: z
+            .object({
+                list: z.string().regex(TOOL_NAME).describe("The tool that lists this extension's findings as text. Called with `owed` (only what asks the owner for something now) and `where` (a repository, a connection or a site), each optional."),
+                brief: z.string().regex(TOOL_NAME).optional().describe("The tool that answers one finding's whole brief, called with `id` as `list` printed it. Absent ⇒ its findings have no brief."),
+            })
+            .optional()
+            .describe(
+                "The server's findings join the one `inbox` server every turn gets instead of mounting on their own (2.81.0): its `findings` tool calls `list` on every such extension, and its `brief` tool calls `brief` with the source named. Every tool of this server stays reachable from the turn's shell (`POST /tools/<name>`), never by the model directly. Not with `perCard`.",
             ),
     })
     .meta({

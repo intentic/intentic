@@ -2,7 +2,7 @@ import type { ViewBadge } from "@intentic/extension-api";
 import { t } from "@intentic/ui/i18n";
 import { type RunLane, runningCount } from "./runLanes";
 
-// THE RUN TILE'S BADGE on the rail, read off the same lanes the Run view draws (runLanes.ts), so the tile and the page
+// THE APPS TILE'S BADGE on the rail, read off the same lanes the Apps view draws (runLanes.ts), so the tile and the page
 // it opens never disagree. Pure: lanes in, badge out.
 //   - A program that stopped with an error on a computer is the one thing owed: its count in danger, like a failing
 //     run on any other tile.

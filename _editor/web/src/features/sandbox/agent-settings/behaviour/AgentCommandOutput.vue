@@ -6,7 +6,6 @@ import { RouterLink } from "vue-router";
 import { useSavings } from "../../usage/useSavings";
 import { useSandboxSettings } from "../../../../models/sandbox/useSandboxSettings";
 import { allCleanerIds, cleanerOptions, savedByCleaner } from "../../usage/savingsChart";
-import { asPercent } from "../models/numberInputs";
 import MeasurementPanel from "../models/MeasurementPanel.vue";
 import type { ResultTable } from "../models/experimentReadings";
 import { useT } from "@intentic/ui/i18n";
@@ -16,7 +15,7 @@ import CommandOutputExplainer from "./explainers/CommandOutputExplainer.vue";
 import { here, page } from "../../../../lib/routes/links";
 
 // Shell-output filter as one switch. What it saved sits under it; the per-cleaner switches, the commands no cleaner
-// covers and the measurement holdout are tuning, which the section's Advanced view draws. Simple says only the figure,
+// covers and the measurement table are tuning, which the section's Advanced view draws. Simple says only the figure,
 // and a line when some cleaners are off, so a pruned list is never hidden by the simpler view.
 
 const t = useT();
@@ -75,8 +74,6 @@ const toggleCleaner = (id: string, on: boolean): void => {
     patch({ outputCleaners: specFromEnabled(enabled) });
 };
 
-// Percentage [0,100] of commands whose output bypasses cleaning, stored as a fraction [0,1].
-const holdoutPercent = computed<number>(() => asPercent(settings.value?.outputHoldout));
 
 // Not through `tableOf`: this experiment compares whole commands as a share, not turn-level means, so its one row has
 // no averages and its change is already the measured share. No table until `measuredSavedPct` exists, since an early
@@ -211,15 +208,7 @@ const gaps = computed(() => savings.value?.input.gaps.slice(0, 5) ?? []);
                             </p>
                         </div>
 
-                        <!-- Leaves a share of commands raw so the saving is measured against a real baseline, not just estimated. -->
-                        <MeasurementPanel
-                            :percent="holdoutPercent"
-                            :table="cleanerTable"
-                            :note="t(`sandbox.agentCommandOutput.ofCommandsRunUncleaned`)"
-                            :on-label="t(`sandbox.agentCommandOutput.cleaned`)"
-                            :off-label="t(`sandbox.agentCommandOutput.raw`)"
-                            @commit="(outputHoldout: number) => patch({ outputHoldout })"
-                        />
+                        <MeasurementPanel :table="cleanerTable" :on-label="t(`sandbox.agentCommandOutput.cleaned`)" :off-label="t(`sandbox.agentCommandOutput.raw`)" />
                     </div>
                 </div>
             </template>

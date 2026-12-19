@@ -44,7 +44,7 @@ export interface BuildOutputReaperDeps {
     // (cargo-warm.ts). Absent, only the checkouts themselves are swept.
     readonly overlaysRoot?: string;
     readonly runningJobs: RunningJobs;
-    // The hourly sweep's clock, read each pass so a changed setting holds from the next one (archive.ts quietOfSettings).
+    // The hourly sweep's clock, read each pass; NORMAL_QUIET where nothing sets it (a test's lever).
     readonly quiet?: () => Promise<BuildOutputQuiet>;
     readonly remove?: (path: string) => Promise<void>;
 }

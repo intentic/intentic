@@ -80,7 +80,7 @@ To measure this checkout rather than the published image, run the Intentic arm o
 ```sh
 pnpm exec turbo run build --filter=@intentic/sandbox...      # from the repository root
 bun bench/ademark/ademark-bench.ts --snapshot-dev /tmp/dists/after --extensions network
-CLAUDE_CODE_OAUTH_TOKEN=… bun bench/ademark/ademark-bench.ts --arms intentic --tests B1,B3 --dev /tmp/dists/after --settings toolHotSet=false
+CLAUDE_CODE_OAUTH_TOKEN=… bun bench/ademark/ademark-bench.ts --arms intentic --tests B1,B3 --dev /tmp/dists/after --settings toolHotSetHoldout=1
 ```
 
 - `--snapshot-dev <dir>` copies what `scripts/dev-mounts.mjs` would mount into `<dir>`, so a later build can't change what a run measures:
@@ -89,7 +89,7 @@ CLAUDE_CODE_OAUTH_TOKEN=… bun bench/ademark/ademark-bench.ts --arms intentic -
   - the manifests `dev-heal-manifests.mjs` reads.
 - `--extensions` adds named built-in extensions' builds to the snapshot.
 - `--dev <dir>` copies a snapshot into the created container before it starts.
-- `--settings key=value` pins sandbox settings before the first turn, over the holdouts the box has already set to 0. To measure an experiment, set its holdout back: `toolHotSetHoldout=1` puts every conversation in the hot-set experiment's control group.
+- `--settings key=value` pins sandbox settings before the first turn; a key the sandbox has no setting for is refused, not dropped. The experiments are the engine's and are no settings (`src/agent/run/decide/experiments.ts`): the box holds each at a holdout of 0, which puts every conversation in its treatment. To measure one, set its holdout back: `toolHotSetHoldout=1` puts every conversation in the hot-set experiment's control group, and `outputHoldout=0.1` leaves a tenth of commands' output untrimmed. They reach the daemon as `INTENTIC_EXPERIMENT_HOLDOUTS`, which a run of the daemon outside a box can set the same way.
 
 Receipts go to `/work/.intentic/records/artifacts/ademark/<run>/`: each repetition's capture and request bodies, `rows.jsonl`, `manifest.json` and `report.md`. The manifest records the image digest, the CLI versions and the handoff-code seed. The bench runs on bun, because ADEMark's modules read `import.meta.dir`. The C1 groups themselves run under `node --test`, as ADEMark grades them.
 
@@ -150,7 +150,7 @@ pnpm --filter @intentic/sandbox bench:harbor --report tb21-pilot-2026-12-15 --ar
   - LHTB: six tasks that fit two arms side by side (at most 2 CPUs and 4 GB each), split by whether the task runs until its limit and whether it has internet, drawn by a seeded hash with at most one of a family. The list and the rule are in `harbor-bench.ts`.
 - `--tasks all` runs the whole dataset, and `--dataset` picks another one. `--agent-timeout <sec>` replaces the suite's limit, e.g. to smoke-test what happens at it.
 - `--dev <dir>` runs the Intentic arm on a dev snapshot (see ADEMark above) instead of the published image.
-- `--settings key=value[,key=value]` pins sandbox settings in the Intentic arm's box before the turn, as ADEMark's does. The box holds every experiment at its switch, so an Intentic run measures what the switches name, not the mix a holdout would give users. To measure the other side of an experiment, turn its switch off: on an image with the lean guidance experiment (1.445.0 to 1.452.0), `--settings guidanceLean=false` runs the full guidance block. Give each such run its own `--prefix`.
+- `--settings key=value[,key=value]` pins sandbox settings in the Intentic arm's box before the turn, as ADEMark's does. The box holds every experiment at a holdout of 0, so an Intentic run measures the treatments, not the mix a holdout would give users. To measure the other side of an experiment, hold every conversation out of it: `--settings toolHotSetHoldout=1` runs without the hot set (on an image older than 2026-12-19, whose settings still carry the experiments, `--settings toolHotSet=false` did the same). Give each such run its own `--prefix`.
 - `--capture` saves every model request the Intentic arm sends (`harbor/capture.py`), for finding where a conversation's prompt stopped matching the provider's cache.
   - mitmproxy on the egress network re-signs the TLS, with a certificate the box trusts, and sends everything on through the egress proxy. So a captured box reaches the model's API and nothing else, whatever the task's network.
   - Bodies go to `<prefix>-capture/requests/`. Each line of `index.jsonl` names one request's box (by address), model, status, message id and usage.

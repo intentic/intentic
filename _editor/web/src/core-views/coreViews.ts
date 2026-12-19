@@ -1,10 +1,16 @@
 import type { ViewRegistration } from "@intentic/extension-api";
 import { t } from "@intentic/ui/i18n";
-import { RUN_VIEW_ID } from "../workbench/views/registry";
+import { askSources } from "../features/asks/askSources";
+import { inboxBadgeOf, inboxRowsOf, inboxSources } from "../features/inbox/inboxSources";
+import { ASKS_VIEW_ID, INBOX_VIEW_ID, RUN_VIEW_ID, viewDetects } from "../workbench/views/registry";
 
 // Stay in-app rather than move to `_extensions/*`: each touches privileged internals a clean extension can't reach.
 // - directory-ui: DirectoryUiHost's sandboxed-iframe bridge, shared with the workspace file-open path.
-// - run: the sandbox's live apps and the owner's computers' runs together (preview targets, device runs, terminals).
+// - run: Apps, every app the repositories declare, in the sandbox and on the owner's computers together (preview targets,
+//   device runs, terminals). Its id stays `run`, the Run view's until 2026-12-19, so pinned tiles and links still open it.
+// - inbox: every extension's findings together (api.inbox), which no one extension may read of another.
+// - asks: every ask together, the host's own (needs, parked turns, held wakes, access requests, extensions waiting) and
+//   each extension's (api.asks), answered with the chat's own cards.
 // Everything else separable has moved to a package, via extension-host/builtins.ts.
 
 export const coreViews = (): readonly ViewRegistration[] => [
@@ -13,10 +19,37 @@ export const coreViews = (): readonly ViewRegistration[] => [
         label: t(`run.view.title`),
         surface: `rail`,
         // A workspace with software in it: at least one repository (a git repository, or a workspace root Start can run).
-        // There it says what runs and where, or, before any repository says, how to make one runnable. A workspace of
-        // documents alone has nothing to run and nothing to make runnable, so it gets no Run tile.
+        // There it says what apps there are and where each runs, or, before any repository declares one, how to make one
+        // runnable. A workspace of documents alone has nothing to run and nothing to make runnable, so it gets no Apps tile.
         detect: (repos) => (repos.length === 0 ? [] : [{ key: RUN_VIEW_ID, title: t(`run.view.title`), icon: `play` }]),
         view: async () => (await import(`../features/run/RunView.vue`)).default,
+    },
+    {
+        id: INBOX_VIEW_ID,
+        label: t(`inbox.title`),
+        surface: `rail`,
+        // A source whose own view would have shown: the forges or PostHog connected, the issues extension on.
+        detect: (repos, capabilities) =>
+            inboxSources().some(({ owner, source }) => viewDetects(owner, source.view, repos, capabilities)) ? [{ key: INBOX_VIEW_ID, title: t(`inbox.title`), icon: `inbox` }] : [],
+        // What the findings owe the reader, every source's own rule; the agents on the rest ride the running mark.
+        badge: () =>
+            inboxBadgeOf(inboxRowsOf(inboxSources()), {
+                owed: (count) => t(`inbox.badge.owed`, { count }, count),
+                working: (count) => t(`inbox.badge.working`, { count }, count),
+            }),
+        warm: () => inboxSources().flatMap(({ source }) => source.warm?.() ?? []),
+        view: async () => (await import(`../features/inbox/InboxView.vue`)).default,
+    },
+    {
+        id: ASKS_VIEW_ID,
+        label: t(`asks.title`),
+        surface: `rail`,
+        // Always there, in More and the palette; its badge brings it onto the rail by itself. The badge is the shell's
+        // (shell/rail/sectionTiles.ts), since it reads the sandbox's needs, fleet and requests, which a view's pure badge
+        // function cannot.
+        detect: () => [{ key: ASKS_VIEW_ID, title: t(`asks.title`), icon: `check-square` }],
+        warm: () => askSources().flatMap(({ source }) => source.warm?.() ?? []),
+        view: async () => (await import(`../features/asks/AsksView.vue`)).default,
     },
     {
         id: `directory-ui`,

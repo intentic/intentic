@@ -21,7 +21,7 @@ import { presentedLink } from "./link-door.js";
 // (links/contacts/contact-calls.ts), so the two ways in answer alike.
 
 const NOT_SHARED =
-    "This link does not share this sandbox's records. Its owner can turn that on where the link is listed: Access, Programs, Linked sandboxes.";
+    "This link does not share this sandbox's records. Its owner can turn that on where the link is listed: Messages, Older sandboxes.";
 
 // One fleet read asked of the records: the roster or a search (no handle), one conversation, or its bundle, with the rest of
 // its query as `agents ls|find|show` send it.

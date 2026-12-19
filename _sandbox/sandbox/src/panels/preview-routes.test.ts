@@ -99,7 +99,7 @@ describe("the pages netd writes as rendered", () => {
         expect((await rendered(port, "app.example.com")).status).toBe(404);
         const idle = await rendered(port, "preview-desired-state.example.com");
         expect(idle.status).toBe(502);
-        expect(idle.body).toContain(`panel "desired-state" is not running`);
+        expect(idle.body).toContain(`the app "desired-state" is not running`);
     });
 
     test("an unmapped slot is a 502, not a 404: the hostname is ours, the forward just lapsed", async () => {
@@ -161,7 +161,7 @@ describe("the pages netd writes as rendered", () => {
         expect(woken.body).toContain("was resting while nobody used it");
         expect(woken.body).toContain(`http-equiv="refresh"`);
         // A stopped panel nothing rested is still the sidebar's to start.
-        expect((await rendered(port, "preview-other.example.com")).body).toContain(`panel "other" is not running`);
+        expect((await rendered(port, "preview-other.example.com")).body).toContain(`the app "other" is not running`);
         await rendered(port, "preview-rested.example.com", PREVIEW_PROBE_PATH);
         expect(visited).toEqual(["rested", "other"]);
     });

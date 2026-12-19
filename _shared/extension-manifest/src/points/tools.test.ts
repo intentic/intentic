@@ -41,3 +41,15 @@ test("the server reading carries what it needs, and nothing where it names none"
     expect(toolServersOf(parsed)).toEqual([{ needs: ["probe"], serve: { by: "host" } }]);
     expect(toolServersOf(ExtensionManifestSchema.parse(manifestWith({ contributes: { tools: {} } })))).toEqual([{ serve: { by: "host" } }]);
 });
+
+test("a server whose findings join the inbox says which tools list and brief them, and has no card", () => {
+    const parsed = ExtensionManifestSchema.parse(manifestWith({ contributes: { tools: { inbox: { list: "items", brief: "item_brief" } } } }));
+    expect(toolServersOf(parsed)).toEqual([{ inbox: { list: "items", brief: "item_brief" }, serve: { by: "host" } }]);
+    expect(toolServersOf(ExtensionManifestSchema.parse(manifestWith({ contributes: { tools: { inbox: { list: "main_failures" } } } })))).toEqual([
+        { inbox: { list: "main_failures" }, serve: { by: "host" } },
+    ]);
+    expect(messages(manifestWith({ contributes: { capabilities: [CARD], tools: { perCard: "probe", inbox: { list: "items" } } } }))).toEqual([
+        "tools.inbox is for a server with no card: the inbox joins an extension's findings, not a card's",
+    ]);
+    expect(messages(manifestWith({ contributes: { tools: { inbox: { list: "no spaces" } } } }))).toHaveLength(1);
+});

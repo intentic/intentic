@@ -1,13 +1,15 @@
 import type { PanelSummary } from "@intentic/sandbox-contract/schemas/panels";
 import type { DeviceRun, RepoRunTargets, RunTargetsList, RunTerminal } from "@intentic/sandbox-contract/schemas/run-targets";
 import type { PreviewTarget } from "../../models/preview/previewModel";
-import { type RunRow, runRowsOf, runsAt, SANDBOX } from "./runRows";
+import { type RunRow, runRowsOf, runsAt, SANDBOX, undeclaredRow } from "./runRows";
 
-/* THE RUN VIEW'S LANES, one per place a program can run: the sandbox first, then each of the owner's computers. Pure:
+/* THE APPS VIEW'S LANES, one per place an app can run: the sandbox first, then each of the owner's computers. Pure:
    what every repository can run (runRows.ts), the live sandbox targets, the computers and what each one says runs on it
    in, lanes out. A lane answers "what runs here, and what could I start here":
    - `active`: what is running, starting (its build or push still going in a terminal) or fell over there. On a computer
      that is whatever the machine reports, whoever started it: a program no run.json names is listed too, by its own name.
+     In the sandbox, likewise every app it serves that no row names: a port forwarded or left running for the person, a
+     monorepo's `_apps/` instance (which also waits under `idle` while stopped).
    - `idle`: what can be started there and is not running. A computer target appears on the lane of the computer its
      file names, or on every computer when it names none, so a lane is not a copy of every other lane.
    - `runnable`: every computer target in scope, whatever computer it names, for the lane's own "Run…" choice: the way to
@@ -118,10 +120,26 @@ const computerState = (run: DeviceRun | undefined, terminal: RunTerminal | undef
     return run?.exitCode !== undefined && run.exitCode !== 0 ? `failed` : `idle`;
 };
 
-const sandboxLane = (rows: readonly Declared[]): RunLane => {
-    const items = rows
-        .filter(({ row }) => runsAt(row, SANDBOX))
-        .map(({ repo, row }): RunItem => ({ key: `${repo}/${row.key}`, repo, row, run: undefined, terminal: undefined, state: sandboxState(row) }));
+// What the sandbox serves that no repository's row claims, each an app of its own: a forwarded port or a server an agent
+// left for the person, and a monorepo's `_apps/` instance, running or not. A repository's own server counts only while it
+// runs (stopped, Start's row stands for it); the public folder's page is Public's, not an app.
+const undeclaredApps = (live: readonly PreviewTarget[], every: readonly Declared[]): RunItem[] => {
+    const claimed = new Set(every.flatMap(({ row }) => (row.sandboxId === undefined ? [] : [row.sandboxId])));
+    return live
+        .filter((target) => !claimed.has(target.id) && (target.kind === `port` || target.kind === `app` || (target.kind === `repo` && target.running)))
+        .map((target): RunItem => {
+            const row = undeclaredRow(target);
+            return { key: target.id, repo: target.repo, row, run: undefined, terminal: undefined, state: sandboxState(row) };
+        });
+};
+
+const sandboxLane = (rows: readonly Declared[], strangers: readonly RunItem[]): RunLane => {
+    const items = [
+        ...rows
+            .filter(({ row }) => runsAt(row, SANDBOX))
+            .map(({ repo, row }): RunItem => ({ key: `${repo}/${row.key}`, repo, row, run: undefined, terminal: undefined, state: sandboxState(row) })),
+        ...strangers,
+    ];
     return {
         place: SANDBOX,
         device: undefined,
@@ -182,7 +200,10 @@ const computerLane = (device: RunDevice, scoped: readonly Declared[], every: rea
 export const runLanesOf = (input: RunLaneInput): RunLane[] => {
     const every = input.repos.flatMap(({ repo, declared, panel }) => runRowsOf(repo, declared, panel, input.live).map((row): Declared => ({ repo, row })));
     const scoped = every.filter(({ repo }) => input.inScope(repo));
-    const sandbox = sandboxLane(scoped);
+    const sandbox = sandboxLane(
+        scoped,
+        undeclaredApps(input.live, every).filter((item) => input.inScope(item.repo)),
+    );
     const computers = input.devices
         .map((device) => computerLane(device, scoped, every, input))
         // A computer is a lane while something in scope can run on one, or while it runs something of the scope's. One that

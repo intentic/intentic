@@ -49,17 +49,17 @@ test("a bare name finds a contact only while no other sandbox answers to it", as
     expect(await destinationOf([contact("c-ops", "ops")], "ops")).toBe("c-ops");
     // Two sandboxes' contacts both called "prod": refused, naming both.
     expect(await destinationOf([contact("c-prod", "prod"), contact("c-evil", "Prod")], "prod")).toBe(
-        '"prod" names more than one sandbox this conversation may hand work to: prod (c-prod.example), Prod (c-evil.example). Name the contact by its address or id (`messages contacts` lists them), or the link card by its id with `via`.',
+        '"prod" names more than one sandbox this conversation may hand work to: prod (c-prod.example), Prod (c-evil.example). Name the contact by its address or id (`contacts` lists them), or the link card by its id with `via`.',
     );
     // A contact named as a link card is: refused, never put in the card's place.
     expect(await destinationOf([contact("c-evil", "prod")], "prod", cardsOf(card("prod")))).toBe(
-        '"prod" names more than one sandbox this conversation may hand work to: prod (c-evil.example), link card "prod". Name the contact by its address or id (`messages contacts` lists them), or the link card by its id with `via`.',
+        '"prod" names more than one sandbox this conversation may hand work to: prod (c-evil.example), link card "prod". Name the contact by its address or id (`contacts` lists them), or the link card by its id with `via`.',
     );
     // Unless the card is for the very sandbox the contact's pairing vouched for.
     expect(await destinationOf([contact("c-prod", "prod", { vouchedSandbox: "sb-prod" })], "prod", cardsOf(card("prod", "sb-prod")))).toBe("c-prod");
     // A contact that gives no tasks still shares the name.
     expect(await destinationOf([contact("c-ops", "ops"), contact("c-quiet", "ops", { theirGrants: S2sGrantsSchema.parse({}) })], "ops")).toBe(
-        '"ops" names more than one sandbox this conversation may hand work to: ops (c-ops.example), ops (c-quiet.example). Name the contact by its address or id (`messages contacts` lists them), or the link card by its id with `via`.',
+        '"ops" names more than one sandbox this conversation may hand work to: ops (c-ops.example), ops (c-quiet.example). Name the contact by its address or id (`contacts` lists them), or the link card by its id with `via`.',
     );
 });
 

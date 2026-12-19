@@ -29,7 +29,7 @@
 
 import { readFileSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
-import { die as dieAsked, parseArgs as parseNeedArgs, raise } from "./needs-cli.mjs";
+import { runInstead } from "./needs-cli.mjs";
 
 // Overridable only so a suite can stand the command up against a stub daemon (fleet-cli.integration.test.ts).
 const TOKEN_PATH = process.env.INTENTIC_AGENT_TOKEN_FILE ?? "/run/intentic/agent.token";
@@ -103,10 +103,9 @@ LOOK UP — reach for these instead of searching /history by hand
                                        CI does not run too): the commit, the command, who ran it and when. Main's
                                        CI half comes from the Pipelines extension, from an agent's turn
   ... --on <name>                      ls, find, show and bundle read ANOTHER sandbox's conversations instead:
-                                       a contact by that name first (\`messages contacts\`), when it grants this
-                                       sandbox its records, then a linked sandbox whose owner shares records on
-                                       the link (\`agents links\` says which do); \`diagnostics … --on <name>\`
-                                       reads its logs
+                                       a contact by that name (\`contacts\` says which grant this sandbox
+                                       their records), else an older sandbox whose owner shares records on its
+                                       link; \`diagnostics … --on <name>\` reads its logs
 
 SAY SOMETHING TO ANOTHER CONVERSATION, OR PRESS ITS CONTINUE
   agents message <handle> '<text>' [--wait] [--timeout <seconds>]
@@ -184,29 +183,10 @@ SPAWN AND SUPERVISE
                                        your checkout
                                        --retry-of names the failed subagent of yours it replaces: once three
                                        in a row of that retry chain have failed, a further retry is refused
-  agents links                         the owner's other sandboxes this conversation may hand tasks to, whether
-                                       each answers now, and the terms each holds its tasks to
-  agents delegate <link> [--description "one line"] '<task>'
-                                       hand a task to another of the owner's sandboxes over a link; prints its id
-                                       and returns. It runs in a conversation of its own OVER THERE, with that
-                                       sandbox's repos, connections and credentials, under the terms its owner
-                                       set (role, approval, turns an hour), and lands there, never in your
-                                       checkout. wait, send, answer and cancel reach it like any subagent
-  agents delegate --to <sandbox> [--description "one line"] '<task>'
-                                       hand a task to another sandbox the person this conversation works for
-                                       is in, as them, with no link: it runs there with their access and
-                                       their accounts, and they read it there. The first time, a card asks
-                                       them to allow it (exit 3: asking again works once they have).
-                                       Either way, a contact of this sandbox that gives it tasks, named by its
-                                       name or address (\`messages contacts\`), takes the task first, as a
-                                       message under its grant; its status is sent back as it moves
-  agents redirect <sandbox> | --project <repo> --why "…" [--wait <seconds>]
-                                       the person's message belongs in another of their sandboxes (it names a
-                                       project this workspace lacks, say): a card offers THEIR OWN words, as
-                                       they typed them, to that sandbox, found by its name or by the claim on
-                                       <repo>. Only their press sends it, from their editor, into a new chat
-                                       there. Exit 0: sent on, nothing is left here. 1: kept here, or
-                                       refused (why is printed). 3: still waiting; keeping it wakes you
+  contacts task <contact> '<task>'     hand work to ANOTHER sandbox (\`contacts --help\`): it runs and lands over there,
+                                       under the grant that contact gives this sandbox, and is followed here like a
+                                       subagent (wait, send, answer, cancel). \`agents delegate\` and \`agents links\` run
+                                       it still; \`agents redirect\` runs \`contacts forward\`
   agents wait [<id>] [--until blocked|finished] [--timeout <seconds>]
                                        block until a subagent needs input or finishes (default: either,
                                        whichever comes first); no id means whichever subagent moves first.
@@ -1098,82 +1078,23 @@ const spawn = async (argv) => {
     process.stderr.write(held === true ? `Follow it with: agents wait ${id}\n` : `Started. Follow it with: agents wait ${id}\n`);
 };
 
-const links = async () => {
-    const { status, text } = await call("GET", "/children/links");
-    if (status !== 200) {
-        return die(`agents: ${refusalOf(text)}`);
+// Handing work to another sandbox, and offering a person's message on to one, are `contacts task` and `contacts forward`
+// since 2026-12-19 (one verb family toward every other sandbox); these names run them. `--to <sandbox>` was the person's
+// own route, which is `--as-me` there.
+const links = () => runInstead("contacts", ["ls"]);
+const delegate = (argv) => {
+    const cut = argv.indexOf("--");
+    const head = cut < 0 ? argv : argv.slice(0, cut);
+    const tail = cut < 0 ? [] : argv.slice(cut);
+    const at = head.findIndex((arg) => arg === "--to" || arg.startsWith("--to="));
+    if (at < 0) {
+        return runInstead("contacts", ["task", ...argv]);
     }
-    const answer = JSON.parse(text);
-    if (!Array.isArray(answer.links) || answer.links.length === 0) {
-        process.stdout.write("No linked sandbox this conversation may hand work to. Linking one is the owner's: capabilities request link --why \"…\"\n");
-        return;
-    }
-    for (const link of answer.links) {
-        const terms = link.online
-            ? [
-                  link.role === undefined ? "no role" : `wears ${link.role}`,
-                  link.approve ? "each task waits for its owner" : "starts at once",
-                  `${link.turnsPerHour} turns/h`,
-                  link.records ? "shares records (--on)" : "shares no records",
-                  link.operate ? "may be operated (mcp__<link>__run_command)" : "may not be operated",
-              ].join(" · ")
-            : `offline: ${link.why ?? "no answer"}`;
-        process.stdout.write(`${link.to}  "${link.sandbox}"  ${terms}\n`);
-    }
+    const to = head[at] === "--to" ? head[at + 1] : head[at].slice("--to=".length);
+    const rest = head.filter((_, index) => index !== at && !(head[at] === "--to" && index === at + 1));
+    return runInstead("contacts", ["task", ...(to === undefined ? [] : [to]), "--as-me", ...rest, ...tail]);
 };
-
-// A pairing card the hand-over raised: the need is open, as a `capabilities request` leaves one (needs-cli.mjs EXIT_OPEN).
-const EXIT_OPEN = 3;
-
-const delegate = async (argv) => {
-    const { flags, positional } = parseFlags(argv, ["description", "to"]);
-    // `--to <sandbox>`: a sandbox the person this conversation works for is in, reached as them, no link card needed.
-    const [to, ...words] = flags.to === undefined ? positional : [flags.to, ...positional];
-    const task = words.join(" ").trim();
-    if (to === undefined || task === "") {
-        return die(
-            `agents: delegate needs a sandbox and a task: agents delegate <link> '<task>' (\`agents links\` names them), or agents delegate --to <sandbox> '<task>'`,
-        );
-    }
-    const body = JSON.stringify({
-        to,
-        task,
-        ...(flags.to !== undefined ? { via: "person" } : {}),
-        ...(flags.description !== undefined ? { description: flags.description } : {}),
-    });
-    const { status, text } = await call("POST", "/children/delegate", body);
-    if (status === 202) {
-        process.stdout.write(`${refusalOf(text)}\n`);
-        process.exit(EXIT_OPEN);
-    }
-    if (status !== 200) {
-        return die(`agents: ${refusalOf(text)}`);
-    }
-    const { id, note } = JSON.parse(text);
-    process.stdout.write(`${id}\n`);
-    process.stderr.write(`${typeof note === "string" && note !== "" ? note : `Handed over. Follow it with: agents wait ${id}`}\n`);
-};
-
-// A person's message that belongs in another of their sandboxes: the card offers their own words on, and only their
-// press sends them (needs/kinds/redirect-need.ts). The agent names where, never the words. What each answer means for
-// the turn rides after the daemon's sentence, since a redirect, unlike other asks, is about the message itself.
-const REDIRECT_MEANS = {
-    open: "Their message waits on the card. Kept here, you are woken with it; sent on, nothing is left to do here.",
-    met: "It runs there now.",
-    declined: "They keep it here.",
-};
-const redirect = async (argv) => {
-    const { flags, rest: places } = parseNeedArgs("agents", argv, { values: ["project", "why", "wait"] });
-    const { project, ...raising } = flags;
-    const [target, ...extra] = places;
-    if (extra.length > 0 || (target === undefined) === (project === undefined)) {
-        // Exit 2, as every asking command's own mistakes are: 1 is a verdict, kept here or refused.
-        return dieAsked("agents", `redirect takes one place, a sandbox or --project <repo>\n\n${usageOf("redirect")}`);
-    }
-    await raise("agents", target === undefined ? { kind: "redirect", project } : { kind: "redirect", target }, raising, (answer) =>
-        answer.state === "refused" ? (answer.need?.status === "declined" ? REDIRECT_MEANS.declined : "") : REDIRECT_MEANS[answer.state],
-    );
-};
+const redirect = (argv) => runInstead("contacts", ["forward", ...argv]);
 
 const wait = async (argv) => {
     const { flags, positional } = parseFlags(argv, ["until", "timeout"]);
@@ -1484,9 +1405,13 @@ process.stdout.on("error", (error) => {
 
 const [command, ...rest] = process.argv.slice(2);
 const main = async () => {
+    // The older names `contacts` answers now, its usage included.
+    if (command === "delegate") return delegate(rest);
+    if (command === "redirect") return redirect(rest);
+    if (command === "links") return links();
     // Before any verb runs, so `agents list --help` is the usage and not the list.
     if (rest.includes("--help") || rest.includes("-h")) {
-        process.stdout.write(`${["find", "message", "bundle", "ci", "loop", "continue", "redirect"].includes(command) ? usageOf(command) : USAGE}\n`);
+        process.stdout.write(`${["find", "message", "bundle", "ci", "loop", "continue"].includes(command) ? usageOf(command) : USAGE}\n`);
         return;
     }
     if (command === "show") return show(rest);
@@ -1496,9 +1421,6 @@ const main = async () => {
     if (command === "ci") return ci(rest);
     if (command === "providers") return providers(rest);
     if (command === "spawn") return spawn(rest);
-    if (command === "delegate") return delegate(rest);
-    if (command === "redirect") return redirect(rest);
-    if (command === "links") return links();
     if (command === "wait") return wait(rest);
     if (command === "send") return send(rest);
     if (command === "message") return message(rest);

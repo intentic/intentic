@@ -11,6 +11,10 @@ import { awayFromWindow } from "../workbench/window/inputAway";
 import { reportAway, reportIdle, reportSessionId, reportView } from "../workbench/presence/usePresence";
 import { useSandboxLiveness } from "../features/sandbox/overview/useSandboxLiveness";
 import { offerTimezone } from "../features/sandbox/overview/offerTimezone";
+import { writeHeldPosture } from "../models/sandbox/guardrails/heldPosture";
+import { readConversationAnswersFrom } from "../models/sandbox/guardrails/exceptions";
+import { fleet } from "../models/fleet/useAgents-fleet";
+import { agentDisplayTitle } from "../models/agent-status/agentStatus-meta";
 import { useSandbox } from "../client/sandbox/useSandbox";
 import { windowRole } from "../lib/windows/windowRole";
 
@@ -75,9 +79,24 @@ watch(
     ([sandboxId, up]) => {
         if (fullWindow && up) {
             void offerTimezone(sandboxId ?? ``);
+            // How careful a sandbox made here should be, asked as it was made and held until it first answers.
+            if (sandboxId !== undefined) {
+                void writeHeldPosture(sandboxId);
+            }
         }
     },
     { immediate: true },
+);
+
+// The posture's exceptions (Guardrails, the Overview's count) include each conversation that answers whether it goes
+// ahead without asking on its own; the fleet is the shell's to hand over, so those rows need not load it. This
+// sandbox's own conversations only (another box's carry its id), archived ones aside, since their answer acts no more.
+readConversationAnswersFrom(() =>
+    fleet.value.flatMap((agent) =>
+        agent.proceedWithoutAsking === undefined || agent.archivedAt !== undefined || agent.sandboxId !== undefined
+            ? []
+            : [{ id: agent.id, title: agentDisplayTitle(agent), proceed: agent.proceedWithoutAsking }],
+    ),
 );
 
 // One long-lived stream keeps `reachable` live for the session, detecting a killed sandbox from anywhere.

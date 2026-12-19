@@ -29,7 +29,7 @@ watch(open, (opened) => {
         draft.value = mode.value;
     }
 });
-const lines = computed(() => (mode.value === undefined ? [] : modeSwitchLines(mode.value, draft.value, settings.value?.rules ?? [])));
+const lines = computed(() => (mode.value === undefined ? [] : modeSwitchLines(mode.value, draft.value, settings.value?.rules ?? [], settings.value?.turnBreaks)));
 
 const save = async (): Promise<void> => {
     if (await switchTo(draft.value)) {

@@ -187,7 +187,7 @@ it(`sends each measure to where it is set: the box-wide ones to this page's sibl
     }
     expect(MEASURE_LINKS.get(`ai-notice`)).toEqual(tab(`access`));
     expect(MEASURE_LINKS.get(`credential-gates`)).toEqual(tab(`secrets`));
-    expect(MEASURE_LINKS.get(`areas`)).toEqual(page.sandboxSettings(`access`, { query: { section: `areas` } }));
+    expect(MEASURE_LINKS.get(`areas`)).toEqual(page.sandboxSettings(`access`, { query: { section: `shared` } }));
 });
 
 // Every action more than a read that an extension in this repository declares, as `<card id>.<action>`: what a daemon of

@@ -29,8 +29,8 @@ flowchart LR
 - The views read the runs (with main's failures and the owner steps), a run's job graph, and press forget and Fix through
   the backend (`api.backend`, `src/backendRoutes.ts`); against a daemon older than the backend they read the daemon's
   own routes instead (`src/backendCall.ts`). Rerun, cancel and dispatch are the forge's, answered by the daemon.
-- **Repair main's CI** (`autoRepair`, the extension's own setting, on by default; the sandbox's Agent tab switch until
-  2026-11-26, whose value the hand-over carried over): off, main's failure is only reported. On, main's fix agent owns
+- **Repair main's CI** (`autoRepair`, the extension's own setting, on by default; until 2026-11-26 the sandbox had its own
+  switch, which is gone): off, main's failure is only reported. On, main's fix agent owns
   the failure from its first failed job until a run of every failing workflow passes (since 2026-12-04): every later
   failure goes to it, whatever commit brought it, with no turn limit. A turn that fails or is cut off is set going again
   by itself after a wait that doubles from 2 minutes to an hour (`retryAt` on the failure); an agent gone, archived or
@@ -47,9 +47,18 @@ flowchart LR
   (`pushed`, `src/server/owner-steps/owner-steps.ts`). The main tree follows the remote by itself (the sandbox's
   `followOrigin`). A failing workflow a push does not run (a nightly) it dispatches on the main line after pushing. Off, its fix waits on
   its branch for the owner to land, commit and push, as every fix did before.
-- `agents ci` reads what main is known to fail on from the backend's `main_failures` tool, every turn's (`contributes.tools`),
-  through the turn's own shell door (`POST /tools/pipelines`), with what the sandbox's own test runs at main saw fail
-  from the daemon (`GET /ci/main/local`).
+- `agents ci` reads what main is known to fail on from the backend's `main_failures` tool through the turn's own shell
+  door (`POST /tools/pipelines`, which finds the extension's server by name though the turn mounts it inside the inbox),
+  with what the sandbox's own test runs at main saw fail from the daemon (`GET /ci/main/local`). An agent reads the same
+  text as the `ci` source of the one `inbox` server's `findings` (`contributes.tools.inbox`, the backend's `findings`
+  tool, which narrows by repository); no turn mounts a `pipelines` server since 2026-12-19.
+- **In the Inbox** (2026-12-19, extension API 2.81.0). The browser half registers each breakage as the host's CI finding
+  (`src/attention/inboxSource.ts`, `api.inbox`): every failing branch, failing main line and failed release, read by the
+  tile's own rule (`src/attention/attention.ts`, which now hands each breakage over whole: the fix agent speaking for it
+  and its newest failed run) for whose move it is. A row opens that run's graph in the side panel (the run side view),
+  or the board on its repository once the run has left the board's window; its press is the board's Fix on that run. The
+  board leaves the rail for the Inbox's tile, one glyph away at the Inbox's top; a host without an Inbox draws its own
+  tile.
 - Its manifest offers the "Fix failing CI" automation template (2026-11-26, from the sandbox's own catalogue): an agent
   woken by the core `ci` source the moment a branch that was passing breaks, for any repository, not only main.
 - Its manifest declares the **Pipeline fixes** job (`contributes.modelRoles`, `pipeline-fix`, suggested High;
@@ -111,8 +120,8 @@ flowchart LR
   agent that already tried, ends in Continue or Start over. Any other branch keeps "Fix with agent" on its failed run
   rows, except beside a landed fix (the next push measures it, which its chip says) or a step outside the repository. A
   landed fix never promotes Re-run: it is uncommitted in the workspace, and a re-run repeats the commit that failed.
-- The badge counts what CI owes the reader, not what is shown failing (`src/attention.ts`): a failure nobody is on, one
-  whose fix agent a person stopped (or an older daemon handed back), a fix waiting for an answer or a review, a landed fix
+- The badge counts what CI owes the reader, not what is shown failing (`src/attention/attention.ts`): a failure nobody
+  is on, one whose fix agent a person stopped (or an older daemon handed back), a fix waiting for an answer or a review, a landed fix
   still to push (a release's: to release again), a step outside the repository, a pushed fix nothing is measuring.
   Danger only for a failure with nobody on it; a step or a stall is a warning, the rest the ordinary tone. A failure a fix
   agent is working, one waiting on its allowance, one a run is measuring, and main's fix agent between its turns
@@ -196,7 +205,7 @@ flowchart LR
 - [src/extension.ts](src/extension.ts) — registers the rail view: when it shows, its badge and its warm-up query.
 - [src/PipelinesView.vue](src/PipelinesView.vue) — the board: repository picker, failing main lines, run rows.
 - [src/ciStreaks.ts](src/ciStreaks.ts) — when a branch counts as failing, and a release's failures apart from it.
-- [src/attention.ts](src/attention.ts) — what CI owes the reader, the rule behind the badge.
+- [src/attention/attention.ts](src/attention/attention.ts) — what CI owes the reader, the rule behind the badge.
 - [src/fixes/mainFailures.ts](src/fixes/mainFailures.ts) — a failing main line and its one fix agent, joined by the fixer's own id.
 - [src/runners/runnerFleet.ts](src/runners/runnerFleet.ts) — the Runners section's reading: which computers get a group, a runner's words and presses.
 - [src/graph/pipelineDag.ts](src/graph/pipelineDag.ts) — a run's flat job list turned into layers, cards and GitHub's order.

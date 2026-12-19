@@ -24,7 +24,7 @@ const USAGE = `netdisk — inspect, mount and unmount this sandbox's network dis
 
   --json                            machine-readable output for list/status
 
-Disks are configured by the sandbox owner under Capabilities ▸ Network disk.`;
+Disks are configured by the sandbox owner under Connections ▸ Network disk.`;
 
 const die = (message) => {
     process.stderr.write(`${message}\n`);
@@ -156,7 +156,7 @@ const main = async () => {
         }
         process.stdout.write(
             links.length === 0
-                ? "No network disks configured. The sandbox owner adds them under Capabilities ▸ Network disk.\n"
+                ? "No network disks configured. The sandbox owner adds them under Connections ▸ Network disk.\n"
                 : `${links.map(renderLink).join("\n")}\n`,
         );
         return;

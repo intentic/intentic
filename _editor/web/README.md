@@ -123,14 +123,28 @@ flowchart LR
   receipts and from the palette. It is never a section of one sandbox's screen: the trash holds every sandbox the
   account deleted, wherever it ran. Older `/devices#deleted` links redirect to the page. Restoring a sandbox reads
   only the platform and refreshes the account's registry.
-- **Access profiles and services.** Access ▸ Profiles names reusable access for people and service principals, including tool ceilings (each shelf, and which extensions' agent tools and skills a turn gets) and guest assistants. A role is narrowed by the profile that holds it, never on its card. Organisation profiles are read-only; only the owner writes sandbox profiles. Profile saves synchronize changed holder tiers with the platform after the daemon rewrite. Programs manages services, stewards and optional profiles; tokens and inbound links choose the service their work runs as. These controls stay hidden on daemons without the corresponding routes. A link already assigned a service cannot return to Owner through the current terms patch API.
+- **Shared access and bots.** Access ▸ Shared access names reusable access, held by people, bots and roles: folders, whether agents run, connections and secrets, AI accounts, tool ceilings (each shelf, and which extensions' agent tools and skills a turn gets) and the roles someone who only chats talks to. Simple asks for agents and folders and sums up the rest in one line; Advanced shows every picker (`useDetailLevel('access')`, shared with a person's panel). Folders are picked off the workspace tree and stored as areas (`features/sandbox/access/folders/`). A role is narrowed by the access that holds it, edited from the role's own Access tab, never on its card. Organisation accesses are read-only; the owner, Full access and People & access write the sandbox's own. Saves synchronize changed holder tiers with the platform after the daemon rewrite. Access ▸ Bots manages bots (stored as services), the person each acts for and its optional access; tokens and inbound links choose the bot their work runs as. These controls stay hidden on daemons without the corresponding routes. A link already assigned a bot cannot return to Owner through the current terms patch API.
 - **Where access ends.** Every place, press and read asks `useAccess` (`client/sandbox/access/`), the daemon's own check over the contract's route floors and the person's `/members/self`, before it is drawn or sent. The fetch layer answers a refusal it foresees itself, so nothing that would be refused is sent; a read refused that way is `locked`, never an error, and every refusal's message is the app's sentence from `accessWords`, not the daemon's. `components/access/` draws what the person meets: `AccessGate` where a place they cannot open would be, `AccessNote` over a place they can read but not change, and `AccessAsk`, which asks the owner (Access ▸ People lists the requests). `docs/architecture/access.md` has the rules.
 - **AI literacy notice.** When enabled in Sandbox ▸ Access ▸ People, every member, including guests, confirms the current notice before continuing. A new text opens it again. Maintainers can read the confirmation list. The default is off.
 - **Removing a sandbox.** The sandbox's logo at the top of the rail opens its settings, and on Home each tile's menu has
-  Settings for another one; there is no trash on either. Remove, or Leave for a member, is the last card on Sandbox ▸ Overview, and the
+  Settings for another one; there is no trash on either. Remove, or Leave for a member, is the last card on Sandbox ▸ Overview's Advanced side, and the
   gates that stand in for a sandbox whose settings cannot open (never came up, refuses this account, too old) offer it at
   their foot. Every press asks the shell's one dialog (`models/sandbox/removeSandbox.ts`,
   `features/sandbox/gates/removal/RemoveSandboxHost.vue`), so removing the sandbox on screen keeps its dialog.
+- **Three answers, then Advanced.** Almost every setting of a sandbox follows from three answers, asked when it is made
+  and kept at the top of Sandbox ▸ Overview (`features/sandbox/overview/answers/`): how it runs (hands-off or hands-on,
+  which also answers what becomes of finished work and of a turn that breaks), how careful its agents are (the guardrail
+  posture, with a count of its exceptions), and what it reaches (its connections, with those that need a look). The Add
+  sandbox dialog asks the first two on one screen, the recommended answers preselected (`parts/sandbox/PostureChoice.vue`
+  beside `ModeChoice.vue`); a Secure pick is held in that browser until the new sandbox answers
+  (`models/sandbox/guardrails/heldPosture.ts`). Overview, Agent and Guardrails open on their Simple side: Overview the
+  three answers and anything that needs the reader, Agent what those answers decide (finished work, a broken turn, an
+  agent's questions, night hours, each linking to where it is set), Guardrails the posture and its exceptions. Everything
+  else is the page's Advanced side, one Simple | Advanced switch beside the title, kept per page and device
+  (`parts/sandbox/pageDetail.ts`: `usePageDetail(page, label, anchors)`; a hub page hands the switch to the hub's head
+  through `workbench/hub/hubHead.ts`). A search answer or link to a setting only Advanced shows opens Advanced. Another
+  page adopts it with the same call and its own name. The older per-section switch (`DetailSwitch.vue`,
+  `useDetailLevel`) follows the page's level where a page has one.
 - **Sandbox logo.** The owner presses the logo on Sandbox ▸ Overview to upload an image, stylize it with a preset icon in the sandbox's color, or remove it. The styling dialog previews the result and saves only on Save. Presets are ordinary SVG data-URL images, so the same logo appears in every sandbox list and rail; reopening the dialog restores its icon.
 - **Which sandbox a chat talks to.** The chat's title bar (`features/chat/tabs/ChatTabs.vue`) shows the open sandbox's logo, or its initial, half-transparent before the title. A sandbox has no colour of its own (removed 2026-12-04, after a tinted rail, an edge stripe, a glow and a drawn vine all fought the grey around them): the rail, the wallpaper, the composer and the browser tab wear the look's own colours, and a sandbox is told apart by its logo. The platform row's `color` field is no longer read or written by the editor. There is no personal accent color (removed 2026-11-24).
 - **Keyboard shortcuts per platform.** Every built-in command declares its chord once (`workbench/commands/builtinCommands.ts`),
@@ -185,6 +199,29 @@ flowchart LR
   rail tile, the page or the control itself, the closest one on screen leading (`features/tour/`). The list is never
   offered on a sandbox where work has already landed, so nobody who is past their first run meets it. `?mode=fresh`
   in `_site/demo` shows it.
+- **Inbox.** One rail destination for every problem found in the work (`features/inbox/`, a core rail view in
+  `core-views/coreViews.ts`, 2026-12-19): the sources extensions register with `api.inbox` (the forges' issues and pull
+  requests, CI, PostHog, the owner's users' bug reports and other sandboxes'), drawn in one row grammar (`InboxRow.vue`:
+  the source's glyph in its severity's ink, whose move, the agent's chip, the run button), grouped by whose move it is
+  and narrowed by source (`?source=`). Its tile counts what is the owner's move, toned by the worst of it, with agents at
+  work as the running mark (`inboxSources.ts`, tested). A row opens its source's own view; a registered source's view
+  leaves the rail (`sectionTiles.ts`) and is a glyph at the Inbox's top. One press per page is bright, the topmost
+  trouble nobody is on. A press runs in the operations ledger (`inbox/fix/<row>`), so it outlives the row and the page;
+  a refusal shows on the page's strip, or as a receipt when nobody is watching. Asks (waiting for a person's yes) are
+  not drawn here.
+- **Asks.** One rail destination for everything waiting on a person's answer (`features/asks/`, a core rail view in
+  `core-views/coreViews.ts`, 2026-12-19, in the judge band where the Approvals tile was): open needs, turns parked in
+  their chats, held automation wakes, access requests and workspace extensions waiting, read from the editor's own
+  stores (`useAsks.ts`), and what extensions register with `api.asks` (`askSources.ts`; the approvals extension's posts,
+  actions and hook sets). One shape to filter, order and count them by (`asksList.ts`, tested): a filter per kind in
+  the page's rail (`?filter=`, remembered), what an agent is stopped on first, then broken, then oldest. One line is open
+  at a time (`?ask=`), drawn with the chat dock's own parts: a need as its `NeedCard`, a parked turn as `ChatAskChild`
+  (a permission answered in place, a plan or question opening its chat beside), an extension's ask as a `ChatCard` with
+  its presses in the operations ledger (`asks/<key>`); the next opens once it is answered. The tile
+  (`sectionTiles.ts`) counts only what no other tile counts: a conversation's waits stay on the Agents tile, so access
+  requests and waiting extensions left the sandbox chip for it (docs/architecture/needs.md, "Asks"). A registered
+  source's view leaves the rail and is a glyph at the page's top, beside the standing answers (Guardrails exceptions,
+  Access ▸ Allowed).
 - **Messages.** A page of its own on the rail, `/messages/<contact>` (`features/messages/`),
   drawn as a messenger: its tile (`sectionTiles.ts`, always on the rail) is badged with unread threads, waiting contact
   requests and contact tasks waiting for an Allow; the contacts are the split's index, the most recently active first, and
@@ -218,9 +255,9 @@ flowchart LR
   own address (`HubTab.parts`, `workbench/hub/HubLayout.vue`); every one is still a palette destination by name. They
   hold what the whole box does with what passes through it, each a page that sets it: Data protection (below), Privacy
   shield (`features/sandbox/privacy-shield/`: the shield, its trusted providers, and Intentic's product analytics),
-  Guardrails (`features/sandbox/guardrails/`: the guardrail posture, Comfort or Secure, and how many answers differ from
-  it, then every use case grouped by the question a reader brings, from in the sandbox to money, each following the
-  posture or set on its own, through the `guardrails.*` routes ([guardrails.md](../../docs/architecture/guardrails.md));
+  Guardrails (`features/sandbox/guardrails/`: the guardrail posture, Comfort or Secure, and one list of its exceptions,
+  each with a Remove, then on the Advanced side every use case grouped by the question a reader brings, from in the
+  sandbox to money, each following the posture or set on its own, through the `guardrails.*` routes ([guardrails.md](../../docs/architecture/guardrails.md));
   the policy the safety judge reads while commands ask; per service an answer for its outward actions, the item
   `outward.actions:<service>.*`, over the actions the enabled extensions declare as the daemon serves them,
   `settings.outwardActions`, or an older daemon's fixed list, with a stricter `settings.actionRules` key still said;
@@ -410,7 +447,7 @@ flowchart LR
   A failed read is said as a failure, never as an absence or a default. Only a `ready` read can say something is not
   there: the read models (`usePanels`, `useCapabilities`, `useExtensions`, `usePublicOutbox`) hand out their `loaded`,
   not a "fetched or failed" flag, so the rail keeps the tiles it remembers, an extension page and Preview say the read
-  failed with a retry, and Capabilities leaves an address alone while its list is unread. A page that would otherwise
+  failed with a retry, and Connections leaves an address alone while its list is unread. A page that would otherwise
   draw schema defaults (Retention, Guardrails) or an empty drawing (Map) sits behind an `<Await>` of its read. A try a
   failed read makes by itself (an interval, a push) keeps the failure on screen; only a retry the person presses is a
   wait again (`useLoaded`, with `useSandboxQuery` keeping the failure through vue-query's reset).
@@ -662,7 +699,7 @@ flowchart LR
   logo on top, which opens the Menu page (what the sandbox needs, switching sandboxes, who is here), then the sections
   the desktop rail would keep (`shell/rail/railSplit.ts`: the permanent ones, the ones pinned on this phone, any while
   it badges), at a finger's size (`phoneRailFrame` in `shell/rail/railFrame.ts`), a More tile whose sheet holds every
-  other section with its pin, the terminal, the Sandbox hub and adding a capability (`shell/rail/phone/PhoneRailMore.vue`),
+  other section with its pin, the terminal, the Sandbox hub and Connections (`shell/rail/phone/PhoneRailMore.vue`),
   and at the foot the desktop's own avatar control (`shell/AccountPanel.vue`: Settings, Discord, sign out). The rail never
   scrolls: drawn whole it was thirteen unlabelled tiles that did (2026-11-23). With more than one sandbox to go to, the
   sandboxes run along the board's foot instead (`shell/rail/phone/PhoneSandboxBar.vue`), the open one plated among them
@@ -689,7 +726,11 @@ flowchart LR
   and Finished in the second; from 56rem it is three, and from 66rem three whatever the lanes hold (a 1600px screen
   beside the chat at its default width). Card titles are the chat's 12px. On a desktop a card's header keeps only its filing press
   (archive, close or restore) and one ⋯. The ⋯ opens the same menu a right-click does, and the card's other presses
-  (rename, add a reaction, review) are rows in that menu. A touch screen too wide to count as a phone, such as a
+  (rename, add a reaction, review) are rows in that menu. That menu, an agent page's session menu and the chat list's
+  row menu are one definition (`models/fleet/presses/agentMenu.ts`, its presses in `useAgentMenu.ts`): every row reads
+  the same in each, and a surface adds only what its own UI answers (a rename field, the reaction picker, the hand-over
+  dialog, the discard confirm, closing a tab) and leaves out what it already draws (the page's Land, its name chip).
+  _2026-12-19: three menus had drifted apart, the same row worded three ways and placed in three orders._ A touch screen too wide to count as a phone, such as a
   tablet, shows the ⋯ without hover. _2026-10-15: three columns from 48rem, with a hidden 30px seat per press, left a
   card's title some 60px on a small laptop._
 - **The agents board squeezed by a wide chat.** The chat may take 95% of the window, so a stacked board can narrow to a
@@ -723,7 +764,7 @@ flowchart LR
 - **The rail and its tools.** The rail's tiles are places a reader goes. What the sandbox is running sits at the folded
   rail's foot instead, over the account, as small tool tiles quieter and shorter than a section's
   (`shell/rail/tools/`): the terminal's toggle (always there for a developer) and Browsers (always there; behind it the
-  live apps that answer, the agents' open browsers and the windows on the sandbox's desktop, since all three are tabs
+  app previews that answer, the agents' open browsers and the windows on the sandbox's desktop, since all three are tabs
   of one view). Neither moves: what changes is one dot in the corner, grey while something is live, amber while an agent
   waits on the reader; the count and the words are the hover card's. A standing state (a port open to the internet, a
   connected tunnel, the sandbox near a limit with geek metrics on) is a tile above them only while it holds, and the
@@ -757,14 +798,23 @@ flowchart LR
   the file, and typing to an agent while its preview updates needs both on screen. References from the side panel's
   own chat open beside, not in the main area as a side chat does in an IDE: that would let one click replace the
   section the rail picked._
-- **Browsers.** Everything live the sandbox shows is a tab of one view at `/browsers` (`shell/browsers/`): the live
-  apps its dev servers and forwarded ports serve, framed straight from them in the reader's own browser
-  (`features/preview/PreviewTab.vue`); the windows of its own Chromium, streamed (`features/browsers/`); and its
-  desktop and each window on that desktop, streamed and cropped to the window (`features/desktop/DesktopTab.vue`,
-  addressed `desktop://` and `app://<program>`). The strip leads with the reader's pins (apps, desktop, windows), set off
+- **Apps.** Every app the repositories declare (`.intentic/run.json`, or what Start finds) is a row of one view, the
+  rail's Apps tile at `/ext/run` (`features/run/`, a core view: `core-views/coreViews.ts`): a lane for the sandbox, then
+  one per connected computer. The sandbox's lane also lists what it serves that no file names, a port forwarded or left
+  running for the person and a monorepo's `_apps/` instance. A row runs and stops its app; a running sandbox app's row
+  opens its preview (a Browsers tab, below) and opens to its details, its address, ports and Share, the one call site
+  of sharing an app (`models/runs/shareApp.ts`). Every port the sandbox listens on is Sandbox ▸ Ports, linked from the
+  view's header.
+  _2026-12-19: the Run tile became Apps, one noun where the owner met panels, run targets, live apps, Ports and "See
+  it". Its id stays `run`, so pinned tiles and links keep working, and the Browsers launcher stopped listing apps._
+- **Browsers.** Everything live the sandbox shows is a tab of one view at `/browsers` (`shell/browsers/`): the windows
+  of its own Chromium, streamed (`features/browsers/`); its desktop and each window on that desktop, streamed and
+  cropped to the window (`features/desktop/DesktopTab.vue`, addressed `desktop://` and `app://<program>`); and the
+  previews of the apps Apps opened, framed straight from their servers in the reader's own browser
+  (`features/preview/PreviewTab.vue`). The strip leads with the reader's pins (apps, desktop, windows), set off
   by a hairline from the web pages of the window in front; what a tab is shows in its glyph and the glyph's colour (a
-  live app's eye is green while it answers, blue while it starts), never a word beside its title. The + opens a
-  launcher of all of it, and the start page offers the same. The toolbar is the browser's, with whatever the tab in
+  app preview's eye is green while it answers, blue while it starts), never a word beside its title. The + opens a
+  launcher (a web tab, the way to Apps, the desktop and its windows), and the start page offers the same. The toolbar is the browser's, with whatever the tab in
   front owns teleported into it (an app's Start and Stop, the hand on the desktop), and a phone frame for an app or a
   web page (`emulate` on the browser's socket). The view is one panel per window above the router
   (`shell/window/PoppablePanels.vue`), moved between `/browsers`, the side panel and a window of its own, never
@@ -942,7 +992,7 @@ One word per idea on screen and in code. The retired spellings are refused by
 | Word | Means |
 | --- | --- |
 | slot | An empty element a mounted surface publishes for a panel to teleport into (`workbench/window/panelSlots.ts`) |
-| pin | A Browsers tab that is the reader's own rather than a web page of one of the open windows: a live app, the desktop, a window on it (`workbench/browsers/browsersSurface.ts`) |
+| pin | A Browsers tab that is the reader's own rather than a web page of one of the open windows: an app's preview, the desktop, a window on it (`workbench/browsers/browsersSurface.ts`) |
 | docked | A panel living in the main window, as opposed to floating in a window of its own (`floating.ts`) |
 | rail tools | The small tiles at the folded rail's foot, over the account: the terminal and Browsers always, a standing state (a public port, a tunnel, a figure near its limit) while it holds, the wake word and an outage in either rail (`shell/rail/tools/`). Not a status bar: there is none since 2026-11-10 |
 | board metrics | The geek metrics' three meters in the Agents board's header, whose press opens their readout as a popover (`features/agents/metrics/BoardMetrics.vue`). A phone draws none |
@@ -951,7 +1001,7 @@ One word per idea on screen and in code. The retired spellings are refused by
 | quick bar | The tucked chat's pill over the foot of the page, which opens into a scratch pad: the chat's own composer alone, open while the reader is in it (`ChatQuickBar.vue`, `chatPanelLayout.ts` `chatParked`). Open, a header names the chat and its last words and brings the chat out of its bookmark; it draws no transcript, and a card waiting on the reader turns the pill into that way out. Not drawn while the chat is in a window of its own |
 | tucked chat | The chat folded into a bookmark halfway down the window's right edge (`shell/side/ChatTucked.vue`, `chatPanelLayout.ts` `chatTucked`): by dragging its edge past half a pane or its header's ». It takes no width, so the page and its bar run to the window's edge. Its composer moves into the quick bar meanwhile; the bookmark, the quick bar's header or a board card's press brings the chat back. What was opened beside, tucked away too, rides in the same bookmark, its tabs' icons over the chat's press (`SideBookmark.vue`); only beside a chat standing open are tucked tabs a strip of icons, between the page and the chat (`sideLayout.ts` `sideTuckedStrip`), so nothing stands as a strip under the desktop app's ✕. With a window of its own, the only way to put the chat out of sight: it has no other home than the right of every page since 2026-11-23, when /chat became a redirect to the Agents board beside it |
 | send later | When a message goes, when not now: a time, or once another agent's work lands (`models/conversations/drafts/sendLater.ts`). The send is a split button: its press (and Enter) sends now, its caret opens the menu, hours first (the next twelve whole hours), a day of one's own and another agent's land behind their rows (`ComposerSendLater.vue`); a pick there is the send, booked for then. A booking the words came back with (Edit) or typed at `@send:` shows on the press, which books it again. Booked messages wait in the conversation's queue, each on its own time, drawn as scheduled with its own Change and Send now (`models/conversations/drafts/bookings.ts`) |
-| land when done | A conversation's own answer to whether its finished work lands by itself, the board menu's "Land automatically" reached from the composer (`features/chat/composer/composerLanding.ts`); a chat not on record yet carries it on its opening message |
+| land when done | A conversation's own answer to whether its finished work lands by itself, given in its composer, the one place a conversation sets it (`features/chat/composer/composerLanding.ts`): a row of the composer's More while it follows the sandbox's, a pill on the row once it is its own; a chat not on record yet carries it on its opening message |
 | quick look | A card a hover raises: a home tile's preview, a bigger picture, an attached file's first lines |
 | peek | A tab opened as a look, which closes when the reader moves on unless kept (`Conversation.peek`, the side panel's `peek`), and nothing else. A board card's press opens its chat as one; the board offers no Keep open of its own, being the list of chats |
 | side panel | The desktop shell's right-hand column: what the reader opened beside the section the rail put in the main area, one tab each, beside the chat unless the chat is in a window of its own (`shell/side/`). Not the Workspace's second editor pane, which is its companion pane |
@@ -961,6 +1011,13 @@ One word per idea on screen and in code. The retired spellings are refused by
 | fresh session | A new chat on an agent's work without its conversation, for a code review, a test or the reader's own ask (`models/fleet/freshSession.ts`): started from the card's and the session's menus or the card's **Start one**, its strip over the composer (`ChatFreshDraft.vue`) and its transcript's top line (`ChatFreshLine.vue`). It hangs under the origin's card with a kind tag (`childLook.ts`), and the origin's card carries one marker per kind of check that ran on its work, in words (`parts/fleet/WorkAssurance.vue`, `freshSession.checksOf`); the kinds are one table (`freshKinds.ts`) |
 | cover | One file name read in every folder (README.md, package.json): the explorer tree lists folders alone and marks those holding it, and the home shows the current folder's copy in place of its tiles (`features/workspace/home/homeCover.ts`); on screen, "Show README.md in every folder" |
 | gallery | The home drawing a folder's pictures and videos as themselves, in justified rows: each keeps its proportions, every row but the last fills the pane, and the name stays under each (`features/workspace/home/gallery/homeGallery.ts`). A selected picture wears a ring round the picture itself, not a card round picture and name; a caption too narrow for its name gives up the start every name in the group shares first, then is cut in its middle, and a video's says no extension, its play badge saying what it is. The folders above it are the home's one-line chips (`HomeChip.vue`), as in every folder: there a folder or a file with nothing inside to show is a chip, a file read from its start is a card with a miniature of that start (`HomeCard.vue`), and a picture shows itself. On by itself where two of every three files are pictures or videos, and the reader's to switch per folder on the home's bar, beside a size slider (`galleryChoice.ts`). Rows are laid out from each file's box read off its header by the daemon (`workspace.dimensions`), and a video shows a frame the daemon cut with ffmpeg rather than its first, so a film opening on a fade is not a white card |
+
+Over the box stand at most one strip at a time (`features/chat/composer/strips/composerStrips.ts`): an armed edit, a
+`/` command's answer, the dock, whether the chat can send, a fresh session's draft, the queue, a machine with room, the
+extensions' status, in that order, the most pressing alone against the box and the rest behind a quiet "2 more" over it
+that opens them above it. It is the composer row's own rule carried up: a control left at its default waits in More
+(`composerMore.ts`), which holds who reads a new chat too, its pill on the row only once pressed away from the house's
+start. A full board card says one notice at a time by the same rule (`features/agents/board/cards/face/cardNotice.ts`).
 
 Everything there is to press over the composer stands in one dock (`features/chat/panel/dock/`): a line each
 (`ChatDockRow`), whoever draws it, each a soft tile a hair apart with no stroke anywhere. A line is its glyph in the colour of whose move it is (accent while the agent waits on
@@ -1124,7 +1181,7 @@ shared link keep the rail as it was. Three rules hold it together (`models/sandb
   docked the chat to the side whatever the reader kept. The rail's own tools are a sandbox's, so unrolled they are in
   the bookmark with its sections.
 
-The bookmark lists the home conversation, every section the folded rail offers on it or behind More, and Capabilities, each with the badge its tile wears, and marks the view on screen. A pick shows that view and is kept on
+The bookmark lists the home conversation, every section the folded rail offers on it or behind More, and Connections, each with the badge its tile wears, and marks the view on screen. A pick shows that view and is kept on
 this device as what Home's bare address opens on. The change of rail is played rather than swapped
 (`shell/rail/railMorph.ts`, the plan in `railFlights.ts`): each sandbox flies between the switcher or its circle in the
 cluster and its tile, and each section tile between its place and the bookmark. Parts name themselves with
@@ -1223,4 +1280,5 @@ The Conversation checkouts page lists every conversation's checkout from the las
 daemon allows it now (free its build output, free the checkout, move a leftover nobody owns to the trash, or free every
 landed one at once). A press writes the row's new standing into the report (`checkoutsView.ts afterPress`) instead of
 scanning again, since a scan reads every file. A board card marks a checkout of 1 GiB or more with its size, linking to
-the card (`CardDiskUse.vue`).
+the card (`CardDiskUse.vue`), one of the card's notices: behind a failure, work taken out of the tree or work that
+went where nobody lands it, it waits in the card's "more" (`cardNotice.ts`).

@@ -8,9 +8,8 @@ import type { TurnRole } from "./roles.js";
 // intention; it doesn't stop a shell, which computes its own paths (that's what `shell` gates). Hooks fire under
 // bypassPermissions, the only layer left for an unattended turn. Only paths inside the workspace are judged.
 
-// Tools that read a path the fence still bounds, beyond the editing ones. The hashline read is here because with the
-// hashlineEdits setting on it is how a turn reads for an edit; leaving it out would let a fenced role read anywhere.
-const READ_TOOL_NAMES = ["Read", "Glob", "Grep", "mcp__hashline__read"] as const;
+// Tools that read a path the fence still bounds, beyond the editing ones.
+const READ_TOOL_NAMES = ["Read", "Glob", "Grep"] as const;
 
 // Tools that change a file; the `sandbox` switch gates editing config, not reading it. One list with every other hook
 // that listens for an edit (rules/edit-tools.ts), so a tool added there is fenced here without a second edit.

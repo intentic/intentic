@@ -11,7 +11,7 @@
 //!   required, `allow.control` and the person's pause gating input ([`crate::daemon::Daemon::screen_input_allowed`]),
 //!   the socket counted as a person (`view` or `control`) so the status, the notice and the drops cover it.
 //! - Peer connections: one UDP port for every screen, full ICE, its server-reflexive candidates from the STUN servers
-//!   the sandbox names (`iceServers` in the configuration, the `remoteIceServers` setting), started on the first
+//!   the sandbox names (`iceServers` in the configuration), started on the first
 //!   screen's first viewer.
 
 pub mod platform;
@@ -669,7 +669,7 @@ async fn close(mut socket: axum::extract::ws::WebSocket, why: &str) {
 
 /// Starts the peer port once, on the first screen's first viewer: full ICE on an ephemeral UDP port, its host candidate
 /// the interface the route out leaves from, its server-reflexive ones from the STUN servers the uplinks name then (the
-/// sandbox's `remoteIceServers`, which the agent writes into each uplink). One port serves every uplink, so an uplink
+/// sandbox's ICE servers, which the agent writes into each uplink). One port serves every uplink, so an uplink
 /// whose sandbox named none still gets another's reflexive candidates; with none named anywhere, host candidates only.
 /// A port that cannot start leaves every viewer on its socket, which carries everything.
 async fn start_rtc(daemon: &Daemon) {

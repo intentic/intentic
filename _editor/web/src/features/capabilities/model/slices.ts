@@ -4,6 +4,7 @@ import type { IconName } from "@intentic/ui";
 import { t } from "@intentic/ui/i18n";
 import type { CapabilityScope } from "../connect/CapabilityRail.vue";
 import { categoryHint, categoryLabel } from "../../../models/capabilities/catalogCopy";
+import { isConnection } from "../../../models/capabilities/connections";
 import { CATEGORY_ICONS } from "../../../models/capabilities/tiles";
 
 // The catalog's slices: every tile with the facts the rail, the grid and the Connected slice read, the rail's rows,
@@ -18,20 +19,32 @@ export interface CatalogTile {
     readonly recommendation: CapabilityRecommendation | undefined;
 }
 
+// Not a tile: what is no connection (models/capabilities/connections.ts `isConnection`), an older sandbox's link card,
+// which the Messages page lists with the contacts, and the two git installs, which Sandbox ▸ Extensions lists and adds
+// (2026-12-19). Their entries stay in the catalog: the chat card that pairs two of the owner's sandboxes, an agent's ask
+// and an older link still open them.
 export const catalogTiles = (
     entries: readonly CapabilityCatalogEntry[],
     capabilities: readonly CapabilitySummary[],
     recommendationFor: (tile: string) => CapabilityRecommendation | undefined,
 ): CatalogTile[] =>
-    entries.map((entry) => {
+    entries.filter((entry) => isConnection(entry.kind)).map((entry) => {
         const instances = instancesOf(entry, capabilities);
         return { entry, instances, connected: instances.length, recommendation: recommendationFor(entry.id) };
     });
 
-// The slices the rail offers beyond categories, and the spelling of "no slice at all".
-export const ALL = ``;
+// The slices the rail offers beyond categories. No slice named (``) is the page's own choice: what is connected, once
+// anything is, else the catalog (`activeScopeOf`).
+export const ALL = `all`;
 export const CONNECTED = `connected`;
 export const RECOMMENDED = `recommended`;
+// The computers this sandbox reaches: the Devices board, a filter of this page with an address of its own (`/devices`).
+// Not `devices`, which is the catalog's category of the tiles that connect one.
+export const MACHINES = `machines`;
+
+// Categories only Advanced lists: an MCP server of your own, a model endpoint, a local model. Their tiles still open by
+// address, and a filter's words still find them.
+export const ADVANCED_CATEGORIES: ReadonlySet<string> = new Set([`extend`]);
 
 const scopeOf = (key: string, label: string, icon: IconName, subset: readonly { connected: number }[]): CapabilityScope => ({
     key,
@@ -42,20 +55,35 @@ const scopeOf = (key: string, label: string, icon: IconName, subset: readonly { 
 });
 
 export interface RailScopes {
+    // The catalog's head, every tile there is to connect, above its categories.
     readonly all: CapabilityScope;
-    // All, then a cross-cutting row only once it holds something, not as a promise of an empty page.
+    // What is here, each row only once it holds something, not as a promise of an empty page: Connected, the Devices
+    // board, Recommended.
     readonly pinned: readonly CapabilityScope[];
     // A category with no tiles is not a row; several stay empty until the extension that fills them is enabled.
     readonly categories: readonly CapabilityScope[];
 }
 
-export const railScopes = (tiles: readonly CatalogTile[]): RailScopes => {
+export interface RailOptions {
+    /** How many computers the Devices board holds; undefined for a reader it is not offered to. */
+    readonly machines?: number | undefined;
+    /** Whether the page is at Advanced, which lists the categories only it lists. */
+    readonly advanced?: boolean;
+}
+
+/** The tiles the page's level lists: Simple leaves out the categories only Advanced lists. */
+export const tilesAtLevel = (tiles: readonly CatalogTile[], advanced: boolean): readonly CatalogTile[] =>
+    advanced ? tiles : tiles.filter((tile) => !ADVANCED_CATEGORIES.has(tile.entry.category));
+
+export const railScopes = (allTiles: readonly CatalogTile[], { machines, advanced = true }: RailOptions = {}): RailScopes => {
+    const tiles = tilesAtLevel(allTiles, advanced);
     const all = scopeOf(ALL, t(`capabilities.slices.all`), `bolt`, tiles);
-    const connected = tiles.filter((tile) => tile.connected > 0);
+    // Every connection, whatever the level: Simple narrows what there is to add, never what is there.
+    const connected = allTiles.filter((tile) => tile.connected > 0);
     const recommended = tiles.filter((tile) => tile.recommendation !== undefined);
     // Counts connections, not tiles: one tile can hold several (two Reddit accounts, three SSH boxes).
-    const connections = tiles.reduce((total, tile) => total + tile.connected, 0);
-    const pinned = [all];
+    const connections = connected.reduce((total, tile) => total + tile.connected, 0);
+    const pinned: CapabilityScope[] = [];
     if (connected.length > 0) {
         // Counts connections so its number matches the list it opens; `tiles` keeps the capability count for the tooltip.
         pinned.push({
@@ -65,6 +93,17 @@ export const railScopes = (tiles: readonly CatalogTile[]): RailScopes => {
             total: connections,
             connected: connections,
             tiles: connected.length,
+        });
+    }
+    // Always there for a reader it is offered to, empty or not: the board is where a first computer is added.
+    if (machines !== undefined) {
+        pinned.push({
+            key: MACHINES,
+            label: t(`sandbox.words.devicesSection`),
+            icon: `desktop`,
+            total: machines,
+            connected: machines,
+            counts: t(`capabilities.capabilityRail.computers`),
         });
     }
     if (recommended.length > 0) {
@@ -77,9 +116,12 @@ export const railScopes = (tiles: readonly CatalogTile[]): RailScopes => {
     return { all, pinned, categories };
 };
 
-// An unknown slice (stale link, or Connected once empty) falls back to All rather than a blank grid.
+// No slice named, an unknown one (a stale link, Connected once empty, a category Simple does not list) falls back to
+// Connected while anything is connected, else to the catalog, rather than a blank grid.
 export const activeScopeOf = (scopes: RailScopes, key: string): CapabilityScope =>
-    [...scopes.pinned, ...scopes.categories].find((scope) => scope.key === key) ?? scopes.all;
+    [...scopes.pinned, scopes.all, ...scopes.categories].find((scope) => scope.key === key && scope.key !== MACHINES) ??
+    scopes.pinned.find((scope) => scope.key === CONNECTED) ??
+    scopes.all;
 
 // Tiles a slice covers; Connected renders them as connection rows instead (connectionRows). Anything else is a category.
 export const tilesInScope = (tiles: readonly CatalogTile[], key: string): readonly CatalogTile[] => {

@@ -63,7 +63,7 @@ export const tokenFailure = (connection: Connection, mode: Credential["mode"], e
     if (error === "invalid_grant" && mode === "platform") {
         return [
             `Google no longer accepts the sign-in on "${who}": it was revoked (at myaccount.google.com, by a password change, or by an admin) or went unused for six months.`,
-            `Press Reconnect on its card under Capabilities.`,
+            `Press Reconnect on its card under Connections.`,
         ].join(" ");
     }
     if (error === "invalid_grant" && mode === "user") {

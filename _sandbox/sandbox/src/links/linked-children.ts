@@ -44,7 +44,7 @@ import {
 } from "./contact-children.js";
 import { LINK_CONVERSATION_PREFIX } from "./link-tasks.js";
 import { answeringWire, createLinkBackoff, type LinkBackoff, nextRetry } from "./link-backoff.js";
-import { cardDestination, type PersonRoutes, personDestination, targetFor, unreachedWords } from "./linked-destinations.js";
+import { cardOrPersonDestination, type PersonRoutes, personDestination, targetFor, unreachedWords } from "./linked-destinations.js";
 
 // THE ASKING SIDE OF A LINK: a task this sandbox's agent handed to another of the owner's sandboxes (`delegate`), kept on
 // the parent's roster as a `linked` subagent so `wait`, `send`, `answer` and `cancel` reach it the way they reach a child
@@ -366,10 +366,11 @@ const contactEngineOf = (engine: Engine, sends: ContactSends): ContactEngine => 
 });
 
 const delegate = async (engine: Engine, parent: ChildParent, ask: DelegateAsk): Promise<ChildSpawnResult> => {
-    // A contact this conversation may use goes first (contact-children.ts), then a person route or a link card.
+    // A contact this conversation may use goes first (contact-children.ts), then a person route or a link card: asked for
+    // as the person, their route; otherwise an older sandbox's card by that name, else the person's route after all.
     const where =
         (await contactDestination(engine.deps.contacts, engine.deps.capabilities, parent.conversationId, ask)) ??
-        (await (ask.via === "person" ? personDestination : cardDestination)(engine.deps, parent.conversationId, ask.to));
+        (await (ask.via === "person" ? personDestination : cardOrPersonDestination)(engine.deps, parent.conversationId, ask.to));
     if ("refused" in where) {
         return { ok: false, message: where.refused, ...opt("open", where.open) };
     }
@@ -416,7 +417,7 @@ const delegate = async (engine: Engine, parent: ChildParent, ask: DelegateAsk): 
     await startFollowing(engine, child, asked.value, held ? "pending" : "running");
     engine.deps.logger.info({ child: id, parent: parent.conversationId, link: stored.link, remote: stored.remote }, "linked task: handed over");
     const note = held
-        ? `Handed to "${stored.sandbox}", where it waits for that sandbox's owner to allow it: its Access, Programs, Linked sandboxes has the Allow, and turning off "Ask me first" there lets the link's next tasks start at once.`
+        ? `Handed to "${stored.sandbox}", where it waits for that sandbox's owner to allow it: its Messages page lists it under Older sandboxes with the Allow, and turning off "Ask me first" there lets the link's next tasks start at once.`
         : `Handed to "${stored.sandbox}", which is working on it in its own conversation${stored.person === undefined ? "" : ` for ${stored.person}, who reads it there`}. ${linkedLandingWords(stored.sandbox)}`;
     return { ok: true, id, note: `${note} Supervise it with wait(target: "${id}").` };
 };

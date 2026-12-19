@@ -9,7 +9,7 @@
         "readAt": "read {when}",
         "neverRead": "not read yet",
         "reading": "Reading issues and pull requests…",
-        "noRepos": "Connect GitHub or GitLab on the Capabilities page, and the open issues and pull requests of the workspace's repositories show here.",
+        "noRepos": "Connect GitHub or GitLab on the Connections page, and the open issues and pull requests of the workspace's repositories show here.",
         "connect": "Connect GitHub",
         "allClear": "No issue or pull request needs you right now.",
         "nothingOpen": "Nothing is open.",

@@ -17,6 +17,7 @@ import type { RunThrough } from "../../models/run-settings/useRunThrough";
 import { startingMode } from "../../../../models/conversations/run/turnDefaults";
 import type { Conversation } from "../../../../models/conversations/session/conversation";
 import type { ChatMessage } from "../../../../models/conversations/transcript/transcript";
+import { useSealHouse } from "../../../../models/conversations/seal/useSealHouse";
 
 // The composer's row of controls for one pane: which pills ride the row and which wait in the overflow (where the
 // conversation runs among them: a chip once it is placed elsewhere, an overflow row while it is here), what each pill
@@ -50,9 +51,9 @@ export const placeConversation = (
 // Somewhere other than this sandbox: the one placement that rides the row, since it is not the default.
 const placedElsewhere = (conversation: Conversation): boolean => conversation.runner.value !== undefined || conversation.box.value !== undefined;
 
-// What each overflow row opens: the flag of the panel that owns the choice, or, for the two with nothing to pick, the
-// press itself (writing as the agent arms; landing turns the other way).
-const openersOf = (flags: Record<Exclude<ComposerControl, `land`>, Ref<boolean>>, toggleLanding: () => void) =>
+// What each overflow row opens: the flag of the panel that owns the choice, or, for the three with nothing to pick, the
+// press itself (writing as the agent arms; landing and who reads it turn the other way).
+const openersOf = (flags: Record<Exclude<ComposerControl, `land` | `seal`>, Ref<boolean>>, toggleLanding: () => void, toggleSeal: () => void) =>
     ({
         mode: () => {
             flags.mode.value = true;
@@ -63,6 +64,7 @@ const openersOf = (flags: Record<Exclude<ComposerControl, `land`>, Ref<boolean>>
         startFrom: () => {
             flags.startFrom.value = true;
         },
+        seal: toggleSeal,
         role: () => {
             flags.role.value = true;
         },
@@ -101,6 +103,15 @@ interface PaneFacts {
     readonly remote: boolean;
     readonly placeable: boolean;
     readonly landing: ReturnType<typeof useComposerLanding>;
+    readonly seal: SealReading;
+}
+
+// Whether a new chat starts private (ComposerSealPill): offered while the house lets it be and nothing has been sent,
+// answered by the reader's own press, else by the house's start for them.
+interface SealReading {
+    readonly offered: boolean;
+    readonly closed: boolean;
+    readonly own: boolean;
 }
 
 // What the row shows vs. what the overflow holds (composerMore.ts owns the rule; this is one pane's reading of it).
@@ -113,6 +124,9 @@ const situationOf = (host: ControlsHost, facts: PaneFacts): ComposerControlSitua
         placed: placedElsewhere(conversation),
         placementFixed: conversation.registered.value,
         ...host.startFrom.situation.value,
+        sealOffered: facts.seal.offered,
+        sealPrivate: facts.seal.closed,
+        sealOwn: facts.seal.own,
         role: conversation.selection.actsAs.value,
         runThrough: host.runThrough.state.value,
         voiceAgent: facts.voiceAgent,
@@ -159,6 +173,16 @@ export const useComposerControls = (host: ControlsHost) => {
     const placeable = computed(() => conversation().registered.value || agentById(conversation().conversationId) !== undefined);
     // Whether its finished work lands by itself, as this chat answers it (composerLanding.ts); where a new agent starts.
     const landing = useComposerLanding(conversation);
+    const { house } = useSealHouse();
+    const startsPrivate = computed(() => house.value?.startsPrivate ?? false);
+    const seal = computed((): SealReading => {
+        const draft = conversation().privateDraft.value;
+        return {
+            offered: house.value !== undefined && house.value.mode !== `everyone` && !conversation().registered.value,
+            closed: draft ?? startsPrivate.value,
+            own: draft !== undefined && draft !== startsPrivate.value,
+        };
+    });
 
     // The pill's own rule (composerModelLabel.ts), read here for the accessible name beside it too.
     const modelReading = computed(() =>
@@ -171,7 +195,7 @@ export const useComposerControls = (host: ControlsHost) => {
     );
 
     const controlSituation = computed(() =>
-        situationOf(host, { placementShown: placementShown.value, voiceAgent: voiceAgent.value, remote: remote.value, placeable: placeable.value, landing }),
+        situationOf(host, { placementShown: placementShown.value, voiceAgent: voiceAgent.value, remote: remote.value, placeable: placeable.value, landing, seal: seal.value }),
     );
     // Whether the send's caret may book this message for later: a booking is held by this sandbox's own daemon, for a
     // send nothing else claims (a workflow or a loop takes the message somewhere a booking cannot follow).
@@ -183,7 +207,9 @@ export const useComposerControls = (host: ControlsHost) => {
         computed(() => (inRow.value[control] ? own.value : host.pills.more.value));
 
     const flags = { mode: modeOpen, placement: placementOpen, startFrom: host.startFrom.open, role: roleOpen, runThrough: runThrough.open, voice: voiceAgent };
-    const OPENERS = openersOf(flags, landing.toggle);
+    const OPENERS = openersOf(flags, landing.toggle, () => {
+        conversation().privateDraft.value = !startsPrivate.value;
+    });
 
     // Only one answer to "what does send do" can hold, and an armed edit wins as the most specific act; cleared visibly
     // rather than disabled, so the precedence is seen rather than discovered by pressing Send.
@@ -245,7 +271,8 @@ export const useComposerControls = (host: ControlsHost) => {
         roleAnchor: anchorOf(`role`, host.pills.role),
         runThroughAnchor: anchorOf(`runThrough`, host.pills.runThrough),
         // A row hands off to the control that owns the choice, closing the overflow first so the next panel's
-        // dismissal never catches the same press; voice and landing have nothing to pick, so their rows are the press.
+        // dismissal never catches the same press; voice, landing and who reads it have nothing to pick, so their rows
+        // are the press.
         openFromMore: (control: ComposerControl): void => {
             moreOpen.value = false;
             OPENERS[control]();

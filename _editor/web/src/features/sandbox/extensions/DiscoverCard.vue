@@ -5,7 +5,7 @@ import CatalogTile from "../../../components/catalog/CatalogTile.vue";
 import { checksProblem, checksTip, type DiscoverListing, splitListingName } from "../../../models/sandbox/discoverListing";
 import { useT } from "@intentic/ui/i18n";
 
-// One published extension, drawn as the tile the Capabilities catalog draws, at the same density: the publisher before
+// One published extension, drawn as the tile the Connections catalog draws, at the same density: the publisher before
 // the name (a trust fact, as the Installed list names it), what it does on the second line, and its state as glyphs on
 // the first, each carrying its sentence in a tooltip. Version, stars and the trust record are the listing's page.
 // Installing happens on that page as well, because the trust argument is made there.

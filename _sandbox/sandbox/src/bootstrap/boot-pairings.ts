@@ -23,7 +23,7 @@ export const armSetupPairings = ({ config, logger, services }: BootPhase): void 
                 }
             })
             .catch((error: unknown) =>
-                logger.warn({ err: error }, "setup device not connected, add it from Capabilities to manage this machine's sandboxes"),
+                logger.warn({ err: error }, "setup device not connected, add it from Connections to manage this machine's sandboxes"),
             );
     }
 };

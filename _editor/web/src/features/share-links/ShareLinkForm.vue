@@ -1,6 +1,8 @@
-<!-- The Share panel's answers: a conversation's depth and which of its turns, who can open it, until when, and whether its owner hears when it is
-     opened (the title is the panel's head, ShareLinkDialog.vue). One form for a new link and for a link already made, which
-     differ only in what an empty password field and an unpicked expiry mean (keep what the link has).
+<!-- The Share panel's answers once it is known how (ShareLinkDialog.vue): a conversation's depth and which of its turns,
+     then, for a Snapshot, who can open it, until when, and whether its owner hears when it is opened (the title is the
+     panel's head). A Live share asks only the depth: anyone with its link opens it, while this sandbox runs. One form for
+     a new link and for a link already made, which differ only in what an empty password field and an unpicked expiry mean
+     (keep what the link has).
      LAID OUT FOR A NARROW PANEL, ONE ANSWER A LINE (2026-12-14). Three access answers side by side in a 33rem dialog left
      each about 110px: every title broke over two lines, the notes over three, the glyphs floated beside them, and the
      owner called it cluttered. So the answers stand one under another and never go across, each a glyph and a title that
@@ -26,7 +28,7 @@ const {
     conversationId,
     editing,
     problem,
-    accessOnly = false,
+    live = false,
 } = defineProps<{
     /** Asks what of a conversation goes in. */
     conversation?: boolean;
@@ -36,8 +38,8 @@ const {
     editing?: ShareLink | undefined;
     /** The field holding the press back, once the reader has pressed. */
     problem?: DraftProblem | undefined;
-    /** Only the depth: the page a conversation falls back to has no access to choose. */
-    accessOnly?: boolean;
+    /** Shared Live: only the depth, since anyone with the link opens it. */
+    live?: boolean;
 }>();
 const draft = defineModel<ShareDraft>({ required: true });
 
@@ -102,7 +104,7 @@ const showPassword = ref(false);
             />
         </div>
 
-        <template v-if="!accessOnly">
+        <template v-if="!live">
             <div class="flex flex-col gap-1.5">
                 <span :id="ids.access" class="text-sm font-medium text-content">{{ t(`shareLinks.shareLinkForm.whoCanOpen`) }}</span>
                 <!-- Each answer wears the glyph the Shared links list marks it with, so a reader learns it here once. -->

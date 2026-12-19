@@ -53,7 +53,7 @@ const REFUSAL: ProviderRefusal = { at: REFUSED_AT, kind: "limit", message: "Rese
 const standings = (): LandStandings => ({ of: () => "idle", causesOf: () => [], refresh: async () => false, forget: () => {} });
 
 const geminiFleet = async (accounts: readonly TranslatorAccount[]) => {
-    const settings = { get: async () => SandboxSettingsSchema.parse({ limitPolicy: "resend" }), onSet: () => () => undefined };
+    const settings = { get: async () => SandboxSettingsSchema.parse({ turnBreaks: { limit: "resend" } }), onSet: () => () => undefined };
     const { agents, conversations } = createFleet(fleetStoreOver(openConversationsDb(IN_MEMORY)), standings(), noPresences(), { settings });
     await agents.init();
     const started: TurnInput[] = [];
@@ -176,7 +176,7 @@ describe("a booked move whose account is spent since it was booked", () => {
     // acct-a refused the turn; acct-b, the account the move was booked onto, refused another since; acct-c has room
     // unless `roomless`.
     const claudeFleet = async (roomless = false) => {
-        const settings = { get: async () => SandboxSettingsSchema.parse({ limitPolicy: "move" }), onSet: () => () => undefined };
+        const settings = { get: async () => SandboxSettingsSchema.parse({ turnBreaks: { limit: "move" } }), onSet: () => () => undefined };
         const { agents, conversations } = createFleet(fleetStoreOver(openConversationsDb(IN_MEMORY)), standings(), noPresences(), { settings });
         await agents.init();
         const refusals = [

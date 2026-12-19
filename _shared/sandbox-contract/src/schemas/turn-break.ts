@@ -37,6 +37,17 @@ export type LimitPolicy = z.infer<typeof LimitPolicySchema>;
 export const RetryPolicySchema = z.enum(["wait", "retry"]);
 export type RetryPolicy = z.infer<typeof RetryPolicySchema>;
 
+// The endings whose standing answer follows how the sandbox runs (sandbox-mode.ts MODE_TURN_BREAKS), and the owner's
+// answers set apart from it, one ending at a time; an ending left out follows the mode.
+export const MODE_BREAKS = ["limit", "outage", "stopped"] as const satisfies readonly TurnBreak[];
+export type ModeBreak = (typeof MODE_BREAKS)[number];
+export const TurnBreakOverridesSchema = z.object({
+    limit: LimitPolicySchema.optional(),
+    outage: RetryPolicySchema.optional(),
+    stopped: RetryPolicySchema.optional(),
+});
+export type TurnBreakOverrides = z.infer<typeof TurnBreakOverridesSchema>;
+
 // The memory wall's two answers: hold for a press, or send once the sandbox has room again. Nothing ran, so sending it
 // then spends nothing twice.
 export const RoomPolicySchema = z.enum(["wait", "resend"]);

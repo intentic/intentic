@@ -209,6 +209,26 @@ it(`offers to fold a clone of its own into its repository or make it a workspace
     expect(mount({ ...ready(`running`), reach: { at: 1, stranded: [{ dir: `integra`, uncommitted: 1, unpushed: 0 }] } }).querySelector(`[data-stranded-clones]`)).toBeNull();
 });
 
+/* ONE NOTICE AT A TIME (cardNotice.ts): the most pressing report stands alone, the rest open behind "N more" on that card. */
+it(`stands its failure alone over where its work went, and opens the rest on "1 more"`, async () => {
+    const el = mount({
+        ...ready(`error`),
+        failure: `Your organization has disabled Claude subscription access for Claude Code`,
+        reach: { at: 1, live: [{ path: `${STATE_DIR}/local/extensions/intentic-maintenance`, extension: `intentic.maintenance` }] },
+    });
+    expect(el.querySelector(`[data-failure]`)).not.toBeNull();
+    expect(el.querySelector(`[data-reach]`)).toBeNull();
+    const more = el.querySelector<HTMLButtonElement>(`[data-notices-more]`);
+    expect(more?.textContent).toContain(`1 more`);
+    more?.click();
+    await nextTick();
+    expect(el.querySelector(`[data-failure]`)).not.toBeNull();
+    expect(el.querySelector(`[data-reach]`)).not.toBeNull();
+    expect(el.querySelector(`[data-notices-more]`)?.textContent).toContain(`Show less`);
+    // A card with one thing to say draws no affordance.
+    expect(mount({ ...ready(`error`), failure: `refused` }).querySelector(`[data-notices-more]`)).toBeNull();
+});
+
 const landButton = (el: HTMLElement): HTMLButtonElement | undefined =>
     [...el.querySelectorAll(`button`)].find((button) => /Land now|Landing/.test(button.textContent ?? ``));
 

@@ -28,16 +28,19 @@ watch(open, (now, was) => {
 });
 
 // The keyboard follows the press in, onto the panel's step, so Enter straight after Share makes the link; and onto the next
-// step when the one it was on goes (Create link turning into Done), since a popover keeps no focus of its own.
+// step when the one it was on goes (Create link turning into Done, in a popover or a dialog alike), since the press that
+// held it leaves the keyboard on the page's body. A dialog opens where the Modal puts the keyboard, so only a popover's
+// step is taken on opening.
 const actions = useTemplateRef<HTMLElement>(`actions`);
+const footer = useTemplateRef<HTMLElement>(`footer`);
 const focusStep = (): void => {
-    [...(actions.value?.querySelectorAll<HTMLButtonElement>(`button`) ?? [])].at(-1)?.focus({ preventScroll: true });
+    [...((actions.value ?? footer.value)?.querySelectorAll<HTMLButtonElement>(`button`) ?? [])].at(-1)?.focus({ preventScroll: true });
 };
 watch(actions, focusStep, { flush: `post` });
 defineExpose({
     /** Puts the keyboard on the panel's step, when what held it has gone. */
     refocus: (): void => {
-        const doc = actions.value?.ownerDocument;
+        const doc = (actions.value ?? footer.value)?.ownerDocument;
         if (doc !== undefined && (doc.activeElement === null || doc.activeElement === doc.body)) {
             focusStep();
         }
@@ -57,7 +60,9 @@ defineExpose({
     <Modal v-else v-model:open="open" size="sm" :header="header">
         <slot />
         <template #footer>
-            <slot name="actions" :small="false" />
+            <div ref="footer" class="contents">
+                <slot name="actions" :small="false" />
+            </div>
         </template>
     </Modal>
 </template>

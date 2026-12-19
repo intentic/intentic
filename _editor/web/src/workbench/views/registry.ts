@@ -92,13 +92,19 @@ const always = (id: string): RailItem => ({ id, policy: `always` });
 const signal = (id: string): RailItem => ({ id, policy: `signal` });
 
 const WORKSPACE_VIEW_ID = `workspace`;
-// The Sandbox hub's Devices section, tiled by the shell itself (ShellDesktop.vue) rather than by a view.
-export const DEVICES_VIEW_ID = `devices`;
 // The contacts and the conversation with each, tiled by the shell itself (sectionTiles.ts), a page of its own (/messages).
 export const MESSAGES_VIEW_ID = `messages`;
-// What runs where, and what can be started where: the sandbox and each of the owner's computers as lanes, a built-in view
-// (core-views/coreViews.ts).
+// Apps: every app the repositories declare, what runs where and what can be started where, the sandbox and each of the
+// owner's computers as lanes, a built-in view (core-views/coreViews.ts). Its id is the Run view's, which it was until
+// 2026-12-19, so a pinned tile and a link made before keep opening it.
 export const RUN_VIEW_ID = `run`;
+// (2026-12-19) The problems found in the work, every source's in one list (features/inbox/): what the owner's users hit,
+// the forges' issues and pull requests, CI, PostHog, other sandboxes' reports. A built-in view; each source's own view
+// leaves the rail for it and opens from its rows.
+export const INBOX_VIEW_ID = `inbox`;
+// (2026-12-19) Everything waiting on a person's answer, from every conversation and every place that asks, in one list
+// (features/asks/). A built-in view; the Approvals view it replaced on the rail is a source's board now, opened from it.
+export const ASKS_VIEW_ID = `asks`;
 // The sandbox's own desktop, watched and taken over by the owner. Not a band's tile: a live surface, drawn by the shell
 // behind the Browsers tool at the rail's foot (shell/rail/tools/), counted on it while there is a window to watch.
 export const DESKTOP_VIEW_ID = `desktop`;
@@ -111,9 +117,10 @@ export const DESKTOP_VIEW_ID = `desktop`;
 const judge = (): RailGroup => ({
     id: `judge`,
     label: t(`views.registry.judge`),
-    // Approvals leads the band: nothing in its queue moves until the owner acts. What agents wait on while they work is
-    // the Agents tile's count, not a tile of its own (the Needs you tile led here until 2026-10-12).
-    items: [signal(`approvals`), signal(`acceptance`), signal(`deployments`), signal(`maintenance`)],
+    // Asks leads the band: nothing in it moves until a person answers. It lists what agents wait on too, which the Agents
+    // tile counts; its own count is only what no other tile counts (features/asks/asksList.ts). It took the Approvals
+    // tile's place on 2026-12-19; the Needs you tile led here from 2026-10-04 to 2026-10-12, with a count of its own.
+    items: [signal(ASKS_VIEW_ID), signal(`acceptance`), signal(`deployments`), signal(`maintenance`)],
 });
 // Authored once, then left alone. Automations never badges: a held wake is a card on the board, counted on Agents.
 // Workflows is a LISTED first-party extension like the judge band's (installed from the registry), declared here so an
@@ -122,27 +129,29 @@ const setup = (): RailGroup => ({ id: `setup`, label: t(`views.words.setUp`), it
 // Consulted deliberately, not summoned; Documentation badges rarely and meaningfully.
 const know = (): RailGroup => ({ id: `know`, label: t(`views.registry.know`), items: [signal(`documentation`)] });
 
-// The Work band. Run follows the Workspace, a signal tile since 2026-11-24 (always there before): with nothing running it
-// said nothing, so it waits behind More and comes onto the rail by itself while a program runs (its count), starts (its
-// turning mark) or stopped with an error (its count in danger, held until it is run again: runLanes.ts), which is when
-// it is worth a look. Starting one is asked where the files are, by the ▷ on a repository's row in the Workspace tree and
-// the Preview tab's Run on computer; a reader who opens it all day pins it. A workspace of documents alone detects no Run
-// tile at all (core-views/coreViews.ts). Messages stands after the Workspace: the contacts and a conversation with each, a
+// The Work band. Apps follows the Workspace, a signal tile since 2026-11-24 (always there before; called Run until
+// 2026-12-19): with nothing running it said nothing, so it waits behind More and comes onto the rail by itself while an
+// app runs (its count), starts (its turning mark) or stopped with an error (its count in danger, held until it is run
+// again: runLanes.ts), which is when it is worth a look. Starting one is asked where the files are, by the ▷ on a
+// repository's row in the Workspace tree and an app preview's Run on computer; a reader who opens it all day pins it. A
+// workspace of documents alone detects no Apps tile at all (core-views/coreViews.ts). Messages stands after the Workspace: the contacts and a conversation with each, a
 // messenger rather than a settings page. A signal tile like Run (2026-11-30, the owner's call: always there for a few hours
 // before): a reader who messages all day pins it, and it comes onto the rail by itself while something waits on the reader
 // there (an unread message, a contact request, a contact's task waiting for an Allow), which is its badge.
-// Devices closes the band: the machines this sandbox reaches, a place to go as This computer is in a local
-// window. A signal tile a reader pins to keep: it comes onto the rail by itself while one of the machines is being worked
-// on (its turning mark) or a port is held, which is exactly when it has to be in sight. The live app, Browsers and the
-// sandbox's own Desktop are not in any band: they are live surfaces, not places, so they are behind the one Browsers tool
-// at the rail's foot beside the terminal (shell/rail/tools/), its dot saying while they are live.
+// Devices closed the band until 2026-12-19: the machines this sandbox reaches are a filter of the Connections page now,
+// whose door at the rail's foot wears what the tile did (a machine being worked on, a port held). Browsers (the agents' windows),
+// the sandbox's own Desktop and an app's open preview are not in any band: they are live surfaces, not places, so they
+// are behind the one Browsers tool at the rail's foot beside the terminal (shell/rail/tools/), its dot saying while they
+// are live.
+// The Inbox stands where Pipelines did (2026-12-19): CI's failures are one of its sources now, beside the forges'
+// issues and pull requests, PostHog's findings and the users' and other sandboxes' reports, each of which had a tile.
 // The project scope (app/projectScope.ts) has no tile: it is chosen where the files are, from a repository's menu in the
 // tree or the palette's Project commands, and said by the chips of the surfaces it narrows. A Projects tile at the head
 // of this band read as a second place to start, when the place to start is the chat.
 const work = (): RailGroup => ({
     id: `work`,
     label: t(`views.registry.work`),
-    items: [always(`chat`), always(`agents`), always(WORKSPACE_VIEW_ID), signal(MESSAGES_VIEW_ID), signal(RUN_VIEW_ID), signal(`pipelines`), signal(DEVICES_VIEW_ID)],
+    items: [always(`chat`), always(`agents`), always(WORKSPACE_VIEW_ID), signal(MESSAGES_VIEW_ID), signal(RUN_VIEW_ID), signal(INBOX_VIEW_ID)],
 });
 
 // One table per audience, the same for both today: a maker reads the same rail in plainer words (useVocabulary), with
@@ -236,6 +245,13 @@ const safeDetect = (entry: RegisteredView, repos: readonly RepoFacts[], capabili
         console.error(`extension ${entry.owner}/${entry.registration.id}: detect() failed`, error);
         return [];
     }
+};
+
+// Whether one registered view detects anything now: what the Inbox's tile asks of each source's own view, which it stands
+// in for on the rail. Never the Inbox itself, so it cannot ask itself.
+export const viewDetects = (owner: string, id: string, repos: readonly RepoFacts[], capabilities: readonly CapabilityFacts[]): boolean => {
+    const entry = views.value.find((view) => view.owner === owner && view.registration.id === id);
+    return entry !== undefined && safeDetect(entry, repos, capabilities).length > 0;
 };
 
 // Runs every detect() and composes the sidebar; fallback activations drop for repos a claiming view already

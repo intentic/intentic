@@ -1,5 +1,5 @@
 // Pins when "the live app" can be picked: once the apps have answered. The public outbox's files only join the pick; a
-// failed outbox read once held the palette's "Go to: Live app" and the status bar's chip silently doing nothing.
+// failed outbox read once held the palette's "Go to: App preview" and the status bar's chip silently doing nothing.
 import type { Loaded } from "@intentic/extension-api";
 import { ref } from "vue";
 

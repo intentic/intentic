@@ -70,6 +70,9 @@ export const owedOf = (item: Item): Owed | undefined => {
 // The owed kinds that are trouble rather than routine: what tints the badge a warning.
 const TROUBLE: ReadonlySet<Owed> = new Set([`checks`, `answer`, `handed-back`]);
 
+/** Trouble rather than routine: a failing check nobody is on, an agent waiting on an answer, one that gave an issue back. */
+export const troubling = (owes: Owed): boolean => TROUBLE.has(owes);
+
 export interface Attention {
     readonly owed: number;
     // Agents at work on the rest: shown beside the count, never in it.
@@ -91,9 +94,21 @@ export const attentionOf = (items: readonly Item[]): Attention => {
             continue;
         }
         owed += 1;
-        if (TROUBLE.has(owes)) {
+        if (troubling(owes)) {
             tone = `warning`;
         }
     }
     return { owed, handled, tone };
+};
+
+// An agent is in play while it works, waits, asks or holds a fix: no second press until it is done.
+export const agentFree = (item: Item): boolean => item.agent === undefined || item.agent.stance === `ended` || item.agent.stance === `landed`;
+
+/** Whether the agent press is the one an item's state asks for: an open issue nobody has fixed, a pull request to review
+ *  or whose checks fail, and no agent in play on it. The row's button and the Inbox's read it alike. */
+export const agentAsked = (item: Item): boolean => {
+    if (item.lane === `closed` || !agentFree(item)) {
+        return false;
+    }
+    return item.kind === `issue` ? item.lane === `fix` && item.fixedBy === undefined : item.lane === `review` || item.lane === `checks`;
 };

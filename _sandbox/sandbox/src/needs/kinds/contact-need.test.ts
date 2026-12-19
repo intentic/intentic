@@ -59,7 +59,7 @@ test("an add raises a card for the address as normalized, and the press sends th
     expect(await kind.answer(needOf(subject), { kind: "approve" }, { email: "owner@acme.test", maintainer: true })).toEqual({
         status: "met",
         result: `Asked ${OPS} to be a contact of this sandbox.`,
-        use: ["It is a contact once that sandbox accepts: `messages contacts` shows its state, and a message sent before then waits for it."],
+        use: ["It is a contact once that sandbox accepts: `contacts` shows its state, and a message sent before then waits for it."],
     });
     expect(added).toEqual([{ address: OPS, grants: MESSAGES_ONLY, note: "Hello" }]);
 });
@@ -104,10 +104,10 @@ test("an accept names a request waiting here, and is met once the contact is acc
     expect(await kind.resolve({ kind: "contact", action: "accept", contactId: "c-none", grants: MESSAGES_ONLY }, context)).toEqual({
         kind: "refused",
         code: "invalid",
-        message: "Nothing was asked: an accept names a contact request waiting here (`messages contacts`).",
+        message: "Nothing was asked: an accept names a contact request waiting here (`contacts`).",
     });
     const subject: ContactNeed = { kind: "contact", address: OPS, action: "accept", contactId: "c-ops", grants: MESSAGES_ONLY };
     expect(await kind.check(needOf(subject))).toBeUndefined();
     rows[0] = row({ state: "accepted" });
-    expect(await kind.check(needOf(subject))).toEqual({ result: `${OPS} is a contact of this sandbox now.`, use: ["`messages send` reaches it, and what it sends arrives as messages."] });
+    expect(await kind.check(needOf(subject))).toEqual({ result: `${OPS} is a contact of this sandbox now.`, use: ["`contacts send` reaches it, and what it sends arrives as messages."] });
 });

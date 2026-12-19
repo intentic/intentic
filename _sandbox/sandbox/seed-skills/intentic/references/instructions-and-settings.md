@@ -66,7 +66,7 @@ of every conversation, including ones already open; a turn already running keeps
 - `settings.json` (the settings on Sandbox ▸ Agent), read from the live main tree.
 - Roles: the card and its `PROMPT.md`; the access profiles holding it are read the same way. Its **Runs on** list is applied when the role is
   picked, and to jobs that name no model, so an open chat keeps the model its pill shows.
-- Areas and grants: a grant given to or taken from one conversation applies from its next turn, and so does a switch
+- Folders and grants: a grant given to or taken from one conversation applies from its next turn, and so does a switch
   to another role from a grant card.
 - The checks each repository declares (`.intentic/checks.json`), read every turn.
 - `AGENTS.md`, with one catch below.
@@ -81,60 +81,50 @@ isolated turn, and it arrives by itself. During an isolated turn the owner's liv
 Some things ride only a conversation's first message, so turning them on shows in new conversations: the project
 map (`workspaceMap`; on for a sandbox made from November 2026, off for an older one until its owner switches it on),
 and, on OpenCode, Pi, Cursor and ACP, the list of skills (those runtimes cannot read the
-skills folder themselves). The map lists every area of the project with its size and purpose;
-`workspaceMapHoldout` is the share of conversations that open without it. The comparison shares
-(`workspaceMapHoldout`, `toolSearchHoldout`, `stableSystemPromptHoldout`,
-`coldTrimHoldout`, `toolHotSetHoldout`, `guidanceOnDemandHoldout`, `meterLineHoldout`) assign whole conversations,
-not turns.
+skills folder themselves). The map lists every area of the project with its size and purpose.
 
-`toolSearch` (on by default) keeps the descriptions of connected tools (browsers, devices, accounts, phones) out of
-every request until the agent looks one up with ToolSearch; the tools it uses every turn stay loaded. It applies to
-Claude models on the Claude Code loop, shielded or not. `toolSearchHoldout` (none by default) is the share of
-conversations that load every tool up front instead, so the saving can be measured again: Sandbox ▸ Agent ▸ Tools
-shows the prompt size per request on both sides. Held-out conversations open at roughly twice the prompt size.
+Five mechanisms that cut what every request carries are the engine's own: each is always on and has no setting. To
+measure one, the engine can hold whole conversations (not turns) out of it, drawn by the conversation's id; a
+developer sets the shares with `INTENTIC_EXPERIMENT_HOLDOUTS` (`toolHotSet=1`, or `*=0` to run every conversation with
+all of them), and the arm is stamped on each turn's usage row. The shares in force are in
+`agent/run/decide/experiments.ts` of the sandbox's source.
 
-`stableSystemPrompt` (on by default) keeps the instructions identical between turns of a conversation. The paragraphs
-whose condition moves between turns (whether anyone is watching, which of the owner's computers, browsers and phones
-are connected) ride the turn's message under "Connected right now" instead, and only on a turn where they changed, or
-the first one after a restart or a compaction. In the instructions, every such change rewrote the whole conversation to
-the provider's cache; since Claude Code records a session's instructions on its first request and resends that record,
-such a change no longer reaches the agent at all, and the cache holds in either case. `stableSystemPromptHoldout` (half
-by default) keeps them in the instructions for that share of conversations; the same Tools page shows how much prompt
-each side wrote again per follow-up turn, which reads no clear difference wherever Claude Code records the instructions.
+- **Tool search.** The descriptions of connected tools (browsers, devices, accounts, phones) stay out of every request
+  until the agent looks one up with ToolSearch; the tools it uses every turn stay loaded. It applies to Claude models on
+  the Claude Code loop, shielded or not. No conversation is held out of it.
+- **Stable instructions.** The instructions stay identical between turns of a conversation. The paragraphs whose
+  condition moves between turns (whether anyone is watching, which of the owner's computers, browsers and phones are
+  connected) ride the turn's message under "Connected right now" instead, and only on a turn where they changed, or the
+  first one after a restart or a compaction. In the instructions, every such change rewrote the whole conversation to
+  the provider's cache; since Claude Code records a session's instructions on its first request and resends that
+  record, such a change no longer reaches the agent at all, and the cache holds in either case. Half of conversations
+  keep them in the instructions.
+- **Cold trim.** A native Claude Code follow-up above 100,000 measured context tokens, once the known cache deadline
+  has passed by 30 seconds, resumes a copy with older tool output cleared and recovery directions in its place. Half
+  of conversations carry the whole session instead. Unknown cache timing, forks, held hand-offs and compacted sessions
+  stay whole. A trim is shown in the conversation; the original session remains available.
+- **Hot set.** Only the Intentic tools an agent reaches for unprompted stay loaded in every request: starting and
+  waiting on subagents, running code, and the question card. The rest (pages, watches, steering subagents, workflows)
+  load when the agent looks one up with ToolSearch, as a connected tool does. It applies where tool search does. Half
+  of conversations load every Intentic tool up front.
+- **Guidance on demand.** The capabilities most turns never touch (the browsers, an Electron app driven through them,
+  the sandbox's desktop, the daemon's own records, handing the owner a terminal prompt, and since 2026-12-04 the
+  owner's computers, their own browser, sound and cameras) are said in one line each in the instructions, naming the
+  tools and pointing at the reference of this skill that holds the rest (`sandbox-tools.md`, `diagnostics.md`). It
+  applies to the Claude Code loop. Half of conversations are told them in full.
 
 Between conversations, Claude Code sends the instructions in two parts: first Intentic's base and the paragraphs every
 conversation of the sandbox is told alike, then the ones that can differ (lead or child, an experiment's arm, what the
 turn mounted, the role note and `AGENTS.md`). A new conversation or subagent reads the first part from the provider's
 cache when another conversation with the same tools wrote it within the cache's lifetime.
 
-`coldTrim` (on by default) applies to native Claude Code follow-ups above `coldTrimMinTokens` (100,000 measured
-context tokens): once the known cache deadline has passed by 30 seconds, the turn resumes a copy with older tool output
-cleared and recovery directions in its place. Half of conversations carry the whole session instead by default
-(`coldTrimHoldout: 0.5`). Unknown cache timing, forks, held hand-offs and compacted sessions stay whole. A trim is shown
-in the conversation; the original session remains available.
-
-`toolHotSet` (on by default) keeps only the Intentic tools an agent reaches for unprompted loaded in every request:
-starting and waiting on subagents, running code, and the question card. The rest (pages, watches, steering subagents,
-workflows) load when the agent looks one up with ToolSearch, as a connected tool does. It applies where `toolSearch`
-does. `toolHotSetHoldout` (half by default) loads every Intentic tool up front for that share of conversations; the
-Tools page compares prompt size per request, ToolSearch lookups per turn and failed calls on both sides.
-
-`guidanceOnDemand` (on by default) says the capabilities most turns never touch (the browsers, an Electron app driven
-through them, the sandbox's desktop, the daemon's own records, handing the owner a terminal prompt, and since
-2026-12-04 the owner's computers, their own browser, sound and cameras) in one line each in the instructions, naming
-the tools and pointing at the reference of this skill that holds the rest (`sandbox-tools.md`, `diagnostics.md`). It
-applies to the Claude Code loop. `guidanceOnDemandHoldout` (half by default) tells them in full for that share of
-conversations; the Tools page compares the prompt size of a conversation's first request and, over conversations that
-used one of those capabilities, its calls, failed calls and tool lookups on both sides.
-
 The daemon sends one factual guidance form on every loop: the available tools, environment, enforced boundaries and owner settings. It contains no workflow prescriptions. The former lean/full experiment and its settings are retired.
 
-`meterLine` (on by default) adds one line after each tool result of a Claude Code turn, a spawned child's and an
-unattended turn's included: `[harness] context 84.2k / 200k tokens · turn spend $1.23 · 14.2 min elapsed`. The window
-and the dollars appear once the sandbox has seen that model's first finished turn since it started; until then the
-window is left out and the spend is said in input-token equivalents. `meterLineHoldout` (half by default) runs that
-share of conversations without it; nothing on the Tools page shows it yet, and the arm is stamped on each turn's usage
-row (`meterLineArm`).
+Two more things the engine does on a Claude Code turn, with no setting: it adds one line after each tool result, a
+spawned child's and an unattended turn's included: `[harness] context 84.2k / 200k tokens · turn spend $1.23 · 14.2 min
+elapsed` (the window and the dollars appear once the sandbox has seen that model's first finished turn since it
+started; until then the window is left out and the spend is said in input-token equivalents; half of conversations run
+without it); and it offers the context prune tool (half of conversations have none).
 
 A conversation another one spawned is told only what applies to a turn nobody reads along with: its questions go to
 the conversation that spawned it, and the lines about a person at the composer (the question card's, "nobody is
@@ -154,12 +144,17 @@ What does need more than a new turn:
 A restart stops running turns; they must be resumed afterwards unless **Resume turns after a restart** is on
 (Sandbox ▸ Agent ▸ Finishing; on by default).
 
-**Night hours** (Sandbox ▸ Agent ▸ Finishing, settings `nightHours`, off until the owner sets them): the hours the
+**Night hours** (Sandbox ▸ Agent ▸ Finishing, settings `nightHours`, on from 23:00 to 07:00 unless the owner moved or
+switched them off; a sandbox whose settings from before 2026-12-19 never named them keeps them off): the hours the
 owner sleeps, on the sandbox's clock (the Clock row just above it). While they last and nobody is at the editor, an
-agent's own question no longer parks its turn until morning. **Go with its pick** answers it with the option the agent
+agent's own question no longer parks its turn until morning. With them on, nobody having been at the editor for 30
+minutes counts as night too, at any hour, until somebody is back; the turn is then told so instead of an end time.
+What the question gets is the guardrails' `agents.nightQuestions` (since 2026-12-19; Comfort allows, Secure queues):
+allowed is **Go with its pick**, which answers it with the option the agent
 marked "(Recommended)", else its first, and the agent lists what was decided under "Decided while you slept" in its
-last message; **Save for morning** tells the agent to finish everything that does not depend on the answer and end
-with the question. A plan the agent chose to make is approved under the first and waits under the second; a plan the
+last message; queued is **Save for morning**, which tells the agent to finish everything that does not depend on the answer and end
+with the question. The `nightHours.questions` value an older editor wrote still saves questions for morning where it
+says `defer`, whatever the guardrails allow; Sandbox ▸ Guardrails lists it under **Exceptions** to remove. A plan the agent chose to make is approved under the first and waits under the second; a plan the
 owner launched the turn in plan mode for, permissions, held commands and cards for a named person always wait. The
 turn is told under "Connected right now", and the frozen card says **Picked for you** or **Saved for morning**. Someone
 at the editor in the middle of the night is asked as usual.
@@ -189,8 +184,17 @@ with what it decided.
 It is words, not a gate: permission cards, held commands and requests to connect something still wait as the
 guardrails say. One conversation can say otherwise from its card's menu (**Proceed without asking** / **Ask before
 going ahead**, route `POST /agents/{id}/proceed`, `null` to follow again), and a subagent follows the conversation that
-started it unless it has an answer of its own. While night hours are in force, they decide instead. The old setting
-`proceedWithoutAsking` is gone.
+started it unless it has an answer of its own. While night hours are in force, `agents.nightQuestions` decides
+instead. The old setting `proceedWithoutAsking` is gone. The guardrails are the one place both are changed; the Agent
+page, the night hours card, the board's moon and a conversation's menu show their answer and link there. A
+conversation's own answer is listed on Guardrails among the posture's exceptions, where Remove makes it follow again.
+
+**When a turn breaks** (Sandbox ▸ Agent ▸ Finishing, Advanced): a turn cut short by a spent usage limit, a provider
+outage or a stop with nothing to repair follows how the sandbox runs (since 2026-12-19). Hands-off sends it on by
+itself: once at the limit's reset, and a few tries at most after an outage or a stop. Hands-on waits for the owner.
+The owner can answer any one of the three apart from the mode (settings `turnBreaks`, e.g. `{ "limit": "wait" }`),
+which then stays whatever the mode becomes; the old `limitPolicy`, `outagePolicy` and `stopPolicy` keys were folded
+into it (a stored `wait` now follows the mode). One conversation's own answer from its chat or card still wins.
 
 **Carrying on past a large context** (Sandbox ▸ Agent ▸ Finishing, setting `contextContinues`, 0 by default): a turn
 that ends by itself saying it stopped because the conversation's context is large, with work still open, is carried on

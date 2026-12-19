@@ -5,7 +5,6 @@ import { join } from "node:path";
 import { STATE_DIR } from "@intentic/constants";
 import { defaultGit } from "@intentic/base/git";
 import type { CiFailure } from "@intentic/sandbox-contract/schemas/ci";
-import { SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
 import { unstubbed } from "@intentic/testing";
 import { call } from "@orpc/server";
 import { waitFor } from "@intentic/testing/bun";
@@ -14,7 +13,6 @@ import { writeExtensionEnablement } from "../capabilities/extension-inventory/ex
 import type { OrpcContext } from "../app-env.js";
 import type { Services } from "../composition.js";
 import { extensionThatStarted } from "../extensions/runtime/extension-conversations.js";
-import { readAllExtensionSettings } from "../extensions/extension-settings.js";
 import { fileCiStore } from "./ci-store.js";
 import { createCiRoutes } from "./ci.routes.js";
 import { mainLinesClaimed } from "./main-line-claims.js";
@@ -100,8 +98,7 @@ test("claiming main lines and taking main's repair over refuse a caller that is 
     await expect(call(routes.handOverRepair, undefined, { context })).rejects.toThrow("only an extension's own token");
 });
 
-// An extension switched on, built in under `extensionsDir`, declaring the setting the hand-over carries the owner's
-// choice into.
+// An extension switched on, built in under `extensionsDir`.
 const PIPELINES_MANIFEST = {
     publisher: "intentic",
     name: "pipelines",
@@ -155,8 +152,8 @@ const FAILURE: CiFailure = {
 };
 
 // The update that moved main's fix agent out: its streak, with the turns its agent was given, reaches the extension, the
-// agent's runs become the extension's to hear, and an owner who had switched repairs off has them off there too.
-test("the hand-over gives the extension main's streak, its fix agents' runs and the owner's switch, once", async () => {
+// agent's runs become the extension's to hear.
+test("the hand-over gives the extension main's streak and its fix agents' runs, once", async () => {
     const root = mkdtempSync(join(tmpdir(), "ci-hand-over-"));
     const ciPath = join(root, "ci.json");
     await writeFile(ciPath, JSON.stringify({ secret: "s", conclusions: {}, failures: { "web\nmain": FAILURE }, ownerSteps: { "ci-fix-web-39": { step: "Fill it.", at: 3 } } }));
@@ -167,19 +164,12 @@ test("the hand-over gives the extension main's streak, its fix agents' runs and 
         files: host.files as Services["files"],
         config: unstubbed<Services["config"]>("config", host.config),
         ciStore: fileCiStore(ciPath),
-        sandboxSettings: unstubbed<Services["sandboxSettings"]>("sandboxSettings", { get: async () => SandboxSettingsSchema.parse({ autoRepair: false }) }),
-        extensionSecretVault: unstubbed<Services["extensionSecretVault"]>("extensionSecretVault", {
-            all: async () => ({}),
-            get: async () => ({}),
-            set: async () => {},
-        }),
         logger: unstubbed<Services["logger"]>("logger", { info: () => {}, warn: () => {} }),
     });
     const handed = await handOverRepair(services, "intentic.pipelines", 5);
-    expect(handed).toEqual({ failures: { "web\nmain": FAILURE }, passes: {}, fleetReruns: {}, ownerSteps: { "ci-fix-web-39": { step: "Fill it.", at: 3 } }, autoRepair: false });
+    expect(handed).toEqual({ failures: { "web\nmain": FAILURE }, passes: {}, fleetReruns: {}, ownerSteps: { "ci-fix-web-39": { step: "Fill it.", at: 3 } } });
     expect(await extensionThatStarted(host.config.historyRoot, "ci-fix-web-40")).toBe("intentic.pipelines");
     expect(await extensionThatStarted(host.config.historyRoot, "ci-fix-web-39")).toBe("intentic.pipelines");
-    expect((await readAllExtensionSettings(root, services.extensionSecretVault))["intentic.pipelines"]).toEqual({ autoRepair: false });
     // Handed over: a second ask, a later boot's, finds nothing to give.
     expect(await handOverRepair(services, "intentic.pipelines", 6)).toEqual({ failures: {}, passes: {}, fleetReruns: {}, ownerSteps: {} });
     await waitFor(async () => expect(JSON.parse(await readFile(ciPath, "utf8")).failures).toBeUndefined());

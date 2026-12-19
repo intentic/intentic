@@ -3,6 +3,7 @@
 import { composingKey, isModEnter } from "@intentic/ui/keys";
 import { growTextarea, Icon, type IconName, useDevice } from "@intentic/ui";
 import { type AskQuestion, sharedOwnWords } from "@intentic/sandbox-contract/events/requests";
+import { NIGHT_AWAY_MINUTES } from "@intentic/sandbox-contract/schemas/night-hours";
 import { type ComponentPublicInstance, computed, inject, nextTick, ref, shallowRef, watch } from "vue";
 import { openQuestion, type QuestionAnswer, releaseQuestion } from "../../drafts/questionAnswer";
 import { answerStarted, OTHER_LABEL } from "../../drafts/questionDraft";
@@ -223,9 +224,14 @@ const nightLine = computed(() => {
     if (night === undefined || night.outcome === `approved`) {
         return undefined;
     }
-    return night.outcome === `picked`
-        ? t(`chat.chatQuestionCard.nightPicked`, { until: night.until })
-        : t(`chat.chatQuestionCard.nightSaved`, { until: night.until });
+    // `away`: nobody had been at the editor for half an hour, which no hour ends and `until` says nothing of.
+    if (night.away === true) {
+        return night.outcome === `picked`
+            ? t(`chat.chatQuestionCard.nightPickedAway`, { minutes: NIGHT_AWAY_MINUTES })
+            : t(`chat.chatQuestionCard.nightSavedAway`, { minutes: NIGHT_AWAY_MINUTES });
+    }
+    const { until } = night;
+    return night.outcome === `picked` ? t(`chat.chatQuestionCard.nightPicked`, { until }) : t(`chat.chatQuestionCard.nightSaved`, { until });
 });
 
 // One reply in the reader's own words to every question at once (the composer's, composerAnswer): drawn once under the

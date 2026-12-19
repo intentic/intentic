@@ -79,19 +79,10 @@ export const RemoteIceServerSchema = z.object({
 });
 export type RemoteIceServer = z.infer<typeof RemoteIceServerSchema>;
 
-// Cloudflare's public STUN: reflexive candidates for a direct path when the network allows one.
+// The servers both ends of a screen's peer connection gather candidates from: the editor's and the computer's remoted.
+// Cloudflare's public STUN gives a direct path where the two networks allow one; where they do not, the picture goes
+// through the sandbox, so no TURN server is needed. (Until 2026-12-19 the `remoteIceServers` setting named them.)
 export const DEFAULT_REMOTE_ICE_SERVERS: readonly RemoteIceServer[] = [{ urls: ["stun:stun.cloudflare.com:3478"] }];
-
-// The sandbox setting (`remoteIceServers`, settings.ts) naming the servers both ends of a screen's peer connection gather
-// candidates from: the editor's and the computer's remoted. An empty list leaves only host candidates, a direct path only
-// where the two share a network.
-export const remoteIceServersSetting = z
-    .array(RemoteIceServerSchema)
-    .max(8)
-    .default(() => DEFAULT_REMOTE_ICE_SERVERS.map((server) => ({ ...server, urls: [...server.urls] })))
-    .describe(
-        "The STUN servers a remote screen on one of your computers uses to find a direct path between your browser and that computer, as RTCPeerConnection takes them (`urls`, and `username` and `credential` for a TURN server). Cloudflare's public STUN by default. Empty finds a direct path only when both are on the same network; otherwise the picture goes through the sandbox.",
-    );
 
 export const RemoteOpenScreenInputSchema = RemoteDeviceInputSchema.extend({
     // A monitor's id from `status`; absent, the primary one.

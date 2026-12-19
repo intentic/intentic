@@ -17,6 +17,7 @@ import { privacySliceFake } from "../privacy/privacy-slice.testing.js";
 import type { RunnerFacts } from "@intentic/sandbox-contract/protocol/doors/runner-protocol";
 import { measureHereForTest } from "../runners/fleet-advice.js";
 import { resetChildPlacementForTest } from "../agent/subagents/child-placement-live.js";
+import { type DelegationNarrowing, narrowDelegationForTest } from "../agent/subagents/starting/limits.js";
 
 // The daemon as a child spawn sees it (agent/subagents/children.ts): the settings it budgets by, the transcript a child
 // turn appends to, the fleet it may be placed onto, and the actors its records, cards and runs are held by. Anything
@@ -45,8 +46,12 @@ export interface FakeRunner {
 const HERE_FULL: RunnerFacts = { cpus: 16, memoryMb: 32_768, freeDiskMb: 100_000, load: 2, memoryFreeMb: 512 };
 export const HERE_CALM: RunnerFacts = { cpus: 16, memoryMb: 32_768, freeDiskMb: 100_000, load: 0.1, memoryFreeMb: 28_000 };
 
+// What a suite changes of a fresh sandbox: any setting, and the delegation bounds the engine holds (limits.ts), read afresh
+// from the object each time so a case may change one between its steps.
+export type SpawnOverrides = Partial<SandboxSettings> & DelegationNarrowing;
+
 export const spawnServices = (
-    over: Partial<SandboxSettings> = {},
+    over: SpawnOverrides = {},
     fleet: readonly FakeRunner[] = [],
     conversations: ConversationActors = memoryFleet().conversations,
     memory: () => MemoryReading = () => ROOMY_READING,
@@ -54,6 +59,7 @@ export const spawnServices = (
 ): Services => {
     measureHereForTest(async () => here);
     resetChildPlacementForTest();
+    narrowDelegationForTest(conversations, () => over);
     return unstubbed<Services>("services", {
         // Off, as a fresh sandbox has it: a child is placed by the scheduler alone.
         privacyShield: privacySliceFake().privacyShield,
@@ -64,7 +70,7 @@ export const spawnServices = (
         // Every row the database holds is one this build reads: a conversation the registry lacks is gone, not unreadable.
         conversationUnits: unstubbed<Services["conversationUnits"]>("conversationUnits", { owners: { has: () => false, any: () => false, recreated: false } }),
         sandboxSettings: unstubbed<Services["sandboxSettings"]>("sandboxSettings", {
-            get: async () => ({ ...SandboxSettingsSchema.parse({}), ...over }),
+            get: async () => ({ ...SandboxSettingsSchema.parse({ nightHours: { on: false } }), ...over }),
         }),
         // Comfort, as a fresh sandbox has it: a suite that holds a move after outside content sets its own (guardrailsAt).
         guardrails: guardrailsAt(),

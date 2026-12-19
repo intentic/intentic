@@ -84,9 +84,9 @@ it(`opens on the card right-clicked, with that card's rows, and points the chat 
         t(`agents.agentStatus.openChat`),
         t(`ui.action.rename`),
         t(`agents.agentReactions.addReaction`),
-        t(`agents.agentsView.copySessionName`),
         t(`chat.chatTabList.share`),
-        t(`agents.agentsView.archive`),
+        t(`agents.agentsView.copySessionName`),
+        // No Archive: filing waits for the reader's access to be known (useAccess), which this file never loads.
     ]);
     await pressRow(t(`agents.agentStatus.openChat`));
     await settle();

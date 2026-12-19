@@ -255,18 +255,17 @@ flowchart LR
   compares the doors whose far end lags in the field (machine agent, phone, browser extension, runner, netd wires) with
   the last release tag, where no declaration lets a shrink through (`_tools/checks/lib/release-doors.mjs`).
 
-The cold-session trim settings (`coldTrim`, `coldTrimHoldout`, `coldTrimMinTokens`) and optional usage stamps
+The cold-session trim (an engine experiment since 2026-12-19, no longer a setting) and optional usage stamps
 (`coldTrimArm`, `coldTrimmed`) support comparing eligible Claude Code follow-ups. `SavingsReport.coldTrim` holds
-the reading when either arm has samples. The hot-set settings (`toolHotSet`, `toolHotSetHoldout`) and the usage stamps
+the reading when either arm has samples. The hot-set experiment and the usage stamps
 `toolHotSetArm` and `toolLookups` (a turn's ToolSearch calls) do the same for which of the daemon's own tools stay
-loaded; `SavingsReport.toolHotSet` holds that reading. The on-demand guidance settings (`guidanceOnDemand`,
-`guidanceOnDemandHoldout`) and the usage stamps `guidanceOnDemandArm` and `guidanceOnDemandCohort` (the treatment's
+loaded; `SavingsReport.toolHotSet` holds that reading. The on-demand guidance experiment and the usage stamps `guidanceOnDemandArm` and `guidanceOnDemandCohort` (the treatment's
 revision) do the same for whether the guidance says a rarely needed capability in full or in one line pointing at the
 intentic skill. `capabilityUse` says which of those capabilities a turn reached for, with its calls, failed calls and
 lookups before the first call that worked; `SavingsReport.guidanceOnDemand` holds the reading: its saving on a
 conversation's first request (`firstPrompt`), and its price judged over the conversations that used one. Usage rows
 carry `actor`, which names a spawned child's parent, so the experiments whose arm a child takes from its root count the
-root and its children as one sample. Guidance now has one form containing tools, environment facts, boundaries and owner settings. Historical usage rows retain `guidanceLeanArm` and `guidanceChars` from the retired experiment. The context prune settings (`contextPrune`, `contextPruneHoldout`) decide which Claude
+root and its children as one sample. Guidance now has one form containing tools, environment facts, boundaries and owner settings. Historical usage rows retain `guidanceLeanArm` and `guidanceChars` from the retired experiment. The context prune experiment decides which Claude
 Code conversations get a tool for clearing tool results from their own context; `contextPruneArm` stamps the arm and
 `contextPrune` what the turn's prunes did: calls, results cleared, estimated context before and after, and fallbacks.
 

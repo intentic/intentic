@@ -4,12 +4,14 @@ import { computed, type Ref, ref } from "vue";
 import type { GuardrailsModel, GuardrailWrite } from "../models/sandbox/guardrails/useGuardrails";
 
 // A guardrails document a suite holds in hand, answered by the contract's own resolver, for a component test that
-// mocks `models/sandbox/guardrails/useGuardrails`: every write lands in the document as the daemon's route would, and is
-// kept on `writes` to assert. `canSet` is the reader's right to change them (the owner or Full access).
+// mocks `models/sandbox/guardrails/useGuardrails` or hands `model()` through its seam (`GUARDRAILS_MODEL`): every write
+// lands in the document as the daemon's route would, and is kept on `writes` to assert. `canSet` is the reader's right to
+// change them (the owner or Full access); `served` false is a sandbox from before guardrails, which answers none.
 
 export interface GuardrailsFake {
     readonly document: Ref<Guardrails>;
     readonly canSet: Ref<boolean>;
+    readonly served: Ref<boolean>;
     readonly writes: GuardrailWrite[];
     readonly model: () => GuardrailsModel;
 }
@@ -45,14 +47,17 @@ const applied = (document: Guardrails, change: GuardrailWrite): Guardrails => {
 export const guardrailsFake = (initial: Partial<Guardrails> = {}): GuardrailsFake => {
     const document = ref<Guardrails>(GuardrailsSchema.parse(initial));
     const canSet = ref(true);
+    const served = ref(true);
     const writes: GuardrailWrite[] = [];
     const model = (): GuardrailsModel => ({
-        served: computed(() => true),
-        view: computed(() => ({ guardrails: document.value, unreadable: false, effective: [...effectiveGuardrails(document.value)] })),
-        document: computed(() => document.value),
-        canSet: computed(() => canSet.value),
-        decide: (useCase, item) => documentRule(document.value, useCase, item),
-        postureRule: (useCase) => postureDefault(document.value.posture, useCase),
+        served: computed(() => served.value),
+        view: computed(() =>
+            served.value ? { guardrails: document.value, unreadable: false, effective: [...effectiveGuardrails(document.value)] } : undefined,
+        ),
+        document: computed(() => (served.value ? document.value : undefined)),
+        canSet: computed(() => served.value && canSet.value),
+        decide: (useCase, item) => (served.value ? documentRule(document.value, useCase, item) : undefined),
+        postureRule: (useCase) => (served.value ? postureDefault(document.value.posture, useCase) : undefined),
         write: async (change) => {
             writes.push(change);
             document.value = applied(document.value, change);
@@ -62,5 +67,5 @@ export const guardrailsFake = (initial: Partial<Guardrails> = {}): GuardrailsFak
         // SAFETY: a read that answered, which is every state a component under this fake is drawn in.
         loaded:computed(() => ({ state: `ready`, data: undefined, refreshing: false, refreshError: undefined })) as GuardrailsModel[`loaded`],
     });
-    return { document, canSet, writes, model };
+    return { document, canSet, served, writes, model };
 };

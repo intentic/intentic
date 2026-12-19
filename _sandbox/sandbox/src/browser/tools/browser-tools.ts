@@ -25,9 +25,9 @@ import { ANONYMOUS_BROWSER_SERVER, ROUTED_BROWSER_SERVER } from "./browser-serve
 import { coveredHostsOf } from "./account-hosts.js";
 
 // Pure wiring over Microsoft's @playwright/mcp; no browser tools of our own.
-// `web` is always available, credential-free, in-memory profile (--isolated), for ordinary page reads.
-// `browser` fronts every signed-in account/identity via one router, one backend per owner, spawned only when named.
-// Both mounts are routers: neither spawns anything until a call names it.
+// One mount, `browser`, a router with one backend per profile owner, spawned only when a call names it: `web`, the
+// credential-free in-memory profile (--isolated) a call naming no `account` acts in, and every signed-in
+// account/identity by its `account`.
 
 export { ANONYMOUS_BROWSER_SERVER, ROUTED_BROWSER_SERVER } from "./browser-servers.js";
 
@@ -437,9 +437,9 @@ export const prepareBrowserOwner = async (
     );
 };
 
-// One router per mount, and one backend per profile owner behind it: identities share one with born accounts; two
-// standalone get two. `anonymous` controls the separate credential-free browser: a different question from whose name
-// this turn may use.
+// One router, and one backend per profile owner behind it: identities share one with born accounts; two standalone get
+// two. `anonymous` controls the credential-free browser (the router's default owner): a different question from whose
+// name this turn may use.
 // Nothing here spawns a process, starts a display or resolves an exit: the routers live in this daemon and are reached
 // at its one MCP door as the turn's mounts, and this only declares what the turn *may* reach, at the cost of a reserved
 // port per owner. The router answers the handshake and the tool list from a schema cache, so a turn that never calls a
@@ -469,22 +469,10 @@ export const browserServersOf = async (
         servers.push(mounts.lease.open({ name, target: { kind: "browser", router }, timeoutMs: BROWSER_CALL_TIMEOUT_MS }));
     };
     const coveredHosts = coveredHostsOf(accountSites);
-    if (anonymous) {
-        ports[ANONYMOUS_BROWSER_SERVER] = await freePort();
-        // Its own router, not a second account on the shared one: `mcp__web__*` takes no `account` argument, and a
-        // sole-owner manifest is what keeps that parameter off its schemas.
-        mount(ANONYMOUS_BROWSER_SERVER, {
-            soleOwner: ANONYMOUS_BROWSER_SERVER,
-            appAttach: true,
-            accounts: {},
-            owners: { [ANONYMOUS_BROWSER_SERVER]: { port: ports[ANONYMOUS_BROWSER_SERVER] } },
-            ...opt("coveredHosts", Object.keys(coveredHosts).length > 0 ? coveredHosts : undefined),
-        });
-    }
     const granted = capabilities.filter((capability) => CAPABILITY_KIND_TRAITS[capability.kind].sandboxBrowser);
     const owners = new Set(granted.map((capability) => profileOwner(capability)).filter((owner) => !isProfileOpen(owner)));
-    if (owners.size === 0) {
-        return { ...NO_BROWSER_TOOLS, servers, ports };
+    if (!anonymous && owners.size === 0) {
+        return NO_BROWSER_TOOLS;
     }
     // Router's manifest: every granted id resolves to its profile owner; one held by the login window is left out.
     const accounts: Record<string, string> = {};
@@ -496,6 +484,10 @@ export const browserServersOf = async (
         }
     }
     const backends: Record<string, { readonly port: number }> = {};
+    if (anonymous) {
+        ports[ANONYMOUS_BROWSER_SERVER] = await freePort();
+        backends[ANONYMOUS_BROWSER_SERVER] = { port: ports[ANONYMOUS_BROWSER_SERVER] };
+    }
     // Sequential, not Promise.all: freePort's don't-reissue guard reads and appends between awaits, so concurrent
     // callers can be handed the same port before either has claimed it.
     for (const owner of owners) {
@@ -503,6 +495,15 @@ export const browserServersOf = async (
         passkeys[owner] = passkeyPath(root, owner);
         backends[owner] = { port: ports[owner] };
     }
-    mount(ROUTED_BROWSER_SERVER, { accounts, owners: backends });
+    // One server for every browser (browser-router.ts): the credential-free one is the owner a call naming no `account`
+    // acts as, and the only one where the turn holds no signed-in account, whose schemas then carry no `account` at all.
+    mount(ROUTED_BROWSER_SERVER, {
+        accounts: anonymous ? { ...accounts, [ANONYMOUS_BROWSER_SERVER]: ANONYMOUS_BROWSER_SERVER } : accounts,
+        owners: backends,
+        ...opt("soleOwner", anonymous && owners.size === 0 ? ANONYMOUS_BROWSER_SERVER : undefined),
+        ...opt("defaultOwner", anonymous ? ANONYMOUS_BROWSER_SERVER : undefined),
+        ...opt("appAttach", anonymous ? true : undefined),
+        ...opt("coveredHosts", anonymous && Object.keys(coveredHosts).length > 0 ? coveredHosts : undefined),
+    });
     return { servers, accounts, ports, passkeys };
 };

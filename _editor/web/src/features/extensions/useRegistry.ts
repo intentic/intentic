@@ -36,7 +36,7 @@ export function useRegistry({ read = true }: { read?: MaybeRefOrGetter<boolean> 
         retry: 1,
     });
 
-    // Extensions only; a plugin is agent configuration and has its own install surface on the Capabilities page.
+    // Extensions only; a Claude plugin is installed from git (Sandbox ▸ Extensions ▸ From git), on its own form.
     const entries = computed<readonly RegistryEntry[]>(() => (query.data.value?.plugins ?? []).filter((entry) => entry.kind === `extension`));
 
     return {

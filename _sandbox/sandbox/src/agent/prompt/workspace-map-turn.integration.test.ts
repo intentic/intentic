@@ -24,6 +24,7 @@ import { planTurn } from "../run/turn/turn-plan.js";
 import { budgetOn } from "../run/turn/turn-plan.testing.js";
 import { composeWirePrompt, sharedTreeNote, WORKTREE_NOTE_TITLE } from "./turn-preamble.js";
 import { WORKSPACE_MAP_NOTE_HEADER } from "@intentic/agent-context/workspace-map";
+import { withHoldouts } from "../run/decide/experiments.testing.js";
 import { RUNTIME_ADAPTERS } from "../../runtimes/runtime-table.js";
 import { parkedCards } from "../../conversations/actor/parked-cards.js";
 import { privacySliceFake } from "../../privacy/privacy-slice.testing.js";
@@ -99,7 +100,8 @@ const servicesIn = (root: string, settings: Partial<Record<string, unknown>>, ov
         // No conversation-level grants: what a conversation nobody has widened reads.
         conversationGrants: unstubbed<Services["conversationGrants"]>("conversationGrants", { of: async () => undefined }),
         sandboxSettings: unstubbed<Services["sandboxSettings"]>("sandboxSettings", {
-            get: async () => SandboxSettingsSchema.parse(settings),
+            // Night hours off: whether the suite runs inside the owner's night must not decide what a prompt says.
+            get: async () => SandboxSettingsSchema.parse({ nightHours: { on: false }, ...settings }),
         }),
         roles: unstubbed<Services["roles"]>("roles", { list: async () => [] }),
         // No areas: the unfenced workspace, which is what a turn an owner started carries.
@@ -225,7 +227,7 @@ test("a role that drops the map gets none of it, however the sandbox is set", as
     const lean: Role = { id: "lean", capabilities: [], briefing: { omit: ["map"] } };
     const services = servicesIn(
         root,
-        { workspaceMap: true, workspaceMapHoldout: 0.5 },
+        { workspaceMap: true },
         {
             roles: unstubbed<Services["roles"]>("roles", { list: async () => [lean] }),
             agents: unstubbed<Services["agents"]>("agents", { entry: () => undefined }),
@@ -233,7 +235,7 @@ test("a role that drops the map gets none of it, however the sandbox is set", as
     );
     const turn = { prompt: "do the thing", actsAs: "lean", conversationId: "conv-lean" } as AgentTurn;
 
-    const plan = await planTurn(services, turn, contextIn(root));
+    const plan = await withHoldouts("workspaceMap=0.5", () => planTurn(services, turn, contextIn(root)));
 
     expect(plan).toMatchObject({ ok: true });
     const request = (plan as { request: AgentRequest }).request;

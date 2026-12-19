@@ -1,4 +1,4 @@
-import { audienceOfMode, effectiveAudience, handsOffChanges, handsOffRules, MANAGED_RULE_IDS, managedRule } from "./sandbox-mode.js";
+import { audienceOfMode, effectiveAudience, handsOffChanges, handsOffRules, MANAGED_RULE_IDS, managedRule, turnBreakOf, turnBreaksOf } from "./sandbox-mode.js";
 import { type Rule, RuleSchema, SandboxSettingsSchema } from "./settings.js";
 
 // A hands-off sandbox owns three rules and leaves every other one alone: the owner's hold still decides first, a managed
@@ -65,4 +65,18 @@ test("the words follow the mode unless a person chose their own", () => {
 
 test("a sandbox that never said runs hands-on", () => {
     expect(SandboxSettingsSchema.parse({}).mode).toBe("hands-on");
+});
+
+// What a turn that stopped gets, sandbox-wide: the mode's answer unless the owner set one apart (2026-12-19).
+describe(`turn breaks follow the mode`, () => {
+    test(`hands-off goes again by itself and hands-on waits`, () => {
+        expect(turnBreaksOf(SandboxSettingsSchema.parse({ mode: `hands-off` }))).toEqual({ limit: `resend`, outage: `retry`, stopped: `retry` });
+        expect(turnBreaksOf(SandboxSettingsSchema.parse({ mode: `hands-on` }))).toEqual({ limit: `wait`, outage: `wait`, stopped: `wait` });
+    });
+
+    test(`the owner's own answer for one ending wins over the mode's, the rest still follow it`, () => {
+        const settings = SandboxSettingsSchema.parse({ mode: `hands-off`, turnBreaks: { limit: `move`, stopped: `wait` } });
+        expect(turnBreaksOf(settings)).toEqual({ limit: `move`, outage: `retry`, stopped: `wait` });
+        expect(turnBreakOf(settings, `outage`)).toBe(`retry`);
+    });
 });

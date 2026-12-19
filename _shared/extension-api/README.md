@@ -209,10 +209,23 @@ flowchart LR
   the input bound. Its input is plain values, since a tab survives a reload and travels between windows, and its body
   never touches `api.route`, which belongs to the section beside it. With `links: true` it may `claim` links the chat
   renders, which then open beside the chat instead of in a new browser tab.
-- A view that badges (`badge: true` on its manifest entry) may also itemise what a person owes it: `asks` returns one
-  `ViewAsk` per decision, which the host draws in its Needs you inbox beside what agents are waiting on, with up to
-  three presses answered in place and an `open` path back to the view for editing, scheduling and history. Read it off
-  module state that stays current while the view is closed (`sandboxPoll`), as the badge is.
+- A view's `asks` (`ViewAsk`) is deprecated and ignored since the Needs you inbox left the editor (2026-10-12); what a
+  person owes an extension goes to `api.asks` (below).
+- `api.inbox.register` (2.81.0) hands the host's one Inbox of findings this extension's problems: a source names one of
+  its own declared views, `findings()` returns plain rows (facet, title, whose move it is, severity, the agent on it, the
+  press that puts one on it), `open(id)` leads to that view or a side view on one, and `fix(id, press)` starts the agent
+  with the run button's pick. Read `findings` off module state a `sandboxPoll` keeps, as a badge is. A registered
+  source's view leaves the rail for the Inbox's tile. Optional on `IntenticApi`: an older host has none, and an
+  extension that feature-detects it keeps its own tile there ([session/inbox.ts](src/session/inbox.ts)). A finding is a problem; a
+  decision waiting on a person's yes is not one.
+- `api.asks.register` (2.82.0) hands the host's one Asks page what a person owes this extension a decision on: a source
+  names one of its own declared views as where the asks are handled in depth, `asks()` returns one `Ask` per decision
+  (its filter, what is asked, where it goes, what to read before answering, a note, up to three presses with the yes
+  first, `broken` when it already tried and stopped), and `open(id)` leads to that view on it. Read `asks` off module
+  state a `sandboxPoll` keeps, as a badge is. A registered source's view leaves the rail, and the Asks tile counts its
+  asks. Optional on `IntenticApi`: an older host has none, and an extension that feature-detects it keeps its own badged
+  tile there ([session/asks.ts](src/session/asks.ts)). An ask waits on a person's answer; a problem found in the work is
+  a finding, and goes to `api.inbox`.
 - `api.shareLinks.open` (2.69.0) opens the host's Share dialog on a file, folder or conversation, or on a link already
   made, and answers the link it closed on. The link keeps opening while the sandbox is off; the list of links is
   `api.sandbox.rpc.shareLinks.list()` ([share-links.ts](src/share-links.ts)).

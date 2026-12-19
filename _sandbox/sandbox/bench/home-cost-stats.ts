@@ -3,7 +3,7 @@
 // (home-cost.ts does the arithmetic, kept separate so its test can import it).
 // pnpm --filter @intentic/sandbox bench:home
 // pnpm --filter @intentic/sandbox bench:home --days 14 --budget 150000 --json
-// `--ledger` names another usage.jsonl; `--budget` is the sandbox's `homeFreshOver`, which the over-budget line reads.
+// `--ledger` names another usage.jsonl; `--budget` is the sandbox's `HOME_FRESH_OVER`, which the over-budget line reads.
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";

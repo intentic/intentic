@@ -15,7 +15,6 @@ import { STARTED_AT } from "../board/roster";
 export const DEMO_SETTINGS: SandboxHandlerOutput<`settings`, `get`> = {
     rules: [],
     systemPromptMode: `intentic`,
-    stableSystemPrompt: true,
     skills: [],
     modelSetups: [
         { id: `low`, pins: [{ provider: `gemini`, model: `gemini-3-1-pro` }, { provider: `claude`, model: `claude-haiku-4-5-20251001` }] },
@@ -31,13 +30,8 @@ export const DEMO_SETTINGS: SandboxHandlerOutput<`settings`, `get`> = {
         "acceptance-run": `high`,
         "extension-review": `setup-1`,
     },
-    // The measured mechanisms are on with a holdout running, since their readout is the only place the measurement
-    // block is drawn and an off switch hides it entirely.
+    // The map is on, since its readout is the only place the measurement block is drawn and an off switch hides it.
     workspaceMap: true,
-    workspaceMapHoldout: 0.1,
-    toolSearch: true,
-    toolSearchHoldout: 0.5,
-    stableSystemPromptHoldout: 0.5,
 };
 
 // What a conversation was told before its first word. Every source at once, because the chip's whole job is to let a

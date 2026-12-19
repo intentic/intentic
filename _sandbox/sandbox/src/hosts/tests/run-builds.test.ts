@@ -4,6 +4,7 @@ import { Hono } from "hono";
 import type { AppEnv } from "../../app-env.js";
 import type { Services } from "../../composition.js";
 import { createRunBuilds, MAX_HOLD_MS, RENEW_LAPSE_MS, waitingLine } from "../runs/run-builds.js";
+import { RUN_VIEW } from "../device-door.routes.js";
 import { deviceRunRawRoutes, stopperName } from "../runs/device-runs.routes.js";
 import { provenTurnHeaders } from "../../seams/workload-stamp.testing.js";
 
@@ -57,8 +58,8 @@ test("the lands since a moment are counted per repository", () => {
 });
 
 test("who stopped a program is said by the door and the caller", () => {
-    expect(stopperName("the Run view", "replace")).toBe("Run pressed again in the Run view (its new build replaced it)");
-    expect(stopperName("the Run view", "interrupt")).toBe("Ctrl+C in its Run terminal");
+    expect(stopperName(RUN_VIEW, "replace")).toBe("Run pressed again in the Apps view (its new build replaced it)");
+    expect(stopperName(RUN_VIEW, "interrupt")).toBe("Ctrl+C in its Run terminal");
     expect(stopperName("conversation coral-maple-kmq3", "replace")).toBe("`devices run` from conversation coral-maple-kmq3, whose new build replaced it");
     expect(stopperName("conversation coral-maple-kmq3", "stop")).toBe("`devices stop` from conversation coral-maple-kmq3");
 });

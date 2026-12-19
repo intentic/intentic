@@ -18,11 +18,10 @@ project name, filename or other bare label can be replaced by a useful name rega
 
 To rename (at most 80 characters):
 
-- **Agents** board: hover a card and press the pencil (**Rename agent**). Cards of this sandbox only; the card's
-  right-click menu has no rename.
+- **Agents** board: the card's menu (right-click, or its ⋯), **Rename**. Cards of this sandbox only.
 - **Chat**: double-click the title in the header, or press **F2** (the command **Rename…**). The chat list's row
   menu has **Rename** too.
-- An agent's review page: the ⋯ menu, **Rename**.
+- An agent's review page: its session menu (top right), **Rename**.
 
 The route behind all of them is `agents.rename` (`POST /agents/{id}/rename`).
 

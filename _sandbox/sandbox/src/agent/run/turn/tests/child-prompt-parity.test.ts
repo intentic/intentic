@@ -54,15 +54,10 @@ beforeEach(() => {
     browserServers.mockResolvedValue({ servers: [], accounts: {}, ports: {}, passkeys: {} });
 });
 
-// Every prompt experiment measuring, each holding half the conversations out, as the defaults do.
+// Every prompt experiment measuring, each holding half the conversations out, as the engine does.
 const SETTINGS = SandboxSettingsSchema.parse({
-    stableSystemPrompt: true,
-    stableSystemPromptHoldout: 0.5,
-    guidanceOnDemand: true,
-    guidanceOnDemandHoldout: 0.5,
-    toolSearch: true,
-    toolHotSet: true,
-    toolHotSetHoldout: 0.5,
+    // Whether the suite runs inside the owner's night must not decide what a prompt says.
+    nightHours: { on: false },
 });
 
 const LEAD = "lead-c";
@@ -145,7 +140,7 @@ test("a child composes its parent's system prompt byte for byte, but for the too
     expect(ofParent.get("waiting")).toContain("`mcp__watch__start`");
     expect(ofKid.get("waiting")).not.toContain("mcp__watch__");
 
-    expect(systemOf(kid)).toContain("agents redirect");
+    expect(systemOf(kid)).toContain("contacts forward");
     expect(systemOf(kid)).not.toContain("The conversation that spawned you");
 });
 

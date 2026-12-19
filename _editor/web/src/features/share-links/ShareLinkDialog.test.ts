@@ -1,15 +1,17 @@
 // The Share panel's presses outlive it: a Create pressed before the sandbox said whether it can make a link waits for
 // that answer in its run, so the panel closed meanwhile still makes the link and hands it to whoever asked; and a Save
 // still in the air when the panel went answers its asker with the saved link (models/share-links/shareLinkAsk.ts).
+// And how a thing is shared: Live from this sandbox (`public/`, a forwarded port) or a Snapshot, an app Live only.
 import "@intentic/testing/dom";
 import type { ShareLink, ShareLinksList } from "@intentic/sandbox-contract/schemas/share-link";
 import { IconStub } from "@intentic/ui/testing";
 import { VueQueryPlugin } from "@tanstack/vue-query";
 import PrimeVue from "primevue/config";
 import { type App, createApp, h, nextTick } from "vue";
+import { createMemoryHistory, createRouter } from "vue-router";
 import { activeSandboxScope, SANDBOX_SCOPE, type SandboxScope } from "../../client/sandbox/scope/useSandboxScope";
 import { queryClient } from "../../lib/queryPersistence";
-import { answerShareLink, askShareLink, awaitShareLink, settleShareLink, shareLinkAsk } from "../../models/share-links/shareLinkAsk";
+import { answerShareLink, askAppShare, askShareLink, awaitShareLink, settleShareLink, shareLinkAsk } from "../../models/share-links/shareLinkAsk";
 import { fakeSandboxRpc } from "../../testing/sandboxRpcFake";
 import { forgetOperations } from "../../workbench/operations/operations";
 import ShareLinkHost from "./ShareLinkHost.vue";
@@ -35,6 +37,8 @@ const link = (id: string): ShareLink => ({
 // The sandbox asleep: its list answers only when the test says, and a link is made on the first ask.
 let answerList: ((list: ShareLinksList) => void) | undefined;
 const created: unknown[] = [];
+const published: unknown[] = [];
+const forwarded: unknown[] = [];
 const scope: SandboxScope = {
     ...activeSandboxScope,
     rpc: fakeSandboxRpc({
@@ -49,6 +53,20 @@ const scope: SandboxScope = {
             },
         },
         share: { list: async () => ({ shares: [] }) },
+        public: {
+            list: async () => ({ url: `https://public.test`, files: [] }),
+            publish: async (input) => {
+                published.push(input);
+                return { path: `notes.md`, url: `https://public.test/notes.md` };
+            },
+        },
+        ports: {
+            list: async () => ({ ports: [] }),
+            forward: async (input) => {
+                forwarded.push(input);
+                return { previewUrl: `https://port-5173.test` };
+            },
+        },
     }),
 };
 
@@ -68,6 +86,8 @@ const mount = async (): Promise<void> => {
     app.component(`Icon`, IconStub);
     app.directive(`tooltip`, {});
     app.use(PrimeVue);
+    // A share made ends on a link to the list of everything shared.
+    app.use(createRouter({ history: createMemoryHistory(), routes: [{ path: `/:any(.*)*`, component: { render: () => null } }] }));
     app.mount(el);
     await settle();
 };
@@ -88,7 +108,60 @@ afterEach(() => {
     queryClient.clear();
     forgetOperations();
     created.length = 0;
+    published.length = 0;
+    forwarded.length = 0;
     answerList = undefined;
+});
+
+// The sandbox has answered already: in a suite no read is let out (the sandbox is not "reachable"), so the answer is put
+// where the read would have put it.
+const answered = (list: ShareLinksList): void => {
+    queryClient.setQueryData(scope.key(`shareLinks.list`), list);
+};
+
+const way = (how: `live` | `snapshot`): HTMLButtonElement => {
+    const row = document.body.querySelector<HTMLButtonElement>(`[data-choice="${how}"]`);
+    if (row === null) {
+        throw new Error(`no ${how} row on screen: ${document.body.textContent ?? ``}`);
+    }
+    return row;
+};
+
+describe(`how it is shared`, () => {
+    it(`shares a file live once Live is picked: copied into public/, its address on screen`, async () => {
+        answered({ available: true, links: [] });
+        void askShareLink({ source: { kind: `file`, path: `docs/notes.md` } });
+        await mount();
+        expect(way(`snapshot`).getAttribute(`aria-checked`)).toBe(`true`);
+        way(`live`).click();
+        await settle();
+        await press(`Share live`);
+        expect(published).toEqual([{ path: `docs/notes.md` }]);
+        expect(created).toEqual([]);
+        expect(document.body.querySelector<HTMLInputElement>(`input[readonly]`)?.value ?? document.body.textContent).toContain(`https://public.test/notes.md`);
+    });
+
+    it(`offers Live alone where the sandbox can keep no snapshot, and never makes one`, async () => {
+        answered({ available: false, unavailable: `no-platform`, links: [] });
+        void askShareLink({ source: { kind: `file`, path: `notes.md` } });
+        await mount();
+        expect(way(`snapshot`).disabled).toBe(true);
+        expect(way(`live`).getAttribute(`aria-checked`)).toBe(`true`);
+        await press(`Share live`);
+        expect(published).toEqual([{ path: `notes.md` }]);
+        expect(created).toEqual([]);
+    });
+
+    it(`shares an app live only, forwarding its port`, async () => {
+        answered({ available: true, links: [] });
+        const asked = askAppShare({ title: `vite`, port: 5173 });
+        await mount();
+        expect(way(`snapshot`).disabled).toBe(true);
+        await press(`Share live`);
+        expect(forwarded).toEqual([{ port: 5173 }]);
+        await press(`Done`);
+        expect(await asked).toBeUndefined();
+    });
 });
 
 it(`makes a link pressed for before the sandbox answered, though the panel closed first, and hands it to the asker`, async () => {

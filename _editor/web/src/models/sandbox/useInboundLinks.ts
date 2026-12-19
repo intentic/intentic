@@ -4,9 +4,9 @@ import { useSandboxQuery } from "../../client/sandbox/useSandboxQuery";
 import { INBOUND_LINKS } from "../../lib/queryKeys";
 import { queryClient } from "../../lib/queryPersistence";
 
-// The other sandboxes' links into this one (GET /system/links), as one shared cache entry: Sandbox ▸ Map draws them, and
-// Access counts the tasks on them that wait for the owner's yes on its Programs tab. The Linked sandboxes section keeps
-// its own list, the one it mints into and revokes, and marks this one stale after each change it makes.
+// The other sandboxes' links into this one (GET /system/links), as one shared cache entry: Sandbox ▸ Map draws them, the
+// Messages page lists them under Older sandboxes, and its tab counts the tasks on them that wait for the owner's yes.
+// Whatever mints, re-terms or revokes one, or answers a task on it, marks this stale (`inboundLinksChanged`).
 
 /** The links, read only for a reader the daemon answers them to (maintainer and up). */
 export const useInboundLinks = (enabled: MaybeRefOrGetter<boolean>) =>

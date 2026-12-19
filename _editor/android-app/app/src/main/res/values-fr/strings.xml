@@ -248,7 +248,7 @@
     <string name="sandbox_sandbox_switcher_starting">démarrage : prêt dans un instant</string>
     <string name="sandbox_sandbox_switcher_not_answering">Ne répond pas</string>
     <string name="sandbox_messages_view_title">Messages</string>
-    <string name="run_view_title">Exécuter</string>
+    <string name="run_view_title">Apps</string>
     <string name="shared_terminal">Terminal</string>
     <string name="sandbox_words_recently_deleted">Supprimés récemment</string>
     <string name="community_row">Communauté sur Discord</string>

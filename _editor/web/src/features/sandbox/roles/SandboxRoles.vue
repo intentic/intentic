@@ -35,7 +35,7 @@ import { useSandboxSettings } from "../../../models/sandbox/useSandboxSettings";
 import { useT } from "@intentic/ui/i18n";
 
 // The roles this sandbox wears when it acts outside: which accounts it speaks through, where it opens, what it is told.
-// What a conversation wearing one may reach is access (Access ▸ Profiles), shown on its Access tab. Not per-site: one role spans every platform under that name. Lives here, not on /capabilities, since it's a
+// What a conversation wearing one may reach is access, changed on its Access tab. Not per-site: one role spans every platform under that name. Lives here, not on /capabilities, since it's a
 // property of the box; under "Reach", not "Configuration", since it's who acts, not what pays.
 
 const t = useT();

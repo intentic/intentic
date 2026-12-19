@@ -27,7 +27,7 @@ owner's own computer answers only while that computer and its container are runn
   web app on the Home Screen is the route that always exists.
 - That is the editor on a phone. Letting the agent WORK on the phone (its screen, apps, folders, notifications) is a
   different thing: the Intentic Device app from intentic.dev/phone, paired by scanning the QR code on an Android phone
-  card in Capabilities. It is Android-only.
+  card in Connections. It is Android-only.
 
 ## The desktop app
 
@@ -44,17 +44,22 @@ silence them like any other app's.
 
 ## Other people
 
-**Sandbox ▸ Access** (`/sandbox/access`) has six tabs: **People**, **Profiles**, **Areas**, **Sign-in**, **Programs**
-and **Allowed**, each at its own `?section=` (`people`, `profiles`, `areas`, `sign-in`, `programs`, `allowed`). **People** (the first) shows everyone as tiles, the way Roles and Models do: the owner first,
+**Sandbox ▸ Access** (`/sandbox/access`) has six tabs: **People**, **Bots**, **Shared access**, **Sign-in**, **Programs**
+and **Allowed**, each at its own `?section=` (`people`, `bots`, `shared`, `sign-in`, `programs`, `allowed`; the old
+`profiles` and `areas` open Shared access). **People** (the first) shows everyone as tiles, the way Roles and Models do: the owner first,
 then one tile per person with a word for what they can do (Can see, Runs agents, Edits, Chats, Manages) and a dot while
 their invite is out. **Add person** asks for an email address alone. The person starts read-only: they see the
 workspace, run no agents and may use no connection or secret, and the invite goes out at once. Their panel then opens
-under the tiles (as does any tile pressed, or a link with `?open=<email>`), and every change in it saves as it is made:
+under the tiles (as does any tile pressed, or a link with `?open=<email>`), and every change in it saves as it is made.
+Its header has **Simple | Advanced**: Simple asks **Access**, **Shared access**, **Agents** and **Folders** and sums up
+the rest in one line (press it for Advanced); Advanced shows every answer below. The choice is kept for the next visit.
 
-- **Agents**: Off (they watch), Chat with assistants (only the assistants that work in their areas, nothing else of the
-  sandbox), or Run agents (their agents' work lands only when somebody who manages the sandbox lands it).
-- **Can see**: the whole workspace or some **Areas**. Their agents work inside the same folders.
-- **Can edit by hand**: nothing, everything they see, or some of their areas. This is separate from agents, so a person
+- **Agents**: Off (they watch), Chat with roles (only the roles that start in their folders, named under the folders as
+  they are picked, nothing else of the sandbox), or Run agents (their agents' work lands only when somebody who manages
+  the sandbox lands it).
+- **Folders**: the whole workspace, or only the folders picked off the workspace tree. Their agents work inside the
+  same folders.
+- **Can edit by hand**: nothing, everything they see, or only some folders. This is separate from agents, so a person
   can see everything and edit one folder, or edit by hand without running agents.
 - **Connections and secrets**: all, or only the ones ticked. Enforced by the sandbox, not told to the model: what is left
   out is never loaded into their conversations, and every use of it is refused with no approval card that could release
@@ -68,7 +73,8 @@ under the tiles (as does any tile pressed, or a link with `?open=<email>`), and 
   those limits; full access also includes a terminal, which can get around them, so it is for people the owner trusts.
 - **Sign in with an emailed code**: on by default for an address outside Gmail; Google and passkeys always work.
 
-An answer the sandbox would refuse (chatting with no area, a narrowed scope with nothing ticked) waits in the panel as
+An answer the sandbox would refuse (chatting with no folder, or in folders no role starts in, a narrowed scope with
+nothing ticked) waits in the panel as
 **Not saved** with the reason. The panel's header holds **Resend** for a pending invite and **Remove**. The invite link
 lasts 7 days and must be accepted by that address. Only the owner adds people or changes their access.
 
@@ -76,13 +82,14 @@ A sandbox older than email sign-in says it needs an update before it accepts one
 **Access → Sign-in**, belongs to the sandbox itself and keeps working while app.intentic.dev is down, which email
 sign-in does not. The app does not prompt for one; a person adds it there when they want it.
 
-**People** also holds the AI notice and, while anyone else is connected, who is here now. **Profiles** name reusable
-access (say, Interns) for people and unattended work, and **Areas** are the folders that profiles and people name. **Sign-in**
+**People** also holds the AI notice and, while anyone else is connected, who is here now. **Shared access** names
+reusable access (say, Interns) that people, bots and roles hold, with the same **Simple | Advanced** switch. **Bots**
+are who unattended work runs as (automations, sender rules, links and tokens name one in `runAs`): each acts for a
+person and holds a shared access or none. **Sign-in**
 (`?section=sign-in`) holds passkeys, **Require a passkey to open this sandbox** and its recovery codes, and the
-signed-in browsers with **Sign out everywhere**. **Programs** (`?section=programs`) holds API tokens (**New token**),
-linked sandboxes (**New link**, and the Allow or Decline of a task one handed over, counted on the tab), and a count
+signed-in browsers with **Sign out everywhere**. **Programs** (`?section=programs`) holds API tokens (**New token**) and a count
 of the other ways in (webhooks, gated workflows, CI, paired machines). **Allowed** (`?section=allowed`) lists what
-conversations were allowed past their role or area and the sandbox-wide yeses, each with its own Revoke, counted
+conversations were allowed past their role or folders and the sandbox-wide yeses, each with its own Revoke, counted
 on the tab. A member below maintainer sees People and Sign-in only.
 
 ## Private conversations
@@ -115,5 +122,6 @@ Settings.
 
 ## Not a way into the workspace
 
-A shared conversation link is a read-only page. Files in `/work/public/` are public on the internet at the
-sandbox's own public address. Neither lets anyone drive the sandbox.
+Whatever Share hands out is read-only: a conversation shared Live is a page in `/work/public/`, and files there are
+public on the internet at the sandbox's own public address; a Snapshot is an encrypted copy the platform keeps. None of
+them lets anyone drive the sandbox.

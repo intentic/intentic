@@ -3,6 +3,7 @@ import { liveApplyOf } from "../environment/live/live-apply.js";
 import { knownRebuildWaiter } from "../environment/rebuild-waiter.js";
 import type { Services } from "../composition.js";
 import { hostRunningSelf } from "../hosts/self-host.js";
+import { HOSTED_MACHINE, hostedSelfChangeable } from "../system/updates/hosted-self-change.js";
 
 /* THE REBUILD A YES THE GUARDRAILS GAVE STARTS (docs/architecture/guardrails.md).
 
@@ -18,10 +19,17 @@ import { hostRunningSelf } from "../hosts/self-host.js";
    (2026-12-09) Where the change only adds to what the container runs and its device can apply it live
    (environment/live/live-apply.ts, the `live-apply` feature), the same allowed yes applies it without a restart instead
    (`ic sandbox apply`): nothing is cut, so nothing waits for the agents. Still only under an allowed `sandbox.restart`:
-   that answer is the owner's word on the environment reaching the running container unasked, restart or not. */
+   that answer is the owner's word on the environment reaching the running container unasked, restart or not.
+
+   (2026-12-19) A HOSTED sandbox has no device: the same wait hands the rebuild to the platform once no agent is mid-turn
+   (system/updates/hosted-self-change.ts), which builds it on a machine of its own while the sandbox keeps working, then restarts
+   it onto the result. Nothing there applies live. */
 
 const IDLE_REBUILD =
     "The rebuild that puts it in this container starts by itself once no agent is mid-turn, this turn included: it restarts the sandbox, and the turns it cuts resume after it. This conversation is continued once the rebuilt container has it.";
+
+const HOSTED_IDLE_REBUILD =
+    "The rebuild that puts it in this container starts by itself once no agent is mid-turn, this turn included: intentic builds it on a machine of its own (a few minutes, while this sandbox keeps working), then restarts the sandbox onto it, and the turns that restart cuts resume after it. This conversation is continued once the rebuilt container has it.";
 
 const LIVE_APPLY =
     "It goes into this sandbox now, without a restart, once the device has built it (usually a minute or two): what it installs is then there for every command. Environment variables it sets reach programs started afterwards (a new terminal, the next turn); this turn's shell keeps the ones it started with.";
@@ -39,11 +47,12 @@ export const rebuildUnasked = async (services: Services, hash: string | undefine
         return undefined;
     }
     const waiter = knownRebuildWaiter(services);
-    const host = waiter === undefined ? undefined : await hostRunningSelf(services);
+    const hosted = hostedSelfChangeable(services.config);
+    const host = waiter === undefined ? undefined : hosted ? HOSTED_MACHINE : await hostRunningSelf(services);
     if (waiter === undefined || host === undefined) {
         return undefined;
     }
-    const live = await appliesLive(services, host);
+    const live = !hosted && (await appliesLive(services, host));
     if ((await waiter.ask({ host, hash, live })) === "unnamed") {
         return undefined;
     }
@@ -52,5 +61,5 @@ export const rebuildUnasked = async (services: Services, hash: string | undefine
         return LIVE_APPLY;
     }
     services.logger.info({ host, hash }, "environment: the guardrails approved a tool; the rebuild waits for the agents to be idle");
-    return IDLE_REBUILD;
+    return hosted ? HOSTED_IDLE_REBUILD : IDLE_REBUILD;
 };

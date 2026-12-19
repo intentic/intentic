@@ -3,7 +3,8 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { McpServerConfig } from "@anthropic-ai/claude-agent-sdk";
 import { freshImport } from "@intentic/testing/bun";
-import { devicesNoteOf, devicesOnDemand, REACH_SERVER, sessionHandle } from "./devices-on-demand.js";
+import { sdk } from "../../../engines/claude-sdk.js";
+import { devicesNoteOf, devicesOnDemand, heldServerNames, heldServersOf, REACH_SERVER, sessionHandle } from "./devices-on-demand.js";
 
 const devices: McpServerConfig = { type: "http", url: "http://127.0.0.1:1/mcp/devices", headers: { Authorization: "Bearer t" } };
 const chrome: McpServerConfig = { type: "http", url: "http://127.0.0.1:1/mcp/chrome" };
@@ -227,4 +228,86 @@ test("the loader describes the computers and the tools it loads", async () => {
     expect(description).toContain("rog, omen");
     expect(description).toContain("tools for the rest");
     expect(description.length).toBeLessThan(400);
+});
+
+const camera: McpServerConfig = { type: "http", url: "http://127.0.0.1:1/mcp/camera" };
+const chatgpt: McpServerConfig = { type: "http", url: "http://127.0.0.1:1/mcp/chatgpt" };
+const held = [
+    { name: "camera", config: camera, purpose: "see through the owner's cameras." },
+    { name: "chatgpt", config: chatgpt, purpose: "ask ChatGPT." },
+];
+const callLoader = async (servers: Record<string, McpServerConfig>, name: string): Promise<string> => {
+    // SAFETY: the handler answers a CallToolResult of text parts, as every loader does.
+    const result = (await registryOf(servers)["_registeredTools"][name]?.handler({}, {})) as { content: { text: string }[] };
+    return result.content.map((part) => part.text).join("\n");
+};
+
+// Every rarely used server waits the way `devices` does, behind a loader of its own name on the same `reach` server.
+test("each held server waits behind a loader of its own name, and each load names the servers added before it again", async () => {
+    const session = sessionHandle(undefined, undefined);
+    const { servers } = await devicesOnDemand({ chrome, devices }, session, reach, true, undefined, held);
+    expect(Object.keys(servers)).toEqual(["chrome", REACH_SERVER]);
+    const registry = registryOf(servers)["_registeredTools"];
+    expect(Object.keys(registry)).toEqual(["devices", "camera", "chatgpt"]);
+    expect(registry["camera"]?.description).toBe("Loads the `mcp__camera__…` tools for the rest of this turn: see through the owner's cameras.");
+
+    const calls: Record<string, McpServerConfig>[] = [];
+    session.started(
+        {
+            setMcpServers: async (next: Record<string, McpServerConfig>) => {
+                calls.push(next);
+                return { added: [], removed: [], errors: {} };
+            },
+        },
+        servers,
+    );
+    expect(await callLoader(servers, "camera")).toBe("The camera tools are loaded for the rest of this turn: ToolSearch `+mcp__camera__` brings their schemas.");
+    await callLoader(servers, "chatgpt");
+    await callLoader(servers, "camera");
+    // setMcpServers replaces what an earlier call added too, so the second load keeps the first by naming it again.
+    expect(calls.map((call) => Object.keys(call).toSorted())).toEqual([
+        ["camera", REACH_SERVER],
+        ["camera", "chatgpt", REACH_SERVER],
+    ]);
+    expect(session.current()?.added).toEqual(["camera", "chatgpt"]);
+});
+
+test("a held server its session loaded starts that session's later turns, beside its loader", async () => {
+    const history = mkdtempSync(join(tmpdir(), "held-note-"));
+    const note = devicesNoteOf(history, "held-1");
+    mkdirSync(dirname(note ?? ""), { recursive: true });
+    const turn = async (resumed: boolean) => {
+        const session = sessionHandle(undefined, "held-1");
+        const { servers } = await devicesOnDemand({ chrome }, session, undefined, true, { path: note, resumed }, held);
+        session.started({ setMcpServers: async () => ({ added: [], removed: [], errors: {} }) }, servers);
+        return servers;
+    };
+    await callLoader(await turn(false), "camera");
+    expect(Object.keys(await turn(true))).toEqual(["chrome", "camera", REACH_SERVER]);
+    expect(Object.keys(await turn(false))).toEqual(["chrome", REACH_SERVER]);
+});
+
+const inProcess = (name: string) => sdk().createSdkMcpServer({ name, tools: [] });
+
+// The daemon's rarely used servers by name, an extension's by its manifest's `onDemand`; everything else starts mounted.
+test("a turn's rarely used servers are held for their loaders, and the rest start as they were", () => {
+    const tools = {
+        remote: [
+            { name: "browser", url: "http://127.0.0.1:1/mcp/browser", token: "t" },
+            { name: "camera", url: "http://127.0.0.1:1/mcp/camera", token: "t" },
+            { name: "chatgpt", url: "http://127.0.0.1:1/mcp/chatgpt", onDemand: "ask ChatGPT." },
+        ],
+        sdkServers: { ui: inProcess("ui"), desktop: inProcess("desktop") },
+    };
+    const starting = heldServersOf(tools);
+    expect(Object.keys(starting.remote)).toEqual(["browser"]);
+    expect(Object.keys(starting.sdk)).toEqual(["ui"]);
+    expect(starting.held.map(({ name, purpose }) => [name, purpose.length > 0])).toEqual([
+        ["camera", true],
+        ["chatgpt", true],
+        ["desktop", true],
+    ]);
+    expect(starting.held.find(({ name }) => name === "camera")?.config).toEqual({ type: "http", url: "http://127.0.0.1:1/mcp/camera", headers: { Authorization: "Bearer t" } });
+    expect(heldServerNames(tools)).toEqual(["camera", "chatgpt", "desktop"]);
+    expect(heldServersOf({}).held).toEqual([]);
 });

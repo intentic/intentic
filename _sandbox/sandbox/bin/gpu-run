@@ -17,8 +17,7 @@
 # so every browser, test run and shell in the sandbox rendered on the owner's screen's GPU without asking (65
 # conversations on rog did), and on 2026-11-02 a browser started with GPU flags hung it: LiveKernelEvent 0x141, and
 # the PC powered off. Now nothing gets the libraries unless it asks, and this is how a command asks. It is the whole
-# GPU, unthrottled: the same device and libraries, with no wall limit unless one is set (settings gpu.timeoutMinutes
-# or --timeout).
+# GPU, unthrottled: the same device and libraries, with no wall limit unless one is set (--timeout).
 #
 # WHAT IT REFUSES. A sandbox with no GPU (exit 69), with what to do. GPU work while it is paused (exit 75): the daemon
 # pauses it when the computer the sandbox runs on reported a GPU reset, and only the owner resumes it. A browser
@@ -238,14 +237,13 @@ status() {
     else
         echo "available through gpu-run"
     fi
-    local shells minutes
+    local shells
     shells="$(state shells)"
     case "$shells" in
         all) echo "agent commands: all, so every command an agent runs gets this GPU as if through gpu-run (\"outside gpu-run\" below is the owner's terminal and the sandbox's own processes); gpu-run --cpu -- <command> keeps one on the CPU" ;;
         *) echo "agent commands: on-request (only what runs through gpu-run; the owner's gpu.shells = all gives it to every command)" ;;
     esac
-    minutes="$(state timeout_minutes)"
-    case "$minutes" in '' | 0) echo "wall limit: none" ;; *) echo "wall limit: ${minutes}m" ;; esac
+    echo "wall limit: none unless --timeout is given"
     rendering "$device"
     on_hint
     exit 0
@@ -312,11 +310,10 @@ for arg in "$@"; do
 done
 gpu_env "$device"
 
-[ -n "$timeout" ] || timeout="$(state timeout_minutes)"
 case "$timeout" in
     '' | 0 | 0m) exec "$@" ;;
 esac
-# A bare number is minutes, like the setting; otherwise timeout(1)'s own units (s, m, h, d).
+# A bare number is minutes; otherwise timeout(1)'s own units (s, m, h, d).
 case "$timeout" in
     *[!0-9]*) ;;
     *) timeout="${timeout}m" ;;

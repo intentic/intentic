@@ -130,6 +130,8 @@ export interface AdmittedTurnFacts {
     readonly proceed?: boolean;
     // The owner's guardrail posture as the turn was planned (docs/architecture/guardrails.md), which its guidance says.
     readonly posture?: GuardrailPosture;
+    // What the guardrails answer for a question asked at night (`agents.nightQuestions`), which its night hours say.
+    readonly nightRule?: GuardrailRule;
     // Where a turn goes when the account its conversation remembers is blocked, or when the people it works for may not
     // run it where it was routed (account-reach.ts); absent is `keep`.
     readonly accountRoute?: ReachedRoute;
@@ -404,14 +406,23 @@ const privacyRefusalOf = (services: Pick<Services, "privacyShield" | "perf">, ru
     );
 
 // The owner's guardrails as a turn reads them (docs/architecture/guardrails.md): the posture its guidance names, and what
-// `agents.questions` answers, from one read of the document. A read that fails leaves the posture unsaid and answers
-// from the service's snapshot, which until it has read anything is the stricter reading.
-const guardrailsOf = async (services: Pick<TurnFactsDeps, "guardrails">): Promise<{ readonly posture?: GuardrailPosture; readonly questions: GuardrailRule }> => {
+// `agents.questions` and `agents.nightQuestions` answer, from one read of the document. A read that fails leaves the
+// posture unsaid and answers from the service's snapshot, which until it has read anything is the stricter reading.
+interface TurnGuardrails {
+    readonly posture?: GuardrailPosture;
+    readonly questions: GuardrailRule;
+    readonly nightRule: GuardrailRule;
+}
+const guardrailsOf = async (services: Pick<TurnFactsDeps, "guardrails">): Promise<TurnGuardrails> => {
     // allow(silent-catch): the snapshot below answers, and the guidance names no posture it could not read.
     const state = await services.guardrails.read().catch(() => undefined);
     return state === undefined
-        ? { questions: services.guardrails.rule("agents.questions").rule }
-        : { posture: state.guardrails.posture, questions: resolveGuardrail(state.guardrails, "agents.questions").rule };
+        ? { questions: services.guardrails.rule("agents.questions").rule, nightRule: services.guardrails.rule("agents.nightQuestions").rule }
+        : {
+              posture: state.guardrails.posture,
+              questions: resolveGuardrail(state.guardrails, "agents.questions").rule,
+              nightRule: resolveGuardrail(state.guardrails, "agents.nightQuestions").rule,
+          };
 };
 
 // Work nobody is waiting on is held here until there is room; a child the budget already admitted is not judged again. A
@@ -516,6 +527,7 @@ export const gatherTurnFacts = async (services: TurnFactsDeps, input: RoutedTurn
         sessionStore: services.agentWorktrees.sessionStore(entry),
         proceed: proceedsWithoutAsking(guardrails.questions, entry, (id) => services.agents.entry(id)),
         ...opt("posture", guardrails.posture),
+        nightRule: guardrails.nightRule,
         ...opt("accountRoute", accountRoute.kind === "keep" ? undefined : accountRoute),
     };
 };

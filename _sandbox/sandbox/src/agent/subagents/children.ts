@@ -7,6 +7,7 @@ import type { AgentCapabilities } from "@intentic/sandbox-contract/models/agent-
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import type { AgentHarness, AgentProvider, FreshOf, TurnProfile } from "@intentic/sandbox-contract/schemas/agent";
 import type { AskQuestion, ChildAgentAsk, ChildMove, ChildRun } from "@intentic/sandbox-contract/events/requests";
+import { turnBreaksOf } from "@intentic/sandbox-contract/schemas/sandbox-mode";
 import type { LimitPolicy } from "@intentic/sandbox-contract/schemas/turn-break";
 import { capabilitiesOf } from "@intentic/sandbox-contract/models/agent-catalog";
 import { childRunOf } from "@intentic/sandbox-contract/events/child-run";
@@ -26,6 +27,7 @@ import type { ConversationActors } from "../../conversations/actor/conversation-
 import { type TurnStanding, turnStandingOf } from "../../conversations/actor/turn-standing.js";
 import type { Services } from "../../composition.js";
 import { markConversationTaint, RUNTIME_SOURCE } from "../../guard/turn-taint.js";
+import { delegationLimits } from "./starting/limits.js";
 import { type KillCause, killNote, runtimeKilled, witnessedKillCause } from "./child-death.js";
 import { ownKillOf, recentMemoryKills } from "../run/turn/holds/memory-kill.js";
 import { noteChildWork } from "./child-verification.js";
@@ -884,18 +886,19 @@ const admitChildTurn = async (
     const settings = await services.sandboxSettings.get();
     const seats = services.conversations.holdings(SEATS);
     const ledger = seats.get(parent) ?? { live: 0, total: 0 };
-    if (ledger.live >= settings.subagentsAtOnce) {
+    const limits = delegationLimits(services.conversations);
+    if (ledger.live >= limits.atOnce) {
         return {
             ok: false,
             message: `${ledger.live} children are already running: wait for one before starting another.`,
-            atOnce: { live: ledger.live, ceiling: settings.subagentsAtOnce },
+            atOnce: { live: ledger.live, ceiling: limits.atOnce },
         };
     }
-    if (ledger.total >= settings.subagentsPerTurn) {
+    if (ledger.total >= limits.perTurn) {
         return { ok: false, message: `This conversation has started ${ledger.total} child turns, its lifetime budget.` };
     }
     seats.hold(parent, parent, { live: ledger.live + 1, total: ledger.total + 1 });
-    return reservedSeat(services, parent, settings.limitPolicy);
+    return reservedSeat(services, parent, turnBreaksOf(settings).limit);
 };
 
 // A reservation already counted in SEATS, also used for a lane hold restored at boot.
@@ -1051,8 +1054,8 @@ const holdOnLane = (services: Services, parent: ChildParent, start: GovernedStar
 };
 
 // Whether this parent has a seat free among its children right now, as admitChildTurn reads it.
-const seatFree = async (services: Services, parent: string): Promise<boolean> =>
-    (services.conversations.holdings(SEATS).get(parent)?.live ?? 0) < (await services.sandboxSettings.get()).subagentsAtOnce;
+const seatFree = (services: Services, parent: string): boolean =>
+    (services.conversations.holdings(SEATS).get(parent)?.live ?? 0) < delegationLimits(services.conversations).atOnce;
 
 /**
  * A start past its parent's "at once" ceiling, filed as a waiting child so `wait` parks on it and `send` says why it has
@@ -1078,7 +1081,7 @@ const waitForSeat = (
                 endUnstarted(services, start.id);
                 return true;
             }
-            if (!(await seatFree(services, parent.conversationId))) {
+            if (!seatFree(services, parent.conversationId)) {
                 return false;
             }
             try {
@@ -1290,12 +1293,12 @@ export const resumeHeldChild = async (services: Services, id: string, kid: Child
         return;
     }
     if (hold.kind === "seat") {
-        const settings = await services.sandboxSettings.get();
-        waitForSeat(services, parent, start, { live: services.conversations.holdings(SEATS).get(kid.parent)?.live ?? 0, ceiling: settings.subagentsAtOnce });
+        const live = services.conversations.holdings(SEATS).get(kid.parent)?.live ?? 0;
+        waitForSeat(services, parent, start, { live, ceiling: delegationLimits(services.conversations).atOnce });
         SEAT_LINE.freed(kid.parent);
         return;
     }
-    const seat = reservedSeat(services, kid.parent, (await services.sandboxSettings.get()).limitPolicy);
+    const seat = reservedSeat(services, kid.parent, turnBreaksOf(await services.sandboxSettings.get()).limit);
     const governed = await governedStart(services, parent, start, seat);
     if ("ok" in governed && !governed.ok) {
         await abandonChildStart(services, kid.parent, id, governed.message);
@@ -1342,9 +1345,9 @@ const spawnLinked = async (services: Services, parent: ChildParent, { after: nam
     if (unwaitable !== undefined) {
         return { ok: false, message: unwaitable };
     }
-    const settings = await services.sandboxSettings.get();
     const depth = spawnDepthOf(services.conversations, parent.conversationId) + 1;
-    const verdict = await admit("spawn", { services, parent: parent.conversationId, spec: asked, depth: { at: depth, most: settings.subagentDepth } });
+    const most = delegationLimits(services.conversations).depth;
+    const verdict = await admit("spawn", { services, parent: parent.conversationId, spec: asked, depth: { at: depth, most } });
     if (verdict.kind === "refuse") {
         return { ok: false, message: verdict.message };
     }

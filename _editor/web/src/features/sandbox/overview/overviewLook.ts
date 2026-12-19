@@ -10,7 +10,9 @@ export const FIXED_VALUE = `flex min-w-0 flex-col items-start py-1`;
 // stands on the same lines as the page (SandboxOverview.vue). The head: the logo, then the name and what it runs.
 // `sandbox-nameplate` is the hook each look gives the sandbox's face a material by (styles.css, sanctum.css, silver.css).
 export const NAMEPLATE = `sandbox-nameplate grid grid-cols-[3rem_minmax(0,1fr)] items-center gap-x-3 @2xl:gap-x-6`;
-// Under it, the two lists: what can be changed, then what is only read, side by side from 48rem.
+// Under it, the two lists: what can be changed, then what is only read, side by side from 48rem. In Simple only the
+// first is drawn (the three answers), across the card's width.
+export const LISTS_ONE = `grid gap-x-6 gap-y-5 border-t border-line-subtle pt-4`;
 export const LISTS = `grid gap-x-6 gap-y-5 border-t border-line-subtle pt-4 @3xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]`;
 export const LIST_SECTION = `flex min-w-0 flex-col gap-2`;
 // The second list, ruled off from the first where they stand side by side.

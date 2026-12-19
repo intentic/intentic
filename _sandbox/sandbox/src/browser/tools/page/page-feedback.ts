@@ -267,16 +267,13 @@ const SNAPSHOT_PROPERTIES = {
     maxChars: { type: "number", description: "Cut the answer at about this many characters, with a note saying how to narrow it." },
 };
 
+// What every action answers, said once here rather than on each of the sixteen (2026-12-19: ~250 characters on each, on
+// both browser servers, before the two became one); the turn's prompt says it too.
 const SNAPSHOT_NOTE =
-    'A long page answers with its interactive form and a note; `query` finds text anywhere in it, `mode: "full"` returns ' +
-    "everything. Click, type and the other actions answer with a Changes section (what appeared, went or changed, by ref), " +
-    "so a new snapshot after each one is rarely needed.";
-
-const ACTION_NOTE =
-    "Its answer ends with a Changes section: what appeared, went or changed on the page, by ref (a dialog that opened, a " +
-    "value that took), or that nothing did; the full snapshot stays in the linked file.";
-
-const POINTER_NOTE = " If something covers the element (a dialog, a cookie banner, an overlay), it fails within about a second naming the cover.";
+    "Every action (click, type, key, navigation and the rest) answers with a Changes section: what appeared, went or " +
+    "changed on the page, by ref, or that nothing did, with the full snapshot in a linked file; so a new snapshot after " +
+    "each is rarely needed. A click, hover or drag on an element something covers (a dialog, a cookie banner, an " +
+    "overlay) fails within about a second naming the cover.";
 
 const ObjectSchema = z.looseObject({ type: z.string().exactOptional(), properties: z.record(z.string(), z.unknown()).exactOptional() });
 const DescribedSchema = z.looseObject({ description: z.string() });
@@ -286,15 +283,12 @@ const described = (tool: McpToolSchema, note: string): McpToolSchema => {
     return { ...tool, description: upstream === undefined || upstream === "" ? note : `${upstream}\n\n${note}` };
 };
 
-/** The listed tools as the router serves them: browser_snapshot's own options, and each action's note on what it answers. */
+/** The listed tools as the router serves them: browser_snapshot with its own options and the note on what every action answers. */
 export const withPageFeedbackSchemas = (tools: readonly McpToolSchema[]): McpToolSchema[] =>
     tools.map((tool) => {
-        if (tool.name === SNAPSHOT_TOOL) {
-            const schema = ObjectSchema.safeParse(tool.inputSchema).data ?? { type: "object" };
-            return { ...described(tool, SNAPSHOT_NOTE), inputSchema: { ...schema, properties: { ...schema.properties, ...SNAPSHOT_PROPERTIES } } };
+        if (tool.name !== SNAPSHOT_TOOL) {
+            return tool;
         }
-        if (CHANGING.has(tool.name)) {
-            return described(tool, `${ACTION_NOTE}${COVER_CHECKED.has(tool.name) ? POINTER_NOTE : ""}`);
-        }
-        return tool;
+        const schema = ObjectSchema.safeParse(tool.inputSchema).data ?? { type: "object" };
+        return { ...described(tool, SNAPSHOT_NOTE), inputSchema: { ...schema, properties: { ...schema.properties, ...SNAPSHOT_PROPERTIES } } };
     });

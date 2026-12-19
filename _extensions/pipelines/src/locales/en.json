@@ -20,7 +20,11 @@
         "push": "fix landed: commit and push it",
         "releaseAgain": "fix landed: release again to check it",
         "outside": "needs a step outside the repository",
-        "stalled": "fix pushed, nothing is checking it"
+        "stalled": "fix pushed, nothing is checking it",
+        "branchFails": "{branch} fails",
+        "workflowFails": "{workflow} fails on {branch}",
+        "releaseFails": "Release {branch} failed",
+        "runGone": "That run is no longer on the board. Open Pipelines to fix it from there."
     },
     "mainFailure": {
         "autoFixAgent": "Auto-fix agent",

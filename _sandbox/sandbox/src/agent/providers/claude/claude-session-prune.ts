@@ -37,7 +37,7 @@ export const PruneSelectorSchema = z
             .string()
             .min(1)
             .optional()
-            .describe("The tool's name as you called it (Bash, Read, Grep, mcp__web__browser_snapshot); ending in * matches every tool whose name starts so."),
+            .describe("The tool's name as you called it (Bash, Read, Grep, mcp__browser__browser_snapshot); ending in * matches every tool whose name starts so."),
         command: z.string().min(1).optional().describe("Text the Bash command contains."),
         file: z.string().min(1).optional().describe("Text the file or folder path a call named contains (Read, Edit, Write, Grep, Glob and the like)."),
         min_tokens: z.number().int().positive().optional().describe("Only results at least this long, in tokens (about four characters each)."),

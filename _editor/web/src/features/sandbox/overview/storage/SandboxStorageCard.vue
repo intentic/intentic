@@ -12,7 +12,6 @@ import type { DiskTile } from "./diskMap";
 import DiskMap from "./DiskMap.vue";
 import DiskOutline from "./DiskOutline.vue";
 import DiskReclaim from "./DiskReclaim.vue";
-import DiskRules from "./DiskRules.vue";
 import { STORAGE_ANCHOR } from "./storageAnchor";
 import { storageCategoryLabel } from "./storageCategories";
 import StoragePage from "./StoragePage.vue";
@@ -23,8 +22,8 @@ import { useSandboxStorage } from "./useSandboxStorage";
 // (DiskMap): the whole volume as a bar, the sandbox's own share of it opened into a map of tiles as big as what they
 // hold, so "what fills it" is answered by looking rather than reading a list. A tile opens its page beside the card
 // (StoragePage in the side panel, a sheet on a phone): why the space is held, its largest parts, its clean. Under the
-// map, one row gets space back in one decision (DiskReclaim) and one says the rules that keep the disk from filling,
-// each changed where it is read (DiskRules). A scan is asked for, never started by opening the page: it reads every
+// map, one row gets space back in one decision (DiskReclaim); the rules that keep the disk from filling are the engine's,
+// with nothing here to change. A scan is asked for, never started by opening the page: it reads every
 // file on the volumes, and the last one stays on screen meanwhile.
 
 const t = useT();
@@ -206,8 +205,6 @@ const openTile = (tile: DiskTile): void => open(pageKeyOf(tile));
                 </RowNote>
                 <DiskReclaim :scan="scan" :busy="scanning || cleaning" :loading="cleaning" @clean="storage.clean" />
             </template>
-
-            <DiskRules />
 
             <Modal :open="sheet !== undefined" size="full" :header="sheetTitle" @update:open="(value: boolean) => !value && (sheet = undefined)">
                 <StoragePage v-if="sheet !== undefined" :key="sheet" :category="sheet" host="sheet" @open="open" />

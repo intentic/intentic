@@ -54,7 +54,7 @@ describe(`the hover card`, () => {
     const labels = (tip: ReturnType<typeof nightTip>): string[] => tip.rows?.map((row) => row.label) ?? [];
 
     test(`by day it names the nightly hours, or says they are off`, () => {
-        const off = settingsWith({});
+        const off = settingsWith({ on: false });
         expect(nightTip(boardNight(off, evening), off, reader)).toEqual({
             title: `Good night`,
             rows: [{ label: `Every night`, value: `Off` }],

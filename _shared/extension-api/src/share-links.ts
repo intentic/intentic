@@ -13,8 +13,9 @@ export type ShareLinkTarget =
 
 // The host's Share dialog (2.69.0): a file, folder or conversation shared as a link that keeps opening while the sandbox
 // is off, from an encrypted copy the platform keeps and cannot read. A new link's form asks who may open it and until
-// when; a link already made opens in the same form to change those. Where the sandbox cannot make links the dialog says
-// why and offers `public/` instead. The list itself is `api.sandbox.rpc.shareLinks.list()`, gated as any read.
+// when; a link already made opens in the same form to change those. The same dialog also shares Live from the sandbox
+// (a copy in `public/`, a conversation's page), the only way where the sandbox cannot make links; a Live share has no link
+// record, so it answers undefined. The list itself is `api.sandbox.rpc.shareLinks.list()`, gated as any read.
 export interface ShareLinksApi {
     /* Answers the link the dialog closed on, or undefined when it closed with nothing made or changed. */
     open(target: ShareLinkTarget): Promise<SharedLink | undefined>;

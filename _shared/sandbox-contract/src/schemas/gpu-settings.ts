@@ -11,13 +11,6 @@ export const GpuSettingsSchema = z.object({
     shells: GpuShellsSchema.default("on-request").describe(
         "Which of an agent's commands may use this sandbox's GPU. `on-request` (the default): only a command run through `gpu-run`, so a browser, a test run or a build never lands on your display GPU by accident. `all`: every command an agent runs, as if each one went through gpu-run.",
     ),
-    timeoutMinutes: z
-        .number()
-        .int()
-        .min(0)
-        .max(24 * 60)
-        .default(0)
-        .describe("How long one gpu-run command may run before it is stopped, in minutes. Zero (the default) never stops it; `gpu-run --timeout` sets it for one command."),
     // Written by the daemon when the computer this sandbox runs on reported a GPU reset (hosts/host-crashes.ts); cleared
     // by the owner, which is the "resume" press. A sentence, so whoever reads the file sees why.
     pausedFor: z
@@ -32,5 +25,5 @@ export type GpuSettings = z.infer<typeof GpuSettingsSchema>;
 
 // The settings' `gpu` field, described here so settings.ts holds one line for it.
 export const gpuSetting = GpuSettingsSchema.prefault({}).describe(
-    "This sandbox's use of the host GPU, where its GPU switch is on: whether agents' commands get it only through gpu-run or all of them do, how long one gpu-run command may run, and whether GPU work is paused after the host reported a GPU reset.",
+    "This sandbox's use of the host GPU, where its GPU switch is on: whether agents' commands get it only through gpu-run or all of them do, and whether GPU work is paused after the host reported a GPU reset.",
 );

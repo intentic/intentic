@@ -42,7 +42,7 @@ runs in a child process of its own (below, "Encoders"), its answer one JSON line
   switch reaches remoted inside the 2 s the agent promises without a restart:
   `{ paused, notBefore, uplinks: [{ id, url, device, uplinkToken, mediaKey, allow: {view, control, terminal,
   hearOutput, hearMic, seeCamera}, generation, iceServers? }] }`. `url` is the sandbox's daemon base (loopback when it runs on this computer); `mediaKey`
-  is base64url and tokens are checked under its decoded bytes. `iceServers` are the sandbox's `remoteIceServers` URLs
+  is base64url and tokens are checked under its decoded bytes. `iceServers` are the sandbox's ICE server URLs
   (`stun:host:port`), written by an agent that advertises `remote-ice`; absent, screens offer host candidates only. A file that does not parse leaves the last good one standing, said
   once. With `--sandbox-url` and `--device` the file holds one uplink's fields at its top level instead (by hand, tests).
 - **`--control <endpoint>`** (2026-11-24): how the agent starts it now, so it outlives the agent and the next one adopts

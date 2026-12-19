@@ -118,7 +118,7 @@ export interface CiStore {
     readonly claimMainLines: (extension: string, claimed: boolean, at: number) => Promise<void>;
     // Main's repair state as the daemon kept it before 2026-11-26, answered once to `extension` and dropped from the
     // file in the same write; undefined once it was handed over.
-    readonly handOverRepair: (extension: string, at: number) => Promise<Omit<CiRepairHandOver, "autoRepair"> | undefined>;
+    readonly handOverRepair: (extension: string, at: number) => Promise<CiRepairHandOver | undefined>;
 }
 
 const keyOf = (repo: string, branch: string): string => `${repo}\n${branch}`;
@@ -175,7 +175,7 @@ export const fileCiStore = (path: string): CiStore => {
             });
         },
         handOverRepair: async (extension, now) => {
-            let handed: Omit<CiRepairHandOver, "autoRepair"> | undefined;
+            let handed: CiRepairHandOver | undefined;
             await file.update((state) => {
                 const { failures, passes, fleetReruns, ownerSteps, ...rest } = state;
                 if (state.repairHandedOver !== undefined) {

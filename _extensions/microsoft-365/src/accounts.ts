@@ -119,7 +119,7 @@ export const selectAccount = (accounts: readonly Account[], wanted?: string): Ac
     if (found === undefined) {
         throw new Error(
             accounts.length === 0
-                ? "No Microsoft 365 account is connected: add the Microsoft 365 card under Capabilities"
+                ? "No Microsoft 365 account is connected: add the Microsoft 365 card under Connections"
                 : `Several Microsoft 365 accounts are connected: pass --account with one of ${accounts.map((a) => a.id).join(", ")}`,
         );
     }

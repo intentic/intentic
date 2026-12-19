@@ -19,9 +19,9 @@ test("the WSL GPU libraries come off the library path and their place is kept fo
     expect(withoutGpuLibraries(undefined)).toBeUndefined();
 });
 
-test("the state file says the shells mode, the wall limit and the pause on one line each", () => {
-    expect(gpuStateText(gpu)).toBe("shells=on-request\ntimeout_minutes=0\npaused=\n");
-    expect(gpuStateText({ shells: "all", timeoutMinutes: 30, pausedFor: "rog reported a GPU reset\nat 19:30" })).toBe(
-        "shells=all\ntimeout_minutes=30\npaused=rog reported a GPU reset at 19:30\n",
+test("the state file says the shells mode and the pause on one line each", () => {
+    expect(gpuStateText(gpu)).toBe("shells=on-request\npaused=\n");
+    expect(gpuStateText({ shells: "all", pausedFor: "rog reported a GPU reset\nat 19:30" })).toBe(
+        "shells=all\npaused=rog reported a GPU reset at 19:30\n",
     );
 });

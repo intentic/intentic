@@ -31,7 +31,9 @@ import { chargeMinutes, hostedBudgetOf, usageMonth } from "../hosted-usage.js";
 
 // Executes `ic sandbox rebuild` for hosted sandboxes: builds the approved overlay in a builder machine inside the
 // sandbox's own Fly app, then swaps the sandbox machine's config like a restart. Money-relevant rules:
-// - only the owner, or the platform on a base image move, may start one; one in flight per sandbox
+// - only the owner, the platform on a base image move (base-rebuild.ts), or (2026-12-19) the sandbox itself under its
+//   connect token for a recipe it holds approved, asked once it is idle (../self-change/), may start one; one in
+//   flight per sandbox
 // - per-owner and platform-wide ceilings (config.hosted.builds*); builder minutes charge like awake time
 // - timeout enforced twice (the script's own `timeout`, and the reconcile below)
 // - the builder holds only a deploy token scoped to its app, expiring after the timeout plus reporting grace
@@ -43,7 +45,7 @@ import { chargeMinutes, hostedBudgetOf, usageMonth } from "../hosted-usage.js";
 // answer) reads as moved, so the next restart rebuilds it once; a registry that will not answer now leaves only the
 // tag to compare.
 
-const BUILD_STATES = { building: `building`, built: `built`, failed: `failed` } as const;
+export const BUILD_STATES = { building: `building`, built: `built`, failed: `failed` } as const;
 
 // Fly's registry; the sandbox app's own path, which any machine in the org can pull from unaided.
 const REGISTRY = `registry.fly.io`;
@@ -94,7 +96,8 @@ export interface HostedBuildRequest {
     // The approved overlay as the browser read it off the daemon, and the hash the owner approved.
     readonly hash: string;
     readonly content: string;
-    // The owner's email, or `platform` for a rebuild the platform decided on (a moved base image).
+    // The owner's email, `platform` for a rebuild the platform decided on (a moved base image), or (2026-12-19) `sandbox`
+    // for one a hosted sandbox asked for itself once it was idle (../self-change/).
     readonly requestedBy: string;
 }
 
@@ -140,7 +143,7 @@ const overlayOnBase = (config: Config, content: string, baseDigest: string | und
 
 // The digest the platform's image names now, asked at most once per call (resolveHostedImage memoizes across calls
 // too); undefined when the registry cannot say.
-const platformDigestOf = (config: Config, logger: Logger): (() => Promise<string | undefined>) => {
+export const platformDigestOf = (config: Config, logger: Logger): (() => Promise<string | undefined>) => {
     let asked: Promise<string | undefined> | undefined;
     return () => {
         asked ??= resolveHostedImage(config, logger).then(digestIn);
@@ -150,7 +153,7 @@ const platformDigestOf = (config: Config, logger: Logger): (() => Promise<string
 
 // Whether the platform's image moved past the base an overlay was built on: the tag changed, or the digest it names now
 // differs from the one kept (never kept reads as moved). A registry that cannot say leaves the tag alone to decide.
-const baseMoved = async (
+export const baseMoved = async (
     config: Config,
     built: { baseImage: string | null; baseDigest?: string | null },
     platformDigest: () => Promise<string | undefined>,
@@ -472,63 +475,6 @@ export const reportHostedBuild = async (
         log: report.log,
     });
     return `done`;
-};
-
-// The platform's image moved past this machine's overlay base (by digest: `:stable` moves under the same string):
-// rebuilds the same approved recipe on the new base, under the owner's limits, through the build flow (its swap goes
-// through the state gate). A restart keeps the current overlay; a refusal here is logged, not surfaced as a restart
-// failure. A base the owner rolled back from is not built on again while `:stable` still names it.
-export const rebuildOnMovedBase = async (
-    prisma: PrismaClient,
-    config: Config,
-    logger: Logger,
-    hosted: {
-        id: string;
-        sandboxId: string;
-        image: string | null;
-        baseImage: string | null;
-        baseDigest?: string | null;
-        environmentHash: string | null;
-        skippedDigest?: string | null;
-    },
-    owner: { id: string; email: string },
-): Promise<void> => {
-    // Falsy, not `=== null`: a row missing these columns has no overlay to rebuild either.
-    if (!hosted.image || !hosted.environmentHash) {
-        return;
-    }
-    const platformDigest = platformDigestOf(config, logger);
-    if (!(await baseMoved(config, hosted, platformDigest))) {
-        return;
-    }
-    const current = await platformDigest();
-    if (current !== undefined && current === hosted.skippedDigest) {
-        logger.info({ sandboxId: hosted.sandboxId, skipped: current }, `hosted build: the owner went back from this base; not rebuilding on it until :stable moves`);
-        return;
-    }
-    const last = await prisma.hostedBuild.findFirst({
-        where: { hostedMachineId: hosted.id, hash: hosted.environmentHash, state: BUILD_STATES.built },
-        orderBy: { createdAt: `desc` },
-        select: { hash: true, content: true },
-    });
-    if (last === null) {
-        return;
-    }
-    try {
-        await requestHostedBuild(prisma, config, logger, {
-            sandboxId: hosted.sandboxId,
-            ownerId: owner.id,
-            ownerEmail: owner.email,
-            hash: last.hash,
-            content: last.content,
-            requestedBy: `platform`,
-        });
-    } catch (error) {
-        logger.warn(
-            { err: error, sandboxId: hosted.sandboxId },
-            `hosted build: rebuilding the overlay on the new base was refused; the owner can ask again`,
-        );
-    }
 };
 
 // The build in flight or last finished, and what the platform last booted the machine with.

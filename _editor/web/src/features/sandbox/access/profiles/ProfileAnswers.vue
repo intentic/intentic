@@ -5,24 +5,40 @@ import { RoleFace, Section, SegmentedControl } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import ToggleSwitch from "primevue/toggleswitch";
-import AreaPicker from "../AreaPicker.vue";
 import EditPicker from "../EditPicker.vue";
 import ReachPicker from "../ReachPicker.vue";
 import AiAccountsPicker from "../ai-accounts/AiAccountsPicker.vue";
+import FoldersField from "../folders/FoldersField.vue";
 import MultiPick from "../pick/MultiPick.vue";
 import { useRoleReach } from "../useRoleReach";
 import { useRoles } from "../../../../models/sandbox/roles/useRoles";
 import { useExtensions } from "../../../../models/extensions/useExtensions";
+import AccessSpends from "./AccessSpends.vue";
 import ToolCeilingPicker from "./ToolCeilingPicker.vue";
-const { profile, disabled = false } = defineProps<{ profile: AccessProfile; disabled?: boolean }>();
-const emit = defineEmits<{ change: [profile: AccessProfile] }>();
+
+// ONE ACCESS'S ANSWERS (schemas/access-profiles.ts), for whoever holds it: people, bots and roles alike. Simple asks
+// the two things most owners decide, what its people do and which folders it reaches, and says under them what it may
+// spend, each a press that opens Advanced on it. Advanced asks every limit. A role holds an access for its limits only,
+// so `holder="role"` asks only those (folders, connections, AI accounts, tools), all at once: what a person does, edits
+// by hand, or talks to means nothing for a card.
+
+const {
+    profile,
+    disabled = false,
+    holder = `any`,
+    advanced = false,
+} = defineProps<{ profile: AccessProfile; disabled?: boolean; holder?: `any` | `role`; advanced?: boolean }>();
+const emit = defineEmits<{ change: [profile: AccessProfile]; advance: [] }>();
 const t = useT();
 const { reach } = useRoleReach();
 const { extensions } = useExtensions();
 const set = (change: Partial<AccessProfile>): void => emit(`change`, { ...profile, ...change });
+const forPeople = computed(() => holder === `any`);
+const every = computed(() => advanced || holder === `role`);
 const agents = computed(() =>
     ([`off`, `chat`, `run`, `home`] as const).map((value) => ({ value, label: t(`sandbox.accessProfiles.agents_${value}`) })),
 );
+const chat = computed(() => forPeople.value && profile.agents === `chat`);
 const pickAgents = (value: AgentAccess): void =>
     set({
         agents: value,
@@ -37,10 +53,11 @@ const pickAreas = (areas: string[] | undefined): void => {
         assistants: profile.assistants?.filter((id) => reach(areas).some((role) => role.id === id)),
     });
 };
-const assistantSections = computed(() => [
+// Which of the roles a chat's folders hand over it may talk to: every one, or the ones ticked.
+const talkSections = computed(() => [
     { key: `assistants`, entries: reach(profile.areas).map((role) => ({ value: role.id, label: role.label ?? role.id })) },
 ]);
-// The role cards it holds: a conversation wearing one reaches no more than this profile, whoever it works for. A card is
+// The roles held to it: a conversation wearing one reaches no more than this access, whoever it works for. A card is
 // listed here rather than pointing here itself, since the card sits in the workspace where a conversation could edit it.
 const { roles } = useRoles();
 const roleSections = computed(() => [
@@ -50,72 +67,85 @@ const modes = computed(() => [
     { value: `all`, label: t(`sandbox.accessProfiles.allAssistants`) },
     { value: `some`, label: t(`sandbox.sandboxAccess.reachSome`) },
 ]);
+
+const drives = computed(() => !forPeople.value || profile.agents !== `off`);
 </script>
 <template>
     <fieldset :disabled="disabled" class="flex min-w-0 flex-col gap-5 border-0 p-0" :class="{ 'pointer-events-none': disabled }">
-        <Section :label="t(`sandbox.sandboxAccess.agentsSection`)"
+        <Section v-if="forPeople" :label="t(`sandbox.sandboxAccess.agentsSection`)"
             ><SegmentedControl :model-value="profile.agents ?? `run`" :options="agents" @update:model-value="pickAgents"
         /></Section>
-        <label v-if="profile.agents === `home`" class="flex items-center gap-3 text-sm"
+        <label v-if="forPeople && every && profile.agents === `home`" class="flex items-center gap-3 text-sm"
             ><ToggleSwitch :model-value="profile.lands === true" @update:model-value="set({ lands: $event })" />{{
                 t(`sandbox.sandboxAccess.homeLands`)
             }}</label
         >
         <Section :label="t(`sandbox.sandboxAccess.seeSection`)"
-            ><AreaPicker :picked="profile.areas" :chat="profile.agents === `chat`" :disabled="disabled" @change="pickAreas"
+            ><FoldersField :picked="profile.areas" :chat="chat" :disabled="disabled" @change="pickAreas"
         /></Section>
-        <Section v-if="profile.agents !== `chat` && profile.agents !== `home`" :label="t(`sandbox.sandboxAccess.editSection`)"
-            ><EditPicker
-                :edit="profile.edit ?? `none`"
-                :see="profile.areas"
-                :disabled="disabled"
-                @change="set({ edit: $event === `none` ? undefined : $event })"
-        /></Section>
-        <Section :label="t(`sandbox.sandboxAccess.reachSection`)"
-            ><ReachPicker
-                :reach="profile.credentials ?? `all`"
-                :disabled="disabled"
-                @change="set({ credentials: $event === `all` ? undefined : $event })"
-        /></Section>
-        <Section :label="t(`sandbox.sandboxAccess.aiAccountsSection`)"
-            ><AiAccountsPicker
-                :accounts="profile.aiAccounts ?? `all`"
-                :disabled="disabled"
-                @change="set({ aiAccounts: $event === `all` ? undefined : [...$event] })"
-        /></Section>
-        <Section :label="t(`sandbox.accessProfiles.tools`)"
-            ><ToolCeilingPicker :tools="profile.tools" :installed="extensions" :disabled="disabled" @change="set({ tools: $event })"
-        /></Section>
-        <Section :label="t(`sandbox.accessProfiles.roles`)">
-            <p class="m-0 text-xs text-subtle">{{ t(`sandbox.accessProfiles.rolesHint`) }}</p>
-            <MultiPick
-                :sections="roleSections"
-                :picked="profile.roles ?? []"
-                :disabled="disabled"
-                :aria-label="t(`sandbox.accessProfiles.roles`)"
-                :search-label="t(`sandbox.accessProfiles.roles`)"
-                @change="set({ roles: $event.length === 0 ? undefined : $event })"
-                ><template #mark="{ value, size }"
-                    ><RoleFace :role="roles.find((role) => role.id === value) ?? { id: value }" :size="size" /></template
-            ></MultiPick>
-        </Section>
-        <Section v-if="profile.agents === `chat`" :label="t(`sandbox.accessProfiles.assistants`)">
-            <SegmentedControl
-                :model-value="profile.assistants === undefined ? `all` : `some`"
-                :options="modes"
-                @update:model-value="set({ assistants: $event === `all` ? undefined : [] })"
-            />
-            <MultiPick
-                v-if="profile.assistants !== undefined"
-                :sections="assistantSections"
-                :picked="profile.assistants"
-                :disabled="disabled"
-                :aria-label="t(`sandbox.accessProfiles.assistants`)"
-                :search-label="t(`sandbox.accessProfiles.assistants`)"
-                @change="set({ assistants: $event })"
-                ><template #mark="{ value, size }"
-                    ><RoleFace :role="reach(profile.areas).find((role) => role.id === value) ?? { id: value }" :size="size" /></template
-            ></MultiPick>
-        </Section>
+
+        <!-- Simple: what it may spend, a press opening every limit. -->
+        <AccessSpends
+            v-if="!every && drives"
+            :credentials="profile.credentials"
+            :ai-accounts="profile.aiAccounts"
+            :tools="profile.tools"
+            @advance="emit(`advance`)"
+        />
+
+        <template v-if="every">
+            <Section v-if="forPeople && profile.agents !== `chat` && profile.agents !== `home`" :label="t(`sandbox.sandboxAccess.editSection`)"
+                ><EditPicker
+                    :edit="profile.edit ?? `none`"
+                    :see="profile.areas"
+                    :disabled="disabled"
+                    @change="set({ edit: $event === `none` ? undefined : $event })"
+            /></Section>
+            <Section :label="t(`sandbox.sandboxAccess.reachSection`)"
+                ><ReachPicker
+                    :reach="profile.credentials ?? `all`"
+                    :disabled="disabled"
+                    @change="set({ credentials: $event === `all` ? undefined : $event })"
+            /></Section>
+            <Section :label="t(`sandbox.sandboxAccess.aiAccountsSection`)"
+                ><AiAccountsPicker
+                    :accounts="profile.aiAccounts ?? `all`"
+                    :disabled="disabled"
+                    @change="set({ aiAccounts: $event === `all` ? undefined : [...$event] })"
+            /></Section>
+            <Section :label="t(`sandbox.accessProfiles.tools`)"
+                ><ToolCeilingPicker :tools="profile.tools" :installed="extensions" :disabled="disabled" @change="set({ tools: $event })"
+            /></Section>
+            <Section v-if="forPeople" :label="t(`sandbox.accessProfiles.roles`)">
+                <MultiPick
+                    :sections="roleSections"
+                    :picked="profile.roles ?? []"
+                    :disabled="disabled"
+                    :aria-label="t(`sandbox.accessProfiles.roles`)"
+                    :search-label="t(`sandbox.accessProfiles.roles`)"
+                    @change="set({ roles: $event.length === 0 ? undefined : $event })"
+                    ><template #mark="{ value, size }"
+                        ><RoleFace :role="roles.find((role) => role.id === value) ?? { id: value }" :size="size" /></template
+                ></MultiPick>
+            </Section>
+            <Section v-if="chat" :label="t(`sandbox.accessProfiles.assistants`)">
+                <SegmentedControl
+                    :model-value="profile.assistants === undefined ? `all` : `some`"
+                    :options="modes"
+                    @update:model-value="set({ assistants: $event === `all` ? undefined : [] })"
+                />
+                <MultiPick
+                    v-if="profile.assistants !== undefined"
+                    :sections="talkSections"
+                    :picked="profile.assistants"
+                    :disabled="disabled"
+                    :aria-label="t(`sandbox.accessProfiles.assistants`)"
+                    :search-label="t(`sandbox.accessProfiles.assistants`)"
+                    @change="set({ assistants: $event })"
+                    ><template #mark="{ value, size }"
+                        ><RoleFace :role="reach(profile.areas).find((role) => role.id === value) ?? { id: value }" :size="size" /></template
+                ></MultiPick>
+            </Section>
+        </template>
     </fieldset>
 </template>

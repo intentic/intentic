@@ -1,3 +1,4 @@
+import { turnBreakOf } from "@intentic/sandbox-contract/schemas/sandbox-mode";
 import type { TurnBreak, TurnBreakPolicy } from "@intentic/sandbox-contract/schemas/turn-break";
 import type { Services } from "../../../composition.js";
 
@@ -15,19 +16,20 @@ export const breakPolicyFor = async (
     return override ?? (await sandboxBreakPolicy(services, ending));
 };
 
-// The sandbox-wide answer, which a conversation with no answer of its own inherits.
+// The sandbox-wide answer, which a conversation with no answer of its own inherits: for a spent limit, an outage and a
+// stopped turn the owner's own where they set one, else the mode's (sandbox-mode.ts MODE_TURN_BREAKS).
 const sandboxBreakPolicy = async (services: Pick<Services, "sandboxSettings">, ending: TurnBreak): Promise<TurnBreakPolicy> => {
     const settings = await services.sandboxSettings.get();
     switch (ending) {
         case "limit":
-            return settings.limitPolicy;
+            return turnBreakOf(settings, "limit");
         case "outage":
-            return settings.outagePolicy;
+            return turnBreakOf(settings, "outage");
         case "memory":
             return settings.memoryPolicy;
         case "memoryKill":
             return settings.memoryKillPolicy;
         default:
-            return settings.stopPolicy;
+            return turnBreakOf(settings, "stopped");
     }
 };

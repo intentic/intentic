@@ -31,7 +31,7 @@ const description = computed(() => {
         <Row icon="play" :title="t(`sandbox.agentProceed.title`)" :description="description">
             <template #control>
                 <Button :as="RouterLink" :to="here(page.sandboxSettings(`guardrails`))" size="small" tier="quiet">
-                    {{ t(`sandbox.agentSubagents.changeInGuardrails`) }}
+                    {{ t(`sandbox.agentProceed.changeInGuardrails`) }}
                 </Button>
             </template>
         </Row>

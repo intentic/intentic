@@ -5,7 +5,8 @@ import { type Finding, FindingLaneSchema } from "../wire.js";
 import { briefOf, impactWords } from "./brief.js";
 import type { Service } from "./service.js";
 
-/* THE AGENT'S TWO TOOLS, mounted into every turn holding a PostHog card (`contributes.tools` with `needs`): what PostHog
+/* THE AGENT'S TWO TOOLS, part of the one `inbox` server in every turn holding a PostHog card (`contributes.tools` with
+   `needs` and `inbox`, 2026-12-19: `findings` calls `findings`, `brief` calls `finding_brief`): what PostHog
    says is wrong right now, as the board shows it, and one finding's whole brief, the same words Fix with agent opens a
    conversation with. Both read the backend's last round and never ask PostHog, so they cost no PostHog budget and answer
    in milliseconds; the `posthog` skill is how an agent digs further. */
@@ -13,6 +14,9 @@ import type { Service } from "./service.js";
 const FindingsArgsSchema = z.object({
     lane: FindingLaneSchema.optional().describe(`Only findings in this lane: fix, step, decide, setup or watch.`),
     connection: z.string().optional().describe(`Only findings of this PostHog connection.`),
+    // The inbox server's filters (2026-12-19): what owes the owner now, and a connection, as `connection` names it.
+    owed: z.boolean().optional().describe(`Only what asks the owner for something now (true), as the board's badge counts it.`),
+    where: z.string().optional().describe(`Only this PostHog connection; the same as \`connection\`.`),
 });
 const BriefArgsSchema = z.object({ id: z.string().describe(`A finding's id, as \`findings\` lists it.`) });
 
@@ -37,10 +41,17 @@ export const toolsOf = (service: Service, now: () => number): readonly ToolDefin
         call: async (args) => {
             const input = FindingsArgsSchema.parse(args);
             const snapshot = await service.snapshot();
-            const findings = snapshot.findings.filter((finding) => (input.lane === undefined || finding.lane === input.lane) && (input.connection === undefined || finding.connection === input.connection));
+            const scope = input.connection ?? input.where;
+            const at = now();
+            const findings = snapshot.findings.filter(
+                (finding) =>
+                    (input.lane === undefined || finding.lane === input.lane) &&
+                    (scope === undefined || finding.connection === scope) &&
+                    (input.owed !== true || owedOf(finding, at) !== undefined),
+            );
             const read = snapshot.connections.map((connection) => `${connection.id} (${connection.project ?? connection.host}) read ${connection.polledAt === undefined ? `never` : new Date(connection.polledAt).toISOString()}${connection.problems.length === 0 ? `` : `; could not read: ${connection.problems.map((problem) => `${problem.source}: ${problem.message}`).join(`; `)}`}`);
             if (snapshot.connections.length === 0) {
-                return `No PostHog connection: the owner connects one on the Capabilities page.`;
+                return `No PostHog connection: the owner connects one on the Connections page.`;
             }
             return [`PostHog connections: ${read.join(` · `)}`, findings.length === 0 ? `Nothing found.` : findings.map((finding) => findingLine(finding, now())).join(`\n`)].join(`\n\n`);
         },

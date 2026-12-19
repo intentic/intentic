@@ -66,7 +66,7 @@ const ConversationIdSchema = z.string().min(1).max(120);
 // One file: its name and its bytes in base64.
 export const DropFileSchema = z.object({ name: DropFileNameSchema, data: z.string() });
 
-// The loopback send (`sandboxes send`): the target sandbox by name or id, and the files as the command read them. The
+// The loopback send (`contacts send` to a sandbox that is no contact): the target sandbox by name or id, and the files as the command read them. The
 // command reads them itself, as the agent, so the daemon never opens a path an agent names (its own state included).
 export const DropSendSchema = z.object({
     sandbox: z.string().trim().min(1).max(120),

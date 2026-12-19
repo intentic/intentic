@@ -11,7 +11,6 @@ import { fetchEmailCode } from "../../../browser/tools/email-codes.js";
 import { secretsServer } from "../../../browser/tools/secrets-tools.js";
 import { sandboxDesktopTypist } from "../../../desktop/desktop-secret-typing.js";
 import type { Services } from "../../../composition.js";
-import { createHashlineServer } from "../../../hashline/hashline-tools.js";
 import { createDiagnosticsServer } from "../../../logs/diagnostics-tools.js";
 import { audioDevicesOf, createAudioServer } from "../../../hosts/audio/audio-tools.js";
 import { cameraDevicesOf, createCameraServer } from "../../../hosts/camera/camera-tools.js";
@@ -191,8 +190,9 @@ const cardsOf = (granted: readonly Capability[], kind: (typeof TYPED_PEERS)[numb
 // own browser list), the sandbox's desktop, the owner's computers and their own browsers, each only where mounted.
 const typistServer = (deps: HarnessServersDeps, turn: TypistTurn): McpSdkServerConfigWithInstance => {
     const { browser } = turn;
-    const anonymous = browser.servers.some((server) => server.name === ANONYMOUS_BROWSER_SERVER);
-    const accounts = anonymous ? { ...browser.accounts, web: "web" } : browser.accounts;
+    // The credential-free browser is the `browser` server's default owner where its port was reserved (browser-tools.ts).
+    const anonymous = browser.ports[ANONYMOUS_BROWSER_SERVER] !== undefined;
+    const accounts = anonymous ? { ...browser.accounts, [ANONYMOUS_BROWSER_SERVER]: ANONYMOUS_BROWSER_SERVER } : browser.accounts;
     return secretsServer({
         secrets: turn.secrets,
         accounts,
@@ -419,7 +419,6 @@ export const harnessServers = (
         readonly desktop: boolean;
         readonly granted: readonly Capability[];
         readonly secrets: SecretAccess;
-        readonly hashlineEdits: boolean;
     },
 ): Record<string, McpServerConfig> => {
     const typist = secretsServerFor(deps, { ...turn, conversationId: turn.input.conversationId, signal: turn.context.base.signal });
@@ -431,9 +430,6 @@ export const harnessServers = (
     const pictures = imagesServerFor(deps, turn);
     return {
         ...(typist === undefined ? {} : { secrets: typist }),
-        // hashlineEdits swaps the native Edit/Write (disabled in the policy) for hash-anchored file tools; a role that
-        // may not write is given no file-writing tool by another name.
-        ...(turn.hashlineEdits && turn.role.powers.files === "write" ? { hashline: createHashlineServer(turn.context.localCwd) } : {}),
         subagents: subagentsServerFor(deps, turn),
         ...(watcher === undefined ? {} : { watch: watcher }),
         ...opt("deps", dependencies),

@@ -1,13 +1,16 @@
-<!-- One program on a Run lane: running, starting, fallen over, or ready to start there. Its name and state, one line of
-     how it runs (or what it is), and its presses; open, what it runs and, on a computer, the log of its run there. -->
+<!-- One app on an Apps lane: running, starting, fallen over, or ready to start there. Its name and state, one line of
+     how it runs (or what it is), and its presses; open, its details: in the sandbox its address, ports and Share, what it
+     runs, and on a computer the log of its run there. -->
 <script setup lang="ts">
 import type { PanelStartSource } from "@intentic/sandbox-contract/schemas/panels";
 import { Button, DisclosureRow, Icon, ui } from "@intentic/ui";
+import { COPIED_MS } from "@intentic/ui/clipboard";
 import { formatDateTime, timeAgo } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
-import { computed, inject } from "vue";
+import { computed, inject, onBeforeUnmount, ref } from "vue";
 import type { AgentFix } from "../../models/fixes/agentFix";
 import { computerRunFix } from "../../models/runs/runFixes";
+import { shareApp } from "../../models/runs/shareApp";
 import FixWithAgent from "../../parts/fleet/FixWithAgent.vue";
 import { stateOf } from "../preview/targetWords";
 import { RUN_ACTIONS } from "./runActions";
@@ -55,6 +58,9 @@ const foundWords = (found: PanelStartSource): string => {
 const about = computed(() => {
     if (row.value === undefined) {
         return t(`run.view.notDeclared`);
+    }
+    if (row.value.undeclared === true) {
+        return row.value.description ?? t(`run.view.notDeclared`);
     }
     return row.value.found === undefined ? row.value.description : foundWords(row.value.found);
 });
@@ -113,7 +119,7 @@ const built = computed(() => {
 const up = computed(() => item.state === `running` || item.state === `unknown`);
 // Run pressed again while its build still goes is a restart too: the daemon ends that terminal and starts anew.
 const again = computed(() => up.value || item.state === `starting`);
-// A Run or Stop on this app going, pressed here or in Browsers' tab of it.
+// A Run or Stop on this app going, pressed here or in its preview's tab.
 const sandboxBusy = computed(() => row.value !== undefined && actions.pressing(row.value));
 const pending = computed(() => item.repo !== undefined && actions.pending(item.repo, target.value, place));
 const stopping = computed(() => actions.stopping(repo.value, target.value, place));
@@ -137,6 +143,11 @@ const openTerminal = (): void => {
     }
 };
 
+// The sandbox's app as it is served now: what Stop can end (its process, or the job an agent left serving it; a port
+// forwarded by hand has neither) and the address its preview and Share use.
+const live = computed(() => (inSandbox.value ? row.value?.sandbox : undefined));
+const sandboxStoppable = computed(() => live.value !== undefined && (live.value.startable || live.value.job !== undefined));
+
 /* ---- Open ---------------------------------------------------------------------------------------------------- */
 
 const open = computed(() => actions.isOpen(place, item));
@@ -145,7 +156,34 @@ const command = computed(() => (inSandbox.value ? row.value?.command : row.value
 const logged = computed(() => !inSandbox.value && run.value !== undefined);
 // The whole description, when the closed line said how it runs instead.
 const fullAbout = computed(() => (facts.value === undefined ? undefined : about.value));
-const opens = computed(() => fullAbout.value !== undefined || command.value !== undefined || logged.value || (about.value?.length ?? 0) > 80);
+// Its details while it runs here: the address its preview opens and Share hands out, and the ports it listens on.
+const address = computed(() => (item.state === `idle` ? undefined : live.value?.url));
+const ports = computed(() => (item.state === `idle` ? [] : (live.value?.servers.map((server) => server.port) ?? [])));
+const opens = computed(
+    () =>
+        fullAbout.value !== undefined ||
+        command.value !== undefined ||
+        logged.value ||
+        address.value !== undefined ||
+        ports.value.length > 0 ||
+        (about.value?.length ?? 0) > 80,
+);
+
+// Share goes through the one call site every app's Share does (models/runs/shareApp.ts); a press answered here says so.
+const shared = ref(false);
+let sharedTimer: ReturnType<typeof setTimeout> | undefined;
+const share = async (event: MouseEvent): Promise<void> => {
+    const answered = await shareApp(
+        { title: name.value, url: address.value, port: ports.value[0] },
+        event.currentTarget instanceof HTMLElement ? event.currentTarget : undefined,
+    );
+    if (answered) {
+        shared.value = true;
+        clearTimeout(sharedTimer);
+        sharedTimer = setTimeout(() => (shared.value = false), COPIED_MS);
+    }
+};
+onBeforeUnmount(() => clearTimeout(sharedTimer));
 const lines = computed(() => (open.value && actions.logRun.value === run.value?.id ? actions.log.lines.value : []));
 
 // A run that ended in failure, with the log the row is following for it: what an agent reads first.
@@ -188,11 +226,18 @@ const STATE = `inline-flex shrink-0 items-center gap-1 text-2xs font-normal`;
         </template>
 
         <template #control>
-            <!-- In the sandbox: Run, or once it runs, Stop and Open. -->
+            <!-- In the sandbox: Run, or once it runs, Stop (while something can stop it) and its Preview. -->
             <template v-if="inSandbox && row !== undefined">
                 <template v-if="item.state !== `idle`">
-                    <Button :label="t(`ui.action.stop`)" tier="quiet" size="small" :disabled="sandboxBusy" @click="actions.stopInSandbox(row)" />
-                    <Button :label="t(`ui.action.open`)" tier="boring" size="small" @click="actions.show(row)">
+                    <Button
+                        v-if="sandboxStoppable"
+                        :label="t(`ui.action.stop`)"
+                        tier="quiet"
+                        size="small"
+                        :disabled="sandboxBusy"
+                        @click="actions.stopInSandbox(row)"
+                    />
+                    <Button :label="t(`run.view.preview`)" tier="boring" size="small" @click="actions.show(row)">
                         <template #icon><Icon name="eye" class="mr-1.5 text-2xs" /></template>
                     </Button>
                 </template>
@@ -266,10 +311,24 @@ const STATE = `inline-flex shrink-0 items-center gap-1 text-2xs font-normal`;
             </template>
         </template>
 
-        <!-- Open: the whole description, what it runs here, then on a computer the log of its run there, followed while open. -->
+        <!-- Open: the whole description, its address and ports in the sandbox, what it runs here, then on a computer the log of
+             its run there, followed while open. -->
         <template #below>
             <div class="flex flex-col gap-2.5 pb-1">
                 <p v-if="fullAbout !== undefined" class="text-xs text-muted">{{ fullAbout }}</p>
+                <div v-if="address !== undefined" class="flex flex-col gap-1">
+                    <span class="text-2xs text-subtle">{{ t(`run.view.address`) }}</span>
+                    <div class="flex min-w-0 items-center gap-2">
+                        <code class="min-w-0 flex-1 truncate font-mono text-2xs text-content">{{ address }}</code>
+                        <Button :label="shared ? t(`ui.action.copied`) : t(`run.view.share`)" tier="quiet" size="small" @click="share">
+                            <template #icon><Icon :name="shared ? `check` : `link`" class="mr-1.5 text-2xs" /></template>
+                        </Button>
+                    </div>
+                </div>
+                <div v-if="ports.length > 0" class="flex flex-col gap-1">
+                    <span class="text-2xs text-subtle">{{ t(`run.view.ports`, {}, ports.length) }}</span>
+                    <span class="font-mono text-2xs tabular-nums text-content">{{ ports.map((port) => `:${port}`).join(` `) }}</span>
+                </div>
                 <div v-if="command !== undefined" class="flex flex-col gap-1">
                     <span class="text-2xs text-subtle">{{ inSandbox ? t(`run.view.runsCommand`) : t(`run.view.buildsCommand`) }}</span>
                     <code class="whitespace-pre-wrap break-all font-mono text-2xs text-content">{{ command }}</code>

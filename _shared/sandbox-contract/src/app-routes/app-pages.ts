@@ -22,12 +22,16 @@ export const SANDBOX_PAGES = {
     workspace: `workspace/:path(.*)*`,
     /** Everything live the sandbox shows (its browser windows, its apps, its desktop), the tab in front named. */
     browsers: `browsers/:tab(.*)?`,
-    /** The machines the sandbox reaches. */
+    /** The machines the sandbox reaches: the Connections page with its Devices filter open. */
     devices: `devices`,
     /** The sandbox's contacts, and the conversation with one of them open. */
     messages: `messages/:contact?`,
-    /** The catalog of what the sandbox can connect to, one entry open. */
-    capabilities: `capabilities/:entry?`,
+    /**
+     * The Connections page: what the sandbox is connected to and the catalog of what it can connect to, one entry open.
+     * Named `capabilities` in code, as the records it lists are; its address was `capabilities/:entry?` until 2026-12-19,
+     * which still opens it (legacy.ts `FORMER_IN_FRAME`).
+     */
+    capabilities: `connections/:entry?`,
     /** An extension's own view, one of its activations named. */
     extension: `ext/:ext/:key?`,
     /** The sandbox's own settings, one section open. */

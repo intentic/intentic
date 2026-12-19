@@ -353,8 +353,9 @@ it(`reopens the chat closed last, words included, and disables the row once noth
     expect(row(`Reopen closed chat`).className).toContain(`p-disabled`);
 });
 
-// The row's agent offers from here what its board card's menu does (models/fleet/agentMenu.ts): its review, its land, a
-// fresh session on its work, its session name and filing it away, between the chat's own rename and its closes.
+// The row's agent offers from here what its board card's menu does (models/fleet/presses/agentMenu.ts): its review, its
+// land, a fresh session on its work and its session name, around the chat's own rename and before its closes. Filing it
+// away waits for the reader's access to be known (useAccess), which this file never loads.
 it(`offers a ready agent's board rows on its chat, Land now among them`, async () => {
     const ready: AgentSummary = {
         id: `ready-1`,
@@ -382,5 +383,5 @@ it(`offers a ready agent's board rows on its chat, Land now among them`, async (
     expect(at(`Fresh session on this work`)).toBeLessThan(at(`Rename`));
     expect(at(`Copy session name`)).toBeGreaterThan(at(`Rename`));
     expect(at(`Share…`)).toBe(at(`Rename`) + 1);
-    expect(at(`Archive`)).toBe(at(`Close`) + 1);
+    expect(at(`Close`)).toBeGreaterThan(at(`Copy session name`));
 });

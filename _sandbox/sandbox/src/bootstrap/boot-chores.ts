@@ -1,10 +1,13 @@
 import { join } from "node:path";
 import { missingRunnerCapabilities } from "@intentic/sandbox-contract/protocol/doors/runner-protocol";
+import { AUDIO_KEEP_RECORDINGS_DAYS } from "@intentic/sandbox-contract/schemas/audio";
+import { CAMERA_KEEP_FRAMES_DAYS } from "@intentic/sandbox-contract/schemas/camera";
+import { RUNNER_RECLAIM_HOURS } from "@intentic/sandbox-contract/schemas/offload";
 import { panelKeyOf } from "@intentic/sandbox-contract/session-names";
 import { dockerPruneChore, pruneRunnerDocker } from "../capabilities/handlers/docker-prune.js";
 import { createDockerStorage } from "../capabilities/handlers/docker-storage.js";
 import { parkedRefRetentionChore } from "../conversations/land/parked-ref-retention.js";
-import { quietOfSettings, runnerCheckoutByAge, sweepAgedAgents, sweepHeldCheckouts, sweepQuietCheckouts } from "../conversations/registry/archive.js";
+import { runnerCheckoutByAge, sweepAgedAgents, sweepHeldCheckouts, sweepQuietCheckouts } from "../conversations/registry/archive.js";
 import { cargoWarmRoot, retireAllWarmSnapshots } from "../conversations/worktrees/cargo-warm.js";
 import { overlaysRoot } from "../conversations/worktrees/isolation.js";
 import { type BuildOutputReaper, createBuildOutputReaper } from "../conversations/registry/build-output-sweep/build-output-reaper.js";
@@ -51,7 +54,8 @@ import { version } from "../version.js";
 
 // Persist housekeeping cadence in chore-clock.ts across restarts: git maintenance, storage/trash, dockerd and retention sweeps.
 // Log results; git upkeep waits for no running turn, build output is swept per checkout (archive.ts) and dockerd cleanup never starts an idle engine.
-// Retention runs hourly (restore points daily) and after settings changes; all-zero settings disable data retention.
+// Retention runs hourly (restore points daily) and after settings changes; all-zero settings disable data retention. Converted
+// documents and raw command output are swept by default (30 and 14 days), so most sandboxes run it every hour.
 // Scratch belongs to boot-sweeps, agent-* sessions to the reaper; keep unfinished queued jobs even if all panes are dead.
 const reapPolicyOf = ({ services }: BootPhase): ReapPolicy => ({
     keep: (session: string): boolean => services.terminalRun.running(session),
@@ -77,18 +81,23 @@ const retentionDepsOf = ({ config, logger, services }: BootPhase): RetentionDeps
     cacheDirs: async () => cacheDirsOf(services.workspace.root),
     rawOutputDirs: () => rawOutputDirsOf(config.historyRoot),
     listening: (what, before) => services.listening.expire(what, before),
-    recordingDays: async () => (await services.sandboxSettings.get()).audio.keepRecordingsDays,
+    recordingDays: async () => AUDIO_KEEP_RECORDINGS_DAYS,
     cameraFrames: async (before) => [...(await services.watching.expire(before)), ...(await services.cameraSnapshots.expire(before))],
-    cameraFrameDays: async () => (await services.sandboxSettings.get()).camera.keepFramesDays,
-    // Every pass that ran goes on the audit trail: what kind, how far back, how many went, and the deleted
-    // conversations' ids (never anything they said), so an office can show what retention erased and when.
-    record: (pass) =>
+    cameraFrameDays: async () => CAMERA_KEEP_FRAMES_DAYS,
+    // Every pass that deleted something, or tried and failed, goes on the audit trail: what kind, how far back, how many
+    // went, and the deleted conversations' ids (never anything they said), so an office can show what retention erased and
+    // when. A pass that found nothing is no deletion, and the hourly ones would write twenty-four of them a day.
+    record: (pass) => {
+        if (pass.deleted === 0 && pass.failed === undefined) {
+            return;
+        }
         services.audit.record({
             actor: { kind: "system", reason: "retention sweep" },
             action: "retention.delete",
             target: pass.kind,
             details: retentionAuditDetails(pass),
-        }),
+        });
+    },
 });
 
 // What a retention pass leaves on the audit trail: the window, the count, and the ids of deleted conversations. A type
@@ -137,7 +146,6 @@ const reaperOf = ({ config, services }: BootPhase): BuildOutputReaper =>
         worktreesRoot: join(config.historyRoot, "worktrees"),
         overlaysRoot: overlaysRoot(config.historyRoot),
         runningJobs: (id) => runningJobsOf(services.conversations, id).length,
-        quiet: async () => quietOfSettings((await services.sandboxSettings.get()).buildOutputIdleHours),
     }));
 
 // A pass that freed checkouts' shared-Cargo layers unpinned the snapshots they read; the unused ones go now rather than
@@ -284,7 +292,7 @@ const runnerReclaimChoreOf = (phase: BootPhase): Chore => {
         isRunner: () => services.runnerParent.current !== undefined,
         working: () => services.remoteTurns.live().length > 0 || services.conversations.liveSessionIds().length > 0,
         lastConversationAt: () => Math.max(0, ...services.agents.list().map((agent) => agent.updatedAt)),
-        idleHours: async () => (await services.sandboxSettings.get()).runnerReclaimHours,
+        idleHours: async () => RUNNER_RECLAIM_HOURS,
         trees: services.offloadTrees,
         // The rust-cache pack's SCCACHE_DIR (image-packs/rust-cache.Dockerfile).
         sccacheDir: join(config.historyRoot, "cache", "sccache"),
@@ -355,7 +363,6 @@ const startDiskPressure = (phase: BootPhase): (() => void) => {
     const read = () => readHistorySpace(config.historyRoot);
     return startDiskPressureWatch({
         read,
-        reapBelow: async () => (await services.sandboxSettings.get()).diskReapBelowPercent / 100,
         reap: buildOutputRelief(phase).free,
         reliefs: [
             // A settled child's checkout is safe on its branch and can be restored; return this space before deleting

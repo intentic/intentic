@@ -56,6 +56,8 @@ const { forgetRestarts, restartExpected } = await import("../../../../models/san
 const { operationAt, forgetOperations } = await import("../../../../workbench/operations/operations");
 const { forgetSwapFollows } = await import("./swapFollow");
 const { startIdleRebuildWatch } = await import("./idleRebuildWatch");
+const { queryClient } = await import("../../../../lib/queryPersistence");
+const { hostedBuildKey } = await import("../../../../models/sandbox/environment/hostedBuildKey");
 const { useNotifications } = await import("../../../../workbench/notifications/notifications");
 const { default: HostRecreate } = await import("./HostRecreate.vue");
 
@@ -445,6 +447,18 @@ it(`follows an idle rebuild without a card and reports the landing after the car
     expect(operationAt(`sandbox/work/swap`)?.value).toEqual({ landed: true });
     expect(useNotifications().receipt.value?.tone).toBe(`done`);
     expect(restartExpected(`sb1`)).toBeUndefined();
+});
+
+// A hosted sandbox's held rebuild is a platform build it keeps working through, for longer than a swap's patience: no
+// swap follow and no restart named here, only the platform's build status asked for until it names the build.
+it(`leaves a hosted sandbox's own rebuild to the platform's build status instead of following it as a swap`, async () => {
+    const asked = jest.spyOn(queryClient, `invalidateQueries`);
+    idleWait.value = { host: `intentic`, hash: `approved`, requestedAt: 1, phase: `rebuilding`, waitingOn: [] };
+    await settle();
+    expect(operationAt(`sandbox/work/swap`)).toBeUndefined();
+    expect(restartExpected(`sb1`)).toBeUndefined();
+    expect(asked).toHaveBeenCalledWith({ queryKey: hostedBuildKey(`sb1`) });
+    asked.mockRestore();
 });
 
 // A rebuild the device refused or failed never took the sandbox down: the page stops waiting for it to come back, and

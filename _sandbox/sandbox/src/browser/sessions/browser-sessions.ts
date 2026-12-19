@@ -69,9 +69,8 @@ const prune = (now: number): void => {
     }
 };
 
-// Server segment of a browser tool's name, e.g. `mcp__web__browser_navigate` to `web`.
-// For the routed server this only says a browser tool was called; ownerOfBrowserCall resolves which browser via the
-// call's `account`.
+// Server segment of a browser tool's name, e.g. `mcp__browser__browser_navigate` to `browser`. It only says a browser
+// tool was called; browserOwnerOfCall (browser-session-hooks.ts) resolves which browser from the call's `account`.
 export const browserServerOfTool = (tool: string): string | undefined => {
     const match = /^mcp__(.+)__browser_/.exec(tool);
     return match?.[1];

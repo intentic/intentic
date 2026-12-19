@@ -10,8 +10,11 @@ import { type AccessDraft, draftGrant, draftProblem, drivesAgents, rightsFor } f
 import { OPEN_BOUNDS, type PanelBounds } from "./person/accessBounds";
 import PersonRights from "./person/PersonRights.vue";
 import AiAccountsPicker from "./ai-accounts/AiAccountsPicker.vue";
-import AreaPicker from "./AreaPicker.vue";
 import EditPicker from "./EditPicker.vue";
+import FoldersField from "./folders/FoldersField.vue";
+import AccessSpends from "./profiles/AccessSpends.vue";
+import DetailSwitch from "../../../parts/sandbox/DetailSwitch.vue";
+import { useDetailLevel } from "../../../parts/sandbox/detailLevel";
 import PersonCard from "./PersonCard.vue";
 import ReachPicker from "./ReachPicker.vue";
 import { useRoleReach } from "./useRoleReach";
@@ -31,8 +34,13 @@ import { useT } from "@intentic/ui/i18n";
 // Under custom access, the parts of the sandbox they may also run come last (PersonRights). Someone given People &
 // access edits within `bounds` (person/accessBounds.ts): their own panel and a Full access person's are drawn whole but
 // read-only, saying who changes them, and Full access and the rights they lack cannot be picked.
+// Simple asks what most owners decide: Full access or not, a shared access or their own, and then what their agents do
+// and which folders they reach, with what they may spend said under it. Advanced, the one choice every access editor
+// here shares, adds hand edits, the AI accounts and connections themselves, the rights and how they sign in.
 
 const t = useT();
+const level = useDetailLevel(`access`);
+const advanced = computed(() => level.value === `advanced`);
 
 const {
     email,
@@ -263,8 +271,8 @@ const fullButLimited = computed(() => draft.value.manage && (draft.value.aiAccou
 const PROBLEMS = {
     pickSeeArea: () => t(`sandbox.sandboxAccess.pickSeeArea`),
     pickEditArea: () => t(`sandbox.sandboxAccess.pickEditArea`),
-    chatNeedsArea: () => t(`sandbox.sandboxAccess.guestNeedsArea`),
-    chatReachesNobody: () => t(`sandbox.sandboxAccess.noAssistantWorksHere`),
+    chatNeedsArea: () => t(`sandbox.sandboxAccess.chatNeedsFolder`),
+    chatReachesNobody: () => t(`sandbox.sandboxAccess.noRoleWorksHere`),
     editOutsideSee: () => t(`sandbox.sandboxAccess.editOutsideSee`),
     pickAiAccount: () => t(`sandbox.sandboxAccess.pickAiAccount`),
 } as const;
@@ -287,6 +295,8 @@ const signInId = useId();
                 class="min-w-48 flex-1"
             />
             <div class="ml-auto flex shrink-0 items-center gap-1">
+                <!-- Outside the fieldset below, so a panel read-only whole can still be read in full. -->
+                <DetailSwitch v-model="level" :label="email" class="mr-2" />
                 <span
                     v-if="bounds.locked === undefined"
                     class="mr-1 flex items-center gap-1 text-xs"
@@ -336,7 +346,7 @@ const signInId = useId();
                     @update:model-value="chooseProfile"
                 />
             </Section>
-            <ProfileAnswers v-if="chosenProfile && !draft.manage" :profile="chosenProfile" disabled />
+            <ProfileAnswers v-if="chosenProfile && !draft.manage" :profile="chosenProfile" disabled :advanced="advanced" />
             <template v-if="draft.manage">
                 <dl class="flex flex-col gap-2">
                     <div v-for="row in FULL" :key="row.label" class="flex flex-col gap-0.5 sm:flex-row sm:gap-3">
@@ -345,13 +355,16 @@ const signInId = useId();
                     </div>
                 </dl>
 
-                <Section :label="t(`sandbox.sandboxAccess.aiAccountsSection`)">
-                    <AiAccountsPicker :accounts="draft.aiAccounts" :disabled="locked" @change="(aiAccounts) => set({ aiAccounts })" />
-                </Section>
+                <template v-if="advanced">
+                    <Section :label="t(`sandbox.sandboxAccess.aiAccountsSection`)">
+                        <AiAccountsPicker :accounts="draft.aiAccounts" :disabled="locked" @change="(aiAccounts) => set({ aiAccounts })" />
+                    </Section>
 
-                <Section :label="t(`sandbox.sandboxAccess.reachSection`)">
-                    <ReachPicker :reach="draft.credentials" :disabled="locked" @change="(credentials) => set({ credentials })" />
-                </Section>
+                    <Section :label="t(`sandbox.sandboxAccess.reachSection`)">
+                        <ReachPicker :reach="draft.credentials" :disabled="locked" @change="(credentials) => set({ credentials })" />
+                    </Section>
+                </template>
+                <AccessSpends v-else :credentials="draft.credentials" :ai-accounts="draft.aiAccounts" :tools-shown="false" @advance="level = `advanced`" />
 
                 <p v-if="fullButLimited" class="text-xs text-muted">{{ t(`sandbox.sandboxAccess.fullLimitNote`) }}</p>
             </template>
@@ -359,7 +372,7 @@ const signInId = useId();
                 <Section :label="t(`sandbox.sandboxAccess.agentsSection`)">
                     <div class="flex flex-col gap-2">
                         <SegmentedControl :model-value="draft.agents" :options="AGENTS" :class="{ 'opacity-60': locked }" @update:model-value="pickAgents" />
-                        <div v-if="draft.agents === `home`" class="flex items-center gap-3 py-1.5">
+                        <div v-if="advanced && draft.agents === `home`" class="flex items-center gap-3 py-1.5">
                             <label :for="landsId" class="flex min-w-0 flex-1 cursor-pointer flex-col">
                                 <span class="text-sm text-content">{{ t(`sandbox.sandboxAccess.homeLands`) }}</span>
                                 <span class="text-xs text-muted">{{ t(`sandbox.sandboxAccess.homeLandsNote`) }}</span>
@@ -376,32 +389,41 @@ const signInId = useId();
                 </Section>
 
                 <Section :label="t(`sandbox.sandboxAccess.seeSection`)">
-                    <AreaPicker :picked="draft.see" :chat="draft.agents === `chat`" :disabled="locked" @change="pickSee" />
+                    <FoldersField :picked="draft.see" :chat="draft.agents === `chat`" :disabled="locked" @change="pickSee" />
                 </Section>
 
-                <Section v-if="draft.agents !== `chat` && draft.agents !== `home`" :label="t(`sandbox.sandboxAccess.editSection`)">
-                    <EditPicker :edit="draft.edit" :see="draft.see" :disabled="locked" @change="(edit) => set({ edit })" />
-                </Section>
+                <template v-if="advanced">
+                    <Section v-if="draft.agents !== `chat` && draft.agents !== `home`" :label="t(`sandbox.sandboxAccess.editSection`)">
+                        <EditPicker :edit="draft.edit" :see="draft.see" :disabled="locked" @change="(edit) => set({ edit })" />
+                    </Section>
 
-                <Section v-if="drivesAgents(draft.agents)" :label="t(`sandbox.sandboxAccess.aiAccountsSection`)">
-                    <AiAccountsPicker :accounts="draft.aiAccounts" :disabled="locked" @change="(aiAccounts) => set({ aiAccounts })" />
-                </Section>
+                    <Section v-if="drivesAgents(draft.agents)" :label="t(`sandbox.sandboxAccess.aiAccountsSection`)">
+                        <AiAccountsPicker :accounts="draft.aiAccounts" :disabled="locked" @change="(aiAccounts) => set({ aiAccounts })" />
+                    </Section>
 
-                <Section v-if="drivesAgents(draft.agents)" :label="t(`sandbox.sandboxAccess.reachSection`)">
-                    <ReachPicker :reach="draft.credentials" :disabled="locked" @change="(credentials) => set({ credentials })" />
-                </Section>
+                    <Section v-if="drivesAgents(draft.agents)" :label="t(`sandbox.sandboxAccess.reachSection`)">
+                        <ReachPicker :reach="draft.credentials" :disabled="locked" @change="(credentials) => set({ credentials })" />
+                    </Section>
+                </template>
+                <AccessSpends
+                    v-else-if="drivesAgents(draft.agents)"
+                    :credentials="draft.credentials"
+                    :ai-accounts="draft.aiAccounts"
+                    :tools-shown="false"
+                    @advance="level = `advanced`"
+                />
             </template>
 
             <!-- Beside their own answers or a profile alike: rights are handed to a person, never through a profile. -->
             <PersonRights
-                v-if="!draft.manage"
+                v-if="advanced && !draft.manage"
                 :agents="draft.agents"
                 :manages="draft.manages"
                 :grantable="bounds.rights"
                 @change="(manages) => set({ manages })"
             />
 
-            <div class="-mx-1 flex flex-col border-t border-line-subtle pt-3">
+            <div v-if="advanced" class="-mx-1 flex flex-col border-t border-line-subtle pt-3">
                 <div class="flex items-center gap-3 px-1 py-1.5">
                     <label :for="signInId" class="flex min-w-0 flex-1 cursor-pointer flex-col">
                         <span class="text-sm text-content">{{ t(`sandbox.sandboxAccess.signInWithCode`) }}</span>

@@ -47,7 +47,7 @@ export const routeNeed = (deps: RouteNeedDeps): NeedKindHandler => {
         }
         const scopes = (ask.scopes ?? ROUTED).filter((scope) => scope !== "report");
         if (scopes.length === 0) {
-            return { kind: "met", message: "A report needs no pairing: `projects report` sends it as it is." };
+            return { kind: "met", message: "A report needs no pairing: `contacts report` sends it as it is." };
         }
         const who = await deps.personOf(context.conversationId);
         if ("refused" in who) {

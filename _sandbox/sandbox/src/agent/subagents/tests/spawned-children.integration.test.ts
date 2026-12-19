@@ -16,13 +16,12 @@ import {
 } from "../spawned-children.js";
 
 import type { Services } from "../../../composition.js";
-import type { SandboxSettings } from "@intentic/sandbox-contract/schemas/settings";
 import { IN_MEMORY } from "@intentic/base/sqlite";
 import { openConversationsDb } from "../../../store/conversations-db.js";
 import { fleetStoreOver, memoryFleet } from "../../../conversations/registry/agents-registry.testing.js";
 import { conversationEntry } from "../../../conversations/registry/agents-store.testing.js";
 import type { Fleet } from "../../../conversations/registry/agents-registry.js";
-import { spawnServices } from "../../../harness/spawn-services.testing.js";
+import { type SpawnOverrides, spawnServices } from "../../../harness/spawn-services.testing.js";
 import { guardrailsAt } from "../../../guardrails/guardrails.testing.js";
 import type { Guardrails } from "@intentic/sandbox-contract/schemas/guardrails";
 import { clearTurnTaint, createTurnTaint, publishTurnTaint } from "../../../guard/turn-taint.js";
@@ -157,7 +156,7 @@ describe("a spawn on file", () => {
 const parent = { conversationId: "conv-parent", cwd: WORKSPACE_ROOT };
 const spec = (prompt: string) => ({ prompt, provider: "claude", model: "claude-sonnet-4-6" });
 // The owner's guardrails the fixture's spawns read: Comfort unless a test passes its own.
-const heldFixture = async (settings: Partial<SandboxSettings> = {}, guardrails: Partial<Guardrails> = {}) => {
+const heldFixture = async (settings: SpawnOverrides = {}, guardrails: Partial<Guardrails> = {}) => {
     const root = await mkdtemp(join(tmpdir(), "held-children-"));
     const store = fleetStoreOver(openConversationsDb(IN_MEMORY));
     store.agents.save([conversationEntry({ id: parent.conversationId })]);

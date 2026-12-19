@@ -157,8 +157,8 @@ const ENTRIES: readonly GuidanceEntry[] = [
         id: "redirect",
         shared: true,
         text:
-            "A project or repository this workspace lacks may belong to another of the owner's sandboxes: `agents redirect " +
-            '<sandbox>` (or `--project <repo>`) with `--why "…"` offers the message to it on a card.',
+            "A project or repository this workspace lacks may belong to another of the owner's sandboxes: `contacts forward " +
+            '<sandbox>` (or `--project <repo>`) with `--why "…"` offers to send the message on to it, as them, on a card.',
     },
     {
         id: "secrets",

@@ -58,6 +58,11 @@ export type ListeningState = z.infer<typeof ListeningStateSchema>;
 export const ListeningStopReasonSchema = z.enum(["asked", "time-limit", "revoked", "lost", "error"]);
 export type ListeningStopReason = z.infer<typeof ListeningStopReasonSchema>;
 
+// How long a listening session runs before it stops by itself, unless it asked for less, and how long a session's recorded
+// sound is kept once it stopped (zero would remove it at once; a session's transcript follows the retention settings).
+export const AUDIO_MAX_LISTEN_MINUTES = 240;
+export const AUDIO_KEEP_RECORDINGS_DAYS = 7;
+
 // A start's fields as they stand, for the `audio` tools' `listen`, which takes them as its arguments.
 export const ListenStartArgs = {
     source: AudioSourceRefSchema.describe(
@@ -76,8 +81,8 @@ export const ListenStartArgs = {
         .max(200)
         .optional()
         .describe("A phrase (case-insensitive) that, when heard, continues the conversation that started the session with the segment that held it."),
-    maxMinutes: z.int().min(1).max(24 * 60).optional().describe("Stop by itself after this long. Left out, the sandbox's `audio.maxListenMinutes`."),
-    record: z.boolean().optional().describe("Also keep the sound itself, as Ogg Opus beside the transcript, removed after `audio.keepRecordingsDays`."),
+    maxMinutes: z.int().min(1).max(24 * 60).optional().describe(`Stop by itself after this long. Left out, ${AUDIO_MAX_LISTEN_MINUTES / 60} hours.`),
+    record: z.boolean().optional().describe(`Also keep the sound itself, as Ogg Opus beside the transcript, removed ${AUDIO_KEEP_RECORDINGS_DAYS} days after the session stops.`),
 };
 export const ListenStartInputSchema = z.object(ListenStartArgs);
 export type ListenStartInput = z.infer<typeof ListenStartInputSchema>;
@@ -156,22 +161,10 @@ export const AudioSettingsSchema = z.object({
         .optional()
         .describe("The language a listening session expects when it is not told, as a BCP 47 tag. Left out, the model detects it."),
     diarize: z.boolean().default(false).describe("Whether listening sessions label who spoke by default. Each session can still choose."),
-    maxListenMinutes: z
-        .int()
-        .min(1)
-        .max(24 * 60)
-        .default(240)
-        .describe("How long a listening session runs before it stops by itself, unless the session asked for less."),
-    keepRecordingsDays: z
-        .int()
-        .min(0)
-        .max(365)
-        .default(7)
-        .describe("How long a session's recorded sound is kept when it asked to record, in days. Zero removes it when the session stops. Transcripts follow the retention settings."),
 });
 export type AudioSettings = z.infer<typeof AudioSettingsSchema>;
 
 // The settings' `audio` field, described here so settings.ts holds one line for it, as it does `remoteIceServers`.
 export const audioSetting = AudioSettingsSchema.prefault({}).describe(
-    "How this sandbox hears the sound of the owner's computers, where their cards allow it: which model transcribes a listening session, in which language, whether it labels speakers, how long a session runs, and how long recorded sound is kept.",
+    "How this sandbox hears the sound of the owner's computers, where their cards allow it: which model transcribes a listening session, in which language, and whether it labels speakers.",
 );

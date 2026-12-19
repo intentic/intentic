@@ -59,8 +59,9 @@ const addsWithPlus = (scan, index, attrs, selfClosing) => {
         return false;
     }
     // Buttons don't nest, so the first close after this open is its own.
-    const end = scan.indexOf(`</Button>`, index);
-    return end !== -1 && PLUS_ICON.test(scan.slice(index, end));
+    // Buttons don't nest, so the first close after this open is its own, however the formatter broke it (`</Button\n>`).
+    const end = scan.slice(index).search(/<\/Button\s*>/u);
+    return end !== -1 && PLUS_ICON.test(scan.slice(index, index + end));
 };
 
 /** The dense surfaces: a list row is 26px of room and the compact control is the one that fits it. */

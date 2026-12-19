@@ -9,7 +9,9 @@ import { hostStateWord } from "../../extensions/extensionState";
 import { useExtensionList } from "../../extensions/useExtensionList";
 import { reloadExtensions } from "../../../extension-host/useExtensionHost";
 import { dismissOperation, useOperations } from "../../../workbench/operations/operations";
+import { useCapabilities } from "../../../models/capabilities/useCapabilities";
 import CatalogGrid from "../../../components/catalog/CatalogGrid.vue";
+import ClaudePlugins from "./ClaudePlugins.vue";
 import ExtensionsInstalledOutline from "./ExtensionsInstalledOutline.vue";
 import ExtensionCard from "./ExtensionCard.vue";
 import ExtensionDetail from "./ExtensionDetail.vue";
@@ -29,6 +31,8 @@ import { useT } from "@intentic/ui/i18n";
 // (waiting for approval, not loadable, running unlisted) is a card as wide as the list, since its words are read whole.
 
 const t = useT();
+// The Claude plugins installed here, a type of extension listed with the rest (ClaudePlugins.vue).
+const { capabilities } = useCapabilities();
 
 const { query, mode, publishedMatches, manage } = defineProps<{
     /** The section's search text: matches the id and everything the extension contributes. */
@@ -366,6 +370,9 @@ const confirmRemove = async (): Promise<void> => {
                     </div>
                 </div>
             </Await>
+
+            <!-- A type of extension with no switch (ClaudePlugins.vue): never among what is switched off. -->
+            <ClaudePlugins v-if="mode !== `off`" :query="query" :capabilities="capabilities" />
 
             <!-- Unenumerated workspace extensions are listed with their reason, read whole. -->
             <Section v-if="invalid.length > 0" :label="t(`sandbox.extensionsInstalled.notLoadable`)" tone="danger">

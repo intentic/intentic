@@ -1,6 +1,7 @@
 import type { DeviceFlowLine, DeviceSandboxFlow } from "@intentic/sandbox-contract/schemas/devices";
 import type { RestartResume } from "../../system/restart-resume.js";
 import { createRebuildWhenIdle, type RebuildWhenIdle } from "../idle/rebuild-when-idle.js";
+import { HOSTED_MACHINE, type HostedSelfDoor, hostedSelfChange } from "../../system/updates/hosted-self-change.js";
 
 // E2: "Rebuild now" cut four agents mid-turn. Asked to wait, the sandbox holds the rebuild until no agent is mid-turn,
 // then hands it to the device exactly as the button would, asking the next boot to resume whatever the restart still
@@ -242,4 +243,58 @@ test("a rebuild the relay would refuse is failed at once with the refusal, nothi
     expect(relayed).toEqual([]);
     expect(asks).toEqual([]);
     expect(waiter.state()?.phase).toBe("failed");
+});
+
+// (2026-12-19) A hosted sandbox's rebuild is the platform's (system/updates/hosted-self-change.ts): the same wait hands it over
+// once nobody is mid-turn, the build is followed while it runs, and the swap at its end is the cutover.
+describe("on a hosted sandbox, through the platform's door", () => {
+    const HASH = "a".repeat(64);
+    const building = { state: "building", hash: HASH, startedAt: "2026-12-19T10:00:00.000Z" } as const;
+    const hostedWaiter = (door: HostedSelfDoor, sent: unknown[]): RebuildWhenIdle => {
+        waiter = createRebuildWhenIdle({
+            working: () => busy,
+            relay: (_host, flow) => {
+                sent.push(flow);
+                return hostedSelfChange(door, { op: "rebuild", hash: flow.hash ?? "", content: "FROM ghcr.io/intentic/sandbox:stable" });
+            },
+            restartResume,
+            slug: () => HOSTED_MACHINE,
+            logger: { info: () => undefined, warn: () => undefined },
+            pollMs: 5,
+            cutoverGraceMs: 10_000,
+            now: () => 1_000,
+        });
+        return waiter;
+    };
+    const door = (over: Partial<HostedSelfDoor>): HostedSelfDoor => ({
+        change: async () => ({ status: 200, data: { ok: true, change: "build", build: building }, refusal: undefined, body: "" }),
+        build: async () => ({ status: 200, data: { build: { ...building, state: "built" }, applied: HASH }, refusal: undefined, body: "" }),
+        wait: async () => undefined,
+        now: () => 0,
+        ...over,
+    });
+
+    test("waits for the agents, then asks the platform, and the build's swap leaves the resume ask standing", async () => {
+        busy = ["LEDGERLY"];
+        const sent: unknown[] = [];
+        const rebuild = hostedWaiter(door({}), sent);
+        await rebuild.ask({ host: HOSTED_MACHINE, hash: HASH });
+        await tick();
+        expect(sent).toEqual([]);
+        expect(rebuild.state()).toMatchObject({ phase: "waiting", waitingOn: ["LEDGERLY"] });
+        busy = [];
+        await tick();
+        expect(sent).toEqual([{ op: "rebuild", slug: HOSTED_MACHINE, hash: HASH }]);
+        expect(asks).toEqual(["announce daemon rebuild", "ask"]);
+        expect(rebuild.state()?.phase).toBe("rebuilding");
+    });
+
+    test("a platform that refuses says why on the card and asks nothing of the next boot", async () => {
+        const sent: unknown[] = [];
+        const rebuild = hostedWaiter(door({ change: async () => ({ status: 429, data: undefined, refusal: "this sandbox's environment is already being built", body: "" }) }), sent);
+        await rebuild.ask({ host: HOSTED_MACHINE, hash: HASH });
+        await tick();
+        expect(rebuild.state()).toMatchObject({ phase: "failed", message: "this sandbox's environment is already being built" });
+        expect(asks).toEqual(["announce daemon rebuild", "ask", "withdraw"]);
+    });
 });

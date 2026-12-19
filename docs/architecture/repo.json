@@ -227,8 +227,8 @@
             "term": "capability"
         },
         {
-            "means": "A repo's own dev server, run by the sandbox and shown in a frame.",
-            "term": "panel"
+            "means": "Something a repository runs: declared in its `.intentic/run.json` (or what Start finds in its files), run in the sandbox or on one of the owner's computers, listed in the editor's Apps. Its window is its preview; its ports and an `operator/` folder are details of it. The daemon's code still calls a repository's own dev server a panel (`src/panels`).",
+            "term": "app"
         },
         {
             "means": "The product you look at and drive: the editor, the sandbox daemons it talks to, and the platform between them.",

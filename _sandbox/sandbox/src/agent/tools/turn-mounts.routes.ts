@@ -45,6 +45,8 @@ export interface MountEndpoints {
     readonly webext: RpcEndpoint<TargetOf<"webext">>;
     readonly phone: RpcEndpoint<TargetOf<"phone">>;
     readonly tools: RpcEndpoint<TargetOf<"tools">>;
+    // The inbox of findings, which answers the handshake itself and calls each source through `tools` (inbox-mcp.ts).
+    readonly inbox: RpcEndpoint<TargetOf<"inbox">>;
     // The whole exchange, forwarded to the backend host or the process (extension-mcp.ts).
     readonly extension: (target: TargetOf<"extension">, c: Context<AppEnv>, call: MountCall) => Promise<Response>;
     // The whole exchange, forwarded to an MCP card's server with its credential (capabilities/mcp-oauth/mcp-remote.ts).
@@ -71,6 +73,8 @@ const rpcOf = (endpoints: MountEndpoints, target: Exclude<MountTarget, TargetOf<
             return (message: RpcMessage) => endpoints.phone(target, message, call);
         case "tools":
             return (message: RpcMessage) => endpoints.tools(target, message, call);
+        case "inbox":
+            return (message: RpcMessage) => endpoints.inbox(target, message, call);
     }
 };
 

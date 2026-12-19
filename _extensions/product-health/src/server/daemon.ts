@@ -27,7 +27,7 @@ export interface ListenerMessage {
 }
 
 export interface HealthDaemon {
-    // The ids of the PostHog connections on the Capabilities page.
+    // The ids of the PostHog connections on the Connections page.
     readonly postHogConnections: () => Promise<readonly string[]>;
     readonly connection: (id: string) => Promise<PostHogConnection>;
     readonly repos: () => Promise<readonly string[]>;

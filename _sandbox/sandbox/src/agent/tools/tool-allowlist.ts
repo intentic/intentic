@@ -14,14 +14,6 @@ export interface ToolCall {
     readonly command?: string | undefined;
 }
 
-// The hashline tools stand in for the native file tools when the hashlineEdits setting is on: a list naming Read, Edit or
-// Write means them too, since which spelling a turn gets is a setting the owner flipped and not a fact about the call.
-const STANDS_FOR = new Map([
-    ["mcp__hashline__read", "Read"],
-    ["mcp__hashline__edit", "Edit"],
-    ["mcp__hashline__write", "Write"],
-]);
-
 // A command that chains, pipes, substitutes or redirects is more than its first words, so no prefix vouches for it.
 const COMPOUND = /[;&|`<>\n]|\$\(/;
 
@@ -30,7 +22,7 @@ const COMPOUND = /[;&|`<>\n]|\$\(/;
 // narrowing (`Read(./src/**)`, `WebFetch(domain:x)`) is one this check cannot read, so it allows nothing: a list is a
 // boundary, and an entry nobody can check must not widen it.
 const allowsBy = (entry: string, call: ToolCall): boolean => {
-    const name = STANDS_FOR.get(call.name) ?? call.name;
+    const { name } = call;
     const narrowed = /^([^()]+)\((.*)\)$/s.exec(entry.trim());
     if (narrowed === null) {
         const tool = entry.trim();

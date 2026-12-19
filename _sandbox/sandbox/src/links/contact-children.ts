@@ -86,7 +86,7 @@ const contactNamed = async (
     if (keys.size > 1 || others.length > 0 || clashing.length > 0) {
         const candidates = [...new Set([...named, ...others].map((row) => `${nameOf(row)} (${row.address})`)), ...clashing.map((card) => `link card "${card.id}"`)];
         return {
-            refused: `"${to}" names more than one sandbox this conversation may hand work to: ${candidates.join(", ")}. Name the contact by its address or id (\`messages contacts\` lists them), or the link card by its id with \`via\`.`,
+            refused: `"${to}" names more than one sandbox this conversation may hand work to: ${candidates.join(", ")}. Name the contact by its address or id (\`contacts\` lists them), or the link card by its id with \`via\`.`,
         };
     }
     return preferred(named);
@@ -145,7 +145,7 @@ export const contactDestination = async (
         return { contact: row, sends };
     }
     return ask.via === "contact"
-        ? { refused: `No contact "${ask.to}" that gives this sandbox tasks is this conversation's to hand work to: \`messages contacts\` lists the contacts it may use.` }
+        ? { refused: `No contact "${ask.to}" that gives this sandbox tasks is this conversation's to hand work to: \`contacts\` lists the contacts it may use.` }
         : undefined;
 };
 

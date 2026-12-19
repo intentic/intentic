@@ -136,7 +136,7 @@ test("with no GitHub connection a removal is refused naming what to connect, and
     await expect(removeDeviceCiRunner(device.services, { id: FLEET_DEVICE, name: RUNNER.name }, device.fetchFn)).rejects.toMatchObject({
         code: "FORBIDDEN",
         message:
-            "Removing a runner takes a token GitHub mints for the repository, through this sandbox's GitHub connection, and none is connected: connect GitHub under Capabilities, with an account that has admin on the repository, then try again.",
+            "Removing a runner takes a token GitHub mints for the repository, through this sandbox's GitHub connection, and none is connected: connect GitHub under Connections, with an account that has admin on the repository, then try again.",
     });
     expect(device.tools.map(({ tool }) => tool)).toEqual(["ci_runners"]);
     expect(device.mints).toEqual([]);
@@ -157,7 +157,7 @@ test("a token the connection no longer has is said as a reconnect, and an answer
     const expired = fleetDevice({ tool: answering(), mint: async () => new Response(JSON.stringify({ message: "Bad credentials" }), { status: 401 }) });
     await expect(removeDeviceCiRunner(expired.services, { id: FLEET_DEVICE, name: RUNNER.name }, expired.fetchFn)).rejects.toMatchObject({
         code: "FORBIDDEN",
-        message: "GitHub no longer accepts the connected account's token, so it would not mint a runner removal token for https://github.com/acme/web: reconnect GitHub under Capabilities.",
+        message: "GitHub no longer accepts the connected account's token, so it would not mint a runner removal token for https://github.com/acme/web: reconnect GitHub under Connections.",
     });
     const empty = fleetDevice({ tool: answering(), mint: async () => new Response("{}", { status: 201 }) });
     await expect(removeDeviceCiRunner(empty.services, { id: FLEET_DEVICE, name: RUNNER.name }, empty.fetchFn)).rejects.toMatchObject({

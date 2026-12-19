@@ -1,0 +1,8 @@
+#!/usr/bin/env node
+// The editor's word for what `capabilities` lists and asks for (2026-12-19): an account, a service, a machine or a sandbox
+// the owner connected is a connection, on the Connections page. Both names run one command, `capabilities`, with these
+// words; its output and its exit are that command's own.
+
+import { runInstead } from "./needs-cli.mjs";
+
+runInstead("capabilities", process.argv.slice(2));

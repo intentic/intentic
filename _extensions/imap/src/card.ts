@@ -33,7 +33,7 @@ export const selectCard = (ids: readonly string[], wanted: string | undefined): 
     if (found === undefined) {
         throw new Error(
             ids.length === 0
-                ? "No IMAP mailbox is connected: add the IMAP card under Capabilities"
+                ? "No IMAP mailbox is connected: add the IMAP card under Connections"
                 : `Several IMAP mailboxes are connected: pass --account with one of ${ids.join(", ")}`,
         );
     }

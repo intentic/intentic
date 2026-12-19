@@ -36,7 +36,7 @@ import { routeSecretsOf } from "./route-secrets.js";
 
 /* ROUTING AS A PERSON, A DROP (2026-11-24, docs/architecture/account-routing.md): a note and files one of a person's
  * sandboxes hands another that person is in, starting no turn there.
- * - Sending (`POST /account/drops`, `sandboxes send`): to a sandbox this one holds a contact for, as a message
+ * - Sending (`POST /account/drops`, `contacts send` to a sandbox that is no contact by name): to a sandbox this one holds a contact for, as a message
  *   (messages/drop-as-message.ts, 2026-11-27). Otherwise only as the proven conversation's one person: the platform says where the
  *   target is; without the person's pairing for it the send raises their `route` card and sends nothing. The files wait
  *   on the history volume with the outbox entry (account-outbox.ts) until the drop lands.

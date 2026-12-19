@@ -162,6 +162,6 @@ it(`tells a guest with no role yet to ask the owner, rather than offering to set
     isGuest.value = true;
     const element = mount();
 
-    expect(text(element)).toContain(`No assistant has been assigned to you yet`);
+    expect(text(element)).toContain(`No role has been given to you yet`);
     expect(linkLabelled(element, `Set up a role`)).toBeUndefined();
 });

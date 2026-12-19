@@ -75,7 +75,7 @@ export const AUTH_STATE_FILES: readonly StateFile[] = [
     // Programs a secret may be typed into unasked; unset, every typing asks.
     { path: "secret-programs.json", portability: "identity", note: "Allow programs to receive secrets again from Secrets." },
     // Per-card credential rules and raw delivery, the owner's widening of a connector's own rules.
-    { path: "credential-policy.json", portability: "identity", note: "Set a connection's credential rules and delivery again from Capabilities." },
+    { path: "credential-policy.json", portability: "identity", note: "Set a connection's credential rules and delivery again from Connections." },
     // (2026-11-25) Which secrets each managed stack may receive, from which repository, on which computer (the daemon's
     // secrets/stack-grants.ts).
     { path: "stack-grants.json", portability: "identity", note: "Let each managed stack receive its secrets again from Deployments." },

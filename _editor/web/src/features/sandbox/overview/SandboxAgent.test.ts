@@ -28,7 +28,6 @@ jest.mock(`../agent-settings/memory/AgentMemory.vue`, () => stub(`Memory`));
 jest.mock(`../agent-settings/behaviour/AgentChatPages.vue`, () => stub(`Chat pages`));
 jest.mock(`../agent-settings/behaviour/AgentVoice.vue`, () => stub(`Voice`));
 jest.mock(`../agent-settings/behaviour/AgentDocumentSearch.vue`, () => stub(`Document search`));
-jest.mock(`../agent-settings/behaviour/AgentToolLoading.vue`, () => stub(`Tool loading`));
 jest.mock(`../agent-settings/behaviour/AgentClock.vue`, () => stub(`Clock`));
 jest.mock(`../agent-settings/behaviour/AgentNightHours.vue`, () => stub(`Night hours`));
 // It reads the guardrails' own route, which this suite does not serve, and is no category's group.
@@ -36,12 +35,13 @@ jest.mock(`../agent-settings/behaviour/AgentProceed.vue`, () => ({ default: defi
 jest.mock(`../agent-settings/behaviour/AgentCodeSearch.vue`, () => stub(`Code search`));
 jest.mock(`../agent-settings/behaviour/AgentRepoChecks.vue`, () => stub(`Checks after edits`));
 jest.mock(`../agent-settings/behaviour/AgentCommandOutput.vue`, () => stub(`Command output`));
-jest.mock(`../agent-settings/behaviour/AgentSubagents.vue`, () => stub(`Subagents`));
 jest.mock(`../agent-settings/behaviour/offload/AgentOffload.vue`, () => stub(`Where heavy work runs`));
 jest.mock(`../agent-settings/behaviour/AgentRecovery.vue`, () => stub(`When a turn breaks`));
 jest.mock(`../agent-settings/behaviour/AgentFinishedWork.vue`, () => stub(`Finished work`));
 jest.mock(`../agent-settings/commits/AgentCommitAuthor.vue`, () => stub(`Commit author`));
 jest.mock(`../agent-settings/behaviour/AgentChangelog.vue`, () => stub(`Changelog`));
+// The Simple side, what the answers decide; it reads the guardrails' route, pinned in its own place.
+jest.mock(`../agent-settings/AgentFromAnswers.vue`, () => stub(`From your answers`));
 
 // Categories the strip offers; the coverage test walks this array instead of a hand-copied list.
 const EVERY_SECTION = [`jobs`, `instructions`, `tools`, `finishing`];
@@ -56,10 +56,8 @@ const EVERY_GROUP = [
     `Voice`,
     `Document search`,
     `Code search`,
-    `Tool loading`,
     `Checks after edits`,
     `Command output`,
-    `Subagents`,
     `Where heavy work runs`,
     `When a turn breaks`,
     `Finished work`,
@@ -69,8 +67,12 @@ const EVERY_GROUP = [
     `Night hours`,
 ];
 
+// The categories are the page's Advanced side; the level is read once, as its module loads, so it is set before the import.
+const { storeJson } = await import("@intentic/ui/storage");
+storeJson(`intentic:agent-tools-detail`, { "page:agent": `advanced` });
 const { activeSandboxId } = await import("../../../app/storage/activeSandbox");
 const { default: SandboxAgent } = await import("./SandboxAgent.vue");
+const { storedDetail } = await import("../../../parts/sandbox/detailLevel");
 
 // Bare route with no auth guards, so a redirect can't be mistaken for a default category. The page's own address in a
 // sandbox beside its old one, where the old sign-in link is forwarded.
@@ -156,7 +158,9 @@ it(`sends an old Safety link to Guardrails`, async () => {
     await waitFor(() => expect(router.currentRoute.value.path).toBe(`/s/sbx-1/settings/guardrails`));
     expect(router.currentRoute.value.query).toEqual({});
     expect(pill(document.body, `Safety`)).toBeUndefined();
-    expect([...document.body.querySelectorAll(`button[role="tab"]`)].map((button) => button.textContent?.trim())).toEqual([
+    // The categories' tabs; the page's own Simple | Advanced switch stands apart from them, drawn here with no hub.
+    const tabs = [...document.body.querySelectorAll(`button[role="tab"]`)].filter((button) => button.closest(`[data-detail-switch]`) === null);
+    expect(tabs.map((button) => button.textContent?.trim())).toEqual([
         `Jobs`,
         `Instructions`,
         `Tools`,
@@ -164,7 +168,7 @@ it(`sends an old Safety link to Guardrails`, async () => {
     ]);
 });
 
-it(`holds delegation under tools`, async () => {
+it(`holds the agent's tools under tools`, async () => {
     const { el } = await mount({ section: `tools` });
     expect(shown(el)).toEqual([
         `Chat pages`,
@@ -172,10 +176,8 @@ it(`holds delegation under tools`, async () => {
         `Document search`,
         `Code search`,
         `Command output`,
-        `Tool loading`,
-        `Checks after edits`,
-        `Subagents`,
-        `Where heavy work runs`,
+            `Checks after edits`,
+            `Where heavy work runs`,
     ]);
 });
 
@@ -211,4 +213,30 @@ it(`writes the picked category to the address, and the default writes no param`,
     pill(el, `Jobs`).click();
     await waitFor(() => expect(router.currentRoute.value.query[`section`]).toBeUndefined());
     await waitFor(() => expect(shown(el)).toEqual([`Jobs`]));
+});
+
+// SIMPLE IS WHAT THE ANSWERS DECIDE (2026-12-19): no categories, the one group read off the Overview's answers, and the
+// page's own switch where no hub draws it; a link naming a category opens Advanced for that visit without storing it.
+describe(`the Simple side`, () => {
+    const setLevel = (level: `simple` | `advanced`): void => {
+        const holder = createApp({ render: () => null });
+        holder.runWithContext(() => {
+            storedDetail(`page:agent`).level.value = level;
+        });
+    };
+    afterEach(() => setLevel(`advanced`));
+
+    it(`draws the answers' group alone, with no categories to pick`, async () => {
+        setLevel(`simple`);
+        const { el } = await mount();
+        expect(shown(el)).toEqual([`From your answers`]);
+        expect(pill(el, `Jobs`)).toBeUndefined();
+        expect(el.querySelector(`[data-detail-switch="page"]`)).not.toBeNull();
+    });
+
+    it(`opens Advanced for a link that names a category`, async () => {
+        setLevel(`simple`);
+        const { el } = await mount({ section: `tools` });
+        expect(shown(el)).toContain(`Code search`);
+    });
 });

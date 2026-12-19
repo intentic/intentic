@@ -131,44 +131,13 @@ export type PromptFingerprint = z.infer<typeof PromptFingerprintSchema>;
 export const changedParts = (before: PromptFingerprint, after: PromptFingerprint): string[] =>
     [...new Set([...Object.keys(before.parts), ...Object.keys(after.parts)])].filter((name) => before.parts[name] !== after.parts[name]).toSorted();
 
-// keep-warm's knobs, one object since each only means anything beside the others (cache-keepwarm.ts).
-export const KeepWarmSettingsSchema = z.object({
-    auto: z
-        .boolean()
-        .default(false)
-        .describe(
-            "Keep a Claude conversation's prompt cache warm after each turn a person asked for. Each refresh re-reads the cached context at the cache price and adds nothing to the conversation.",
-        ),
-    // On by default, unlike `auto`: a person may never come back, but a working subagent's report always wakes its parent,
-    // so every refresh is spent on a re-read that is coming anyway, and none at all when the subagents finish in time.
-    subagents: z
-        .boolean()
-        .default(true)
-        .describe(
-            "Keep a Claude conversation's prompt cache warm while subagents it started are still working, whoever asked for its last turn: each one's report wakes it, and would otherwise find the cache cold after an hour. Nothing is refreshed while the cache still has time left, and refreshing stops once none of them is working.",
-        ),
-    hours: z
-        .number()
-        .min(1)
-        .max(8)
-        .default(4)
-        .describe(
-            "How long an idle conversation is kept warm after its last turn, in hours, and what a press on one offers first. Shortened where refreshing would cost more than the cold resume it saves, and at midnight where the agent runs, when the date in its prompt changes.",
-        ),
-    minTokens: z
-        .number()
-        .int()
-        .min(0)
-        .default(100_000)
-        .describe("Only conversations at least this large, in tokens, are kept warm by `auto` or `subagents`: a small one is cheap to re-read anyway."),
-    reserve: z
-        .number()
-        .int()
-        .min(0)
-        .max(90)
-        .default(15)
-        .describe(
-            "How much of an account's usage limit, in percent, keeping conversations warm must leave untouched for real work. Refreshing stops once any limit that account's model spends is fuller than that.",
-        ),
-});
-export type KeepWarmSettings = z.infer<typeof KeepWarmSettingsSchema>;
+// What the sandbox decides about keeping caches warm (cache-keepwarm.ts), once a setting each: nothing here is the owner's
+// to tune, since the numbers follow from the provider's cache prices and the account's remaining allowance.
+/** How long a hold a press offers first, and an automatic one lasts after a person's turn, in hours. */
+export const KEEP_WARM_HOURS = 4;
+/** Only conversations at least this large, in tokens, are kept warm without a press: a small one is cheap to re-read anyway. */
+export const KEEP_WARM_MIN_TOKENS = 100_000;
+/** How much of an account's usage limit, in percent, keeping conversations warm leaves untouched for real work. */
+export const KEEP_WARM_RESERVE_PERCENT = 15;
+/** An automatic hold after a person's turn needs at least this much of the account's limit left, in percent: spare allowance is free to spend, a scarce one is not. */
+export const KEEP_WARM_AUTO_ROOM_PERCENT = 50;

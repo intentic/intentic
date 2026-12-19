@@ -12,6 +12,7 @@ import { cardDeps } from "../conversations/actor/card-deps.js";
 import { turnRunOf } from "../conversations/actor/conversation-holdings.js";
 import { queueDepsOf } from "../needs/queued/queued-calls.js";
 import { createExtensionMcpEndpoint, createExtensionToolsEndpoint } from "../extensions/backend/extension-mcp.js";
+import { createInboxEndpoint } from "../extensions/turn/inbox-mcp.js";
 import { turnTickets } from "../extensions/turn/tool-grants.js";
 import { createTurnDoors } from "../extensions/turn/tool-turn-doors.js";
 import { ownCaller } from "../extensions/runtime/own.routes.js";
@@ -29,6 +30,7 @@ import { peerRouteTable } from "./peer-routes.js";
 import { fileRestartResume } from "../system/restart-resume.js";
 import { recordToolSchemas, ToolListingSchema } from "../logs/tool-schemas-log.js";
 import { createRedeemRoute } from "./redeem-codes.js";
+import { outputHoldout } from "../agent/run/decide/experiments.js";
 
 // What the device gates ask when an agent would restart the sandbox it runs in: everything a restart would cut, leaving
 // out the caller's own turn (hosts/host-guard-deps.ts). The one answer to "is it busy?" is bootstrap/working-now.ts.
@@ -79,6 +81,7 @@ export const peerDoorRawRoutes = defineRawRoutes((services: Services) => {
                 webext: webextRoutes.mcp,
                 phone: phoneRoutes.mcp,
                 tools: createExtensionToolsEndpoint(services),
+                inbox: createInboxEndpoint(createExtensionToolsEndpoint(services)),
                 extension: createExtensionMcpEndpoint(services),
                 remote: createMcpRemoteEndpoint({
                     capabilities: services.capabilities,
@@ -98,7 +101,7 @@ export const peerDoorRawRoutes = defineRawRoutes((services: Services) => {
                 return cleanMcpResult(tool, result, {
                     logsDir: join(services.config.historyRoot, "logs"),
                     spec: settings.outputCleaners,
-                    holdout: settings.outputHoldout,
+                    holdout: outputHoldout(),
                     conversationId,
                     resultChars,
                 });

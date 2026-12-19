@@ -9,7 +9,8 @@ import { DOCKER_PANEL_KEY } from "../../ports/panel-keys.js";
 // sandbox). Daily, while no turn runs and only while the dockerd this daemon started (or adopted at boot) is running,
 // stopped containers older than a day and dangling images older than three days are pruned, as docker's own prune
 // decides; a tagged image is never touched (no `--all`), nor a volume or a network. Never starts dockerd to prune: an
-// engine that is not running holds nothing that grows.
+// engine that is not running holds nothing that grows. A compose project's containers stay, stopped or not (2026-12-19):
+// a stack asleep is a deployment, and the image prune keeps the images they were made from.
 //
 // BUILD CACHE KEPT UNDER 5 GB (2026-11-18), least recently used first, as the CI hosts' prune keeps theirs
 // (_devices/machine/src/ci-fleet/prune/prune.ts). BuildKit counts only what no image shares toward the cap and removes one
@@ -31,11 +32,16 @@ import { DOCKER_PANEL_KEY } from "../../ports/panel-keys.js";
 // inherited, so an agent's DOCKER_HOST or docker context can never point a prune at some other engine.
 export const AGENTS_DOCKER_HOST = "unix:///var/run/docker.sock";
 
+// What a compose project's containers carry: a stack is a deployment, so its containers are never pruned, stopped or not.
+// One `label!` filter only: with several, docker skips a container only if it carries all of them (the CI host's prune
+// lists and chooses instead, _devices/machine ci-fleet/prune/stopped-containers.ts).
+export const STACK_LABEL = "com.docker.compose.project";
+
 // A prune walks every container or image; generous, and still bounded.
 const PRUNE_TIMEOUT_MS = 10 * 60_000;
 
 export const DOCKER_PRUNES: readonly { readonly what: "containers" | "images" | "build cache"; readonly args: readonly string[] }[] = [
-    { what: "containers", args: ["container", "prune", "--force", "--filter", "until=24h"] },
+    { what: "containers", args: ["container", "prune", "--force", "--filter", "until=24h", "--filter", `label!=${STACK_LABEL}`] },
     // Dangling only: without `--all` an image some tag still names is never a candidate.
     { what: "images", args: ["image", "prune", "--force", "--filter", "until=72h"] },
     // Least recently used first, down to 5 GB of what no image shares; without `--all` a record an image shares stays.

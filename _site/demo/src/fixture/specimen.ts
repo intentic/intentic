@@ -464,6 +464,28 @@ const messages: TranscriptRow[] = [
             status: `answered`,
         },
     },
+    // The same, because nobody had been at the editor for half an hour (`away`): no hour to name.
+    {
+        role: `assistant`,
+        text: ``,
+        question: {
+            requestId: `q_spec_night_away`,
+            questions: [
+                {
+                    question: `Rename the CLI flag in the same change?`,
+                    header: `Rename`,
+                    multiSelect: false,
+                    options: [
+                        { label: `Yes, in the same change (Recommended)`, description: `One review.` },
+                        { label: `Later`, description: `A follow-up change.` },
+                    ],
+                },
+            ],
+            answers: { [`Rename the CLI flag in the same change?`]: [`Yes, in the same change (Recommended)`] },
+            night: { outcome: `picked`, until: `00:00`, away: true },
+            status: `answered`,
+        },
+    },
     {
         role: `assistant`,
         text: ``,

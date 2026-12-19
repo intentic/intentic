@@ -50,6 +50,7 @@ import { onRefsChanged, onReposChanged } from "../workbench/workspace-events/rep
 import { registerView } from "../workbench/views/registry";
 import { registerViewer } from "../workbench/views/viewerRegistry";
 import { previewAddress } from "../features/preview/previewAddress";
+import { pageSourcesApi } from "./pageSources";
 import { navigation } from "../workbench/navigation/navigation";
 import { here, page } from "../lib/routes/links";
 import { addressOf, linksApi } from "./apiLinks";
@@ -249,7 +250,7 @@ export const createExtensionApi = (
                 }
                 // The manifest's label and badge permission win over the runtime value; a view never approved to badge
                 // loses only that function, not the registration. `asks` is dropped: nothing draws it since the Needs you
-                // inbox left the editor (2026-10-12), and the tile's badge is what a person owes the view.
+                // inbox left the editor (2026-10-12); a view's asks go to `api.asks` (2.82.0) now.
                 const { badge, asks: _undrawn, ...rest } = view;
                 const mayBadge = declared.badge === true;
                 return track(
@@ -312,6 +313,8 @@ export const createExtensionApi = (
             },
         },
         sideViews: sideViewsApi(extensionId, contributes, track),
+        // The Inbox of findings (2.81.0) and the Asks page (2.82.0), each taking sources that name a declared view.
+        ...pageSourcesApi(extensionId, declaredViews, track),
         commands: {
             register: (command, handler) => {
                 const declared = declaredCommands.get(command);

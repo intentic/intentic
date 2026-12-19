@@ -1,6 +1,5 @@
 import { access } from "node:fs/promises";
 import type { AuditEvent } from "@intentic/sandbox-contract/schemas/audit";
-import type { CameraSettings } from "@intentic/sandbox-contract/schemas/camera";
 import type { Capability } from "@intentic/sandbox-contract/schemas/capabilities";
 import { DEVICE_FEATURE_CAMERA, type DeviceFacts, deviceSupports } from "@intentic/sandbox-contract/schemas/hosts";
 import type { Logger } from "pino";
@@ -38,7 +37,6 @@ export interface CameraPartsDeps {
     readonly hold: (device: string) => SensorHold;
     // Read through the composed services, which exist only once the slice is built.
     readonly broker: () => CameraBroker;
-    readonly settings: () => Promise<CameraSettings>;
     readonly audit: (event: AuditEvent) => void;
     readonly logger: Pick<Logger, "info" | "warn">;
 }
@@ -71,7 +69,6 @@ export const cameraParts = (deps: CameraPartsDeps): CameraParts => ({
             subscribe: (listener) => deps.broker().subscribe(listener),
         },
         compare: sharpCompare(),
-        settings: deps.settings,
         files: watchingFiles(deps.workspaceRoot),
         audit: deps.audit,
         logger: deps.logger,

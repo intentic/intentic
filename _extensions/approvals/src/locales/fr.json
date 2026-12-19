@@ -16,7 +16,7 @@
         "waiting": "En attente"
     },
     "approvalsView": {
-        "approvals": "Approbations",
+        "approvals": "Publications et actions",
         "approve": "Approuver",
         "approve2": "Approuver {count}",
         "approveAll": "Approuver les {count}",
@@ -98,7 +98,19 @@
         "approveWithPasskeyItem": "Approuver {item} avec votre clé d’accès",
         "passkeyNotUsed": "Aucune clé d’accès n’a été utilisée, ce n’est donc pas approuvé.",
         "passkeyUnsupported": "Ce navigateur ne peut pas utiliser de clés d’accès. Approuvez-le depuis un navigateur qui le peut.",
-        "passkeyNoneHeld": "Vous n’avez pas encore de clé d’accès sur ce sandbox. Ajoutez-en une depuis Accès, puis approuvez-le."
+        "passkeyNoneHeld": "Vous n’avez pas encore de clé d’accès sur ce sandbox. Ajoutez-en une depuis Accès, puis approuvez-le.",
+        "seeEverythingWaiting": "Voir tout ce qui vous attend"
+    },
+    "asks": {
+        "post": "Publication",
+        "action": "Action",
+        "files": "Fichiers",
+        "holdNote": "Approuver lance une attente de 10 secondes que vous pouvez annuler depuis Publications et actions.",
+        "failedNoReason": "L'exécution n'a pas dit pourquoi.",
+        "hooksTitle": "Laisser {count} hook Claude Code s'exécuter | Laisser {count} hooks Claude Code s'exécuter",
+        "hooksNote": "Tant que vous n'avez pas dit oui, les tours s'exécutent avec tous les hooks désactivés.",
+        "unreadableTitle": "{count} fichier d'approbation illisible | {count} fichiers d'approbation illisibles",
+        "ledgerTitle": "Le registre des hooks approuvés est illisible"
     },
     "bulk": {
         "approving": "Approbation de {count} élément | Approbation de {count} éléments",
@@ -108,7 +120,7 @@
         "refusedItem": "{item} : {reason}"
     },
     "extension": {
-        "approvals": "Approbations"
+        "approvals": "Publications et actions"
     },
     "hookSetBody": {
         "actsOn": "Agit sur",

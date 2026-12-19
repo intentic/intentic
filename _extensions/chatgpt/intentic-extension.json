@@ -12,6 +12,9 @@
         "turn": ["browser", "owner-browser"]
     },
     "contributes": {
-        "tools": { "needs": ["browser", "owner-browser"] }
+        "tools": {
+            "needs": ["browser", "owner-browser"],
+            "onDemand": "send a prompt to ChatGPT in a signed-in browser (a sandbox account's or the owner's own) and read its answer."
+        }
     }
 }

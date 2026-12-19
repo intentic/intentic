@@ -261,6 +261,17 @@ flowchart LR
   `SANDBOX_DEFINITION_SEED`, which the daemon applies once on an empty workspace, and the daemon then keeps the land,
   version and back-up rules standing for as long as the mode says so. `hands-on`, or no mode, seeds nothing. An older
   desktop app re-minting a setup code still sends `profile=desk`, read as hands-off (`arrivalMode`).
+- A hosted sandbox can ask for its own update or rebuild (2026-12-19,
+  `src/sandbox/hosted/self-change/hosted-self-change.ts`), so both take themselves once its agents are idle, as on the
+  owner's own machine. `POST /sandbox/hosted/self-change` (connect token) takes `{ op: "update" }` or `{ op: "rebuild",
+  hash, content }`, the same approved overlay the owner's Rebuild sends. `rebuild` is `requestHostedBuild` with
+  `requestedBy: "sandbox"`, inside the owner's build limits. `update` restarts the machine onto the newest image
+  (`hostedRestart`'s own path, after a two-second delay so the answer reaches the daemon first), or, when the sandbox
+  runs an approved environment, rebuilds that on the new base (`rebuildOnNewBase`, `build/base-rebuild.ts`); it answers 409 when the sandbox
+  already runs the newest image, 402 when its hours are spent and 403 while suspended. `GET /sandbox/hosted/self-build`
+  reads back the build it started. Whether the sandbox may ask at all (the agents idle, the owner's switch, a breaking
+  release, the guardrails' `sandbox.restart`) is the daemon's to decide; the platform only holds it to what the owner
+  could press.
 - A hosted image change goes through the state gate (`src/sandbox/hosted/gate/state-gate.ts`), the hosted half of
   the promise that every release reads the stored state of every earlier one. A restart, a rebuild, a rollback,
   or a wake that heals a stale tunnel first runs the target image's planner (`state-plan.js`) over the machine's own

@@ -84,12 +84,19 @@ describe("holdsOf", () => {
             holdsOf({
                 ...facts,
                 breaking: true,
+                asks: true,
                 pausedUntil: now + 1_000,
                 host: undefined,
                 retryAt: now + 2_000,
                 activity: { working: ["LEDGERLY"], people: ["Ada"], connected: 2, terminalAt: now - 1_000, dueAt: now + 60_000 },
             }).map((hold) => hold.kind),
-        ).toEqual(["consent", "paused", "machine", "retry", "agents", "people", "schedule", "terminal"]);
+        ).toEqual(["consent", "guardrails", "paused", "machine", "retry", "agents", "people", "schedule", "terminal"]);
+    });
+
+    // (2026-12-19) Secure keeps asking: guardrails that ask before a restart hold every update for the press, quiet or not.
+    test("guardrails that ask before a restart hold it however quiet the sandbox is", () => {
+        expect(holdsOf({ ...facts, asks: true })).toEqual([{ kind: "guardrails" }]);
+        expect(holdsOf({ ...facts, asks: false })).toEqual([]);
     });
 
     test("a pause or a retry already past holds nothing", () => {
@@ -122,6 +129,7 @@ describe("createAutoUpdater", () => {
     let asks: string[] = [];
     let changes = 0;
     let releaseLooks = 0;
+    let restartAsks = false;
     let updater: AutoUpdater | undefined;
 
     const policyFile: UpdatePolicyFile = {
@@ -164,6 +172,7 @@ describe("createAutoUpdater", () => {
                 yield* answer;
             },
             restartResume,
+            asks: () => restartAsks,
             slug: "work",
             changed: () => {
                 changes += 1;
@@ -196,6 +205,18 @@ describe("createAutoUpdater", () => {
         asks = [];
         changes = 0;
         releaseLooks = 0;
+        restartAsks = false;
+    });
+
+    test("under guardrails that ask before a restart it waits for the press, which still takes it at once", async () => {
+        restartAsks = true;
+        const auto = make();
+        await tick(40);
+        expect(relayed).toEqual([]);
+        expect(await auto.state()).toEqual({ enabled: true, phase: "waiting", version: "1.5.0", holds: [{ kind: "guardrails" }] });
+        await auto.configure({ applyNow: true });
+        await tick();
+        expect(relayed).toEqual([{ host: "rog", flow: { op: "update", slug: "work" } }]);
     });
 
     // Flipping the switch off and on was the owner's way of asking "is there one?", and it changed nothing for an hour.

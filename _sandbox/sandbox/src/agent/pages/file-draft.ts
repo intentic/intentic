@@ -18,9 +18,7 @@ const EMIT_EVERY_MS = 150;
 // window following the turn a copy of it (facts replay to a late joiner); past this the file on disk is the answer.
 export const FILE_DRAFT_MAX_CHARS = 256 * 1024;
 
-// Which tools write a file through their arguments, and under which keys. The native Write and Edit, and the hashline
-// tools' whole-file write (hashline/hashline-tools.ts), which stands in for Write when that toggle is on; a hashline
-// edit names lines by tag rather than text, so it has no draft to draw.
+// Which tools write a file through their arguments, and under which keys: the native Write and Edit.
 interface FileTool {
     readonly op: FileDraftFrame["op"];
     readonly path: string;
@@ -31,7 +29,6 @@ interface FileTool {
 const FILE_TOOLS: ReadonlyMap<string, FileTool> = new Map<string, FileTool>([
     ["Write", { op: "write", path: "file_path", text: "content" }],
     ["Edit", { op: "edit", path: "file_path", text: "new_string", old: "old_string", replaceAll: "replace_all" }],
-    ["mcp__hashline__write", { op: "write", path: "path", text: "content" }],
 ]);
 
 // One call's draft: what its arguments have said so far, and how much of it the viewers already have.

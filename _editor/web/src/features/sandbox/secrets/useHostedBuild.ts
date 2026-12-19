@@ -2,6 +2,7 @@ import type { HostedBuildState, HostedBuildStatus } from "@intentic/api-contract
 import { useQuery, useQueryClient } from "@tanstack/vue-query";
 import { computed, onScopeDispose, watch } from "vue";
 import { apiClient } from "../../../lib/useApi";
+import { hostedBuildKey } from "../../../models/sandbox/environment/hostedBuildKey";
 import { ENVIRONMENT_KEY } from "../../../models/sandbox/environment/useEnvironment";
 import { expectRestart, type RestartWork } from "../../../models/sandbox/live/sandboxRestart";
 import { t } from "@intentic/ui/i18n";
@@ -47,8 +48,6 @@ const swapping = (state: HostedBuildState | undefined, applied: string | null | 
     const finished = Date.parse(state.finishedAt);
     return Number.isFinite(finished) && Date.now() - finished < SWAP_WINDOW_MS;
 };
-
-export const hostedBuildKey = (sandboxId: string): unknown[] => [`sandbox`, `build`, sandboxId];
 
 export function useHostedBuild(sandboxId: () => string | undefined) {
     const queryClient = useQueryClient();

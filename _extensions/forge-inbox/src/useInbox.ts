@@ -1,4 +1,4 @@
-import type { ViewBadge } from "@intentic/extension-api";
+import type { AgentLaunchCard, ViewBadge } from "@intentic/extension-api";
 import { sandboxPoll } from "@intentic/extension-api";
 import type { AgentRunBooking, AgentRunChoice } from "@intentic/extension-ui";
 import { runPickOf } from "@intentic/sandbox-contract/schemas/agent";
@@ -9,7 +9,7 @@ import { host } from "./host";
 import { t } from "./i18n.js";
 import { attentionOf } from "./owed";
 import { post } from "./presses";
-import { type Detail, type FixRequest, type FixResponse, type Item, routes, type Snapshot } from "./wire";
+import { type Detail, type FixRequest, type FixResponse, type Item, refOf, routes, type Snapshot } from "./wire";
 
 /* THE VIEW'S DATA: the backend's snapshot (src/server: the last round of reading the forges joined with the agents on
    each item), an item read whole when its row opens, and the agent press. The badge reads the same snapshot on its own
@@ -25,23 +25,33 @@ export const snapshotQuery = () => ({
     queryFn: (): Promise<Snapshot> => host().backend.json<Snapshot>(routes.snapshot),
 });
 
-// The badge: what the items owe the reader (owed.ts), never cleared by looking.
-const { state: badge, start: startBadge, refresh: refreshBadge } = sandboxPoll<ViewBadge | undefined>({
+// The items as the last read found them, on their own poll from activation: the tile's badge and the Inbox's rows read
+// them while the view is closed. Read fresh each time, so a press's refresh shows the agent it started.
+const { state: polled, start: startPoll, refresh: refreshPoll } = sandboxPoll<readonly Item[] | undefined>({
     host,
     everyMs: POLL_MS,
     initial: () => undefined,
-    read: async (api) => {
-        const attention = attentionOf((await api.sandbox.fetch(snapshotQuery())).items);
-        if (attention.owed === 0) {
-            return undefined;
-        }
-        const tooltip = [t(`badge.owed`, { count: attention.owed }, attention.owed), attention.handled === 0 ? undefined : t(`badge.handled`, { count: attention.handled })]
-            .filter((part) => part !== undefined)
-            .join(` · `);
-        return { count: attention.owed, tooltip, tone: attention.tone };
-    },
+    read: async (api) => (await api.sandbox.fetch({ ...snapshotQuery(), staleTime: 0 })).items,
 });
-export { badge, startBadge };
+export { polled, refreshPoll, startPoll };
+
+// The badge: what the items owe the reader (owed.ts), never cleared by looking.
+export const badge = (): ViewBadge | undefined => {
+    const attention = attentionOf(polled.value ?? []);
+    if (attention.owed === 0) {
+        return undefined;
+    }
+    const tooltip = [t(`badge.owed`, { count: attention.owed }, attention.owed), attention.handled === 0 ? undefined : t(`badge.handled`, { count: attention.handled })]
+        .filter((part) => part !== undefined)
+        .join(` · `);
+    return { count: attention.owed, tooltip, tone: attention.tone };
+};
+
+// The card the agents board draws while an agent is started on `item`, from its press until the agent's own card arrives.
+export const fixCardOf = (item: Item): AgentLaunchCard => {
+    const words = { ref: refOf(item), title: item.title };
+    return item.kind === `issue` ? { title: t(`launch.fix`, words), note: t(`launch.fixing`) } : { title: t(`launch.review`, words), note: t(`launch.reviewing`) };
+};
 
 /** What a press of the agent button asks: the caret's pick (or the standing model, for a booked run), its verb, its booking. */
 export const fixRequestOf = (pick: AgentRunChoice | undefined, standing: AgentRunChoice, mode: FixResume | undefined, booking: AgentRunBooking | undefined): FixRequest => {
@@ -79,7 +89,7 @@ export function useInbox() {
     const { data, error, isPending } = useQuery({ ...spec, enabled: computed(() => api.sandbox.reachable()), refetchInterval: POLL_MS });
     const settle = async (): Promise<void> => {
         await queryClient.invalidateQueries({ queryKey: spec.queryKey });
-        refreshBadge();
+        refreshPoll();
     };
 
     return {

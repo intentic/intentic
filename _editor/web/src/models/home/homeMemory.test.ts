@@ -41,15 +41,13 @@ describe(`a home's memory readout`, () => {
 
     it(`says a fresh start already asked for over any figure`, () => {
         expect(homeMemoryReading({ contextTokens: 140_000, freshPending: `asked` }, 150_000)).toEqual({ kind: `pending`, why: `asked` });
-        expect(homeMemoryReading({ freshPending: `cleared` }, 0)).toEqual({ kind: `pending`, why: `cleared` });
+        expect(homeMemoryReading({ freshPending: `cleared` })).toEqual({ kind: `pending`, why: `cleared` });
     });
 
-    it(`draws no figure under a budget that never starts fresh, and nothing with nothing to measure`, () => {
-        expect(homeMemoryReading({ contextTokens: 60_000 }, 0)).toEqual({ kind: `unbudgeted` });
+    it(`says nothing with nothing to measure, and reads the engine's budget when none is given`, () => {
         expect(homeMemoryReading({}, 150_000)).toBeUndefined();
         expect(homeMemoryReading(undefined, 150_000)).toBeUndefined();
-        // A sandbox that names no budget is older than fresh starts, and has neither press.
-        expect(homeMemoryReading({ contextTokens: 60_000 }, undefined)).toBeUndefined();
+        expect(homeMemoryReading({ contextTokens: 75_000 })).toEqual({ kind: `fill`, percent: 50, soon: false });
     });
 });
 

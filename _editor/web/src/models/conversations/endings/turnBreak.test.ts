@@ -1,20 +1,38 @@
 import { TURN_BREAK_POLICIES } from "@intentic/sandbox-contract/schemas/turn-break";
-import { breakAnswers, breakLabel, effectivePolicy, sandboxPolicy } from "./turnBreak";
+import { breakAnswers, breakLabel, breakOverride, effectivePolicy, sandboxPolicy } from "./turnBreak";
 
 // One question per ending, in one vocabulary. These pin the two things every surface depends on: which answer is in
 // force for a conversation, and which answers an ending may even be asked.
 
 describe(`effectivePolicy`, () => {
     it(`lets a conversation's own answer override the sandbox's, for every ending`, () => {
-        expect(effectivePolicy(`limit`, { limitPolicy: `move` }, { limitPolicy: `wait` })).toBe(`move`);
-        expect(effectivePolicy(`outage`, { outagePolicy: `wait` }, { outagePolicy: `retry` })).toBe(`wait`);
-        expect(effectivePolicy(`stopped`, { stopPolicy: `retry` }, { stopPolicy: `wait` })).toBe(`retry`);
+        expect(effectivePolicy(`limit`, { limitPolicy: `move` }, { mode: `hands-on`, turnBreaks: {} })).toBe(`move`);
+        expect(effectivePolicy(`outage`, { outagePolicy: `wait` }, { mode: `hands-off`, turnBreaks: {} })).toBe(`wait`);
+        expect(effectivePolicy(`stopped`, { stopPolicy: `retry` }, { mode: `hands-on`, turnBreaks: {} })).toBe(`retry`);
     });
 
     it(`falls through to the sandbox's answer, and to waiting when neither has one`, () => {
-        expect(effectivePolicy(`limit`, undefined, { limitPolicy: `resend` })).toBe(`resend`);
+        expect(effectivePolicy(`limit`, undefined, { mode: `hands-on`, turnBreaks: { limit: `resend` } })).toBe(`resend`);
         expect(effectivePolicy(`limit`, {}, {})).toBe(`wait`);
         expect(effectivePolicy(`outage`, undefined, undefined)).toBe(`wait`);
+    });
+
+    // A usage limit, an outage and a stop follow the sandbox's mode unless the owner answered one apart.
+    it(`follows the mode where the owner gave no answer of their own`, () => {
+        const handsOff = { mode: `hands-off`, turnBreaks: {} } as const;
+        expect(sandboxPolicy(`limit`, handsOff)).toBe(`resend`);
+        expect(sandboxPolicy(`outage`, handsOff)).toBe(`retry`);
+        expect(sandboxPolicy(`stopped`, handsOff)).toBe(`retry`);
+        expect(sandboxPolicy(`stopped`, { mode: `hands-off`, turnBreaks: { stopped: `wait` } })).toBe(`wait`);
+        expect(sandboxPolicy(`limit`, { mode: `hands-on`, turnBreaks: {} })).toBe(`wait`);
+        expect(breakOverride(`stopped`, { turnBreaks: { stopped: `wait` } })).toBe(`wait`);
+        expect(breakOverride(`limit`, { turnBreaks: {} })).toBeUndefined();
+    });
+
+    // A sandbox from before the mode decided them still sends its three stored answers, and does what they say.
+    it(`reads an older sandbox's stored answers where it sends no turnBreaks`, () => {
+        expect(sandboxPolicy(`limit`, { limitPolicy: `resend` })).toBe(`resend`);
+        expect(sandboxPolicy(`outage`, { mode: `hands-off`, outagePolicy: `wait` })).toBe(`wait`);
     });
 
     // Nothing ran behind a low-memory hold, so its default is to send once there is room, as the sandbox's settings say.
@@ -35,7 +53,7 @@ describe(`effectivePolicy`, () => {
     // The distinction a three-state override exists for: the card writing the sandbox's own value CLEARS the override
     // rather than freezing a copy of a default the conversation would then quietly stop following.
     it(`reads the sandbox's answer alone, so a writer can tell an override from a match`, () => {
-        expect(sandboxPolicy(`limit`, { limitPolicy: `resend` })).toBe(`resend`);
+        expect(sandboxPolicy(`limit`, { mode: `hands-on`, turnBreaks: { limit: `resend` } })).toBe(`resend`);
         expect(sandboxPolicy(`limit`, undefined)).toBe(`wait`);
     });
 });

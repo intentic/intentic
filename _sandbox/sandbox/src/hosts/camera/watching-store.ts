@@ -40,7 +40,6 @@ export interface WatchingFiles {
     readonly events: (id: string) => Promise<WatchEvent[]>;
     // Writes one kept frame into the session's frames folder; answers its path.
     readonly writeFrame: (id: string, file: string, jpeg: Uint8Array) => Promise<string>;
-    readonly removeFrames: (id: string) => Promise<void>;
     readonly removeSession: (id: string) => Promise<void>;
 }
 
@@ -81,9 +80,6 @@ export const watchingFiles = (workspaceRoot: string): WatchingFiles => {
             const path = join(dir, file);
             await writeFile(path, jpeg);
             return path;
-        },
-        removeFrames: async (id) => {
-            await rm(join(dirOf(id), "frames"), { recursive: true, force: true });
         },
         removeSession: async (id) => {
             await rm(dirOf(id), { recursive: true, force: true });

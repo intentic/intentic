@@ -17,8 +17,7 @@ import { opt } from "../../opt.js";
    engine 53 GB more, and shinobi-society's runner 41.5 GB (trees 21.3, sccache 12) with 11.6 GB in its workspace's
    records, all on one Windows drive that had run out.
 
-   So once the parent has sent nothing for the idle window (settings `runnerReclaimHours`, a day by default, pushed from
-   the parent with its other settings): no offloaded line, no turn, no move of any conversation here, the runner
+   So once the parent has sent nothing for the idle window (`RUNNER_RECLAIM_HOURS`, a day): no offloaded line, no turn, no move of any conversation here, the runner
    takes back, each by the mechanism that owns it:
    - offload trees (offload/offload-trees.ts): all but the one each repo used last; after LONG_IDLE_WINDOWS windows, all
    - checkouts of conversations settled that long whose work the parent already holds (runner-sync.ts workHandedBack),
@@ -199,7 +198,7 @@ export interface RunnerReclaimDeps {
     readonly working: () => boolean;
     // When the parent last moved any conversation here: its latest card's `updatedAt`; 0 for none.
     readonly lastConversationAt: () => number;
-    // The idle window in hours (settings `runnerReclaimHours`); 0 never reclaims.
+    // The idle window in hours (`RUNNER_RECLAIM_HOURS`); 0 never reclaims.
     readonly idleHours: () => Promise<number>;
     readonly trees: Pick<TreePool, "trees" | "drop">;
     readonly sccacheDir: string;

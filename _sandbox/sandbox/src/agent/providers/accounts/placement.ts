@@ -83,14 +83,14 @@ const modelRef = (model: string | undefined): ModelRef | undefined => (model ===
 // (another provider, no model to price, nothing ready with room, a record it could not read), which leaves the verdicts'
 // own order to answer.
 const planned = async <R extends PlanAccount>(services: PlaceDeps, provider: AgentProvider, model: string | undefined, rows: readonly R[]): Promise<R | undefined> => {
-    const { burnRates, runOuts, sandboxSettings } = services;
+    const { burnRates, runOuts } = services;
     if (!PLANNED_PLACEMENT.has(provider) || model === undefined || model === "" || rows.length === 0) {
         return undefined;
     }
-    if (burnRates === undefined || runOuts === undefined || sandboxSettings === undefined) {
+    if (burnRates === undefined || runOuts === undefined) {
         return undefined;
     }
-    const picked = await pickAccount({ burnRates, runOuts, sandboxSettings }, { provider, model, accounts: rows }).catch(
+    const picked = await pickAccount({ burnRates, runOuts }, { provider, model, accounts: rows }).catch(
         // allow(silent-catch): the planner is advice on which ready account a turn goes on; the verdicts' order still answers.
         () => undefined,
     );

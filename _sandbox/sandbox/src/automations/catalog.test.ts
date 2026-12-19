@@ -38,9 +38,9 @@ test(`s2s offers its four events by the wire's own names, narrowed by contact an
         },
         sender: { label: `Contact address`, placeholder: `ops.acme.example` },
         starterPrompt: expect.stringContaining(
-            'Read the whole thread with `messages show <thread>`, reply with `messages send <contact> --thread <thread> --text "…"`, and take ' +
+            'Read the whole thread with `messages show <thread>`, reply with `contacts send <contact> --thread <thread> --text "…"`, and take ' +
                 "attached files into a folder with `messages take <message> <folder>`. A contact request is answered by a person: " +
-                "`messages contacts accept <id>` raises their card",
+                "`contacts accept <id>` raises their card",
         ),
     });
 });

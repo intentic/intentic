@@ -17,7 +17,7 @@ import {
     useNow,
 } from "@intentic/extension-ui";
 import type { FixResume } from "@intentic/sandbox-contract/state/fix-attempt-plan";
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import { host } from "./host";
 import { t } from "./i18n.js";
 import InboxRail, { type RepoScope } from "./InboxRail.vue";
@@ -26,8 +26,8 @@ import { owedOf } from "./owed";
 import { pressingItem, pressNotices, pressWrite, watchPresses } from "./presses";
 import PressDialog, { type PendingWrite } from "./PressDialog.vue";
 import { repoGroupsOf, sectionOf, sectionsOf, telling } from "./sections";
-import { fixRequestOf, useInbox } from "./useInbox";
-import { type Item, type ItemAction, refOf, type RepoState } from "./wire";
+import { fixCardOf, fixRequestOf, useInbox } from "./useInbox";
+import type { Item, ItemAction, RepoState } from "./wire";
 
 // The workspace repositories' open issues and pull requests, in the order they owe a decision: what nobody is on, what
 // an agent waits on the reader for, reviews asked of them, what is ready to merge, then what needs nobody (agents at
@@ -95,8 +95,17 @@ const groups = computed(() =>
 );
 const allClear = computed(() => inView.value.every((item) => owedOf(item) === undefined));
 
-// One row open at a time, an accordion rather than a stack of open evidence.
-const opened = ref<string | undefined>(undefined);
+// One row open at a time, an accordion rather than a stack of open evidence. The Inbox's row opens its item here
+// (`?item=`), so a link lands on the row with what was written on it.
+const opened = ref<string | undefined>(api.route.query()[`item`]);
+watch(
+    () => api.route.query()[`item`],
+    (linked) => {
+        if (linked !== undefined) {
+            opened.value = linked;
+        }
+    },
+);
 
 // When the forges were last read: the oldest repository's round, since that is how stale the page could be.
 const readWords = computed(() => {
@@ -133,9 +142,7 @@ const startAgent = async (item: Item, pick: AgentRunChoice | undefined, resume: 
     launching.value = item.id;
     try {
         const request = fixRequestOf(pick, api.models.agentRun(`forge-fix`), resume, booking);
-        const words = { ref: refOf(item), title: item.title };
-        const card = item.kind === `issue` ? { title: t(`launch.fix`, words), note: t(`launch.fixing`) } : { title: t(`launch.review`, words), note: t(`launch.reviewing`) };
-        await api.chat.launchAgent(card, () => fix.mutateAsync({ item, request }));
+        await api.chat.launchAgent(fixCardOf(item), () => fix.mutateAsync({ item, request }));
     } catch (failure) {
         pressNotice.value = { tone: `danger`, title: t(`view.pressFailed`), detail: messageOr(failure, ``) };
     } finally {

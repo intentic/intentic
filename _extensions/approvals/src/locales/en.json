@@ -16,7 +16,7 @@
         "waiting": "Waiting"
     },
     "approvalsView": {
-        "approvals": "Approvals",
+        "approvals": "Posts & actions",
         "approve": "Approve",
         "approve2": "Approve {count}",
         "approveAll": "Approve all {count}",
@@ -98,7 +98,19 @@
         "approveWithPasskeyItem": "Approve {item} with your passkey",
         "passkeyNotUsed": "No passkey was used, so it was not approved.",
         "passkeyUnsupported": "This browser cannot use passkeys. Approve it from a browser that can.",
-        "passkeyNoneHeld": "You have no passkey on this sandbox yet. Add one from Access, then approve it."
+        "passkeyNoneHeld": "You have no passkey on this sandbox yet. Add one from Access, then approve it.",
+        "seeEverythingWaiting": "See everything that waits on you"
+    },
+    "asks": {
+        "post": "Post",
+        "action": "Action",
+        "files": "Files",
+        "holdNote": "Approving starts a 10-second hold you can call back from Posts & actions.",
+        "failedNoReason": "The run did not say why.",
+        "hooksTitle": "Let {count} Claude Code hook run | Let {count} Claude Code hooks run",
+        "hooksNote": "Until you say yes, turns run with every hook off.",
+        "unreadableTitle": "{count} approval file can't be read | {count} approval files can't be read",
+        "ledgerTitle": "The record of approved hooks can't be read"
     },
     "bulk": {
         "approving": "Approving {count} item | Approving {count} items",
@@ -108,7 +120,7 @@
         "refusedItem": "{item}: {reason}"
     },
     "extension": {
-        "approvals": "Approvals"
+        "approvals": "Posts & actions"
     },
     "hookSetBody": {
         "actsOn": "Acts on",

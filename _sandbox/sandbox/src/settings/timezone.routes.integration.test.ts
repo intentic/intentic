@@ -51,12 +51,12 @@ test("a sandbox that already has one keeps it, whatever the next browser offers"
 // The rest of the settings are untouched by an adoption: the route reads the whole object and writes it back with one
 // field changed, and a store that dropped the remainder would silently reset every toggle on the Agent screen.
 test("adopting a clock leaves every other setting exactly as it was", async () => {
-    const services = settingsServices({ hashlineEdits: true, systemPrompt: "Be brief." });
+    const services = settingsServices({ chatPages: false, systemPrompt: "Be brief." });
     const routes = createSettingsRoutes(services);
 
     await call(routes.adoptTimezone, { timezone: ZoneSchema.parse("Asia/Tokyo") }, { context });
 
     const after = await services.sandboxSettings.get();
-    expect(after.hashlineEdits).toBe(true);
+    expect(after.chatPages).toBe(false);
     expect(after.systemPrompt).toBe("Be brief.");
 });

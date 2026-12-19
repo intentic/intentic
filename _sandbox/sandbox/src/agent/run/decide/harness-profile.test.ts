@@ -139,7 +139,7 @@ const SKILLS: readonly CatalogSkill[] = Array.from({ length: 40 }, (_, index) =>
 const FACTS: AdmittedTurnFacts = {
     root: ROOT,
     entry: undefined,
-    settings: SandboxSettingsSchema.parse({ workspaceMap: true, workspaceMapHoldout: 0 }),
+    settings: SandboxSettingsSchema.parse({ workspaceMap: true }),
     repoChecks: [],
     declared: undefined,
     installed: INSTALLED,

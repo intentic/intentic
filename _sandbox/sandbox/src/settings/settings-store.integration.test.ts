@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import { STATE_DIR } from "@intentic/constants";
 import { SandboxSettingsSchema, type SandboxSettings } from "@intentic/sandbox-contract/schemas/settings";
 import { ManifestUnreadableError } from "../store/json-file.js";
-import { fileSandboxSettingsStore } from "./settings-store.js";
+import { fileSandboxSettingsStore, NIGHT_HOURS_BEFORE_ON } from "./settings-store.js";
 
 // A store over a fresh temp path (the .intentic dir doesn't exist yet: the store must create it on write).
 const tempStore = () => {
@@ -29,7 +29,7 @@ test("a sandbox with no manifest runs with the project map on", async () => {
 
 test("set then get round-trips the full settings object", async () => {
     const { store } = tempStore();
-    const enabled: SandboxSettings = { ...DEFAULTS, workspaceMap: false, hashlineEdits: true, agentRetentionDays: 0 };
+    const enabled: SandboxSettings = { ...DEFAULTS, workspaceMap: false, chatPages: false, agentRetentionDays: 0 };
     await store.set(enabled);
     expect(await store.get()).toEqual(enabled);
     await store.set(DEFAULTS);
@@ -67,20 +67,34 @@ test("load says when the defaults stand in for a file this build could not read"
 
 // A manifest written before a flag existed is missing that key, which the schema fills with the flag's own
 // default, so the owner's OTHER picks survive the upgrade instead of the whole object being discarded. The flag whose
-// default turned on (2026-11-04) is the exception: a file that names it keeps it, one that does not keeps the old
-// default.
+// default turned on (2026-11-04), and night hours (2026-12-19), are the exceptions: a file that names one keeps it, one
+// that does not keeps the old default.
 test("an older manifest missing a flag keeps its picks and defaults the new one", async () => {
     const { store, path } = tempStore();
     await mkdir(dirname(path), { recursive: true });
-    await writeFile(path, JSON.stringify({ hashlineEdits: true }));
-    expect(await store.get()).toEqual({ ...DEFAULTS, hashlineEdits: true, workspaceMap: false });
+    await writeFile(path, JSON.stringify({ chatPages: false }));
+    expect(await store.get()).toEqual({ ...DEFAULTS, chatPages: false, workspaceMap: false, nightHours: NIGHT_HOURS_BEFORE_ON });
 });
 
 test("a manifest from before the project map turned on keeps it off", async () => {
     const { store, path } = tempStore();
     await mkdir(dirname(path), { recursive: true });
     await writeFile(path, JSON.stringify({ agentRetentionDays: 7 }));
-    expect(await store.get()).toEqual({ ...DEFAULTS, agentRetentionDays: 7, workspaceMap: false });
+    expect(await store.get()).toEqual({ ...DEFAULTS, agentRetentionDays: 7, workspaceMap: false, nightHours: NIGHT_HOURS_BEFORE_ON });
+});
+
+// Night hours are on for a new sandbox (2026-12-19). A file from before that does not name them keeps them off, and one
+// that does keeps its own, off included, since the settings page saves the whole object.
+test("night hours: on for a sandbox with no file, off where an older file never named them, and as written where it did", async () => {
+    const { store, path } = tempStore();
+    expect((await store.get()).nightHours).toEqual({ on: true, from: "23:00", to: "07:00", questions: "decide" });
+    await mkdir(dirname(path), { recursive: true });
+    await writeFile(path, JSON.stringify({ workspaceMap: true }));
+    expect((await store.get()).nightHours).toEqual(NIGHT_HOURS_BEFORE_ON);
+    await writeFile(path, JSON.stringify({ workspaceMap: true, nightHours: { on: false, from: "22:00" } }));
+    expect((await store.get()).nightHours).toEqual({ on: false, from: "22:00", to: "07:00", questions: "decide" });
+    await writeFile(path, JSON.stringify({ workspaceMap: true, nightHours: { from: "22:00" } }));
+    expect((await store.get()).nightHours).toEqual({ on: true, from: "22:00", to: "07:00", questions: "decide" });
 });
 
 // What acts by a setting re-reads on its write rather than on its next beat (the resume pass's answers, 2026-10-20).

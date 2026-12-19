@@ -12,7 +12,7 @@ import type { PersistedAgent } from "../../../conversations/registry/agents-stor
 
 type Entry = Pick<PersistedAgent, "postures" | "identity">;
 
-// Further up than any nesting the settings allow (subagentDepth), so a loop in the records cannot hold a turn.
+// Further up than any nesting the sandbox allows (SUBAGENT_DEPTH), so a loop in the records cannot hold a turn.
 const MAX_HOPS = 16;
 
 export const proceedsWithoutAsking = (

@@ -10,14 +10,19 @@ import { RouterLink } from "vue-router";
 import { sandboxAvatar, sandboxFace } from "../../../models/messages/sandboxFace";
 import { messagesPath } from "../../../models/sandbox/sandboxNav";
 import { type ChatList, type ChatPartner, findPartners, partnerBadge } from "../../../models/messages/conversations";
+import { type OlderSandbox, olderWaiting } from "../../../models/messages/olderSandboxes";
 
 // THE CONTACTS, as a messenger lists them (the Messages page's index): sandboxes asking to be one first, since they wait on
 // a person, then everyone this sandbox talks with, the most recently active first. Each row is a face and a name, the
 // last thing said (or what about it needs a look: a key that changed, a task waiting for an Allow, a message not
 // delivered), when it last moved, and a count of what waits on the reader there. The filter matches a name or an address.
+// Older sandboxes come last, under their own heading: ones on a build from before contacts, reached by a link, which
+// trade tasks and no messages (olderSandboxes.ts).
 
 const props = defineProps<{
     list: ChatList;
+    /** Sandboxes from before contacts, reached by a link: a maintainer's, so none for anyone else. */
+    older?: readonly OlderSandbox[];
     /** The contact whose conversation is open. */
     picked: string | undefined;
     loaded: Loaded<unknown>;
@@ -28,7 +33,10 @@ const t = useT();
 const linkTo = messagesPath;
 const query = ref(``);
 
-type Item = { readonly kind: `request`; readonly contact: S2sContact } | { readonly kind: `partner`; readonly partner: ChatPartner };
+type Item =
+    | { readonly kind: `request`; readonly contact: S2sContact }
+    | { readonly kind: `partner`; readonly partner: ChatPartner }
+    | { readonly kind: `older`; readonly older: OlderSandbox };
 
 const groups = computed((): NavGroup<Item>[] => {
     const wanted = query.value.trim().toLowerCase();
@@ -38,10 +46,15 @@ const groups = computed((): NavGroup<Item>[] => {
     if (requests.length > 0) {
         shown.push({ key: `requests`, label: t(`sandbox.messages.list.requests`), items: requests.map((contact): Item => ({ kind: `request`, contact })) });
     }
+    const older = (props.older ?? []).filter((each) => wanted === `` || each.name.toLowerCase().includes(wanted));
     if (partners.length > 0) {
         const items = partners.map((partner): Item => ({ kind: `partner`, partner }));
-        // With no requests above, one group of rows needs no heading over it.
-        shown.push(requests.length === 0 ? { key: `partners`, items } : { key: `partners`, label: t(`sandbox.messages.list.conversations`), items });
+        // With nothing else listed, one group of rows needs no heading over it.
+        const alone = requests.length === 0 && older.length === 0;
+        shown.push(alone ? { key: `partners`, items } : { key: `partners`, label: t(`sandbox.messages.list.conversations`), items });
+    }
+    if (older.length > 0) {
+        shown.push({ key: `older`, label: t(`sandbox.messages.older.title`), items: older.map((each): Item => ({ kind: `older`, older: each })) });
     }
     return shown;
 });
@@ -91,6 +104,29 @@ const TONES = { danger: `text-danger`, warning: `text-warning`, "": `` } as cons
                     </template>
                     <template #meta>
                         <span class="inline-flex size-2 rounded-full bg-primary" :aria-label="t(`sandbox.messages.list.waitsOnYou`)" />
+                    </template>
+                </Row>
+            </RouterLink>
+            <RouterLink v-else-if="item.kind === `older`" :to="linkTo(item.older.key)" class="block rounded-md" :data-older-row="item.older.key">
+                <Row
+                    interactive
+                    lead="face"
+                    density="dense"
+                    :title="item.older.name"
+                    :description="olderWaiting(item.older) > 0 ? t(`sandbox.messages.list.taskWaiting`, { count: olderWaiting(item.older) }, olderWaiting(item.older)) : item.older.kind === `card` ? t(`sandbox.messages.older.takes`) : t(`sandbox.messages.older.hands`)"
+                    :selected="item.older.key === picked"
+                    class="rounded-md"
+                >
+                    <template #lead="{ mark }">
+                        <Avatar :size="mark" :name="item.older.name" />
+                    </template>
+                    <template v-if="olderWaiting(item.older) > 0" #meta>
+                        <span
+                            class="inline-flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-3xs font-semibold tabular-nums"
+                            :class="countBadgePlate()"
+                            :aria-label="t(`sandbox.messages.list.waitingCount`, { count: olderWaiting(item.older) }, olderWaiting(item.older))"
+                            >{{ countBadgeText(olderWaiting(item.older)) }}</span
+                        >
                     </template>
                 </Row>
             </RouterLink>

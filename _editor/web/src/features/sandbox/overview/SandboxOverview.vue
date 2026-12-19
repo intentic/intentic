@@ -33,7 +33,7 @@ import SandboxManifestCard from "./manifest/SandboxManifestCard.vue";
 import OverviewSettingRow from "./OverviewSettingRow.vue";
 import OverviewSettingsOutline from "./outline/OverviewSettingsOutline.vue";
 import { useSandboxSettings } from "../../../models/sandbox/useSandboxSettings";
-import { EDITABLE_VALUE, FIXED_VALUE, LIST, LIST_SECTION, LIST_SECTION_AFTER, LISTS, NAMEPLATE } from "./overviewLook";
+import { EDITABLE_VALUE, FIXED_VALUE, LIST, LIST_SECTION, LIST_SECTION_AFTER, LISTS, LISTS_ONE, NAMEPLATE } from "./overviewLook";
 import SandboxFenceRow from "./SandboxFenceRow.vue";
 import SandboxSleepRow from "./SandboxSleepRow.vue";
 import SandboxGpuRow from "./SandboxGpuRow.vue";
@@ -42,6 +42,10 @@ import MoveToRow from "../placement/MoveToRow.vue";
 import { useMachineRows, useMoveTo } from "../placement/useMoveTo";
 import NameplateHeading from "./nameplate/NameplateHeading.vue";
 import SandboxModeRow from "./mode/SandboxModeRow.vue";
+import SandboxPostureRow from "./answers/SandboxPostureRow.vue";
+import SandboxReachRow from "./answers/SandboxReachRow.vue";
+import { usePageDetail } from "../../../parts/sandbox/pageDetail";
+import DetailSwitch from "../../../parts/sandbox/DetailSwitch.vue";
 import SandboxStorageCard from "./storage/SandboxStorageCard.vue";
 import { diskPressing } from "./storage/diskPressureView";
 import { useDiskPressure } from "./storage/useDiskPressure";
@@ -58,6 +62,20 @@ import { askRemoveSandbox } from "../../../models/sandbox/removeSandbox";
 // that already live elsewhere (rail, tab badges, Preview/Ports).
 
 const t = useT();
+
+// THREE ANSWERS, THEN ADVANCED (2026-12-19). Simple, the page is who the sandbox is and the three answers nearly every
+// other setting follows from: how it runs (who ships the code), its guardrails (how careful), and what it can reach.
+// Each is changed where it is read. A problem still stands under the card in both, since it is not a setting: a disk
+// running short, a version this page does not expect, settings the sandbox ignores, files with no second copy.
+// Everything else (its share of the machine, sleep, the GPU, the fence, where it runs, its address, its plan, its disk,
+// its version, removing it) is Advanced, the page's one switch beside its title (parts/sandbox/pageDetail.ts). A
+// search answer naming one of those opens Advanced for that visit.
+const SIMPLE_ANCHORS: ReadonlySet<string> = new Set([`overview-name`, `overview-mode`, `overview-posture`, `overview-reach`]);
+const { advanced, hosted: detailHosted, level: detailLevel } = usePageDetail(
+    `overview`,
+    () => t(`sandbox.sandboxNav.overview`),
+    (id) => id.startsWith(`overview-`) && !SIMPLE_ANCHORS.has(id),
+);
 
 // THE PAGE READS BY TOPIC, AND A SECTION CLIMBS ONLY WHILE IT REPORTS A PROBLEM (2026-12-09). Under the card: what the
 // sandbox uses (its plan, its disk, whether those files have a second copy), then what it runs (the version card), then
@@ -277,6 +295,10 @@ const saveStyledLogo = async (image: string): Promise<void> => {
 
 <template>
     <div class="@container flex flex-col gap-6">
+        <!-- The page's switch, where no hub draws it beside the title. -->
+        <div v-if="!detailHosted" class="flex justify-end">
+            <DetailSwitch v-model="detailLevel" page :label="t(`sandbox.sandboxNav.overview`)" />
+        </div>
         <!-- Identity: logo and name (owner and Full access edit them), self-reported image/version/URL. -->
         <Card data-setting="overview-name" class="flex flex-col gap-4">
             <!-- WHO IT IS, as one block: the logo, the name and its colour, each the press that changes it. What it runs
@@ -379,7 +401,7 @@ const saveStyledLogo = async (image: string): Promise<void> => {
                  pushing everything under it down (2026-12-03). -->
             <div
                 v-if="info?.image || installed || agentUrl"
-                :class="LISTS"
+                :class="advanced ? LISTS : LISTS_ONE"
             >
                 <section :class="LIST_SECTION" :aria-label="t(`shared.settings`)">
                     <dl data-overview="settings" :class="LIST">
@@ -387,8 +409,13 @@ const saveStyledLogo = async (image: string): Promise<void> => {
                             <template #fallback><OverviewSettingsOutline /></template>
                             <!-- A failed read leaves the rows that read it hidden, as before: the page says nothing more of it. -->
                             <template #failed />
-                        <!-- First: how it runs decides what the rest of the app asks of the reader (overview/mode/SandboxModeRow.vue). -->
+                        <!-- The three answers, first: how it runs decides what the rest of the app asks of the reader
+                             (overview/mode/SandboxModeRow.vue), the guardrails what waits for a yes, and what it reaches
+                             what agents can work on. -->
                         <SandboxModeRow />
+                        <SandboxPostureRow />
+                        <SandboxReachRow />
+                        <template v-if="advanced">
                         <!-- Its share of the machine, and the one form that changes it. Maintainer and up: acting on a device is
                              maintainer-floored at the daemon, so a member below that gets the fact without a press that would refuse. -->
                         <OverviewSettingRow v-if="shareLine" data-setting="overview-resources" :label="t(`sandbox.sandboxOverview.resources`)">
@@ -418,11 +445,12 @@ const saveStyledLogo = async (image: string): Promise<void> => {
                         <SandboxGpuRow />
                         <!-- What it may reach on the networks around that machine; says a hosted one has none to fence. -->
                         <SandboxFenceRow />
+                        </template>
                         </Await>
                     </dl>
                 </section>
 
-                <section :class="[LIST_SECTION, LIST_SECTION_AFTER]" :aria-label="t(`sandbox.sandboxOverview.details`)">
+                <section v-if="advanced" :class="[LIST_SECTION, LIST_SECTION_AFTER]" :aria-label="t(`sandbox.sandboxOverview.details`)">
                     <dl data-overview="details" :class="LIST">
                         <!-- The rail's corner mark, in words, and on the owner's own computers the press that moves it. -->
                         <SandboxRunsOnRow v-if="placement" :placement="placement" :move-to="moveTo" :slug="machines.ownSlug.value" :movable="canShip" />
@@ -469,34 +497,38 @@ const saveStyledLogo = async (image: string): Promise<void> => {
         <!-- Values the sandbox ignores in its own settings files: about the settings just above. Self-hides otherwise. -->
         <SandboxManifestCard />
 
-        <!-- WHAT IT USES. A cloud sandbox's plan, for its owner only (a member can neither pay for one nor change it): what
-             it is on, its hours, and the one way to change it. Self-hides for a sandbox on the owner's own computer. -->
-        <SandboxPlanCard v-if="hosted && isOwner && sandbox.active.value" :sandbox-id="sandbox.active.value.id" />
-        <!-- What fills the disk and what may be freed; maintainer-only like the routes behind it, self-hides otherwise. -->
-        <SandboxStorageCard v-if="!diskUrgent" />
-        <!-- The files here exist nowhere else and the reader is at a computer that could change that; self-hides otherwise. -->
+        <!-- The files here exist nowhere else and the reader is at a computer that could change that; self-hides otherwise.
+             A risk to the work, so it stands with the problems in Simple too. -->
         <SandboxBackupCard />
 
-        <!-- WHAT IT RUNS: the version, the update on offer or the checkout rebuild, the way back. -->
-        <SandboxUpdateCard v-if="!versionUrgent" />
+        <template v-if="advanced">
+            <!-- WHAT IT USES. A cloud sandbox's plan, for its owner only (a member can neither pay for one nor change it): what
+                 it is on, its hours, and the one way to change it. Self-hides for a sandbox on the owner's own computer. -->
+            <SandboxPlanCard v-if="hosted && isOwner && sandbox.active.value" :sandbox-id="sandbox.active.value.id" />
+            <!-- What fills the disk and what may be freed; maintainer-only like the routes behind it, self-hides otherwise. -->
+            <SandboxStorageCard v-if="!diskUrgent" />
 
-        <!-- Last on the page, and only a press away from its question: the dialog asks, counts down and can be undone. -->
-        <Card
-            v-if="sandbox.active.value"
-            data-setting="overview-remove"
-            class="flex flex-col gap-3 @md:flex-row @md:items-center @md:justify-between"
-        >
-            <div class="flex min-w-0 flex-col gap-0.5">
-                <h3 class="text-sm font-medium text-content">
-                    {{ isOwner ? t(`sandbox.removeAsk.removeThis`) : t(`sandbox.removeAsk.leaveThis`) }}
-                </h3>
-                <p class="text-xs text-muted">{{ removeLead }}</p>
-            </div>
-            <div class="shrink-0">
-                <Button size="small" tier="quiet" tone="danger" :label="isOwner ? t(`ui.action.remove`) : t(`ui.action.leave`)" @click="askRemove">
-                    <template #icon><Icon :name="isOwner ? `trash` : `sign-out`" /></template>
-                </Button>
-            </div>
-        </Card>
+            <!-- WHAT IT RUNS: the version, the update on offer or the checkout rebuild, the way back. -->
+            <SandboxUpdateCard v-if="!versionUrgent" />
+
+            <!-- Last on the page, and only a press away from its question: the dialog asks, counts down and can be undone. -->
+            <Card
+                v-if="sandbox.active.value"
+                data-setting="overview-remove"
+                class="flex flex-col gap-3 @md:flex-row @md:items-center @md:justify-between"
+            >
+                <div class="flex min-w-0 flex-col gap-0.5">
+                    <h3 class="text-sm font-medium text-content">
+                        {{ isOwner ? t(`sandbox.removeAsk.removeThis`) : t(`sandbox.removeAsk.leaveThis`) }}
+                    </h3>
+                    <p class="text-xs text-muted">{{ removeLead }}</p>
+                </div>
+                <div class="shrink-0">
+                    <Button size="small" tier="quiet" tone="danger" :label="isOwner ? t(`ui.action.remove`) : t(`ui.action.leave`)" @click="askRemove">
+                        <template #icon><Icon :name="isOwner ? `trash` : `sign-out`" /></template>
+                    </Button>
+                </div>
+            </Card>
+        </template>
     </div>
 </template>

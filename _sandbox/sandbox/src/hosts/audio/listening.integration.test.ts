@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { AudioSettingsSchema, type ListeningSession, type TranscriptEvent, TranscriptEventSchema } from "@intentic/sandbox-contract/schemas/audio";
+import { AUDIO_MAX_LISTEN_MINUTES, AudioSettingsSchema, type ListeningSession, type TranscriptEvent, TranscriptEventSchema } from "@intentic/sandbox-contract/schemas/audio";
 import { profileOf } from "@intentic/sandbox-contract/schemas/agent";
 import type { AuditEvent } from "@intentic/sandbox-contract/schemas/audit";
 import { waitFor } from "@intentic/testing/bun";
@@ -37,7 +37,7 @@ afterEach(async () => {
     await rm(root, { recursive: true, force: true });
 });
 
-const harness = (settings: Partial<Record<"maxListenMinutes" | "keepRecordingsDays", number>> = {}) => {
+const harness = () => {
     const source = fakeBroker();
     const listeners = fakeListeners();
     const files = listeningFiles(root);
@@ -48,7 +48,7 @@ const harness = (settings: Partial<Record<"maxListenMinutes" | "keepRecordingsDa
     const sessions: ListeningSessions = createListeningSessions({
         broker: source.broker,
         listener: listeners.make,
-        settings: async () => AudioSettingsSchema.parse(settings),
+        settings: async () => AudioSettingsSchema.parse({}),
         files,
         audit: (event) => audit.push(event),
         logger: { info: () => undefined, warn: () => undefined },
@@ -200,14 +200,16 @@ describe("a session stops by itself", () => {
         expect(audit.at(-1)).toMatchObject({ action: "audio.listen.stop", actor: { kind: "system" }, details: { reason: "revoked" } });
     });
 
-    test("its time limit is the shorter of what it asked and the owner's setting", async () => {
-        const { sessions, advance } = harness({ maxListenMinutes: 30 });
-        const session = await sessions.start({ source: "rog:output", maxMinutes: 120 }, { actor: MEMBER });
-        expect(session.endsAt).toBe("2026-12-01T12:30:00.000Z");
-        advance(29 * 60_000);
+    test("its time limit is the shorter of what it asked and the sandbox's", async () => {
+        const shorter = await harness().sessions.start({ source: "rog:output", maxMinutes: 120 }, { actor: MEMBER });
+        expect(shorter.endsAt).toBe("2026-12-01T14:00:00.000Z");
+        const { sessions, advance } = harness();
+        const session = await sessions.start({ source: "rog:output", maxMinutes: 1_000 }, { actor: MEMBER });
+        expect(session.endsAt).toBe("2026-12-01T16:00:00.000Z");
+        advance((AUDIO_MAX_LISTEN_MINUTES - 1) * 60_000);
         expect((await sessions.get(session.id))?.state).toBe("starting");
         advance(60_000);
-        expect(await settled(sessions, session.id, (now) => now.state === "stopped")).toMatchObject({ stopReason: "time-limit", stoppedAt: "2026-12-01T12:30:00.000Z" });
+        expect(await settled(sessions, session.id, (now) => now.state === "stopped")).toMatchObject({ stopReason: "time-limit", stoppedAt: "2026-12-01T16:00:00.000Z" });
     });
 
     test("transcription failing for good stops it as an error", async () => {
@@ -271,9 +273,9 @@ describe("wakeOn continues the conversation that started the session", () => {
     });
 });
 
-describe("a recording is kept as long as the owner says", () => {
-    const record = async (keepRecordingsDays: number) => {
-        const setup = harness({ keepRecordingsDays });
+describe("a recording is kept for a week", () => {
+    const record = async () => {
+        const setup = harness();
         const session = await setup.sessions.start({ source: "rog:output", record: true }, { actor: MEMBER });
         const recorder = setup.source.opened[1];
         expect(recorder?.options).toMatchObject({ mode: "opus" });
@@ -283,7 +285,7 @@ describe("a recording is kept as long as the owner says", () => {
     };
 
     test("it is written as Ogg beside the transcript, and the retention sweep removes it once it is old", async () => {
-        const { session, stopped, sessions, audit } = await record(7);
+        const { session, stopped, sessions, audit } = await record();
         expect(session.recordingPath).toBe(join(root, ".intentic/records/listening", session.id, "recording.ogg"));
         expect(stopped?.recordingPath).toBe(session.recordingPath);
         expect((await readFile(session.recordingPath ?? "")).subarray(0, 4).toString("ascii")).toBe("OggS");
@@ -295,13 +297,6 @@ describe("a recording is kept as long as the owner says", () => {
         expect(existsSync(session.transcriptPath)).toBe(true);
         expect(await sessions.expire("transcripts", START_MS + 1)).toEqual([session.id]);
         expect(existsSync(session.transcriptPath)).toBe(false);
-    });
-
-    test("with no days to keep it, it is removed as the session stops", async () => {
-        const { session, stopped } = await record(0);
-        expect(stopped?.recordingPath).toBeUndefined();
-        expect(existsSync(session.recordingPath ?? "")).toBe(false);
-        expect((await transcript(session)).filter((event) => event.type === "note")).toMatchObject([{ text: expect.stringContaining("keepRecordingsDays is 0") }]);
     });
 });
 

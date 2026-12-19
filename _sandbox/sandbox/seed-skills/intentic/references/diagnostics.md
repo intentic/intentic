@@ -67,16 +67,16 @@ starts before the oldest line kept says nothing about that earlier time.
 
 A bug the owner met in ANOTHER of their sandboxes is read from here, never by `docker exec` into its container:
 
-- **Over a link that shares records.** The owner turns on "Share records" on that sandbox's inbound link (Access,
-  Programs, Linked sandboxes); `agents links` says which links do. Then `agents ls|find|show|bundle … --on <link>` and
-  `diagnostics … --on <link>` read its conversations, transcripts, log and diagnostics as its own agents would, with no
-  turn started over there and nothing changed; the link's tool server has the same as `conversations`, `conversation`
-  and `diagnostics`. Every conversation but a private one is readable, and each read is logged over there. No link yet:
-  `capabilities request link --target <sandbox> --why "…"`; a link that does not share records answers so, and turning
-  it on is that sandbox's owner's.
+- **From a contact that grants its records.** That sandbox's owner turns on its records grant for this sandbox (its
+  Info on their Messages page; an older sandbox's "Share records" there too); `contacts` says which do. Then
+  `agents ls|find|show|bundle … --on <contact>` and `diagnostics … --on <contact>` read its conversations, transcripts,
+  log and diagnostics as its own agents would, with no turn started over there and nothing changed; the contact's tool
+  server has the same as `conversations`, `conversation` and `diagnostics`. Every conversation but a private one is
+  readable, and each read is logged over there. No contact yet: `contacts add <sandbox>` for one of the owner's own; one
+  that does not grant records answers so, and granting them is that sandbox's owner's.
 - **On one of the owner's computers.** When the sandbox runs on a connected device, `mcp__devices__inspect_sandbox`
   runs its own `agents` and `diagnostics` read-only (`{device, slug, command: "agents", args: ["show", "<id>", "--transcript"]}`),
-  with no link needed. `list_sandboxes` names the slugs.
+  with no contact needed. `list_sandboxes` names the slugs.
 - **From a file.** `agents bundle <id> --out <file>` there, or the editor's "Download debug bundle" on the conversation,
   puts its show, its record, its timeline, turns, log errors, restarts and the editor's reports in one JSON file; the
   owner attaches it to a chat here.

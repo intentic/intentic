@@ -198,7 +198,7 @@ export const revokeAccess = (email: string): void => {
 // Sample access for the editor demo; shared by the typed routes and roster writes.
 const demoProfiles: AccessProfileEntry[] = [
     { id: `engineering`, label: `Engineering`, brief: `Build and review with the team’s code tools`, origin: `sandbox`, agents: `run`, credentials: { capabilities: [`github`, `sentry`], secrets: [`SENTRY_DSN`] }, aiAccounts: [`claude:acc_claude_demo_2`], tools: { sandbox: false } },
-    { id: `support-chat`, label: `Support assistants`, brief: `Ask the assistants working in support`, origin: `sandbox`, agents: `chat`, areas: [`support`], credentials: { capabilities: [], secrets: [] } },
+    { id: `support-chat`, label: `Support chat`, brief: `Ask the roles that start in support`, origin: `sandbox`, agents: `chat`, areas: [`support`], credentials: { capabilities: [], secrets: [] } },
     { id: `org-reader`, label: `Organisation reader`, brief: `Read and search without commands`, origin: `org`, agents: `run`, tools: { files: `read`, shell: false, code: false } },
     // What a role may reach is a profile listing it: Owen posts and reads the site, and runs no command.
     { id: `growth-readonly`, label: `Growth (read-only)`, brief: `Post as the brand, read the marketing site`, origin: `sandbox`, areas: [`site`], tools: { files: `read`, shell: false }, roles: [`owen-growth`] },

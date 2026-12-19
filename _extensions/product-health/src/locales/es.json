@@ -9,7 +9,7 @@
         "readAt": "leído {when}",
         "neverRead": "aún sin leer",
         "reading": "Leyendo PostHog…",
-        "noConnection": "Conecta PostHog en la página Capacidades y lo que encuentre en tu producto aparecerá aquí: errores, alertas que saltan, problemas de los chequeos de salud, informes de la Inbox.",
+        "noConnection": "Conecta PostHog en la página Conexiones y lo que encuentre en tu producto aparecerá aquí: errores, alertas que saltan, problemas de los chequeos de salud, informes de la Inbox.",
         "connect": "Conectar PostHog",
         "allClear": "Nada de lo que informa PostHog te necesita ahora mismo.",
         "couldNotRead": "No se pudo leer la salud del producto.",

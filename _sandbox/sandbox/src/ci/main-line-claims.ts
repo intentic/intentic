@@ -8,8 +8,7 @@ import type { CiStore } from "./ci-store.js";
    extension that is switched on stands, a failure on a main line reaches no `ci` automation listening on every branch
    (events.ts), so the "Fix failing CI" template cannot start a second agent pushing to main; an automation that names
    the branch still hears it. Kept in the CI store, so a restart does not open a window where a failure reaches both
-   before the extension's backend is back; an extension switched off holds none, whatever the store says. Until then the
-   daemon read its own `autoRepair` setting here. */
+   before the extension's backend is back; an extension switched off holds none, whatever the store says. */
 
 export type ClaimServices = { readonly ciStore: Pick<CiStore, "mainLineClaims"> } & ExtensionHost;
 

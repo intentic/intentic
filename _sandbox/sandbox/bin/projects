@@ -1,20 +1,16 @@
 #!/usr/bin/env node
-// The in-sandbox projects command: account-level report routing from the agent's shell. Report a problem you saw about
-// a project to whichever sandbox on the owner's account claims it (the daemon's account-routing/account-outbox.ts): delivered
-// now, or kept and retried while that sandbox is asleep or offline. It lands in that sandbox's issues inbox, grouped
-// with every other report of the same problem, and wakes its agent only by the inbox's own rule.
+// The in-sandbox projects command: which projects this sandbox answers for, and the reports still on their way. A report
+// goes to whichever sandbox on the owner's account claims a project (the daemon's account-routing/account-outbox.ts):
+// delivered now, or kept and retried while that sandbox is asleep or offline, into its issues inbox. Sending one is
+// `contacts report` (2026-12-19); `projects report` stays as a quiet alias that runs it.
 
-import { readFileSync } from "node:fs";
-import { call, die, parseArgs, raise, refusalOf, WAIT_HELP } from "./needs-cli.mjs";
+import { call, die, parseArgs, raise, refusalOf, runInstead, WAIT_HELP } from "./needs-cli.mjs";
 
 const COMMAND = "projects";
 
-const USAGE = `projects — report problems to the sandbox on your account that owns a project
+const USAGE = `projects — the projects sandboxes on your account claim, so reports find their way
 
   projects                       the projects THIS sandbox answers for (reports about them land here)
-  projects report <project> --title "…" [--detail "…"] [--url <where>] [--release <sha>] [--stack-file <path>]
-                                 report a problem to whichever sandbox claims <project> (github.com/owner/repo, or any
-                                 remote URL of it). Same problem twice is one issue over there with a count.
   projects outbox                reports still waiting for their sandbox to come back, and why
   projects suggest               the projects this workspace's repos could claim, from their git remotes
   projects claim <project> [--why "…"] [--wait <seconds>]
@@ -26,9 +22,10 @@ const USAGE = `projects — report problems to the sandbox on your account that 
                                  act as them in <sandbox> (its name or id). Only their own press pairs the two; a report
                                  needs no pairing.
 
-A report is delivered now or kept and retried for a week; you need not retry it yourself. It wakes nobody over there
-until it is new or recurs past the inbox's threshold. Report what the owning project must fix (an API answering 500,
-a broken release, wrong docs), not your own task's progress.
+To report a problem: \`contacts report <project> --title "…"\`. A report is delivered now or kept and retried for a
+week; you need not retry it yourself. It wakes nobody over there until it is new or recurs past the inbox's threshold.
+Report what the owning project must fix (an API answering 500, a broken release, wrong docs), not your own task's
+progress.
 
 ${WAIT_HELP}`;
 
@@ -56,37 +53,8 @@ const mine = async () => {
     }
 };
 
-const report = async (args) => {
-    const { flags, rest } = parseArgs(COMMAND, args, { values: ["title", "detail", "url", "release", "stack-file"] });
-    const [project] = rest;
-    if (project === undefined || flags.title === undefined || flags.title.trim() === "") {
-        return die(COMMAND, `report needs a project and --title\n\n${USAGE}`);
-    }
-    const stack = flags["stack-file"] === undefined ? undefined : readFileSync(flags["stack-file"], "utf8").slice(0, 20_000);
-    const problem = {
-        kind: stack === undefined ? "detection" : "crash",
-        message: flags.title.trim().slice(0, 1000),
-        ...(flags.detail === undefined ? {} : { description: flags.detail.slice(0, 5000) }),
-        ...(flags.url === undefined ? {} : { url: flags.url.slice(0, 2000) }),
-        ...(flags.release === undefined ? {} : { release: flags.release.slice(0, 200) }),
-        ...(stack === undefined ? {} : { stack }),
-    };
-    const { status, text } = await call(COMMAND, "POST", "/account/outbox", JSON.stringify({ project, report: problem }));
-    if (status !== 200) {
-        return die(COMMAND, refusalOf(text));
-    }
-    const outcome = JSON.parse(text);
-    if (outcome.state === "delivered") {
-        out(`Delivered to ${outcome.to}, filed there as issue ${outcome.id}.`);
-        return;
-    }
-    if (outcome.state === "queued") {
-        out(`Kept for later (×${outcome.times}): ${outcome.reason}. It is retried by itself for a week; do not resend it.`);
-        return;
-    }
-    out(`Not sent: ${outcome.reason}`);
-    process.exit(1);
-};
+// A report is `contacts report` since 2026-12-19, one verb family toward every other sandbox; this name runs it.
+const report = (args) => runInstead("contacts", ["report", ...args]);
 
 const outbox = async () => {
     const { waiting } = await getJson("/account/outbox");

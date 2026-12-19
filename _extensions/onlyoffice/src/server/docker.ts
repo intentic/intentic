@@ -290,7 +290,7 @@ const probeEngine = async (socketPath: string): Promise<string | undefined> => {
     } catch (error) {
         const code = errnoCode(error);
         return code === "ENOENT" || code === "ECONNREFUSED" || code === "EACCES"
-            ? "Add the Docker capability on the Capabilities page to turn it on."
+            ? "Add Docker on the Connections page to turn it on."
             : `the Docker engine is not answering (${errorMessage(error)})`;
     }
 };

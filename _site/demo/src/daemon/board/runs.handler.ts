@@ -19,7 +19,7 @@ const demoRuns = (): DeviceRun[] => [
         startedAt: new Date(AT).toISOString(),
         repo: `web`,
         ports: [7880],
-        startedBy: `the Run view`,
+        startedBy: `the Apps view`,
         builtFrom: { commit: `a91c3e2f04b7d15e`, changed: 4, at: new Date(AT - 120_000).toISOString() },
         landsSince: 3,
     },
@@ -34,7 +34,7 @@ const demoRuns = (): DeviceRun[] => [
         ports: [],
         startedBy: `conversation "Supplier price sync"`,
     },
-    // The workspace root's kiosk, started from the Run view twenty minutes ago and still up.
+    // The workspace root's kiosk, started from the Apps view twenty minutes ago and still up.
     {
         device: `ada-pc`,
         id: `kiosk-2d7e90`,
@@ -44,7 +44,7 @@ const demoRuns = (): DeviceRun[] => [
         startedAt: new Date(AT - 1_200_000).toISOString(),
         repo: `root`,
         ports: [],
-        startedBy: `the Run view`,
+        startedBy: `the Apps view`,
     },
     {
         device: `ada-pc`,

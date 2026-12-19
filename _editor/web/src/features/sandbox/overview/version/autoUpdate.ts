@@ -67,6 +67,8 @@ export const holdLine = (hold: AutoUpdateHold, me: readonly string[], now: numbe
             return { kind: hold.kind, icon: `refresh`, text: when === undefined ? t(`sandbox.autoUpdate.holdRetrySoon`) : t(`sandbox.autoUpdate.holdRetry`, { when }) };
         case `consent`:
             return { kind: hold.kind, icon: `code`, text: t(`sandbox.autoUpdate.holdConsent`) };
+        case `guardrails`:
+            return { kind: hold.kind, icon: `shield`, text: t(`sandbox.autoUpdate.holdGuardrails`) };
         default:
             return { kind: hold.kind, icon: `clock`, text: t(`sandbox.autoUpdate.holdOther`) };
     }
@@ -156,6 +158,10 @@ export const autoUpdateStatus = ({ auto, downloading, me, now }: StatusFacts): A
         // A release that changes what developers build on is the owner's to take, whatever else is going on.
         if (auto.holds.some((hold) => hold.kind === `consent`)) {
             return { ...base, tone: `consent`, icon: `code`, title: t(`sandbox.autoUpdate.consentTitle`), detail: t(`sandbox.autoUpdate.consentDetail`) };
+        }
+        // The owner's guardrails ask before the sandbox restarts (Secure): every update is their press, quiet or not.
+        if (auto.holds.some((hold) => hold.kind === `guardrails`)) {
+            return { ...base, tone: `consent`, icon: `shield`, title: t(`sandbox.autoUpdate.consentTitle`), detail: t(`sandbox.autoUpdate.guardrailsDetail`) };
         }
         return {
             ...base,

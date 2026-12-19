@@ -9,7 +9,7 @@ import { freePort } from "@intentic/base/fs";
 import { z } from "zod";
 import type { RpcMessage } from "../../../agent/tools/turn-mounts.js";
 import { displayAnswers, displayOf, ensureDisplay, releaseDisplay } from "../../cast/display.js";
-import { type BrowserRouter, createBrowserRouter, type RouterDeps } from "../browser-router.js";
+import { type BrowserRouter, createBrowserRouter, type RouterDeps, type RouterManifest } from "../browser-router.js";
 import { ANONYMOUS_BROWSER_SERVER, browserToolSchemas, prepareAttachedApp, prepareBrowserOwner } from "../browser-tools.js";
 
 // browser_connect end to end, through the real @playwright/mcp backend: an app started with a DevTools port (Playwright's
@@ -99,10 +99,16 @@ interface Session {
     readonly call: (name: string, args?: Record<string, unknown>) => Promise<string>;
 }
 
-// A `web` router as a turn mounts it, its own browser refused unless `prepare` brings one up.
-const session = async (root: string, owners: Record<string, { readonly port: number }>, prepare?: RouterDeps["prepare"]): Promise<Session> => {
+// The `browser` router as a turn with no signed-in account mounts it, its own browser refused unless `prepare` brings
+// one up; `manifest` lays a turn's accounts over it.
+const session = async (
+    root: string,
+    owners: Record<string, { readonly port: number }>,
+    prepare?: RouterDeps["prepare"],
+    manifest: Partial<RouterManifest> = { soleOwner: ANONYMOUS_BROWSER_SERVER },
+): Promise<Session> => {
     const router = createBrowserRouter(
-        { accounts: {}, owners, soleOwner: ANONYMOUS_BROWSER_SERVER, backendEnv: {}, appAttach: true },
+        { accounts: {}, owners, backendEnv: {}, appAttach: true, ...manifest },
         {
             toolSchemas: browserToolSchemas,
             prepare: prepare ?? (async () => ({ refusal: WEB_REFUSAL })),
@@ -148,7 +154,7 @@ test("an app started with a debugging port is driven by ref, and outlives discon
     expect(listed.tools.map((tool) => tool.name)).toEqual(expect.arrayContaining(["browser_connect", "browser_disconnect", "browser_snapshot"]));
 
     const connected = await call("browser_connect", { endpoint: String(port) });
-    expect(connected).toContain(`### Connected\nThe browser_* tools on this server now drive `);
+    expect(connected).toContain("### Connected\nThe browser_* calls on this server that name no `account` now drive ");
     expect(connected).toContain(`at 127.0.0.1:${String(port)} (1 window)`);
     expect(connected).toContain("Page Title: Stand-in app");
     expect(await call("browser_click", { element: "Press me", target: refOf(connected, "Press me") })).not.toContain("### Error");
@@ -179,6 +185,35 @@ test("an app started with a debugging port is driven by ref, and outlives discon
     expect(await answers(port)).toBe(true);
     expect(await windowTitles(port)).toEqual(["clicked"]);
     // The app's cold start (waited on for up to 20 s) and three attaches (each up to 15 s) on a shared container.
+}, 90_000);
+
+// Attaching takes over the calls that name no `account`; a call naming a signed-in account still reaches that account.
+test("with an app attached, a call naming an account still acts as that account", async () => {
+    const executable = await chromiumPath();
+    if (executable === undefined) {
+        return;
+    }
+    const dir = await tempDir();
+    await writeFile(join(dir, "index.html"), APP_PAGE);
+    const port = await freePort();
+    started(
+        spawn(
+            executable,
+            ["--headless=new", "--no-sandbox", "--no-first-run", `--remote-debugging-port=${String(port)}`, `--user-data-dir=${join(dir, "profile")}`, pathToFileURL(join(dir, "index.html")).href],
+            { stdio: "ignore" },
+        ),
+    );
+    expect(await pollUntil(async () => (await answers(port)) && (await windowTitles(port)).includes("Stand-in app"), { intervalMs: 100, timeoutMs: 20_000 })).toBe(true);
+    const { call } = await session(dir, { [ANONYMOUS_BROWSER_SERVER]: { port: 0 }, reddit: { port: 0 } }, async (owner) => ({ refusal: `${owner} is not up` }), {
+        accounts: { [ANONYMOUS_BROWSER_SERVER]: ANONYMOUS_BROWSER_SERVER, reddit: "reddit" },
+        defaultOwner: ANONYMOUS_BROWSER_SERVER,
+    });
+    expect(await call("browser_connect", { endpoint: String(port) })).toContain("### Connected");
+    expect(await call("browser_snapshot")).toContain("Press me");
+    expect(await call("browser_snapshot", { account: "reddit" })).toContain("reddit is not up");
+    expect(await call("browser_snapshot", { account: ANONYMOUS_BROWSER_SERVER })).toContain("Press me");
+    expect(await call("browser_disconnect")).toContain("the app keeps running");
+    // The app's cold start (waited on for up to 20 s) and one attach (up to 15 s) on a shared container.
 }, 90_000);
 
 test("the sandbox's own agent browser is refused by what launched it, and an endpoint off loopback by its address", async () => {

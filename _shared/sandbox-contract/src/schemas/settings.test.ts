@@ -105,9 +105,10 @@ describe(`an owner's rule at the turn.ending moment`, () => {
     });
 });
 
-// keep-warm's four top-level settings became one object on 2026-09-26; a stored file keeps what its owner picked.
-describe(`the folded keep-warm settings`, () => {
-    test(`fold into one object, keeping each value and the key's place`, () => {
+// keep-warm's four top-level settings became one object on 2026-09-26, and the object itself the sandbox's own decision on
+// 2026-12-19: a file from any era converges on none of them, and keeps every other pick.
+describe(`the retired keep-warm settings`, () => {
+    test(`the flat keys and the object they once folded into are both dropped, with the rest of the file kept`, () => {
         const stored = {
             timezone: `Europe/Warsaw`,
             keepWarm: true,
@@ -117,38 +118,13 @@ describe(`the folded keep-warm settings`, () => {
             workspaceMap: true,
         };
         const converted = convertDocument(SETTINGS_HISTORY, `object`, stored, true);
-        expect(converted.value).toEqual({
-            timezone: `Europe/Warsaw`,
-            keepWarm: { auto: true, hours: 6, minTokens: 50_000, reserve: 20 },
-            workspaceMap: true,
-        });
-        expect(JSON.stringify(converted.value)).toBe(
-            `{"timezone":"Europe/Warsaw","keepWarm":{"auto":true,"hours":6,"minTokens":50000,"reserve":20},"workspaceMap":true}`,
-        );
-        expect(SandboxSettingsSchema.parse(converted.value).keepWarm).toEqual({
-            auto: true,
-            subagents: true,
-            hours: 6,
-            minTokens: 50_000,
-            reserve: 20,
-        });
+        expect(converted.value).toEqual({ timezone: `Europe/Warsaw`, workspaceMap: true });
+        expect(SandboxSettingsSchema.parse(converted.value)).not.toHaveProperty(`keepWarm`);
     });
 
-    test(`fold a file that set only some, leaving the rest to the defaults`, () => {
-        const converted = convertDocument(SETTINGS_HISTORY, `object`, { keepWarmReserve: 30 }, true);
-        expect(converted.value).toEqual({ keepWarm: { reserve: 30 } });
-        expect(SandboxSettingsSchema.parse(converted.value).keepWarm).toEqual({
-            auto: false,
-            subagents: true,
-            hours: 4,
-            minTokens: 100_000,
-            reserve: 30,
-        });
-    });
-
-    test(`leave a file already in the new shape alone`, () => {
-        const current = { keepWarm: { auto: true, hours: 2 } };
-        expect(convertDocument(SETTINGS_HISTORY, `object`, current, true).changes).toEqual([]);
+    test(`an object written while it was a setting is dropped too`, () => {
+        const converted = convertDocument(SETTINGS_HISTORY, `object`, { keepWarm: { auto: true, hours: 2 }, workspaceMap: false }, true);
+        expect(converted.value).toEqual({ workspaceMap: false });
     });
 });
 
@@ -288,20 +264,65 @@ test("disk retention defaults bound checkouts and restore points while preservin
     expect(existing.retention.restorePointKeepDays).toBe(0);
 });
 
-test("build output defaults: six idle hours, reaping under 15% free, full debug info", () => {
-    const defaults = SandboxSettingsSchema.parse({});
-    expect(defaults.buildOutputIdleHours).toBe(6);
-    expect(defaults.diskReapBelowPercent).toBe(15);
-    expect(defaults.leanRustBuilds).toBe(false);
-    expect(defaults.rustIncrementalOff).toBe(false);
-    expect(SandboxSettingsSchema.safeParse({ buildOutputIdleHours: 0 }).success).toBe(false);
-    expect(SandboxSettingsSchema.safeParse({ diskReapBelowPercent: 4 }).success).toBe(false);
-});
+// Settings the engine owns (2026-12-19): a file that still names one reads, without it, and keeps every other pick.
+describe(`settings the engine decides`, () => {
+    const retired = {
+        toolSearch: false,
+        toolSearchHoldout: 0.5,
+        stableSystemPrompt: false,
+        toolHotSet: false,
+        guidanceOnDemandHoldout: 0,
+        meterLine: false,
+        coldTrim: false,
+        coldTrimMinTokens: 1,
+        contextPruneHoldout: 1,
+        workspaceMapHoldout: 0.1,
+        outputHoldout: 0.1,
+        limitMoveCarryUnder: 1,
+        handoffSummaryOver: 2,
+        homeFreshOver: 3,
+        childRerunHorizonHours: 1,
+        subagentReservePercent: 20,
+        subagentsAtOnce: 2,
+        subagentsPerTurn: 3,
+        subagentDepth: 1,
+        automationThreadsAtOnce: 1,
+        turnCapMinutes: 5,
+        runnerReclaimHours: 1,
+        hashlineEdits: true,
+        remoteIceServers: [],
+        keepWarm: { auto: true },
+        leanRustBuilds: true,
+        rustIncrementalOff: true,
+        sharedCargoTargets: true,
+        buildOutputIdleHours: 1,
+        diskReapBelowPercent: 30,
+        autoRepair: false,
+        camera: { maxWatchMinutes: 5, keepFramesDays: 0 },
+        gpu: { shells: `all`, timeoutMinutes: 30 },
+        audio: { engine: `whisper`, maxListenMinutes: 5, keepRecordingsDays: 0 },
+    } as const;
 
-test("a runner gives its disk back after a day unused, and zero keeps everything", () => {
-    expect(SandboxSettingsSchema.parse({}).runnerReclaimHours).toBe(24);
-    expect(SandboxSettingsSchema.parse({ runnerReclaimHours: 0 }).runnerReclaimHours).toBe(0);
-    expect(SandboxSettingsSchema.safeParse({ runnerReclaimHours: -1 }).success).toBe(false);
+    test(`every one of them is dropped, and what the file also holds stays`, () => {
+        const converted = convertDocument(SETTINGS_HISTORY, `object`, { ...retired, workspaceMap: false }, true);
+        expect(converted.value).toEqual({ workspaceMap: false, gpu: { shells: `all` }, audio: { engine: `whisper` } });
+        const settings = SandboxSettingsSchema.parse(converted.value);
+        expect(settings.gpu.shells).toBe(`all`);
+        expect(settings.audio.engine).toBe(`whisper`);
+    });
+
+    test(`a file already without them converges on no change`, () => {
+        expect(convertDocument(SETTINGS_HISTORY, `object`, { workspaceMap: false, gpu: { shells: `all` } }, true).changes).toEqual([]);
+    });
+
+    test(`the schema holds none of them any more`, () => {
+        const keys = Object.keys(SandboxSettingsSchema.shape);
+        for (const key of Object.keys(retired).filter((name) => name !== `gpu` && name !== `audio`)) {
+            expect(keys).not.toContain(key);
+        }
+        expect(Object.keys(SandboxSettingsSchema.parse({}).gpu)).not.toContain(`timeoutMinutes`);
+        expect(Object.keys(SandboxSettingsSchema.parse({}).audio)).not.toContain(`maxListenMinutes`);
+    });
 });
 
 describe(`restore points' retention, renamed so a stored zero is the owner's own (2026-10-18)`, () => {
@@ -372,7 +393,32 @@ describe(`default job setups`, () => {
 
 // Files written during the removed guidance experiment still load through settings history.
 test("retires guidance experiment settings while preserving other owner settings", () => {
-    const converted = convertDocument(SETTINGS_HISTORY, `object`, { guidanceLean: false, guidanceLeanHoldout: 0.3, guidanceOnDemand: false }, true);
-    expect(converted.value).toEqual({ guidanceOnDemand: false });
+    const converted = convertDocument(SETTINGS_HISTORY, `object`, { guidanceLean: false, guidanceLeanHoldout: 0.3, workspaceMap: false }, true);
+    expect(converted.value).toEqual({ workspaceMap: false });
     expect(converted.changes).toHaveLength(2);
+});
+
+// Turn breaks follow the mode (2026-12-19): a stored `wait` was the default every save wrote, so it follows the mode now;
+// any other answer stays the owner's own.
+describe(`turn breaks folded into the owner's answers apart from the mode`, () => {
+    test(`a stored wait follows the mode and another answer is kept`, () => {
+        const stored = { limitPolicy: `resend`, outagePolicy: `wait`, stopPolicy: `retry`, workspaceMap: false };
+        const converted = convertDocument(SETTINGS_HISTORY, `object`, stored, true);
+        expect(converted.value).toEqual({ turnBreaks: { limit: `resend`, stopped: `retry` }, workspaceMap: false });
+        expect(SandboxSettingsSchema.parse(converted.value).turnBreaks).toEqual({ limit: `resend`, stopped: `retry` });
+    });
+
+    test(`every ending at its old default leaves nothing set apart`, () => {
+        const converted = convertDocument(SETTINGS_HISTORY, `object`, { limitPolicy: `wait`, outagePolicy: `wait`, stopPolicy: `wait` }, true);
+        expect(converted.value).toEqual({ turnBreaks: {} });
+    });
+
+    test(`an answer this ending does not take follows the mode instead of refusing the file`, () => {
+        const converted = convertDocument(SETTINGS_HISTORY, `object`, { outagePolicy: `move`, limitPolicy: `move` }, true);
+        expect(converted.value).toEqual({ turnBreaks: { limit: `move` } });
+    });
+
+    test(`a file already past it converts nothing`, () => {
+        expect(convertDocument(SETTINGS_HISTORY, `object`, { turnBreaks: { outage: `retry` } }, true).changes).toEqual([]);
+    });
 });

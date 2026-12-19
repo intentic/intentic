@@ -1,4 +1,3 @@
-import type { SandboxSettings } from "@intentic/sandbox-contract/schemas/settings";
 import type { Services } from "../../composition.js";
 import type { ConversationActors } from "../../conversations/actor/conversation-actors.js";
 import type { Holding } from "../../conversations/actor/conversation-holdings.js";
@@ -6,6 +5,7 @@ import { ROSTER, subagentRunning } from "../../conversations/actor/subagent-rost
 import { opt } from "../../opt.js";
 import { checkResult, type ResultSchema, type ResultValue, turnResult } from "./child-result.js";
 import { seatLine } from "./child-admission.js";
+import { CHILD_RERUN_HORIZON_HOURS } from "./starting/limits.js";
 import type { ChildRecord } from "./children.js";
 import { type SpawnedChild, spawnedChildren, specOnFile } from "./spawned-children.js";
 import { markSubagentEndingReported, settleSpawnedChild, type SubagentRecord } from "./subagents.js";
@@ -97,25 +97,21 @@ export const isWorker = (actors: Actors, childId: string): boolean => actors.hol
 
 /* HOW FAR OFF A RESET A CHILD WITH FALLBACKS IS STILL WORTH HOLDING FOR. A child's parent waits on it, and was told "do
    not give the task to another agent meanwhile" for a quota that reopened next week (2026-10-17). A child spawned with
-   fallbacks keeps this horizon, so it moves to them rather than waiting; any other child waits as long as the owner's
-   childRerunHorizonHours says (childRerunHorizonMs below, read by agent/run/frames/classify-failure.ts). */
+   fallbacks keeps this horizon, so it moves to them rather than waiting; any other child waits as long as
+   CHILD_RERUN_HORIZON_HOURS says (childRerunHorizonMs below, read by agent/run/frames/classify-failure.ts). */
 export const FAR_RERUN_MS = 90 * 60_000;
 
 /**
- * How far off a reset a spawned child's spent turn is still booked to re-run by itself (classify-failure.ts): the owner's
- * horizon, or, for a child spawned with fallbacks, the 90 minutes after which it moves to them rather than wait. Undefined
- * for a conversation nobody spawned.
+ * How far off a reset a spawned child's spent turn is still booked to re-run by itself (classify-failure.ts): the
+ * sandbox's horizon, or, for a child spawned with fallbacks, the 90 minutes after which it moves to them rather than wait.
+ * Undefined for a conversation nobody spawned.
  */
-export const childRerunHorizonMs = (
-    actors: Actors,
-    conversationId: string | undefined,
-    settings: Pick<SandboxSettings, "childRerunHorizonHours">,
-): number | undefined => {
+export const childRerunHorizonMs = (actors: Actors, conversationId: string | undefined): number | undefined => {
     const kid = conversationId === undefined ? undefined : actors.holdings(CHILDREN).get(conversationId);
     if (kid === undefined) {
         return undefined;
     }
-    return (kid.spec.fallbacks?.length ?? 0) > 0 ? FAR_RERUN_MS : settings.childRerunHorizonHours * 3_600_000;
+    return (kid.spec.fallbacks?.length ?? 0) > 0 ? FAR_RERUN_MS : CHILD_RERUN_HORIZON_HOURS * 3_600_000;
 };
 
 // What reads and writes a child's file: the history volume, and the log a failed write is said in.

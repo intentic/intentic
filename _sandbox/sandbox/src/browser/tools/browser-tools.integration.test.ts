@@ -175,36 +175,56 @@ test("config directories left by dead daemons are swept, and the live one is kep
     expect(existsSync(dead)).toBe(false);
     // A turn writes no file at all now: its router lives in the daemon, and the browser config is written when a call
     // arrives, by prepareBrowserOwner.
-    expect(serverNamed(servers, "web")).toMatchObject({ name: "web", url: "http://127.0.0.1:1/mcp/web" });
+    expect(serverNamed(servers, "browser")).toMatchObject({ name: "browser", url: "http://127.0.0.1:1/mcp/browser" });
 });
 
-test("each mount is a router in the daemon, reached at the MCP door under its name on the turn's lease, and released together", async () => {
+test("the mount is one router in the daemon, reached at the MCP door under its name on the turn's lease, and released with it", async () => {
     if (!(await chromiumInstalled())) {
         return;
     }
     const before = opened.length;
     const lease = mounts.lease("conversation-1");
     const tools = await browserServersOf([reddit], tempRoot(), BRIDGE(lease), true, "conversation-1");
-    const web = serverNamed(tools.servers, "web");
+    expect(named(tools.servers)).toEqual(["browser"]);
     const routed = serverNamed(tools.servers, "browser");
-    expect(web?.url).toBe("http://127.0.0.1:1/mcp/web");
     expect(routed?.url).toBe("http://127.0.0.1:1/mcp/browser");
-    // One bearer for the conversation; the lease is what tells the two apart, by name.
-    expect(web?.token).toBe(routed?.token);
-    expect(mounts.resolve(web?.token, "browser")).toMatchObject({ target: { kind: "browser" }, conversationId: "conversation-1" });
+    expect(mounts.resolve(routed?.token, "browser")).toMatchObject({ target: { kind: "browser" }, conversationId: "conversation-1" });
     // A page can take minutes; the bound rides with the server so every runtime can apply it.
-    expect(web?.timeoutMs).toBe(300_000);
+    expect(routed?.timeoutMs).toBe(300_000);
     // The backends a router spawns carry the turn's stamp, so the process scan charges them to the conversation.
-    expect(opened.slice(before).map((manifest) => manifest.backendEnv)).toEqual([
-        { INTENTIC_TURN_OWNER: "conversation-1" },
-        { INTENTIC_TURN_OWNER: "conversation-1" },
-    ]);
-    expect(opened[before]?.soleOwner).toBe("web");
+    expect(opened.slice(before).map((manifest) => manifest.backendEnv)).toMatchObject([{ INTENTIC_TURN_OWNER: "conversation-1" }]);
+    // The credential-free browser is the owner a call naming no `account` reaches, beside the signed-in one.
+    expect(opened[before]).toMatchObject({ defaultOwner: "web", appAttach: true, accounts: { reddit: "reddit", web: "web" } });
+    expect(opened[before]).not.toHaveProperty("soleOwner");
     lease.release();
     lease.release();
-    expect(closed.slice(-2).toSorted()).toEqual([`router-${before + 1}`, `router-${before + 2}`]);
+    expect(closed.at(-1)).toBe(`router-${before + 1}`);
     // A turn's own bearer goes with its lease (turn-mounts.ts): after the release it names nothing at all.
-    expect(mounts.resolve(web?.token, "browser")).toEqual({ refused: "unknown" });
+    expect(mounts.resolve(routed?.token, "browser")).toEqual({ refused: "unknown" });
+});
+
+test("with no signed-in account the one server is the credential-free browser alone, so its calls take no account", async () => {
+    if (!(await chromiumInstalled())) {
+        return;
+    }
+    const before = opened.length;
+    await browserServersOf([], tempRoot(), BRIDGE());
+    expect(opened[before]).toMatchObject({ soleOwner: "web", defaultOwner: "web", accounts: { web: "web" } });
+});
+
+test("a turn without the credential-free browser mounts the signed-in accounts alone, with no default", async () => {
+    if (!(await chromiumInstalled())) {
+        return;
+    }
+    const before = opened.length;
+    const root = tempRoot();
+    await markConnected(root, "reddit");
+    const tools = await browserServersOf([reddit], root, BRIDGE(), false);
+    expect(named(tools.servers)).toEqual(["browser"]);
+    expect(opened[before]?.accounts).toEqual({ reddit: "reddit" });
+    expect(opened[before]).not.toHaveProperty("defaultOwner");
+    expect(opened[before]).not.toHaveProperty("appAttach");
+    expect(await browserServersOf([], root, BRIDGE(), false)).toEqual({ servers: [], accounts: {}, ports: {}, passkeys: {} });
 });
 
 test("browserServerSpec is a HEADED stdio server bound to the profile + stealth + display", () => {
@@ -324,9 +344,9 @@ test("a browser is available with no capabilities and no login at all", async ()
     if (!(await chromiumInstalled())) {
         return;
     }
-    expect(named((await browserServersOf([], tempRoot(), BRIDGE())).servers)).toEqual(["web"]);
+    expect(named((await browserServersOf([], tempRoot(), BRIDGE())).servers)).toEqual(["browser"]);
     const github: Capability = { id: "gh", kind: "cli", config: { provider: "github", token: "x" } };
-    expect(named((await browserServersOf([github], tempRoot(), BRIDGE())).servers)).toEqual(["web"]);
+    expect(named((await browserServersOf([github], tempRoot(), BRIDGE())).servers)).toEqual(["browser"]);
 });
 
 // A pending account's browser still mounts: only the profile lock gates it now, not the connected marker.
@@ -336,13 +356,12 @@ test("a browser capability mounts the ONE routed server before anyone has logged
         return;
     }
     const { servers, accounts, passkeys } = await browserServersOf([reddit], tempRoot(), BRIDGE());
-    expect(named(servers).toSorted()).toEqual(["browser", "web"]);
+    expect(named(servers)).toEqual(["browser"]);
     expect(accounts["reddit"]).toBe("reddit");
     // The passkey store is armed from the first page: a sign-up is exactly when the account enrolls its key.
     expect(Object.keys(passkeys)).toContain("reddit");
-    // Neither server pins its schemas into the prompt; discovery is one line in the system append.
+    // The server pins no schemas into the prompt; discovery is one line in the system append.
     expect(serverNamed(servers, "browser")).not.toHaveProperty("alwaysLoad");
-    expect(serverNamed(servers, "web")).not.toHaveProperty("alwaysLoad");
 });
 
 test("a login in progress suppresses that account's server (the profile is locked)", async () => {
@@ -352,9 +371,12 @@ test("a login in progress suppresses that account's server (the profile is locke
     const root = tempRoot();
     await markConnected(root, "reddit");
     expect(acquireProfileLock("reddit")).toBe(true);
-    // The credential-free browser is unaffected: it holds no profile to lock.
-    expect(named((await browserServersOf([reddit], root, BRIDGE())).servers)).toEqual(["web"]);
+    const before = opened.length;
+    const { accounts } = await browserServersOf([reddit], root, BRIDGE());
     releaseProfileLock("reddit");
+    // The credential-free browser is unaffected: it holds no profile to lock.
+    expect(accounts).toEqual({});
+    expect(opened[before]).toMatchObject({ soleOwner: "web", accounts: { web: "web" } });
 });
 
 // Two accounts of one site are two backends; the manifest that says so costs one port each and nothing else.
@@ -371,10 +393,10 @@ test("accounts of the same site each stand behind one server, declared without b
     const { servers, accounts, passkeys } = await browserServersOf([work, personal], root, BRIDGE());
 
     // The prompt pays for one server however many accounts stand behind it.
-    expect(named(servers).toSorted()).toEqual(["browser", "web"]);
+    expect(named(servers)).toEqual(["browser"]);
     expect(accounts).toEqual({ "reddit-work": "reddit-work", "reddit-personal": "reddit-personal" });
     const manifest = opened.at(-1) as RouterManifest & { owners: Record<string, { port: number; command?: string }> };
-    expect(manifest.accounts).toEqual(accounts);
+    expect(manifest.accounts).toEqual({ ...accounts, web: "web" });
     // An owner is a reserved port and nothing else: no argv, so nothing here could spawn a browser without asking.
     expect(manifest.owners["reddit-work"]?.command).toBeUndefined();
     expect(manifest.owners["reddit-work"]?.port).toBeGreaterThan(0);
@@ -459,7 +481,7 @@ test("an identity-born account routes to its identity's browser", async () => {
     const born: Capability = { id: "reddit-main", kind: "browser", config: { platform: "reddit", identity: "main" } };
 
     const { servers, accounts, ports } = await browserServersOf([main, born], root, BRIDGE());
-    expect(named(servers).toSorted()).toEqual(["browser", "web"]);
+    expect(named(servers)).toEqual(["browser"]);
     expect(accounts).toEqual({ main: "main", "reddit-main": "main" });
     // One profile owner, one debugging port: the observer's map is per owner, not per account.
     expect(Object.keys(ports)).toContain("main");

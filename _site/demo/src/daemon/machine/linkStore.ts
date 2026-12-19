@@ -13,7 +13,7 @@ import { LAPTOP_SANDBOX } from "../../world/sandboxRegistry";
 import { demoRoles } from "../extensions/roles";
 import { sayOrBook } from "../board/queue";
 
-// Other sandboxes linked into this one (the Access tab's Linked sandboxes, Sandbox ▸ Map), held as the daemon's link
+// Other sandboxes linked into this one (Messages ▸ Older sandboxes, Sandbox ▸ Map), held as the daemon's link
 // store holds them: minted with a token shown once, re-termed, revoked, and the tasks a link's terms hold for the owner
 // allowed (the task opens its conversation here and starts) or declined. The support desk's sandbox hands this one tasks
 // as Maya, one of them waiting for the owner's yes.

@@ -61,7 +61,7 @@ const flat = (text: string): string => text.replaceAll(/[\r\n]+/gu, " ").trim();
 
 /** The state file's text, from the settings' `gpu` part. */
 export const gpuStateText = (gpu: GpuSettings): string =>
-    [`shells=${gpu.shells}`, `timeout_minutes=${String(gpu.timeoutMinutes)}`, `paused=${flat(gpu.pausedFor ?? "")}`, ""].join("\n");
+    [`shells=${gpu.shells}`, `paused=${flat(gpu.pausedFor ?? "")}`, ""].join("\n");
 
 // The shells mode as last read, for the prefix every agent command is built with (agent-terminals.ts), which is built
 // synchronously and per command.

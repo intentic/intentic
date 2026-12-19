@@ -1,26 +1,22 @@
 // Per-sandbox agent settings (.intentic/config/settings.json) and the repository checks they adopt.
 import { z } from "zod";
-import { claudeExperimentSettings } from "./settings-experiments.js";
 import { ModelRoleSchema } from "../models/model-roles.js";
 import { MODEL_SETUP_ID, ModelSetupSchema } from "../models/model-setups.js";
 import { AdmissionPolicySchema, AdmissionRuleSchema } from "./command-admission.js";
 import { ContactsSettingsSchema } from "./contacts-settings.js";
-import { KeepWarmSettingsSchema } from "./keep-warm.js";
 import { commitAttributionSetting } from "./commit-attribution.js";
 import { autoResumeOnRestartSetting, contextContinuesSetting, continueWhenNeedMetSetting } from "./context-continues.js";
 import { audioSetting } from "./audio.js";
-import { cameraSetting } from "./camera.js";
 import { gpuSetting } from "./gpu-settings.js";
 import { NightHoursSchema } from "./night-hours.js";
 import { LimitHandoffSchema } from "./providers/handoff.js";
-import { RunnerReclaimHoursSchema, SessionsPlacementSchema } from "./offload.js";
-import { LimitPolicySchema, MemoryKillPolicySchema, RetryPolicySchema, RoomPolicySchema } from "./turn-break.js";
+import { SessionsPlacementSchema } from "./offload.js";
+import { MemoryKillPolicySchema, RoomPolicySchema, TurnBreakOverridesSchema } from "./turn-break.js";
 import { ZoneSchema } from "../time/zone.js";
 import { DEFAULT_SEARCH_ENGINE, RecordAgentBrowsingSchema, SearchEngineSchema } from "./browsing.js";
 import { DEFAULT_SANDBOX_MODE, SandboxModeSchema } from "./sandbox-mode.js";
 import { BackupDestinationSchema } from "./git/backup.js";
 import { voiceSetting } from "./voice.js";
-import { remoteIceServersSetting } from "./remote-access.js";
 import {
     AiNoticeSchema,
     AuditSettingsSchema,
@@ -266,8 +262,6 @@ export type SkillSwitch = z.infer<typeof SkillSwitchSchema>;
 // picks rather than failing whole. A setting removed or reshaped here gets its conversion in settings-history.ts, which
 // also names every retired setting, none of whose names may come back.
 
-// keep-warm's knobs live with its clock (keep-warm.ts); re-exported, as every settings reader imports them from here.
-export { type KeepWarmSettings, KeepWarmSettingsSchema } from "./keep-warm.js";
 export {
     type CommitAttribution,
     CommitAttributionSchema,
@@ -355,12 +349,6 @@ export const SandboxSettingsSchema = z.object({
         .describe(
             "Let the computer this sandbox runs on put it to sleep after a stretch nobody needs it (no editor open, no agent working, no terminal typed in, no app of it open), which frees its memory. It starts again when somebody opens it, and a few minutes before anything it has scheduled comes due, so automations still run on time. Off keeps it running. Applies only to a sandbox on your own computer.",
         ),
-    hashlineEdits: z
-        .boolean()
-        .default(false)
-        .describe(
-            "Have the agent edit files by line number rather than by quoting the text it wants replaced. Cheaper on large files, and less forgiving of a stale read.",
-        ),
     // intentic: Claude Code's preset, read the same way, with what this harness does not want cut out (intentic-prompt.ts).
     // Default.
     // claude: Claude Code's preset, read live from the installed CLI, not a stored copy — tracks whatever prompt ships
@@ -378,7 +366,6 @@ export const SandboxSettingsSchema = z.object({
         .describe(
             "Your own instructions, used only when the mode above says custom. Then it is the whole of them: both built-in bases go, and so does everything this product would otherwise add, including the guidance the chat's own cards are driven by. That is the price of total control.",
         ),
-    ...claudeExperimentSettings,
     // Rooted at the run's own starting folder (a role's, an isolated conversation's worktree), not the workspace
     // root — it maps the project containing that folder. On for new sandboxes from 2026-11-04, kept off for older ones
     // (the daemon's settings-store.ts pins the old default, settings/earlier-defaults-step.ts writes it down where never
@@ -389,28 +376,10 @@ export const SandboxSettingsSchema = z.object({
         .describe(
             "Open every conversation with a map of the project it starts in: what is in it, what each part is for, and where the agent is standing. Worked out fresh each time rather than written down anywhere, because a written layout is wrong within a fortnight. It spends tokens on the first message of every conversation. On for new sandboxes; one made before November 2026 keeps it off until you switch it on.",
         ),
-    // Judged on the opening turn's own directory listings, not averaged across the conversation, or a twelve-turn
-    // conversation would divide the effect by twelve. From 2026-10-06 to 10-12 the held-out share got the full map
-    // against a compact one; that changed nothing measurable, so the compact form went and the holdout opens without a
-    // map again.
-    workspaceMapHoldout: z
-        .number()
-        .min(0)
-        .max(1)
-        .default(0)
-        .describe(
-            "What share of conversations to open without the map, so the two can be compared. Whole conversations rather than individual turns, because the map is sent once and stays in the conversation's history afterwards.",
-        ),
     outputCleaners: z
         .string()
         .default("")
         .describe("Which command outputs to trim before the agent reads them, cutting the noise a build tool prints without cutting what it said."),
-    outputHoldout: z
-        .number()
-        .min(0)
-        .max(1)
-        .default(0)
-        .describe("What share of commands to leave untrimmed, so the saving can be measured against a real comparison rather than estimated."),
     // The model lists jobs run on, edited once for every job put there (models/model-setups.ts). The three presets need
     // no entry: absent, each is worked out from what is connected, so a sandbox runs before anyone opens this page.
     modelSetups: z
@@ -448,73 +417,14 @@ export const SandboxSettingsSchema = z.object({
         ),
     agentRetentionDays: AgentRetentionDaysSchema,
     heldCheckoutDays: HeldCheckoutDaysSchema,
-    // The build-output sweep's clock (conversations/registry/archive.ts). Hours, not days: a Rust `target/` is 10-30 GB,
-    // so the window is about how long a follow-up should find a warm build, not about keeping anybody's work.
-    buildOutputIdleHours: z
-        .number()
-        .int()
-        .min(1)
-        .max(168)
-        .default(6)
-        .describe(
-            "How many hours a conversation sits idle before the build output in its checkout (a Rust `target/`, Gradle and Flutter output) is removed. The checkout and its work stay; the next build makes the output again. A landed conversation's goes after an hour whatever this says, and Cargo's incremental cache, half of a Rust target, goes after an hour too.",
-        ),
-    // disk-pressure.ts's reaping threshold. Under 10% and 5% the owner is told whatever this says.
-    diskReapBelowPercent: z
-        .number()
-        .int()
-        .min(5)
-        .max(50)
-        .default(15)
-        .describe(
-            "Under how much free space, as a percentage of the disk, build output is removed from every conversation that has nothing running, the longest idle first, until the disk is back over it.",
-        ),
-    runnerReclaimHours: RunnerReclaimHoursSchema,
-    // Read live into every turn's shell (agent/run/harness/turn-env.ts); off by default, since it overrides what a
-    // repository's own Cargo.toml asks of its debug info.
-    leanRustBuilds: z
-        .boolean()
-        .default(false)
-        .describe(
-            "Build Rust with line tables only for debug info (CARGO_PROFILE_DEV_DEBUG and CARGO_PROFILE_TEST_DEBUG set to `line-tables-only` in agents' shells). A debug target takes less disk and backtraces keep their file and line, but a debugger sees no local variables. It overrides what a repository's own Cargo.toml says about debug info.",
-        ),
-    // Read live into every turn's shell (agent/run/harness/turn-env.ts); off by default, since it overrides a repository's
-    // own incremental setting and costs repeated rebuilds of one big crate. Measured 2026-11-24 (disk I/O audit on rog):
-    // the shinobi-society sandbox's Rust builds wrote 173 GB of the engine's 197 GB in 4.3 h, and each checkout's
-    // `target/debug/incremental/` held 0.15-12 GB rewritten on every compile; sccache cannot cache incremental crates.
-    rustIncrementalOff: z
-        .boolean()
-        .default(false)
-        .describe(
-            "Turn off Cargo's incremental compilation (CARGO_INCREMENTAL=0 in agents' shells). Builds stop writing each checkout's `target/debug/incremental/` (0.15-12 GB per checkout, rewritten on every compile) and the compiler cache can cache the workspace's own crates too. A repeated edit and rebuild of one big crate in the same checkout recompiles that crate whole. It overrides a repository's own `[profile] incremental` and CARGO_INCREMENTAL.",
-        ),
     commitAttribution: commitAttributionSetting,
-    // A prototype, off by default (2026-11-04): an isolated checkout's Cargo `target/` laid over a frozen copy of the main
-    // checkout's, so each checkout keeps only what it compiled differently (conversations/worktrees/cargo-warm.ts).
-    sharedCargoTargets: z
-        .boolean()
-        .default(false)
-        .describe(
-            "Share compiled Rust dependencies between conversations' checkouts. The main checkout's last finished build is copied once into a frozen layer, without Cargo's incremental cache, and each checkout's `target/` reads through it, keeping only what that checkout compiles itself. Needs the main checkout built at least once, and isolated turns (a sandbox with CAP_SYS_ADMIN); without them every checkout builds its own `target/` as before. Fenced conversations and the unprivileged agent domain are not covered yet.",
-        ),
     // One answer per ending, never a set of switches over the same event: the chat's own question and these rows are
-    // the same question at two scopes. Every ending defaults to `wait`, because a re-run spends the reader's allowance
-    // on a turn they sent once.
-    limitPolicy: LimitPolicySchema.default("wait").describe(
-        "What happens to a turn a spent usage limit refused. `wait` holds it for a press. `resend` sends it again by itself once the allowance reopens, which needs a provider that publishes a reset (Grok and Cursor publish none). `move` also tries another connected account of the same provider that still has room, as soon as the refusal lands, and keeps the reset as its fallback. The sandbox-wide default; any one conversation can say otherwise.",
-    ),
-    // Off still records the failure, so the per-conversation offer arms normally; nothing is lost, just not automatic.
-    outagePolicy: RetryPolicySchema.default("wait").describe(
-        "What happens to a turn the model provider's own failure killed. `wait` holds it for a press. `retry` re-runs it on the shared per-provider breaker, backing off between attempts. The sandbox-wide default; any one conversation can say otherwise. Worth `retry` for a sandbox whose work mostly happens with nobody in the room.",
-    ),
-    remoteIceServers: remoteIceServersSetting,
-    // A vendor loop's hard cap on one turn; half an hour ended two Gemini children mid-work as failures (2026-10-17).
-    turnCapMinutes: z.number().int().min(5).max(1440).default(30).describe(
-        "The longest one turn may run on a loop the sandbox drives itself (OpenCode, an ACP agent, Pi, Muse) before it is ended, in minutes, however busy it keeps. A subagent's turn that reaches it is carried on in a fresh turn of the same session rather than ended as a failure. The Claude Code and Codex loops have no such cap.",
-    ),
-    // The posture that used to live only in a browser tab; moving it here is what lets it fire with nothing open.
-    stopPolicy: RetryPolicySchema.default("wait").describe(
-        "What happens to a turn that stopped short with nothing to repair — a hung runtime, a crashed harness. `wait` holds it for a press. `retry` re-runs the held turn on a short ladder, standing down after three tries that got nowhere rather than looping forever.",
+    // the same question at two scopes. A spent limit, a provider's outage and a stopped turn are the mode's to answer
+    // (sandbox-mode.ts MODE_TURN_BREAKS: a hands-off sandbox goes again by itself on each one's bounded ladder, a hands-on
+    // one waits for a press); what is set here is the owner's answer apart from the mode, one ending at a time. Until
+    // 2026-12-19 these were `limitPolicy`, `outagePolicy` and `stopPolicy`, each saved as `wait` by every save.
+    turnBreaks: TurnBreakOverridesSchema.default({}).describe(
+        "What happens to a turn that stopped before it finished, where you answer apart from how the sandbox runs. Left out, an ending follows the mode: hands-off sends it again by itself (a spent limit once the allowance reopens, an outage on the provider's breaker, a stopped turn up to three times), hands-on holds it for a press. `limit`: `wait`, `resend` (again once the allowance reopens, for a provider that publishes a reset) or `move` (another connected account of the same provider with room, keeping the reset as its fallback). `outage` and `stopped`: `wait` or `retry`. Any one conversation can say otherwise.",
     ),
     // The one ending that defaults to going by itself: nothing ran, so sending it once there is room spends nothing twice,
     // and it is what the person meant when they pressed Send.
@@ -537,53 +447,6 @@ export const SandboxSettingsSchema = z.object({
     limitHandoff: LimitHandoffSchema.default("suggested").describe(
         "How a turn a spent usage limit held continues, on this account at the reset or on another: `carry` resumes the session as it is (the model keeps everything and re-reads all of it), `trim` resumes a copy with older tool output cleared (every message and tool call stays), `summary` opens a fresh session with a smaller model's summary and the last exchanges word for word. `suggested` picks by the conversation's size, using the two thresholds beside this. The chat's card preselects it and lets you pick another for that turn.",
     ),
-    // Read by the `suggested` hand-off only. Kept under its old name: before 2026-10-10 it chose between carrying and a
-    // short record hand-off for a move, and a saved value still means "carry under this".
-    limitMoveCarryUnder: z
-        .number()
-        .int()
-        .min(0)
-        .default(150_000)
-        .describe(
-            "For the suggested hand-off: carry the session as it is while the conversation's context is under this many tokens; at or above it, trim it (or summarise it, past the next threshold). Zero never suggests carrying.",
-        ),
-    handoffSummaryOver: z
-        .number()
-        .int()
-        .min(0)
-        .default(700_000)
-        .describe(
-            "For the suggested hand-off: at or above this many tokens of context, suggest a summary rather than a trimmed session, where a model is set for hand-off summaries.",
-        ),
-    // A home conversation is one chat kept for good (handoff.ts FreshStartSchema): past this, its next turn opens a fresh
-    // session instead of re-reading all of the old one. 150k sits under where a typical conversation here peaked (the spend
-    // ledger, 2026-10-13..27: median peak 172k), and a turn ending at 100-150k cost about $1 on average there against about
-    // $9 for one ending at 300-500k.
-    homeFreshOver: z
-        .number()
-        .int()
-        .min(0)
-        .default(150_000)
-        .describe(
-            "How large a home conversation's context may grow, in tokens, before its next message starts a fresh session: a summary and its latest messages instead of the whole conversation re-read on every call. Half of it is enough once the prompt cache has gone cold, since re-reading then costs a full write anyway. The chat keeps every message; only what the model reads starts over. Zero never starts one by itself.",
-        ),
-    // `auto` is off by default: every refresh spends the account's own allowance on a conversation nobody is using yet.
-    // `subagents` is on: a working child's report is sure to wake its parent. Before 2026-09-26 these were four top-level
-    // settings (settings-history.ts folds them).
-    keepWarm: KeepWarmSettingsSchema.prefault({}).describe(
-        "Keeping an idle conversation's prompt cache warm, so coming back to it hours later costs a cache read instead of re-sending everything. Any one conversation can be kept warm or let cool by hand whatever `auto` says.",
-    ),
-    // Worth it since the container is recreated on every update or environment approval — otherwise approving a
-    // Dockerfile change costs the run that asked for it.
-    // Deprecated (2026-11-26): main's fix agent moved to the pipelines extension, whose own `autoRepair` setting decides.
-    // Kept so an owner's choice is read once more, by the hand-over that writes it into that setting
-    // (ci/repair-hand-over.ts); nothing else reads it. Leaves with settings.json's next major conversion.
-    autoRepair: z
-        .boolean()
-        .default(true)
-        .describe(
-            "Deprecated: whether main's CI failing is repaired without asking is the Pipelines extension's own setting now. Read only to carry a choice made here into it.",
-        ),
     // What others push reaches the main tree in minutes (git/remote/follow-origin.ts), so a clash meets an agent at its own land.
     followOrigin: z.boolean().default(true).describe(
         "Whether each workspace repo keeps up with the remote branch it tracks. Every couple of minutes it is fetched, and what arrived is brought into the main tree: a fast-forward when you have no commits of your own, else a merge commit. Only while it is quiet (no turn working in the main tree, no merge or rebase of yours open), and never half-way: a conflict, or an uncommitted file in the way, leaves the repo exactly as it was until the next try, and a conflict is shown as a backup problem. Following never pushes by itself; backing up does that. Always on while the sandbox runs hands-off. Off, nothing is fetched.",
@@ -613,8 +476,8 @@ export const SandboxSettingsSchema = z.object({
     continueWhenNeedMet: continueWhenNeedMetSetting,
     autoResumeOnRestart: autoResumeOnRestartSetting,
     // The owner's night (night-hours.ts): with nobody at the editor inside it, an agent's own question is answered by the
-    // sandbox rather than parking the turn until morning. Off until the owner sets the hours: a sleep window guessed for
-    // them would decide things in their name at an hour they never chose.
+    // sandbox rather than parking the turn until morning. On from 23:00 to 07:00 until the owner moves or switches it
+    // off; a sandbox whose file from before 2026-12-19 does not name it keeps it off (settings-store.ts).
     nightHours: NightHoursSchema.prefault({}).describe(
         "The hours you sleep, on this sandbox's clock, and a night you begin early by hand, which lasts until the next morning. While it is night and nobody is at the editor, a question an agent asks no longer stops its turn until morning: it is answered with the agent's own recommendation, or kept for the morning while the agent finishes everything else, as `questions` says. A plan an agent chose to make is approved the same way under `decide`; permissions, held commands and anything asked of a named person still wait for you.",
     ),
@@ -654,12 +517,11 @@ export const SandboxSettingsSchema = z.object({
     // replies are spoken aloud (schemas/voice.ts).
     gpu: gpuSetting,
     audio: audioSetting,
-    camera: cameraSetting,
     voice: voiceSetting,
-    // What a data protection officer asks about (schemas/data-protection.ts). Restore points default to thirty days;
-    // the other policies preserve the earlier behaviour until the owner changes them or applies the public-office preset.
+    // What a data protection officer asks about (schemas/data-protection.ts): restore points and converted documents 30 days,
+    // raw command output 14; the other policies keep the earlier behaviour until changed or the public-office preset.
     retention: RetentionSettingsSchema.prefault({}).describe(
-        "How long this sandbox keeps each kind of copy it makes of what people and agents wrote: transcripts, restore points, the privacy shield's memory, converted documents and raw command output. Restore points default to 30 days; the other copies default to forever.",
+        "How long this sandbox keeps each kind of copy it makes of what people and agents wrote: transcripts, restore points, the privacy shield's memory, converted documents and raw command output. Restore points default to 30 days, converted documents to 30 and raw command output to 14; the other copies default to forever.",
     ),
     audit: AuditSettingsSchema.prefault({}).describe(
         "The audit trail: who changed a policy, a member, a gate or a setting, and optionally who read what. How long it is kept, and where a copy is sent.",
@@ -698,37 +560,6 @@ export const SandboxSettingsSchema = z.object({
     // Whether the safety judge reads a flagged command, and whether an agent's own project install asks first, are the
     // guardrails' `sandbox.commands` and `sandbox.installs` (schemas/guardrails.ts); the command policy itself lives at
     // .intentic/config/safety.md, and which model judges is the `safety-judge` job's setup (`roleSetups`).
-    // Three separate ceilings since they stop different things: width (parallel fan-out), lifetime (per conversation),
-    // depth (how far a child may delegate) — raising width alone just hits the lifetime cap sooner. Defaults mirror the
-    // CLI's own unset behavior; hitting one stops the agent rather than retrying.
-    subagentsAtOnce: z.number().min(1).max(200).default(20).describe("How many subagents one conversation may run at the same time."),
-    subagentsPerTurn: z.number().min(1).max(2000).default(200).describe("How many a single turn may start in total."),
-    // Depth 1 means an agent may delegate but its children may not; unlike the other two, a runaway here is
-    // multiplicative, not merely wide.
-    subagentDepth: z
-        .number()
-        .min(1)
-        .max(10)
-        .default(3)
-        .describe("How many levels deep the delegation may go, since a subagent can start subagents of its own."),
-    // How far off a reset a spawned child's spent turn is booked to re-run by itself (classify-failure.ts); one with fallbacks
-    // keeps 90 minutes. 2026-10-18: was a fixed 90 minutes, which ended every child behind a five-hour window.
-    childRerunHorizonHours: z.number().int().min(0).max(24).default(6).describe(
-        "How long a subagent refused for a spent allowance waits for the provider's reset before it goes again by itself. Past it, or at 0, it stops and its parent hears where else the work can go. One spawned with fallbacks waits at most 90 minutes and then moves to them.",
-    ),
-    subagentReservePercent: z.number().int().min(0).max(50).default(10).describe("How much of each allowance window, in points of 100, subagents leave for your own conversations: a fan-out is planned against what is left past it."),
-    // Width again, for a team-chat automation rather than a turn: each thread a message lands in is a conversation of
-    // its own, and threads of one automation are worked on side by side up to this many (automations/scheduler.ts in
-    // the daemon); one more waits, told it is queued, until a slot frees. Read per fire, so a change holds from the next
-    // thread on.
-    automationThreadsAtOnce: z
-        .number()
-        .min(1)
-        .max(20)
-        .default(3)
-        .describe(
-            "How many threads of one team-chat automation may be worked on at the same time. Each is its own agent turn, so this is how many agents one busy channel can start at once.",
-        ),
 });
 export type SandboxSettings = z.infer<typeof SandboxSettingsSchema>;
 // What a save takes: the settings as read, less what is only read. `turn.ending` holds only the checks a repository

@@ -10,7 +10,7 @@ import { defineStep } from "../../store/evolution/state-steps.js";
  * (sending sandbox, person) that names the sender itself (threads-store.ts LegacySender), shown on the Messages tab to
  * that person and to maintainers, as the drops were. A drop's message id is derived from the drop's own id, so a retry
  * of one drop, or moving it twice, files it once. Nothing goes back over such a thread: an answer goes the old way,
- * `sandboxes send`, as a drop.
+ * `contacts send`, as a drop.
  *
  * The drops that waited in `account-inbox/` when this build came are moved into those threads once, at boot
  * (dropsIntoThreadsStep): their manifests become messages, their files move under `s2s-files/` as they are, and the

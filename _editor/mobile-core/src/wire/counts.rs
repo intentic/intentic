@@ -132,12 +132,12 @@ pub struct Panels {
 }
 
 impl Panels {
-    /// Whether any repository's program runs here (the Run tile's running mark).
+    /// Whether any repository's program runs here (the Apps tile's running mark).
     pub fn running(&self) -> bool {
         self.panels.iter().any(|panel| panel.running)
     }
 
-    /// No repository has a panel: the web shows no Run tile then.
+    /// No repository has a panel: the web shows no Apps tile then.
     pub fn is_empty(&self) -> bool {
         self.panels.is_empty()
     }

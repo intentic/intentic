@@ -111,7 +111,7 @@ export const editPath = (node: MapNode): string | undefined => {
     switch (node.kind) {
         case `area`:
         case `rest`:
-            return accessPath(`areas`);
+            return accessPath(`shared`);
         case `role`:
             return here(page.sandboxSettings(`roles`, { query: { open: node.ref } }));
         case `secret`:

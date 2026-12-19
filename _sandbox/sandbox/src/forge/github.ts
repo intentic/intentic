@@ -113,7 +113,7 @@ const tokenRefusal = (error: Error, scope: RunnerScope, kind: RunnerTokenKind): 
         return new ORPCError("TOO_MANY_REQUESTS", { message: `GitHub would not mint ${what}: the connection's rate limit is spent until ${new Date(error.until).toISOString()}.` });
     }
     if (error instanceof CiRefused && error.status === 401) {
-        return new ORPCError("FORBIDDEN", { message: `GitHub no longer accepts the connected account's token, so it would not mint ${what}: reconnect GitHub under Capabilities.` });
+        return new ORPCError("FORBIDDEN", { message: `GitHub no longer accepts the connected account's token, so it would not mint ${what}: reconnect GitHub under Connections.` });
     }
     if (error instanceof CiRefused && (error.status === 403 || error.status === 404)) {
         return new ORPCError("FORBIDDEN", {

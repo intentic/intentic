@@ -70,7 +70,7 @@ const userCredential = (name: string, fields: RequestFields): { credential?: Cre
     // No client of the owner's own: the card was signed in with its Connect Google button, on the platform's client.
     if (fields.clientId === "" && fields.clientSecret === "") {
         return fields.refreshToken === ""
-            ? { problem: "the card is not signed in yet: press Connect Google on its card under Capabilities" }
+            ? { problem: "the card is not signed in yet: press Connect Google on its card under Connections" }
             : { credential: { mode: "platform", cardId: name, refreshToken: fields.refreshToken } };
     }
     const missing = [
@@ -143,7 +143,7 @@ export const connectionsFrom = (env: Env): Connection[] => {
 };
 
 const NONE_CONNECTED =
-    "No Google account is connected. Add the Google Workspace card under Capabilities: it covers Gmail, Calendar, Drive, Docs, Sheets and Contacts.";
+    "No Google account is connected. Add the Google Workspace card under Connections: it covers Gmail, Calendar, Drive, Docs, Sheets and Contacts.";
 
 // Which connection a command runs against. The single-account case must need no flag; the several-account case must
 // never guess, since picking the first would silently send mail from the wrong card.

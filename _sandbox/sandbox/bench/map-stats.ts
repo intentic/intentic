@@ -3,7 +3,7 @@
 // import it).
 // pnpm --filter @intentic/sandbox bench:map
 // pnpm --filter @intentic/sandbox bench:map --json
-// `opening` compares mapped vs unmapped sessions (observational; `settings.workspaceMapHoldout` is what actually
+// `opening` compares mapped vs unmapped sessions (observational; the map's holdout in experiments.ts is what actually
 // settles it); `payload` needs no control group, since a line nobody uses is waste regardless.
 
 import { homedir } from "node:os";

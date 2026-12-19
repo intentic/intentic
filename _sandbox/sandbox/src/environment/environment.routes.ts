@@ -27,6 +27,8 @@ import { nixVolumeRefusalFor } from "../hosts/flows/nix-volume-gate.js";
 import { createRebuildWhenIdle } from "../hosts/idle/rebuild-when-idle.js";
 import { fileRestartResume } from "../system/restart-resume.js";
 import { sharedRebuildWaiter } from "./rebuild-waiter.js";
+import { HOSTED_MACHINE, hostedSelfChange, hostedSelfChangeable, platformSelfDoor } from "../system/updates/hosted-self-change.js";
+import type { DeviceFlowLine } from "@intentic/sandbox-contract/schemas/devices";
 
 // The agent-proposed overlay Dockerfile (.intentic/config/environment.Dockerfile): members read it, only the owner
 // approves (copies it to the approved file) or rejects (deletes the proposal). The rebuild itself runs outside the
@@ -231,17 +233,31 @@ const createDevSwapRoutes = (services: Services, swapWaiter: DevSwapWhenIdle, en
     };
 };
 
+// A hosted sandbox's rebuild of the approved overlay `hash`, asked of the platform with the recipe this sandbox holds
+// approved, which the platform re-hashes against it (system/updates/hosted-self-change.ts). A recipe approved again since the ask
+// is not built in its place: the wait says so, and the next ask builds the new one.
+async function* hostedRebuild(services: Services, hash: string | undefined): AsyncGenerator<DeviceFlowLine> {
+    const approved = (await readEnvironment(services)).approved;
+    if (hash === undefined || approved?.hash !== hash) {
+        yield { kind: "error", message: "The approved environment changed since this rebuild was asked for: ask for it again." };
+        return;
+    }
+    yield* hostedSelfChange(platformSelfDoor(services.config), { op: "rebuild", hash, content: approved.content });
+}
+
 // The agent-proposed overlay Dockerfile: members read, the owner approves, rejects, runtime-installs a line, takes
 // one tool out, or has the rebuild wait until nothing a restart would cut is in flight.
 export const environmentRawRoutes = defineRawRoutes((services: Services) => {
     // Shared with a yes the owner's guardrails gave (needs/rebuild-unasked.ts), so the card shows and cancels either's wait.
+    // (2026-12-19) On a hosted sandbox the platform builds it instead of a device (hostedRebuild), named HOSTED_MACHINE.
+    const hosted = hostedSelfChangeable(services.config);
     const waiter = sharedRebuildWaiter(services, () =>
         createRebuildWhenIdle({
             working: () => workingNames(services, "restart"),
-            relay: (host, flow) => manageDeviceSandbox(services, host, flow),
-            refusal: async (host, flow) => await nixVolumeRefusalFor(services, host, flow, heldSandboxes(host)),
+            relay: (host, flow) => (hosted ? hostedRebuild(services, flow.hash) : manageDeviceSandbox(services, host, flow)),
+            refusal: async (host, flow) => (hosted ? undefined : await nixVolumeRefusalFor(services, host, flow, heldSandboxes(host))),
             restartResume: fileRestartResume(services.config.historyRoot),
-            slug: () => sandboxSlugOf(services.config.sandbox.name),
+            slug: () => sandboxSlugOf(services.config.sandbox.name) ?? (hosted ? HOSTED_MACHINE : undefined),
             logger: services.logger,
         }),
     );

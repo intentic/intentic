@@ -19,8 +19,8 @@ const QUEUED_NOTICE = "Another task of mine is still running; I start on this on
 //   already admitted, and every fire admitted after it waits for it. Such an automation still never overlaps itself.
 // - A fire on a provider's own thread (the Discord or Slack thread a team-chat mention is answered in) SHARES its
 //   automation with the fires on its other threads: it waits only for a fire running alone that was admitted before it,
-//   for the last fire on its own conversation, and for one of `automationThreadsAtOnce` slots. Two people mentioning
-//   the bot in two threads are answered side by side; one more than the setting allows is told it is queued.
+//   for the last fire on its own conversation, and for one of `THREADS_AT_ONCE` slots. Two people mentioning
+//   the bot in two threads are answered side by side; one more than that is told it is queued.
 // So two fires of one automation overlap only on two conversations, which is what lets the turn journal file a fire
 // in flight under its conversation (store/journals/turn-journal.ts).
 interface FireLanes {
@@ -33,9 +33,8 @@ interface FireLanes {
     // Fires admitted and not yet settled, all of them and those running alone; the lanes go when nothing is admitted.
     admitted: number;
     admittedAlone: number;
-    // Thread fires working now, how many may (the setting as last read), and those waiting for a slot, oldest first.
+    // Thread fires working now, and those waiting for a slot, oldest first.
     working: number;
-    cap: number;
     readonly waiting: (() => void)[];
 }
 
@@ -49,7 +48,6 @@ const openLanes = (): FireLanes => ({
     admitted: 0,
     admittedAlone: 0,
     working: 0,
-    cap: 1,
     waiting: [],
 });
 
@@ -62,29 +60,23 @@ const sharedConversationOf = ({ thread, conversationId, origin }: FireOptions): 
 
 // Hands free slots to the thread fires waiting longest, as many as the setting allows.
 const fillSlots = (lanes: FireLanes): void => {
-    while (lanes.working < lanes.cap && lanes.waiting.length > 0) {
+    while (lanes.working < THREADS_AT_ONCE && lanes.waiting.length > 0) {
         lanes.working += 1;
         lanes.waiting.shift()?.();
     }
 };
 
-// How many threads of one automation may be worked on at once, read per fire so a change holds from the next thread
-// on. A read that fails works one thread at a time, as every automation did before the setting existed.
-const threadsAtOnce = async (services: Pick<Services, "sandboxSettings" | "logger">): Promise<number> => {
-    try {
-        return (await services.sandboxSettings.get()).automationThreadsAtOnce;
-    } catch (error) {
-        services.logger.warn({ err: error }, "settings unreadable: threads of an automation are worked on one at a time");
-        return 1;
-    }
-};
+// How many threads of one automation may be worked on at once. Each is its own agent turn, so this is how many agents one
+// busy channel can start at once; the next waits and its channel is told it is queued. (Until 2026-12-19 the setting
+// `automationThreadsAtOnce`, which nobody had a reason to choose: the turns it lets in still wait for memory and allowance
+// like any other.)
+export const THREADS_AT_ONCE = 3;
 
 // One of the slots a thread's turn runs in, waited for in line once they are all working.
-const takeSlot = async (services: Services, lanes: FireLanes, onWait: () => void): Promise<void> => {
-    lanes.cap = await threadsAtOnce(services);
-    // A raised setting lets in those already waiting first; only then is a slot left over for this fire.
+const takeSlot = async (lanes: FireLanes, onWait: () => void): Promise<void> => {
+    // Those already waiting come in first; only then is a slot left over for this fire.
     fillSlots(lanes);
-    if (lanes.working < lanes.cap) {
+    if (lanes.working < THREADS_AT_ONCE) {
         lanes.working += 1;
         return;
     }
@@ -139,7 +131,7 @@ export const fireAutomation = async (services: Services, automation: AutomationR
         shared === undefined
             ? lanes.all.then(run)
             : Promise.all([lanes.alone, lanes.conversations.get(shared)]).then(async () => {
-                  await takeSlot(services, lanes, tellQueued);
+                  await takeSlot(lanes, tellQueued);
                   try {
                       return await run();
                   } finally {

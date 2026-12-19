@@ -15,7 +15,7 @@ const githubAccount = async (capabilities: CapabilitiesStore, doing: string): Pr
     const account = (await forgeAccounts(capabilities)).find((candidate) => candidate.provider === "github" && candidate.host === GITHUB_HOST);
     if (account === undefined) {
         throw new ORPCError("FORBIDDEN", {
-            message: `${doing} takes a token GitHub mints for the repository, through this sandbox's GitHub connection, and none is connected: connect GitHub under Capabilities, with an account that has admin on the repository, then try again.`,
+            message: `${doing} takes a token GitHub mints for the repository, through this sandbox's GitHub connection, and none is connected: connect GitHub under Connections, with an account that has admin on the repository, then try again.`,
         });
     }
     return account;

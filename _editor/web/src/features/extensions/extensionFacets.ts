@@ -10,7 +10,7 @@ type Contributes = NonNullable<ExtensionManifest["contributes"]>;
 export interface ExtensionFacet {
     /** The `contributes` key it came from, the row's stable v-for key, and what a filter matches on. */
     readonly kind: string;
-    /** The one-line strip's noun, counted: "2 rail tiles", "9 capability cards", "agent CLI". */
+    /** The one-line strip's noun, counted: "2 rail tiles", "offers 9 connections", "agent CLI". */
     readonly label: string;
     /** The real names behind the noun, for the expanded breakdown, view labels, providers, file extensions. */
     readonly names: readonly string[];

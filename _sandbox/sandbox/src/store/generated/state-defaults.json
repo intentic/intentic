@@ -340,6 +340,13 @@
           "maxListenMinutes": 240
         },
         "since": "2026-12-03"
+      },
+      {
+        "value": {
+          "diarize": false,
+          "engine": "auto"
+        },
+        "since": "unreleased"
       }
     ],
     "audit": [
@@ -503,6 +510,12 @@
           "timeoutMinutes": 0
         },
         "since": "2026-12-03"
+      },
+      {
+        "value": {
+          "shells": "on-request"
+        },
+        "since": "unreleased"
       }
     ],
     "guidanceLean": [
@@ -697,6 +710,16 @@
           "transcriptDays": 0
         },
         "since": "2026-12-03"
+      },
+      {
+        "value": {
+          "cacheDays": 30,
+          "privacyVaultDays": 0,
+          "rawOutputDays": 14,
+          "restorePointKeepDays": 30,
+          "transcriptDays": 0
+        },
+        "since": "unreleased"
       }
     ],
     "roleRouting": [
@@ -832,6 +855,12 @@
       {
         "value": 0,
         "since": "2026-12-03"
+      }
+    ],
+    "turnBreaks": [
+      {
+        "value": {},
+        "since": "unreleased"
       }
     ],
     "turnCapMinutes": [

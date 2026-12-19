@@ -46,7 +46,7 @@ jest.mock(`../../../models/sandbox/useSandboxVersion`, () => ({
 // The settings' GPU part: nothing paused unless a test says the host reported a GPU reset.
 const gpu: Partial<GpuSettings> = {};
 jest.mock(`../../../models/sandbox/useSandboxSettings`, () => ({
-    useSandboxSettings: () => ({ settings: { value: { gpu: { shells: `on-request`, timeoutMinutes: 0, ...gpu } } } }),
+    useSandboxSettings: () => ({ settings: { value: { gpu: { shells: `on-request`, ...gpu } } } }),
 }));
 // The disk watch's last reading, none unless a test sets one.
 const disk = shallowRef<DiskPressure | undefined>();
@@ -174,7 +174,7 @@ it(`points the missing repository at the Publish row, not at the page`, async ()
 // the row points at the rebuild step itself, and carries the press a surface may offer beside it.
 it(`points the rebuild at the card's rebuild step, with the press beside it`, async () => {
     pending.value = { hash: `h1`, content: `RUN true` };
-    const row = (await attention()).needs.value.find((item) => item.message === `Rebuild needed to finish setting up your new capabilities`);
+    const row = (await attention()).needs.value.find((item) => item.message === `Rebuild needed to finish setting up your new connections`);
     expect([row?.to, row?.action]).toEqual([settingsAt(`environment`, `sandbox-rebuild`), `rebuild`]);
 });
 
@@ -183,7 +183,7 @@ it(`says the environment is building instead of asking for a rebuild while one r
     pending.value = { hash: `h1`, content: `RUN true` };
     hostedBuild.value = { state: `building`, hash: `h1`, startedAt: new Date().toISOString() };
     const list = await attention();
-    expect(list.needs.value.map((item) => item.message)).not.toContain(`Rebuild needed to finish setting up your new capabilities`);
+    expect(list.needs.value.map((item) => item.message)).not.toContain(`Rebuild needed to finish setting up your new connections`);
     expect(list.notes.value.map((item) => [item.message, item.to])).toEqual([
         [`Your sandbox's new environment is building`, settingsAt(`environment`, `sandbox-rebuild`)],
     ]);

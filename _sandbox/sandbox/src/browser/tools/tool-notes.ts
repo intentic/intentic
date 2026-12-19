@@ -9,12 +9,13 @@ import { browserOutputDir } from "../cast/browser-artifacts.js";
 // of one game-building sandbox): reading SwiftShader frame times as the owner's GPU, writing Node into
 // browser_run_code_unsafe, and opening a build over file://.
 
-// Every browser here renders in software (sessions/rendering/software-rendering.ts), so a frame rate is the container's CPU, not a GPU.
+// Every browser here renders in software (sessions/rendering/software-rendering.ts), so a frame rate is the container's
+// CPU, not a GPU. Said once, on browser_navigate, where every browsing starts: until 2026-12-19 it rode navigate,
+// evaluate and screenshot on both browser servers, six copies of ~390 characters in every turn's tool list.
 const SOFTWARE_NOTE =
-    "This sandbox browser renders in software (SwiftShader: WebGL through ANGLE, and on the `web` browser WebGPU as a " +
-    "SwiftShader fallback adapter; the signed-in browsers have no WebGPU). There is no GPU: frame rates, frame times, " +
-    "GPU names and auto-detected quality levels measured here are the container's CPU, never the owner's hardware, and " +
-    "a heavy frame can take seconds.";
+    "Every browser here renders in software (SwiftShader WebGL; WebGPU only in `web`, the browser a call naming no " +
+    "`account` acts in): no GPU, so frame rates, frame times, GPU names and auto-detected quality levels measured here " +
+    "are this container's CPU, never the owner's hardware, and a heavy frame can take seconds.";
 
 const RUN_CODE_NOTE =
     "`code` is an `async (page) => { ... }` function run in Playwright's process against its Page object, inside a VM " +
@@ -28,36 +29,27 @@ const NAVIGATE_NOTE =
 // The backends run with the `vision` capability (browser-tools.ts BROWSER_CAPS), and a screenshot taken at the default
 // `scale: "css"` is the viewport in CSS pixels whatever the screen's pixel ratio: the space the mouse tools take, the
 // snapshot's `boxes` are in, and Playwright's page.mouse acts in. Upstream says a screenshot cannot be acted on, which was
-// true only while the coordinate tools were off.
+// true only while the coordinate tools were off. Where a screenshot lands (browser-artifacts.ts places every file a
+// browser tool writes) is said here rather than in every turn's prompt (2026-12-04); `annotate` explains itself on its
+// parameter (vision/annotated-screenshot.ts).
 const SCREENSHOT_NOTE =
-    "A point read off this picture is where browser_mouse_click_xy, browser_mouse_move_xy and browser_mouse_drag_xy act: " +
-    "at the default `scale: \"css\"` its pixels are the viewport's CSS pixels, top-left 0,0, whatever the screen's pixel " +
-    "ratio (not so with `fullPage`, whose y runs down the whole page, or `scale: \"device\"`, which multiplies by the " +
-    "ratio). The answer says the picture's size: if the image reaches you smaller, scale a point up to it. Act by ref " +
-    "(browser_click and the rest, refs from browser_snapshot) whenever the element is in the snapshot: " +
-    "a ref follows the element through layout shifts and scrolling, a coordinate does not. Coordinates are for what no " +
-    "snapshot names: a canvas or WebGL game, a map, a chart, a custom-drawn widget, an element the snapshot misses. " +
-    "`annotate: true` numbers every visible interactive element on the picture and lists each number's role, name, ref " +
-    "and centre.";
-
-// Where a screenshot lands (browser-artifacts.ts places every file a browser tool writes), said where it is taken rather
-// than in every turn's prompt (2026-12-04).
-const SAVED_NOTE = `It is saved under ${browserOutputDir(WORKSPACE_ROOT)}/ (a \`filename\` outside it keeps only its name there).`;
+    `Saved under ${browserOutputDir(WORKSPACE_ROOT)}/ (a \`filename\` outside it keeps only its name there). At the default ` +
+    '`scale: "css"` its pixels are the viewport\'s CSS pixels whatever the screen\'s pixel ratio, top-left 0,0, where ' +
+    '`browser_mouse_click_xy` and the other `_xy` tools act (not so ' +
+    'with `fullPage` or `scale: "device"`); if the image reaches you smaller than the size the answer states, scale a ' +
+    "point up. Act by a snapshot ref whenever the element has one, since a ref follows it through layout shifts and " +
+    "scrolling; coordinates are for what no snapshot names (a canvas or WebGL game, a map, a chart).";
 
 // A page function's promise is awaited as long as it takes: an in-page wait with no deadline of its own holds the call.
 // Said last in the description, where a hint moves behaviour most, and no longer in every turn's prompt (2026-12-04).
 const EVALUATE_NOTE = "It waits as long as the page's function does: give any in-page wait (a promise, a poll, a waitFor) its own deadline.";
 
-const COORDINATES_NOTE =
-    "Coordinates are the viewport's CSS pixels, top-left 0,0: read them off browser_take_screenshot (default scale) or " +
-    "a browser_snapshot `[box=x,y,width,height]`. Prefer browser_click on a ref when the element is in the snapshot; " +
-    "this is for a canvas, WebGL, a map or anything else no ref reaches.";
+const COORDINATES_NOTE = "x,y are viewport CSS pixels, as browser_take_screenshot (default scale) or a snapshot's `boxes` show them.";
 
 const NOTES = new Map<string, string>([
     ["browser_navigate", `${NAVIGATE_NOTE} ${SOFTWARE_NOTE}`],
-    // Acting on the picture last: it is the hint that changes what a model does next.
-    ["browser_take_screenshot", `${SOFTWARE_NOTE} ${SAVED_NOTE} ${SCREENSHOT_NOTE}`],
-    ["browser_evaluate", `${SOFTWARE_NOTE} ${EVALUATE_NOTE}`],
+    ["browser_take_screenshot", SCREENSHOT_NOTE],
+    ["browser_evaluate", EVALUATE_NOTE],
     ["browser_run_code_unsafe", RUN_CODE_NOTE],
     ["browser_mouse_click_xy", COORDINATES_NOTE],
     ["browser_mouse_move_xy", COORDINATES_NOTE],
@@ -68,19 +60,58 @@ const NOTES = new Map<string, string>([
 // screenshot" and "a point on it is where the mouse tools act" leaves a model to pick one.
 const CONTRADICTED = new Map<string, RegExp>([["browser_take_screenshot", /\s*You can't perform actions based on the screenshot[^.]*\./u]]);
 
-const DescribedSchema = z.looseObject({ description: z.string().min(1) });
+// Upstream's words for the parameters many tools share, said shorter: `element` and `target` ride eight tools each, and
+// "used to obtain permission" describes a permission prompt this sandbox never shows (the router settles targets itself,
+// element-targets.ts).
+const SHARED_PARAMETERS = new Map<string, string>([
+    ["element", "The element in a few words."],
+    ["target", "A ref from the latest snapshot (e.g. e12), or a unique selector."],
+]);
 
-/** The listed tools, each one a note answers with that note after upstream's description, less what the note contradicts. */
+const DescribedSchema = z.looseObject({ description: z.string().min(1) });
+const PropertySchema = z.looseObject({ description: z.string() });
+
+type InputSchema = NonNullable<McpToolSchema["inputSchema"]>;
+
+const ListOfObjectsSchema = z.looseObject({ items: z.looseObject({ properties: z.record(z.string(), z.unknown()) }) });
+
+// One parameter, described in the shared words where it is one of SHARED_PARAMETERS, and a list of objects with each
+// object's parameters so (browser_fill_form's `fields`).
+const shortened = (key: string, property: unknown): unknown => {
+    const list = ListOfObjectsSchema.safeParse(property);
+    if (list.success) {
+        const { items } = list.data;
+        return { ...list.data, items: { ...items, properties: shortenedAll(items.properties) } };
+    }
+    const words = SHARED_PARAMETERS.get(key);
+    const described = PropertySchema.safeParse(property);
+    return words === undefined || !described.success ? property : { ...described.data, description: words };
+};
+
+const shortenedAll = (properties: Readonly<Record<string, unknown>>): Record<string, unknown> =>
+    Object.fromEntries(Object.entries(properties).map(([key, property]) => [key, shortened(key, property)]));
+
+// One tool's input schema with the shared parameters described shorter and without `$schema`, a dialect URL every
+// client already assumes (55 characters on each of 34 tools).
+const compactInput = (input: InputSchema): InputSchema => {
+    const { properties } = input;
+    const kept: InputSchema = Object.fromEntries(Object.entries(input).filter(([key]) => key !== "$schema"));
+    return properties === undefined ? kept : { ...kept, properties: shortenedAll(properties) };
+};
+
+/** The listed tools, each one a note answers with that note after upstream's description, less what the note contradicts,
+ * and every input schema compacted (compactInput). */
 export const withSandboxNotes = (tools: readonly McpToolSchema[]): McpToolSchema[] =>
     tools.map((tool) => {
+        const compacted = tool.inputSchema === undefined ? tool : { ...tool, inputSchema: compactInput(tool.inputSchema) };
         const note = NOTES.get(tool.name);
         if (note === undefined) {
-            return tool;
+            return compacted;
         }
         const upstream = DescribedSchema.safeParse(tool).data?.description ?? "";
         const contradicted = CONTRADICTED.get(tool.name);
         const kept = contradicted === undefined ? upstream : upstream.replace(contradicted, "");
-        return { ...tool, description: kept === "" ? note : `${kept}\n\n${note}` };
+        return { ...compacted, description: kept === "" ? note : `${kept}\n\n${note}` };
     });
 
 const FileNavigationSchema = z.looseObject({

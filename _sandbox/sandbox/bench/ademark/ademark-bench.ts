@@ -48,7 +48,7 @@ interface Options {
     readonly snapshotDev: string | undefined;
     // Built-in extensions whose own build the snapshot carries too (`--extensions network`).
     readonly extensions: readonly string[];
-    // Sandbox settings the Intentic arm pins before its first turn (`--settings toolHotSetHoldout=0`).
+    // Sandbox settings the Intentic arm pins before its first turn (`--settings systemPromptMode=claude`; `toolHotSetHoldout=1` holds an experiment out, intentic-box.ts splitSettings).
     readonly settings: Readonly<Record<string, SettingValue>> | undefined;
 }
 

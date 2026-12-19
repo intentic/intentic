@@ -8,7 +8,7 @@ import { DOCKER_PANEL_KEY } from "../../ports/panel-keys.js";
 // Type only: a value import from system/ would close a cycle between the subsystems (daemon-boundaries).
 import type { PressureRelief } from "../../system/resources/storage/disk-pressure.js";
 import type { EngineUsage } from "../../system/resources/storage/storage-scan.js";
-import { AGENTS_DOCKER_HOST } from "./docker-prune.js";
+import { AGENTS_DOCKER_HOST, STACK_LABEL } from "./docker-prune.js";
 
 /* THE AGENTS' DOCKER ON THE STORAGE CARD (2026-12-13). On a local device the nested engine keeps its data root on a
    mount of its own, which the Storage walk never reaches: on the intentic sandbox on rog that was 98 GB of the disk's
@@ -23,7 +23,10 @@ import { AGENTS_DOCKER_HOST } from "./docker-prune.js";
    - the card's clean, which the owner confirms: stopped containers and unused images a day old, every volume no
      container mounts (with what it holds), and all unused build cache, last so that what the pruned images shared goes too;
    - a disk-pressure relief, taken unasked, so only what comes back by itself: unused build cache, dangling images,
-     stopped containers a day old and unused images a week old. Never a volume: what one holds is nobody's to guess. */
+     stopped containers a day old and unused images a week old. Never a volume: what one holds is nobody's to guess, and
+     never a container of a compose project (2026-12-19): a stack stopped for a day is a deployment asleep, and its
+     `compose start` finds its containers where they were. With those left, the image prune takes none of the stack's
+     images either, since docker never removes an image any container, stopped or not, was made from. */
 
 const SOCKET = AGENTS_DOCKER_HOST.replace(/^unix:\/\//u, "");
 
@@ -186,6 +189,11 @@ const containersPrune = (until: string): EnginePrune => ({
     path: `${PRUNE_API}/containers/prune?${filters({ until: [until] })}`,
     gone: "ContainersDeleted",
 });
+const strayContainersPrune = (until: string): EnginePrune => ({
+    what: "stopped containers no stack owns",
+    path: `${PRUNE_API}/containers/prune?${filters({ until: [until], "label!": [STACK_LABEL] })}`,
+    gone: "ContainersDeleted",
+});
 const imagesPrune = (until: string): EnginePrune => ({
     what: "unused images",
     path: `${PRUNE_API}/images/prune?${filters({ dangling: ["false"], until: [until] })}`,
@@ -206,7 +214,7 @@ export const CLEAN_PRUNES: readonly EnginePrune[] = [
 export const RELIEF_PRUNES: readonly EnginePrune[] = [
     CACHE_PRUNE,
     { what: "dangling images", path: `${PRUNE_API}/images/prune`, gone: "ImagesDeleted" },
-    containersPrune(FRESH),
+    strayContainersPrune(FRESH),
     { ...imagesPrune("168h"), what: "unused images a week old" },
     CACHE_PRUNE,
 ];

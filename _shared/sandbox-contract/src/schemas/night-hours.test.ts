@@ -1,12 +1,14 @@
 import { asZone, UTC } from "../time/zone.js";
-import { morningAfter, nightAt, nightByHandUntil, NightHoursSchema, nightLength, withinNight } from "./night-hours.js";
+import { morningAfter, nightAt, nightByHandUntil, NightHoursSchema, nightLength, nightQuestionsBy, withinNight } from "./night-hours.js";
 
 // The window is read on a named clock, so every instant below is built in that zone's own terms.
 const WARSAW = asZone("Europe/Warsaw")!;
 const at = (iso: string): number => Date.parse(iso);
 
-test("nothing is decided for anyone until the owner sets the hours: off by default", () => {
-    expect(NightHoursSchema.parse({})).toEqual({ on: false, from: "23:00", to: "07:00", questions: "decide" });
+test("a new sandbox's night is on from 23:00 to 07:00, answering with the agent's own pick, until the owner moves or ends it", () => {
+    expect(NightHoursSchema.parse({})).toEqual({ on: true, from: "23:00", to: "07:00", questions: "decide" });
+    // An explicit off is the owner's own and stays.
+    expect(NightHoursSchema.parse({ on: false }).on).toBe(false);
 });
 
 test("a window that crosses midnight holds both sides of it, and not the day between", () => {
@@ -82,4 +84,13 @@ test("a time that is not a wall-clock time is refused at the edge", () => {
     expect(NightHoursSchema.safeParse({ from: "24:00" }).success).toBe(false);
     expect(NightHoursSchema.safeParse({ to: "7:00" }).success).toBe(false);
     expect(NightHoursSchema.safeParse({ from: "22:45", to: "06:10" }).success).toBe(true);
+});
+
+// Who answers a night question is the guardrails' `agents.nightQuestions`; the settings' own `questions` may only keep it
+// for the morning (2026-12-19).
+test(`a night question is decided only where the guardrails allow it and the settings never said defer`, () => {
+    expect(nightQuestionsBy(`allow`, `decide`)).toBe(`decide`);
+    expect(nightQuestionsBy(`queue`, `decide`)).toBe(`defer`);
+    expect(nightQuestionsBy(`allow`, `defer`)).toBe(`defer`);
+    expect(nightQuestionsBy(`queue`, `defer`)).toBe(`defer`);
 });

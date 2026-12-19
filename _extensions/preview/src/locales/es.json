@@ -1,7 +1,7 @@
 {
     "extension": {
         "ports": "Puertos",
-        "public": "Público"
+        "shared": "Compartido"
     },
     "portRow": {
         "address": "Dirección",
@@ -28,19 +28,34 @@
         "services": "Tus servicios",
         "startDevServerIn": "Inicia un servidor de desarrollo en un terminal y aparecerá aquí."
     },
-    "publicView": {
+    "shared": {
+        "shared": "Compartido",
+        "reading": "Leyendo lo compartido…",
+        "live": "En vivo",
+        "snapshot": "Instantánea",
+        "empty": "Aún no hay nada compartido. Pulsa Compartir en un archivo, una carpeta, un chat o una app.",
+        "page": "compartida {when} · {count} mensaje · {detail} | compartida {when} · {count} mensajes · {detail}",
+        "messagesOnly": "solo mensajes",
+        "withAgentWork": "con el trabajo del agente",
+        "files": "un archivo | {n} archivos",
+        "port": "puerto {port}",
         "blocked": "bloqueado",
+        "notServed": "{path} no se sirve: {why}",
+        "noAddress": "Este sandbox no tiene dirección pública, así que no se puede llegar a nada de public/.",
+        "outboxAt": "Todo lo de public/ está en vivo en",
         "copyAddress": "Copiar la dirección",
-        "create": "Crea una carpeta",
-        "folderInWorkspacePut": "en tu espacio de trabajo y mete un archivo en ella, o pide al agente que publique algo por ti.",
-        "notServed": "No servido: {blocked}",
-        "nothingPublished": "No hay nada publicado.",
-        "openInNewTab": "Abrir {path} en una pestaña nueva",
-        "published": "Publicado",
-        "readingPublishedFiles": "Leyendo tus archivos publicados…",
-        "sandboxNoPublicAddress": "Este sandbox no tiene dirección pública, así que no se pueden publicar archivos desde él.",
-        "share": "Compartir",
-        "unpublish": "Dejar de publicar"
+        "stopLive": "Su enlace deja de abrirse para todos.",
+        "stopOutbox": "Sale de public/ y su enlace deja de abrirse para todos.",
+        "explainer": {
+            "title": "En vivo, o una instantánea que se abre con el sandbox apagado",
+            "sandboxOn": "Tu sandbox, encendido",
+            "sandboxOff": "Tu sandbox, apagado",
+            "lockedCopy": "Copia cifrada",
+            "linkHolder": "Quien tenga el enlace",
+            "cannotRead": "La clave va en el enlace. Intentic no puede leer la copia.",
+            "update": "Actualizar hace una copia nueva. El mismo enlace.",
+            "shareFrom": "Compartir está en cada archivo, carpeta, chat y app."
+        }
     },
     "sharePreview": {
         "anyoneLinkOpen": "Cualquiera con este enlace puede abrirlo",
@@ -49,36 +64,11 @@
         "share": "Compartir",
         "shareLivePreview": "Compartir esta vista previa en vivo"
     },
-    "sharedConversations": {
-        "copyLink": "Copiar el enlace",
-        "hoursAgo": "hace {n} h",
-        "linkStaysSame": "Mismo enlace",
-        "messagesOnly": "solo mensajes",
-        "minutesAgo": "hace {n} min",
-        "openInNewTab": "Abrir {title} en una pestaña nueva",
-        "publishLatest": "Publicar lo nuevo",
-        "sandboxNoPublicAddress": "Este sandbox no tiene dirección pública, así que no se puede llegar a esta página.",
-        "sharedConversations": "Conversaciones compartidas",
-        "stopSharing": "Dejar de compartir",
-        "summary": "compartida {when} · {count} mensaje · {detail} | compartida {when} · {count} mensajes · {detail}",
-        "update": "Actualizar",
-        "withAgentWork": "con el trabajo del agente",
-        "explainer": {
-            "title": "Los demás la ven como estaba",
-            "anyone": "Cualquiera con el enlace",
-            "shared": "Compartida",
-            "private": "Privado",
-            "readOnly": "Solo lectura, sin iniciar sesión",
-            "sameLink": "Actualizar mantiene el mismo enlace",
-            "shareFrom": "Comparte un chat desde su menú contextual en la lista de chats."
-        }
-    },
     "common": {
         "actionFailed": "La acción falló.",
         "newTab": "Nueva pestaña"
     },
     "sharedLinks": {
-        "sharedLinks": "Enlaces compartidos",
         "anyone": "Cualquiera con el enlace",
         "password": "Enlace y contraseña",
         "invitedMore": "{first} y {n} más",
@@ -97,7 +87,6 @@
         "stopHeader": "¿Dejar de compartir «{title}»?",
         "stopDescription": "El enlace deja de abrirse para todos y su copia se borra.",
         "usage": "{used} de {max} usados",
-        "empty": "Aún no hay nada compartido como enlace. Pulsa Compartir en un archivo, una carpeta o un chat.",
         "noPlatform": "Este sandbox no está conectado a Intentic, así que no puede crear enlaces que se abran mientras está apagado.",
         "notOffered": "La plataforma Intentic que usa este sandbox no guarda enlaces compartidos.",
         "unreachable": "No se puede llegar a Intentic ahora. Los enlaces siguen abriéndose; los nuevos esperan a que este sandbox esté en línea.",
@@ -106,15 +95,6 @@
             "expired": "Caducado",
             "held": "Retenido tras una denuncia",
             "failed": "Falló"
-        },
-        "explainer": {
-            "title": "Se abre con tu sandbox apagado",
-            "sandboxOff": "Tu sandbox, apagado",
-            "lockedCopy": "Copia cifrada",
-            "linkHolder": "Quien tenga el enlace",
-            "cannotRead": "La clave va en el enlace. Intentic no puede leer la copia.",
-            "snapshot": "Un enlace es una instantánea. Actualizar hace una copia nueva.",
-            "stop": "Dejar de compartir borra la copia."
         }
     }
 }

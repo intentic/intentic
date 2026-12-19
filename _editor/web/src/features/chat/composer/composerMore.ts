@@ -8,16 +8,17 @@ import { builtInRoleView } from "../../../models/sandbox/roles/builtInRoles";
 
 // One rule for the composer row vs overflow: a control at its default is a named row in the overflow
 // menu; set to anything else, it becomes a chip on the row. A pure, testable table; model and effort
-// aren't here since the row places them itself (effort draws nothing at all under Auto).
+// aren't here since the row places them itself (effort draws nothing at all under Auto). The rest of the row is presses,
+// not settings: attach, the mic, Send with its caret, and More itself.
 
 // When the message goes is not one of them: it is the send's own caret (ChatPane), beside the press it changes.
-export type ComposerControl = `mode` | `placement` | `startFrom` | `role` | `runThrough` | `voice` | `land`;
+export type ComposerControl = `mode` | `placement` | `startFrom` | `seal` | `role` | `runThrough` | `voice` | `land`;
 
 /**
  * Order the controls read in, row and menu alike, so muscle memory doesn't depend on which half they're on. Whether the
  * work lands by itself comes last, beside the Send it follows.
  */
-export const CONTROL_ORDER: readonly ComposerControl[] = [`mode`, `placement`, `startFrom`, `role`, `runThrough`, `voice`, `land`];
+export const CONTROL_ORDER: readonly ComposerControl[] = [`mode`, `placement`, `startFrom`, `seal`, `role`, `runThrough`, `voice`, `land`];
 
 export interface ComposerControlSituation {
     /** The posture the next turn starts in, or the running turn's if the agent has moved itself. */
@@ -45,6 +46,15 @@ export interface ComposerControlSituation {
     readonly startSet?: boolean;
     /** The shared workspace's main line by name ("main"), what a new agent starts from by default. */
     readonly mainLine?: string | undefined;
+    /**
+     * Whether it starts private is still this chat's to answer: the house lets conversations be private and nothing has
+     * been sent yet (ComposerSealPill). Absent reads as not offered.
+     */
+    readonly sealOffered?: boolean;
+    /** Whether it starts private, as answered now: the reader's own press, else the house's start for them. */
+    readonly sealPrivate?: boolean;
+    /** Whether that answer is the reader's own and differs from the house's start. */
+    readonly sealOwn?: boolean;
     readonly role: string | undefined;
     readonly runThrough: RunThroughState;
     readonly voiceAgent: boolean;
@@ -94,10 +104,10 @@ export type ControlFlags = Readonly<Record<ComposerControl, boolean>>;
 /** Whether the control exists for this chat at all. A control that isn't offered is in neither place. */
 const offeredIn = (situation: ComposerControlSituation) => {
     if (situation.guest === true) {
-        return { mode: false, placement: false, startFrom: false, role: false, runThrough: false, voice: false, land: false } satisfies ControlFlags;
+        return { mode: false, placement: false, startFrom: false, seal: false, role: false, runThrough: false, voice: false, land: false } satisfies ControlFlags;
     }
     if (situation.computer === true) {
-        return { mode: true, placement: false, startFrom: false, role: false, runThrough: false, voice: false, land: false } satisfies ControlFlags;
+        return { mode: true, placement: false, startFrom: false, seal: false, role: false, runThrough: false, voice: false, land: false } satisfies ControlFlags;
     }
     // Plain words keep the mode; the rest are a developer's tools and stay out of the menu.
     const developer = situation.plain !== true;
@@ -105,6 +115,8 @@ const offeredIn = (situation: ComposerControlSituation) => {
         mode: true,
         placement: developer && situation.placementOffered,
         startFrom: developer && situation.startOffered === true,
+        // Who reads it is everyone's question, plain words included.
+        seal: situation.sealOffered === true,
         role: developer && situation.roleOffered,
         runThrough: developer,
         voice: developer && situation.voiceOffered,
@@ -118,6 +130,7 @@ const setIn = (situation: ComposerControlSituation): Record<ComposerControl, boo
     mode: situation.mode !== situation.startingMode,
     placement: situation.placed,
     startFrom: situation.startSet === true,
+    seal: situation.sealOwn === true,
     role: situation.role !== undefined,
     runThrough: situation.runThrough !== `idle`,
     voice: situation.voiceAgent,
@@ -132,6 +145,7 @@ export const ridesRow = (situation: ComposerControlSituation): Record<ComposerCo
         mode: offered.mode && set.mode,
         placement: offered.placement && set.placement,
         startFrom: offered.startFrom && set.startFrom,
+        seal: offered.seal && set.seal,
         role: offered.role && set.role,
         runThrough: offered.runThrough && set.runThrough,
         voice: offered.voice && set.voice,
@@ -173,6 +187,17 @@ const rowFor = (control: ComposerControl, situation: ComposerControlSituation): 
                 value: situation.mainLine ?? t(`workspace.workspaceScopeChip.mainLine`),
                 description: t(`chat.composerMore.startFromNote`),
             };
+        // The press itself, as landing's is: it starts the chat the other way, and the pill it leaves turns it back.
+        case `seal`: {
+            const closed = situation.sealPrivate === true;
+            return {
+                key: control,
+                icon: closed ? `lock` : `unlock`,
+                label: t(`chat.seal.who`),
+                value: closed ? t(`chat.seal.private`) : t(`chat.seal.shared`),
+                description: closed ? t(`chat.composerMore.startSharedNote`) : t(`chat.composerMore.startPrivateNote`),
+            };
+        }
         case `role`:
             return {
                 key: control,

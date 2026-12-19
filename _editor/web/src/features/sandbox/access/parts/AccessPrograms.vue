@@ -2,13 +2,11 @@
 import { Await, type IconName, Row, RowGroup, SkeletonRows } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
-import ServicesSection from "../profiles/ServicesSection.vue";
 import ControlTokensSection from "../ControlTokensSection.vue";
-import LinkedSandboxesSection from "../LinkedSandboxesSection.vue";
 import { useAccessInventory } from "../useAccessInventory";
 
-// ACCESS ▸ PROGRAMS: what reaches this sandbox with nobody signing in. The credentials minted here (API tokens, links
-// from the owner's other sandboxes) come first, since each is made and revoked on its own row; then the doors other pages
+// ACCESS ▸ PROGRAMS: what reaches this sandbox with nobody signing in. The credentials minted here (API tokens) come
+// first, since each is made and revoked on its own row; then the doors other pages
 // manage, counted rather than managed, so the question "what else can get in?" has its whole answer in one place.
 // A maintainer's, as the daemon refuses every read here below.
 
@@ -74,12 +72,8 @@ const doors = computed(() => {
 
 <template>
     <div class="flex flex-col gap-6">
-        <ServicesSection />
         <!-- Program credentials, every sandbox token whoever minted it. -->
         <ControlTokensSection />
-
-        <!-- The owner's other sandboxes that may hand this one tasks, each held to the terms written on its link. -->
-        <LinkedSandboxesSection />
 
         <!-- Machine access other than sign-ins and tokens. The whole group stands in while it is read, drawn as it last
              looked in this sandbox: its rows sit straight in it. -->

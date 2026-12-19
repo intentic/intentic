@@ -13,7 +13,7 @@ import { breakAnswers, effectivePolicy, sandboxPolicy } from "../../../models/co
 // the same line what the chosen answer will do. Every wall a chat can stop at asks it through here (the pick-up card for
 // a spent allowance, an outage or a stopped turn, ChatContinueStrip; the held line for low memory, ChatHeldMessages), so
 // the same question reads, moves and saves the same way wherever it is asked. The settings row asks it for the whole
-// sandbox (AgentRecovery), the board card's menu for one conversation (AgentSessionMenu), in the same words.
+// sandbox (AgentRecovery), in the same words; no menu asks it a second time.
 // `inline` asks it inside the held line, beside the press it is the other way to: the answers alone, with neither
 // "Next" before them nor a line after them, since the picked pill already says what it will do. Their words stay whole:
 // cut to "Wait" and "Auto-send" they no longer said what either does (2026-11-25).

@@ -1,4 +1,4 @@
-<!-- One place programs run, as a Run lane: the sandbox or one of the owner's computers, whether it can take a run now,
+<!-- One place apps run, as an Apps lane: the sandbox or one of the owner's computers, whether it can take a run now,
      what runs there, and what can be started there. -->
 <script setup lang="ts">
 import { Icon, Picker, type PickerGroup, RowGroup, RowNote, toneDot, ui } from "@intentic/ui";

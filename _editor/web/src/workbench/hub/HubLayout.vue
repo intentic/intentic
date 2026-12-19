@@ -14,6 +14,7 @@ import { settingOfHash } from "./hubSearch";
 import HubSearchField from "./HubSearchField.vue";
 import HubSearchResults from "./HubSearchResults.vue";
 import { seekSetting } from "./settingAnchor";
+import { provideHubHead } from "./hubHead";
 import type { HubSearchPanel } from "./useHubSearchPanel";
 import { useT } from "@intentic/ui/i18n";
 import { embedded } from "../../app/environments/nativeApp";
@@ -152,6 +153,9 @@ providePageBack(
     ),
 );
 
+// The controls the section on screen puts beside the page's title (hubHead.ts): its Simple | Advanced switch.
+const head = provideHubHead();
+
 // The address the section on screen reports its long-running work under, so no view has to be told which row it
 // lives on. The hub draws the mark; what it says comes back through this hub's own badges.
 provideHubSection(computed(() => hubWorkKey(routeName, activeSlug.value)));
@@ -215,6 +219,10 @@ watch(
         :mobile="drill ? `swap` : `collapse`"
         :detail-open="!onIndex"
     >
+        <!-- The open section's own controls for the whole page (hubHead.ts), beside the title: the top-right corner over
+             the body on a desktop, the title row on a phone. Only while a section is open and registered some. -->
+        <template v-if="head !== undefined && !onIndex" #actions><component :is="head" /></template>
+
         <!-- A desktop pane too narrow for the rail beside the page folds the rail to the row it has picked: the section on
              screen named on one control that opens the whole index, with the search beside it. Until 2026-12-08 it drew
              every section as a pill here, wrapped over three or four lines above the page (HubSectionSwitcher.vue). -->

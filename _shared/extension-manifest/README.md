@@ -101,7 +101,11 @@ flowchart LR
 - `toolServersOf` is the one reading of which MCP servers a manifest serves the agent: `contributes.tools`, or a cli
   card's `mcp`, its alias for one release. A `superRefine` on the envelope says what no single field can: tools need
   a `server` bundle or a declared process to serve them, and what a card-less server `needs` a turn to hold is a browser
-  `permissions.turn` declares or one of the extension's own cli cards.
+  `permissions.turn` declares or one of the extension's own cli cards. `onDemand` marks tools most turns never call, in
+  the words a loader's one-line description ends with: a Claude Code turn starts without them and lists them when its
+  `mcp__reach__<server>` loader is called; every other runtime mounts them as any other. A card-less server's `inbox` (`{ list, brief? }`,
+  2026-12-19) names its tool listing findings and its tool briefing one: the daemon then mounts it inside the one `inbox`
+  server rather than under its own name, so a per-card server cannot declare it.
 - `HOST_PUBLISHED_SPECIFIERS` lists the only bare imports a published bundle may use: the modules the shell's import
   map provides. `bundleProblem` finds a bundle's imports with a small tokenizer rather than a line regex, since a
   minified bundle puts them all on one line and a string or comment may spell the word.

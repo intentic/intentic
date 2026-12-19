@@ -15,7 +15,8 @@ const NewExtensionDialog = defineAsyncComponent(() => import("./NewExtensionDial
 
 <script setup lang="ts">
 import { extensionIdOf } from "@intentic/extension-manifest";
-import { Button, ui, FilterBar, type NoticeModel, NoticeStack, SegmentedControl, vAction } from "@intentic/ui";
+import { Button, ContextMenu, ui, FilterBar, type NoticeModel, NoticeStack, SegmentedControl, vAction } from "@intentic/ui";
+import type { MenuItem } from "primevue/menuitem";
 import { computed, nextTick, ref, useTemplateRef, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { storedValue, storeValue } from "../../../app/storage/browserStorage";
@@ -32,8 +33,9 @@ import { INSTALLS, type InstallVerb, installNotice, installsInFlight, listingOf 
 import { useAccess } from "../../../client/sandbox/access/useAccess";
 import AccessNote from "../../../components/access/AccessNote.vue";
 import { useT } from "@intentic/ui/i18n";
+import { here, page } from "../../../lib/routes/links";
 
-// The sandbox hub's Extensions section, laid out as the Capabilities page is, less the rail the hub already provides:
+// The sandbox hub's Extensions section, laid out as the Connections page is, less the rail the hub already provides:
 // the two lists as tabs with the section's verbs at the strip's end, one filter spanning whichever list is open, and an
 // entry picked from either list opened as its own page in the list's place, with the way back named after the list
 // (`?ext=`). Both lists are drawn as Capabilities draws its catalog, tiles in one grid, so the section reads as one
@@ -205,6 +207,17 @@ const checkNow = async (): Promise<void> => {
 };
 
 const creating = ref(false);
+// The two types an install from git can be, each opening its own form at its install's address, where the agent's ask
+// for one also lands; that page leads back here.
+const gitMenu = ref<{ show: (event: Event) => void } | undefined>();
+const gitItems = computed<MenuItem[]>(() =>
+    (
+        [
+            [`extension`, t(`sandbox.sandboxExtensions.gitExtension`)],
+            [`plugin`, t(`sandbox.sandboxExtensions.gitPlugin`)],
+        ] as const
+    ).map(([entry, label]) => ({ label, command: () => void router.push(here(page.capabilities(entry, { query: { new: `1` } }))) })),
+);
 // Browse's way to an extension it just installed, and a new extension's way to itself: its page on the Installed tab.
 // The list opens it once its row arrives, which for a just-made one can be after the creation's host reload.
 const reveal = (id: string | undefined): void => {
@@ -300,6 +313,11 @@ const dismissWork = (notice: NoticeModel): void => {
                     <Button v-if="manage" :label="t(`sandbox.words.newExtension`)" size="small" tier="boring" @click="creating = true">
                         <template #icon><Icon name="plus" /></template>
                     </Button>
+                    <!-- From a git repository, either type: an intentic extension or a Claude plugin, each on its install's form. -->
+                    <Button v-if="manage" :label="t(`sandbox.sandboxExtensions.fromGit`)" size="small" tier="boring" aria-haspopup="menu" @click="gitMenu?.show($event)">
+                        <template #icon><Icon name="plus" /></template>
+                    </Button>
+                    <ContextMenu v-if="manage" ref="gitMenu" :model="gitItems" :min-width="12" />
                     <button
                         type="button"
                         :class="ui.iconButton({ size: `lg` })"

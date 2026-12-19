@@ -92,8 +92,7 @@ const openingCut = async (services: Services, input: AgentTurn, entry: Persisted
     (fromParent ? await parentCut(services, entry, id) : undefined) ?? (await branchCut(services, input.fromBranch));
 
 // Seeds the Cargo targets a checkout this call just made lacks, for a caller that asks (`warm`, a turn's own compose),
-// unless it is a runner's mirror (which builds nothing here) or the shared-target prototype (cargo-warm.ts) lends them
-// instead: its overlay mounts only over a target the checkout has not built into.
+// unless it is a runner's mirror (which builds nothing here).
 const warmNewCheckout = (
     services: Services,
     id: string,
@@ -106,9 +105,6 @@ const warmNewCheckout = (
     const parent = made.cut?.parent;
     void (async () => {
         try {
-            if ((await services.sandboxSettings.get()).sharedCargoTargets) {
-                return;
-            }
             const historyRoot = services.config.historyRoot;
             const { agentWorktrees, logger } = services;
             await warmCheckout(

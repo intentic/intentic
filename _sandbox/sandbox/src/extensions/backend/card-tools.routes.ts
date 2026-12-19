@@ -46,7 +46,19 @@ export const cardToolsIn = (mounted: ReadonlyMap<string, MountTarget>, name: str
         exact?.kind === "tools"
             ? exact
             : [...mounted.values()].find((target) => target.kind === "tools" && target.card !== undefined && envSuffix(target.card) === envSuffix(name));
-    return found?.kind === "tools" ? found : undefined;
+    return found?.kind === "tools" ? found : inboxSourceIn(mounted, name);
+};
+
+// (2026-12-19) An extension whose findings joined the turn's inbox server mounts no name of its own, and its shell door
+// stays open by that name: `agents ci` still reads pipelines' `main_failures` at `POST /tools/pipelines`.
+const inboxSourceIn = (mounted: ReadonlyMap<string, MountTarget>, name: string): ToolsTarget | undefined => {
+    for (const target of mounted.values()) {
+        const source = target.kind === "inbox" ? target.sources.find((candidate) => candidate.name === name) : undefined;
+        if (source !== undefined) {
+            return { kind: "tools", extension: source.extension };
+        }
+    }
+    return undefined;
 };
 
 export type CardToolsDeps = Pick<Services, "turnMounts" | "secretRegistry">;

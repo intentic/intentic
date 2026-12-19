@@ -3,7 +3,7 @@ import { homedir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import type { TurnTools } from "../src/agent/providers/agent-request.js";
 import { browserOutputDir } from "../src/browser/cast/browser-artifacts.js";
-import { ANONYMOUS_BROWSER_SERVER } from "../src/browser/tools/browser-servers.js";
+import { ANONYMOUS_BROWSER_SERVER, ROUTED_BROWSER_SERVER } from "../src/browser/tools/browser-servers.js";
 import { serveRouter, startBenchBrowser } from "./browser-bench-router.js";
 import { startFixtureSite, writeUploadFile } from "./browser-fixture-site.js";
 import { FIXTURE_TASKS, fixtureTask } from "./browser-fixture-tasks.js";
@@ -33,7 +33,7 @@ interface PreparedTask {
     readonly prompt: string;
     // Deterministic grading over the workspace the run left behind.
     readonly grade: () => Promise<Graded>;
-    // Tools the turn gets beyond the harness's own (a browser task's `web` server); none by default.
+    // Tools the turn gets beyond the harness's own (a browser task's `browser` server); none by default.
     readonly tools?: TurnTools;
     // Stops what prepare started (a site, a browser), however the run ended.
     readonly dispose?: () => Promise<void>;
@@ -472,11 +472,11 @@ const browserTask = (id: string): BenchTask => {
             const browser = await startBenchBrowser(dir);
             const door = await serveRouter(browser.router);
             return {
-                prompt: [task.prompt(site.urls), "Use the `web` browser tools. Do not ask the user anything."].join("\n\n"),
-                // The `web` mount as a turn gets it: the router behind an HTTP door, and the two facts the system prompt
-                // reads to describe the browser.
+                prompt: [task.prompt(site.urls), "Use the `browser` tools. Do not ask the user anything."].join("\n\n"),
+                // The `browser` mount as a turn holding no signed-in account gets it: the router behind an HTTP door, and the
+                // two facts the system prompt reads to describe the browser.
                 tools: {
-                    remote: [{ name: ANONYMOUS_BROWSER_SERVER, url: door.url, timeoutMs: BROWSER_CALL_TIMEOUT_MS }],
+                    remote: [{ name: ROUTED_BROWSER_SERVER, url: door.url, timeoutMs: BROWSER_CALL_TIMEOUT_MS }],
                     browserOutputDir: browserOutputDir(dir),
                     browserPorts: { [ANONYMOUS_BROWSER_SERVER]: 0 },
                 },

@@ -198,6 +198,9 @@ export const EnvironmentRebuildWaitSchema = z.object({
 export type EnvironmentRebuildWait = z.infer<typeof EnvironmentRebuildWaitSchema>;
 // Asks for that rebuild: the approved overlay's hash and the device that rebuilds this sandbox. `live` asks for it to
 // be applied without a restart instead (`liveApply` on the environment says when that can be).
+// (2026-12-19) The host a hosted sandbox's rebuild names, where a device's id stands elsewhere: intentic's platform, which
+// builds it on a machine of its own and restarts the sandbox onto it (the daemon's system/updates/hosted-self-change.ts).
+export const HOSTED_REBUILD_HOST = "intentic";
 export const EnvironmentRebuildWhenIdleSchema = z.object({ host: z.string().min(1), hash: z.string().min(1), live: z.boolean().optional() });
 export type EnvironmentRebuildWhenIdle = z.infer<typeof EnvironmentRebuildWhenIdleSchema>;
 // A CHECKOUT REBUILD'S RESTART, LET THROUGH ONCE NO AGENT IS MID-TURN. The rebuild holds at its swap gate (the hold file,

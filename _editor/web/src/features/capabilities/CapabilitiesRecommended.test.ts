@@ -134,7 +134,7 @@ it(`offers the whole set as one thing to do, and says what each one was read off
     recommendations.value = [gitlab, docker];
     const el = mount();
 
-    expect(el.textContent).toContain(`2 capabilities your workspace asks for`);
+    expect(el.textContent).toContain(`2 connections your workspace asks for`);
     // Badged entry carries both the claim and its evidence, in the tooltip rather than two extra lines of entry height.
     const badge = el.querySelector(`[data-tooltip*="your repositories are hosted on your own GitLab"]`);
     expect(badge?.getAttribute(`data-tooltip`)).toContain(`api/.gitlab-ci.yml → git.acme.dev`);

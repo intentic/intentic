@@ -42,7 +42,7 @@ export const HIDDEN_SKILLS: Readonly<Record<string, "off">> = Object.fromEntries
 
 /* THE PRODUCT'S OWN SKILLS, LISTED ONLY WHERE THEY CAN WORK (2026-12-01). The seeded skills (seed-skills, baked to
    ~/.claude/skills) ride every request's skills list, and several are about something a sandbox may not have: a fresh one
-   with no account carried `links`, `wallet` and `fleet` (~1.2k characters) in every request, none of which could do
+   with no account carried `links` (now `contacts`), `wallet` and `fleet` (~1.2k characters) in every request, none of which could do
    anything there. Each is decided per turn from what the daemon already holds (the harness arm denies the ones out of
    reach, harness-plan.ts, and the runner hides every seeded skill denied), so one hidden here is listed again on the
    first turn after its capability appears. Every fact read is one the owner changes (a card added, the sandbox connected
@@ -70,8 +70,9 @@ const SKILL_NEEDS = {
     capabilities: (reach) => reach.powers.shell,
     environment: (reach) => reach.powers.shell,
     panels: (reach) => reach.powers.files === "write",
-    // A linked sandbox or a contact to hand work to, or an account to hand it on as the person (or redirect them).
-    links: (reach) => reach.powers.delegate && (reach.guests || reach.platform || holds(reach, "link")),
+    // A contact or an older linked sandbox to reach, or an account to reach one as the person (or forward their message);
+    // and a way to reach it: handing work on, or the shell its `contacts send` and `report` run in.
+    contacts: (reach) => (reach.powers.delegate || reach.powers.shell) && (reach.guests || reach.platform || holds(reach, "link")),
     // The fleet card's provisioning token, or the account whose owner can mint one (the skill teaches asking for it).
     fleet: (reach) => reach.powers.shell && reach.powers.sandbox && (reach.platform || holds(reach, "fleet")),
     // A wallet the owner added: without one, every `wallet fetch` refuses before it pays anything.

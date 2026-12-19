@@ -89,9 +89,18 @@ test("capabilities are named only when mounted and tools use the runtime's spell
     expect(guidanceBlock({ ...EVERYTHING_MOUNTED, runtime: claudeCodeRuntime(false) })).not.toContain("ToolSearch");
     expect(guidanceBlock(OTHER_MOUNTED)).not.toContain("ToolSearch");
     const prefixed = guidanceBlock({ ...OTHER_MOUNTED, runtime: otherRuntime("shell", "session_") });
-    expect(prefixed).toContain("session_web_browser_navigate");
-    expect(prefixed).not.toContain("mcp__web__browser_navigate");
+    expect(prefixed).toContain("session_browser_browser_navigate");
+    expect(prefixed).not.toContain("mcp__browser__browser_navigate");
     expect(idsOf({ ...OTHER_MOUNTED, runtime: otherRuntime("none") })).not.toContain("secrets");
+});
+
+// A server a Claude turn starts without is named by its loader on `reach`, not by a ToolSearch query that finds nothing
+// until the loader runs (run/harness/devices-on-demand.ts).
+test("a held server is pointed at through its loader, and one the turn starts with through ToolSearch", () => {
+    const held = guidanceBlock({ ...EVERYTHING_MOUNTED, reachLoaders: ["desktop"] });
+    expect(held).toContain("`mcp__reach__desktop` loads its tools for the rest of the turn.");
+    expect(held).not.toContain("ToolSearch (`+mcp__desktop__`)");
+    expect(guidanceBlock(EVERYTHING_MOUNTED)).toContain("ToolSearch (`+mcp__desktop__`)");
 });
 
 test("waiting describes only mechanisms this turn has", () => {
@@ -116,6 +125,11 @@ test("owner settings describe authorization, guardrails and card behavior", () =
     expect(guidanceBlock(night)).toContain("Plan approvals wait until morning");
     expect(guidanceBlock({ ...night, night: { ...night.night, questions: "decide" } })).toContain("Plans are approved automatically");
     expect(guidanceBlock({ ...night, runtime: otherRuntime("shell") })).not.toContain("Plan approvals");
+    // Nobody at the editor for half an hour is night with no morning to wait for.
+    const away = guidanceBlock({ ...night, night: { questions: "defer" as const, until: "07:00", away: true as const } });
+    expect(away).toContain("Nobody has been at the editor for 30 minutes");
+    expect(away).toContain("Question cards wait until the owner is back");
+    expect(away).not.toContain("until morning");
     expect(guidanceBlock({ ...NOTHING_MOUNTED, posture: "secure" })).toContain("wait on a card");
     expect(guidanceBlock({ ...NOTHING_MOUNTED, handsOff: true })).toContain("Conversation branches cannot commit or push");
 });
@@ -183,7 +197,7 @@ test("device environments and browser identities remain distinct", () => {
     expect(block).toContain("PowerShell 7");
     expect(block).toContain("wsl:archlinux");
     expect(block).toContain("One Docker engine serves every environment");
-    expect(block).toContain("That browser holds no identity");
+    expect(block).toContain("`web`, which holds no identity");
     expect(block).toContain("mcp__accounts__roster");
     expect(block).toContain("asking this browser for it is refused");
     expect(block).toContain("has never published its tools");

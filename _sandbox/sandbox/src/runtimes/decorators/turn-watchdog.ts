@@ -19,7 +19,7 @@ export interface TurnTimeouts {
 // Two minutes of silence is a stuck turn; half an hour is the backstop even for one that keeps dribbling events.
 export const DEFAULT_TURN_TIMEOUTS: TurnTimeouts = { inactivityMs: 120_000, maxTurnMs: 30 * 60_000 };
 
-/** The loop's timeouts with the turn's own cap (TurnSpec.turnCapMs, the owner's setting) in place of the default. */
+/** The loop's timeouts with the turn's own cap (TurnSpec.turnCapMs) in place of the default. */
 export const withTurnCap = (timeouts: TurnTimeouts, capMs: number | undefined): TurnTimeouts =>
     capMs === undefined || capMs <= 0 ? timeouts : { ...timeouts, maxTurnMs: capMs };
 

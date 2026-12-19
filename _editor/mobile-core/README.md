@@ -127,7 +127,7 @@ The native mobile client's Rust core: everything the app does that is not drawin
   Each count is read once the stream says hello, then again when an `/events` frame says what it stands on moved: a
   workspace path, a ref, a repository, a runtime domain. Frames that arrive within half a second share one round of
   reads. The event is said only when a number changes, and the counts are kept per sandbox for a cold start. The only
-  timer is the Run tile's computers, asked every 30 s as the web asks them. It lives with the link, so it stops when
+  timer is the Apps tile's computers, asked every 30 s as the web asks them. It lives with the link, so it stops when
   the app leaves sight, and while the app is out of sight no read goes at all.
   `BarCounts.needs` lists the rows behind More's count and the messages waiting, in the web's order and with what its
   sentences name (a computer, a repository, the disk's free bytes), for the app's More page to word them.

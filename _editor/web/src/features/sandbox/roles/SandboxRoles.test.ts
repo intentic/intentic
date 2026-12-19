@@ -7,6 +7,7 @@ import { type Role, type RolesList, type RoleWrite, TURN_BRIEFING_FIXTURES, TURN
 import type { WorkspaceTreeEntry } from "@intentic/sandbox-contract/schemas/workspace/workspace-tree";
 import type { BrowserAccount } from "../../extensions/useBrowserAccounts";
 import { waitFor } from "@intentic/testing/bun";
+import { QueryClient, VueQueryPlugin } from "@tanstack/vue-query";
 import { type App, computed, createApp, h, nextTick, ref, ref as shallow } from "vue";
 import { IconStub } from "@intentic/ui/testing";
 import PrimeVue from "primevue/config";
@@ -81,10 +82,11 @@ jest.mock(`../../../client/sandbox/sandboxClient`, () => ({
     sandboxRequest: jest.fn(),
     sandboxError: jest.fn(async () => new Error(`unused`)),
 }));
-// The named parts of the workspace: the role editor reads them to say which of them gain the role being written.
-// Holds the `docs` folder of the tree below, so a role starting there is one this area hands over.
+// The stored areas: the role editor reads them to say who is given the role being written, and its access's folders are
+// held as them. Holds the `docs` folder of the tree below, so a role starting there is one this area hands over.
 const areas = ref([{ id: `handbook`, label: `Handbook`, folders: [`docs`] }]);
-jest.mock(`../../../models/sandbox/access/useAreas`, () => ({ useAreas: () => ({ areas }) }));
+const saveArea = jest.fn(async (_area: unknown) => ({ ok: true }));
+jest.mock(`../../../models/sandbox/access/useAreas`, () => ({ useAreas: () => ({ areas, save: { mutateAsync: saveArea, isPending: ref(false) } }) }));
 jest.mock(`../../../client/sandbox/useSandboxQuery`, () => {
     const answer = computed(() => ({ root: WORKSPACE_ROOT, tree: tree.value, hidden: 0, repos: nestedRepos.value }));
     return {
@@ -106,7 +108,7 @@ jest.mock(`../../../models/sandbox/access/useAccessProfiles`, () => ({
     useAccessProfiles: () => ({ available: computed(() => true), profiles, save: { mutateAsync: saveProfile, isPending: ref(false) } }),
 }));
 const peopleRight = ref(true);
-jest.mock(`../../../client/sandbox/access/useAccess`, () => ({ useAccess: () => ({ holds: () => peopleRight.value }) }));
+jest.mock(`../../../client/sandbox/access/useAccess`, () => ({ useAccess: () => ({ holds: () => peopleRight.value, tier: computed(() => `owner`) }) }));
 
 const { default: SandboxRoles } = await import("./SandboxRoles.vue");
 const { forgetAutosaves } = await import("../../../workbench/autosave/autosave");
@@ -126,6 +128,8 @@ const mount = (props: { open?: string } = {}): HTMLElement => {
     // wears one.
     app.component(`Icon`, IconStub);
     app.directive(`tooltip`, {});
+    // Who else holds a role's access (the roster, the bots) is a cached read of its own.
+    app.use(VueQueryPlugin, { queryClient: new QueryClient({ defaultOptions: { queries: { retry: false } } }) });
     // The open role is written to the address, so the page needs a router to write it to.
     router = createRouter({ history: createMemoryHistory(), routes: [{ path: `/`, component: { render: () => null } }] });
     app.use(router);
@@ -204,11 +208,11 @@ const addRole = async (el: HTMLElement, name: string): Promise<void> => {
     await nextTick();
 };
 
-// The Held to picker is a PrimeVue select under its skin: opened by its own control, then the option clicked in the
+// The Access picker is a PrimeVue select under its skin: opened by its own control, then the option clicked in the
 // overlay it teleports to the document body.
-const pickHeldTo = async (el: HTMLElement, label: string): Promise<void> => {
+const pickAccess = async (el: HTMLElement, label: string): Promise<void> => {
     // The panel points at its trigger and closes on one with no size, which is every element jsdom lays out.
-    const trigger = el.querySelector<HTMLButtonElement>(`button[aria-haspopup="listbox"][aria-label="Held to"]`) ?? byAriaLabel(el, `Held to`)!;
+    const trigger = el.querySelector<HTMLButtonElement>(`button[aria-haspopup="listbox"][aria-label="Access"]`)!;
     trigger.getBoundingClientRect = () => new DOMRect(0, 0, 288, 32);
     trigger.click();
     await new Promise((resolve) => setTimeout(resolve));
@@ -421,17 +425,42 @@ it(`asks only for a name, then opens the role it made`, async () => {
     expect(text(el)).toContain(`Speaks through`);
 });
 
-it(`offers where it opens and the profile that holds it when a role is open`, async () => {
+it(`offers where it opens, and a limit of its own, when a role is open`, async () => {
     const el = mount();
     await addRole(el, `Work`);
     await openTab(el, `Access`);
     const rendered = text(el);
     expect(rendered).toContain(`Starts in`);
     expect(rendered).toContain(`What it may reach`);
-    expect(rendered).toContain(`No profile holds it`);
-    // No switch of its own: what it may reach is a profile's, never the card's.
+    expect(rendered).toContain(`No limit of its own`);
+    // No switch of its own until it has an access: what it may reach is an access's, never the card's.
     expect(rendered).not.toContain(`Run commands`);
     expect(rendered).not.toContain(`Only these folders`);
+});
+
+// Limiting a role no access holds makes it one, named after it and holding it alone; its answers then open in place.
+it(`gives a role no access holds one of its own, named after it`, async () => {
+    saveProfile.mockClear();
+    const saved = saveProfile.getMockImplementation();
+    saveProfile.mockImplementation(async (profile) => {
+        profiles.value = [...profiles.value.filter((entry) => entry.id !== profile.id), { ...profile, origin: `sandbox` }];
+        return { ok: true, holders: [] };
+    });
+    try {
+        roles.value = [{ id: `review`, label: `Reviewer`, capabilities: [] }];
+        profiles.value = [{ id: `reviewer`, label: `Reviewer`, origin: `sandbox` }];
+        const el = mount({ open: `review` });
+        await openRole(el, `review`);
+        await openTab(el, `Access`);
+        buttonLabelled(el, `Limit it`)!.click();
+        await waitFor(() => expect(saveProfile).toHaveBeenCalledTimes(1));
+        // The name is taken by an access already, so the new one counts on from it.
+        expect(saveProfile.mock.calls[0]![0]).toEqual({ id: `reviewer-2`, label: `Reviewer 2`, roles: [`review`] });
+        await waitFor(() => expect(text(el)).toContain(`Only these folders`));
+        expect(save).not.toHaveBeenCalled();
+    } finally {
+        saveProfile.mockImplementation(saved!);
+    }
 });
 
 it(`states that every session works in its own copy, and offers no choice about it`, async () => {
@@ -444,7 +473,7 @@ it(`states that every session works in its own copy, and offers no choice about 
     expect(rendered).not.toContain(`The shared workspace`);
 });
 
-it(`names the profiles that hold a role, and moves it onto another one`, async () => {
+it(`names the access that holds a role, and moves it onto another one`, async () => {
     roles.value = [{ id: `review`, label: `Reviewer`, capabilities: [] }];
     profiles.value = [
         { id: `read-only`, label: `Read only`, tools: { files: `read`, shell: false }, roles: [`review`], origin: `sandbox` },
@@ -454,17 +483,48 @@ it(`names the profiles that hold a role, and moves it onto another one`, async (
     await openRole(el, `review`);
     await openTab(el, `Access`);
     expect(text(el)).toContain(`Read only`);
-    expect(text(el)).toContain(`Read-only`);
 
-    const picker = byAriaLabel(el, `Held to`)!;
-    expect(picker).toEqual(expect.any(Object));
-    // Off the profile it was on, then onto the one picked: never on two at once.
-    await pickHeldTo(el, `Interns`);
+    // Off the access it was on, then onto the one picked: never on two at once.
+    await pickAccess(el, `Interns`);
     await waitFor(() => expect(saveProfile).toHaveBeenCalledTimes(2));
     expect(saveProfile.mock.calls[0]![0]).toMatchObject({ id: `read-only`, roles: [] });
     expect(saveProfile.mock.calls[1]![0]).toMatchObject({ id: `interns`, roles: [`review`] });
     // The card itself is never written for it.
     expect(save).not.toHaveBeenCalled();
+});
+
+// Its own access, held by it alone, is edited in place: its folders as folders, held as the areas admitting them, saved
+// as one write once Save is pressed. Whoever else holds the same access is named first, since the change reaches them.
+it(`edits the access that holds a role in place, naming who else it reaches`, async () => {
+    saveProfile.mockClear();
+    tree.value = [{ name: `docs`, path: `docs`, type: `dir` }];
+    roles.value = [
+        { id: `review`, label: `Reviewer`, capabilities: [] },
+        { id: `triage`, label: `Triage`, capabilities: [] },
+    ];
+    profiles.value = [{ id: `reviewers`, label: `Reviewers`, roles: [`review`, `triage`], origin: `sandbox` }];
+    try {
+        const el = mount({ open: `review` });
+        await openRole(el, `review`);
+        await openTab(el, `Access`);
+        expect(el.querySelector(`[data-shared-with]`)?.textContent).toContain(`Shared with Triage: a change here reaches them too.`);
+        expect(buttonLabelled(el, `Save`)).toBeUndefined();
+
+        [...el.querySelectorAll<HTMLButtonElement>(`[role="tab"]`)].find((tab) => (tab.textContent ?? ``).trim() === `Only these folders`)!.click();
+        await nextTick();
+        // Nothing picked reaches nothing, which nobody means: held until a folder is.
+        expect(buttonLabelled(el, `Save`)?.disabled).toBe(true);
+        await openFolderPicker(el, `Folders`);
+        folderRow(`docs`)!.click();
+        await waitFor(() => expect(buttonLabelled(el, `Save`)?.disabled).toBe(false));
+        buttonLabelled(el, `Save`)!.click();
+        await waitFor(() => expect(saveProfile).toHaveBeenCalledTimes(1));
+        expect(saveProfile.mock.calls[0]![0]).toEqual({ id: `reviewers`, label: `Reviewers`, roles: [`review`, `triage`], areas: [`handbook`] });
+        expect(saveArea).not.toHaveBeenCalled();
+        expect(save).not.toHaveBeenCalled();
+    } finally {
+        tree.value = [];
+    }
 });
 
 // The bounds phrase says "Read-only" or counts limits; which extensions a role keeps is the one limit it cannot name.
@@ -490,13 +550,13 @@ it(`leaves the profile picker to someone who runs people and access`, async () =
     const el = mount({ open: `review` });
     await openRole(el, `review`);
     await openTab(el, `Access`);
-    expect(byAriaLabel(el, `Held to`)).toBeUndefined();
-    expect(text(el)).toContain(`Only someone who runs people and access moves a role onto another profile.`);
+    expect(el.querySelector(`button[aria-haspopup="listbox"][aria-label="Access"]`)).toBeNull();
+    expect(text(el)).toContain(`Only someone who runs people and access changes what a role may reach.`);
 });
 
-// Nobody picks assistants per person any more: a role is handed over by the area its starting folder sits in. That
-// consequence is not readable off a folder name, so the editor says it where the folder is chosen.
-it(`says which areas gain the role, and that starting nowhere keeps it the owner's`, async () => {
+// Nobody picks roles per person: a role is handed over by the folders its starting folder sits in. That consequence is
+// not readable off a folder name, so the editor says it where the folder is chosen.
+it(`says who is given the role, and that starting nowhere keeps it the owner's`, async () => {
     const el = mount();
     await addRole(el, `Docs`);
     await openTab(el, `Access`);
@@ -507,7 +567,7 @@ it(`says which areas gain the role, and that starting nowhere keeps it the owner
     await waitFor(() => expect(save.mock.calls.length).toBeGreaterThan(1), { timeout: 2000 });
     await nextTick();
     expect(save.mock.calls.at(-1)![0].workspace).toEqual({ startIn: `docs` });
-    expect(text(el)).toContain(`Anyone granted Handbook can talk to it.`);
+    expect(text(el)).toContain(`Anyone given Handbook can talk to it.`);
 });
 
 it(`closes the selected role by clicking its tile, and reopens it by clicking again`, async () => {

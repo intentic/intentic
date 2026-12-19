@@ -19,11 +19,14 @@ import { preparingUpdate, stagedUpdate, updateOutcome, watchUpdateMarkers } from
 import { fileUpdatePolicy } from "../system/updates/update-policy.js";
 import { fileUpdateSkip } from "../system/updates/update-skip.js";
 import { checkLatestNow, latestVersion } from "../system/updates/version-check.js";
+import { HOSTED_MACHINE, hostedSelfChange, hostedSelfChangeable, platformSelfDoor } from "../system/updates/hosted-self-change.js";
 
 // Where the automatic update (system/updates/auto-update.ts) meets the rest of the daemon: what it reads to judge the moment, and the
-// one door it uses to ask the machine. Started only where a machine's `ic` swaps this container: never on a hosted
-// machine (the platform moves its image), a container Docker Compose runs (SANDBOX_MANAGER), a checkout-built base (an
-// update would replace what the checkout built), a dev build, or a container no machine knows by name.
+// one door it uses to ask the machine. Started where a machine's `ic` swaps this container, and (2026-12-19) on a hosted
+// machine, whose door is the platform (system/updates/hosted-self-change.ts): never on a container Docker Compose runs
+// (SANDBOX_MANAGER), a checkout-built base (an update would replace what the checkout built), a dev build, or a container
+// no machine knows by name. Either way the owner's guardrails decide whether a restart may happen unasked at all
+// (`sandbox.restart`): asked, every update waits for the press.
 
 // The soonest moment the sandbox promised somebody (promised-wakes.ts): an automation's next run, a cron's too, unlike
 // idle-stop (a restart landing on its minute would fire it late for nothing), a scheduled message, a held turn booked for
@@ -50,7 +53,51 @@ const offerOf = async (services: Services): Promise<AutoUpdateOffer> => {
     return { running: version, staged, preparing: preparing !== undefined, latest: latestVersion(), skipped, givenUp, breaking: breakingNotes(version).length > 0 };
 };
 
-export const startAutoUpdate = ({ config, traits, role, services, logger, shutdown }: BootPhase): void => {
+// A hosted machine downloads nothing ahead: the platform pulls the image as it restarts, so the release on offer is the
+// one ready to take. What the owner skipped still is not taken; one the owner went back from the platform refuses.
+const hostedOfferOf = async (services: Services): Promise<AutoUpdateOffer> => {
+    const latest = latestVersion();
+    const version = services.info?.version;
+    const skipped = await fileUpdateSkip(services.config.historyRoot).skipped();
+    const staged = latest === undefined ? undefined : { version: latest, channel: "stable", at: 0 };
+    return { running: version, staged, preparing: false, latest, skipped, givenUp: undefined, breaking: breakingNotes(version).length > 0 };
+};
+
+// The owner's guardrails ask before this sandbox restarts: every update waits for a person's press.
+const restartAsks = (services: Services) => (): boolean => services.guardrails.rule("sandbox.restart").rule !== "allow";
+
+// The hosted lane: the platform restarts this sandbox onto the image it offers (system/updates/hosted-self-change.ts).
+const startHostedAutoUpdate = ({ config, services, logger, shutdown }: BootPhase): void => {
+    const updater = createAutoUpdater({
+        offer: () => hostedOfferOf(services),
+        activity: () => activityOf(services),
+        policy: fileUpdatePolicy(config.historyRoot),
+        host: () => Promise.resolve(HOSTED_MACHINE),
+        relay: () => hostedSelfChange(platformSelfDoor(config), { op: "update" }),
+        restartResume: fileRestartResume(config.historyRoot),
+        asks: restartAsks(services),
+        slug: HOSTED_MACHINE,
+        changed: () => publishRuntimeChange("update"),
+        lookForRelease: () => void checkLatestNow(),
+        logger,
+        // Nothing to take changes only when a release is found, the owner skips one or flips the switch: each pokes it.
+        markersWatched: true,
+    });
+    const release = holdAutoUpdater(updater);
+    const unsubscribe = subscribePresence(() => updater.poke());
+    shutdown.push(() => {
+        unsubscribe();
+        updater.stop();
+        release();
+    });
+};
+
+export const startAutoUpdate = (phase: BootPhase): void => {
+    const { config, traits, role, services, logger, shutdown } = phase;
+    if (traits.containerUpdates && role.container && !isDevBuild && hostedSelfChangeable(config)) {
+        startHostedAutoUpdate(phase);
+        return;
+    }
     const slug = ownSlug(services);
     const swappedByIc =
         traits.containerUpdates &&
@@ -75,6 +122,7 @@ export const startAutoUpdate = ({ config, traits, role, services, logger, shutdo
         host: async (fresh) => (fresh ? hostRunningSandbox(await devices(services), slug) : await hostRunningSelf(services)),
         relay: (host, flow) => manageDeviceSandbox(services, host, flow),
         restartResume: fileRestartResume(config.historyRoot),
+        asks: restartAsks(services),
         slug,
         changed: () => publishRuntimeChange("update"),
         lookForRelease: () => void checkLatestNow(),

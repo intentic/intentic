@@ -20,7 +20,7 @@ const linkTarget = (need: Need): string | undefined => {
 
 const metBy = (target: string, name: string): Met => ({
     result: `${target} is a contact of this sandbox now, "${name}", rather than a link card.`,
-    use: [`From your next turn hand it tasks with \`mcp__${name}__delegate\`, or send it a message with \`messages send ${name}\`.`],
+    use: [`From your next turn hand it tasks with \`contacts task ${name}\` (or \`mcp__${name}__delegate\`), or send it words and files with \`contacts send ${name}\`.`],
 });
 
 const contactMet = async (contactFor: ContactFor, need: Need): Promise<Met | undefined> => {

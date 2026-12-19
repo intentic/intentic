@@ -1,7 +1,7 @@
 // jsdom pins the table's bounded-scroll contract and keyboard control, not CSS geometry;
 // the populated panel is also measured in the source-backed demo at narrow desktop-pane widths.
 import "@intentic/testing/dom";
-import { type App, createApp, h, nextTick } from "vue";
+import { type App, createApp, h } from "vue";
 import type { TurnExperiment } from "@intentic/sandbox-contract/schemas/settings";
 import MeasurementPanel from "./MeasurementPanel.vue";
 import { tableOf } from "./experimentReadings";
@@ -28,7 +28,7 @@ const RESTARTED: TurnExperiment = {
 };
 
 let app: App | undefined;
-const mount = (populated: boolean | TurnExperiment = true, onCommit = jest.fn()): HTMLElement => {
+const mount = (populated: boolean | TurnExperiment = true): HTMLElement => {
     const host = document.createElement(`div`);
     document.body.append(host);
     const table = populated === false ? undefined : tableOf(populated === true ? SETTLED : populated);
@@ -36,11 +36,8 @@ const mount = (populated: boolean | TurnExperiment = true, onCommit = jest.fn())
         render: () =>
             h(MeasurementPanel, {
                 table,
-                percent: 10,
-                note: `of turns run without search`,
                 onLabel: `With search`,
                 offLabel: `Without search`,
-                onCommit,
             }),
     });
     app.directive(`tooltip`, {});
@@ -74,25 +71,11 @@ it(`keeps a populated comparison in a named, keyboard-reachable local scroller w
     expect(table.textContent).toContain(`50%`);
 });
 
-it(`keeps the comparison-share control outside the scroller and commits the same fraction`, async () => {
-    const commit = jest.fn();
-    const host = mount(true, commit);
-    const input = host.querySelector<HTMLInputElement>(`input[type="number"]`)!;
-    expect(input.closest(`[role="region"]`)).toBeNull();
-    expect(input.getAttribute(`aria-label`)).toBe(`Comparison group, as a percentage`);
-    input.value = `25`;
-    input.dispatchEvent(new Event(`change`, { bubbles: true }));
-    await nextTick();
-    expect(commit).toHaveBeenCalledTimes(1);
-    expect(commit).toHaveBeenCalledWith(0.25);
-});
-
 it(`uses the empty-state sentence without an empty scrolling region`, () => {
     const host = mount(false);
     expect(host.querySelector(`[role="region"]`)).toBeNull();
     expect(host.querySelector(`table`)).toBeNull();
     expect(host.textContent).toContain(`No results yet`);
-    expect(host.querySelector(`input[type="number"]`)).not.toBeNull();
 });
 
 const rowText = (host: HTMLElement): string[] =>

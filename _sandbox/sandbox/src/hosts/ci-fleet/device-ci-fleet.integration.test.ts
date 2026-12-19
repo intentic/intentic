@@ -65,7 +65,7 @@ test("with no GitHub connection a registration is refused naming what to connect
     await expect(registerDeviceCiRunner(services, registering, fetchFn)).rejects.toMatchObject({
         code: "FORBIDDEN",
         message:
-            "Registering a runner takes a token GitHub mints for the repository, through this sandbox's GitHub connection, and none is connected: connect GitHub under Capabilities, with an account that has admin on the repository, then try again.",
+            "Registering a runner takes a token GitHub mints for the repository, through this sandbox's GitHub connection, and none is connected: connect GitHub under Connections, with an account that has admin on the repository, then try again.",
     });
     expect(mints).toEqual([]);
     expect(tools).toEqual([]);

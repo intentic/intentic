@@ -135,7 +135,7 @@ test("a repository no connected forge account maps is refused before anything is
     const { calls, deps } = forge(undefined);
     await expect(reportDeployment(deps, REPORT)).rejects.toMatchObject({
         code: "PRECONDITION_FAILED",
-        message: `"shop" has no remote on a connected GitHub or GitLab account: connect the one it is pushed to (Capabilities), and its deploys show there.`,
+        message: `"shop" has no remote on a connected GitHub or GitLab account: connect the one it is pushed to (Connections), and its deploys show there.`,
     });
     expect(calls).toEqual([]);
 });

@@ -9,6 +9,18 @@ import type { StatusVariant } from "@intentic/ui";
 import { t } from "@intentic/ui/i18n";
 import { type GrantChip, grantList, phoneGrantChips } from "./grants";
 
+// WHAT A CONNECTION IS (2026-12-19): an account, a service, a machine or a sandbox the owner connected. Every record the
+// daemon keeps is a capability (`{ id, kind, config }`), but three kinds are not connections: an older sandbox's link
+// card is a contact (Messages ▸ Contacts), and the two git installs, an intentic extension and a Claude plugin, are
+// extensions (Sandbox ▸ Extensions). The Connections page lists the rest, and the Overview counts the same.
+const EXTENSION_KINDS: ReadonlySet<CapabilityKind> = new Set([`extension`, `plugin`]);
+
+/** Whether records of this kind are extensions installed from git: an intentic extension, or a Claude plugin. */
+export const isExtensionKind = (kind: CapabilityKind): boolean => EXTENSION_KINDS.has(kind);
+
+/** Whether records of this kind are connections: listed and counted on the Connections page. */
+export const isConnection = (kind: CapabilityKind): boolean => kind !== `link` && !isExtensionKind(kind);
+
 // A live connection read the way its owner reads it: both the Connected slice and a tile's own list read state
 // through here, so a Reddit account can't be "needs sign-in" in one and "pending" in the other.
 

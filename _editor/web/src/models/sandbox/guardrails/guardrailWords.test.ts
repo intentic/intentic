@@ -1,10 +1,9 @@
 import "@intentic/testing/dom";
-import { effectiveGuardrails } from "@intentic/sandbox-contract/policy/guardrails/resolve";
-import { GUARDRAIL_USE_CASES, GuardrailsSchema } from "@intentic/sandbox-contract/schemas/guardrails";
-import { differingCount, FOLLOW, GUARDRAIL_GROUPS, judgeOff, ruleChoices, rulesOf, useCaseNote, useCaseTitle } from "./guardrailWords";
+import { GUARDRAIL_USE_CASES } from "@intentic/sandbox-contract/schemas/guardrails";
+import { FOLLOW, GUARDRAIL_GROUPS, judgeOff, ruleChoices, rulesOf, useCaseNote, useCaseTitle } from "./guardrailWords";
 
 // The guardrails in the reader's words: a closed picker must say what happens and what it follows, every use case must
-// be listed once and worded, and the posture's line must count what answers otherwise, whatever set it so.
+// be listed once and worded. What answers otherwise than the posture is exceptions.test.ts's.
 
 it(`offers following first, worded as what it gives now and what it follows, then each answer the use case takes`, () => {
     const choices = ruleChoices(rulesOf(`secrets.newHost`), { rule: `allow`, from: `Comfort`, hint: `` });
@@ -26,18 +25,6 @@ it(`lists every use case in exactly one group, each with a title and a note`, ()
         expect(useCaseTitle(useCase)).not.toContain(`sandbox.guardrails`);
         expect(useCaseNote(useCase)).not.toContain(`sandbox.guardrails`);
     }
-});
-
-it(`counts the use cases answering otherwise than the posture, set as a whole or not`, () => {
-    const comfort = GuardrailsSchema.parse({});
-    expect(differingCount({ guardrails: comfort, unreadable: false, effective: [...effectiveGuardrails(comfort)] })).toBe(0);
-
-    // An override equal to the posture's own answer changes nothing a reader would notice; an item never counts.
-    const set = GuardrailsSchema.parse({
-        useCases: { "sandbox.installs": `ask`, "sandbox.restart": `allow`, payments: `never` },
-        items: { "secrets.newHost:GITHUB_TOKEN": `never` },
-    });
-    expect(differingCount({ guardrails: set, unreadable: false, effective: [...effectiveGuardrails(set)] })).toBe(2);
 });
 
 it(`reads the judge as off while flagged commands are allowed, and never off before the guardrails are read`, () => {

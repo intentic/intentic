@@ -95,7 +95,9 @@ export const CAPABILITY_CATEGORIES: readonly { readonly id: CapabilityCategory; 
     { id: "devices", label: "Your devices", hint: "Let the agent work on your own devices and your other sandboxes: run commands, handle files, see the screen, hand over tasks." },
     { id: "servers", label: "Servers", hint: "Give the agent remote machines over SSH, private networks over VPN, and the disks on them." },
     { id: "deploy", label: "Deploy & infra", hint: "Drive your container deployments, stacks, services and releases." },
-    { id: "extend", label: "Extend", hint: "Add any MCP server or Claude Code plugin." },
+    // An intentic extension and a Claude plugin were tiles here until 2026-12-19: they are extensions, added from the
+    // sandbox's Extensions (their entries, git-tiles.ts, keep this category for the agents' list and an older link).
+    { id: "extend", label: "Custom", hint: "Any MCP server, model endpoint or local model of your own." },
 ];
 
 // How to get a tile's credential, shown as an always-open panel (scopes, steps, a token link); hosted uses `url`,
@@ -659,17 +661,18 @@ export const CAPABILITY_CATALOG: readonly CapabilityCatalogEntry[] = [
         },
         hint: "The agent runs `sandboxes create` and every create asks you in chat first, naming the machine it would run on. New sandboxes land on a computer you have connected as a device — this never provisions hosted machines, so it cannot spend your plan.",
     },
-    // Another of the owner's sandboxes this one may hand tasks to, kept with their computers: to them it is another place
-    // their agent can act, its tools named after it, picked by roles on the same devices list, and held to what that
-    // side allows as a device is. The token is minted over there, where the terms live; the editor pairs the two
-    // sandboxes and adds this by itself (components/LinkPairing.vue), and the folded fields are the way to do it by hand.
+    // Another of the owner's sandboxes this one may hand tasks to. The editor pairs the two (components/LinkPairing.vue):
+    // as a contact where both speak s2s/1, else as a link card toward an older one, whose token is minted over there,
+    // where the terms live; the folded fields are the way to do that by hand. Not a tile on the Connections page since
+    // 2026-12-19: a link card is listed with the contacts on Messages (docs/architecture/links.md), and this entry is
+    // what the chat card an agent's `contacts add <sandbox>` raises draws.
     {
         id: "link",
-        name: "Linked sandbox",
+        name: "Sandbox contact",
         kind: "link",
         category: "devices",
         icon: "link",
-        description: "Hand tasks to another of your sandboxes.",
+        description: "Make another of your sandboxes a contact, to hand it tasks.",
         fields: [
             { key: "url", label: "Its address", placeholder: "https://sandbox-….sbx.intentic.dev", advanced: true },
             { key: "token", label: "Link token", secret: true, placeholder: "ilk_…", advanced: true },
@@ -680,7 +683,7 @@ export const CAPABILITY_CATALOG: readonly CapabilityCatalogEntry[] = [
             steps: [
                 "Pick the other sandbox above, what its tasks wear (a role), whether each one waits for you there, and how many turns an hour it may start.",
                 "`Link` makes the link over there under your own sign-in and adds it here: nothing to copy.",
-                "Offered for a sandbox you own or maintain. For any other, its owner makes the link there (`Sandbox` → `Access` → `Linked sandboxes` → `New link`), and its address and token go under Advanced.",
+                "Offered for a sandbox you own or maintain. Someone else's sandbox is added by its address on `Messages` → `Add contact`; for an older one, its owner makes a link token there, and its address and token go under Advanced.",
                 "Revoke the link over there; tasks stop reaching it the moment you do.",
             ],
         },

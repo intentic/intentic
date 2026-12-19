@@ -1,4 +1,5 @@
 import type { AccountUsage } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
+import { HANDOFF_CARRY_UNDER } from "@intentic/sandbox-contract/schemas/providers/handoff";
 import type { OauthAccount } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
 import { unstubbed } from "@intentic/testing";
 import type { Services } from "../../composition.js";
@@ -17,7 +18,6 @@ const fakeServices = (params: {
     readonly accounts: readonly OauthAccount[];
     readonly usage: Record<string, AccountUsage>;
     readonly moveAfterLimit?: boolean;
-    readonly limitMoveCarryUnder?: number;
     readonly override?: boolean;
     readonly seats?: Record<string, SeatRefusal>;
 }): Pick<Services, "claudeStore" | "claudeSeats" | "cliProxy" | "providerAccounts" | "providerRefusals" | "accountUsage" | "agents" | "sandboxSettings"> => ({
@@ -32,8 +32,7 @@ const fakeServices = (params: {
             params.override === undefined ? undefined : conversationEntry({ id: "c", postures: { limit: params.override ? "move" : "wait" } }),
     }),
     sandboxSettings: unstubbed<Services["sandboxSettings"]>("sandboxSettings", {
-        get: async () =>
-            ({ limitPolicy: params.moveAfterLimit === true ? "move" : "wait", limitMoveCarryUnder: params.limitMoveCarryUnder ?? 100_000 }) as never,
+        get: async () => ({ mode: "hands-on", turnBreaks: { limit: params.moveAfterLimit === true ? "move" : "wait" } }) as never,
     }),
 });
 
@@ -81,8 +80,8 @@ test("books a move only under the policy, and carries only under the line", asyn
 
     expect(await bookLimitMove(fakeServices({ accounts, usage }), ask)).toBeUndefined();
     expect(await bookLimitMove(fakeServices({ accounts, usage, moveAfterLimit: true }), ask)).toEqual({ account: "room", carry: true });
-    // limitMoveCarryUnder (30_000) is below contextTokens (40_000): carries fresh, without the prior context.
-    expect(await bookLimitMove(fakeServices({ accounts, usage, moveAfterLimit: true, limitMoveCarryUnder: 30_000 }), ask)).toEqual({
+    // A context at the hand-off's carry line (HANDOFF_CARRY_UNDER) is not carried: it goes fresh, without the prior context.
+    expect(await bookLimitMove(fakeServices({ accounts, usage, moveAfterLimit: true }), { ...ask, contextTokens: HANDOFF_CARRY_UNDER })).toEqual({
         account: "room",
         carry: false,
     });

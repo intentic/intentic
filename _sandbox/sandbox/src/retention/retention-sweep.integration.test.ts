@@ -25,7 +25,7 @@ afterEach(async () => {
 
 // Every store a sweep could touch throws if reached; a test provides the ones its settings name.
 const depsWith = (retention: Partial<RetentionSettings>, provided: Partial<RetentionDeps> = {}): RetentionDeps => ({
-    settings: async () => RetentionSettingsSchema.parse({ restorePointKeepDays: 0, ...retention }),
+    settings: async () => RetentionSettingsSchema.parse({ restorePointKeepDays: 0, cacheDays: 0, rawOutputDays: 0, ...retention }),
     now: () => NOW,
     logger,
     transcripts: unstubbed<{ run: RetentionDeps["transcripts"] }>("transcripts", {}).run,
@@ -169,8 +169,9 @@ test("removeAgedFiles on a folder that does not exist removes nothing", async ()
     expect(await removeAgedFiles(join(dir, "nowhere"), NOW)).toBe(0);
 });
 
-test("defaults prune only restore points after thirty days", async () => {
+test("defaults age restore points at thirty days, converted documents at thirty and raw output at fourteen", async () => {
     const cuts: number[] = [];
+    const looked: string[] = [];
     const deps = depsWith(
         {},
         {
@@ -180,9 +181,30 @@ test("defaults prune only restore points after thirty days", async () => {
                     return 0;
                 },
             },
+            cacheDirs: async () => {
+                looked.push("caches");
+                return [join(dir, "absent")];
+            },
+            rawOutputDirs: async () => {
+                looked.push("raw output");
+                return [join(dir, "absent")];
+            },
         },
     );
     const passes = await runRetentionSweep({ ...deps, settings: async () => RetentionSettingsSchema.parse({}) });
     expect(cuts).toEqual([NOW - 30 * DAY]);
-    expect(passes).toEqual([{ kind: "restorePoints", days: 30, before: NOW - 30 * DAY, deleted: 0 }]);
+    expect(looked).toEqual(["caches", "raw output"]);
+    expect(passes).toEqual([
+        { kind: "restorePoints", days: 30, before: NOW - 30 * DAY, deleted: 0 },
+        { kind: "caches", days: 30, before: NOW - 30 * DAY, deleted: 0 },
+        { kind: "rawOutput", days: 14, before: NOW - 14 * DAY, deleted: 0 },
+    ]);
+});
+
+test("a retention saved with zeros keeps both forever, as before the defaults", async () => {
+    const passes = await runRetentionSweep({
+        ...depsWith({}),
+        settings: async () => RetentionSettingsSchema.parse({ restorePointKeepDays: 0, cacheDays: 0, rawOutputDays: 0 }),
+    });
+    expect(passes).toEqual([]);
 });

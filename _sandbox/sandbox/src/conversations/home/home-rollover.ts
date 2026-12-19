@@ -1,6 +1,6 @@
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
 import type { TurnNote } from "@intentic/sandbox-contract/events/transcript";
-import type { FreshStartWhy } from "@intentic/sandbox-contract/schemas/providers/handoff";
+import { type FreshStartWhy, HOME_FRESH_OVER } from "@intentic/sandbox-contract/schemas/providers/handoff";
 import { parentOfActor } from "../../auth/principal.js";
 import type { Services } from "../../composition.js";
 import type { RoutedTurn } from "../../seams/turn-starter.js";
@@ -11,7 +11,7 @@ import type { RoutedTurn } from "../../seams/turn-starter.js";
 // (2026-10-13..27) a turn ending at 100-150k tokens of context cost about $1 on average, one ending at 300-500k about
 // $9 (`bench:home` reads the same ledger for homes). So a home's turn
 // opens a fresh session instead of resuming its old one when:
-//   budget  its context has reached the sandbox's `homeFreshOver`;
+//   budget  its context has reached HOME_FRESH_OVER;
 //   cold    it has reached half of that and its prompt cache has expired, so resuming would write it all again anyway;
 //   asked   its person pressed Start fresh (agents.startFreshHome);
 //   cleared its person cleared its history (agents.clearHomeHistory).
@@ -34,7 +34,7 @@ export interface RolloverBasis {
     readonly continuing: boolean;
     readonly contextTokens: number | undefined;
     readonly promptCache: { readonly at: number; readonly ttlMs: number } | undefined;
-    // `homeFreshOver`; zero never rolls over by size.
+    // HOME_FRESH_OVER; zero never rolls over by size.
     readonly budget: number;
     readonly now: number;
 }
@@ -71,7 +71,7 @@ export interface HomeRollover {
  * a held turn's own hand-off already decides (`way`). Clears a pending ask as it takes it, so it is taken once.
  */
 export const homeRolloverFor = async (
-    services: Pick<Services, "agents" | "sandboxSettings" | "logger">,
+    services: Pick<Services, "agents" | "logger">,
     input: RoutedTurn,
     basis: { readonly contextTokens: number | undefined; readonly promptCache: RolloverBasis["promptCache"] } | undefined,
     handedOff: boolean,
@@ -83,7 +83,6 @@ export const homeRolloverFor = async (
     if (entry?.identity.home !== true) {
         return undefined;
     }
-    const settings = await services.sandboxSettings.get();
     const why = homeRolloverOf({
         home: true,
         pending: entry.freshPending,
@@ -91,7 +90,7 @@ export const homeRolloverFor = async (
         continuing: input.resume !== undefined || input.forkOf !== undefined || input.resumeAt !== undefined,
         contextTokens: basis?.contextTokens,
         promptCache: basis?.promptCache,
-        budget: settings.homeFreshOver,
+        budget: HOME_FRESH_OVER,
         now: Date.now(),
     });
     if (why === undefined) {

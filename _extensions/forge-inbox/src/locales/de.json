@@ -9,7 +9,7 @@
         "readAt": "gelesen {when}",
         "neverRead": "noch nicht gelesen",
         "reading": "Issues und Pull Requests werden gelesen…",
-        "noRepos": "Verbinde GitHub oder GitLab auf der Seite Fähigkeiten, dann erscheinen hier die offenen Issues und Pull Requests der Repositories im Arbeitsbereich.",
+        "noRepos": "Verbinde GitHub oder GitLab auf der Seite Verbindungen, dann erscheinen hier die offenen Issues und Pull Requests der Repositories im Arbeitsbereich.",
         "connect": "GitHub verbinden",
         "allClear": "Gerade braucht kein Issue und kein Pull Request dich.",
         "nothingOpen": "Nichts ist offen.",

@@ -152,13 +152,13 @@ test("a Codex subagent sits on its spawn call's card, its work under it, its rep
 test("a Codex browser screenshot settles its card with the picture its answer names", async () => {
     const answer = "### Result\n- [Screenshot of viewport](.intentic/records/artifacts/browser/page-1.png)";
     const { runner } = fakeCodexRunner([
-        { type: "item.started", item: { id: "s1", type: "mcp_tool_call", server: "web", tool: "browser_take_screenshot", status: "in_progress" } },
+        { type: "item.started", item: { id: "s1", type: "mcp_tool_call", server: "browser", tool: "browser_take_screenshot", status: "in_progress" } },
         {
             type: "item.completed",
             item: {
                 id: "s1",
                 type: "mcp_tool_call",
-                server: "web",
+                server: "browser",
                 tool: "browser_take_screenshot",
                 status: "completed",
                 // The normalized item keeps a block's type and text only; the picture block arrives as a bare `image`.
@@ -189,7 +189,7 @@ test.each(["completed", "failed", "interrupted"] as const)("a Codex browser tool
     const windowMs = 120_000;
     const runner: CodexRunner = async function* () {
         yield { type: "thread.started", thread_id: sessionId };
-        const item = { id: "browser-1", type: "mcp_tool_call", server: "web", tool: "browser_navigate", status: "in_progress" } as const;
+        const item = { id: "browser-1", type: "mcp_tool_call", server: "browser", tool: "browser_navigate", status: "in_progress" } as const;
         yield { type: "item.started", item };
         name = listBrowserSessions().find((session) => session.owner === sessionId)!.name;
         expect(idleBrowserSessionNames(Date.now() + 10 * windowMs, windowMs)).not.toContain(name);

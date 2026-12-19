@@ -11,11 +11,12 @@ import type { NoticeModel } from "@intentic/ui";
 import { noticeFrom } from "@intentic/ui/async";
 import { t } from "@intentic/ui/i18n";
 import { useMutation } from "@tanstack/vue-query";
-import { computed, type ComputedRef } from "vue";
+import { computed, type ComputedRef, hasInjectionContext, inject, type InjectionKey } from "vue";
 import { useAccess } from "../../../client/sandbox/access/useAccess";
 import { useSandboxScope } from "../../../client/sandbox/scope/useSandboxScope";
 import { useSandboxQuery } from "../../../client/sandbox/useSandboxQuery";
 import { queryClient } from "../../../lib/queryPersistence";
+import { releasePosture } from "./heldPosture";
 
 // THE GUARDRAIL POSTURE as the editor reads and writes it (docs/architecture/guardrails.md): the owner's document under
 // the daemon's auth root, through its own routes, never settings.json. Every write answers the whole view again, which
@@ -48,7 +49,14 @@ export interface GuardrailsModel {
     readonly loaded: ReturnType<typeof useSandboxQuery>[`loaded`];
 }
 
+/** The seam a suite hands a model through (testing/guardrailsFake.ts); absent, the sandbox's own guardrails are read. */
+export const GUARDRAILS_MODEL: InjectionKey<GuardrailsModel> = Symbol(`guardrailsModel`);
+
 export function useGuardrails(): GuardrailsModel {
+    const handed = hasInjectionContext() ? inject(GUARDRAILS_MODEL, undefined) : undefined;
+    if (handed !== undefined) {
+        return handed;
+    }
     const scope = useSandboxScope();
     const served = computed(() => scope.supportsRoute(`guardrails.get`));
     const { query, loaded } = useSandboxQuery({ ...scope.query(`guardrails.get`), enabled: served }, scope.at);
@@ -75,7 +83,14 @@ export function useGuardrails(): GuardrailsModel {
     const save = useMutation(
         {
             mutationFn: call,
-            onSuccess: (next) => queryClient.setQueryData(scope.key(`guardrails.get`), next),
+            onSuccess: (next, change) => {
+                queryClient.setQueryData(scope.key(`guardrails.get`), next);
+                // The owner's own posture answers over the one the sandbox was made with, not yet written (heldPosture.ts).
+                const id = scope.id.value;
+                if (change.kind === `posture` && id !== undefined) {
+                    releasePosture(id);
+                }
+            },
         },
         // Same client the read uses, named rather than injected (see useSandboxQuery).
         queryClient,

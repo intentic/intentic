@@ -293,4 +293,17 @@
 // recorded surface grows `moduleExports`.
 // 2.80.0 (2026-12-16) adds `api.terminal.openDevice({ device, container?, title? })` to open and focus a terminal
 // on a paired computer, optionally inside a running Docker container. Additive. The surface now records `terminalApi`.
-export const extensionApiVersion = "2.80.0";
+// 2.81.0 (2026-12-19) gathers the problems found in the work into one Inbox: `api.inbox.register(source)` (inbox.ts) hands
+// the host an extension's findings in one row grammar (whose move, how bad, the agent on it, the press that puts one on
+// it), naming one of its own views as their detail, which leaves the rail for the Inbox's tile. `contributes.tools.inbox`
+// (`list`, `brief`) joins a server's findings to the one `inbox` server every turn gets, instead of mounting the server
+// under the extension's name; its tools stay reachable from the turn's shell. Additive: `api.inbox` is optional, absent on
+// an older host, and a manifest without `tools.inbox` mounts as before. The recorded surface grows `api` and the
+// manifest schema.
+// 2.82.0 (2026-12-19) gathers what waits on a person into one Asks page: `api.asks.register(source)` (asks.ts) hands the
+// host an extension's asks in one grammar (which filter, what is asked, what to read, up to three presses), naming one of
+// its own views as where they are handled in depth, which leaves the rail for the Asks tile. The Asks tile counts them.
+// `ViewRegistration.asks` stays deprecated and ignored. Additive: `api.asks` is optional, absent on an older host, where
+// a view keeps its own tile and badge. The recorded surface grows `api`, and re-records the manifest schema and the CI
+// wire schemas, which changed after 2.81.0 was recorded without a version of their own.
+export const extensionApiVersion = "2.82.0";

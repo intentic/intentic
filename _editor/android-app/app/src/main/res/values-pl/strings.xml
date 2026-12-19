@@ -257,7 +257,7 @@
     <string name="sandbox_sandbox_switcher_starting">uruchamia się: za chwilę gotowa</string>
     <string name="sandbox_sandbox_switcher_not_answering">Nie odpowiada</string>
     <string name="sandbox_messages_view_title">Wiadomości</string>
-    <string name="run_view_title">Uruchom</string>
+    <string name="run_view_title">Aplikacje</string>
     <string name="shared_terminal">Terminal</string>
     <string name="sandbox_words_recently_deleted">Ostatnio usunięte</string>
     <string name="community_row">Społeczność na Discordzie</string>

@@ -9,7 +9,7 @@ import { supervisorOf } from "../auth/principal.js";
 // parent marked for the night carries the subagents it starts with nothing copied into them. Followed through who
 // started whom (auth/principal.ts `supervisorOf`), as proceeding without asking is (agent/run/decide/proceed.ts).
 
-// Further up than any nesting the settings allow (subagentDepth), so a loop in the records cannot hold a card.
+// Further up than any nesting the sandbox allows (SUBAGENT_DEPTH), so a loop in the records cannot hold a card.
 const MAX_HOPS = 16;
 
 /** Where the mark reaches a conversation from: its own, one up the conversations that started it, or nowhere. */

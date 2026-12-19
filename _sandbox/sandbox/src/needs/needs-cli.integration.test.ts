@@ -22,6 +22,9 @@ import {
     SecretHostGuardSetSchema,
 } from "@intentic/sandbox-contract/schemas/secrets";
 import { StackGrantRequestSchema } from "@intentic/sandbox-contract/schemas/stack-grants";
+import { DropSendOutcomeSchema, DropSendSchema } from "@intentic/sandbox-contract/schemas/account-routes";
+import { AccountSendOutcomeSchema, AccountSendSchema } from "@intentic/sandbox-contract/schemas/issues";
+import { S2sContactSchema, S2sContactsListSchema, S2sMessageSendOutcomeSchema, S2sMessageSendSchema } from "@intentic/sandbox-contract/schemas/s2s";
 import { sandboxRequestFor } from "@intentic/sandbox-contract";
 import { effectiveGuardrails } from "@intentic/sandbox-contract/policy/guardrails/resolve";
 import { type Guardrails, GuardrailsSchema, GuardrailsViewSchema } from "@intentic/sandbox-contract/schemas/guardrails";
@@ -237,6 +240,8 @@ describe("the asking commands speak the needs contract", () => {
                 "",
             ].join("\n"),
         );
+        // The editor's word for them (2026-12-19) is the same command, with the same output and exit.
+        expect(await run(server.port, "connections", ["list"])).toEqual(result);
     });
 
     it("secrets ask sends the secret ask with where it goes and where to get one", async () => {
@@ -1259,5 +1264,146 @@ describe("the automations command speaks the automations and needs contracts", (
         expect(result.stdout).toContain("bun-1-4-3 [on] cron 17 */6 * * *");
         expect(result.stdout).toContain("checks npm bun@>=1.4.3 → continues rapid-ridge");
         expect(result.stdout).toContain("checked 1m ago · waiting: no published version yet");
+    });
+});
+
+// One verb family toward every other sandbox (2026-12-19, bin/contacts): each verb sends the body its route takes, and
+// every older name (messages send, sandboxes send, projects report, agents delegate|redirect|links) runs it unchanged.
+describe("the contacts command speaks the s2s, drop, report and delegate routes, and the older names run it", () => {
+    let server: Daemon;
+    const OPS = S2sContactSchema.parse({
+        id: "c-ops",
+        address: "ops.acme.example",
+        name: "Ops",
+        host: "ops.acme.example",
+        domains: [],
+        fingerprint: `isk2:${"a".repeat(52)}`,
+        scope: { kind: "sandbox" },
+        state: "accepted",
+        grants: {},
+        theirGrants: { task: { approve: false, turnsPerHour: 20 } },
+        holdsWake: false,
+        notices: [],
+        origin: "paired",
+        createdAt: 1,
+        updatedAt: 1,
+    });
+    // An envelope's id is a UUIDv7, as the daemon mints it.
+    const MESSAGE_ID = "0190a1b2-c3d4-7e5f-8a6b-1c2d3e4f5a6b";
+    // The routes these verbs reach, each answered as the daemon would; anything else is a 404 the test would see.
+    const answers = (seen: Seen): { status: number; body: unknown } => {
+        const route = `${seen.method} ${seen.path}`;
+        if (route === "GET /s2s/contacts") {
+            return { status: 200, body: S2sContactsListSchema.parse({ contacts: [OPS] }) };
+        }
+        if (route === "POST /s2s/messages") {
+            return { status: 200, body: S2sMessageSendOutcomeSchema.parse({ state: "queued", id: MESSAGE_ID, thread: "t-1", first: { state: "sent" } }) };
+        }
+        if (route === "POST /account/drops") {
+            return { status: 200, body: DropSendOutcomeSchema.parse({ state: "asked", reason: "they have not allowed it yet", needId: "need-1" }) };
+        }
+        if (route === "POST /account/outbox") {
+            return { status: 200, body: AccountSendOutcomeSchema.parse({ state: "delivered", to: "billing", id: "iss-1" }) };
+        }
+        if (route === "POST /children/delegate") {
+            return { status: 200, body: { ok: true, id: "linked-1", note: "Handed to Ops." } };
+        }
+        if (route === "GET /children/links") {
+            return { status: 200, body: { ok: true, links: [] } };
+        }
+        return raised({ state: "open", message: "Asked.", need: OPEN_NEED })(seen);
+    };
+    const routes = (): string[] => server.seen.map((seen) => `${seen.method} ${seen.path}`);
+
+    beforeAll(async () => {
+        server = await daemon();
+        server.answer = answers;
+    });
+    afterAll(async () => {
+        await server.close();
+    });
+    beforeEach(() => {
+        server.seen.length = 0;
+    });
+
+    it("send goes to a contact named by its name as a message, and to a sandbox that is none as the person", async () => {
+        const sent = await run(server.port, "contacts", ["send", "ops", "--text", "The build passes.", "--subject", "CI"]);
+        expect(sent.code).toBe(0);
+        expect(sent.stdout).toContain(`Delivered as ${MESSAGE_ID} in thread t-1`);
+        expect(S2sMessageSendSchema.parse(server.seen[1]?.body)).toEqual({ to: "c-ops", text: "The build passes.", subject: "CI", files: [] });
+        server.seen.length = 0;
+        const asked = await run(server.port, "contacts", ["send", "billing", "--text", "Here is the log."]);
+        expect(asked.code).toBe(3);
+        expect(routes()).toEqual(["GET /s2s/contacts", "POST /account/drops"]);
+        expect(DropSendSchema.parse(server.seen[1]?.body)).toEqual({ sandbox: "billing", files: [], note: "Here is the log." });
+    });
+
+    it("send --wake always goes as a drop, which takes no thread, and nothing is sent without words or files", async () => {
+        await run(server.port, "contacts", ["send", "ops", "--text", "Look now.", "--wake", "conv-there"]);
+        expect(DropSendSchema.parse(server.seen.at(-1)?.body)).toEqual({ sandbox: "ops", files: [], note: "Look now.", wake: "conv-there" });
+        server.seen.length = 0;
+        expect((await run(server.port, "contacts", ["send", "ops", "--text", "x", "--wake", "conv-there", "--thread", "t-1"])).code).toBe(2);
+        expect((await run(server.port, "contacts", ["send", "ops", "--text", " "])).code).toBe(2);
+        expect((await run(server.port, "contacts", ["send", "nobody", "--text", "x", "--thread", "t-1"])).code).toBe(2);
+        expect(routes()).toEqual(["GET /s2s/contacts"]);
+    });
+
+    it("the older send names run it: messages send as it was, sandboxes send with its --note", async () => {
+        expect((await run(server.port, "messages", ["send", "ops", "--text", "Hi."])).code).toBe(0);
+        expect((await run(server.port, "sandboxes", ["send", "billing", "--note", "The log."])).code).toBe(3);
+        expect(routes()).toEqual(["GET /s2s/contacts", "POST /s2s/messages", "GET /s2s/contacts", "POST /account/drops"]);
+        expect(DropSendSchema.parse(server.seen[3]?.body)).toMatchObject({ sandbox: "billing", note: "The log." });
+    });
+
+    it("task hands the work to the delegate route, --as-me as the person, and agents delegate --to is that", async () => {
+        const handed = await run(server.port, "contacts", ["task", "ops", "--description", "p99", "--", "-check the p99 on checkout"]);
+        expect(handed).toMatchObject({ code: 0, stdout: "linked-1\n", stderr: "Handed to Ops.\n" });
+        await run(server.port, "contacts", ["task", "ops", "--as-me", "Check the build."]);
+        await run(server.port, "agents", ["delegate", "--to", "ops", "--description", "build", "Check the build."]);
+        await run(server.port, "agents", ["delegate", "ops", "Count incidents."]);
+        expect(server.seen.map((seen) => seen.body)).toEqual([
+            { to: "ops", task: "-check the p99 on checkout", description: "p99" },
+            { to: "ops", task: "Check the build.", via: "person" },
+            { to: "ops", task: "Check the build.", via: "person", description: "build" },
+            { to: "ops", task: "Count incidents." },
+        ]);
+        expect(routes().every((route) => route === "POST /children/delegate")).toBe(true);
+    });
+
+    it("report sends the problem to the outbox, and projects report runs it", async () => {
+        const reported = await run(server.port, "contacts", ["report", "github.com/acme/billing", "--title", "Invoices answer 500", "--detail", "since 09:00"]);
+        expect(reported).toMatchObject({ code: 0, stdout: "Delivered to billing, filed there as issue iss-1.\n" });
+        await run(server.port, "projects", ["report", "github.com/acme/billing", "--title", "Invoices answer 500"]);
+        expect(server.seen.map((seen) => AccountSendSchema.parse(seen.body))).toEqual([
+            { project: "github.com/acme/billing", report: { kind: "detection", message: "Invoices answer 500", description: "since 09:00" } },
+            { project: "github.com/acme/billing", report: { kind: "detection", message: "Invoices answer 500" } },
+        ]);
+    });
+
+    it("forward and add raise the person's card: a message sent on, a request to an address, an own sandbox paired", async () => {
+        expect((await run(server.port, "contacts", ["forward", "ops", "--why", "it is about ops"])).code).toBe(3);
+        await run(server.port, "contacts", ["add", "billing.acme.example", "--note", "From ops."]);
+        await run(server.port, "contacts", ["add", "billing"]);
+        // Each a raise the daemon takes; compared as sent, before the schema fills in a contact's default grants.
+        const bodies = server.seen.map((seen) => seen.body);
+        bodies.forEach((body) => NeedRaiseSchema.parse(body));
+        expect(bodies).toEqual([
+            { ask: { kind: "redirect", target: "ops" }, why: "it is about ops" },
+            { ask: { kind: "contact", action: "add", address: "billing.acme.example", note: "From ops." } },
+            { ask: { kind: "capability", entry: "link", target: "billing" } },
+        ]);
+        server.seen.length = 0;
+        expect((await run(server.port, "contacts", ["add", "billing", "--note", "x"])).code).toBe(2);
+        expect((await run(server.port, "contacts", ["forward"])).code).toBe(2);
+        expect(server.seen.map((seen) => `${seen.method} ${seen.path}`)).toEqual([]);
+    });
+
+    it("lists each contact with what it may do here and what it lets this sandbox do there; agents links runs it", async () => {
+        const listed = await run(server.port, "agents", ["links"]);
+        expect(listed.code).toBe(0);
+        expect(listed.stdout).toContain("c-ops  Ops  ops.acme.example  accepted  the sandbox");
+        expect(listed.stdout).toContain("    may here: message");
+        expect(listed.stdout).toContain("    lets this sandbox there: message, task");
+        expect(routes()).toEqual(["GET /s2s/contacts", "GET /children/links"]);
     });
 });

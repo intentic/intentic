@@ -20,7 +20,11 @@
         "push": "arreglo integrado: haz commit y push",
         "releaseAgain": "arreglo integrado: publica otra versión para comprobarlo",
         "outside": "necesita un paso fuera del repositorio",
-        "stalled": "arreglo enviado, nada lo comprueba"
+        "stalled": "arreglo enviado, nada lo comprueba",
+        "branchFails": "{branch} falla",
+        "workflowFails": "{workflow} falla en {branch}",
+        "releaseFails": "La versión {branch} falló",
+        "runGone": "Esa ejecución ya no está en el tablero. Abre Pipelines para arreglarla desde allí."
     },
     "mainFailure": {
         "autoFixAgent": "Agente de arreglo automático",

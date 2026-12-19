@@ -14,6 +14,10 @@ import { type App, computed, createApp, defineComponent, h, nextTick, type PropT
 import { IconStub } from "@intentic/ui/testing";
 import { hostedLane, hostedMachine, hostedPlanState, spentHours } from "../../../testing/hostedPlan";
 import { BACKUP_MACHINES } from "./backup/backupMachines";
+import { GUARDRAILS_MODEL } from "../../../models/sandbox/guardrails/useGuardrails";
+import { guardrailsFake } from "../../../testing/guardrailsFake";
+
+const guardrails = guardrailsFake({ posture: `secure` });
 
 // Stubs the sandbox's other surfaces (version, workspace tree, availability) so only the identity block mounts.
 const active = ref<SandboxSummary | undefined>(undefined);
@@ -95,7 +99,11 @@ jest.mock(`./logo/SandboxLogoCropDialog.vue`, () => ({
     }),
 }));
 
+// Most of this page is its Advanced side, which these tests are about; the level is read once, as its module loads.
+const { storeJson } = await import("@intentic/ui/storage");
+storeJson(`intentic:agent-tools-detail`, { "page:overview": `advanced` });
 const { default: SandboxOverview } = await import("./SandboxOverview.vue");
+const { storedDetail } = await import("../../../parts/sandbox/detailLevel");
 const { setDaemonRoutes } = await import("../../../client/sandbox/useDaemonRoutes");
 // Route drift reads as no evidence until the contract lands (daemon/contract.ts); the order case below needs evidence.
 const contract = await (await import("../../../client/sandbox/daemon/contract")).loadContract();
@@ -132,6 +140,9 @@ const mount = (sandbox: SandboxSummary): HTMLElement => {
     app.use(VueQueryPlugin, { queryClient: new QueryClient() });
     // The settings read the Settings list waits on (<Await>), answered with the schema's defaults so the list draws.
     queryClient.setQueryData(rpcKey(`settings.get`), SandboxSettingsSchema.parse({}));
+    // The second and third answers: the guardrails through their seam, the connections as their read answered.
+    app.provide(GUARDRAILS_MODEL, guardrails.model());
+    queryClient.setQueryData(rpcKey(`capabilities.list`), { capabilities: [], recommendations: [] });
     // No computer of the owner's backs this sandbox up, so the backup warning stays undrawn; pinned in deviceBackups.test.ts.
     app.provide(BACKUP_MACHINES, { rows: computed(() => []), ownSlug: computed(() => undefined), readAt: computed(() => 0) });
     app.mount(el);
@@ -385,7 +396,7 @@ it(`bounds a long Sandbox URL's text independently of its external-link icon wit
     const url = `https://sandbox-82789f4106b4-long-descriptive-address.demo.invalid`;
     daemonUrl.value = url;
     const el = mount(sandboxRow());
-    const link = el.querySelector<HTMLAnchorElement>(`dl a`)!;
+    const link = el.querySelector<HTMLAnchorElement>(`dl[data-overview="details"] a`)!;
     expect(link.getAttribute(`href`)).toBe(url);
     expect(link.getAttribute(`target`)).toBe(`_blank`);
     expect(link.classList.contains(`min-w-0`)).toBe(true);
@@ -434,4 +445,29 @@ it(`gives a member below maintainer the share without the button`, () => {
     const el = mount(sandboxRow({ tier: `writer` }));
     expect(el.textContent).toContain(`12 GiB · 4 CPUs`);
     expect(changeButton(el)).toBeUndefined();
+});
+
+// THREE ANSWERS, THEN ADVANCED (2026-12-19): Simple is the card with how it runs, its guardrails and what it reaches, and
+// the problems under it; the share, the address, the plan, the disk, the version and removing it are Advanced.
+describe(`the Simple side`, () => {
+    const setLevel = (level: `simple` | `advanced`): void => {
+        createApp({ render: () => null }).runWithContext(() => {
+            storedDetail(`page:overview`).level.value = level;
+        });
+    };
+    afterEach(() => setLevel(`advanced`));
+
+    it(`keeps the three answers and the problems, and leaves the rest to Advanced`, async () => {
+        setLevel(`simple`);
+        versionInfo.value = { image: `ghcr.io/intentic/sandbox:1` };
+        daemonUrl.value = `https://box.example`;
+        const el = mount(sandboxRow());
+        await waitFor(() => expect(el.querySelector(`[data-overview-posture]`)?.textContent).toContain(`Secure`));
+        expect(el.querySelector(`[data-setting="overview-mode"]`)).not.toBeNull();
+        expect(el.querySelector(`[data-overview="details"]`)).toBeNull();
+        expect(el.querySelector(`[data-setting="overview-remove"]`)).toBeNull();
+        const sections = [...el.querySelectorAll(`[data-section]`)].map((node) => node.getAttribute(`data-section`));
+        expect(sections).toEqual([`settings-files`]);
+        expect(el.querySelector(`[data-detail-switch="page"]`)).not.toBeNull();
+    });
 });

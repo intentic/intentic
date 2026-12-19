@@ -106,7 +106,7 @@ describe(`ChatLeftRunning`, () => {
         expect(text).toContain(`The agent left these running for you.`);
         expect(text).toContain(`Left running for you on :5173 · 1m 5s`);
 
-        labelled(element, `Open in Live app`)?.click();
+        labelled(element, `Open its preview`)?.click();
         expect(previewed).toHaveBeenCalledWith(expect.anything(), `port:5173`);
 
         labelled(element, `Stop`)?.click();
@@ -118,7 +118,7 @@ describe(`ChatLeftRunning`, () => {
         runner = `rog`;
         roster.jobs = [job({ id: `web`, label: `Start the web dev server`, handed: true, ports: [5173] })];
         const element = mount();
-        labelled(element, `Open in Live app`)?.click();
+        labelled(element, `Open its preview`)?.click();
         await settled();
         expect(forwarded).toHaveBeenCalledWith(`rog`, 5173, `Start the web dev server`);
         expect(previewed).toHaveBeenCalledWith(expect.anything(), `port:rog:5173`);
@@ -129,7 +129,7 @@ describe(`ChatLeftRunning`, () => {
         roster.jobs = [job({ id: `web`, handed: true, ports: [5173] })];
         forwarded.mockImplementationOnce(() => Promise.reject(new Error(`The runner "rog" is offline.`)));
         const element = mount();
-        labelled(element, `Open in Live app`)?.click();
+        labelled(element, `Open its preview`)?.click();
         await settled();
         await nextTick();
         expect(previewed).not.toHaveBeenCalled();
@@ -144,7 +144,7 @@ describe(`ChatLeftRunning`, () => {
         const text = element.querySelector(`.chat-left-running`)?.textContent ?? ``;
         expect(text).toContain(`Left running for you · 1m 5s`);
         expect(text).not.toContain(`Left running for you on`);
-        expect(labelled(element, `Open in Live app`)).toBeUndefined();
+        expect(labelled(element, `Open its preview`)).toBeUndefined();
         expect(labelled(element, `Stop`)).toMatchObject({ disabled: false });
     });
 
@@ -162,7 +162,7 @@ describe(`ChatLeftRunning`, () => {
         const element = mount();
         expect(element.textContent).toContain(`Stopping…`);
         expect(labelled(element, `Stop`)).toBeUndefined();
-        expect(labelled(element, `Open in Live app`)).toBeUndefined();
+        expect(labelled(element, `Open its preview`)).toBeUndefined();
     });
 
     it(`says the daemon's word when nothing was stopped, rather than reading it as done`, async () => {

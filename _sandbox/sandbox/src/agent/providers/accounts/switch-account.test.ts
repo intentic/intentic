@@ -219,7 +219,7 @@ const heldOnPick = (usage: Record<string, AccountUsage>, refusals: readonly Prov
             },
         }),
         // SAFETY: the booking reads only the sandbox-wide answer to a spent allowance.
-        sandboxSettings: unstubbed<Services["sandboxSettings"]>("sandboxSettings", { get: async () => ({ limitPolicy: "resend" }) as never }),
+        sandboxSettings: unstubbed<Services["sandboxSettings"]>("sandboxSettings", { get: async () => ({ mode: "hands-on", turnBreaks: { limit: "resend" } }) as never }),
         turns: unstubbed<Services["turns"]>("turns", {
             resume: async (_id, routing) => {
                 pressed.push(routing);

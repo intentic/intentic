@@ -25,7 +25,7 @@
     "contributes": {
         "views": [
             { "id": "ports", "label": "Ports", "surface": "sandbox" },
-            { "id": "public", "label": "Public", "surface": "sandbox" }
+            { "id": "public", "label": "Shared", "surface": "sandbox" }
         ],
         "files": [{ "path": "public/", "invalidates": ["public"] }]
     }

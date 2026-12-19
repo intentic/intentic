@@ -2,7 +2,7 @@ import type { AskQuestion } from "@intentic/sandbox-contract/events/requests";
 import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
 import { NightHoursSchema } from "@intentic/sandbox-contract/schemas/night-hours";
 import { SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
-import { formatAnswers } from "../../sessions/vocabulary/question-answers.js";
+import { formatAnswers, parseAnswers } from "../../sessions/vocabulary/question-answers.js";
 import { nightReply, OWN_JUDGEMENT, recommendedPicks } from "./night-answers.js";
 import { nightClock, type NightNow, nightNow } from "./night-hours.js";
 
@@ -186,4 +186,77 @@ test("the agent reads who chose, so it never takes a night pick for the owner's 
     expect(pickedText).toContain("- Approach: Rewrite it (Recommended)");
     expect(pickedText).toContain("Decided while you slept");
     expect(formatAnswers([question], saved)).toContain("end your turn with this question and your recommendation");
+});
+
+// Nobody at the editor for half an hour is night too, with the switch on, at any hour and with no morning to end it.
+describe("nobody at the editor for half an hour", () => {
+    const HALF_HOUR = 30 * 60_000;
+    const AWAY: NightNow = { questions: "decide", until: "07:00", away: true };
+
+    test("is night under the same switch, by day as by night, and ends with anybody at the editor", () => {
+        const on = settingsWith({ on: true });
+        expect(nightNow(on, [], NOON, HALF_HOUR)).toEqual({ questions: "decide", until: "07:00", away: true });
+        expect(nightNow(on, [], NOON, HALF_HOUR - 1)).toBeUndefined();
+        expect(nightNow(on, ["owner@corp.com"], NOON, 5 * HALF_HOUR)).toBeUndefined();
+        expect(nightNow(settingsWith({ on: false }), [], NOON, 5 * HALF_HOUR)).toBeUndefined();
+        // Inside the window the hours' own morning is what the night ends at.
+        expect(nightNow(on, [], THREE_AM, 5 * HALF_HOUR)).toEqual({ questions: "decide", until: "07:00" });
+        expect(nightNow(settingsWith({ on: true, questions: "defer" }), [], NOON, HALF_HOUR)).toEqual({ questions: "defer", until: "07:00", away: true });
+    });
+
+    test("is told to the agent in words that say what it is, and wait for the owner's return", () => {
+        const question = ask(["Keep it", "Rewrite it (Recommended)"]);
+        const picked = nightReply("r-5", { questions: [question] }, AWAY);
+        const saved = nightReply("r-6", { questions: [question] }, { ...AWAY, questions: "defer" });
+        const plan = nightReply("p-2", { plan: true }, AWAY);
+        // The mark says `away`, which no reader of the hours' own end mistakes for the hours.
+        expect(picked).toMatchObject({ night: { outcome: "picked", away: true } });
+        expect(plan).toMatchObject({ kind: "plan", approve: true, night: { outcome: "approved" } });
+        expect(plan?.kind === "plan" ? plan.feedback : "").toContain("nobody has been at the editor for 30 minutes");
+        if (picked?.kind !== "question" || saved?.kind !== "question") {
+            throw new Error("a question card is answered with a question reply");
+        }
+        const pickedText = formatAnswers([question], picked);
+        expect(pickedText).toContain("nobody has been at the editor for 30 minutes");
+        expect(pickedText).not.toContain("night hours run until");
+        // A session rebuilt from the stored words reads the same reply back.
+        // The stored words carry no hour, so `until` reads as none: the mark's `away` is what says so.
+        const rebuilt = (reply: typeof picked): typeof picked => ({ ...reply, night: { ...reply.night!, until: "00:00" } });
+        expect(parseAnswers([question], "r-5", pickedText)).toEqual(rebuilt(picked));
+        expect(parseAnswers([question], "r-6", formatAnswers([question], saved))).toEqual(rebuilt(saved));
+    });
+
+    test("is heard by the clock when the half hour is reached, with nobody back", async () => {
+        jest.useFakeTimers();
+        try {
+            let at = Date.parse("2026-11-05T12:00:00Z");
+            jest.setSystemTime(at);
+            const left = at;
+            const clock = nightClock({
+                read: () => Promise.resolve(settingsWith({ on: true })),
+                onSet: () => () => undefined,
+                atEditor: () => [],
+                quietMs: () => at - left,
+                clock: () => at,
+            });
+            let told = 0;
+            const stop = clock.onChange(() => {
+                told += 1;
+            });
+            clock.now();
+            await advanceTimersByTimeAsync(1);
+            const afterRead = told;
+            expect(clock.now()).toBeUndefined();
+            // One timer, for the half hour: the window opens at 23:00, later.
+            expect(jest.getTimerCount()).toBe(1);
+            at += HALF_HOUR;
+            await advanceTimersByTimeAsync(HALF_HOUR);
+            expect(told).toBe(afterRead + 1);
+            expect(clock.now()).toEqual(AWAY);
+            stop();
+            expect(jest.getTimerCount()).toBe(0);
+        } finally {
+            jest.useRealTimers();
+        }
+    });
 });

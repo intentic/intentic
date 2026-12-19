@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CameraSettingsSchema, type WatchEvent, WatchEventSchema, type WatchingSession } from "@intentic/sandbox-contract/schemas/camera";
+import { CAMERA_MAX_WATCH_MINUTES, type WatchEvent, WatchEventSchema, type WatchingSession } from "@intentic/sandbox-contract/schemas/camera";
 import type { AuditEvent } from "@intentic/sandbox-contract/schemas/audit";
 import { waitFor } from "@intentic/testing/bun";
 import sharp from "sharp";
@@ -46,7 +46,7 @@ afterEach(async () => {
     await rm(root, { recursive: true, force: true });
 });
 
-const harness = (settings: Partial<Record<"maxWatchMinutes" | "keepFramesDays", number>> = {}) => {
+const harness = () => {
     const source = fakeBroker();
     const files = watchingFiles(root);
     const audit: AuditEvent[] = [];
@@ -56,7 +56,6 @@ const harness = (settings: Partial<Record<"maxWatchMinutes" | "keepFramesDays", 
     const sessions: WatchingSessions = createWatchingSessions({
         broker: source.broker,
         compare: sharpCompare(),
-        settings: async () => CameraSettingsSchema.parse(settings),
         files,
         audit: (event) => audit.push(event),
         logger: { info: () => undefined, warn: () => undefined },
@@ -174,31 +173,25 @@ test("a change-only session compares against its first frame without keeping it,
 });
 
 test("the switch going off stops it as revoked; a pause is a gap; the time limit stops one by itself", async () => {
-    const { sessions, source, advance } = harness({ maxWatchMinutes: 30 });
+    const { sessions, source, advance } = harness();
     const revoked = await sessions.start({ camera: "rog:default", everySeconds: 1 }, { actor: MEMBER });
     source.opened[0]?.push(START, { type: "paused", wallMs: START_MS + 1_000 }, { type: "resumed", wallMs: START_MS + 4_000 });
     source.opened[0]?.end("revoked", `Turn on "See through its cameras" on rog's card to let this sandbox see through its cameras.`);
     const ended = await settled(sessions, revoked.id, (now) => now.state === "stopped");
     expect(ended.stopReason).toBe("revoked");
     expect((await eventsOf(ended)).map((event) => event.type)).toEqual(["started", "gap", "stopped"]);
-    const limited = await sessions.start({ camera: "rog:default", maxMinutes: 120 }, { actor: MEMBER });
-    // The setting caps what the session asked for.
-    expect(Date.parse(limited.endsAt) - START_MS).toBe(30 * 60_000);
-    advance(30 * 60_000);
+    const limited = await sessions.start({ camera: "rog:default", maxMinutes: 1_000 }, { actor: MEMBER });
+    // The sandbox's limit caps what the session asked for.
+    expect(Date.parse(limited.endsAt) - START_MS).toBe(CAMERA_MAX_WATCH_MINUTES * 60_000);
+    advance(CAMERA_MAX_WATCH_MINUTES * 60_000);
     expect(await settled(sessions, limited.id, (now) => now.state === "stopped")).toMatchObject({ stopReason: "time-limit" });
 });
 
-test("with keepFramesDays at zero a session's frames go as it stops; a refused start keeps nothing", async () => {
-    const { sessions, source } = harness({ keepFramesDays: 0 });
-    const session = await sessions.start({ camera: "rog:default", everySeconds: 1 }, { actor: MEMBER });
-    source.opened[0]?.push(START, frame(1, 0, red));
-    await settled(sessions, session.id, (now) => now.frames === 1);
-    await sessions.stop(session.id, "asked");
-    expect(existsSync(session.framesDir)).toBe(false);
-    expect((await eventsOf(session)).map((event) => event.type)).toEqual(["started", "frame", "note", "stopped"]);
+test("a refused start keeps nothing", async () => {
+    const { sessions, source } = harness();
     source.refuse("rog:default", new CameraRefused(403, "Turn it on."));
     await expect(sessions.start({ camera: "rog:default" }, { actor: MEMBER })).rejects.toEqual(new CameraRefused(403, "Turn it on."));
-    expect(await sessions.list()).toHaveLength(1);
+    expect(await sessions.list()).toHaveLength(0);
 });
 
 test("a session a crash left running is marked stopped at boot, and the sweep removes stopped ones past their days", async () => {

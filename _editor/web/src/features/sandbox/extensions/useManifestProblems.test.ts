@@ -13,10 +13,10 @@ describe(`ManifestProblemsSchema`, () => {
 
     it(`carries a suggestion when the daemon could name one, and tolerates its absence`, () => {
         const [guessed, unguessed] = ManifestProblemsSchema.parse([
-            { path: `a.json`, problems: [{ kind: `unknownKey`, detail: `hashlineEdit`, suggestion: `hashlineEdits` }] },
+            { path: `a.json`, problems: [{ kind: `unknownKey`, detail: `workspaceMapp`, suggestion: `workspaceMap` }] },
             { path: `b.json`, problems: [{ kind: `unknownKey`, detail: `somethingNew` }] },
         ]);
-        expect(guessed?.problems[0]?.suggestion).toBe(`hashlineEdits`);
+        expect(guessed?.problems[0]?.suggestion).toBe(`workspaceMap`);
         expect(unguessed?.problems[0]?.suggestion).toBeUndefined();
     });
 

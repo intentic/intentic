@@ -169,7 +169,7 @@ const codexAnswers = (questions: readonly CodexQuestion[], reply: Extract<AgentR
             }
             // Picked by night hours rather than a person: said beside the pick, since Codex hands the agent picks alone.
             const picks = reply.answers[question.question] ?? [];
-            return [question.id, reply.night?.outcome === "picked" ? [...picks, nightPickedNote(reply.night.until)] : picks];
+            return [question.id, reply.night?.outcome === "picked" ? [...picks, nightPickedNote(reply.night.until, reply.night.away === true)] : picks];
         }),
     );
 

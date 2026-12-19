@@ -20,6 +20,9 @@ import { hoursSpent, paymentRequired } from "./hosted-refusals.js";
 
 // The hosted lane is switched off for the machine's OWNER (hosted-standing.ts): FORBIDDEN, in the suspension's own
 // words, for every act that would start a machine. Checked before anything is settled, counted or built.
+// What a change to a hosted machine reads: never the session, so a sandbox's own change runs on the same steps.
+export type HostedChangeContext = Pick<OrpcContext, "prisma" | "config" | "logger">;
+
 export const requireHostedStanding = async (context: Pick<OrpcContext, "prisma" | "config">, ownerId: string): Promise<void> => {
     try {
         await assertHostedStanding(context.prisma, context.config, ownerId);
@@ -50,7 +53,7 @@ export const keptVersion = async (
 // replacement adopts the sandbox's own app when the provider still holds it, so a machine lost with its disk intact
 // comes back on that disk (hosted.ts adoptHostedApp, 2026-10-05) instead of failing at createApp.
 export const restartOrRebuild = async (
-    context: OrpcContext,
+    context: HostedChangeContext,
     args: HostedProvisionArgs,
     hosted: {
         id: string;
@@ -96,10 +99,15 @@ export const ownedHostedMachine = async (context: OrpcContext, sandboxId: string
 
 /* WHAT A RESTART AND A ROLLBACK BOTH STAND ON: the owner in good standing, the machine stopped (so its stretch settles
  * exactly), and hours left to start it again. Answers the identity its config is composed from: the owner's address,
- * and the machine's own rung, since a change puts back the guest it had, never the one a new machine gets. */
+ * and the machine's own rung, since a change puts back the guest it had, never the one a new machine gets. The owner's
+ * press and (2026-12-19) a hosted sandbox's own change once it is idle (hosted/self-change/) both stand on it. */
 export const stopForChange = async (
-    context: OrpcContext,
-    owned: Awaited<ReturnType<typeof ownedHostedMachine>>,
+    context: HostedChangeContext,
+    owned: {
+        readonly sandbox: { readonly id: string; readonly ownerId: string; readonly token: string };
+        readonly hosted: Awaited<ReturnType<typeof ownedHostedMachine>>[`hosted`];
+        readonly user: { readonly email: string };
+    },
     what: string,
 ): Promise<HostedProvisionArgs> => {
     const { sandbox, hosted, user } = owned;

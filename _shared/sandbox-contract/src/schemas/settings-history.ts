@@ -4,7 +4,8 @@ import { type ModelRole, ROLES_BEFORE_CONTRIBUTIONS } from "../models/model-role
 import { setupsFromRoleLists } from "../models/model-setups.js";
 import { ModelPinSchema, type ModelPin } from "./agent.js";
 import { RESTORE_POINT_KEEP_DAYS_DEFAULT } from "./data-protection.js";
-import type { KeepWarmSettings, RuleSchema } from "./settings.js";
+import type { RuleSchema } from "./settings.js";
+import { LimitPolicySchema, RetryPolicySchema } from "./turn-break.js";
 
 // The conversions the settings shape has had, oldest first: what brings any earlier release's settings to
 // SandboxSettingsSchema. Two documents carry this shape, the daemon's settings.json and a sandbox.toml's [settings]
@@ -46,6 +47,15 @@ const holdsInertRule = (value: unknown): value is readonly unknown[] => Array.is
 const KEEP_WARM_FLAT = ["keepWarm", "keepWarmHours", "keepWarmMinTokens", "keepWarmReserve"] as const;
 const FlatSwitch = z.boolean();
 const FlatNumber = z.number();
+// keep-warm's knobs as the object held them until 2026-12-19, when every one became the sandbox's own decision. Exported so
+// the conversion below, which a release shipped, keeps the text it shipped with.
+export interface KeepWarmSettings {
+    auto: boolean;
+    subagents: boolean;
+    hours: number;
+    minTokens: number;
+    reserve: number;
+}
 const keepWarmObject = fold("folds keepWarm, keepWarmHours, keepWarmMinTokens and keepWarmReserve into one keepWarm object", {
     from: KEEP_WARM_FLAT,
     into: "keepWarm",
@@ -138,6 +148,29 @@ const restorePointsKept = fold("carries restorePointDays into restorePointKeepDa
     },
 });
 
+// Turn breaks follow the mode (2026-12-19, sandbox-mode.ts MODE_TURN_BREAKS). `limitPolicy`, `outagePolicy` and
+// `stopPolicy` held `wait` both where the owner chose to wait and where a save wrote the default, which no reading can
+// tell apart: a stored `wait` follows the mode (which, hands-on, still waits), and any other answer stays the owner's own,
+// in `turnBreaks`. One that does not read is left out, to follow the mode, rather than refusing the whole file.
+const BREAK_KEYS = { limitPolicy: "limit", outagePolicy: "outage", stopPolicy: "stopped" } as const;
+const BREAK_ANSWERS = { limit: LimitPolicySchema, outage: RetryPolicySchema, stopped: RetryPolicySchema } as const;
+const turnBreaksFolded = fold("folds limitPolicy, outagePolicy and stopPolicy into turnBreaks, a stored wait following the mode", {
+    from: ["limitPolicy", "outagePolicy", "stopPolicy"],
+    into: "turnBreaks",
+    applies: (settings) => Object.keys(BREAK_KEYS).some((key) => Object.hasOwn(settings, key)),
+    convert: (fields, settings): JsonObject => {
+        // A file written for both shapes (a definition) keeps what it already says in the new one.
+        const kept: JsonObject = isJsonObject(settings["turnBreaks"]) ? { ...settings["turnBreaks"] } : {};
+        for (const [from, ending] of Object.entries(BREAK_KEYS)) {
+            const answer = BREAK_ANSWERS[ending].safeParse(fields[from as keyof typeof BREAK_KEYS]);
+            if (answer.success && answer.data !== "wait" && !Object.hasOwn(kept, ending)) {
+                kept[ending] = answer.data;
+            }
+        }
+        return kept;
+    },
+});
+
 export const SETTINGS_HISTORY = [
     // Every setting a release since 2026-08-10 had and this one does not (read off the contract lock's history):
     // retired, so passthrough stops carrying them, a definition naming one still applies, and no later setting may
@@ -218,4 +251,58 @@ export const SETTINGS_HISTORY = [
     at("actionRules", spawnRulesRetired),
     // Guidance has one factual form; the prescription experiment is retired (2026-12-15).
     ...dropAll(["guidanceLean", "guidanceLeanHoldout"]),
+    // Settings the engine owns (2026-12-19): each was a switch or a number nobody had a reason to choose differently, or an
+    // A/B experiment's share, which now lives in the daemon's own configuration (agent/run/decide/experiments.ts). The
+    // fold of keep-warm's flat keys above still runs first, so a file from before it converges, then loses the object too.
+    ...dropAll([
+        // The five prompt and tool-loading experiments' switches and every holdout share.
+        "toolSearch",
+        "toolSearchHoldout",
+        "stableSystemPrompt",
+        "stableSystemPromptHoldout",
+        "toolHotSet",
+        "toolHotSetHoldout",
+        "guidanceOnDemand",
+        "guidanceOnDemandHoldout",
+        "meterLine",
+        "meterLineHoldout",
+        "coldTrim",
+        "coldTrimHoldout",
+        "coldTrimMinTokens",
+        "contextPrune",
+        "contextPruneHoldout",
+        "workspaceMapHoldout",
+        "outputHoldout",
+        // Tuning numbers: the hand-off lines, how far a subagent reaches, how long a turn runs, a runner's idle time.
+        "limitMoveCarryUnder",
+        "handoffSummaryOver",
+        "homeFreshOver",
+        "childRerunHorizonHours",
+        "subagentReservePercent",
+        "subagentsAtOnce",
+        "subagentsPerTurn",
+        "subagentDepth",
+        "automationThreadsAtOnce",
+        "turnCapMinutes",
+        "runnerReclaimHours",
+        "hashlineEdits",
+        "remoteIceServers",
+        // Keeping caches warm is decided from the account's remaining allowance.
+        "keepWarm",
+        // The disk's own rules: what the sandbox does under disk pressure.
+        "leanRustBuilds",
+        "rustIncrementalOff",
+        "sharedCargoTargets",
+        "buildOutputIdleHours",
+        "diskReapBelowPercent",
+        // Replaced by the Pipelines extension's own setting of the same name (2026-11-26); the hand-over that carried an
+        // owner's choice into it has had three weeks.
+        "autoRepair",
+        // The camera's two limits were its only settings.
+        "camera",
+    ]),
+    at("gpu", drop("timeoutMinutes")),
+    at("audio", drop("maxListenMinutes")),
+    at("audio", drop("keepRecordingsDays")),
+    turnBreaksFolded,
 ] as const;

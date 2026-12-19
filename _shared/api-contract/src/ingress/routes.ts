@@ -60,6 +60,7 @@ import {
 import { PoolSignalBodySchema, PoolSignalKeySchema, PoolSignalsBodySchema, PoolSignalsSchema } from "./pool-signal-schemas.js";
 import { CompatReportBodySchema, CompatSummarySchema } from "./compat-schemas.js";
 import { SandboxUsageSchema } from "./usage-schemas.js";
+import { HostedBuildStatusSchema, HostedSelfChangeBodySchema, HostedSelfChangedSchema } from "./hosted-self-schemas.js";
 import {
     ShareCommitBodySchema,
     ShareCreateBodySchema,
@@ -172,6 +173,19 @@ export const PLATFORM_INGRESS = {
         input: SleepHeardBodySchema,
         output: SleepHeardSchema,
     },
+    // (2026-12-19) A hosted sandbox taking an update or its approved environment once it is idle (hosted-self-schemas.ts):
+    // the change, and the build it started as it goes. A platform from before these answers 404, and the sandbox waits
+    // for its owner's press as it did.
+    hostedSelfChange: {
+        method: "POST",
+        path: "/sandbox/hosted/self-change",
+        auth: "connect",
+        body: "json",
+        answer: "json",
+        input: HostedSelfChangeBodySchema,
+        output: HostedSelfChangedSchema,
+    },
+    hostedSelfBuild: { method: "GET", path: "/sandbox/hosted/self-build", auth: "connect", body: "none", answer: "json", output: HostedBuildStatusSchema },
     // A row made again for a sandbox the registry has no record of, on its owner's ticket.
     adopt: { method: "POST", path: "/sandbox/adopt", auth: "connect", body: "json", answer: "json", input: AdoptionBodySchema, output: AdoptedSchema },
     // Whether its public address answers, its boot progress and its missing environment.

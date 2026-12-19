@@ -12,6 +12,8 @@ import { errorMessage } from "@intentic/base/errors";
 // Apply only an already-staged update after visible work is idle and a cancellable countdown has allowed queued turns to start.
 // Use the normal Update action with restart-resume and record the automatic swap; reset the in-memory wait on other restarts.
 // Exclude breaking, skipped, preflight-refused, rolled-back/restored or superseded releases: automation must not download during downtime.
+// Under guardrails that ask before a restart (`sandbox.restart`), wait for the press. (2026-12-19) The machine is the
+// connected device's `ic`, or for a hosted sandbox the platform (bootstrap/update-when-quiet.ts, hosted-self-change.ts).
 
 // How often the moment is looked for while an update waits. Turns end at their own pace; a few seconds more cost nothing.
 // Only while one waits (2026-12-07): with nothing to take, a look comes from what can change that (the host's markers
@@ -101,6 +103,8 @@ export interface AutoUpdateActivity {
 export interface HoldFacts {
     readonly activity: AutoUpdateActivity;
     readonly breaking: boolean;
+    // The owner's guardrails ask before this sandbox restarts (`sandbox.restart`, Secure): every update is their press.
+    readonly asks?: boolean | undefined;
     readonly pausedUntil: number | undefined;
     readonly host: string | undefined;
     readonly retryAt: number | undefined;
@@ -110,10 +114,13 @@ export interface HoldFacts {
 }
 
 /** Everything keeping a staged update waiting, the one most likely to last first; empty means now is the moment. */
-export const holdsOf = ({ activity, breaking, pausedUntil, host, retryAt, waitingSince, now }: HoldFacts): AutoUpdateHold[] => {
+export const holdsOf = ({ activity, breaking, asks, pausedUntil, host, retryAt, waitingSince, now }: HoldFacts): AutoUpdateHold[] => {
     const holds: AutoUpdateHold[] = [];
     if (breaking) {
         holds.push({ kind: "consent" });
+    }
+    if (asks === true) {
+        holds.push({ kind: "guardrails" });
     }
     if (pausedUntil !== undefined && pausedUntil > now) {
         holds.push({ kind: "paused", until: pausedUntil });
@@ -149,6 +156,9 @@ export interface AutoUpdateDeps {
     // The swap relayed to the machine, as the Update button relays it (device-reports.ts manageDeviceSandbox).
     readonly relay: (host: string, flow: DeviceSandboxFlow) => AsyncIterable<DeviceFlowLine>;
     readonly restartResume: RestartResume;
+    // Whether the owner's guardrails ask before this sandbox restarts (`sandbox.restart`), read at each look: then the
+    // update waits for a person's press however quiet the sandbox is (2026-12-19, "Secure keeps asking"). Absent, never.
+    readonly asks?: () => boolean;
     // This sandbox's name on its machine.
     readonly slug: string;
     // The state moved: every page is told (the `update` runtime domain), wherever its reader is.
@@ -364,7 +374,7 @@ export const createAutoUpdater = (deps: AutoUpdateDeps): AutoUpdater => {
         }
         const [activity, host] = await Promise.all([deps.activity(), hostNow()]);
         if (stopped) {return;}
-        holds = holdsOf({ activity, breaking: offer.breaking, pausedUntil, host, retryAt: failure?.retryAt, waitingSince, now: now() });
+        holds = holdsOf({ activity, breaking: offer.breaking, asks: deps.asks?.(), pausedUntil, host, retryAt: failure?.retryAt, waitingSince, now: now() });
         if (holds.length > 0 || host === undefined) {
             clearCountdown();
             phase = "waiting";

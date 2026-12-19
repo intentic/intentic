@@ -1,25 +1,32 @@
 # product-health
 
-The Product health rail view: what PostHog finds wrong in your product (errors, firing alerts, health checks, Inbox reports), each with the press that puts an agent on it.
+The Product health board: what PostHog finds wrong in your product (errors, firing alerts, health checks, Inbox reports), each with the press that puts an agent on it. Since 2026-12-19 what it owes you, and what an agent is fixing, are also the Inbox's PostHog findings, and the board opens from their rows rather than from a rail tile of its own.
 
 ```mermaid
 flowchart LR
     posthog["PostHog<br/>REST API"] -->|"a round every 10 min<br/>posthog.ts"| backend["backend<br/>poller · findings · code links"]
     alerts["PostHog error alerts"] -->|"/door/…/hook/&lt;token&gt;<br/>a nudge, body unread"| backend
-    backend -->|"GET /snapshot"| view(["Product health<br/>rail tile + badge"])
+    backend -->|"GET /snapshot"| view(["Product health board<br/>its rows in the Inbox"])
     view -->|"Fix with agent"| backend
     backend -->|"POST /agent as the presser"| agent["Fix conversation<br/>health-&lt;id&gt;"]
     backend -->|"/listeners/posthog/dispatch"| autos["Automations<br/>held to the strangers floor"]
     backend -->|"mark fixed · dismiss · snooze · claim"| posthog
-    tools["agent tools<br/>findings · finding_brief"] --> backend
+    tools["agent tools: the inbox server's<br/>findings · brief → findings · finding_brief"] --> backend
 ```
 
 - Built in, like Pipelines: the view compiles into the web bundle and the backend (`dist/server.js`) is baked into the
   image. It also carries the **PostHog card**, its skill and the CLI's image fragment, which lived in connectors until
   2026-11-27: the daemon serves a connection's credential only to the extension that contributes its card, and this
   backend needs the key to read PostHog. Saved connections kept their id (`cli:posthog`) and resolve here unchanged.
-- The tile appears when the sandbox advertises the Product health backend and has a PostHog connection. Multiple
-  connections share one tile, and each row names its connection.
+- The board is there when the sandbox advertises the Product health backend and has a PostHog connection. Multiple
+  connections share one board, and each row names its connection.
+- **In the Inbox** (2026-12-19, extension API 2.81.0). The browser half registers its findings as the host's PostHog
+  findings (`src/inboxSource.ts`, `api.inbox`): what owes the reader by the board's own rule (`src/owed.ts`) and what an
+  agent is fixing, toned as the tile was, with the board's fix press. A row opens this board with its finding open
+  (`?finding=`). Left out of the Inbox, since none is a problem to act on now: experiments to decide, setup advice,
+  quiet alerts and anything snoozed; the board keeps them. A host without an Inbox draws the board's own tile. The
+  agent tools (`findings`, which narrows by connection with `where`, and `finding_brief`) are reached through the one
+  `inbox` server (`contributes.tools.inbox`), not a server of their own.
 
 ## What a round reads, and what it becomes
 
@@ -77,6 +84,7 @@ the connection and leaves the others standing.
 - [src/server/server.ts](src/server/server.ts): the backend's activation: routes, tools, the door, the run events.
 - [src/server/posthog.ts](src/server/posthog.ts): PostHog's REST API as far as this reads and writes it.
 - [src/server/sources.ts](src/server/sources.ts): what a round read, as findings and their lanes.
+- [src/inboxSource.ts](src/inboxSource.ts): the findings as the Inbox's.
 - [src/server/poller.ts](src/server/poller.ts): one round per connection, its details, code links and transitions.
 - [src/server/joins.ts](src/server/joins.ts): where a finding points: the SDK pin, a frame's file, a release's repository.
 - [src/server/brief.ts](src/server/brief.ts): what an agent is handed, and the fence around users' words.

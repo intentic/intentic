@@ -16,9 +16,10 @@ import { formatClock, formatElapsed } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import ToggleSwitch from "primevue/toggleswitch";
 import { computed, ref } from "vue";
-import { useRouter } from "vue-router";
+import { RouterLink, useRouter } from "vue-router";
 import { useAccess } from "../../../client/sandbox/access/useAccess";
 import { here, page } from "../../../lib/routes/links";
+import { useNightQuestions } from "../../../models/sandbox/guardrails/nightQuestions";
 import { useSandboxSettings } from "../../../models/sandbox/useSandboxSettings";
 import NightRange from "../../../parts/sandbox/NightRange.vue";
 import { settingHash } from "../../../workbench/hub/hubSearch";
@@ -58,8 +59,11 @@ const tip = computed((): Tip | undefined =>
     open.value || night.value === undefined || settings.value === undefined ? undefined : nightTip(night.value, settings.value),
 );
 
-// What a question gets, in the words of the answer the owner chose for their nights.
-const effect = computed(() => (settings.value?.nightHours.questions === `defer` ? t(`agents.boardNight.defer`) : t(`agents.boardNight.decide`)));
+// What a question gets, in the words of the guardrails' answer for the night (models/sandbox/guardrails/nightQuestions.ts),
+// which is where it is changed: the panel links there rather than offering a choice of its own.
+const nightQuestions = useNightQuestions(() => settings.value?.nightHours.questions);
+const effect = computed(() => (nightQuestions.answer.value === `defer` ? t(`agents.boardNight.defer`) : t(`agents.boardNight.decide`)));
+const toGuardrails = computed(() => here(page.sandboxSettings(`guardrails`)));
 
 const begin = (): void => {
     const hours = settings.value?.nightHours;
@@ -116,6 +120,9 @@ const toHours = (): void => {
                 <div class="flex flex-col gap-1">
                     <p class="text-muted">{{ effect }}</p>
                     <p class="text-2xs text-subtle">{{ t(`agents.boardNight.stillAsks`) }}</p>
+                    <RouterLink v-if="nightQuestions.guarded.value" :to="toGuardrails" class="self-start text-2xs text-link hover:underline" @click="open = false">
+                        {{ t(`sandbox.agentProceed.changeInGuardrails`) }}
+                    </RouterLink>
                 </div>
                 <!-- Every night: whether it comes by itself, and its two times. The end time is also the morning that ends a
                      night begun here, so the times stay to hand with the switch off. -->

@@ -36,4 +36,8 @@ test("it names the tools as the runtime spells them, host-camera's doors, the co
     const other = hostCameraGuidance({ runtime: otherRuntime("shell", "intentic_") });
     expect(other).toContain("`intentic_camera_snapshot`");
     expect(other).not.toContain("ToolSearch");
+    // A Claude turn that starts without them is pointed at their loader instead.
+    const held = hostCameraGuidance({ runtime: CLAUDE_CODE_RUNTIME, reachLoaders: ["camera"] });
+    expect(held).toContain("`mcp__reach__camera` loads them for the rest of the turn.");
+    expect(held).not.toContain("ToolSearch");
 });

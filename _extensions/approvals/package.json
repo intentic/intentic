@@ -1,7 +1,7 @@
 {
     "name": "@intentic/ext-approvals",
     "version": "1.0.0",
-    "description": "Approvals — the inbox of things the agent prepared and may not do until you say yes: posts to publish, actions to carry out, automations held at the door. A first-party intentic extension",
+    "description": "Posts & actions — the board of things the agent prepared and may not do until you say yes (posts to publish, actions to carry out, automations held at the door, hook sets), each waiting one also an ask on the editor's Asks page. A first-party intentic extension",
     "license": "MIT",
     "private": true,
     "type": "module",

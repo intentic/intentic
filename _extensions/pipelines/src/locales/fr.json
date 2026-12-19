@@ -20,7 +20,11 @@
         "push": "correctif intégré : faites commit et push",
         "releaseAgain": "correctif intégré : publiez une nouvelle version pour le vérifier",
         "outside": "demande une étape hors du dépôt",
-        "stalled": "correctif poussé, rien ne le vérifie"
+        "stalled": "correctif poussé, rien ne le vérifie",
+        "branchFails": "{branch} échoue",
+        "workflowFails": "{workflow} échoue sur {branch}",
+        "releaseFails": "La version {branch} a échoué",
+        "runGone": "Cette exécution n'est plus sur le tableau. Ouvrez Pipelines pour la réparer depuis là."
     },
     "mainFailure": {
         "autoFixAgent": "Agent de correction auto",

@@ -1,3 +1,4 @@
+import { turnBreakOf } from "@intentic/sandbox-contract/schemas/sandbox-mode";
 import { type SandboxSettings, SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
 import type { WallAnswers } from "./conversation-next.js";
 import type { Postures } from "../registry/agents-store.js";
@@ -6,7 +7,7 @@ import type { Postures } from "../registry/agents-store.js";
 // the card must follow the moment Settings changes them, as the resume pass does (resume-nudges.ts). Read here once and
 // again on every write, since a card is projected synchronously and the settings store answers only asynchronously.
 
-type Defaults = Pick<SandboxSettings, "limitPolicy" | "memoryPolicy" | "memoryKillPolicy">;
+type Defaults = Pick<SandboxSettings, "mode" | "turnBreaks" | "memoryPolicy" | "memoryKillPolicy">;
 
 /** The sandbox's settings as the registry follows them: a read that answers undefined when it failed, and every write. */
 export interface WallAnswersSource {
@@ -21,7 +22,8 @@ export interface WallAnswersFollower {
     readonly follow: (changed: () => void) => Promise<void>;
 }
 
-const answersIn = (settings: Defaults): WallAnswers => ({ limit: settings.limitPolicy, memory: settings.memoryPolicy, memoryKill: settings.memoryKillPolicy });
+// A spent limit's answer follows the mode unless the owner set one apart (sandbox-mode.ts turnBreakOf).
+const answersIn = (settings: Defaults): WallAnswers => ({ limit: turnBreakOf(settings, "limit"), memory: settings.memoryPolicy, memoryKill: settings.memoryKillPolicy });
 
 // Without a source (a fixture), the schema's own defaults answer, as an unwritten settings file does.
 export const wallAnswersFollower = (source: WallAnswersSource | undefined): WallAnswersFollower => {

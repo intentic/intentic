@@ -82,14 +82,6 @@ describe("FileDrafts", () => {
         expect(drain(drafts.settled("bash"))).toEqual([]);
     });
 
-    it("streams the hashline tools' whole-file write by its own path key", () => {
-        const drafts = new FileDrafts(CWD, () => 0);
-        drafts.start(undefined, 0, { type: "tool_use", id: "h1", name: "mcp__hashline__write" });
-        expect(drain(drafts.delta(undefined, 0, `{"path":"src/a.ts","content":"export {}"}`))).toEqual([
-            { kind: "file_draft", callId: "h1", path: "src/a.ts", op: "write", at: 0, text: "export {}" },
-        ]);
-    });
-
     it("stops at the cap, saying so once, and streams nothing after", () => {
         let now = 0;
         const drafts = new FileDrafts(CWD, () => now);

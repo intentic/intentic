@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { Button } from "@intentic/ui";
+import { KEEP_WARM_RESERVE_PERCENT } from "@intentic/sandbox-contract/schemas/keep-warm";
 import { useNow } from "@intentic/ui/async";
 import { formatClock, formatTokens } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
-import { useSandboxSettings } from "../../models/sandbox/useSandboxSettings";
 import { useOperation } from "../../workbench/operations/operations";
 import { agentWork } from "../../models/fleet/agentActions";
 import { turnInFlight } from "../../models/agent-status/agentStatus-standing";
@@ -19,7 +19,6 @@ const props = defineProps<{ agent: CacheStanding & { readonly id: string } }>();
 const emit = defineEmits<{ done: [] }>();
 
 const { setKeepWarm } = useAgents();
-const { settings } = useSandboxSettings();
 const now = useNow(() => true);
 
 const cache = computed(() => props.agent.promptCache);
@@ -28,7 +27,7 @@ const ended = computed(() => props.agent.keepWarm?.ended);
 const offered = computed(() => warmOffer(props.agent, now.value));
 const choices = computed(() => (cache.value === undefined || !offered.value ? [] : warmChoices(cache.value, now.value)));
 const tokens = computed(() => (props.agent.contextTokens === undefined ? t(`agents.keepWarm.everything`) : formatTokens(props.agent.contextTokens)));
-const reserve = computed(() => 100 - (settings.value?.keepWarm.reserve ?? 15));
+const reserve = 100 - KEEP_WARM_RESERVE_PERCENT;
 
 // What a hold does, priced in the unit the reader can check on the usage page: how often, and at what rate.
 const explain = computed(() =>

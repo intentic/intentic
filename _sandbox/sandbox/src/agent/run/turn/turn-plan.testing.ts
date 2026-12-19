@@ -148,9 +148,9 @@ export const servicesWith = (overrides: Partial<Services> = {}): Services =>
         // The account pick records each change of an account's verdict at info (state-log.ts); a plan test asserting
         // notes has no opinion about that line.
         logger: unstubbed<Services["logger"]>("logger", { debug: () => {}, info: () => {}, warn: () => {} }),
-        // Schema defaults, what an unconfigured workspace reads; settings compose above the provider split, so even a
-        // soon-to-refuse turn reaches this first.
-        sandboxSettings: unstubbed<Services["sandboxSettings"]>("sandboxSettings", { get: async () => SandboxSettingsSchema.parse({}) }),
+        // Schema defaults, what an unconfigured workspace reads, but for night hours, which the suite's own clock would switch
+        // on and off; settings compose above the provider split, so even a soon-to-refuse turn reaches this first.
+        sandboxSettings: unstubbed<Services["sandboxSettings"]>("sandboxSettings", { get: async () => SandboxSettingsSchema.parse({ nightHours: { on: false } }) }),
         // The owner's guardrails as Secure with nothing set, read on every turn: what every gate asked before they existed, so
         // a suite about something else plans as it always did. A suite about the posture passes its own.
         guardrails: createGuardrailsService({ store: memoryGuardrails({ posture: "secure" }) }),

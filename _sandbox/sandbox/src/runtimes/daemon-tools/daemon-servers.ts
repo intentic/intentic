@@ -41,6 +41,7 @@ import type { Services } from "../../composition.js";
 import { conversationProfile } from "../../conversations/registry/agents-store.js";
 import { deliverWake } from "../../seams/wake-delivery.js";
 import { pageMediaKeyPath } from "../../workspace/files/stored/stored-page-media.js";
+import { outputHoldout } from "../../agent/run/decide/experiments.js";
 
 // The daemon's own tools for a runtime that is not the Claude Code loop: the same servers that loop mounts in-process
 // (harness-servers.ts, agent.ts), built for this turn, held to the same role decisions, and served through the MCP door
@@ -250,7 +251,7 @@ export const daemonServersFor = (deps: DaemonServersDeps, turn: DaemonServersTur
                           server: sealedDoor(heldDoor(sdkServerDoor(config), relay), name, relay.mark, {
                               logsDir: join(deps.config.historyRoot, "logs"),
                               spec: turn.settings.outputCleaners,
-                              holdout: turn.settings.outputHoldout,
+                              holdout: outputHoldout(),
                               conversationId: input.conversationId,
                           }),
                       },

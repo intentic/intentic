@@ -67,6 +67,7 @@ import { provideAccountNudge } from "../accounts/accountNudge";
 import ChatPaneStatus from "./ChatPaneStatus.vue";
 import ChatRoleMenu from "../roles/ChatRoleMenu.vue";
 import ChatSubagentBar from "./subagent/ChatSubagentBar.vue";
+import ComposerStrips from "../composer/strips/ComposerStrips.vue";
 import { agentDisplayTitle } from "../../../models/agent-status/agentStatus-meta";
 import { agentSeed } from "../../../models/fleet/useAgents-actions";
 import { summonChat } from "../../../models/conversations/run/summon";
@@ -158,6 +159,8 @@ const subagentOf = computed(() => {
     const parent = parentCardOf(card.value, agentById);
     return parent === undefined || card.value === undefined || writesTo(props.conversation) ? undefined : { parent, child: card.value };
 });
+// Whether the box itself is drawn: not where the subagent bar or a reader's read-only line stands in its place.
+const composing = computed(() => subagentOf.value === undefined && readOnly.value === undefined);
 // Back to the parent, in this chat's own column: the child was a look, and the column goes back to whose it is.
 const backToParent = (): void => {
     const parent = subagentOf.value?.parent;
@@ -557,24 +560,46 @@ const laterPanel = ref<InstanceType<typeof ComposerSendLater>>();
                     <Notice v-if="denied" tone="danger">{{ t(`chat.chatPane.googleAccountNoAccess`) }}</Notice>
                     <Notice v-else-if="blocked" tone="info" icon="clock">{{ t(`chat.chatPane.chatAvailableAfterSandbox`) }}</Notice>
                     <template v-if="!blocked">
-                        <!-- Whether this chat can send: the account gate, the trial, the privacy shield, a credential to renew (ChatPaneNotices). -->
-                        <ChatPaneNotices />
-                        <!-- THE DOCK: a line each to press, in one frame and in its order (ChatPaneDock): the turn that stopped and the way on
-                             (ChatContinueStrip), or out of a wall a press would only hit again (ChatWayOutStrip), a subagent's bar carrying its own. -->
-                        <ChatPaneDock :quick="strip" :can-drive="!readOnly" @approve="approvePlan()" @keep-planning="keepPlanning()">
-                            <ChatWayOutStrip v-if="wayOut !== undefined && !subagentOf && !strip && !readOnly" :way-out="wayOut" />
-                            <ChatContinueStrip
-                                v-if="!subagentOf && !strip && !readOnly"
-                                :visible="continueStrip && wayOut === undefined"
-                                :ready="pickUpPressable"
-                                :enter-continues="continueOffer"
-                                :spent-until="spentUntil"
-                                :at-reopen="atReopen"
-                                @continue="continueTurn"
-                                @continue-at-reopen="continueAtReopen"
-                                @continued="pin()"
-                            />
-                        </ChatPaneDock>
+                        <!-- THE STRIPS OVER THE BOX, one at a time by priority with a quiet "2 more" over it (ComposerStrips,
+                             composerStrips.ts): each strip still decides for itself whether it has anything to say. -->
+                        <ComposerStrips>
+                            <!-- An armed edit, and the two ways out of it. -->
+                            <template #edit><ChatEditNotice v-if="composing" /></template>
+                            <!-- What a `/` command the composer answered itself says back (ChatCommandResult). -->
+                            <template #command><ChatCommandResult v-if="composing" /></template>
+                            <!-- THE DOCK: a line each to press, in one frame and in its order (ChatPaneDock): the turn that stopped and the way on
+                                 (ChatContinueStrip), or out of a wall a press would only hit again (ChatWayOutStrip), a subagent's bar carrying its own. -->
+                            <template #dock>
+                                <ChatPaneDock :quick="strip" :can-drive="!readOnly" @approve="approvePlan()" @keep-planning="keepPlanning()">
+                                    <ChatWayOutStrip v-if="wayOut !== undefined && !subagentOf && !strip && !readOnly" :way-out="wayOut" />
+                                    <ChatContinueStrip
+                                        v-if="!subagentOf && !strip && !readOnly"
+                                        :visible="continueStrip && wayOut === undefined"
+                                        :ready="pickUpPressable"
+                                        :enter-continues="continueOffer"
+                                        :spent-until="spentUntil"
+                                        :at-reopen="atReopen"
+                                        @continue="continueTurn"
+                                        @continue-at-reopen="continueAtReopen"
+                                        @continued="pin()"
+                                    />
+                                </ChatPaneDock>
+                            </template>
+                            <!-- Whether this chat can send: the account gate, the trial, the privacy shield, a credential to renew (ChatPaneNotices). -->
+                            <template #gate><ChatPaneNotices /></template>
+                            <!-- A fresh session not sent yet: whose work it opens on, what it is for, and the way back to a plain chat. -->
+                            <template #fresh><ChatFreshDraft v-if="composing && !strip" /></template>
+                            <!-- What waits for the next turn: the conversation's queue, the same in every window. What the queue holds is drawn
+                                 at the transcript's foot (ChatPaneTurns); with no transcript, here, a line each. -->
+                            <template #queue>
+                                <ChatHeldMessages v-if="composing && strip" compact />
+                                <ChatQueue v-if="composing" />
+                            </template>
+                            <!-- A new chat while this machine is busy and another of the owner's has room: the offer, or the move already made (ChatFleetSuggestion). -->
+                            <template #fleet><ChatFleetSuggestion v-if="composing && !strip" :conversation="conversation" @placed="flash(`placement`)" /></template>
+                            <!-- What the runtime's extensions show while the turn runs: a status line each, gone when it ends (ChatAgentStatus). -->
+                            <template #status><ChatAgentStatus v-if="!strip && !subagentOf" /></template>
+                        </ComposerStrips>
                         <!-- A spawned subagent's chat: the bar in the composer's place, whose each press is the parent's, a stop, or the continue that undoes one. -->
                         <ChatSubagentBar
                             v-if="subagentOf"
@@ -588,25 +613,8 @@ const laterPanel = ref<InstanceType<typeof ComposerSendLater>>();
                             @continue="continueTurn()"
                             @write="writeTo(conversation)"
                         />
-                        <template v-else-if="readOnly">
-                            <ChatAgentStatus v-if="!strip" />
-                            <AccessNote :reason="readOnly" :place="t(`shared.chat`)" class="px-1 py-1.5" />
-                        </template>
+                        <AccessNote v-else-if="readOnly" :reason="readOnly" :place="t(`shared.chat`)" class="px-1 py-1.5" />
                         <template v-else>
-                            <!-- What the queue holds is drawn at the transcript's foot (ChatPaneTurns); with no transcript, here, a line each. -->
-                            <ChatHeldMessages v-if="strip" compact />
-                            <!-- What waits for the next turn: the conversation's queue, the same in every window. -->
-                            <ChatQueue />
-                            <!-- An armed edit, and the two ways out of it. -->
-                            <ChatEditNotice />
-                            <!-- What a `/` command the composer answered itself says back (ChatCommandResult). -->
-                            <ChatCommandResult />
-                            <!-- A fresh session not sent yet: whose work it opens on, what it is for, and the way back to a plain chat. -->
-                            <ChatFreshDraft v-if="!strip" />
-                            <!-- What the runtime's extensions show while the turn runs: a status line each, gone when it ends (ChatAgentStatus). -->
-                            <ChatAgentStatus v-if="!strip" />
-                            <!-- A new chat while this machine is busy and another of the owner's has room: the offer, or the move already made (ChatFleetSuggestion). -->
-                            <ChatFleetSuggestion v-if="!strip" :conversation="conversation" @placed="flash(`placement`)" />
                             <!-- The whole box changes standing when the agent's voice is armed (.composer-voice); being in this mode by accident is the one mistake worth painting. -->
                             <form
                                 ref="composerForm"
@@ -763,8 +771,9 @@ const laterPanel = ref<InstanceType<typeof ComposerSendLater>>();
                                             </button>
 
                                             <ComposerStartPill :start="startFrom" :conversation="conversation" :ride="inRow.startFrom" :fallback="morePill ?? composerForm" />
-                                            <!-- Whether the conversation starts private, before its first message only (ComposerSealPill). -->
-                                            <ComposerSealPill :conversation="conversation" />
+                                            <!-- Whether the conversation starts private, before its first message only (ComposerSealPill): on the
+                                                 row once pressed away from the house's start, in More while it follows it (composerMore.ts). -->
+                                            <ComposerSealPill v-if="inRow.seal" :conversation="conversation" />
                                             <!-- Role: who the chat is to the outside world. -->
                                             <button
                                                 v-if="inRow.role"

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import {
+    NIGHT_AWAY_MINUTES,
     nightByHandUntil,
     type NightHours,
     NightHoursSchema,
@@ -12,21 +13,32 @@ import { useNow } from "@intentic/ui/async";
 import { formatClock } from "@intentic/ui/format";
 import ToggleSwitch from "primevue/toggleswitch";
 import { computed } from "vue";
+import { RouterLink } from "vue-router";
+import { here, page } from "../../../../lib/routes/links";
+import { useNightQuestions } from "../../../../models/sandbox/guardrails/nightQuestions";
 import { useSandboxSettings } from "../../../../models/sandbox/useSandboxSettings";
 import NightRange from "../../../../parts/sandbox/NightRange.vue";
 import { useT } from "@intentic/ui/i18n";
 
-// THE OWNER'S NIGHT (settings `nightHours`, contract schemas/night-hours.ts). Set on purpose and off until then: while it
-// lasts and nobody is at the editor, an agent's own question no longer parks its turn until morning. The hours are read
+// THE OWNER'S NIGHT (settings `nightHours`, contract schemas/night-hours.ts). On from 23:00 to 07:00 until the owner moves
+// or switches it off: while it lasts and nobody is at the editor, an agent's own question no longer parks its turn until
+// morning; so does half an hour with nobody at the editor, at any hour, which only the switch's own line says. The rows are
+// read from settings, and only once they are read: a page still loading says nothing about the switch, since the file
+// may hold either answer. The hours are read
 // on the sandbox's clock, the Clock row beside this group, which is named here only when it is not the reader's own.
 // What a question gets is one answer with two values, the chosen one's consequence said under it rather than hidden in
 // a tooltip, since it is the part a reader has to believe before switching this on.
+// WHO ANSWERS IT (2026-12-19): the guardrails, as every other "does an agent stop for you" answer is (use case
+// `agents.nightQuestions`: Comfort goes with the agent's pick, Secure saves it for morning). This row says what is in
+// force and links there. The value this file kept (`nightHours.questions`) still holds a question for morning where it
+// says so (contract night-hours.ts `nightQuestionsBy`); the Guardrails page lists it as an exception to remove. A sandbox
+// older than that use case still reads the value here, so it keeps its own choice.
 
 const t = useT();
 
 const { settings, patch, refusal } = useSandboxSettings();
 
-const night = computed((): NightHours => settings.value?.nightHours ?? NightHoursSchema.parse({}));
+const night = computed((): NightHours => settings.value?.nightHours ?? { ...NightHoursSchema.parse({}), on: false });
 // The four fields travel as one object, so every row writes the whole of it back.
 const patchNight = (change: Partial<NightHours>): void => patch({ nightHours: { ...night.value, ...change } });
 
@@ -62,19 +74,21 @@ const QUESTION_OPTIONS = computed(() => [
     { label: t(`sandbox.agentNightHours.decide`), value: `decide` },
     { label: t(`sandbox.agentNightHours.defer`), value: `defer` },
 ]);
+const { guarded, answer } = useNightQuestions(() => night.value.questions);
 const questions = computed<NightQuestions>({
-    get: () => night.value.questions,
+    get: () => answer.value ?? night.value.questions,
     set: (value) => patchNight({ questions: value }),
 });
 // What the chosen answer does, under the choice; what night hours never answer is the group's own note below it.
 const questionsNote = computed(() =>
     questions.value === `decide` ? t(`sandbox.agentNightHours.decideBrief`) : t(`sandbox.agentNightHours.deferBrief`),
 );
+const questionsWord = computed(() => (questions.value === `decide` ? t(`sandbox.agentNightHours.decide`) : t(`sandbox.agentNightHours.defer`)));
 </script>
 
 <template>
     <RowGroup data-setting="agent-night-hours" :label="t(`sandbox.agentNightHours.group`)">
-        <Row icon="moon" :title="t(`sandbox.agentNightHours.keep`)" :description="t(`sandbox.agentNightHours.keepNote`)">
+        <Row icon="moon" :title="t(`sandbox.agentNightHours.keep`)" :description="t(`sandbox.agentNightHours.keepNote`, { minutes: NIGHT_AWAY_MINUTES })">
             <template #control>
                 <ToggleSwitch :model-value="night.on" :disabled="settings === undefined" @update:model-value="(on: boolean) => patchNight({ on })" />
             </template>
@@ -96,7 +110,20 @@ const questionsNote = computed(() =>
                     <NightRange :hours="night" :disabled="settings === undefined" @change="patchNight" />
                 </template>
             </Row>
-            <Row icon="comments" :title="t(`sandbox.agentNightHours.questions`)" :description="questionsNote">
+            <Row
+                v-if="guarded"
+                data-night-questions="guardrails"
+                icon="comments"
+                :title="t(`sandbox.agentNightHours.questions`)"
+                :description="t(`sandbox.agentNightHours.fromGuardrails`, { answer: questionsWord, brief: questionsNote })"
+            >
+                <template #control>
+                    <Button :as="RouterLink" :to="here(page.sandboxSettings(`guardrails`))" size="small" tier="quiet">
+                        {{ t(`sandbox.agentProceed.changeInGuardrails`) }}
+                    </Button>
+                </template>
+            </Row>
+            <Row v-else icon="comments" :title="t(`sandbox.agentNightHours.questions`)" :description="questionsNote">
                 <template #control>
                     <SegmentedControl
                         v-model="questions"

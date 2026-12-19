@@ -9,9 +9,9 @@ test("a prune runs only while no turn does and the agents' dockerd is running", 
     expect(shouldPruneDocker(0, false)).toBe(false);
 });
 
-test("stopped containers past a day, dangling images past three days and build cache past 5 GB, never a tagged image, volume or network", () => {
+test("stopped containers past a day that no compose stack owns, dangling images past three days and build cache past 5 GB, never a tagged image, volume or network", () => {
     expect(DOCKER_PRUNES).toEqual([
-        { what: "containers", args: ["container", "prune", "--force", "--filter", "until=24h"] },
+        { what: "containers", args: ["container", "prune", "--force", "--filter", "until=24h", "--filter", "label!=com.docker.compose.project"] },
         { what: "images", args: ["image", "prune", "--force", "--filter", "until=72h"] },
         { what: "build cache", args: ["builder", "prune", "--force", "--max-used-space", "5GB"] },
     ]);

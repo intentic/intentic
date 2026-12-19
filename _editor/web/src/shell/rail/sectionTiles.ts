@@ -4,6 +4,9 @@ import { useT } from "@intentic/ui/i18n";
 import { computed, type ComputedRef, type Ref } from "vue";
 import { useTier } from "../../client/sandbox/useTier";
 import { extensionsLoaded } from "../../extension-host/loader";
+import { asksClaim } from "../../features/asks/askSources";
+import { useAsks } from "../../features/asks/useAsks";
+import { inboxClaims } from "../../features/inbox/inboxSources";
 import { runBadgeOf } from "../../features/run/runBadge";
 import { useRunLanes } from "../../features/run/useRunLanes";
 import { devicesWorking } from "../../models/sandbox/devices/deviceWork";
@@ -21,7 +24,7 @@ import { outgoingMark, outgoingSummary } from "../../models/workspace/push/outgo
 import {
     type ActiveExtension,
     activationBadge,
-    DEVICES_VIEW_ID,
+    ASKS_VIEW_ID,
     detectActivations,
     MESSAGES_VIEW_ID,
     extensionPath,
@@ -97,24 +100,21 @@ function useWorkspaceBadge(): ComputedRef<ViewBadge | undefined> {
     });
 }
 
-// THE MACHINES THIS SANDBOX REACHES, tiled like Devices in a local window (the same glyph, name and corners):
-// a place to go, the count of ports another of your sandboxes took, and the turning mark while one of them is being
-// worked on. A signal tile (registry.ts): kept by a pin, and on the rail by itself while it badges, since an agent
-// update outlives the page that pressed it by a minute or more (models/sandbox/devices/deviceWork.ts).
-function useDevicesTile(): ComputedRef<SectionTile> {
+// THE MACHINES THIS SANDBOX REACHES, said on the Connections door (2026-12-19; a Devices tile of its own until then, which
+// the Connections page's Devices filter replaced): the count of ports another of your sandboxes took, and the turning mark
+// while one of the machines is being worked on, since an agent update outlives the page that pressed it by a minute or
+// more (models/sandbox/devices/deviceWork.ts).
+export function useConnectionsBadge(): ComputedRef<ViewBadge | undefined> {
     const t = useT();
     const { heldPorts } = useSyncHealth();
-    const devicesBadge = (held: number, running: string | undefined): ViewBadge | undefined => {
+    return computed<ViewBadge | undefined>(() => {
+        const held = heldPorts.value.length;
+        const running = devicesWorking();
         if (held === 0) {
             return running === undefined ? undefined : { running };
         }
         const count: ViewBadge = { count: held, tone: `info`, tooltip: t(`shell.shellDesktop.portsTaken`, { count: held }, held) };
         return running === undefined ? count : { ...count, running };
-    };
-    return computed<SectionTile>(() => {
-        const tile: SectionTile = { id: DEVICES_VIEW_ID, to: here(page.devices()), label: t(`sandbox.words.devicesSection`), icon: `desktop` };
-        const badge = devicesBadge(heldPorts.value.length, devicesWorking());
-        return badge === undefined ? tile : { ...tile, badge };
     });
 }
 
@@ -127,7 +127,8 @@ function useMessagesTile(): ComputedRef<SectionTile | undefined> {
     const { isGuest } = useTier();
     const { tab } = useMessagesBadges();
     return computed<SectionTile | undefined>(() => {
-        if (isGuest.value || !messagesServed()) {
+        // compat(daemon<1.433.0): GET /s2s/threads; without it the page still lists the links' tasks waiting for a yes.
+        if (isGuest.value || (!messagesServed() && tab.value === 0)) {
             return undefined;
         }
         const tile: SectionTile = { id: MESSAGES_VIEW_ID, to: here(page.messages()), label: t(`sandbox.messages.view.title`), icon: `users` };
@@ -145,26 +146,31 @@ function useRunBadge(shown: Ref<boolean>): ComputedRef<ViewBadge | undefined> {
     return computed(() => (shown.value ? runBadgeOf(lanes.value) : undefined));
 }
 
-// EVERY SECTION TILE, ranked by RAIL_GROUPS: the core sections (Agents, the Workspace, Messages, Devices for a shipping tier), then
+// EVERY SECTION TILE, ranked by RAIL_GROUPS: the core sections (Agents, the Workspace, Messages), then
 // one tile per rail-surface extension activation, less whatever this reader cannot open. `leading` is a shell's own
 // extra (the desktop's docked Chat tile), ranked with the rest. Which of these a rail draws is the rail's business: the
 // desktop's and the phone's both keep only what is pinned, permanent or badging (railSplit.ts), the rest behind More.
 export function useSectionTiles(leading: () => readonly SectionTile[] = () => []) {
     const { panels, loaded: panelsRead } = usePanels();
     const { capabilities, loaded: capabilitiesRead } = useCapabilities();
-    // Devices is ship-tier only: the hub withholds the section below maintainer, where the daemon refuses what it is for.
+    // Run's count is ship-tier only: below maintainer the daemon refuses what it is for.
     const { canShip } = useTier();
     // The audience's words for the core tiles that have maker names (Files); Agents keeps its own.
     const words = useVocabulary();
     const workspaceBadge = useWorkspaceBadge();
-    const devicesTile = useDevicesTile();
     const messagesTile = useMessagesTile();
     const activations = computed(() => detectActivations(panels.value, capabilities.value));
     // Run is ship-tier work (it starts programs on the owner's computers), so only that tier pays for its count.
     const runShown = computed(() => canShip.value && activations.value.some(({ extension }) => extension.id === RUN_VIEW_ID));
     const runBadge = useRunBadge(runShown);
+    // THE ASKS TILE'S BADGE (features/asks/): what waits on a person that no other tile counts, read off the stores the
+    // shell already holds, whether the tile is on the rail or behind More, since the badge is what brings it on.
+    const { badge: asksBadge } = useAsks();
     const railTile = (active: ActiveExtension): SectionTile => {
         const tile = extensionTile(active);
+        if (active.extension.id === ASKS_VIEW_ID) {
+            return asksBadge.value === undefined ? tile : { ...tile, badge: asksBadge.value };
+        }
         return active.extension.id === RUN_VIEW_ID && runBadge.value !== undefined ? { ...tile, badge: runBadge.value } : tile;
     };
     const tiles = computed<readonly SectionTile[]>(() => {
@@ -181,10 +187,11 @@ export function useSectionTiles(leading: () => readonly SectionTile[] = () => []
                 agents,
                 workspaceBadge.value === undefined ? workspace : { ...workspace, badge: workspaceBadge.value },
                 ...(messagesTile.value === undefined ? [] : [messagesTile.value]),
-                ...(canShip.value ? [devicesTile.value] : []),
                 ...activations.value
-                    // Only rail-surface extensions get a tile; per-repo panels open from the Workspace tree instead.
-                    .filter(({ extension }) => extension.surface === `rail`)
+                    // Only rail-surface extensions get a tile; per-repo panels open from the Workspace tree instead. A view
+                    // that is an Inbox source's detail opens from the Inbox's rows (features/inbox/), and an Asks source's
+                    // from the Asks page (features/asks/), not a tile of its own.
+                    .filter(({ extension, owner }) => extension.surface === `rail` && !inboxClaims(owner, extension.id) && !asksClaim(owner, extension.id))
                     .map(railTile),
             ]
                 // A section this reader cannot open belongs on no rail and in no menu.

@@ -2,8 +2,8 @@ import { formatDayMonth, timeAgo } from "@intentic/extension-ui/format";
 import { t } from "./i18n.js";
 import type { ShareLink, ShareLinksList } from "./useShareLinks";
 
-// What one row of the Shared links list says, and what the list says about making links at all. Pure, so the states
-// are tested without a mount (sharedLinkRows.test.ts).
+// What a snapshot link's row in the Shared list says, and what the list says about making links at all. Pure, so the
+// states are tested without a mount (sharedLinkRows.test.ts).
 
 // The glyphs the editor's Share dialog marks each answer with (models/share-links/shareLinkWords.ts): one vocabulary,
 // copied here since an extension imports nothing from the app.
@@ -62,9 +62,13 @@ export interface ListNote {
     readonly tone: `default` | `warning`;
 }
 
-/** Why no link can be made now, said in the list where its links would be; undefined while links can be made. */
+/**
+ * Why no snapshot can be made now, said in the list where its links are; undefined while one can be made. A sandbox with
+ * no platform and no links has never had one and never will, so it is not told so each visit; links it has, or a platform
+ * only out of reach, are.
+ */
 export const noteOf = (list: ShareLinksList): ListNote | undefined => {
-    if (list.available) {
+    if (list.available || (list.links.length === 0 && list.unavailable !== `unreachable`)) {
         return undefined;
     }
     switch (list.unavailable) {
@@ -76,12 +80,3 @@ export const noteOf = (list: ShareLinksList): ListNote | undefined => {
             return { text: t(`sharedLinks.noPlatform`), tone: `default` };
     }
 };
-
-/** A sandbox with no platform has never had a link and never will: the section stays away rather than say so each visit. */
-export const listShown = (list: ShareLinksList): boolean => list.links.length > 0 || list.available || list.unavailable === `unreachable`;
-
-/** Whether a press may act on the link: one held after a report waits on the platform's people, not on Update. */
-export const changeable = (link: ShareLink): boolean => link.state !== `held`;
-
-/** Whether its address still opens anything worth copying. */
-export const copyable = (link: ShareLink): boolean => link.state !== `expired` && link.state !== `removed`;

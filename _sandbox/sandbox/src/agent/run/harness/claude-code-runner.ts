@@ -47,9 +47,8 @@ import { coinedTokenHooks } from "../../../privacy/gateway/coined-calls.js";
 import { jsExecutionServer } from "../../../execution/js-tool.js";
 import { toolLoadingOf } from "../../../engines/tool-loading.js";
 import { JS_TOOL_ALIAS, JS_TOOL_NAME } from "../../../seams/js-tool-names.js";
-import { mcpServersOf } from "../../tools/agent-tools.js";
 import { serversIn } from "../../tools/dialect/sdk-listing-dialect.js";
-import { devicesOnDemand, sessionHandle } from "./devices-on-demand.js";
+import { sessionHandle, startingServersOf } from "./devices-on-demand.js";
 import { agentShellBusy, bashTmuxHooks, tmuxRunEnabled, withTerminalHandoff } from "../../tools/agent-terminals.js";
 import { sessionOfShell, terminalHelpServer } from "../../../terminal/terminal-help.js";
 import { EventQueue } from "../event-queue.js";
@@ -155,14 +154,6 @@ const cleanerEnv = (request: HarnessRequest): Record<string, string> => {
     };
 };
 
-// The three env vars the CLI reads for delegation ceilings; the only way to move them since they aren't SDK options.
-// Absent emits nothing, so the CLI's own default stands.
-const subagentEnv = (request: HarnessRequest): Record<string, string> => ({
-    ...opt("CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS", request.policy.subagentsAtOnce?.toString()),
-    ...opt("CLAUDE_CODE_MAX_SUBAGENTS_PER_SESSION", request.policy.subagentsPerTurn?.toString()),
-    ...opt("CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH", request.policy.subagentDepth?.toString()),
-});
-
 // What an anchored turn's processes need told about where they run: a plain namespace hands tmux-run the daemon's own
 // namespace to reach the shared server from; a fenced turn's sandbox names its own server, temp and log dirs; an agent
 // domain names the pane door its tmux-run asks instead (terminal/pane-door.ts), and no terminal log dir, since the
@@ -195,7 +186,6 @@ const turnEnv = (request: HarnessRequest) => ({
     // Output-cleaner spec/holdout the Bash to tmux-run pipeline reads.
     ...cleanerEnv(request),
     // Delegation ceilings this turn overrides, if any, on top of the harness defaults.
-    ...subagentEnv(request),
     // The CLI features the prompt and the chat depend on, and whether a safety stop may swap the model (pinned-env.ts).
     ...PINNED_ENV,
     ...refusalEnv(request.policy.safeguardFallback === true),
@@ -859,10 +849,8 @@ export async function* runAgent(
     const writing = new Map<string, RequestDocument>();
     const stderr = cliStderr();
     const session = sessionHandle(request.tools.outputLogsDir, request.spec.conversationId);
-    const onDemand = await devicesOnDemand(mcpServersOf(request.tools.remote ?? []), session, request.tools.hostDevices, request.policy.toolSearch === true, {
-        path: request.tools.devicesNote,
-        resumed: request.spec.sessionId !== undefined,
-    });
+    // The rarely used servers wait behind their loaders on `reach` (devices-on-demand.ts), `devices` among them.
+    const onDemand = await startingServersOf(request, session);
     const prune = contextPruneOf(conversations, request);
     const options: Options = {
         ...withPruneHooks(prune, request, baseOptions(request, abortController, permissionMode, tmuxEnabled, subagents, push, turnQuiet(conversations, request, shell), posture.approval)),
@@ -907,7 +895,7 @@ export async function* runAgent(
                       }, toolLoadingOf(request.policy.toolHotSet)),
                   }),
             ...opt(CONTEXT_SERVER, prune?.server),
-            ...request.tools.sdkServers,
+            ...onDemand.sdk,
         }),
         // The withheld AskUserQuestion's name routes to the card, since the guidance, skills and the CLI's plan-mode
         // reminder all still name it; `Code` beside the built-in, so skills/prompts address the execution backend the

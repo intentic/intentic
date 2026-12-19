@@ -55,6 +55,9 @@ export type MountTarget =
     // An extension's tools (`contributes.tools`), answered by its backend host from `api.tools.serve`; `card` names the
     // card a per-card server was mounted for, whose settings the door hands over with each message.
     | { readonly kind: "tools"; readonly extension: string; readonly card?: string }
+    // (2026-12-19) The one inbox of findings: every enabled extension whose tools say `contributes.tools.inbox`, behind one
+    // server whose `findings` calls each one's list tool and whose `brief` calls the named one's (extensions/turn/inbox-mcp.ts).
+    | { readonly kind: "inbox"; readonly sources: readonly InboxMountSource[] }
     // An extension's MCP endpoint that speaks Streamable HTTP itself: at `path` in its backend namespace, or on a declared
     // process's port; with a card, at `<path>/<card>`.
     | { readonly kind: "extension"; readonly extension: string; readonly card?: string; readonly path: string; readonly process?: string }
@@ -62,6 +65,15 @@ export type MountTarget =
     // door (a pasted token, or a sign-in's access token kept fresh), a call's secret references resolved and its answer
     // masked on the way (capabilities/mcp-oauth/mcp-remote.ts), so the agent never holds the credential.
     | { readonly kind: "remote"; readonly capability: string };
+
+// One extension behind the inbox server: its install id (what its backend is reached by), its `name` (what the model and
+// the turn's shell call it), and the tools that list and brief its findings.
+export interface InboxMountSource {
+    readonly extension: string;
+    readonly name: string;
+    readonly list: string;
+    readonly brief?: string;
+}
 
 export interface MountSpec {
     // The MCP server name: what the model sees as `mcp__<name>__…`, and the path segment the door is reached at.

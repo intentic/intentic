@@ -170,7 +170,7 @@
         "count": 4,
         "why": "standing single-sandbox read when SandboxScope landed (2026-11-23)"
     },
-    "_editor/web/src/features/sandbox/devices/FolderPicker.vue": {
+    "_editor/web/src/parts/sandbox/FolderPicker.vue": {
         "count": 2,
         "why": "standing single-sandbox read when SandboxScope landed (2026-11-23)"
     },

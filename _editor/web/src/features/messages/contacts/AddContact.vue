@@ -12,6 +12,7 @@ import { useContactRequest } from "../../../models/messages/contactWrites";
 import { useContacts } from "../../../models/messages/useMessages";
 import DirectoryResults from "./DirectoryResults.vue";
 import OwnSandboxes from "./OwnSandboxes.vue";
+import OlderSandboxAdd from "./OlderSandboxAdd.vue";
 import RequestComposer from "./RequestComposer.vue";
 import AddContactExplainer from "./AddContactExplainer.vue";
 
@@ -22,7 +23,8 @@ import AddContactExplainer from "./AddContactExplainer.vue";
 // in the list rather than sent a request it does not need. Below the reader's own sandboxes is the platform's directory
 // (DirectoryResults.vue): its most recently listed sandboxes as the pane opens, with an invitation to list this one too,
 // and what the words find once they are no address; a card's Add puts its address in the field, which opens the same
-// request box, so a person still writes and sends it. Done opens the conversation with the new contact.
+// request box, so a person still writes and sends it. Done opens the conversation with the new contact. Last, while the
+// field is empty, a maintainer's way to an older sandbox, one from before contacts (OlderSandboxAdd.vue).
 
 const props = defineProps<{
     /** The reader may add by address: a maintainer, as the daemon floors the handshake. */
@@ -124,6 +126,7 @@ const onEnter = (): void => {
             </template>
             <OwnSandboxes v-if="address === undefined || ownAt" :query="query" @open="(id) => emit(`done`, id)" />
             <DirectoryResults v-if="address === undefined && directoryServed()" :query="query" :manages="manages" @pick="pick" @open="(id) => emit(`done`, id)" />
+            <OlderSandboxAdd v-if="manages && query.trim() === ``" @done="(key) => emit(`done`, key)" />
         </div>
     </section>
 </template>

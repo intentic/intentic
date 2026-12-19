@@ -102,14 +102,14 @@ const panelUpstream = async (deps: PreviewDeps, panel: string, probing: boolean)
             kind: "refused",
             status: 502,
             title: "Several servers here",
-            message: `"${name}" is running ${upstream.servers.length} dev servers on ports of their own (${listed}), so this one address can't stand for it: forward the one you want from the Ports view and preview that`,
+            message: `"${name}" is running ${upstream.servers.length} dev servers on ports of their own (${listed}), so this one address can't stand for it: forward the one you want (Sandbox ▸ Ports) and preview that`,
         };
     }
     return {
         kind: "refused",
         status: 502,
         title: "Preview isn't running",
-        message: `panel "${name}" is not running, start it from the ${name} entry in the sidebar`,
+        message: `the app "${name}" is not running: start it from Apps in the editor`,
     };
 };
 
@@ -129,7 +129,7 @@ const resolve = async (host: string | undefined, deps: PreviewDeps, probing: boo
                 kind: "refused",
                 status: 502,
                 title: "Nothing forwarded here",
-                message: `nothing is forwarded here, re-open the preview from the Ports view or the terminal link`,
+                message: `nothing is forwarded here, re-open the preview from Apps, Sandbox ▸ Ports or the terminal link`,
             };
         }
         // A runner's port: netd carries it down that runner's uplink, and the runner's netd dials its own localhost.

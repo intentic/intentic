@@ -1,12 +1,12 @@
 // Access tab's rendered text after an invite: which of its two writes (daemon grant, platform record/email) failed, and
-// refusal vs silence, must all read differently on screen. The page is parts drawn as tabs (People, Profiles, Areas,
+// refusal vs silence, must all read differently on screen. The page is parts drawn as tabs (People, Bots, Shared access,
 // Sign-in, Programs, Allowed); a test about one opens it as a reader would, by its tab.
+import { WORKSPACE_ROOT } from "@intentic/constants";
 import { SANDBOX_ROUTE_NAMES } from "@intentic/sandbox-contract";
 import "@intentic/testing/dom";
 import type { MemberTier } from "@intentic/sandbox-contract/schemas/shared";
 import type { OwnerGrant, OwnerGrantKind, StandingGrants } from "@intentic/sandbox-contract/schemas/needs";
 import { type OrgPolicyState, OrgPolicyStateSchema, type OrgSectionMode } from "@intentic/sandbox-contract/schemas/organisation";
-import { type InboundLinkTermsUpdate, InboundLinkTermsUpdateSchema } from "@intentic/sandbox-contract/schemas/links";
 import { VueQueryPlugin } from "@tanstack/vue-query";
 import PrimeVue from "primevue/config";
 import { type App, computed, createApp, h, nextTick, ref } from "vue";
@@ -14,7 +14,9 @@ import { createMemoryHistory, createRouter, type Router } from "vue-router";
 import { waitFor } from "@intentic/testing/bun";
 import { IconStub } from "@intentic/ui/testing";
 import { formatDate } from "@intentic/ui/format";
-import { z } from "zod";
+import { storeJson } from "@intentic/ui/storage";
+import { insidePath, page } from "@intentic/sandbox-contract/app-routes";
+import { activeSandboxId } from "../../../app/storage/activeSandbox";
 import type { SandboxRpc } from "../../../client/sandbox/sandboxRpc";
 import { fakeSandboxRpc } from "../../../testing/sandboxRpcFake";
 import { SandboxHttpError } from "../../../client/sandbox/sandboxHttpError";
@@ -57,7 +59,7 @@ const saveService = jest.fn(async (_service: unknown) => ({ ok: true as const })
 const removeService = jest.fn(async (_id: unknown) => {
     throw new Error(`Used by nightly automation`);
 });
-// Personal unless a test binds it to an organisation that holds Areas, the one part of this page with an org section of its own.
+// Personal unless a test binds it to an organisation that holds Areas, which keeps a folders answer to the areas it handed out.
 const orgPolicy = ref<OrgPolicyState>({ bound: false });
 const held = (mode: OrgSectionMode): OrgPolicyState =>
     OrgPolicyStateSchema.parse({
@@ -103,6 +105,18 @@ jest.mock(`../../../client/sandbox/sandboxRpc`, () => ({
         secrets: { inventory: () => connected.inventory() },
         extensions: { list: async () => ({ extensions: [], invalid: [], pending: [] }) },
         org: { policy: async () => orgPolicy.value },
+        // The folders an access is given are picked off the workspace's tree: one a role starts in, one none does.
+        workspace: {
+            tree: async () => ({
+                root: WORKSPACE_ROOT,
+                hidden: 0,
+                barren: [],
+                tree: [
+                    { name: `finance`, path: `finance`, type: `dir` as const },
+                    { name: `support`, path: `support`, type: `dir` as const },
+                ],
+            }),
+        },
         // Sign-in's Previews group reads who may open the previews; open to anyone, which no test here is about.
         ports: { previewGuard: async () => ({ scope: `off` as const }) },
     }),
@@ -134,10 +148,10 @@ jest.mock(`../../../client/sandbox/useSandbox`, () => ({
         reachable: ref(true),
     }),
 }));
-// One assistant, homed in the support folder: which areas hand it over is read off where it starts, never picked.
+// One role, started in the support folder: which folders hand it over is read off where it starts, never picked.
 const roles = ref([{ id: `support`, label: `Support`, capabilities: [], workspace: { startIn: `support` } }]);
 jest.mock(`../../../models/sandbox/roles/useRoles`, () => ({ useRoles: () => ({ roles, connected: ref([]), isConnected: () => false }) }));
-// Two named parts of the workspace: one the assistant above works in, one nobody works in — the two answers a fence
+// Two stored areas, one folder each: one the role above starts in, one no role starts in — the two answers a fence
 // can give.
 const areas = ref([
     { id: `support`, label: `Support guest`, folders: [`support`] },
@@ -172,6 +186,9 @@ jest.mock(`./useStandingGrants`, () => ({
 const quietGroup = { default: { render: () => null } };
 jest.mock(`../ai-literacy/AiLiteracySettings.vue`, () => quietGroup);
 
+// Most tests here are about a picker Simple keeps folded away, so the page opens on Advanced; one test switches back.
+storeJson(`intentic:agent-tools-detail`, { access: `advanced` });
+
 const { default: SandboxAccess } = await import("./SandboxAccess.vue");
 const { setDaemonRoutes } = await import("../../../client/sandbox/useDaemonRoutes");
 const { forgetOperations } = await import("../../../workbench/operations/operations");
@@ -192,7 +209,7 @@ const mount = (): void => {
     app.directive(`tooltip`, {});
     app.use(PrimeVue);
     app.use(VueQueryPlugin, { queryClient });
-    // The area picker links to the pages that fix what it reports (Areas, Roles); any path resolves.
+    // The folders field links to the page that fixes what it reports (Roles); any path resolves.
     router = createRouter({ history: createMemoryHistory(), routes: [{ path: `/:rest(.*)*`, component: { render: () => null } }] });
     app.use(router);
     app.mount(el);
@@ -260,6 +277,20 @@ const tickRow = async (name: string, within?: HTMLElement): Promise<void> => {
         ?.querySelector<HTMLInputElement>(`input[type=checkbox]`)
         ?.click();
     await nextTick();
+};
+// A folder picked off the workspace's tree under a field's label: its opener is the field's last button, and the tree's
+// rows land in an overlay on the document body. The overlay points at the field and closes on one of no size, which is
+// every element jsdom lays out, so the field is given one.
+const pickFolder = async (folder: string, field = `Folders`): Promise<void> => {
+    const group = panel()?.querySelector<HTMLElement>(`[role="group"][aria-label="${field}"]`);
+    if (group === null || group === undefined) {
+        throw new Error(`no folder field labelled ${field}`);
+    }
+    group.getBoundingClientRect = () => new DOMRect(0, 0, 320, 32);
+    [...group.querySelectorAll(`button`)].at(-1)?.click();
+    await settle();
+    [...document.body.querySelectorAll(`button`)].find((row) => row.textContent?.trim() === folder)?.click();
+    await settle();
 };
 // The panel saves a moment after the last change, so a run of clicks is one write.
 const autosaved = async (): Promise<void> => {
@@ -525,22 +556,24 @@ it(`adds a person read-only with nothing to spend, and opens them`, async () => 
 
 /* THE PANEL: each change saves a moment after it is made, as one grant; an answer the daemon would refuse waits, said. */
 
-// A person who only chats reaches the assistants in their areas and nothing else, so the daemon refuses one with no area
-// or one whose areas nobody works in; the panel holds it until it is one the daemon takes, then sends it whole.
-it(`holds a move to chatting until its areas reach an assistant, then saves it`, async () => {
+// A person who only chats reaches the roles that start in their folders and nothing else, so the daemon refuses one with
+// no folder or one whose folders no role starts in; the panel holds it until it is one the daemon takes, then sends it whole.
+it(`holds a move to chatting until its folders reach a role, then saves it`, async () => {
     withMember(`collaborator`);
     setTier.mockResolvedValue({ members: [accepted(`guest`)] });
     mount();
     await settle();
     await openPerson(`guest@example.com`);
-    await tab(`Chat with assistants`);
+    await tab(`Chat with roles`);
     await autosaved();
     expect(shown()).toContain(`Not saved`);
-    expect(shown()).toContain(`they talk to the assistants that work there`);
+    expect(shown()).toContain(`they talk to the roles that start there`);
     expect(grantsSent()).toEqual([]);
 
-    await tickRow(`Support guest`);
-    expect(shown()).not.toContain(`No assistant works in these areas.`);
+    await pickFolder(`support`);
+    expect(shown()).not.toContain(`No role starts in these folders.`);
+    // Who they will talk to is read off the folders, never picked.
+    expect(panel()?.querySelector(`[data-talks-to]`)?.textContent).toContain(`Support`);
     daemonMembers.mockReturnValue([{ email: `guest@example.com`, tier: `guest`, agents: `chat`, areas: [`support`] }]);
     await autosaved();
 
@@ -576,32 +609,32 @@ it(`saves a change made while a resend is on its way once the resend ends, and s
     await waitFor(() => expect(shown()).toContain(`Saved`));
 });
 
-// The refusal the owner cannot read off the fence itself: an area can name real folders and still hand over nobody.
-it(`will not save a chat in areas no assistant works in, and says so`, async () => {
+// The refusal the owner cannot read off the fence itself: real folders can still hand over nobody.
+it(`will not save a chat in folders no role starts in, and says so`, async () => {
     withMember(`collaborator`);
     mount();
     await settle();
     await openPerson(`guest@example.com`);
-    await tab(`Chat with assistants`);
-    await tickRow(`Finance`);
+    await tab(`Chat with roles`);
+    await pickFolder(`finance`);
     await autosaved();
 
-    expect(shown()).toContain(`No assistant works in these areas.`);
+    expect(shown()).toContain(`No role starts in these folders.`);
     expect(grantsSent()).toEqual([]);
     expect(setTier).not.toHaveBeenCalled();
 });
 
 // Seeing and editing are separate answers: someone may read the whole workspace and change files in one area by hand,
-// with agents off, which is a writer that drives nothing.
-it(`lets a person edit some areas by hand, see everything, and run no agents`, async () => {
+// with agents off, which is a writer that drives nothing. A folder picked is held as the area already naming it alone.
+it(`lets a person edit some folders by hand, see everything, and run no agents`, async () => {
     withMember(`collaborator`);
     setTier.mockResolvedValue({ members: [accepted(`writer`)] });
     mount();
     await settle();
     await openPerson(`guest@example.com`);
     await tab(`Off`, part(`Agents`));
-    await tab(`Only some areas`, part(`Can edit by hand`));
-    await tickRow(`Support guest`, part(`Can edit by hand`));
+    await tab(`Only these folders`, part(`Can edit by hand`));
+    await pickFolder(`support`, `Can edit by hand`);
     await autosaved();
 
     expect(grantsSent()).toEqual([
@@ -680,7 +713,7 @@ it(`gives a person full access with the first choice`, async () => {
     await tab(`Full access`, part(`Access`));
     expect(shown()).toContain(`People and access (their own too), secrets, the privacy shield, AI accounts`);
     expect(shown()).toContain(`Every setting and connection, and publishing`);
-    expect(hintOf(`Chat with assistants`)).toBeUndefined();
+    expect(hintOf(`Chat with roles`)).toBeUndefined();
     expect(hintOf(`All`, part(`AI accounts`))).toContain(`Every AI account`);
     expect(part(`Connections and secrets`)?.textContent).toContain(`Only these`);
     expect(shown()).not.toContain(`can lift them`);
@@ -718,8 +751,8 @@ it(`gives a person full access on only some AI accounts`, async () => {
     }
 });
 
-// With no assistant homed in any area, nobody can be set to chat; that is said once, before any area is tried.
-it(`tells the owner up front when no area has an assistant to chat with`, async () => {
+// With no role starting in any folder, nobody can be set to chat; that is said once, before any folder is tried.
+it(`tells the owner up front when no role starts in a folder to chat with`, async () => {
     const homed = roles.value;
     roles.value = [];
     try {
@@ -727,8 +760,8 @@ it(`tells the owner up front when no area has an assistant to chat with`, async 
         mount();
         await settle();
         await openPerson(`guest@example.com`);
-        await tab(`Chat with assistants`);
-        expect(shown()).toContain(`No assistant works in any area yet.`);
+        await tab(`Chat with roles`);
+        expect(shown()).toContain(`No role starts in a folder yet.`);
     } finally {
         roles.value = homed;
     }
@@ -790,7 +823,7 @@ it(`gives Full access the token, sign-out and door surfaces, and the roster`, as
     mount();
     await settle();
 
-    expect(pageTabs()).toEqual([`People`, `Profiles`, `Areas`, `Sign-in`, `Programs`, `Allowed`]);
+    expect(pageTabs()).toEqual([`People`, `Bots`, `Shared access`, `Sign-in`, `Programs`, `Allowed`]);
     expect(list).toHaveBeenCalledTimes(1);
     expect(buttonLabelled(`Add person`)?.disabled).toBe(false);
     expect(shown()).not.toContain(`invites people and changes access`);
@@ -1060,7 +1093,7 @@ it(`says which of a person's answers changed elsewhere too`, async () => {
 it(`opens on People, and keeps the part it was switched to in the address`, async () => {
     mount();
     await settle();
-    expect(pageTabs()).toEqual([`People`, `Profiles`, `Areas`, `Sign-in`, `Programs`, `Allowed`]);
+    expect(pageTabs()).toEqual([`People`, `Bots`, `Shared access`, `Sign-in`, `Programs`, `Allowed`]);
     expect(shown()).toContain(`Add person`);
     expect(shown()).not.toContain(`Passkeys`);
 
@@ -1074,75 +1107,19 @@ it(`opens on People, and keeps the part it was switched to in the address`, asyn
     expect(router?.currentRoute.value.query[`section`]).toBeUndefined();
 });
 
-it(`lands on Programs from a waiting linked task's address, old and new`, async () => {
-    await mountAt(`/?sandbox=s1#linked-sandboxes`);
-    expect(shown()).toContain(`API tokens`);
-    app?.unmount();
-    document.body.innerHTML = ``;
-
-    await mountAt(`/?section=links`);
-    expect(shown()).toContain(`API tokens`);
-    app?.unmount();
-    document.body.innerHTML = ``;
-
-    await mountAt(`/?section=programs&sandbox=s1#linked-sandboxes`);
-    expect(shown()).toContain(`API tokens`);
-});
-
-// A task a linked sandbox handed over waits for the owner's Allow on Programs; the count says so from People.
-it(`counts the linked tasks waiting for a yes on the Programs tab`, async () => {
-    const link = {
-        id: `l1`,
-        label: `support-desk`,
-        terms: { approve: true, turnsPerHour: 20 },
-        createdAt: Date.parse(`2026-09-01T00:00:00Z`),
-        conversations: 0,
-        requests: [{ id: `r1`, conversationId: `c9`, task: `Draft the refund macro`, askedAt: Date.now() - 60_000 }],
-    };
-    sandboxJson.mockImplementation(async (path: unknown) => (path === `/system/links` ? { links: [link] } : quiet(path)));
-    mount();
-    await waitFor(() =>
-        expect([...document.body.querySelectorAll(`[role=tab]`)].find((button) => button.textContent?.trim().startsWith(`Programs`))?.textContent?.trim()).toBe(
-            `Programs1`,
-        ),
-    );
-});
-
-// Whether a link may read this sandbox's records is a term of its own, off until its owner turns it on under the link's
-// Terms; the write carries the rest of the terms as they stand, and the row says what the link may do once it can.
-it(`shares a link's records from its terms, and says so on its row`, async () => {
-    const link = {
-        id: `l1`,
-        label: `support-desk`,
-        terms: { approve: true, turnsPerHour: 20 },
-        createdAt: Date.parse(`2026-09-01T00:00:00Z`),
-        conversations: 0,
-        requests: [],
-    };
-    const termsSent: InboundLinkTermsUpdate[] = [];
-    sandboxJson.mockImplementation(async (path: unknown, init?: unknown) => {
-        if (path === `/system/links/l1`) {
-            const terms = InboundLinkTermsUpdateSchema.parse(JSON.parse(z.object({ body: z.string() }).parse(init).body));
-            termsSent.push(terms);
-            return { ...link, terms: { ...link.terms, records: terms.records } };
-        }
-        return path === `/system/links` ? { links: [link] } : quiet(path);
-    });
-    await mountAt(`/?section=programs`);
-    await waitFor(() => expect(shown()).toContain(`support-desk`));
-    expect(shown()).not.toContain(`reads this sandbox's records`);
-
-    buttonLabelled(`Terms`)?.click();
-    await settle();
-    expect(shown()).toContain(`private conversations stay private`);
-    const share = [...document.body.querySelectorAll<HTMLLabelElement>(`label`)]
-        .find((label) => label.textContent?.includes(`Share records`))
-        ?.querySelector<HTMLInputElement>(`input[role="switch"]`);
-    expect(share?.checked).toBe(false);
-    share?.click();
-
-    await waitFor(() => expect(shown()).toContain(`reads this sandbox's records`));
-    expect(termsSent).toEqual([{ approve: true, turnsPerHour: 20, records: true, operate: false, runAs: null }]);
+// Linked sandboxes left Programs for Messages ▸ Older sandboxes (2026-12-19): the addresses a waiting linked task named
+// (the section's anchor, a daemon's `?section=links` push) open the Messages page, where that task is answered now.
+it(`opens Messages from a waiting linked task's old addresses`, async () => {
+    const access = (query: Record<string, string>, hash = ``): string => insidePath(`s1`, page.sandboxSettings(`access`, { query, hash }));
+    // The harness's router names no sandbox in its routes, so the page is placed in the one open, as the app's is.
+    activeSandboxId.value = `s1`;
+    for (const address of [access({}, `linked-sandboxes`), access({ section: `links` }), access({ section: `programs` }, `linked-sandboxes`)]) {
+        await mountAt(address);
+        await waitFor(() => expect(router?.currentRoute.value.fullPath).toBe(insidePath(`s1`, page.messages())));
+        app?.unmount();
+        document.body.innerHTML = ``;
+    }
+    activeSandboxId.value = undefined;
 });
 
 it(`counts what stands on the Allowed tab, so it is seen from any part`, async () => {
@@ -1155,45 +1132,42 @@ it(`counts what stands on the Allowed tab, so it is seen from any part`, async (
 });
 
 
-// Areas was a hub row until 2026-10-26, and an organisation still holds it as a section of its own: hidden, it leaves the
-// tabs; locked, it reads under the organisation's notice. A sandbox's old address for it lands on the part.
-it(`draws Areas as a part, and lets an organisation hide or lock it`, async () => {
-    mount();
-    await openPart(`Areas`);
-    expect(router?.currentRoute.value.query[`section`]).toBe(`areas`);
-    await waitFor(() => expect(shown()).toContain(`Finance`));
-    expect(shown()).toContain(`New area`);
-    expect(shown()).not.toContain(`manages this part`);
+// Areas and Profiles were parts of their own until 2026-12-19: both are Shared access now, and an old address for either
+// lands there. An organisation holding the Areas section keeps its areas: a folders answer offers only those, by name.
+it(`opens Shared access from the old Areas and Profiles addresses, and keeps an organisation's areas`, async () => {
+    await mountAt(`/?section=areas`);
+    await waitFor(() => expect(shown()).toContain(`Engineering`));
+    expect(buttonLabelled(`New access`)).toBeDefined();
     app?.unmount();
     document.body.innerHTML = ``;
 
-    // The policy is a cached read; a fresh mount reads it again only once the cache is gone.
+    await mountAt(`/?section=profiles`);
+    await waitFor(() => expect(shown()).toContain(`Engineering`));
+    app?.unmount();
+    document.body.innerHTML = ``;
+
     queryClient.clear();
     orgPolicy.value = held(`locked`);
-    await mountAt(`/?section=areas`);
-    await waitFor(() => expect(shown()).toContain(`Acme manages this part`));
-    expect(shown()).toContain(`Finance`);
-    app?.unmount();
-    document.body.innerHTML = ``;
-
-    queryClient.clear();
-    orgPolicy.value = held(`hidden`);
+    withMember(`collaborator`, { areas: [`support`] });
     mount();
-    await waitFor(() => expect(pageTabs()).toEqual([`People`, `Profiles`, `Sign-in`, `Programs`, `Allowed`]));
+    await settle();
+    await openPerson(`guest@example.com`);
+    // Named as the organisation named it, where a folder picked off the tree would read as its path.
+    await waitFor(() => expect(part(`Folders`)?.textContent).toContain(`Support guest`));
 });
 
-it(`hides profiles and services on older daemons`, async () => {
+it(`hides shared access and bots on older daemons`, async () => {
     // A daemon from before access profiles advertises every route but theirs.
     setDaemonRoutes(SANDBOX_ROUTE_NAMES.filter((name) => !name.startsWith(`accessProfiles.`) && !name.startsWith(`services.`)));
     mount();
     await settle();
-    expect(pageTabs()).toEqual([`People`, `Areas`, `Sign-in`, `Programs`, `Allowed`]);
+    expect(pageTabs()).toEqual([`People`, `Sign-in`, `Programs`, `Allowed`]);
     await openPart(`Programs`);
-    expect(shown()).not.toContain(`New service`);
+    expect(shown()).not.toContain(`New bot`);
     expect(shown()).not.toContain(`Runs as`);
 });
 
-// A profile and a service are named, never given an id or a purpose: a new one's id is folded from its name, a name
+// A shared access and a bot are named, never given an id or a purpose: a new one's id is folded from its name, a name
 // already in the list is held back with the reason, and renaming one keeps the id every holder points at.
 const fill = async (field: HTMLInputElement, value: string): Promise<void> => {
     field.value = value;
@@ -1205,16 +1179,16 @@ const formFields = (): HTMLInputElement[] => [...document.body.querySelectorAll<
 it(`names a new profile, and derives its id from that name`, async () => {
     saveProfile.mockClear();
     mount();
-    await openPart(`Profiles`);
+    await openPart(`Shared access`);
     await waitFor(() => expect(shown()).toContain(`Engineering`));
-    buttonLabelled(`New profile`)?.click();
+    buttonLabelled(`New access`)?.click();
     await settle();
     expect(shown()).not.toContain(`Purpose`);
     const [name] = formFields();
     expect(name?.placeholder).toBe(`e.g. Interns`);
 
     await fill(name!, `engineering`);
-    expect(shown()).toContain(`A profile named engineering already exists.`);
+    expect(shown()).toContain(`An access named engineering already exists.`);
     expect(buttonLabelled(`Save`)?.disabled).toBe(true);
 
     await fill(name!, `Księgowość`);
@@ -1225,7 +1199,7 @@ it(`names a new profile, and derives its id from that name`, async () => {
 it(`keeps a profile's id when it is renamed, and drops the purpose it carried`, async () => {
     saveProfile.mockClear();
     mount();
-    await openPart(`Profiles`);
+    await openPart(`Shared access`);
     await waitFor(() => expect(shown()).toContain(`Engineering`));
     expect(shown()).not.toContain(`Build with the team`);
     buttonLabelled(`Edit`)?.click();
@@ -1245,13 +1219,13 @@ it(`names a new service, and derives the id automations run as from that name`, 
         return `members` in answer ? { ...answer, owner: `owner@example.com` } : answer;
     });
     mount();
-    await openPart(`Programs`);
+    await openPart(`Bots`);
     await waitFor(() => expect(shown()).toContain(`Nightly review`));
-    buttonLabelled(`New service`)?.click();
+    buttonLabelled(`New bot`)?.click();
     await settle();
     const [name] = formFields();
     await fill(name!, `Nightly review`);
-    expect(shown()).toContain(`A service named Nightly review already exists.`);
+    expect(shown()).toContain(`A bot named Nightly review already exists.`);
     await fill(name!, `Marketing bot`);
     buttonLabelled(`Save`)?.click();
     await waitFor(() => expect(saveService).toHaveBeenCalledWith(expect.objectContaining({ id: `marketing-bot`, label: `Marketing bot` })));
@@ -1261,10 +1235,10 @@ it(`shows profiles, their tier and service holders, then synchronizes changed ho
     list.mockResolvedValue({ members: [{ email: `guest@example.com`, tier: `viewer` }] });
     setTier.mockResolvedValue({ members: [] });
     mount();
-    await openPart(`Profiles`);
+    await openPart(`Shared access`);
     await waitFor(() => expect(shown()).toContain(`Engineering`));
-    expect(shown()).toContain(`Nightly review`);
-    expect(shown()).toContain(`Collaborator`);
+    expect(shown()).toContain(`the bot Nightly review`);
+    expect(shown()).toContain(`Runs agents`);
     buttonLabelled(`Edit`)?.click();
     await settle();
     buttonLabelled(`Save`)?.click();
@@ -1274,7 +1248,7 @@ it(`shows profiles, their tier and service holders, then synchronizes changed ho
 
 it(`shows a service deletion refusal with the named dependency`, async () => {
     mount();
-    await openPart(`Programs`);
+    await openPart(`Bots`);
     await waitFor(() => expect(shown()).toContain(`Nightly review`));
     buttonLabelled(`Delete`)?.click();
     await waitFor(() => expect(shown()).toContain(`Used by nightly automation`));
@@ -1295,8 +1269,8 @@ it(`grants a named profile with its tier and hides editable inline answers`, asy
         mount();
         await settle();
         await openPerson(`guest@example.com`);
-        await waitFor(() => expect(document.querySelector(`button[aria-label="Profiles"]`)).not.toBeNull());
-        document.querySelector<HTMLButtonElement>(`button[aria-label="Profiles"]`)?.click();
+        await waitFor(() => expect(document.querySelector(`button[aria-label="Shared access"]`)).not.toBeNull());
+        document.querySelector<HTMLButtonElement>(`button[aria-label="Shared access"]`)?.click();
         await settle();
         [...document.querySelectorAll<HTMLElement>(`[role=option]`)].find((option) => option.textContent?.includes(`Engineering`))?.click();
         await autosaved();
@@ -1312,7 +1286,7 @@ it(`grants a named profile with its tier and hides editable inline answers`, asy
 it(`does not re-grade a profile holder whose platform tier already agrees`, async () => {
     list.mockResolvedValue({ members: [{ email: `guest@example.com`, tier: `collaborator` }] });
     mount();
-    await openPart(`Profiles`);
+    await openPart(`Shared access`);
     await waitFor(() => expect(shown()).toContain(`Engineering`));
     buttonLabelled(`Edit`)?.click();
     await settle();
@@ -1387,7 +1361,7 @@ it(`lets someone given People & access invite and change access, short of Full a
     asPeopleHolder();
     mount();
     await waitFor(() => expect(shown()).toContain(`guest@example.com`));
-    expect(pageTabs()).toEqual([`People`, `Profiles`, `Areas`, `Sign-in`]);
+    expect(pageTabs()).toEqual([`People`, `Shared access`, `Sign-in`]);
     expect(buttonLabelled(`Add person`)?.disabled).toBe(false);
     expect(shown()).not.toContain(`invites people and changes access`);
 
@@ -1420,6 +1394,30 @@ it(`keeps a People & access holder's own panel and a Full access person's read-o
     expect(panel()?.textContent).toContain(`Your own access is changed by the owner or someone with Full access.`);
     expect(panel()?.querySelector(`fieldset`)?.disabled).toBe(true);
     expect(buttonLabelled(`Remove`)).toBeUndefined();
+    await autosaved();
+    expect(grantsSent()).toEqual([]);
+});
+
+/* SIMPLE | ADVANCED: one switch for the page, kept for the next visit. */
+
+// Simple keeps who sees which folders and whether they run agents; what their agents spend folds into one line, and a
+// press on it opens Advanced where it is picked. Switching saves nothing: it is how the panel is drawn, not an answer.
+it(`folds what a person's agents spend into a line in Simple, and opens Advanced from it`, async () => {
+    withMember(`collaborator`);
+    mount();
+    await settle();
+    await openPerson(`guest@example.com`);
+    await tab(`Simple`, panel() ?? undefined);
+    expect(part(`Folders`)).toBeDefined();
+    expect(part(`Can edit by hand`)).toBeUndefined();
+    expect(part(`Connections and secrets`)).toBeUndefined();
+    expect(part(`Can also manage`)).toBeUndefined();
+    expect(panel()?.textContent).toContain(`Every AI account`);
+
+    buttonLabelled(`Every connection`)?.click();
+    await settle();
+    expect(part(`Connections and secrets`)).toBeDefined();
+    expect(part(`Can edit by hand`)).toBeDefined();
     await autosaved();
     expect(grantsSent()).toEqual([]);
 });

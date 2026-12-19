@@ -191,9 +191,9 @@ it(`picks up an upload a previous drawing of the card started, and drafts it onc
 
 // Night hours answered it while the reader slept (agent/night): the card says the sandbox chose, and a question saved
 // for the morning draws no pick, since the words the agent was handed are no answer of the reader's.
-const nightCard = (outcome: `picked` | `saved`, answer: string): ChatMessage => ({
+const nightCard = (outcome: `picked` | `saved`, answer: string, away = false): ChatMessage => ({
     ...CARD,
-    question: { ...CARD.question!, status: `answered`, answers: { "Which licence?": [answer] }, night: { outcome, until: `07:00` } },
+    question: { ...CARD.question!, status: `answered`, answers: { "Which licence?": [answer] }, night: away ? { outcome, until: `07:00`, away: true } : { outcome, until: `07:00` } },
 });
 
 it(`a pick made by night hours says so, beside the pick it made`, () => {
@@ -202,6 +202,14 @@ it(`a pick made by night hours says so, beside the pick it made`, () => {
     expect(card.textContent).toContain(`Picked for you`);
     expect(card.querySelector(`.ui-row-select-on`)?.textContent).toContain(`MIT`);
     expect(card.textContent).toContain(`Your night hours were on (until 07:00)`);
+});
+
+it(`a pick made because nobody had been at the editor says so, and names no hour`, () => {
+    const card = mount(nightCard(`picked`, `MIT`, true));
+
+    expect(card.textContent).toContain(`Picked for you`);
+    expect(card.textContent).toContain(`Nobody had been at the editor for 30 minutes and your night hours are on`);
+    expect(card.textContent).not.toContain(`07:00`);
 });
 
 it(`a question saved for the morning draws no pick, and says the agent went on without one`, () => {

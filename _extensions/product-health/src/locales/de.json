@@ -9,7 +9,7 @@
         "readAt": "gelesen {when}",
         "neverRead": "noch nicht gelesen",
         "reading": "PostHog wird gelesen…",
-        "noConnection": "Verbinde PostHog auf der Seite Fähigkeiten, und was es in deinem Produkt findet, erscheint hier: Fehler, ausgelöste Alarme, Probleme der Health-Checks, Inbox-Berichte.",
+        "noConnection": "Verbinde PostHog auf der Seite Verbindungen, und was es in deinem Produkt findet, erscheint hier: Fehler, ausgelöste Alarme, Probleme der Health-Checks, Inbox-Berichte.",
         "connect": "PostHog verbinden",
         "allClear": "Nichts, was PostHog meldet, braucht dich gerade.",
         "couldNotRead": "Produktgesundheit konnte nicht gelesen werden.",

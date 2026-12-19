@@ -1,4 +1,4 @@
-import { settingsOf } from "../intentic-box.js";
+import { settingsOf, splitSettings } from "../intentic-box.js";
 import { agentConfig, credentialsFor, DEFAULT_ARMS, FREEHAND, FREEHAND_COMMIT, HARBOR, harborCommand, intenticKwargs } from "./harbor-arms.js";
 
 describe("the freehand arm's job", () => {
@@ -58,6 +58,19 @@ describe("the intentic arm's settings", () => {
         expect(settingsOf(["guidanceLean=false", "guidanceLeanHoldout=0.5", "systemPromptMode=claude"])).toEqual({ guidanceLean: false, guidanceLeanHoldout: 0.5, systemPromptMode: "claude" });
         expect(settingsOf([])).toBeUndefined();
         expect(() => settingsOf(["guidanceLean"])).toThrow(/key=value/);
+    });
+
+    it("holds every experiment at 0 unless a holdout is named, and keeps the rest as settings", () => {
+        expect(splitSettings({})).toEqual({ env: "*=0", settings: {} });
+        expect(splitSettings({ toolHotSetHoldout: 1, stableSystemPromptHoldout: 0.5, outputHoldout: 0.1, systemPromptMode: "claude" })).toEqual({
+            env: "*=0,toolHotSet=1,stablePrompt=0.5,output=0.1",
+            settings: { systemPromptMode: "claude" },
+        });
+    });
+
+    it("leaves a holdout of no experiment to be refused as the unknown setting it is, and refuses a share out of range", () => {
+        expect(splitSettings({ guidanceLeanHoldout: 0.5 }).settings).toEqual({ guidanceLeanHoldout: 0.5 });
+        expect(() => splitSettings({ toolHotSetHoldout: 2 })).toThrow(/from 0 to 1/);
     });
 
     it("hands them to the box as one JSON object, which Harbor's --ak parses whole", () => {

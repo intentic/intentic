@@ -113,7 +113,7 @@ export interface IsolationPlan {
     // Absent for a conversation that may see the whole workspace, which needs none of it.
     readonly fence: FencedPlacement | undefined;
     // The Cargo workspaces whose `target` may read through a frozen snapshot (cargo-warm.ts). Only behind the
-    // sharedCargoTargets setting, for an unfenced checkout of its own where namespaces can be built; only a mount-only
+    // the `cargoWarm` option, for an unfenced checkout of its own where namespaces can be built; only a mount-only
     // view mounts them (prepareMountView), so a sandbox or an agent domain leaves each target the checkout's own.
     readonly cargoWarm?: CargoWarmRequest;
 }
@@ -520,7 +520,8 @@ export interface TurnIsolationOptions {
     readonly root: string;
     readonly historyRoot: string;
     readonly logger: Logger;
-    // The sharedCargoTargets setting, read at each plan so switching it applies from the next turn (cargo-warm.ts).
+    // Whether each checkout's Cargo `target/` reads through a frozen layer (cargo-warm.ts), asked at each plan. Absent, never:
+    // a prototype no setting reaches since 2026-12-19, which the sandbox keeps off until it has been shown safe to run unasked.
     readonly cargoWarm?: () => Promise<boolean>;
 }
 

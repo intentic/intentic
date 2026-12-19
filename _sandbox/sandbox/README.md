@@ -63,7 +63,7 @@ value import closing a cycle between two of them fails too (standing ones: `_too
 | Layer | Holds | Directories |
 | --- | --- | --- |
 | foundation | storage, ports and primitives every other layer stands on; they know no subsystem | `store/` `seams/` `http/` `offload/` `netd/` `fences/` `speech/` `areas/` `workload/` `safety/` `tunnel/` `image/` `retry/` |
-| host | what the box itself offers: identity, secrets, files, git, processes, engines, the OS and its network | `auth/` `access/` `roles/` `secrets/` `guard/` `guardrails/` `git/` `workspace/` `derived/` `hashline/` `engines/` `terminal/` `processes/` `privacy/` `environment/` `peers/` `push/` `ports/` `exit/` `vpn/` `netdisk/` `app-state/` `usage/` `logs/` `rules/` `endpoints/` `trial/` `system/` `activity/` `audit/` `org/` `undertakings/` |
+| host | what the box itself offers: identity, secrets, files, git, processes, engines, the OS and its network | `auth/` `access/` `roles/` `secrets/` `guard/` `guardrails/` `git/` `workspace/` `derived/` `engines/` `terminal/` `processes/` `privacy/` `environment/` `peers/` `push/` `ports/` `exit/` `vpn/` `netdisk/` `app-state/` `usage/` `logs/` `rules/` `endpoints/` `trial/` `system/` `activity/` `audit/` `org/` `undertakings/` |
 | connections | what the owner connected: capabilities, browsers, devices, extensions, channels and published files | `capabilities/` `forge/` `browser/` `desktop/` `webext/` `phones/` `hosts/` `wallet/` `sandboxes/` `runners/` `scaffold/` `extensions/` `panels/` `public/` `share/` `share-links/` `account-routing/` `s2s/` `definition/` |
 | agent | the turn engine, its runtimes, conversations, transcripts and the code a turn runs | `agent/` `runtimes/` `conversations/` `sessions/` `execution/` |
 | orchestration | what starts and steers turns on its own: automations, loops, workflows, CI ingestion, needs, settings, and what reconciles the connections hub | `automations/` `compliance/` `loops/` `workflows/` `ci/` `links/` `needs/` `approvals/` `product-usage/` `settings/` `portability/` `migrations/` `history/` `retention/` `hub/` |
@@ -431,8 +431,8 @@ flowchart LR
   netd held across the restart and the tokens it handed out, and after a container restart registers every device's
   same token with the new netd on its first report, letting remoted's next dial back in without anyone opening a screen. Every open and close is in the audit log
   (`device.remote.*`), a revocation drops every remoted's viewers as it drops castd's, and a computer that goes away
-  has its uplink withdrawn within 30 s. The STUN servers a screen's peer connection uses are the setting
-  `remoteIceServers` (Cloudflare's public STUN by default). Each connection is served by its own agent's remoted
+  has its uplink withdrawn within 30 s. The STUN server a screen's peer connection uses is Cloudflare's public one
+  (`DEFAULT_REMOTE_ICE_SERVERS`; no longer a setting, 2026-12-19). Each connection is served by its own agent's remoted
   (`remote-environments.ts`): a WSL distro with an agent of its own opens native Linux shells through its own Linux
   remoted and shows no screen, the screen being the Windows side's; remoted's own `native` reads as the PC's name for the
   environment (`wsl:<distro>` there), and the Windows side leaves out and refuses a distro that has its own connection.
@@ -497,12 +497,11 @@ flowchart LR
   time passes (so a phrase closes when the sound stops), and appends final segments, gaps (reconnect, pause, overrun)
   and notes to `.intentic/records/listening/<id>/transcript.jsonl` (`listening-store.ts`, beside `session.json`).
   Partials stay in memory for a reader that asks. `read` long-polls up to a minute for the next final. A session stops
-  when asked, at `endsAt` (the shorter of its `maxMinutes` and `audio.maxListenMinutes`), when its source is revoked,
+  when asked, at `endsAt` (the shorter of its `maxMinutes` and `AUDIO_MAX_LISTEN_MINUTES`, 240), when its source is revoked,
   when the stream is lost for good, or when transcription fails for good. At most four run at once, one per source.
   Nothing resumes one across a restart: the boot marks a session left running as stopped (`error`, with a note).
   `record: true` adds a second reader of the device's own Opus packets, muxed into `recording.ogg`. With
-  `audio.keepRecordingsDays` at 0 the recording goes as the session stops; otherwise the retention sweep removes it
-  that many days later. The whole folder follows `retention.transcriptDays`. Each start and stop is audited
+  the retention sweep removes the recording `AUDIO_KEEP_RECORDINGS_DAYS` (7) days after the session stopped. The whole folder follows `retention.transcriptDays`. Each start and stop is audited
   (`audio.listen.*`: who, source, duration, recorded or not). `wakeOn` (`listening-wake.ts`) continues the starting
   conversation through `deliverWake` when a final segment holds the phrase (case-insensitive, whole words, any spacing
   or punctuation between them). The wake quotes that segment and the two before it as outside content
@@ -527,7 +526,7 @@ flowchart LR
   advertises `camera`, with its guidance (`guidance/host-camera.ts`); and watching sessions (`watching.ts`, files in
   `watching-store.ts`): a frame kept every `everySeconds` and on a change past `onChange` (downscaled greyscale compared
   by `sharp`, `watching-change.ts`), an events file, a wake of the starting conversation at most once a minute
-  (`watching-wake.ts`), `camera.maxWatchMinutes` and `camera.keepFramesDays` from the settings, frames swept by the
+  (`watching-wake.ts`), `CAMERA_MAX_WATCH_MINUTES` (240) and `CAMERA_KEEP_FRAMES_DAYS` (7), frames swept by the
   retention sweep. Measured end to end on rog over the real netd and uplink (topology, "Native capabilities a computer
   lends a sandbox").
 - (2026-12-14) Any agent turn can have a picture made by a model of this sandbox that can draw, whatever its own model,
@@ -575,6 +574,14 @@ flowchart LR
   computer has reconnected. At boot an auto-mount disk waits up to three minutes for its computer. A failed mount says
   what the computer said, and `devices reach --list` shows each tunnel and its last refusal. `devices reach <device>
   <host>:<port>` opens the same kind of tunnel to anything else that computer reaches.
+- Night hours (`agent/night/`) are on by default, 23:00 to 07:00 on the schedule zone (`nightHours` and `timezone` in
+  settings; UTC when none is set). While they are in force, or after half an hour with nobody at the editor
+  (`system/presence.ts` `editorQuietMs`, counted from the daemon's start at the earliest), a plan the agent chose to make
+  is approved and a question is answered with the option marked recommended, else the first, or with the agent's own
+  judgement when it has no options (`night-answers.ts`). Under `questions: defer` a question is kept for the morning
+  instead. Permissions, held commands and plans the owner asked to review still wait. A sandbox whose settings file from
+  before 2026-12-19 never named `nightHours` keeps them off (the pin in `settings/settings-store.ts` and
+  `settings/earlier-defaults-step.ts`); one that saved them keeps what it saved.
 - One turn: `agent/run/turn/turn-admission.ts` admits it, `turn-plan.ts` picks a runtime, it runs in the
   conversation's worktree (or the main tree, or a remote runner), and `conversations/land/land.ts` lands the result as
   uncommitted changes. When an isolated Claude Code turn is about to stop, each repository's own `turn` checks run
@@ -599,7 +606,7 @@ flowchart LR
   (`forge/`: runs, jobs, logs, annotations, re-runs, hooks, deployment reports, repository creation), the runs cache,
   edge detection (`ci/events.ts`) and the CI feed, which reaches the extension's event stream with each failed job's
   detail (`seams/ci-feed-bus.ts`). The extension reads the forges through `ci/ci.routes.ts`'s forge routes, claims
-  main lines' failures while its `autoRepair` is on (`ci/main-line-claims.ts`, so `ci` automations listening on every
+  main lines' failures while its own `autoRepair` setting is on (`ci/main-line-claims.ts`, so `ci` automations listening on every
   branch stay off main), and took over what the daemon kept of main's repair once (`ci/repair-hand-over.ts`). `agents
   ci` reads what main is known to fail on from the extension's `main_failures` tool, and what the sandbox's own test runs
   on clean trees at main commits saw fail (`local`, read from the output filter's record under `logs/test-outcomes/`,
@@ -915,7 +922,7 @@ flowchart LR
   and neither a model nor a plan heading replaces it (`withHomeTitle` in `conversations/registry/agents-registry.ts`).
   `GET /agents/attention/mine` is every member's own attention count, which each sandbox's icon wears there.
 - A home stays as cheap as an ordinary chat (2026-10-27, `conversations/home/home-rollover.ts`): once its context
-  reaches the sandbox's `homeFreshOver` (150k tokens by default), or half of it with the prompt cache already cold, its
+  reaches `HOME_FRESH_OVER` (150k tokens), or half of it with the prompt cache already cold, its
   next turn opens a fresh session instead of resuming the old one. That session gets a summary (where a model is set for
   hand-off summaries), the latest messages, its subagents and where each one's work stands, and the home policy again.
   The chat keeps every row, and a `fresh_start` row marks where the model's memory starts over. Its owner can also
@@ -1097,8 +1104,13 @@ flowchart LR
   has no incremental snapshot to use instead, its `--snapshot-mode` is only `full` or `none`. The hit test reports by
   throwing, because upstream waits its 350 ms settle after a function that returns and none after one that throws, so
   a click on an uncovered element costs what it did before, about 380 ms.)
-- The agents' browsers (`browser/tools/`) are Microsoft's @playwright/mcp behind two routers in the daemon: `web`,
-  credential-free (`--isolated`, no profile), and `browser`, one backend per signed-in profile owner. Each backend is
+- The agents' browsers (`browser/tools/`) are Microsoft's @playwright/mcp behind one router in the daemon, the
+  `browser` server: a call naming no `account` acts in `web`, credential-free (`--isolated`, no profile), and one
+  naming an account in that signed-in profile owner's own backend. A turn with no signed-in account lists no `account`
+  parameter at all, and a role without `web` must name one on every call. (2026-12-19: `web` and `browser` were two
+  servers listing the same 34 tools, about 16k tokens of schemas on every Claude Code request; one server with the
+  account as a parameter costs about 5.8k, `tool-notes.ts` saying each sandbox fact once, on the tool it concerns, and
+  the parameters every action shares in a few words.) Each backend is
   headed on an X display of its own (`browser/cast/display.ts`) and holds it for its whole life, not its Chromium's: a
   `browser_close` ends Chromium, and the backend launches the next one on that same display, so the release the closed
   session sets off waits until the backend exits (`holdDisplay`); a backend whose display died anyway is replaced on its
@@ -1128,10 +1140,11 @@ flowchart LR
   writing Playwright into `browser_run_code_unsafe`. The labels are painted on the PNG rather than drawn in the page as
   agent-browser's `screenshot --annotate` does, so a page's CSP, a top-layer dialog or a call that fails midway can
   neither hide them nor leave them behind.)
-- `web` also drives a Chromium-based app the agent started in this sandbox, such as an Electron app on its desktop
-  (`browser/tools/apps/app-attach.ts`). `browser_connect` with the app's DevTools port (it was started with
-  `--remote-debugging-port`) brings up one more backend, `--cdp-endpoint` to the app's browser socket, and every
-  `browser_*` call on `web` goes there, so the app is read as a snapshot and acted on by ref. `browser_disconnect`, a
+- The `browser` server also drives a Chromium-based app the agent started in this sandbox, such as an Electron app on
+  its desktop (`browser/tools/apps/app-attach.ts`), in place of `web`. `browser_connect` with the app's DevTools port
+  (it was started with `--remote-debugging-port`) brings up one more backend, `--cdp-endpoint` to the app's browser
+  socket, and every `browser_*` call naming no `account` goes there, so the app is read as a snapshot and acted on by
+  ref; a call naming an account still acts as it. `browser_disconnect`, a
   `browser_close` or the turn's end ends that backend and never the app: an attached @playwright/mcp only disconnects
   from a browser it did not launch. Only loopback is accepted, and never a port of the sandbox's own browsers (an
   owner's window, or a Chromium an @playwright/mcp backend launched, told by the listener's process ancestry): a
@@ -1296,8 +1309,8 @@ flowchart LR
   nothing, and covered by the app-state snapshots, and a running browser holds a snapshot restore until it is closed.
   It also passes `--remote-debugging-port=0`, so Chromium picks a loopback port and writes it into the profile's
   `DevToolsActivePort`. `on-screen --devtools` prints `<browser> 127.0.0.1:<port>` for each such browser still running
-  (Chromium holds the profile's `SingletonLock` while it runs), and the `web` tools' `browser_connect` attaches to that
-  port, so the agent reads and acts on the window the owner sees, by ref. The browser also gets Wayland
+  (Chromium holds the profile's `SingletonLock` while it runs), and the `browser` server's `browser_connect` attaches to
+  that port, so the agent reads and acts on the window the owner sees, by ref. The browser also gets Wayland
   (`--ozone-platform=wayland`), `--no-sandbox` as root as every browser here does, and no first-run prompts.
   (2026-12-08) With the `--no-sandbox` it adds `--test-type`, and to Playwright's own build (a `chrome` under
   `ms-playwright`, which is Chrome for Testing) `--disable-infobars`: without them every window opens under a bar
@@ -1357,7 +1370,12 @@ flowchart LR
   with the mcp-kind cards into one `remote` list, which every runtime projects the same way. An extension's tools are
   answered by the backend host from `api.tools.serve` on a route of its own (`extensions/backend/backend-tools.ts`),
   handed the card's settings by the door; `/x/*` refuses a backend's own MCP path, so tools are reached only through
-  the door. The contribution inventory is built once and kept until an extension, the enablement file or the
+  the door. A card-less server that declares `contributes.tools.inbox` (forge-inbox, product-health, pipelines) is not
+  mounted under its own name: every such server a turn is granted joins one `inbox` mount
+  (`extensions/turn/inbox-mcp.ts`, 2026-12-19) whose `findings` asks each source's list tool and joins the answers,
+  and whose `brief` asks the named source's brief tool, through the same tools door; it carries `onDemand`, so a runtime
+  that holds rarely needed servers behind a loader holds it too. The shell's tools door (`POST /tools/<name>`) still
+  finds such a server by its own name, which is how `agents ci` reads `main_failures`. The contribution inventory is built once and kept until an extension, the enablement file or the
   capability manifest changes (`capabilities/contributions.ts`).
 - OpenCode (version 2, `@opencode/cli`) runs as one `opencode serve` the daemon spawns itself, on loopback with a
   per-boot password, never OpenCode's own shared background server, which would not read the daemon's environment
@@ -1522,7 +1540,7 @@ flowchart LR
   (`workload/leases/agent-leases.ts`); its row says so, and the snapshot's `agents` says how many more fit now. Held
   children of different parents take turns for room (`room-wait-queue.ts` `fairOrder`), and an agent turn reads the
   host by its last minute's median rather than its latest reading. A person's turn and heavy commands are judged as
-  before, and `subagentsAtOnce` stays a per-conversation limit.
+  before, and `SUBAGENTS_AT_ONCE` (20, `agent/subagents/starting/limits.ts`) stays a per-conversation limit.
 - Stored files evolve under one engine (`store/`). Each is declared with `defineDocument` beside its store, carrying
   the conversions its shape has had, its path and its layout. A document on `/history` also says whether it travels in
   a bundle (`portability`, and the `note` the bundle report shows when it does not); a workspace or auth one is found by
@@ -1585,15 +1603,19 @@ flowchart LR
   never set it; any other value is ignored.
 - A sandbox takes a downloaded update by itself (`system/updates/auto-update.ts`, started by
   `bootstrap/update-when-quiet.ts`), but only where a machine's `ic` swaps its container and only an update that machine
-  already staged, so what it decides is the half-minute restart, never a download. It holds that restart while an agent
-  is mid-turn or landing, a subagent or workflow runs, somebody has the editor on screen and in use (presence's `away`),
-  a terminal printed in the last ten minutes (for the first day of waiting), something scheduled is due within ten
-  minutes, the owner paused it, or the release has breaking notes (those always wait for a person). It never takes a
-  version the machine already tried and went back from (`/history/update-outcome.json` says restored or rolled back):
-  the staged marker outlives a swap that is undone, and taking it again would loop. Then it counts down
-  where any connected page can stop it, and hands the machine the same `update` the button sends, asking the next boot
-  to resume what the restart cuts. The owner's switch and pause live in `/history/update-policy.json`; `/info`'s
-  `autoUpdate` says where it stands, and the `update` runtime domain tells every page when that moves.
+  already staged, so what it decides is the half-minute restart, never a download. A hosted sandbox does the same
+  through the platform (2026-12-19): the newest release is its staged one, and the restart is asked of the platform's
+  `hostedSelfChange` ingress route under the sandbox's connect token (`system/updates/hosted-self-change.ts`), which
+  restarts the machine onto the new image or, with an approved environment, rebuilds that on the new base first. It
+  holds that restart while an agent is mid-turn or landing, a subagent or workflow runs, somebody has the editor on
+  screen and in use (presence's `away`), a terminal printed in the last ten minutes (for the first day of waiting),
+  something scheduled is due within ten minutes, the owner paused it, the release has breaking notes (those always wait
+  for a person), or the guardrails' `sandbox.restart` asks (Secure: the `guardrails` hold, lifted only by the owner's
+  press). It never takes a version the machine already tried and went back from (`/history/update-outcome.json` says
+  restored or rolled back): the staged marker outlives a swap that is undone, and taking it again would loop. Then it
+  counts down where any connected page can stop it, and hands the machine the same `update` the button sends, asking the
+  next boot to resume what the restart cuts. The owner's switch and pause live in `/history/update-policy.json`;
+  `/info`'s `autoUpdate` says where it stands, and the `update` runtime domain tells every page when that moves.
 - Whether the sandbox is busy is one answer asked for a purpose (`bootstrap/working-now.ts`, 2026-10-05). A restart (the
   automatic update, a device rebuild asked to wait, the host's keeper reading `/run/intentic/work.json`'s `liveTurns`)
   waits for turns, lands, running subagents, workflow steps and the work an extension holds in flight (`api.work.hold`,
@@ -1757,16 +1779,14 @@ flowchart LR
   queued behind another turn of the automation); a subagent's narration no longer reaches the channel. A person in the
   channel may stop the turn through `POST /listeners/<provider>/stop` when the automation's sender rules answer them
   unreleased (`stopChannelTurn` in `automations/listeners.ts`), and an approved hold's answer is posted where it was asked.
-  Threads of one automation are worked on side by side (2026-10-13), up to the sandbox's `automationThreadsAtOnce`
-  (default 3); one more waits, and its channel is told it is queued (`FireLanes` in `automations/scheduler.ts`). A fire
+  Threads of one automation are worked on side by side (2026-10-13), up to `THREADS_AT_ONCE` (3, `automations/fire/automation-fire.ts`); one more waits, and its channel is told it is queued (`FireLanes` in `automations/scheduler.ts`). A fire
   on one thread still waits for the one running there, and a fire no provider thread owns (a schedule, a webhook, a
   channel-level message) still runs alone, waiting for every fire of its automation and holding up every one after it.
   The fire journal holds a fire per conversation (`fire_journal_by_conversation`), so a restart re-fires each thread
   that was in flight on its own conversation.
 - A role's folder fence and its `sandbox` power are judged by path segment, by the contract's `fenceAllows` and
-  `isSandboxPath`, and see every editing tool `rules/edit-tools.ts` lists, the hashline tools included
-  (`roles/role-scope.ts`, 2026-10-12). The hashline tools check where a path really lands, through symlinks,
-  before they read or write (`hashline/hashline-tools.ts`).
+  `isSandboxPath`, and see every editing tool `rules/edit-tools.ts` lists (`roles/role-scope.ts`, 2026-10-12). The hash-anchored edit
+  tools that the `hashlineEdits` setting once swapped in were removed with it (2026-12-19).
   `/run/intentic/work.json` adds `bootedAt`, `previousBootAt`, `bootsInWindow`, `restartStorm` and `lastRestartAt`
   beside `liveTurns` and `at`, so the host's keeper sees the storm too.
 - Every restart says why (2026-10-11). Whoever is about to stop or restart the sandbox (the owner's Devices card,
@@ -1795,7 +1815,7 @@ flowchart LR
   (LiveKernelEvent 0x141) and powered the PC off. Now the engine's CDI spec only names where the libraries are
   (`INTENTIC_GPU_LIBRARY_PATH`), the entrypoint and `bootstrap/daemon-env.ts` take them off any path an older engine
   still sets, and a command gets the GPU through `gpu-run <command…>` (`bin/gpu-run`): the same device and libraries,
-  unthrottled, with no wall limit unless `--timeout` or settings `gpu.timeoutMinutes` sets one. Settings `gpu.shells:
+  unthrottled, with no wall limit unless `--timeout` sets one. Settings `gpu.shells:
   "all"` gives it to every agent command instead (`gpu-run --if-available` in front of each line the terminal panel
   runs, `agent/tools/agent-terminals.ts`, whichever loop sent it), so on WSL each carries the driver's libraries on its
   `LD_LIBRARY_PATH` while the owner's own terminal does not; a turn there is told so, and `gpu-run --cpu -- <command>`
@@ -1837,7 +1857,7 @@ flowchart LR
   running turns, queued messages and unsent drafts prevent reclaim.
 - A runner gives its disk back once its parent stops using it (`runners/reclaim/runner-reclaim.ts`, 2026-12-06: omen's
   two runners held 77 and 41.5 GB on their history volumes and 53 GB in one engine, on a C: drive that ran out). After
-  `runnerReclaimHours` (24 by default, zero disables; set on the parent and pushed to its runners) with no offloaded
+  `RUNNER_RECLAIM_HOURS` (24; the parent's, pushed to its runners) with no offloaded
   line, no turn and no conversation moving there, the hourly `runner-reclaim` chore drops every offload tree but each
   repo's most recently used one (`runners/offload/offload-trees.ts`, never a leased tree), retires the checkout of every
   settled conversation whose work the parent already holds (`runner-sync.ts` `workHandedBack`: clean, and its tip
@@ -1874,7 +1894,7 @@ flowchart LR
   `child-placement.ts`, the offload target) reads a refusing runner as full on disk with that reason, a runner short of
   one job's estimate as full and of three as busy, and ranks runners by room as part of headroom, until the host lifts it.
 - Build output leaves a settled checkout (`conversations/worktrees/build-outputs/build-outputs.ts`, `conversations/registry/build-output-sweep/build-output-reaper.ts`): a
-  landed one's an hour after the land, any other's after the settings' `buildOutputIdleHours` (6 by default), swept
+  landed one's an hour after the land, any other's after 6 hours idle, swept
   every 15 minutes; Cargo's `incremental/` caches go after an hour (2026-11-03: 16 GB of one shinobi checkout's 32 GB
   target was `debug/incremental`, the part only the same session's next edit uses). Each checkout is
   judged by its own conversation alone: a live turn, a background command or a child still at work in it keeps it,
@@ -1885,10 +1905,9 @@ flowchart LR
   tracks nothing in it. Removal runs `rm` in a child at the command class's niceness and best-effort IO 7
   (`workload/workload-class.ts`), paced between folders. The checkout itself stays; the next build regenerates what
   went, and the rust-cache pack's sccache makes that minutes rather than ten. `node_modules` and
-  `dist` are never touched, since in an isolated checkout they are overlay mount points. `leanRustBuilds` (off by
-  default) puts `CARGO_PROFILE_DEV_DEBUG` and `CARGO_PROFILE_TEST_DEBUG=line-tables-only` in every turn's shell
-  (`agent/run/harness/turn-env.ts`), which overrides a repository's own debug-info profile. `rustIncrementalOff` (off
-  by default) puts `CARGO_INCREMENTAL=0` there too (`rustIncrementalEnv`), which overrides a repository's own
+  `dist` are never touched, since in an isolated checkout they are overlay mount points. While the disk is short (`underDiskPressure`: the watch's level above ok, or a history volume under 200 GiB in total or
+  50 GiB free; 2026-12-19, no longer settings) every turn's shell gets lean Rust builds, which put `CARGO_PROFILE_DEV_DEBUG` and `CARGO_PROFILE_TEST_DEBUG=line-tables-only` in every turn's shell
+  (`agent/run/harness/turn-env.ts`), which override a repository's own debug-info profile, and `CARGO_INCREMENTAL=0` too (`rustIncrementalEnv`), which overrides a repository's own
   `[profile] incremental`. A disk I/O audit on rog (2026-11-24) found one sandbox's Rust builds wrote 173 GB of the
   engine's 197 GB in 4.3 h, each checkout's `target/debug/incremental/` (0.15–12 GB) rewritten on every compile, and
   sccache cannot cache a crate compiled incrementally. Off, it can cache the workspace's crates too; the cost is that a
@@ -1911,7 +1930,7 @@ flowchart LR
   server outliving its build by its 10-minute idle timeout holds no build slot and keeps no quiet run waiting at the gate. Plain rustc where the cache is out of reach: no `/history` (an image build, a fenced turn)
   or no sccache. Runners keep caches of their own. Memory admission still prices every Cargo build at `cargo-build`,
   since a hit rate is unknown until the build runs.
-- `sharedCargoTargets` (off by default; a prototype, 2026-11-04, `conversations/worktrees/cargo-warm.ts`) makes an
+- Shared Cargo targets (off, and reached by no setting since 2026-12-19: a prototype, 2026-11-04, `conversations/worktrees/cargo-warm.ts`, which the `cargoWarm` option of `isolation.ts` turns on) make an
   isolated checkout's Cargo `target/` an overlay like the dependency mirrors: its lower a frozen copy of the main
   checkout's last finished build of that workspace (`/history/cargo-warm/<workspace>/<created>-<lock>-<toolchain>/`),
   its upper the checkout's own layer in `/history/overlays/<id>/`, so a checkout keeps only what it compiled itself. The
@@ -1950,7 +1969,7 @@ flowchart LR
   under the lender profile's `.cargo-lock` with a 30-second wait (a build running there leaves the profile out). One
   seed at a time across the daemon, at most 8 GiB copied (links are free; a lender on another mount, like the main
   checkout where `/work` and `/history` are separate volumes, is copied whole), above the history volume's floor, within
-  10 minutes. Not when `sharedCargoTargets` is on, not for a runner's mirror, and never where git would not ignore the
+  10 minutes. Not when shared Cargo targets are on, not for a runner's mirror, and never where git would not ignore the
   target. Measured on a 20-unit serde workspace (`-j2`, ext4, no compiler cache): cold, 4.4 s; seeded in 61 ms (35 MB
   linked, 37 MB copied), then 0.23 s, its 3 workspace units compiled and the 17 registry ones reused.
 - `base` (`bin/base`, `conversations/worktrees/bases/`) is "before" in one command: a read-only detached worktree of the
@@ -1962,14 +1981,15 @@ flowchart LR
   conversation asked for a day and nothing runs inside it, or under disk pressure, unheld and least recently used first.
   Nothing is mirrored into a base: a JavaScript base runs its own install there.
 - The disk-pressure watch (`system/resources/storage/disk-pressure.ts`, 2026-11-03) reads the history volume once a
-  minute. Under the settings' `diskReapBelowPercent` free (15% by default) it removes settled checkouts' build output
+  minute. Under 15% free it removes settled checkouts' build output
   at once, landed ones first and then the longest idle, until the volume is back over it. Still short, it goes on to
   its reliefs (2026-11-12), in order and only while the disk stays short: the main checkout's
   Cargo `incremental/` caches (`build-outputs/main-incremental.ts`; none while any Cargo or rustc runs), then base
   checkouts nothing runs in (`bases/base-checkouts.ts`, made again by the next `base` that asks), then the reference
   shelf's full clones made blobless (`storage/reference-shelf/reference-clones.ts`), then the agents' Docker where its data root shares
   the history volume's filesystem (`capabilities/handlers/docker-storage.ts`: unused build cache, dangling images,
-  stopped containers a day old, unused images a week old, never a volume), then browser captures and artifacts untouched for a
+  stopped containers a day old, unused images a week old; never a volume, and never a container of a compose project,
+  stopped or not, so no image a stack's containers were made from either; the daily prune spares them the same way), then browser captures and artifacts untouched for a
   week, oldest first, by the Storage cleaner's own rules (`storage/pressure-reliefs.ts`). The last only where the workspace shares the history volume's
   filesystem, since freeing a separate disk gives the history volume nothing. Under 10% and under 5% it
   tells the sandbox's owner and maintainers once per level, whatever the threshold, with a push
@@ -1992,8 +2012,11 @@ flowchart LR
   that, cold trim and the hand-off's copy, the history and interrupted-turn reads, a subagent's transcript, a handle
   lookup and the jail's move. Fenced and jail stores stay plain. `zstdcat` reads a compressed one by hand.
 - Data retention (`retention/retention-sweep.ts`, 2026-10-13) makes `settings.retention` real, on the same clock:
-  each positive `*Days` DELETES that kind of copy once it is older (nothing is archived or set aside first), and every
-  value is 0 by default except restore points, which default to 30 days. Zero runs nothing.
+  each positive `*Days` DELETES that kind of copy once it is older (nothing is archived or set aside first). Restore
+  points default to 30 days, converted documents (caches) to 30 and raw command output to 14 (2026-12-19), the rest to 0;
+  zero runs nothing. A settings file that already holds a value keeps it, zero included, so a sandbox that saved its
+  retention before then still keeps both forever until its owner sets days. A document's shadow deleted that way is
+  made again when something reads it, or by the keeper's sweep after the next boot.
   Transcripts (`conversations/registry/transcript-retention.ts`): a conversation whose last message is past the window goes the way the archive's Empty takes it, its checkout, rows,
   history unit, runtime session files, transcript backup, pages, uploads only it named and phrase-index rows, with no
   tombstone left; one running, queued, held, asking, holding unlanded work, or the parent of a child that stays is
@@ -2004,7 +2027,7 @@ flowchart LR
   and the masked pictures beside them; taught lists stay until forgotten. Caches (fileq's `derived/`, `rendered/`,
   `derived-blobs/`, thumbnails) and raw output (`logs/raw-output`, `output-cache`, `terminals`, and each overlay's) by
   write time. A stopped listening session's folder follows `transcriptDays`, and its recording follows
-  `audio.keepRecordingsDays` (`hosts/audio/listening.ts` `expire`), both counted from when it stopped. Hourly, restore points daily, and everything within a tick of the settings changing; each run logs
+  `AUDIO_KEEP_RECORDINGS_DAYS` (`hosts/audio/listening.ts` `expire`), both counted from when it stopped. Hourly, restore points daily, and everything within a tick of the settings changing; each run logs
   what it deleted per kind (`RetentionPass`), the seam an audit trail connects to (`record`).
 - Document shadows (`derived/shadow-keeper.ts`, 2026-10-13): every pdf, docx, xlsx, pptx, odt, ods, odp, rtf and
   epub in the main tree keeps a current text shadow under `.intentic/local/cache/derived/`, so agents can search what
@@ -2057,8 +2080,9 @@ flowchart LR
   recovery kit of its keys, `daily` sets its daily round (off until the owner turns it on), `deleteHere` deletes the one
   backup it keeps of a sandbox on its own disk (`backup-delete`), and `restore` makes a sandbox there from its drive backup as
   itself, refused while that sandbox runs on another connected computer or answered the platform in the last ten
-  minutes. `links/` hands tasks to them and
-  takes tasks from them over owner-made links (docs/architecture/links.md); `hosts/` holds the owner's own computers,
+  minutes. `links/` hands tasks to other
+  sandboxes (a contact, an older sandbox's link, the person's own route) and takes tasks from older sandboxes over
+  owner-made links (docs/architecture/links.md), and `bin/contacts` is the agent's one command toward them all; `hosts/` holds the owner's own computers,
   desktop sync included.
 - Each subsystem declares its part of `Services` beside its code (`auth/auth-slice.ts`,
   `conversations/conversations-slice.ts`, …) with the builder that makes it from typed dependencies
@@ -2156,7 +2180,9 @@ step edited or removed, no `# intentic:runtime` change), `environment/live/live-
 (`liveApply`) and the Environment card, like the tool's own card in the chat, offers **Apply now** first, with
 **Rebuild instead** beside it. The press goes through the rebuild
 wait with `live` (`hosts/idle/rebuild-when-idle.ts`), which hands `apply` to the device at once, since nothing
-restarts; a yes the guardrails gave applies it the same way where `sandbox.restart` is allowed. The device's `ic sandbox
+restarts; a yes the guardrails gave applies it the same way where `sandbox.restart` is allowed. On a hosted sandbox
+the same wait (host `intentic`) asks the platform for the build itself once no agent is mid-turn and follows it until
+the machine switches (`system/updates/hosted-self-change.ts`); it never applies live. The device's `ic sandbox
 apply` has the last word. It leaves a marker in the container (`/var/lib/intentic/live-environment.json`), which
 `environment/live/live-environment.ts` follows: `runningBuild` then reports the applied overlay, the drift sweep counts
 installs from the apply on, and the new `ENV` values go into the daemon's environment and the tmux server's, so every
@@ -2493,7 +2519,7 @@ wrapping in its PostToolUse callback. Other runtimes use the MCP door; browser a
 the same rule. Claude's bridges defer cleaning to its callback so a result is measured once, except a
 result over 48,000 characters (`MCP_RESULT_CHARS`): the CLI saves such a result to a file of its own
 before any hook runs, so the bridge cuts it and the callback leaves a cut result alone.
-Earlier history is never rewritten. The `outputCleaners` off switch and `outputHoldout` control apply,
+Earlier history is never rewritten. The `outputCleaners` off switch and the output holdout (`OUTPUT_HOLDOUT`) apply,
 and the Savings view reads the `mcp` stage from the existing filter ledger. No arm and no cleaner set,
 `off` included, hands over more than 48,000 characters of one result's text: past that, its head and
 tail are kept with the `retrieve-output` command for the whole. A turn whose profile lowers the CLI's
@@ -2504,7 +2530,7 @@ tail are kept with the `retrieve-output` command for the whole. A turn whose pro
 Text above 16,384 characters gets deduplication and a head/tail cap. Snapshots use a higher
 49,152-character trigger, preserve refs at both ends and point to `browser_find` for omitted nodes.
 Each shortened result names its original under `/history/logs/raw-output/` with a `retrieve-output`
-command. The normal raw-output retention applies. Images, non-text blocks, Bash and the structural
+command. The normal raw-output retention applies (`retention.rawOutputDays`, 14 days by default). Images, non-text blocks, Bash and the structural
 `ui`, `watch`, `code` and secrets servers bypass this pass. Extension endpoints that forward their
 own HTTP transport are passed through; their stream is not rewritten. Direct external MCP URLs in
 other runtimes also bypass the daemon door. Claude’s callback still covers these tools.
@@ -2546,7 +2572,7 @@ The page checker ignores the browser's harmless ResizeObserver delivery warning 
 When a turn ends, open tool calls, including nested helper calls, become `interrupted`; restart recovery does the same
 for cards recovered from the run log.
 
-Cold Claude Code follow-ups can resume a trimmed session copy under the `coldTrim` experiment; both eligible arms
+Cold Claude Code follow-ups can resume a trimmed session copy under the cold-trim experiment (`EXPERIMENTS.coldTrim`); both eligible arms
 are measured on opening prompt size and failed calls. The cache clock includes keep-warm refreshes, and after a
 daemon restart it is read back off the session file and the usage ledger; unknown clocks leave sessions whole.
 

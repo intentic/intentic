@@ -323,7 +323,7 @@ test("a drop through the old door shows as a thread for its person, once, and no
     const answer = await b.http(ADA, "POST", "/s2s/messages", { to: threads[0]?.contact ?? "", text: "thanks", thread: threads[0]?.id ?? "" });
     expect(S2sMessageSendOutcomeSchema.parse(answer.body)).toEqual({
         state: "refused",
-        reason: `ops runs a build from before contacts, so it takes no messages: answer with \`sandboxes send ops\` from a conversation acting for ${ADA}, which goes there as a drop`,
+        reason: `ops runs a build from before contacts, so it takes no messages: answer with \`contacts send ops\` from a conversation acting for ${ADA}, which goes there as a drop`,
     });
 });
 

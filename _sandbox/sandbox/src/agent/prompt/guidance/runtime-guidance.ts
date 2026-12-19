@@ -2,6 +2,7 @@ import { type FleetReadDeps, fleetPressure } from "../../../runners/fleet-advice
 import { opt } from "../../../opt.js";
 import type { AgentCapabilities } from "@intentic/sandbox-contract/models/agent-runtimes";
 import type { Capability } from "@intentic/sandbox-contract/schemas/capabilities";
+import { CAPABILITY_KIND_TRAITS } from "@intentic/sandbox-contract/policy/capabilities/capability-kinds";
 import { ANONYMOUS_BROWSER_SERVER, ROUTED_BROWSER_SERVER } from "../../../browser/tools/browser-servers.js";
 import { browserOutputDir } from "../../../browser/cast/browser-artifacts.js";
 import type { Services } from "../../../composition.js";
@@ -51,13 +52,27 @@ export interface RuntimeGuidanceTurn {
     readonly chatPages: boolean;
     // The conversation the turn belongs to, whose session the "Connected right now" note is kept for.
     readonly conversationId: string | undefined;
+    // The role's `browser` power: whether the one `browser` server's default owner is the credential-free browser, for an
+    // arm whose request carries no port map to read it off. Absent reads as allowed, as an unroled turn is.
+    readonly anonymousBrowser?: boolean;
 }
+
+// Who stands behind the one `browser` server (browser-tools.ts): read off the arm's browser facts where it set them, else
+// off the role and the granted cards, as the arms that hand their runtime no port map leave them.
+const browsersBehind = (turn: RuntimeGuidanceTurn, mounted: boolean): Pick<GuidanceFacts, "anonymousBrowser" | "browserAccounts"> => {
+    const { browserPorts, browserAccounts } = turn.request.tools;
+    const signedIn = turn.granted.some((capability) => CAPABILITY_KIND_TRAITS[capability.kind].sandboxBrowser);
+    return {
+        anonymousBrowser: mounted && (browserPorts === undefined ? turn.anonymousBrowser !== false : browserPorts[ANONYMOUS_BROWSER_SERVER] !== undefined),
+        browserAccounts: mounted && (browserAccounts === undefined ? signedIn : Object.keys(browserAccounts).length > 0),
+    };
+};
 
 /** The facts this turn's guidance reads, from the servers its arm mounted. */
 const runtimeGuidanceFacts = async (deps: RuntimeGuidanceDeps, turn: RuntimeGuidanceTurn): Promise<GuidanceFacts> => {
     const { capabilities, request, granted } = turn;
     const mounted = new Set((request.tools.remote ?? []).map((tool) => tool.name));
-    const browsers = mounted.has(ANONYMOUS_BROWSER_SERVER) || mounted.has(ROUTED_BROWSER_SERVER);
+    const browsers = mounted.has(ROUTED_BROWSER_SERVER);
     const [hostDevices, ownBrowsers, ownPhones, pressure] = await Promise.all([
         deps.hostReach(granted),
         deps.webextReach(granted),
@@ -76,8 +91,7 @@ const runtimeGuidanceFacts = async (deps: RuntimeGuidanceDeps, turn: RuntimeGuid
         ...opt("posture", request.policy.posture),
         ...opt("handsOff", request.policy.handsOff),
         browserOutputDir: browsers ? browserOutputDir(deps.workspace.root) : undefined,
-        anonymousBrowser: mounted.has(ANONYMOUS_BROWSER_SERVER),
-        browserAccounts: mounted.has(ROUTED_BROWSER_SERVER),
+        ...browsersBehind(turn, browsers),
         desktop: mounted.has(DESKTOP_SERVER),
         diagnostics: request.tools.diagnostics === true,
         audio: mounted.has(AUDIO_SERVER),

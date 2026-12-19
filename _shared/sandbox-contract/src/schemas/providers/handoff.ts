@@ -62,13 +62,22 @@ export type ChooseHandoff = z.infer<typeof ChooseHandoffSchema>;
 
 export const handoffAvailable = (offer: HandoffOffer, mode: HandoffMode): boolean => offer[mode] !== undefined;
 
+// The two lines the suggestion draws, in tokens of context. Measured on real sessions (handoff-bench.ts): under the first a
+// trim saves little, and past the second a trimmed copy still holds every message and tool call, which is itself large.
+export const HANDOFF_CARRY_UNDER = 150_000;
+export const HANDOFF_SUMMARY_OVER = 700_000;
+// How large a home conversation's context may grow before its next message starts a fresh session (home-rollover.ts). 150k
+// sits under where a typical conversation here peaked (the spend ledger, 2026-10-13..27: median peak 172k), and a turn
+// ending at 100-150k cost about $1 on average there against about $9 for one ending at 300-500k.
+export const HOME_FRESH_OVER = 150_000;
+
 // The sandbox's suggestion for a session of `tokens` context: carry a small one (trimming saves little), trim the
 // middle band (keeps almost everything at a fraction of the read), summarise a very large one (a trimmed copy still
 // holds every message and tool call, which past ~700k is itself large). Falls to whatever is available.
 export const suggestHandoff = (
     tokens: number | undefined,
     available: (mode: HandoffMode) => boolean,
-    thresholds: { readonly carryUnder: number; readonly summaryOver: number },
+    thresholds: { readonly carryUnder: number; readonly summaryOver: number } = { carryUnder: HANDOFF_CARRY_UNDER, summaryOver: HANDOFF_SUMMARY_OVER },
 ): HandoffMode | undefined => {
     const order: readonly HandoffMode[] =
         tokens === undefined || tokens < thresholds.carryUnder
@@ -131,7 +140,7 @@ export const handedOffLine = (event: HandedOff): string => {
 
 // HOW A HOME CONVERSATION STAYS CHEAP (the daemon's conversations/home/home-rollover.ts). A home is one chat kept for
 // good, so its session would grow until the model's window forced a compaction, every call of every turn re-reading all
-// of it on the way. Instead, once it has grown past the sandbox's budget (`homeFreshOver`), or half of it with the
+// of it on the way. Instead, once it has grown past the budget (`HOME_FRESH_OVER`), or half of it with the
 // prompt cache already cold, its next turn opens a fresh session: a summary where a model is set for hand-off summaries,
 // the newest part of the conversation word for word, its subagents and what they hold, and its home policy again. Its
 // person may also start one fresh by hand, or clear its history. The chat itself keeps every row; only what the model

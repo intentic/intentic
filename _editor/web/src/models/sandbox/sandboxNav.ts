@@ -244,20 +244,24 @@ export const sandboxHubPath = (guest: boolean): string => sandboxSectionPath(gue
 
 /**
  * Access's parts (features/sandbox/access/SandboxAccess.vue), drawn as tabs and kept in the query as Agent's and
- * Activity's are; the first writes no param. Who may come in and what they are told, the profiles they can hold, the
- * areas those profiles and people name, how they prove it, what reaches the box with nobody signing in, and what
- * conversations were allowed past their role or area. One page of ten groups until 2026-10-19, which read as one long
- * list of everything that has to do with getting in. Areas was a hub row of its own until 2026-10-26, so a grant's two
- * halves sat on two rows, and the area picker's "name one" led out of the page the grant was being written on.
+ * Activity's are; the first writes no param. Who may come in and what they are told, the bots work runs as when nobody
+ * signs in, the shared access people, bots and roles can hold, how people prove who they are, what reaches the box with
+ * nobody signing in, and what conversations were allowed past their role or folders. One page of ten groups until
+ * 2026-10-19, which read as one long list of everything that has to do with getting in. Profiles and Areas were parts
+ * until 2026-12-19: a profile is shared access now, and an area is the folders field inside an access, so the two
+ * nouns a reader learns here are access and the role (docs/architecture/access.md). Bots were a group of Programs then.
  */
-export const ACCESS_PARTS = [`people`, `profiles`, `areas`, `sign-in`, `programs`, `allowed`] as const;
+export const ACCESS_PARTS = [`people`, `bots`, `shared`, `sign-in`, `programs`, `allowed`] as const;
 export type AccessPart = (typeof ACCESS_PARTS)[number];
+
+/** Addresses of parts that are gone, and the part each now opens: a bookmark, a search answer or a daemon's link from before. */
+export const FORMER_ACCESS_PARTS: Readonly<Record<string, AccessPart>> = { profiles: `shared`, areas: `shared` };
 
 /** The parts drawn below maintainer: the reader's own card, the people here now, and their own passkeys. */
 export const MEMBER_ACCESS_PARTS: readonly AccessPart[] = [`people`, `sign-in`];
 
-/** The parts drawn below maintainer for someone given People & access: who has access, and the profiles and areas it is built from. */
-export const PEOPLE_ACCESS_PARTS: readonly AccessPart[] = [`people`, `profiles`, `areas`, `sign-in`];
+/** The parts drawn below maintainer for someone given People & access: who has access, and the shared access it is built from. */
+export const PEOPLE_ACCESS_PARTS: readonly AccessPart[] = [`people`, `shared`, `sign-in`];
 
 /** The Messages page (features/messages/), with the conversation with one contact open, by the contact's id here. */
 export const messagesPath = (contact?: string): string => here(page.messages(contact));
@@ -269,11 +273,6 @@ export const contactsHrefIn = (sandboxId: string): string => toInside(sandboxId,
 export const accessPath = (part: AccessPart = `people`): string =>
     here(page.sandboxSettings(`access`, { query: { section: part === `people` ? undefined : part } }));
 
-// Where a sandbox's Linked sandboxes section is reached from outside the Access page: the hash marks a reader who came
-// for it, as a task handed over from another sandbox and waiting for its owner's yes sends them here. The page opens the
-// part that holds it for this hash alone too, since a link made before the parts had none.
+// Where Access ▸ Programs held Linked sandboxes until 2026-12-19, as a task waiting for its owner's yes linked to it: the
+// Access page sends a reader who comes by it on to Messages, where Older sandboxes answer that task now.
 export const LINKED_SANDBOXES_ANCHOR = `linked-sandboxes`;
-
-/** That section on the named sandbox's own Access page, inside that sandbox, which its address makes the one open. */
-export const linkedSandboxesHref = (sandboxId: string): string =>
-    toInside(sandboxId, page.sandboxSettings(`access`, { query: { section: `programs` satisfies AccessPart }, hash: LINKED_SANDBOXES_ANCHOR }));

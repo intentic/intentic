@@ -1,14 +1,22 @@
-// NIGHT HOURS: the hours the owner sleeps, set on purpose, during which an agent that would stop to ask them something
-// carries on instead. A turn left running for the night used to park on its first question until morning, and the
-// owner woke to a question rather than to work.
+// NIGHT HOURS: the hours the owner sleeps, during which an agent that would stop to ask them something carries on
+// instead. A turn left running for the night used to park on its first question until morning, and the owner woke to a
+// question rather than to work. On by default (2026-12-19), 23:00 to 07:00: a sandbox that waits for a person who is
+// asleep is the costlier mistake, every pick is listed for the owner in the agent's last message, and a sandbox made
+// before then keeps what its file says (settings-store.ts).
 //
 // Read on the sandbox's own clock (`timezone`, the zone every wall-clock rule here is meant in), and only in force while
 // nobody is at the editor: someone up past their night's start and at a screen is asked as on any other evening.
 //
+// Nobody at the editor for a while is night too, while the switch is on (2026-12-19): the owner who has been away for
+// half an hour at any hour is as unreachable as one asleep, and an agent that waits on them waits for nothing. Counted by
+// the daemon from when the editor last had a person at it (system/presence.ts); the hours and the moon do not show it.
+export const NIGHT_AWAY_MINUTES = 30;
+
 // A night can also be begun by hand (`asleepSince`, the Agents board's moon), for an evening the owner goes to bed
 // early: from that press to the next `to` it is night as surely as inside the window, the editor rule included.
 
 import { z } from "zod";
+import type { GuardrailRule } from "./guardrails.js";
 import { civilDayIn, nextDayStartIn, wallClockInstant, type Zone } from "../time/zone.js";
 
 /** A time of day on a wall clock, as `HH:MM` from 00:00 to 23:59. */
@@ -18,21 +26,23 @@ export type ClockTime = z.infer<typeof ClockTimeSchema>;
 // What a question an agent asks during night hours gets. `decide`: the sandbox answers it with the option the agent
 // recommends, and the agent lists what was decided for the owner in its last message. `defer`: the sandbox tells the
 // agent the question waits for the morning, and the agent finishes everything that does not hang on it, then ends with
-// the question.
+// the question. Since 2026-12-19 the owner's guardrails answer it (`agents.nightQuestions`: allow decides, queue defers,
+// Comfort allows and Secure queues), the one place that says who answers agents' questions; `questions` below is what a
+// sandbox stored before, read as a legacy rule that may only hold questions for the morning (nightQuestionsBy).
 export const NightQuestionsSchema = z.enum(["decide", "defer"]);
 export type NightQuestions = z.infer<typeof NightQuestionsSchema>;
 
 export const NightHoursSchema = z.object({
     on: z
         .boolean()
-        .default(false)
+        .default(true)
         .describe("Whether the night comes by itself, every day at these hours. Off, every question waits for an answer, whatever the hour, except on a night you begin by hand (`asleepSince`)."),
     from: ClockTimeSchema.default("23:00").describe("When the night begins, as HH:MM on the sandbox's clock."),
     to: ClockTimeSchema.default("07:00").describe(
         "When it ends, as HH:MM on the sandbox's clock: also the morning that ends a night begun by hand. Earlier than `from` runs past midnight; equal to it is no night at all.",
     ),
     questions: NightQuestionsSchema.default("decide").describe(
-        "What a question an agent asks during night hours, with nobody at the editor, gets. `decide`: it is answered with the option the agent recommends, and the agent lists what was decided for you in its last message, so you can overturn any of it. `defer`: the agent is told it waits for the morning, finishes everything that does not depend on the answer, and ends with the question at the top of its last message.",
+        "Kept from before your guardrails answered it: what a question an agent asks during night hours gets is the guardrails' `agents.nightQuestions` (allow answers it with the agent's recommendation, queue keeps it for the morning). `defer` here still keeps every night question for the morning, whatever the guardrails say; `decide` leaves it to them.",
     ),
     // A night begun by hand (the board's moon): the owner going to bed before their hours begin, or on a day they keep
     // none. It lasts until the next `to`, so it ends by itself in the morning and nothing has to remember to clear it.
@@ -99,6 +109,13 @@ export const nightByHandUntil = (hours: Pick<NightHours, "to" | "asleepSince">, 
 export const nightAt = (hours: NightHours, zone: Zone, at: number): boolean =>
     nightByHandUntil(hours, zone, at) !== undefined || (hours.on && withinNight(hours, zone, at));
 
+/**
+ * What a night question gets: the guardrails' answer for `agents.nightQuestions` (allow decides; queue, or anything
+ * stricter, keeps it for the morning), kept for the morning too where the settings still say `defer`, a value from before
+ * the guardrails answered it that may only tighten, as every rule read from the agent-writable workspace may.
+ */
+export const nightQuestionsBy = (rule: GuardrailRule, stored: NightQuestions): NightQuestions => (rule === "allow" && stored !== "defer" ? "decide" : "defer");
+
 /** How long a night window lasts, in minutes: what the settings row says beside the two times. */
 export const nightLength = (hours: Pick<NightHours, "from" | "to">): number => (minutesOf(hours.to) - minutesOf(hours.from) + 24 * 60) % (24 * 60);
 
@@ -109,5 +126,11 @@ export const nightLength = (hours: Pick<NightHours, "from" | "to">): number => (
 export const NightAnswerSchema = z.object({
     outcome: z.enum(["picked", "saved", "approved"]).describe("How night hours answered it: picked the agent's recommendation, saved the question for the morning, or approved the plan."),
     until: ClockTimeSchema.describe("When the night hours it fell in end, as HH:MM on the sandbox's clock."),
+    // Beside `until`, which stays whole for a runner or an editor from before it (a copy of either that reads the card
+    // refuses one without), and means nothing here: this night has no end but somebody's return.
+    away: z
+        .literal(true)
+        .optional()
+        .describe("Present when it was night for want of anyone at the editor for half an hour, rather than inside the hours; `until` then says nothing."),
 });
 export type NightAnswer = z.infer<typeof NightAnswerSchema>;

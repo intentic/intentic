@@ -7,16 +7,16 @@ import AccessPeopleOutline from "./parts/AccessPeopleOutline.vue";
 // tabs are drawn for real while a part's code is on its way; each part is a chunk of its own (lazySection.ts), waited for
 // under them. Module scope, as the hub's own sections are, so a part drawn once draws at once from then on.
 const AccessPeople = lazySection(`AccessPeople`, () => import("./parts/AccessPeople.vue"), AccessPeopleOutline);
-const AccessProfiles = lazySection(`AccessProfiles`, () => import("./parts/AccessProfiles.vue"));
-const SandboxAreas = lazySection(`SandboxAreas`, () => import("../areas/SandboxAreas.vue"));
+const AccessBots = lazySection(`AccessBots`, () => import("./parts/AccessBots.vue"));
+const AccessShared = lazySection(`AccessShared`, () => import("./parts/AccessShared.vue"));
 const AccessSignIn = lazySection(`AccessSignIn`, () => import("./parts/AccessSignIn.vue"));
 const AccessPrograms = lazySection(`AccessPrograms`, () => import("./parts/AccessPrograms.vue"));
 const AccessAllowed = lazySection(`AccessAllowed`, () => import("./parts/AccessAllowed.vue"));
 
 const PARTS = {
     people: AccessPeople,
-    profiles: AccessProfiles,
-    areas: SandboxAreas,
+    bots: AccessBots,
+    shared: AccessShared,
     "sign-in": AccessSignIn,
     programs: AccessPrograms,
     allowed: AccessAllowed,
@@ -26,27 +26,33 @@ const PARTS = {
 <script setup lang="ts">
 import { SegmentedControl } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import { computed } from "vue";
+import { computed, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { useTier } from "../../../client/sandbox/useTier";
-import { ACCESS_PARTS, type AccessPart, LINKED_SANDBOXES_ANCHOR, MEMBER_ACCESS_PARTS, PEOPLE_ACCESS_PARTS } from "../../../models/sandbox/sandboxNav";
+import { here, page } from "../../../lib/routes/links";
+import {
+    ACCESS_PARTS,
+    type AccessPart,
+    FORMER_ACCESS_PARTS,
+    LINKED_SANDBOXES_ANCHOR,
+    MEMBER_ACCESS_PARTS,
+    PEOPLE_ACCESS_PARTS,
+} from "../../../models/sandbox/sandboxNav";
 import { useAccess } from "../../../client/sandbox/access/useAccess";
 import { supportsRoute } from "../../../client/sandbox/useDaemonRoutes";
-import OrgHeldSection from "../../organisations/OrgHeldSection.vue";
-import { useOrgPolicy } from "../../organisations/useOrgPolicy";
-import { useWaitingLinkTasks } from "../../../models/sandbox/useInboundLinks";
 import { useStandingGrants } from "./useStandingGrants";
 
 // ACCESS: everything about getting into this sandbox, in parts drawn as tabs, underlined as Agent's and Activity's are:
-// who may come in (People), the reach they can be handed whole (Profiles), the named folders that reach is drawn in
-// (Areas), how they prove it (Sign-in), what reaches the box with nobody signing in (Programs), and what conversations
-// were allowed past their fences (Allowed). Until 2026-10-19 these were ten groups on one page, read top to bottom: an
+// who may come in (People), who work runs as when nobody is watching (Bots), the access people, bots and roles can share
+// (Shared access), how people prove who they are (Sign-in), what reaches the box with nobody signing in (Programs), and
+// what conversations were allowed past their fences (Allowed). Areas were a part of their own until 2026-12-19; the
+// folders an access reaches are a field of it now (FoldersField.vue). Until 2026-10-19 these were ten groups on one page, read top to bottom: an
 // owner come to mint a token scrolled past the roster, the AI notice and every passkey, and a standing "allow everything"
 // sat at the very foot, under the people who happened to be online.
 //
 // The part lives in the query, so a link lands on it (sandboxNav.ts `accessPath`, a search answer's `?section=`); People,
 // the first, writes no param. A member below maintainer is drawn their own card and their own passkeys, the two parts the
-// daemon answers them; one given People & access is drawn the profiles and areas that access is built from as well.
+// daemon answers them; one given People & access is drawn the shared access people can be handed as well.
 // Each part mounts only while it is open, so the door counts are read only by whoever asks for them.
 
 const { open = undefined } = defineProps<{
@@ -59,12 +65,8 @@ const route = useRoute();
 const router = useRouter();
 const { canShip } = useTier();
 const { holds } = useAccess();
-// Areas is an organisation section of its own (sandbox-contract schemas/organisation.ts), from when it was a hub row: a
-// hidden one leaves the tabs, a locked one is drawn read-only under its own notice, as Activity's parts held by another
-// section are.
-const { modeOf } = useOrgPolicy();
 
-const offered = (part: AccessPart): boolean => (part !== `profiles` || supportsRoute(`accessProfiles.list`)) && (part !== `areas` || modeOf(`areas`) !== `hidden`);
+const offered = (part: AccessPart): boolean => (part !== `shared` || supportsRoute(`accessProfiles.list`)) && (part !== `bots` || supportsRoute(`services.list`));
 const parts = computed<readonly AccessPart[]>(() => {
     if (canShip.value) {
         return ACCESS_PARTS.filter(offered);
@@ -73,17 +75,15 @@ const parts = computed<readonly AccessPart[]>(() => {
 });
 const first = computed<AccessPart>(() => parts.value[0] ?? `people`);
 
-// Two parts carry a count, so what waits on them is seen from whichever part the reader came for: Programs the tasks a
-// linked sandbox handed over that wait for the owner's yes, Allowed what stands past a role or an area.
-const waitingTasks = useWaitingLinkTasks(canShip);
+// Allowed carries a count, so what stands past a role or an area is seen from whichever part the reader came for.
 const { conversations, ownerWide } = useStandingGrants(canShip);
 const allowedCount = computed(() => conversations.value.length + ownerWide.value.length);
-const COUNTS = computed<Partial<Record<AccessPart, number>>>(() => ({ programs: waitingTasks.value, allowed: allowedCount.value }));
+const COUNTS = computed<Partial<Record<AccessPart, number>>>(() => ({ allowed: allowedCount.value }));
 
 const LABELS = computed<Record<AccessPart, string>>(() => ({
-    profiles: t(`sandbox.accessProfiles.title`),
-    areas: t(`sandbox.words.areas`),
     people: t(`sandbox.sandboxAccess.partPeople`),
+    bots: t(`sandbox.accessServices.title`),
+    shared: t(`sandbox.accessProfiles.title`),
     "sign-in": t(`sandbox.sandboxAccess.partSignIn`),
     programs: t(`sandbox.sandboxAccess.partPrograms`),
     allowed: t(`sandbox.sandboxAccess.partAllowed`),
@@ -91,15 +91,29 @@ const LABELS = computed<Record<AccessPart, string>>(() => ({
 // A tab's chip is drawn only above zero, so the parts with nothing to count carry none.
 const options = computed(() => parts.value.map((value) => ({ label: LABELS.value[value], value, badge: COUNTS.value[value] ?? 0 })));
 
-// Two addresses made before the parts had names land on the one that holds Linked sandboxes: a waiting linked task's row
-// (sandboxNav.ts `linkedSandboxesHref`) named only the section's anchor, and a daemon's push about a task waiting for its
-// owner's yes names `?section=links` (sandbox links/link-tasks.ts, until it says `programs`).
-const legacy = (): AccessPart | undefined =>
-    route.hash === `#${LINKED_SANDBOXES_ANCHOR}` || route.query[`section`] === `links` ? parts.value.find((entry) => entry === `programs`) : undefined;
+// Linked sandboxes moved to Messages ▸ Older sandboxes (2026-12-19). Two addresses still name where they were: a waiting
+// linked task's row named the section's anchor, and an older daemon's push about a task waiting for its owner's yes names
+// `?section=links`. Both open the Messages page, where that task is answered now.
+watch(
+    () => route.hash === `#${LINKED_SANDBOXES_ANCHOR}` || route.query[`section`] === `links`,
+    (moved) => {
+        if (moved) {
+            void router.replace(here(page.messages(), route));
+        }
+    },
+    { immediate: true },
+);
+
+// A part that is gone (Profiles, Areas) opens the one that holds what it held.
+const former = (): AccessPart | undefined => {
+    const asked = route.query[`section`];
+    const now = typeof asked === `string` ? FORMER_ACCESS_PARTS[asked] : undefined;
+    return parts.value.find((entry) => entry === now);
+};
 
 // Pushed, not replaced, so Back returns to the part before.
 const part = computed<AccessPart>({
-    get: () => parts.value.find((entry) => entry === route.query[`section`]) ?? legacy() ?? first.value,
+    get: () => parts.value.find((entry) => entry === route.query[`section`]) ?? former() ?? first.value,
     set: (value) => void router.push({ query: { ...route.query, section: value === first.value ? undefined : value }, hash: `` }),
 });
 
@@ -113,8 +127,8 @@ useSectionWarmup(() => parts.value.map((entry) => PARTS[entry]));
         <SegmentedControl v-model="part" :options="options" variant="underline" :aria-label="t(`sandbox.sandboxAccess.parts`)" />
 
         <AccessPeople v-if="part === `people`" :open="open" />
-        <AccessProfiles v-else-if="part === `profiles`" />
-        <OrgHeldSection v-else-if="part === `areas`" slug="areas"><SandboxAreas /></OrgHeldSection>
+        <AccessBots v-else-if="part === `bots`" />
+        <AccessShared v-else-if="part === `shared`" />
         <AccessSignIn v-else-if="part === `sign-in`" />
         <AccessPrograms v-else-if="part === `programs`" />
         <AccessAllowed v-else />

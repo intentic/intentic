@@ -7022,7 +7022,7 @@
           "what": "when a branch counts as failing, and a release's failures apart from it."
         },
         {
-          "path": "_extensions/pipelines/src/attention.ts",
+          "path": "_extensions/pipelines/src/attention/attention.ts",
           "what": "what CI owes the reader, the rule behind the badge."
         },
         {
@@ -9252,7 +9252,6 @@
           ["activity", "seams", 1],
           ["agent", "derived", 1],
           ["agent", "guardrails", 1],
-          ["agent", "hashline", 1],
           ["agent", "trial", 1],
           ["app-state", "seams", 1],
           ["approvals", "audit", 1],
@@ -9351,8 +9350,6 @@
           ["guard", "guardrails", 1],
           ["guardrails", "audit", 1],
           ["guardrails", "seams", 1],
-          ["hashline", "engines", 1],
-          ["hashline", "workspace", 1],
           ["history", "(surface)", 1],
           ["history", "auth", 1],
           ["history", "seams", 1],
@@ -9849,8 +9846,6 @@
           ["git", "_shared/workspace-ignore", 2],
           ["git", "_tools/code-read", 2],
           ["guard", "_sandbox/output-cleaners", 2],
-          ["hashline", "_shared/sandbox-contract", 2],
-          ["hashline", "_tools/base", 2],
           ["history", "_shared/sandbox-contract", 2],
           ["hosts", "_sandbox/speech", 2],
           ["hosts", "_shared/capability-catalog", 2],
@@ -11920,18 +11915,6 @@
             "id": "offload",
             "layer": "foundation",
             "loc": 386
-          },
-          {
-            "entries": [
-              {
-                "count": 1,
-                "file": "src/hashline/hashline-tools.ts"
-              }
-            ],
-            "files": 2,
-            "id": "hashline",
-            "layer": "host",
-            "loc": 380
           },
           {
             "entries": [

@@ -1,5 +1,5 @@
 import type { PresenceUser } from "@intentic/sandbox-contract/events/system-events";
-import { editorActiveAt, idleEverywhere, presentMembers, registerPresence, subscribePresence, updatePresence } from "./presence.js";
+import { editorActiveAt, editorQuietMs, idleEverywhere, presentMembers, registerPresence, subscribePresence, updatePresence } from "./presence.js";
 
 // The registry is module-level state shared across tests; each test registers under unique clientIds and
 // unregisters what it created, so tests stay order-independent.
@@ -103,6 +103,17 @@ describe("presence registry", () => {
             updatePresence({ email: "a@x.com" }, { clientId: "w1", idle: false });
             expect(editorActiveAt(LATER)).toBe(LATER);
             stampedDuring(() => updatePresence({ email: "a@x.com" }, { clientId: "w1", idle: false, away: true }));
+            leave();
+        });
+
+        test("how long nobody has been at an editor: none while somebody is, and never longer than this boot", () => {
+            const leave = registerPresence("q1", { email: "a@x.com", tier: "owner" });
+            expect(editorQuietMs(LATER)).toBe(0);
+            stampedDuring(() => updatePresence({ email: "a@x.com" }, { clientId: "q1", idle: true }));
+            const left = editorActiveAt(LATER);
+            expect(editorQuietMs(left + 31 * 60_000)).toBe(31 * 60_000);
+            // No connection was ever at work since the daemon began: the quiet is counted from its start, not from the epoch.
+            expect(editorQuietMs(0)).toBe(0);
             leave();
         });
 

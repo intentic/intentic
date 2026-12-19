@@ -320,7 +320,7 @@ fn stale(frame: &SystemEvent) -> u32 {
     }
 }
 
-/// Asks the Run tile's computers what runs every [`DEVICES_EVERY`] while the link is live, and stops with it: the link
+/// Asks the Apps tile's computers what runs every [`DEVICES_EVERY`] while the link is live, and stops with it: the link
 /// lives only while the app is in sight (push.rs `visible`).
 struct Ticker(tokio::task::JoinHandle<()>);
 
@@ -328,7 +328,7 @@ impl Ticker {
     fn devices(client: &'static Client, sandbox: &str) -> Ticker {
         let sandbox = sandbox.to_owned();
         Ticker(tokio::spawn(async move {
-            // allow(product-polling): no daemon pushes a computer's runs; the web's Run tile asks every 30 s too (RUNS_RAIL_POLL_MS), and this stops with the link when the app leaves sight
+            // allow(product-polling): no daemon pushes a computer's runs; the web's Apps tile asks every 30 s too (RUNS_RAIL_POLL_MS), and this stops with the link when the app leaves sight
             let mut every = tokio::time::interval(DEVICES_EVERY);
             every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
             every.tick().await;

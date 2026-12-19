@@ -292,8 +292,8 @@ const heldOf = (ran: boolean, way: LimitWay | undefined, moving: string | undefi
 /* HOW FAR OFF A RESET A CHILD IS STILL WORTH HOLDING FOR. A child's parent waits on it, and was told "do not give the
    task to another agent meanwhile" for a quota that reopened next week (2026-10-17). Past its horizon, a child's spent
    turn is not booked to re-run by itself: it ends offering the reset, and its parent hears where else its work can go on.
-   The horizon comes with the turn (childRerunHorizonMs in agent/subagents/child-records.ts): the owner's
-   childRerunHorizonHours, six hours unless changed, so a five-hour window is waited out, or 90 minutes for a child with
+   The horizon comes with the turn (childRerunHorizonMs in agent/subagents/child-records.ts): the sandbox's
+   CHILD_RERUN_HORIZON_HOURS, six hours, so a five-hour window is waited out, or 90 minutes for a child with
    fallbacks, so it moves to them rather than waiting. */
 
 // How far past the reset a child's re-run is booked: a margin for a reset that lands a little late, and a spread within it

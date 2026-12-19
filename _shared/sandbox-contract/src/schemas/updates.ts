@@ -61,6 +61,8 @@ export type RollbackTarget = z.infer<typeof RollbackTargetSchema>;
 
 // UPDATING BY ITSELF. Everything an update costs nobody is done unasked: the machine downloads and builds the next
 // release in the background (`ic sandbox prepare --auto`) and checks its state conversions against this sandbox's files.
+// (2026-12-19) A hosted sandbox has nothing to download ahead: the platform's restart onto its image is the whole update,
+// so the release on offer is the one ready to take, and the platform is the machine it hands it to.
 // What is left is a restart of about half a minute, and THAT is what this decides the moment of: the daemon holds a staged
 // update until nothing it can see would feel the restart (no agent mid-turn, nobody at the editor, terminals quiet,
 // nothing due), says so to anyone still connected, and then hands the machine the same `update` the button sends, asking
@@ -78,11 +80,13 @@ export type RollbackTarget = z.infer<typeof RollbackTargetSchema>;
 // - retry: the last try did not take; it is tried again at `until`.
 // - consent: the release changes something developers build on (its breaking notes), so it waits for a person to take
 //   it, however quiet the sandbox is. Never lifts by itself.
+// - guardrails (2026-12-19): the owner's guardrails ask before this sandbox restarts (`sandbox.restart`, Secure), so every
+//   update waits for a person's press. Lifts when they allow it.
 export const AutoUpdateHoldSchema = z.object({
     kind: z
         .string()
         .describe(
-            "What it waits on: agents (an agent is mid-turn, or a subagent, workflow or land is running), people (somebody is using the editor), terminal (a terminal was busy in the last few minutes), schedule (an automation or a scheduled message is due shortly), paused (the owner asked it to wait), machine (the machine that runs this sandbox is not connected), retry (the last try did not take), or consent (the release changes something developers build on, so a person takes it). A newer sandbox may name others.",
+            "What it waits on: agents (an agent is mid-turn, or a subagent, workflow or land is running), people (somebody is using the editor), terminal (a terminal was busy in the last few minutes), schedule (an automation or a scheduled message is due shortly), paused (the owner asked it to wait), machine (the machine that runs this sandbox is not connected), retry (the last try did not take), consent (the release changes something developers build on, so a person takes it), or guardrails (the owner's guardrails ask before the sandbox restarts, so a person takes every update). A newer sandbox may name others.",
         ),
     names: z.array(z.string()).optional().describe("Who or what, by name: the agents still working, the people at the editor. Absent when there is nobody to name."),
     until: z

@@ -421,7 +421,7 @@ export const createSystemRoutes = (services: Services) => {
             if (updater === undefined) {
                 throw new ORPCError("CONFLICT", {
                     message:
-                        "This sandbox does not update itself: it is hosted, built from a checkout, or not run by a machine's ic. Its update card says how it updates instead.",
+                        "This sandbox does not update itself: it is built from a checkout, Docker Compose runs it, or neither a machine's ic nor the platform hosting it can restart it. Its update card says how it updates instead.",
                 });
             }
             try {

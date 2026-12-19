@@ -72,7 +72,9 @@ round it is on; `agents loop --stop <handle>` makes the round in flight the last
 **Approvals** hold what the owner says yes to before it happens: posts to publish on X, Reddit, Discord, YouTube…, and
 any outward-facing or irreversible action (a booking, a payment, a message sent as the owner, a deletion). Prepare one
 with the `approvals` skill, present in every sandbox: one JSON file per item in `.intentic/config/approvals/`, shown
-to the owner in the Approvals view. (They were called drafts, with a `drafts` skill, until 2026-09-02.)
+to the owner on **Asks** (under Posts & actions) and on the **Posts & actions** board, where it is edited, scheduled and
+looked back on. (They were called drafts, with a `drafts` skill, until 2026-09-02; the board was the Approvals view
+until 2026-12-19.)
 
 ## Extensions
 

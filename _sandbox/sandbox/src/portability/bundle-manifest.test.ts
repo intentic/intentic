@@ -31,10 +31,10 @@ test("the embedded definition converts like any definition: a retired setting go
         createdAt: 1,
         secrets: false,
         repos: [],
-        definition: { schemaVersion: 1, settings: { terseOutput: true, hashlineEdits: true } },
+        definition: { schemaVersion: 1, settings: { terseOutput: true, chatPages: false } },
         excluded: [],
     });
-    expect(parsed.data?.definition.settings).toEqual({ hashlineEdits: true });
+    expect(parsed.data?.definition.settings).toEqual({ chatPages: false });
 });
 
 test("a manifest from before definitions, or from a newer format, is told exactly that", () => {

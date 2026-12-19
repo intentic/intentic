@@ -1,5 +1,5 @@
 import { ShareLinkCreateSchema, ShareLinkSettingsSchema, type ShareLink } from "@intentic/sandbox-contract/schemas/share-link";
-import { addEmails, canOfferPublicCopy, createInput, defaultTitle, draftOf, draftProblem, newDraft, settingsInput } from "./shareLinkDraft";
+import { addEmails, createInput, defaultTitle, draftOf, draftProblem, liveProblem, newDraft, pageInput, settingsInput } from "./shareLinkDraft";
 
 const PDF = { kind: `file`, path: `board/offer.pdf` } as const;
 
@@ -69,14 +69,19 @@ describe(`a new share's draft`, () => {
 describe(`what holds the press back`, () => {
     const base = newDraft(PDF);
 
-    it(`does not switch a restricted draft or a temporary outage to the public outbox`, () => {
-        expect(canOfferPublicCopy(`unreachable`, `link`)).toBe(false);
-        expect(canOfferPublicCopy(undefined, `link`)).toBe(false);
-        for (const reason of [`not-offered`, `no-platform`] as const) {
-            expect(canOfferPublicCopy(reason, `password`)).toBe(false);
-            expect(canOfferPublicCopy(reason, `invite`)).toBe(false);
-            expect(canOfferPublicCopy(reason, `link`)).toBe(true);
-        }
+    it(`holds a Live share back only for a conversation's title and turns, never for a snapshot's access`, () => {
+        const chat = { kind: `conversation`, conversationId: `c1`, detail: `messages` } as const;
+        expect(liveProblem(PDF, { ...base, title: ``, access: `password`, password: `` })).toBeUndefined();
+        expect(liveProblem(chat, { ...newDraft(chat, `Plan`), access: `invite`, emails: [] })).toBeUndefined();
+        expect(liveProblem(chat, newDraft(chat))).toBe(`title`);
+        expect(liveProblem(chat, { ...newDraft(chat, `Plan`), turns: [] })).toBe(`turns`);
+    });
+
+    it(`makes a conversation's live page from the draft, its title cut to a page's length`, () => {
+        const chat = { kind: `conversation`, conversationId: `c1`, detail: `messages` } as const;
+        const draft = { ...newDraft(chat, `x`.repeat(100)), detail: `everything`, turns: [`u2`] } as const;
+        expect(pageInput(chat, draft)).toEqual({ conversationId: `c1`, title: `x`.repeat(80), detail: `everything`, turns: [`u2`] });
+        expect(pageInput(chat, newDraft(chat, `Plan`))).toEqual({ conversationId: `c1`, title: `Plan`, detail: `messages` });
     });
 
     it(`names the first field in the order they are drawn`, () => {

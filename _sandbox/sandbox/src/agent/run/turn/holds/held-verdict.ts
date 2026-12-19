@@ -117,7 +117,7 @@ const servable = async (services: HeldReadDeps, route: Route, now: number): Prom
 
 // Where a child goes past a reset (its id, for childRerunAt), with its horizon; neither for a conversation nobody spawned.
 const childTerms = async (services: HeldReadDeps, conversationId: string): Promise<{ readonly horizon?: number; readonly spreadFor?: string }> => {
-    const horizon = childRerunHorizonMs(services.conversations, conversationId, await services.sandboxSettings.get());
+    const horizon = childRerunHorizonMs(services.conversations, conversationId);
     return horizon === undefined ? {} : { horizon, spreadFor: conversationId };
 };
 

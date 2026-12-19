@@ -120,7 +120,7 @@ export const AccountReportFiledSchema = z.object({
 });
 export type AccountReportFiled = z.infer<typeof AccountReportFiledSchema>;
 
-// The sending side, over loopback from the `projects report` command: a problem for whichever sandbox on the owner's
+// The sending side, over loopback from the `contacts report` command: a problem for whichever sandbox on the owner's
 // account claims `project`, and what came of it (delivered now, waiting in the outbox, or refused for good).
 export const AccountSendSchema = z.object({
     project: z.string().min(1).max(300),

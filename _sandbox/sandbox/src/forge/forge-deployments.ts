@@ -44,7 +44,7 @@ export const reportDeployment = async (deps: DeploymentReportDeps, report: CiDep
     const project = await deps.projectOf(report.repo);
     if (project === undefined) {
         throw new ORPCError("PRECONDITION_FAILED", {
-            message: `"${report.repo}" has no remote on a connected GitHub or GitLab account: connect the one it is pushed to (Capabilities), and its deploys show there.`,
+            message: `"${report.repo}" has no remote on a connected GitHub or GitLab account: connect the one it is pushed to (Connections), and its deploys show there.`,
         });
     }
     const host = project.account.provider;

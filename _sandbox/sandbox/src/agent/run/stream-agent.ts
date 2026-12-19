@@ -27,6 +27,7 @@ import { type PersistedAgent, worktreeOf } from "../../conversations/registry/ag
 import { holdToken, servedFor } from "../providers/claude/claude-relay.js";
 import { ensureComposedWorktree } from "../context/conversation-context.js";
 import { childRerunHorizonMs } from "../subagents/child-records.js";
+import { delegationLimits } from "../subagents/starting/limits.js";
 import { settleLandingInBackground, versionMainTree } from "../../conversations/land/version-landed.js";
 import { mainTurnVersion } from "../../conversations/land/saves/main-turn-version.js";
 import { resolveConflictNow } from "../../conversations/land/settle/resolve-conflict.js";
@@ -493,7 +494,7 @@ const baseRequestOf = (
 };
 
 // The children and workflow runs this turn may start: none without a conversation of its own, behind an outside wake, or
-// at the owner's delegation depth (settings `subagentDepth`, child-gates.ts depthGate), where every spawn is refused, so
+// at the delegation depth (limits.ts SUBAGENT_DEPTH, child-gates.ts depthGate), where every spawn is refused, so
 // a child that deep is offered no tool that spawns or steers children and is not told it may.
 export const maySpawn = <T extends Pick<RoutedTurn, "conversationId" | "outsideWake">>(actors: Pick<Services["conversations"], "holdings">, input: T, depthLimit: number): input is T & { readonly conversationId: string } =>
     input.conversationId !== undefined && input.outsideWake === undefined && spawnDepthOf(actors, input.conversationId) < depthLimit;
@@ -596,8 +597,8 @@ const preflight = async (
         settings,
         ...opt("resync", worktree?.resync),
         ...opt("catchUp", worktree?.catchUp),
-        ...opt("children", childrenOf(services, input, localCwd, settings.subagentDepth)),
-        ...opt("workflows", workflowsOf(services, input, localCwd, settings.subagentDepth)),
+        ...opt("children", childrenOf(services, input, localCwd, delegationLimits(services.conversations).depth)),
+        ...opt("workflows", workflowsOf(services, input, localCwd, delegationLimits(services.conversations).depth)),
     };
     await appStateBefore;
     clock.mark("app-state");
@@ -823,7 +824,7 @@ const classified = async (services: Services, raw: ErrorFrame, turn: TurnState):
             attribution: turn.attribution,
             sessionId: readings.sessionId,
             answered: readings.silence.answered,
-            childRerunHorizonMs: childRerunHorizonMs(services.conversations, input.conversationId, await services.sandboxSettings.get()),
+            childRerunHorizonMs: childRerunHorizonMs(services.conversations, input.conversationId),
             carriedOff: turn.carriedOff,
             keptHandoff: turn.keptHandoff,
             door: turn.door,

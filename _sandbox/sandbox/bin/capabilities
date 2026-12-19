@@ -14,6 +14,7 @@ import { call, die, parseArgs, raise, refusalOf, WAIT_HELP } from "./needs-cli.m
 const COMMAND = "capabilities";
 
 const USAGE = `capabilities — what this sandbox can be connected to, and the in-chat ask to connect one
+(\`connections\` is the same command, by the editor's word for what it lists)
 
   capabilities list [--json]                 every connectable entry, what is connected, and what this workspace
                                              looks like it wants

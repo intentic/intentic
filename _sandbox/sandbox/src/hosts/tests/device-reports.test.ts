@@ -1227,7 +1227,7 @@ test("no other op grows a pairing", async () => {
 // The approved overlay, composed now from its inputs, ships byte-exact with its sha256 (checked again on the machine);
 // non-default settings ship as a definition seed.
 test("starting a runner ships the approved overlay with its pinning hash and the settings as a seed", async () => {
-    const { services, sent } = runnerServices({ custom: "RUN true", settings: { hashlineEdits: true } });
+    const { services, sent } = runnerServices({ custom: "RUN true", settings: { chatPages: false } });
     await drain(manageDeviceSandbox(services, "rog", { op: "runner-up", slug: "rig" }));
     const flow = sent[0] as DeviceSandboxFlow;
     const composed = [
@@ -1243,7 +1243,7 @@ test("starting a runner ships the approved overlay with its pinning hash and the
     ].join("\n");
     expect(flow.overlay).toBe(composed);
     expect(flow.overlayHash).toBe(sha256Hex(composed));
-    expect(flow.definition).toContain("hashlineEdits = true");
+    expect(flow.definition).toContain("chatPages = false");
     expect(flow.definition).not.toContain("[[capabilities]]");
     expect(flow.definition).not.toContain("secrets");
 });

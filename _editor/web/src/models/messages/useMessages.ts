@@ -5,6 +5,7 @@ import { floorUnlessPushed } from "../../client/sandbox/daemon/runtimePushes";
 import { useTier } from "../../client/sandbox/useTier";
 import { S2S_ATTESTATIONS, S2S_CONTACTS, S2S_ME, S2S_OUTBOX, S2S_TASKS, S2S_THREAD, S2S_THREADS } from "../../lib/queryKeys";
 import { queryClient } from "../../lib/queryPersistence";
+import { useWaitingLinkTasks } from "../sandbox/useInboundLinks";
 import { useMessagesApi } from "./messagesApi";
 import { messagesBadge, unreadThreads, waitingTasks } from "./messagesView";
 
@@ -65,7 +66,10 @@ export const useContactTasks = (enabled: MaybeRefOrGetter<boolean> = true) => {
 export const useMessagesBadges = () => {
     const { list } = useThreads();
     const { tasks } = useContactTasks();
-    return { tab: computed(() => messagesBadge(list.value, tasks.value)) };
+    // Tasks an older sandbox handed over on its link wait on the same page (Older sandboxes), so they count here too.
+    const { canShip } = useTier();
+    const olderWaiting = useWaitingLinkTasks(canShip);
+    return { tab: computed(() => messagesBadge(list.value, tasks.value) + olderWaiting.value) };
 };
 
 /**

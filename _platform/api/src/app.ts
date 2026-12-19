@@ -21,6 +21,7 @@ import { hostReportHttpRoutes } from "./sandbox/host-report.js";
 import { localWakeSignals, type WakeSignals } from "./sandbox/local-wake/wake-signals.js";
 import { hostedWakeRoutes } from "./sandbox/hosted/wake/hosted-request-wake.js";
 import { releaseSleepWatches, sleepWatchRoutes } from "./sandbox/hosted/sleep-watch/sleep-watch.js";
+import { hostedSelfChangeRoutes } from "./sandbox/hosted/self-change/hosted-self-change.js";
 import { ingressEnabled, sandboxHostname } from "./sandbox/reachability.js";
 import { DaemonVersionSchema } from "./sandbox/daemon-version.js";
 import { identityField, isTombstoned } from "./sandbox/recovery.js";
@@ -236,8 +237,8 @@ export const createApp = (config: Config, prisma: PrismaClient, logger: Logger, 
     // code for the report key, `/host-report` takes a report under that key (sandbox/host-report.ts).
     app.route(`/host-report`, hostReportHttpRoutes({ config, prisma, wakeSignals }));
     app.route(`/`, hostedWakeRoutes({ prisma, config, logger }));
-    // (2026-11-27) What a hosted sandbox's owner let the platform hold while it sleeps (sleep-watch.ts).
-    app.route(`/`, sleepWatchRoutes({ prisma, config }));
+    // What a hosted sandbox's owner let the platform hold while it sleeps (sleep-watch.ts); its own update and rebuild.
+    app.route(`/`, sleepWatchRoutes({ prisma, config })).route(`/`, hostedSelfChangeRoutes({ prisma, config, logger }));
 
     // The daemon's phone-home, authenticated by the connect token. A token with no row answers 410 when its id has a
     // deletion record, else 404: the second is what a registry that forgot the sandbox says, and the daemon keeps

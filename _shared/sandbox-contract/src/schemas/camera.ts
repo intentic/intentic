@@ -92,6 +92,12 @@ export type WatchingState = z.infer<typeof WatchingStateSchema>;
 export const WatchingStopReasonSchema = z.enum(["asked", "time-limit", "revoked", "lost", "error"]);
 export type WatchingStopReason = z.infer<typeof WatchingStopReasonSchema>;
 
+/* WHAT THE SANDBOX DECIDES ABOUT WATCHING (no setting: the cameras' own switch on the owner's computer is the control).
+   A watching session stops by itself after this long unless it asked for less, and the frames a session or a snapshot
+   kept are removed this many days after. */
+export const CAMERA_MAX_WATCH_MINUTES = 240;
+export const CAMERA_KEEP_FRAMES_DAYS = 7;
+
 export const WatchStartArgs = {
     camera: CameraRefSchema.describe("Which camera to watch."),
     ...sizeArgs,
@@ -108,7 +114,7 @@ export const WatchStartArgs = {
         .optional()
         .describe("Also keep a frame when this share of the picture changed since the last kept one (0.02 is a person walking past at a few metres; 0.2 is the lights going off)."),
     wakeOnChange: z.boolean().optional().describe("When a change past `onChange` is seen, continue the conversation that started the session with that frame. At most once a minute."),
-    maxMinutes: z.int().min(1).max(24 * 60).optional().describe("Stop by itself after this long. Left out, the sandbox's `camera.maxWatchMinutes`."),
+    maxMinutes: z.int().min(1).max(24 * 60).optional().describe(`Stop by itself after this long. Left out, ${CAMERA_MAX_WATCH_MINUTES / 60} hours.`),
 };
 export const WatchStartInputSchema = z.object(WatchStartArgs);
 export type WatchStartInput = z.infer<typeof WatchStartInputSchema>;
@@ -146,25 +152,3 @@ export const WatchEventSchema = z.discriminatedUnion("type", [
     z.object({ type: z.literal("stopped"), at: z.iso.datetime(), reason: WatchingStopReasonSchema, message: z.string().optional() }),
 ]);
 export type WatchEvent = z.infer<typeof WatchEventSchema>;
-
-/* THE CAMERA SETTINGS, read on each start, so a change applies to the next one. */
-export const CameraSettingsSchema = z.object({
-    maxWatchMinutes: z
-        .int()
-        .min(1)
-        .max(24 * 60)
-        .default(240)
-        .describe("How long a watching session runs before it stops by itself, unless the session asked for less."),
-    keepFramesDays: z
-        .int()
-        .min(0)
-        .max(365)
-        .default(7)
-        .describe("How long frames kept by watching sessions and snapshots are kept, in days. Zero removes a session's frames when it stops."),
-});
-export type CameraSettings = z.infer<typeof CameraSettingsSchema>;
-
-// The settings' `camera` field, described here so settings.ts holds one line for it, as it does `audio`.
-export const cameraSetting = CameraSettingsSchema.prefault({}).describe(
-    "How this sandbox uses the cameras of the owner's computers, where their cards allow it: how long a watching session runs, and how long kept frames and snapshots stay.",
-);

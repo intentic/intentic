@@ -23,7 +23,7 @@ import { markSubagentEndingReported, noteSpawnedChild, subagentEndingReported } 
    still goes first: the gate keeps a person's turn's worth of room free of anything nobody waits on (memory-room.mjs). */
 
 /** How long a child waits for room before it ends unstarted: the horizon a child refused for a spent allowance keeps by
- *  default (settings `childRerunHorizonHours`), long enough to outlast another sandbox's afternoon of builds. */
+ *  default (`CHILD_RERUN_HORIZON_HOURS`), long enough to outlast another sandbox's afternoon of builds. */
 export const ROOM_CEILING_MS = 6 * 3_600_000;
 
 // The children waiting for room now, in the order they began to, sandbox-wide; each says where it stands on its row,

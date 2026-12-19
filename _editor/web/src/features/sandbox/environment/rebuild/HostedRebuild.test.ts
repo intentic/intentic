@@ -4,6 +4,7 @@
 // worth saying up front, that build minutes are awake minutes.
 import "@intentic/testing/dom";
 import type { HostedBuildState } from "@intentic/api-contract";
+import type { EnvironmentRebuildWait } from "@intentic/sandbox-contract/schemas/environment";
 import { timeAgo } from "@intentic/ui";
 import { type App, createApp, h, nextTick, ref } from "vue";
 
@@ -11,8 +12,18 @@ const build = ref<HostedBuildState | undefined>(undefined);
 const applied = ref<string | undefined>(undefined);
 const rebuild = jest.fn().mockResolvedValue({ state: `building`, hash: `h1`, startedAt: `2026-09-04T10:00:00.000Z` });
 jest.mock(`../../secrets/useHostedBuild`, () => ({ useHostedBuild: () => ({ build, applied, rebuild, isLoading: ref(false) }) }));
+// The sandbox's own wait for its agents (2026-12-19), and the agents it would wait for.
+const wait = ref<EnvironmentRebuildWait | undefined>(undefined);
+const ask = jest.fn(async () => undefined);
+const cancel = jest.fn(async () => undefined);
+// allow(editor-module-mock): the sandbox's rebuild wait is read off the network (/environment); this suite is about what the step draws from it.
+jest.mock(`../../../capabilities/connect/hosts/useRebuildWhenIdle`, () => ({ useRebuildWhenIdle: () => ({ wait, supported: ref(true), ask, cancel }) }));
+const fleet = ref<{ status: string }[]>([]);
+// allow(editor-module-mock): the fleet is the sandbox's agents read off the network; only how many are mid-turn matters here.
+jest.mock(`../../../../models/fleet/useAgents`, () => ({ useAgents: () => ({ fleet }) }));
 
 const { default: HostedRebuild } = await import("./HostedRebuild.vue");
+const { forgetOperations } = await import("../../../../workbench/operations/operations");
 
 // The action button by its words: a failed build's log block carries a copy button of its own.
 const buttonSaying = (el: HTMLElement, words: string): HTMLButtonElement | undefined =>
@@ -30,7 +41,12 @@ const mount = (): HTMLElement => {
 afterEach(() => {
     build.value = undefined;
     applied.value = undefined;
+    wait.value = undefined;
+    fleet.value = [];
     rebuild.mockClear();
+    ask.mockClear();
+    cancel.mockClear();
+    forgetOperations();
     app?.unmount();
     app = undefined;
     document.body.innerHTML = ``;
@@ -98,4 +114,36 @@ it(`ignores a build of some other content`, () => {
     const el = mount();
     expect(el.textContent).not.toContain(`The build failed`);
     expect(buttonSaying(el, `Rebuild now`)).toBeInstanceOf(HTMLButtonElement);
+});
+
+// (2026-12-19) A hosted sandbox holds its rebuild until nobody is mid-turn, as a device's does: the card says whom it
+// waits for, Rebuild now still takes it at once (withdrawing the wait first), and Cancel rebuild holds it.
+it(`says a held rebuild applies once the agents are idle, with the way to take it now or hold it`, async () => {
+    wait.value = { host: `intentic`, hash: `h1`, requestedAt: 0, phase: `waiting`, waitingOn: [`LEDGERLY`] };
+    const el = mount();
+    expect(el.textContent).toContain(`Rebuilds by itself once LEDGERLY is no longer working.`);
+    buttonSaying(el, `Cancel rebuild`)!.click();
+    await nextTick();
+    expect(cancel).toHaveBeenCalledTimes(1);
+    buttonSaying(el, `Rebuild now`)!.click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(cancel).toHaveBeenCalledTimes(2);
+    expect(rebuild).toHaveBeenCalledWith(`h1`, `FROM x\nRUN true\n`);
+});
+
+it(`offers to wait for agents mid-turn, asking the sandbox to hold the rebuild for the platform`, async () => {
+    fleet.value = [{ status: `running` }];
+    const el = mount();
+    buttonSaying(el, `Rebuild when it's idle`)!.click();
+    await nextTick();
+    expect(ask).toHaveBeenCalledWith(`intentic`, `h1`);
+    expect(rebuild).not.toHaveBeenCalled();
+});
+
+it(`says a held rebuild the platform refused, until dismissed`, () => {
+    wait.value = { host: `intentic`, hash: `h1`, requestedAt: 0, phase: `failed`, waitingOn: [], message: `this sandbox's environment is already being built` };
+    const el = mount();
+    expect(el.textContent).toContain(`The rebuild that waited for the agents didn't start`);
+    expect(el.textContent).toContain(`already being built`);
+    expect(buttonSaying(el, `Dismiss`)).toBeInstanceOf(HTMLButtonElement);
 });

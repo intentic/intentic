@@ -43,7 +43,7 @@ describe(`rowActionsFor`, () => {
         const openRuns = jest.fn();
         const actions = rowActionsFor(`intentic`, sources({ runDirs: new Map([[`intentic`, 2]]), openRuns }));
         expect(actions.map((action) => [action.id, action.standing])).toEqual([[`runs`, true]]);
-        expect(actions[0]?.tooltip).toBe(`Run in the sandbox or on a computer: 2 targets`);
+        expect(actions[0]?.tooltip).toBe(`Its 2 apps, in the sandbox or on a computer`);
         actions[0]?.run();
         expect(openRuns).toHaveBeenCalledWith(`intentic`);
         expect(rowActionsFor(`other`, sources({ runDirs: new Map([[`intentic`, 2]]), openRuns }))).toEqual([]);

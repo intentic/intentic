@@ -1,0 +1,96 @@
+import type { HostQuery, PickedModel } from "../api.js";
+import type { Disposable } from "../disposable.js";
+
+/* ONE INBOX OF FINDINGS (2.81.0). Problems found in the work, from wherever they come from, drawn by the host as one rail
+   destination: what the owner's users hit (the reporter SDK), the forges' open issues and pull requests, CI, what
+   PostHog measures, and reports other sandboxes send. Every source's rows read the same way: whose move it is, how bad,
+   the agent on it and the one press that puts an agent on it; a row opens the source's own view, which keeps its detail.
+   A finding is a problem; a decision waiting for a person's yes is an ask, and asks are not drawn here. */
+
+// The source a finding is filed under, the Inbox's facets. `users`: the owner's own users, through the reporter SDK;
+// `forge`: an issue or pull request on GitHub or GitLab; `ci`: a pipeline; `posthog`: what PostHog measured; `sandboxes`:
+// a report another sandbox of the account sent.
+export type InboxFacet = "users" | "forge" | "ci" | "posthog" | "sandboxes";
+
+// Whose move it is: the reader's (counted on the Inbox's tile), an agent's (one is on it), or somebody else's (its
+// author, other people, a check still running). A finding nobody needs to move on at all is not handed over.
+export type InboxMove = "you" | "agent" | "others";
+
+// How bad it is, as the tile's tone says it: danger for a breakage nobody is on, warning for trouble, info for routine.
+export type InboxSeverity = "danger" | "warning" | "info";
+
+// The agent on a finding, as the contract's `fixStance` reads its latest attempt.
+export interface InboxAgent {
+    readonly conversationId: string;
+    readonly stance: "working" | "needs-you" | "ready" | "landed" | "waiting" | "ended";
+    // A few words of its state, the source's own ("Fixing", "Fix ready", "Gave it back").
+    readonly label: string;
+    // Hovering the chip: one more line, or nothing.
+    readonly hint?: string | undefined;
+}
+
+// The press that puts an agent on a finding, drawn by the host as the app's run button over the source's model job.
+export interface InboxFix {
+    // The verb: "Fix with agent", "Review with agent", "Investigate".
+    readonly label: string;
+    // The model job the run is started under (a `contributes.modelRoles` id), which the button's caret re-points. Absent
+    // for a source whose backend picks the model itself: the press is then a plain button, with no caret to promise a pick.
+    readonly role?: string | undefined;
+    // The attempt already made, so the picker ends in Continue or Start over.
+    readonly attempt?: { readonly summary: string; readonly continuable: boolean } | undefined;
+    // Trouble nobody is on, which may take the bright tier: the Inbox lights the topmost such press on its page and draws
+    // every other press quiet, since presses repeat down the list.
+    readonly loud?: boolean | undefined;
+}
+
+// One problem, in the Inbox's one row grammar. Plain values only: the host draws every row the same way.
+export interface InboxFinding {
+    // Unique within its source; handed back to `open` and `fix`.
+    readonly id: string;
+    readonly facet: InboxFacet;
+    // As its author wrote it: drawn as text, never markup.
+    readonly title: string;
+    // Where it is: a repository, a PostHog connection, a site, a sandbox.
+    readonly where?: string | undefined;
+    // Its own handle, when it has one ("#12", "!4", "main").
+    readonly ref?: string | undefined;
+    readonly move: InboxMove;
+    // The reader's move, in a few words ("Review it", "Merge", "Close it: fixed by 1a2b3c"), for a finding whose move is
+    // the reader's; for the others, what it waits on.
+    readonly owes?: string | undefined;
+    readonly severity: InboxSeverity;
+    // When it last moved, or started where that is what matters (epoch ms): updated, last seen, first failed. Newest
+    // first within a move and a severity; absent sorts last.
+    readonly since?: number | undefined;
+    readonly agent?: InboxAgent | undefined;
+    // Present when a press would put an agent on it now.
+    readonly fix?: InboxFix | undefined;
+}
+
+// What the run button's press carried: the caret's pick when the reader re-pointed it, the verb the picker ended with over
+// an attempt already made, and the booking a spent allowance makes (the run held until it reopens).
+export interface InboxFixPress {
+    readonly pick?: PickedModel | undefined;
+    readonly resume?: "continue" | "start-over" | undefined;
+    readonly booking?: { readonly sendAt: number; readonly sendAtReopen: true } | undefined;
+}
+
+// A source of findings: one extension's rows, and its own view as their detail.
+export interface InboxSource {
+    // The id of one of this extension's own `contributes.views`: the view a row opens, which leaves the rail for the
+    // Inbox's tile, and is still opened by its address.
+    readonly view: string;
+    // Read inside the host's computed, as a view's badge is: cheap, pure, reading module state a poll keeps.
+    readonly findings: () => readonly InboxFinding[];
+    // Opens one finding's detail: its own view on it, or a side view.
+    readonly open: (id: string) => void;
+    // Puts an agent on one finding. Settles once the agent is started or refused; the host draws its own wait meanwhile.
+    readonly fix?: ((id: string, press: InboxFixPress) => Promise<void>) | undefined;
+    // The reads the Inbox wants warm, as a view's `warm`.
+    readonly warm?: (() => readonly HostQuery[]) | undefined;
+}
+
+export interface InboxApi {
+    // `view` must be one of this extension's declared views, or the registration throws.
+    register(source: InboxSource): Disposable;
+}

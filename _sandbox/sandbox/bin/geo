@@ -36,7 +36,7 @@ const USAGE = `geo — make requests come out of another country
 Nothing is proxied unless you point it at the proxy:
   curl --proxy "$(geo proxy NAME)" https://example.com/
 
-Exits are configured by the sandbox owner under Capabilities ▸ Geo exit.`;
+Exits are configured by the sandbox owner under Connections ▸ Geo exit.`;
 
 const die = (message) => {
     process.stderr.write(`${message}\n`);
@@ -176,7 +176,7 @@ const main = async () => {
         }
         process.stdout.write(
             links.length === 0
-                ? "No exits configured. The sandbox owner adds them under Capabilities ▸ Geo exit.\n"
+                ? "No exits configured. The sandbox owner adds them under Connections ▸ Geo exit.\n"
                 : `${links.map(renderLink).join("\n")}\n`,
         );
         return;

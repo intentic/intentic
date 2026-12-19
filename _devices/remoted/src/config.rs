@@ -57,7 +57,7 @@ impl Allow {
     }
 }
 
-/// A STUN (or TURN) server as RTCPeerConnection takes it: the sandbox's `remoteIceServers` setting, which both ends
+/// A STUN (or TURN) server as RTCPeerConnection takes it: the sandbox's ICE servers, which both ends
 /// of a screen's peer connection gather candidates from. remoted asks the `stun:` ones for its server-reflexive address.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct IceServer {
@@ -89,7 +89,7 @@ pub struct UplinkConfig {
     /// Bumped by the agent on every start it was asked for: an uplink the sandbox withdrew dials again only once this moves.
     #[serde(default)]
     pub generation: u64,
-    /// The sandbox's STUN servers (its `remoteIceServers` setting's URLs, `stun:host:port`), which remoted asks for
+    /// The sandbox's STUN servers (`stun:host:port`), which remoted asks for
     /// its screens' server-reflexive address. Absent (an older agent, a sandbox that sent none): host candidates only.
     #[serde(default)]
     pub ice_servers: Option<Vec<String>>,

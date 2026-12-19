@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { keyCap } from "@intentic/ui/keys";
-import type { HandoffMode } from "@intentic/sandbox-contract/schemas/providers/handoff";
+import { HANDOFF_CARRY_UNDER, type HandoffMode } from "@intentic/sandbox-contract/schemas/providers/handoff";
 import { isTurnBreak, type TurnBreak, type TurnBreakPolicy } from "@intentic/sandbox-contract/schemas/turn-break";
 import type { LimitResetClaim } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import { Button, formatTokens, Icon, type IconName, ResponsiveOverlay, type Tip, type TooltipValue, useDevice } from "@intentic/ui";
@@ -23,7 +23,6 @@ import HandoffQuestion from "./HandoffQuestion.vue";
 import TurnBreakQuestion from "./TurnBreakQuestion.vue";
 import { usePaneView } from "../../../models/conversations/panel/useChat-view";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
-import { useSandboxSettings } from "../../../models/sandbox/useSandboxSettings";
 import { useOperation } from "../../../workbench/operations/operations";
 import { useT } from "@intentic/ui/i18n";
 import { RouterLink } from "vue-router";
@@ -67,7 +66,6 @@ const emit = defineEmits<{ (event: "continue", options?: ContinueOptions): void;
 const { conversation, connected, servingState, pickUp, provider, model, account, accounts, servingAccount, selectModel, chooseHandoff, waiting, continueTurn } = usePaneView();
 const continuing = computed(() => conversation.value.turn.continuing.value);
 const { reachable } = useSandbox();
-const { settings } = useSandboxSettings();
 const { mobile } = useDevice();
 const { agentById } = useAgents();
 
@@ -396,7 +394,7 @@ const canCarry = computed(() => pickUp.value?.held?.ran === true && !crossesProv
 // What the `move` answer carries when chosen on a held turn: the same line the daemon draws when it books the move itself.
 const carriesOnMove = computed(() => {
     const tokens = pickUp.value?.held?.contextTokens;
-    return canCarry.value && tokens !== undefined && tokens < (settings.value?.limitMoveCarryUnder ?? 100_000);
+    return canCarry.value && tokens !== undefined && tokens < HANDOFF_CARRY_UNDER;
 });
 const carryLine = computed(() => {
     const tokens = pickUp.value?.held?.contextTokens;

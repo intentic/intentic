@@ -129,7 +129,7 @@ const landingChecksDue = (input: AgentTurn, entry: ConversationEntry | undefined
 const toolSearchReaches = (runtime: TurnRuntime): boolean =>
     providerHas(runtime.provider, "firstPartyAnthropic") && runtime.capabilities.runtime === "claude-code";
 
-// Further up than any nesting the settings allow (subagentDepth), so a loop in the records cannot hold a turn; the same
+// Further up than any nesting the sandbox allows (SUBAGENT_DEPTH), so a loop in the records cannot hold a turn; the same
 // bound decide/proceed.ts walks the same chain with.
 const MAX_HOPS = 16;
 

@@ -1,5 +1,6 @@
 import { handsOffChanges, type ManagedRule, type SandboxMode } from "@intentic/sandbox-contract/schemas/sandbox-mode";
 import type { Rule } from "@intentic/sandbox-contract/schemas/settings";
+import { MODE_BREAKS, type TurnBreakOverrides } from "@intentic/sandbox-contract/schemas/turn-break";
 import { t } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { refreshSandboxWords } from "../../../client/sandbox/audienceSync";
@@ -19,18 +20,23 @@ const TAKES_OVER: Readonly<Record<ManagedRule, () => string>> = {
     push: () => t(`sandbox.mode.preview.push`),
 };
 
-export const modeSwitchLines = (from: SandboxMode, to: SandboxMode, rules: readonly Rule[]): string[] => {
+// A turn cut short (a usage limit, an outage, a stop) follows the mode unless the owner answered it apart (settings
+// `turnBreaks`, contract sandbox-mode.ts `turnBreaksOf`): the switch says so while at least one of them still follows.
+const breaksFollow = (overrides: TurnBreakOverrides): boolean => MODE_BREAKS.some((ending) => overrides[ending] === undefined);
+
+export const modeSwitchLines = (from: SandboxMode, to: SandboxMode, rules: readonly Rule[], overrides: TurnBreakOverrides = {}): string[] => {
     if (from === to) {
         return [];
     }
+    const breaks = breaksFollow(overrides) ? [t(to === `hands-off` ? `sandbox.mode.preview.breaksOff` : `sandbox.mode.preview.breaksOn`)] : [];
     if (to === `hands-on`) {
-        return [t(`sandbox.mode.preview.handsOn`)];
+        return [t(`sandbox.mode.preview.handsOn`), ...breaks];
     }
     const changes = handsOffChanges(rules);
     const taken = changes.length === 0 ? [t(`sandbox.mode.preview.alreadyOn`)] : changes.map((which) => TAKES_OVER[which]());
     // What hands-off does besides the rules: keeps up with what was pushed elsewhere (settings `followOrigin`, kept on),
     // and saves the owner's own edits once they have been quiet for a moment.
-    return [...taken, t(`sandbox.mode.preview.followOrigin`), t(`sandbox.mode.preview.ownEdits`), t(`sandbox.mode.preview.words`)];
+    return [...taken, ...breaks, t(`sandbox.mode.preview.followOrigin`), t(`sandbox.mode.preview.ownEdits`), t(`sandbox.mode.preview.words`)];
 };
 
 export function useSandboxMode() {

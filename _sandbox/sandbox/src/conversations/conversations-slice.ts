@@ -176,10 +176,6 @@ export const createConversationsSlice = ({ historyRoot, workspace, logger, perf,
         root: workspace.root,
         historyRoot,
         logger,
-        cargoWarm: () =>
-            whole()
-                .sandboxSettings.get()
-                .then((settings) => settings.sharedCargoTargets),
     });
     // Built before the registry, which derives a card's land standing through it rather than a stored verdict.
     const agentWorktrees = createAgentWorktrees(

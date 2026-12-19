@@ -10,6 +10,7 @@ import type { OwnPhoneReach } from "../../phones/phone-peer.js";
 import { ROLE_NOTE_TITLE } from "../../roles/roles.js";
 import { claudeCodeRuntime, GUIDANCE_TITLE, type GuidanceFacts, guidanceSplit } from "./guidance.js";
 import { type ClaudeSdk, sdk } from "../../engines/claude-sdk.js";
+import { heldServerNames } from "../run/harness/devices-on-demand.js";
 import { ANONYMOUS_BROWSER_SERVER } from "../../browser/tools/browser-servers.js";
 import { intenticSystemPrompt } from "./intentic-prompt.js";
 import type { TurnPolicy, TurnSpec, TurnTools } from "../providers/agent-request.js";
@@ -186,9 +187,11 @@ export interface SdkSystemPromptInput {
     // Whether an account stands behind the routed browser, so the browser sentence can name it. The `mcp__browser__`
     // schemas are deferred now, so this sentence is what tells a turn they exist.
     readonly browserAccounts?: boolean;
-    // Whether the credential-free `web` browser is mounted beside it (a role without the browser shelf has only the
-    // accounts' `browser` server); absent reads as mounted.
+    // Whether the credential-free `web` browser is the `browser` server's default (a role without the browser shelf has
+    // only the accounts behind it); absent reads as there.
     readonly anonymousBrowser?: boolean;
+    // The servers the turn starts without, each loaded by `mcp__reach__<name>` (run/harness/devices-on-demand.ts).
+    readonly reachLoaders?: readonly string[];
     // Whether turn-plan mounted the diagnostics server (withheld from a role whose files power is `none`); the
     // sentence rides only where it's loadable.
     readonly diagnostics?: boolean;
@@ -253,8 +256,12 @@ export interface PromptRequest {
         | "fleetPressure"
         | "pages"
         | "watch"
+        | "remote"
+        | "sdkServers"
     >;
 }
+
+const nonEmpty = (names: readonly string[]): readonly string[] | undefined => (names.length === 0 ? undefined : names);
 
 // Whether the routed browser has any account behind it, deciding if the system prompt names that server at all.
 const holdsBrowserAccounts = (accounts: Record<string, string> | undefined): boolean => Object.keys(accounts ?? {}).length > 0;
@@ -283,6 +290,7 @@ export const promptInputOf = ({ spec, policy, tools }: PromptRequest, terminal: 
     browserAccounts: holdsBrowserAccounts(tools.browserAccounts),
     // Read off the ports the browser stack reserved: no port map at all says nothing either way, and reads as mounted.
     ...opt("anonymousBrowser", tools.browserPorts === undefined ? undefined : tools.browserPorts[ANONYMOUS_BROWSER_SERVER] !== undefined),
+    ...opt("reachLoaders", nonEmpty(heldServerNames(tools))),
     desktop: tools.desktop === true,
     diagnostics: tools.diagnostics === true,
     ...opt("audio", tools.audio),
@@ -313,6 +321,7 @@ export const harnessGuidanceFacts = ({
     browserOutputDir,
     browserAccounts,
     anonymousBrowser,
+    reachLoaders,
     desktop,
     diagnostics,
     audio,
@@ -337,6 +346,7 @@ export const harnessGuidanceFacts = ({
     browserOutputDir,
     browserAccounts: browserAccounts === true,
     ...opt("anonymousBrowser", anonymousBrowser),
+    ...opt("reachLoaders", reachLoaders),
     desktop: desktop === true,
     diagnostics: diagnostics === true,
     ...opt("audio", audio),

@@ -1,7 +1,10 @@
-<!-- THE RUN VIEW: what runs where, and what can be started where. One lane per place a program runs, the sandbox first
-     and then each of the owner's computers, so a program running natively on another machine is in sight beside the
-     sandbox's own servers. The repository picker at the top right narrows every lane to one repository, the open project
-     to its own; a link from a repository's row in the Workspace arrives picked. -->
+<!-- THE APPS VIEW (the Run view until 2026-12-19, still at /ext/run so pins and links keep working): every app the
+     repositories declare, where it runs, and what can be started where. One lane per place an app runs, the sandbox
+     first and then each of the owner's computers, so a program running natively on another machine is in sight beside the
+     sandbox's own servers. An app's window is its preview; its address, ports and Share are the details its row opens
+     to, and every port the sandbox listens on is behind the Ports action. The repository picker at the top right narrows
+     every lane to one repository, the open project to its own; a link from a repository's row in the Workspace arrives
+     picked. -->
 <script setup lang="ts">
 import { RUN_TARGETS_FILE } from "@intentic/sandbox-contract/schemas/run-targets";
 import {
@@ -22,10 +25,12 @@ import { useT } from "@intentic/ui/i18n";
 import { computed, provide, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { projectScope, setProjectScope, withinScope } from "../../app/projectScope";
+import { here, page } from "../../lib/routes/links";
 import { composeAgent } from "../../models/fleet/agentActions";
 import { runFileFix } from "../../models/runs/runFixes";
 import { useWorkspaceTabs } from "../../models/workspace/tabs/useWorkspaceTabs";
 import FixWithAgent from "../../parts/fleet/FixWithAgent.vue";
+import { sectionReachable } from "../../workbench/views/registry";
 import { RUN_ACTIONS, useRunActions } from "./runActions";
 import RunLane from "./RunLane.vue";
 import { narrowLanes, runningCount } from "./runLanes";
@@ -80,6 +85,10 @@ const fileName = RUN_TARGETS_FILE.split(`/`).at(-1) ?? RUN_TARGETS_FILE;
 // Files that do not parse, in what is shown: said first, since a target missing from a lane is otherwise unexplained.
 const broken = computed(() => (declared.value ?? []).filter((entry) => entry.error !== undefined && withinScope(entry.repo) && (picked.value ?? entry.repo) === entry.repo));
 
+// Every port the sandbox listens on, its apps' and its own, is the Sandbox's Ports page: a detail behind the apps.
+const portsLink = here(page.sandboxSettings(`ports`));
+const portsShown = computed(() => sectionReachable(portsLink));
+
 // Read: the files have answered (or failed to). Before that an empty view is only not known yet.
 const read = computed(() => declared.value !== undefined || readError.value !== undefined);
 const nothing = computed(() => read.value && lanes.value.length === 0 && broken.value.length === 0);
@@ -121,6 +130,7 @@ const EXAMPLE = `{
                 :hint="pickedFile.path"
                 @click="openFile(pickedFile.path)"
             />
+            <PageAction v-if="portsShown" quiet icon="ports" :label="t(`run.view.portsPage`)" @click="router.push(portsLink)" />
         </template>
 
         <template #strips>

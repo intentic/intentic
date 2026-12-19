@@ -18,12 +18,12 @@ import {
     useNow,
 } from "@intentic/extension-ui";
 import type { FixResume } from "@intentic/sandbox-contract/state/fix-attempt-plan";
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import FindingRow from "./FindingRow.vue";
 import { host } from "./host";
 import { t } from "./i18n.js";
-import { sectionsOf, titleOf } from "./sections";
-import { fixRequestOf, useHealth } from "./useHealth";
+import { sectionsOf } from "./sections";
+import { fixCardOf, fixRequestOf, useHealth } from "./useHealth";
 import type { ConnectionState, Finding } from "./wire";
 
 // What PostHog finds wrong in the product, in the order it owes a decision: what nobody is fixing, what an agent waits on
@@ -46,8 +46,17 @@ const visible = computed(() => sections.value.filter((section) => section.id !==
 const snoozedCount = computed(() => sections.value.find((section) => section.id === `snoozed`)?.findings.length ?? 0);
 const allClear = computed(() => sections.value.every((section) => section.id === `watch` || section.id === `snoozed`));
 
-// One row open at a time, kept as an accordion rather than a stack of open evidence.
-const opened = ref<string | undefined>(undefined);
+// One row open at a time, kept as an accordion rather than a stack of open evidence. The Inbox's row opens its finding
+// here (`?finding=`), so a link lands on the row with its evidence.
+const opened = ref<string | undefined>(api.route.query()[`finding`]);
+watch(
+    () => api.route.query()[`finding`],
+    (linked) => {
+        if (linked !== undefined) {
+            opened.value = linked;
+        }
+    },
+);
 
 // When PostHog was last read: the oldest connection's round, since that is how stale the page could be.
 const readWords = computed(() => {
@@ -83,8 +92,7 @@ const startFix = async (finding: Finding, pick: AgentRunChoice | undefined, resu
     busy.value = finding.id;
     try {
         const request = fixRequestOf(pick, api.models.agentRun(`product-health-fix`), resume, booking);
-        const note = finding.lane === `decide` ? t(`row.deciding`) : t(`row.starting`);
-        await api.chat.launchAgent({ title: titleOf(finding), note }, () => fix.mutateAsync({ finding, request }));
+        await api.chat.launchAgent(fixCardOf(finding), () => fix.mutateAsync({ finding, request }));
     } catch (failure) {
         pressNotice.value = { tone: `danger`, title: t(`view.pressFailed`), detail: messageOr(failure, ``) };
     } finally {

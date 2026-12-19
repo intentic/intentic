@@ -444,6 +444,7 @@ COPY --chmod=755 \
     _sandbox/sandbox/bin/extension \
     _sandbox/sandbox/bin/otp \
     _sandbox/sandbox/bin/capabilities \
+    _sandbox/sandbox/bin/connections \
     _sandbox/sandbox/bin/grants \
     _sandbox/sandbox/bin/guardrails \
     _sandbox/sandbox/bin/backup \
@@ -459,6 +460,7 @@ COPY --chmod=755 \
     _sandbox/sandbox/bin/projects \
     _sandbox/sandbox/bin/inbox \
     _sandbox/sandbox/bin/messages \
+    _sandbox/sandbox/bin/contacts \
     _sandbox/sandbox/bin/automations \
     _sandbox/sandbox/bin/instructions \
     _sandbox/sandbox/bin/share-links \

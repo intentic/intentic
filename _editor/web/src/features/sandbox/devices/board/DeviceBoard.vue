@@ -4,7 +4,6 @@ import { Await, FilterBar, Icon, Notice, type NoticeModel, PageAction, PageHeade
 import { computed, ref } from "vue";
 import DeviceBoardCard from "./DeviceBoardCard.vue";
 import PhoneRows from "../phones/PhoneRows.vue";
-import LinkedSandboxRows from "../links/LinkedSandboxRows.vue";
 import PlacementBoard from "../../placement/PlacementBoard.vue";
 import type { BoardView } from "../../../../models/sandbox/devices/deviceLinks";
 import { fleetCounts, type MachineRow, type MachineStatus, machineVerdict, ownMachineFirst, rowMatches, showFilter } from "../../../../models/sandbox/devices/deviceRows";
@@ -163,8 +162,5 @@ const inDesktopApp = desktopApp() !== undefined;
 
         <!-- The owner's phones: no folders or sandboxes on them, so a row each rather than a machine's card. -->
         <PhoneRows v-if="!placing" />
-
-        <!-- The owner's other sandboxes this one may hand tasks to: a row each, read off its link card. -->
-        <LinkedSandboxRows v-if="!placing" />
     </div>
 </template>

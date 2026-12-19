@@ -14,7 +14,7 @@ import { offersReland } from "../../../models/fleet/presses/landPress";
 // again: not when an agent took the work out, since that was its doing on purpose (an orchestrator tidying away a
 // reviewer's patches), and a press that puts it back is the one this line invited from a reader who could not know. The
 // card menu keeps it for whoever does.
-interface LandedAway {
+export interface LandedAway {
     readonly text: string;
     readonly hint?: string;
     readonly tip: Tip;

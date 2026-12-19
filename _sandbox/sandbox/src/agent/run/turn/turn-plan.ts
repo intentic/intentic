@@ -215,6 +215,7 @@ export const planTurn = async (services: Services, sent: TurnInput, context: Tur
         chatPages: pagesOffered((decision.context.settings ?? (await services.sandboxSettings.get())).chatPages, decision.context),
         compacted: decision.context.compacted === true,
         conversationId: decision.input.conversationId,
+        anonymousBrowser: decision.context.role?.powers.browser ?? true,
     });
     // Carried past the arm, so the two notes the route adds after planning face the same card and the same window.
     return {

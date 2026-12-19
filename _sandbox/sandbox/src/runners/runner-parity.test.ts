@@ -53,10 +53,10 @@ const runnerClaim = async (settings: Record<string, unknown>): Promise<string> =
     emitDefinitionToml(await settingsDefinition({ sandboxSettings: { get: async () => settings } } as unknown as Services));
 
 test("agreement is an EMPTY drift list, distinct from the absent one a silent runner gets", async () => {
-    const toml = await runnerClaim({ hashlineEdits: true });
+    const toml = await runnerClaim({ chatPages: false });
     const agreeing = await runnerSummaries(
         summaryServices({
-            parentSettings: { hashlineEdits: true },
+            parentSettings: { chatPages: false },
             parentOverlayHash: "h1",
             runnerToml: toml,
             state: { image: "img", overlayHash: "h1" },
@@ -72,14 +72,14 @@ test("a differing overlay hash and a differing setting each earn their line, wit
     const toml = await runnerClaim({});
     const summaries = await runnerSummaries(
         summaryServices({
-            parentSettings: { hashlineEdits: true },
+            parentSettings: { chatPages: false },
             parentOverlayHash: "h1",
             runnerToml: toml,
             state: { image: "img", overlayHash: "h2" },
         }),
     );
     const drift = summaries[0]?.drift ?? [];
-    expect(drift.map((line) => line.subject)).toEqual(["Environment overlay", "Setting hashlineEdits"]);
+    expect(drift.map((line) => line.subject)).toEqual(["Environment overlay", "Setting chatPages"]);
     // Overlay's remedy is a rebuild; the setting's is the sync door, keyed off the "Setting " subject prefix.
     expect(drift[0]?.detail?.length).toBeGreaterThan(0);
     expect(drift[1]?.detail?.length).toBeGreaterThan(0);
@@ -95,19 +95,19 @@ test("adopt REPLACES: an omitted key returns to its default, and adopting the pa
     let stored: Record<string, unknown> | undefined;
     const runner = {
         sandboxSettings: {
-            get: async () => stored ?? { toolSearch: false },
+            get: async () => stored ?? { documentSearch: false },
             set: async (settings: Record<string, unknown>) => {
                 stored = settings;
             },
         },
     } as unknown as Services;
 
-    // The parent's claim omits toolSearch and sets hashlineEdits; the runner starts with the opposite.
-    const parentClaim = await runnerClaim({ hashlineEdits: true });
+    // The parent's claim omits documentSearch and sets chatPages; the runner starts with the opposite.
+    const parentClaim = await runnerClaim({ chatPages: false });
     const applied = await adoptDefinitionSettings(runner, parseDefinitionToml(parentClaim));
-    expect(applied).toEqual(["hashlineEdits"]);
-    expect(stored?.["hashlineEdits"]).toBe(true);
-    expect(stored?.["toolSearch"]).toBe(SandboxSettingsSchema.parse({}).toolSearch);
+    expect(applied).toEqual(["chatPages"]);
+    expect(stored?.["chatPages"]).toBe(false);
+    expect(stored?.["documentSearch"]).toBe(SandboxSettingsSchema.parse({}).documentSearch);
 
     expect(await runnerClaim(stored ?? {})).toBe(parentClaim);
 });

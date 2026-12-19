@@ -24,7 +24,7 @@ const definition: SandboxDefinition = {
     ],
     capabilities: [{ id: "linear", kind: "mcp", config: { url: "https://mcp.linear.app/sse" } }],
     secrets: ["OPENAI_API_KEY", "SLACK_WEBHOOK_URL"],
-    settings: { workspaceMap: false, toolSearchHoldout: 0.25 },
+    settings: { workspaceMap: false, chatPages: false },
 };
 
 test("emit → parse is the identity, dockerfile bytes included", () => {
@@ -104,7 +104,7 @@ test("diff answers empty for agreement and one line per real difference", () => 
     expect(subjects).toContain("Connection linear"); // here, not in the definition
     expect(subjects).toContain("Secret NEW_KEY"); // named, no value stored
     expect(subjects).toContain("Setting workspaceMap");
-    expect(subjects).toContain("Setting toolSearchHoldout"); // absent in target ⇒ default, differs from 0.25
+    expect(subjects).toContain("Setting chatPages"); // absent in target ⇒ default, differs from false
 });
 
 test("the workspace section drifts in three directions, and a definition without one is not silence", () => {
@@ -124,14 +124,14 @@ test("the workspace section drifts in three directions, and a definition without
 });
 
 test("a setting spelled at its default is no drift against one that omits it", () => {
-    const explicit: SandboxDefinition = { ...definition, settings: { ...definition.settings, toolSearch: true } };
+    const explicit: SandboxDefinition = { ...definition, settings: { ...definition.settings, documentSearch: true } };
     expect(definitionDiff(definition, explicit)).toEqual([]);
 });
 
 test("settingsDefinition is settings-only: non-defaults in, every other section empty", async () => {
-    const services = { sandboxSettings: { get: async () => ({ hashlineEdits: true, toolSearch: true }) } };
+    const services = { sandboxSettings: { get: async () => ({ chatPages: false, documentSearch: true }) } };
     const scoped = await settingsDefinition(services as unknown as Parameters<typeof settingsDefinition>[0]);
-    expect(scoped.settings).toEqual({ hashlineEdits: true });
+    expect(scoped.settings).toEqual({ chatPages: false });
     // A runner's tree arrives through the parent's git door, never by cloning a remote.
     expect(scoped.workspace).toBeUndefined();
     expect(scoped.repositories).toEqual([]);
@@ -144,9 +144,9 @@ test("settingsDefinition is settings-only: non-defaults in, every other section 
 
 test("a runner is never handed where this sandbox sends its work, and never reads it as drift", async () => {
     const offload = { commands: { "bun-test": "runner-omen" }, sessions: "auto" as const, landCheck: "runner-omen" };
-    const services = { sandboxSettings: { get: async () => ({ hashlineEdits: true, offload }) } };
+    const services = { sandboxSettings: { get: async () => ({ chatPages: false, offload }) } };
     const scoped = await settingsDefinition(services as unknown as Parameters<typeof settingsDefinition>[0]);
-    expect(scoped.settings).toEqual({ hashlineEdits: true });
+    expect(scoped.settings).toEqual({ chatPages: false });
     const bare = { schemaVersion: 1 as const, environment: {}, repositories: [], capabilities: [], secrets: [] };
     expect(settingsDrift({ ...bare, settings: { offload } }, { ...bare, settings: {} })).toEqual([]);
 });
@@ -162,11 +162,11 @@ test("settingsDrift names each differing key once, with defaults meaning agreeme
     });
     // Agreement holds two ways: both omit the key, or one states the default the other omits.
     expect(settingsDrift(scoped({}), scoped({}))).toEqual([]);
-    expect(settingsDrift(scoped({ toolSearch: true }), scoped({}))).toEqual([]);
-    const lines = settingsDrift(scoped({ hashlineEdits: true }), scoped({}));
+    expect(settingsDrift(scoped({ documentSearch: true }), scoped({}))).toEqual([]);
+    const lines = settingsDrift(scoped({ chatPages: false }), scoped({}));
     expect(lines).toHaveLength(1);
-    expect(lines[0]?.subject).toBe("Setting hashlineEdits");
-    expect(lines[0]?.detail).toContain("true");
+    expect(lines[0]?.subject).toBe("Setting chatPages");
+    expect(lines[0]?.detail).toContain("false");
 });
 
 describe("a definition from an earlier release", () => {
@@ -186,7 +186,7 @@ describe("a definition from an earlier release", () => {
             "",
         ].join("\n");
         const applied = parseDefinitionToml(old);
-        expect(applied.settings).toEqual({ hashlineEdits: true, roleRouting: true });
+        expect(applied.settings).toEqual({ roleRouting: true });
         expect(applied.capabilities).toEqual([
             {
                 id: "laptop",

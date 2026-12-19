@@ -4,7 +4,7 @@
 //! contact requests and contacts' tasks waiting for an Allow; Run, whether something it started runs; More, what the
 //! web's "Needs you" list (`sandboxAttention.ts`) holds beside those.
 //!
-//! Nothing here polls the daemon but the Run tile's computers, every 30 s as the web does, and only while the app is
+//! Nothing here polls the daemon but the Apps tile's computers, every 30 s as the web does, and only while the app is
 //! in sight: each count is read once the link says hello, and again when the `/events` stream says what it stands on
 //! moved (a workspace path, a ref, a runtime domain). Reads asked for within half a second go as one round. What was
 //! read is kept per sandbox, so a cold start says the last counts with the board.
@@ -51,7 +51,7 @@ pub(super) mod reads {
 
 /// How long a round waits for the frames after the one that asked for it, so a burst of them is one read.
 const SETTLE: Duration = Duration::from_millis(500);
-/// How often the Run tile's computers are asked what runs (the web's `RUNS_RAIL_POLL_MS`).
+/// How often the Apps tile's computers are asked what runs (the web's `RUNS_RAIL_POLL_MS`).
 pub(super) const DEVICES_EVERY: Duration = Duration::from_secs(30);
 
 fn counts_key(sandbox: &str) -> String {
@@ -117,7 +117,7 @@ struct Kept {
     held: u32,
     workspace: Option<u32>,
     messages: Option<u32>,
-    /// The Run tile is shown: a reader who may run things, and a repository with apps (`GET /panels` lists one).
+    /// The Apps tile is shown: a reader who may run things, and a repository with apps (`GET /panels` lists one).
     run_shown: bool,
     panels_running: bool,
     devices_running: bool,
@@ -472,7 +472,7 @@ impl Client {
         }
     }
 
-    /// The Run tile's computers are due to be asked again: only while the tile shows, for a reader who may run things.
+    /// The Apps tile's computers are due to be asked again: only while the tile shows, for a reader who may run things.
     pub(super) fn devices_due(&'static self, sandbox: &str) {
         let shown = self.tally.lock().is_ok_and(|tally| {
             tally.sandbox.as_deref() == Some(sandbox)

@@ -106,6 +106,9 @@ export interface GuidanceFacts {
     readonly audio?: boolean;
     // The `camera` server: a computer this turn may reach can lend its cameras. Absent reads as not mounted.
     readonly camera?: boolean;
+    // The servers this turn starts without, each loaded by its own `mcp__reach__<name>` (run/harness/devices-on-demand.ts):
+    // a paragraph naming one says that loader instead of ToolSearch. Absent reads as none, as every other runtime has.
+    readonly reachLoaders?: readonly string[];
     // Optional so a caller that predates pages composes the same block it always did.
     readonly pages?: boolean;
     readonly terminal: boolean;
@@ -132,9 +135,14 @@ export const productReference = (file: string): string => `\`${PRODUCT_GUIDE_DIR
 // The reference every capability's pointer sends a turn to, but the daemon's records (diagnostics.md).
 export const SANDBOX_TOOLS_REFERENCE = productReference("sandbox-tools.md");
 
-// Where a server's tools wait behind ToolSearch, the query that loads them, inside a parenthesis the line already opens.
-export const hint = ({ runtime }: Pick<GuidanceFacts, "runtime">, query: string): string =>
-    runtime.deferredTools ? `; ToolSearch \`${query}\`` : "";
+// Whether this turn starts without `server`, which its loader on `reach` adds (GuidanceFacts.reachLoaders).
+const heldBack = (facts: Pick<GuidanceFacts, "reachLoaders">, server: string | undefined): server is string =>
+    server !== undefined && facts.reachLoaders?.includes(server) === true;
+
+// Where a server's tools wait behind ToolSearch, the query that loads them, inside a parenthesis the line already opens;
+// for a server the turn starts without, its loader.
+export const hint = (facts: Pick<GuidanceFacts, "runtime" | "reachLoaders">, query: string, server?: string): string =>
+    heldBack(facts, server) ? `; ${toolName(facts, "reach", server)} loads them` : facts.runtime.deferredTools ? `; ToolSearch \`${query}\`` : "";
 
 // One MCP tool as this turn's tool list spells it, in backticks.
 export const toolName = ({ runtime }: Pick<GuidanceFacts, "runtime">, server: string, name: string): string =>
@@ -146,8 +154,12 @@ export const serverPrefix = ({ runtime }: Pick<GuidanceFacts, "runtime">, server
 
 // How a server's tools are reached before the first call: loaded with ToolSearch where schemas are deferred, already in
 // the tool list everywhere else. `query` is the ToolSearch query; the sentence opens with a space.
-export const loadedWith = ({ runtime }: Pick<GuidanceFacts, "runtime">, what: string, query: string): string =>
-    runtime.deferredTools ? ` ${what === "it" ? "It is" : "They are"} available through ToolSearch (\`${query}\`).` : ``;
+export const loadedWith = (facts: Pick<GuidanceFacts, "runtime" | "reachLoaders">, what: string, query: string, server?: string): string => {
+    if (heldBack(facts, server)) {
+        return ` ${toolName(facts, "reach", server)} loads ${what === "it" ? "its tools" : "them"} for the rest of the turn.`;
+    }
+    return facts.runtime.deferredTools ? ` ${what === "it" ? "It is" : "They are"} available through ToolSearch (\`${query}\`).` : ``;
+};
 
 // One server's tools named as this runtime spells them, each in full: a weak model matches names, not patterns.
 export const toolsOf = (facts: Pick<GuidanceFacts, "runtime">, server: string, names: readonly string[]): string =>

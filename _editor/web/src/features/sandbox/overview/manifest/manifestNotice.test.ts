@@ -58,7 +58,7 @@ describe(`keys this build does not know`, () => {
         const [notice] = manifestNotices(
             report(
                 { kind: `unknownKey`, detail: `skils`, suggestion: `skills` },
-                { kind: `unknownKey`, detail: `hashlineEdit`, suggestion: `hashlineEdits` },
+                { kind: `unknownKey`, detail: `workspaceMapp`, suggestion: `workspaceMap` },
             ),
         );
         expect(notice?.impact).toBe(`2 settings ignored`);

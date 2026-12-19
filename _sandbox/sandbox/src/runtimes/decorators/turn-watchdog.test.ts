@@ -451,7 +451,7 @@ test("the cap's own remainder ignores the silence window, and a held clock has n
     expect(clock.capRemaining()).toBe(600);
 });
 
-// The owner's own cap (SandboxSettings.turnCapMinutes) replaces the loop's default; nothing set keeps it.
+// A turn's own cap (TurnSpec.turnCapMs) replaces the loop's default; nothing set keeps it.
 test("a turn's own cap replaces the loop's default, and none keeps it", () => {
     expect(withTurnCap(DEFAULT_TURN_TIMEOUTS, 90 * 60_000)).toEqual({ ...DEFAULT_TURN_TIMEOUTS, maxTurnMs: 90 * 60_000 });
     expect(withTurnCap(DEFAULT_TURN_TIMEOUTS, undefined)).toBe(DEFAULT_TURN_TIMEOUTS);

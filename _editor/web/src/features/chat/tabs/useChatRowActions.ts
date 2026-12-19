@@ -2,10 +2,13 @@ import { createInlineRename } from "@intentic/ui/inline-rename";
 import { useT } from "@intentic/ui/i18n";
 import type { MenuItem } from "primevue/menuitem";
 import { computed, inject, type InjectionKey, provide, ref, shallowReactive } from "vue";
-import { joinGroups } from "../../../models/fleet/presses/agentMenu";
-import { askConversationShare, shareableChat } from "../../../models/share-links/shareLinkAsk";
+import { useRouter } from "vue-router";
+import { agentMenuItems, joinGroups, type SurfaceRows } from "../../../models/fleet/presses/agentMenu";
+import { landFromMenu } from "../../../models/fleet/presses/landPress";
+import { useAgentMenu } from "../../../models/fleet/presses/useAgentMenu";
 import { useAgents } from "../../../models/fleet/useAgents";
-import { useChatRowAgentRows } from "./chatRowAgentRows";
+import { here, page } from "../../../lib/routes/links";
+import { navigateInApp } from "../../../workbench/window/mainWindow";
 import type HoverCard from "./HoverCard.vue";
 import { clickIntent, rangeSelect } from "../../../lib/multiSelect";
 import { commandShortcut } from "../../../workbench/commands/useCommands";
@@ -15,7 +18,7 @@ import type { RevealVerb } from "../../../models/conversations/panel/useChat-rev
 import { relaySummons } from "../../../models/conversations/run/summon";
 import { useChat } from "../../../models/conversations/run/useChat";
 import { liveOf, type OpenChat } from "./cardView";
-import { allTabs, othersOf, tabLabel, tabsInLane, toRightOf } from "./tabs";
+import { allTabs, othersOf, tabsInLane, toRightOf } from "./tabs";
 
 // Every verb an open chat's row answers to, owned once per list host (ChatTabList) and shared by both cuts of it, so a
 // row under a role and the same row under a lane can never offer different things. The host draws the one menu,
@@ -29,6 +32,54 @@ export interface ChatRowHost {
 }
 
 const KEY: InjectionKey<ChatRowActions> = Symbol(`chat-row-actions`);
+
+// What a chat row's menu says around the agent's own rows (agentMenu.ts SurfaceRows), as the row stands now.
+interface RowSurface {
+    readonly peek: boolean;
+    readonly paneable: boolean;
+    // It has a column of its own beside another.
+    readonly paned: boolean;
+    readonly keep: () => void;
+    readonly closePane: () => void;
+    readonly openBeside: () => void;
+    readonly close: (ids: ReadonlySet<string>) => void;
+    readonly floats: boolean;
+}
+
+// The rows only a chat row has: keeping a preview open, its column, its closes, the chat's window.
+const rowSurface = (id: string, row: RowSurface, t: ReturnType<typeof useT>): SurfaceRows => {
+    const others = othersOf(id);
+    const toRight = toRightOf(id);
+    const finished = tabsInLane(`finished`);
+    // Open Beside/Close Pane mirror Ctrl+click; unlike Close, they give back the column without ending the chat.
+    const column: MenuItem = row.paned
+        ? { label: t(`chat.words.closePane`), shortcut: commandShortcut(`chat.closePane`), command: row.closePane }
+        : { label: t(`chat.chatTabList.openBeside`), shortcut: commandShortcut(`chat.splitView`), command: row.openBeside };
+    return {
+        // Keep Open leads the menu on a preview tab: same convention and wording as WorkspaceDesktop.
+        lead: row.peek ? [{ label: t(`ui.action.keepOpen`), command: row.keep }] : [],
+        place: row.paneable ? [column] : [],
+        // Done with it here, beside the board's own Archive (or Restore), done with it everywhere.
+        close: [{ label: t(`ui.action.close`), icon: `times`, shortcut: commandShortcut(`chat.closeTab`), command: () => row.close(new Set([id])) }],
+        tail: [
+            [
+                { label: t(`chat.words.closeOthers`), disabled: others.size === 0, shortcut: commandShortcut(`chat.closeOtherTabs`), command: () => row.close(others) },
+                { label: t(`ui.action.closeToRight`), disabled: toRight.size === 0, shortcut: commandShortcut(`chat.closeTabsToRight`), command: () => row.close(toRight) },
+                { label: t(`chat.words.closeFinished`), disabled: finished.size === 0, shortcut: commandShortcut(`chat.closeFinishedTabs`), command: () => row.close(finished) },
+                { label: t(`chat.words.closeAll`), shortcut: commandShortcut(`chat.closeAllTabs`), command: () => row.close(allTabs()) },
+            ],
+            [
+                {
+                    label: row.floats ? t(`chat.words.dockChatBack`) : t(`chat.words.moveChatIntoNewWindow`),
+                    shortcut: commandShortcut(`chat.toggleFloating`),
+                    command: (): void => toggleChatFloating(),
+                },
+            ],
+        ],
+        archiveShortcut: commandShortcut(`chat.archive`),
+        renameShortcut: commandShortcut(`chat.rename`),
+    };
+};
 
 export const createChatRowActions = (host: ChatRowHost) => {
     const t = useT();
@@ -139,7 +190,13 @@ export const createChatRowActions = (host: ChatRowHost) => {
     // The row pressed, whose own document the clipboard is asked of (clipboardOf): the list may be in a popped-out window.
     const menuAnchor = ref<Element>();
 
-    const agentRowsOf = useChatRowAgentRows(menuAnchor, () => (split.value && menuId.value !== undefined && showing(menuId.value) ? panes.value : []));
+    // The row's agent offers the one agent menu (models/fleet/presses/agentMenu.ts) its board card and its page draw too,
+    // pressed the same way, except a land, which says its refusal as a toast since no board strip is here to carry it
+    // (landFromMenu), and its review page, which this row leads to rather than into the chat it already is.
+    const shared = useAgentMenu(() => menuAnchor.value);
+    const router = useRouter();
+    // The chats open in columns together, which the auto-approve row marks with the one pressed.
+    const beside = (id: string): readonly string[] => (split.value && showing(id) ? panes.value : []);
     // One array for every closed menu: a fresh one each pass is a changed prop, and the menu redraws for it.
     const NO_ITEMS: MenuItem[] = [];
     const menuItems = computed<MenuItem[]>(() => {
@@ -148,57 +205,35 @@ export const createChatRowActions = (host: ChatRowHost) => {
         if (id === undefined || conversation === undefined) {
             return NO_ITEMS; // no card named, or the right-clicked one closed under the open menu
         }
-        const others = othersOf(id);
-        const toRight = toRightOf(id);
-        const finished = tabsInLane(`finished`);
-        const agent = agentRowsOf(conversation);
-        return joinGroups([
-            // Keep Open leads the menu on a preview tab: same convention and wording as WorkspaceDesktop.
-            conversation.peek.value ? [{ label: t(`ui.action.keepOpen`), command: () => keepChat(id) }] : [],
-            agent.review,
-            agent.fresh,
-            [
-                { label: t(`ui.action.rename`), icon: `pencil`, shortcut: commandShortcut(`chat.rename`), command: () => beginRename(id) },
-                // Share opens the shell's dialog on a frozen snapshot, the conversation unchanged, named with the chat's title as
-                // it reads when pressed. A draft nobody sent, or another box's chat, has nothing this sandbox can share.
-                ...(shareableChat(conversation.box.value === undefined ? agentById(id) : undefined)
-                    ? [{ label: t(`chat.chatTabList.share`), icon: `send`, command: () => void askConversationShare(id, tabLabel(conversation)) }]
-                    : []),
-                ...agent.name,
-            ],
-            [...agent.watch, ...agent.autoApprove],
-            // Open Beside/Close Pane mirror Ctrl+click; unlike Close, they give back the column without ending the chat.
-            !paneable.value
-                ? []
-                : [
-                      showing(id) && split.value
-                          ? { label: t(`chat.words.closePane`), shortcut: commandShortcut(`chat.closePane`), command: () => closePane(id) }
-                          : { label: t(`chat.chatTabList.openBeside`), shortcut: commandShortcut(`chat.splitView`), command: () => openBeside(id) },
-                  ],
-            // Done with it everywhere, not just here: the board's own Archive (or Restore), offered where the board would.
-            [
-                { label: t(`ui.action.close`), icon: `times`, shortcut: commandShortcut(`chat.closeTab`), command: () => host.close(new Set([id])) },
-                ...agent.filing,
-            ],
-            [
-                { label: t(`chat.words.closeOthers`), disabled: others.size === 0, shortcut: commandShortcut(`chat.closeOtherTabs`), command: () => host.close(others) },
-                { label: t(`ui.action.closeToRight`), disabled: toRight.size === 0, shortcut: commandShortcut(`chat.closeTabsToRight`), command: () => host.close(toRight) },
-                {
-                    label: t(`chat.words.closeFinished`),
-                    disabled: finished.size === 0,
-                    shortcut: commandShortcut(`chat.closeFinishedTabs`),
-                    command: () => host.close(finished),
-                },
-                { label: t(`chat.words.closeAll`), shortcut: commandShortcut(`chat.closeAllTabs`), command: () => host.close(allTabs()) },
-            ],
-            [
-                {
-                    label: floats.value ? t(`chat.words.dockChatBack`) : t(`chat.words.moveChatIntoNewWindow`),
-                    shortcut: commandShortcut(`chat.toggleFloating`),
-                    command: (): void => toggleChatFloating(),
-                },
-            ],
-        ]);
+        const own = rowSurface(id, {
+            peek: conversation.peek.value,
+            paneable: paneable.value,
+            paned: showing(id) && split.value,
+            keep: () => keepChat(id),
+            closePane: () => closePane(id),
+            openBeside: () => openBeside(id),
+            close: host.close,
+            floats: floats.value,
+        }, t);
+        const rename = (): void => beginRename(id);
+        // Only this sandbox's roster answers here: another box's chat, and a draft it has no card for, offer none of the
+        // agent's rows, only the chat's own name and its closes.
+        const agent = conversation.box.value === undefined ? agentById(id) : undefined;
+        if (agent === undefined) {
+            const renameRow: MenuItem = { label: t(`ui.action.rename`), icon: `pencil`, shortcut: own.renameShortcut, command: rename };
+            return joinGroups([own.lead ?? [], [renameRow], own.place ?? [], own.close ?? [], ...(own.tail ?? [])]);
+        }
+        return agentMenuItems(
+            agent,
+            { ...shared.facts.value, here: true, selected: beside(id).flatMap((paned) => agentById(paned) ?? []) },
+            {
+                ...shared.act,
+                land: (pressed, chosen) => void landFromMenu(pressed, chosen),
+                viewChanges: (pressed) => navigateInApp(router, here(page.agent(pressed.id))),
+                rename,
+            },
+            own,
+        );
     });
     // The row goes out from under the pointer, so it never gets the leave that would take its hover preview with it.
     const closeRow = (id: string): void => {

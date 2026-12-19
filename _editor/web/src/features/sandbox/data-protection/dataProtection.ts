@@ -206,7 +206,7 @@ export const MEASURE_LINKS = new Map<MeasureId, PageLink>([
     [`guest-jail`, tab(`access`)],
     [`sign-in`, tab(`access`)],
     [`ai-notice`, tab(`access`)],
-    [`areas`, page.sandboxSettings(`access`, { query: { section: `areas` } })],
+    [`areas`, page.sandboxSettings(`access`, { query: { section: `shared` } })],
     [`credential-gates`, tab(`secrets`)],
     [`host-guards`, tab(`secrets`)],
 ]);

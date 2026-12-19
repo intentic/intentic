@@ -42,17 +42,16 @@ const label = computed(() => {
 // The figures behind the percentage, for a developer; the panel says what they mean to anyone.
 const hint = computed((): Tip => {
     const tokens = card.contextTokens;
-    const figures = !maker.value && tokens !== undefined && budget.value !== undefined && budget.value > 0;
+    const figures = !maker.value && tokens !== undefined;
     return {
         title: t(`chat.homeMemory.title`),
         rows: figures
             ? [
                   { label: t(`chat.homeMemory.used`), value: formatTokens(tokens) },
-                  { label: t(`chat.homeMemory.freshAt`), value: formatTokens(budget.value ?? 0) },
+                  { label: t(`chat.homeMemory.freshAt`), value: formatTokens(budget) },
               ]
             : undefined,
-        // Under a budget of zero it never starts fresh by itself, so the note would promise what will not happen.
-        note: reading.value?.kind === `unbudgeted` ? undefined : t(`chat.homeMemory.tipNote`),
+        note: t(`chat.homeMemory.tipNote`),
     };
 });
 
@@ -98,7 +97,6 @@ const run = async (action: `start` | `clear`): Promise<void> => {
                 <p v-if="pending === `asked`" class="text-link">{{ t(`chat.homeMemory.pendingAsked`) }}</p>
                 <p v-else-if="pending === `cleared`" class="text-link">{{ t(`chat.homeMemory.pendingCleared`) }}</p>
                 <p v-else-if="reading.kind === `fill`" class="text-content">{{ t(`chat.homeMemory.filled`, { percent: reading.percent }) }}</p>
-                <p v-else-if="reading.kind === `unbudgeted`" class="text-content">{{ t(`chat.homeMemory.neverByItself`) }}</p>
                 <div v-if="own" class="flex flex-wrap gap-1.5">
                     <Button
                         size="small"

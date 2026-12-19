@@ -66,4 +66,4 @@ CLAUDE_CODE_OAUTH_TOKEN=… pnpm --filter @intentic/sandbox bench:ademark --arms
 CLAUDE_CODE_OAUTH_TOKEN=… pnpm --filter @intentic/sandbox bench:ademark --arms intentic,bare-2.1.332 --tests C1 --reps 5
 ```
 
-Add `--settings toolHotSetHoldout=0,guidanceOnDemandHoldout=0` to reproduce the main build's experiment settings.
+The bench holds every experiment at a holdout of 0, which is how the main build ran; on a build before 2026-12-19, add `--settings toolHotSetHoldout=0,guidanceOnDemandHoldout=0` to do the same.

@@ -54,6 +54,20 @@ export const SANDBOX_CARDS: readonly SettingEntry[] = [
     },
     // How it runs (overview/mode/SandboxModeRow.vue): either mode's name, and the question it answers, find it.
     { id: `overview-mode`, slug: `overview`, title: () => t(`sandbox.mode.howItRuns`), terms: () => [t(`sandbox.search.overviewMode`)] },
+    // The second and third answers (overview/answers/): how careful, and what it reaches.
+    {
+        id: `overview-posture`,
+        slug: `overview`,
+        title: () => t(`sandbox.sandboxNav.guardrails`),
+        terms: () => [t(`sandbox.guardrails.posture.question`), t(`sandbox.search.overviewPosture`)],
+    },
+    {
+        id: `overview-reach`,
+        slug: `overview`,
+        title: () => t(`sandbox.sandboxOverview.reach`),
+        terms: () => [t(`sandbox.search.overviewReach`)],
+        shown: (reader) => reader.canShip,
+    },
     {
         id: `overview-resources`,
         slug: `overview`,
@@ -84,14 +98,7 @@ export const SANDBOX_CARDS: readonly SettingEntry[] = [
         id: `overview-disk`,
         slug: `overview`,
         title: () => t(`sandbox.sandboxStorageCard.heading`),
-        // The rules that keep it from filling live on the card too (DiskRules.vue).
-        terms: () => [
-            t(`sandbox.search.overviewDisk`),
-            t(`sandbox.agentDiskSpace.buildOutputIdle`),
-            t(`sandbox.agentDiskSpace.reapBelow`),
-            t(`sandbox.agentDiskSpace.leanRust`),
-            t(`sandbox.agentDiskSpace.rustIncrementalOff`),
-        ],
+        terms: () => [t(`sandbox.search.overviewDisk`)],
         shown: (reader) => reader.canShip,
     },
     // Removing it, or leaving it for a member: the page's last card, for anyone who may open the page.
@@ -203,34 +210,12 @@ export const SANDBOX_CARDS: readonly SettingEntry[] = [
         terms: () => [t(`sandbox.agentCommandOutput.cleanCommandOutput`), t(`sandbox.search.agentCommandOutput`)],
     },
     {
-        id: `agent-tool-loading`,
-        slug: `agent`,
-        part: `tools`,
-        partLabel: () => t(`sandbox.sandboxAgent.tools`),
-        title: () => t(`sandbox.agentToolLoading.group`),
-        terms: () => [t(`sandbox.agentToolLoading.onDemand`), t(`sandbox.search.agentToolLoading`)],
-    },
-    {
         id: `agent-repo-checks`,
         slug: `agent`,
         part: `tools`,
         partLabel: () => t(`sandbox.sandboxAgent.tools`),
         title: () => t(`sandbox.agentRepoChecks.checksAfterEdits`),
         terms: () => [t(`sandbox.search.agentRepoChecks`)],
-    },
-    {
-        id: `agent-subagents`,
-        slug: `agent`,
-        part: `tools`,
-        partLabel: () => t(`sandbox.sandboxAgent.tools`),
-        title: () => t(`shared.subagents`),
-        terms: () => [
-            t(`sandbox.agentSubagents.subagentsAtOnce`),
-            t(`sandbox.agentSubagents.subagentsPerConversation`),
-            t(`sandbox.agentSubagents.nestingDepth`),
-            t(`sandbox.agentSubagents.keepRoomForYou`),
-            t(`sandbox.search.agentSubagents`),
-        ],
     },
     {
         id: `agent-offload`,
@@ -277,13 +262,7 @@ export const SANDBOX_CARDS: readonly SettingEntry[] = [
         id: `agent-turn-handoff`,
         ...FINISHING,
         title: () => t(`sandbox.agentRecovery.handoff`),
-        terms: () => [t(`sandbox.agentRecovery.carryUnder`), t(`sandbox.agentRecovery.summaryOver`)],
-    },
-    {
-        id: `agent-turn-cap`,
-        ...FINISHING,
-        title: () => t(`sandbox.agentRecovery.turnCap`),
-        terms: () => [t(`sandbox.agentRecovery.turnCapLabel`)],
+        terms: () => [t(`sandbox.agentRecovery.handoffNote`)],
     },
     {
         id: `agent-memory-kill`,
@@ -296,18 +275,6 @@ export const SANDBOX_CARDS: readonly SettingEntry[] = [
         ...FINISHING,
         title: () => t(`sandbox.agentRecovery.stopFailingAutomation`),
         terms: () => [t(`sandbox.agentRecovery.consecutiveFailuresBeforeAutomation`)],
-    },
-    {
-        id: `agent-automation-threads`,
-        ...FINISHING,
-        title: () => t(`sandbox.agentRecovery.threadsAtOnce`),
-        terms: () => [t(`sandbox.agentRecovery.threadsAtOnceLabel`)],
-    },
-    {
-        id: `agent-idle-chats`,
-        ...FINISHING,
-        title: () => t(`sandbox.agentRecovery.keepWarmGroup`),
-        terms: () => [t(`sandbox.agentRecovery.keepWarm`), t(`sandbox.agentRecovery.keepWarmReserve`), t(`sandbox.search.agentIdleChats`)],
     },
     {
         id: `agent-clock`,
@@ -358,10 +325,11 @@ export const SANDBOX_CARDS: readonly SettingEntry[] = [
         terms: () => [t(`sandbox.keyrings.pair`), t(`sandbox.search.secretsKeyrings`)],
     },
 
-    // Access: who may come in and what they are told (People, the page's default part, which writes no param), the named
-    // folders a grant is drawn in (Areas), how they prove it (Sign-in), and what programs and other sandboxes hold
-    // (Programs). A member sees People, Passkeys and Previews; the rest is a maintainer's. Allowed has no card: it is a list, found by
-    // the page's own words. Areas is a list too, but one that was a page of its own until 2026-10-26, found by its name.
+    // Access: who may come in and what they are told (People, the page's default part, which writes no param), who work
+    // runs as with nobody watching (Bots), the access they share (Shared access), how they prove it (Sign-in), and what
+    // programs and other sandboxes hold (Programs). A member sees People, Passkeys and Previews; the rest is a maintainer's.
+    // Allowed has no card: it is a list, found by the page's own words. Areas, a part until 2026-12-19, are the folders of
+    // an access now, found under Shared access by the words they were found by.
     {
         id: `access-people`,
         slug: `access`,
@@ -378,12 +346,21 @@ export const SANDBOX_CARDS: readonly SettingEntry[] = [
         terms: () => [t(`sandbox.sealHouse.rule`), t(`sandbox.sealHouse.mode.private`), t(`sandbox.sealHouse.mode.chooses`)],
     },
     {
-        id: `access-areas`,
+        id: `access-shared`,
         slug: `access`,
-        part: `areas`,
-        partLabel: () => t(`sandbox.words.areas`),
-        title: () => t(`sandbox.sandboxAreas.areas`),
-        terms: () => [t(`sandbox.sandboxAreas.newArea`), t(`sandbox.search.accessAreas`)],
+        part: `shared`,
+        partLabel: () => t(`sandbox.accessProfiles.title`),
+        title: () => t(`sandbox.accessProfiles.title`),
+        terms: () => [t(`sandbox.accessProfiles.add`), t(`sandbox.search.accessShared`)],
+        shown: (reader) => reader.canShip,
+    },
+    {
+        id: `access-bots`,
+        slug: `access`,
+        part: `bots`,
+        partLabel: () => t(`sandbox.accessServices.title`),
+        title: () => t(`sandbox.accessServices.title`),
+        terms: () => [t(`sandbox.accessServices.add`), t(`sandbox.search.accessBots`)],
         shown: (reader) => reader.canShip,
     },
     {
@@ -432,15 +409,6 @@ export const SANDBOX_CARDS: readonly SettingEntry[] = [
         partLabel: () => t(`sandbox.sandboxAccess.partPrograms`),
         title: () => t(`shared.apiTokens`),
         terms: () => [t(`sandbox.controlTokensSection.mintToken`), t(`sandbox.search.accessApiTokens`)],
-        shown: (reader) => reader.canShip,
-    },
-    {
-        id: `access-linked-sandboxes`,
-        slug: `access`,
-        part: `programs`,
-        partLabel: () => t(`sandbox.sandboxAccess.partPrograms`),
-        title: () => t(`sandbox.linkedSandboxes.title`),
-        terms: () => [t(`sandbox.linkedSandboxes.newLink`), t(`sandbox.search.accessLinkedSandboxes`)],
         shown: (reader) => reader.canShip,
     },
 
@@ -502,6 +470,12 @@ export const SANDBOX_CARDS: readonly SettingEntry[] = [
         slug: `guardrails`,
         title: () => t(`sandbox.guardrails.posture.group`),
         terms: () => [t(`sandbox.guardrails.posture.comfort.title`), t(`sandbox.guardrails.posture.secure.title`), t(`sandbox.search.guardrailsPosture`)],
+    },
+    {
+        id: `guardrails-exceptions`,
+        slug: `guardrails`,
+        title: () => t(`sandbox.guardrails.exceptions.group`),
+        terms: () => [t(`sandbox.guardrails.exceptions.allowed`), t(`sandbox.search.guardrailsExceptions`)],
     },
     {
         id: `guardrails-sandbox`,

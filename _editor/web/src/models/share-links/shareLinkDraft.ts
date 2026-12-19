@@ -6,19 +6,15 @@ import type {
     ShareLinkExpiry,
     ShareLinkSettings,
     ShareLinkSource,
-    ShareLinksUnavailable,
 } from "@intentic/sandbox-contract/schemas/share-link";
 import { z } from "zod";
+import { PAGE_TITLE_MAX, type ShareSource } from "./shareHow";
 
 // What the Share dialog holds while it is filled in, and the daemon inputs it becomes (`shareLinks.create` for a new
-// link, `shareLinks.settings` for one already made). Pure: the dialog draws it, the tests read it.
+// snapshot, `shareLinks.settings` for one already made, `share.create` for a conversation's live page). Pure: the dialog
+// draws it, the tests read it.
 
 export type ShareAccessKind = ShareLinkAccessInput["kind"];
-
-// A refetch can finish while the form is open. An outage or a request for restricted access must never
-// turn the same press into a public upload.
-export const canOfferPublicCopy = (reason: ShareLinksUnavailable | undefined, access: ShareAccessKind): boolean =>
-    access === `link` && (reason === `no-platform` || reason === `not-offered`);
 
 export interface ShareDraft {
     readonly title: string;
@@ -42,19 +38,19 @@ export const PASSWORD_MIN = 4;
 const INVITES_MAX = 50;
 
 /** The name a share is headed with before anyone types one: the file's or folder's own name, a conversation's title. */
-export const defaultTitle = (source: ShareLinkSource, title?: string): string => {
+export const defaultTitle = (source: ShareSource, title?: string): string => {
     const given = title?.trim();
     if (given !== undefined && given !== ``) {
         return given.slice(0, TITLE_MAX);
     }
-    if (source.kind === `conversation`) {
+    if (source.kind === `conversation` || source.kind === `app`) {
         return ``;
     }
     const clean = source.path.replace(/\/+$/u, ``);
     return (clean.split(`/`).at(-1) ?? clean).slice(0, TITLE_MAX);
 };
 
-export const newDraft = (source: ShareLinkSource, title?: string): ShareDraft => ({
+export const newDraft = (source: ShareSource, title?: string): ShareDraft => ({
     title: defaultTitle(source, title),
     detail: source.kind === `conversation` ? source.detail : `messages`,
     turns: source.kind === `conversation` ? source.turns : undefined,
@@ -188,3 +184,22 @@ export const settingsInput = (link: ShareLink, draft: ShareDraft): ShareLinkSett
     }
     return Object.keys(changes).length === 1 ? undefined : changes;
 };
+
+/** What holds a Live share back: only a conversation's page has a title and turns of its own to check. */
+export const liveProblem = (source: ShareSource, draft: ShareDraft): DraftProblem | undefined => {
+    if (source.kind !== `conversation`) {
+        return undefined;
+    }
+    if (draft.title.trim() === ``) {
+        return `title`;
+    }
+    return draft.turns?.length === 0 ? `turns` : undefined;
+};
+
+/** A conversation shared Live: a page in `public/` with the draft's title, depth and turns. */
+export const pageInput = (source: Extract<ShareSource, { kind: `conversation` }>, draft: ShareDraft) => ({
+    conversationId: source.conversationId,
+    title: draft.title.trim().slice(0, PAGE_TITLE_MAX),
+    detail: draft.detail,
+    ...(draft.turns === undefined ? {} : { turns: [...draft.turns] }),
+});

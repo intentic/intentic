@@ -18,7 +18,7 @@ import {
 import { useT } from "@intentic/ui/i18n";
 import { isPeerKind } from "@intentic/sandbox-contract/policy/capabilities/capability-kinds";
 import type { CapabilityKind } from "@intentic/sandbox-contract/schemas/capabilities";
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, type VNode, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import LiveLinkRows from "./LiveLinkRows.vue";
 import RelayExplainer from "./kinds/RelayExplainer.vue";
@@ -60,14 +60,29 @@ import { catalogEntries, entryIcon } from "../../models/capabilities/tiles";
 import { useSetupWalk } from "./setupWalk";
 import { useTileHub, useTilePane } from "./tilePane";
 import { useGuardrails } from "../../models/sandbox/guardrails/useGuardrails";
+import { machinesOf } from "@intentic/sandbox-contract/schemas/devices";
+import { usePageDetail } from "../../parts/sandbox/pageDetail";
+import DetailSwitch from "../../parts/sandbox/DetailSwitch.vue";
+import { ADVANCED_CATEGORIES, MACHINES } from "./model/slices";
+import { isExtensionKind } from "../../models/capabilities/connections";
 
-// Capabilities give the agent tools (GitHub, MCP servers, SSH hosts, Stripe) and scaffold managed repos. Core tiles are
-// static catalog data; cli tiles derive from enabled extensions' contributes.capabilities. What the page decides lives
-// in the headless modules beside this file; here they are wired to the page's sources and to the template.
+// THE CONNECTIONS PAGE (Capabilities until 2026-12-19): every account, service, machine and sandbox this one is
+// connected to, and the catalog of what it can connect to (GitHub, MCP servers, SSH hosts, Stripe). Core tiles are static
+// catalog data; cli tiles derive from enabled extensions' contributes.capabilities. The Devices board is one of its
+// filters, at an address of its own (`/devices`, sandbox/devices/DevicesView.vue), which hands its body in as the
+// `devices` slot. What the page decides lives in the headless modules beside this file; here they are wired to the
+// page's sources and to the template.
 
 const t = useT();
 const route = useRoute();
 const router = useRouter();
+const slots = defineSlots<{ devices?: () => VNode[] }>();
+// The Devices filter is open: the route is the Devices board's, whose body is the slot.
+const onDevices = computed(() => slots.devices !== undefined);
+// One Simple | Advanced switch for the whole page (parts/sandbox/pageDetail.ts): Simple lists fewer kinds to add and
+// leaves out a connector's background process; a computer's every access switch, on its tile and its page, follows it.
+const detail = usePageDetail(`connections`, () => t(`shared.capabilities`));
+const { canShip } = useTier();
 
 const { recommendationFor, capabilities, error: listError, add, remove, rename, refetch, dismissRecommendation } = useCapabilities();
 const { contributionOf, manifestOf, enabled: enabledExtensions, loaded: extensionsRead } = useExtensions();
@@ -126,9 +141,58 @@ const {
     openConnection,
 } = page;
 
-const catalog = useCapabilityCatalog({ entries, capabilities, recommendationFor, scope: page.scope, search, sources, syncOnly, contributionOf });
-const { tiles, pinnedScopes, categoryScopes, activeScope, railScope, inCategory, groupedCatalog, connectionGroups } = catalog;
-const { showingConnections, nothingMatches, description, badgeEffects } = catalog;
+// The Devices row counts computers as the board draws them: a PC and the WSL distros on it are one.
+const machines = computed(() => (canShip.value ? machinesOf(fleet.value).length : undefined));
+const catalog = useCapabilityCatalog({
+    entries,
+    capabilities,
+    recommendationFor,
+    scope: page.scope,
+    search,
+    sources,
+    syncOnly,
+    contributionOf,
+    advanced: detail.advanced,
+    machines,
+});
+const { tiles, pinnedScopes, allScope, categoryScopes, inCategory, groupedCatalog, connectionGroups } = catalog;
+const { showingConnections, nothingMatches, description: sliceDescription, badgeEffects } = catalog;
+const activeScope = computed(() =>
+    onDevices.value ? (pinnedScopes.value.find((scope) => scope.key === MACHINES) ?? catalog.activeScope.value) : catalog.activeScope.value,
+);
+// An extension's git install (an intentic extension, a Claude plugin) is added from Sandbox ▸ Extensions, which lists
+// it, so its page goes back there rather than to a slice of the catalog that does not list it.
+const installsExtension = computed(() => selected.value !== undefined && isExtensionKind(selected.value.kind));
+// A git install's tile is an extension's, which no slice of this page describes or lists.
+const description = computed(() => (onDevices.value || installsExtension.value ? `` : sliceDescription.value));
+const railActive = computed(() => (installsExtension.value ? `` : activeScope.value.key));
+// The rail's pick as the address spells it (`` for none, which the page resolves to Connected or All): the Devices row
+// goes to the board's own address, and any other row from there comes back to this page's, with that slice in its query.
+const railScope = computed<string>({
+    get: () => (onDevices.value ? MACHINES : page.scope.value),
+    set: (value) => {
+        if (value === MACHINES) {
+            void router.push(here(pages.devices(), route));
+        } else if (onDevices.value) {
+            void router.push(here(pages.capabilities(undefined, { query: { category: value === `` ? undefined : value } }), route));
+        } else {
+            page.scope.value = value;
+        }
+    },
+});
+// What a later visit's bare address reopens: not the Devices board, which has an address of its own, and nothing while
+// a tile is open, whose link names no slice and must not be sent back to the grid of one.
+const rememberedScope = (key: string): boolean => key !== MACHINES && selected.value === undefined;
+// A link to a category only Advanced lists (an agent's, an older bookmark's) opens Advanced for this visit.
+watch(
+    () => page.scope.value,
+    (key) => {
+        if (ADVANCED_CATEGORIES.has(key)) {
+            detail.land();
+        }
+    },
+    { immediate: true },
+);
 const { walkQueue, leaveTile, onwardFrom, startSetup, skip, dismiss } = useSetupWalk({
     tiles,
     selected,
@@ -168,6 +232,7 @@ const form = useCapabilityForm({
     manifestOf,
     error,
     newDeviceGrants,
+    advanced: detail.advanced,
 });
 const { savedName, values, liveEffects } = form;
 const probe = useCapabilityProbe({ selected, form });
@@ -253,6 +318,7 @@ watch(
     },
 );
 const formOpen = computed(() => draftOpen.value || editing.value !== undefined || selected.value?.singleton === true);
+const backFromTile = (): void => (installsExtension.value ? void router.push(here(pages.sandboxSettings(`extensions`), route)) : back());
 
 onMounted(() => {
     window.addEventListener(`dragover`, swallowFileDrag);
@@ -268,26 +334,44 @@ onBeforeUnmount(() => {
     <!-- A phone scrolls the page, not the catalog inside it: clamped, the title, the scope and the filter held a third of the
          screen still while the tiles scrolled in what was left, under a second scrollbar. -->
     <SplitView :title="t(`shared.capabilities`)" :description="description" :scroll="mobile ? `page` : `panes`">
+        <!-- The page's one Simple | Advanced switch, in the corner every view keeps its controls in. -->
+        <template #actions>
+            <DetailSwitch v-model="detail.level.value" page :label="t(`shared.capabilities`)" />
+        </template>
+
         <template #strips>
             <Notice v-if="topError" :of="topError" />
         </template>
 
         <!-- The rail narrows the grid rather than replacing it, so on mobile <SplitView> folds it above the grid (`mobile="collapse"`, the default). -->
         <template #rail>
-            <CapabilityRail v-model="railScope" :pinned="pinnedScopes" :categories="categoryScopes" />
+            <CapabilityRail
+                v-model="railScope"
+                :active="railActive"
+                :pinned="pinnedScopes"
+                :all="allScope"
+                :categories="categoryScopes"
+                :remembered="rememberedScope"
+            />
         </template>
 
         <template #detail>
+            <!-- The Devices filter: the board, or one computer's page, as the Devices address hands it in. -->
+            <div v-if="onDevices" class="scrollbar-stable min-h-0 flex-1 overflow-y-auto pr-2" data-connections-devices>
+                <slot name="devices" />
+            </div>
+
             <!-- Capability configuration and apply share the tile layout. -->
-            <div v-if="selected" class="scrollbar-stable min-h-0 flex-1 overflow-y-auto pr-2">
-                <!-- Back to the slice the tile was picked from, named rather than a generic "All capabilities". -->
+            <div v-else-if="selected" class="scrollbar-stable min-h-0 flex-1 overflow-y-auto pr-2">
+                <!-- Back to the slice the tile was picked from, named rather than a generic "All"; an extension's git install
+                     goes back to the Extensions it is added from. -->
                 <CatalogDetail
-                    :back="activeScope.label"
+                    :back="installsExtension ? t(`sandbox.sandboxNav.extensions`) : activeScope.label"
                     :name="entryName(selected)"
                     :description="entryDescription(selected)"
                     :logo="selected.logo"
                     :icon="entryIcon(selected)"
-                    @back="back"
+                    @back="backFromTile"
                 >
                     <!-- The walk's own strip: position in it, and a way past a tile. -->
                     <template v-if="walking" #lead>
@@ -387,8 +471,8 @@ onBeforeUnmount(() => {
                             </template>
                         </LiveLinkRows>
 
-                        <!-- Every other tile: its connections, the new one opening at the top where Add put it. -->
-                        <RowGroup v-else :label="t(`shared.connections`)">
+                        <!-- Every other tile: its connections (a git install's installs), the new one opening at the top where Add put it. -->
+                        <RowGroup v-else :label="installsExtension ? t(`sandbox.words.installed`) : t(`shared.connections`)">
                             <template v-if="!draftOpen" #actions>
                                 <Button :label="t(`ui.action.add`)" size="small" tier="boring" @click="startAdding">
                                     <template #icon><Icon name="plus" /></template>
@@ -447,7 +531,7 @@ onBeforeUnmount(() => {
                         </RowGroup>
 
                         <!-- The gateway serving these connections, answering "is this still working" where the connector page is actually read. -->
-                        <RowGroup v-if="cardProcesses.length > 0" :label="t(`capabilities.capabilities.backgroundProcess`)">
+                        <RowGroup v-if="detail.advanced.value && cardProcesses.length > 0" :label="t(`capabilities.capabilities.backgroundProcess`)">
                             <template #info>
                                 <RelayExplainer
                                     :label="t(`sandbox.dataProtection.about`, { name: t(`capabilities.capabilities.backgroundProcess`) })"

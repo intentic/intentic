@@ -28,7 +28,7 @@ import { fileScheduleCoverageStore } from "./schedule-coverage.js";
 import { readWorkspaceFile } from "../workspace/files/workspace-files.js";
 import { nextDueAfter } from "./schedule-zone.js";
 import { type AutomationRecord, fileAutomationsStore } from "./automations-store.js";
-import { automationIdle, fireAutomation } from "./fire/automation-fire.js";
+import { automationIdle, fireAutomation, THREADS_AT_ONCE } from "./fire/automation-fire.js";
 import { createAutomationsScheduler, heldWakeQuiet, LAND_QUIET_CAP_MS, LAND_QUIET_MS, nextOneTimeWakeAt } from "./scheduler.js";
 import type { FireOptions, TurnStream } from "./fire/fire-options.js";
 import type { TurnStarter } from "../seams/turn-starter.js";
@@ -1420,7 +1420,7 @@ test("a conversation not on record yet takes the session its thread names", asyn
 });
 
 // Threads of one team-chat automation: each provider thread is a conversation of its own, worked on side by side with
-// the automation's other threads up to `automationThreadsAtOnce`, while anything no thread owns still runs alone.
+// the automation's other threads up to `THREADS_AT_ONCE`, while anything no thread owns still runs alone.
 
 const teamChat = (id: string): Automation => automationConfig(id, { trigger: { kind: "listener", provider: "discord" } });
 
@@ -1503,28 +1503,29 @@ test("two threads of one team-chat automation are worked on side by side, each j
     expect((await saved(services, "team")).runs.map((run) => run.outcome)).toEqual(["completed", "completed"]);
 });
 
-test("a thread beyond automationThreadsAtOnce is told it is queued, and starts once one of the others ends", async () => {
-    const services = fakeServices(mkdtempSync(join(tmpdir(), "sched-")), { automationThreadsAtOnce: 2 });
+test("a thread beyond THREADS_AT_ONCE is told it is queued, and starts once one of the others ends", async () => {
+    const services = fakeServices(mkdtempSync(join(tmpdir(), "sched-")));
     await services.automations.upsert(teamChat("busy-channel"));
     const record = await saved(services, "busy-channel");
     const { wake, started, release } = heldPerConversation();
     const heard: string[] = [];
-    const fires = [
-        fireAutomation(drivenBy(services, wake), record, inThread("busy-channel", "t1")),
-        fireAutomation(drivenBy(services, wake), record, inThread("busy-channel", "t2")),
-        fireAutomation(drivenBy(services, wake), record, inThread("busy-channel", "t3", { stream: hearing(heard) })),
-    ];
-    // The third is told it queues as soon as both slots are held, which can be before either holder's turn has begun.
+    const threads = Array.from({ length: THREADS_AT_ONCE + 1 }, (_, index) => `t${index + 1}`);
+    const last = threads.at(-1) ?? "";
+    const fires = threads.map((thread) =>
+        fireAutomation(drivenBy(services, wake), record, inThread("busy-channel", thread, thread === last ? { stream: hearing(heard) } : {})),
+    );
+    // The last is told it queues as soon as every slot is held, which can be before any holder's turn has begun.
     await waitFor(() => {
         expect(heard).toEqual(["queued"]);
-        expect(started.toSorted()).toEqual(["a-busy-channel-t1", "a-busy-channel-t2"]);
+        expect(started.toSorted()).toEqual(threads.slice(0, -1).map((thread) => `a-busy-channel-${thread}`).toSorted());
     }, SETTLES);
 
     release("a-busy-channel-t2");
-    await waitFor(() => expect(started).toContain("a-busy-channel-t3"), SETTLES);
-    expect(started).toHaveLength(3);
-    release("a-busy-channel-t1");
-    release("a-busy-channel-t3");
+    await waitFor(() => expect(started).toContain(`a-busy-channel-${last}`), SETTLES);
+    expect(started).toHaveLength(THREADS_AT_ONCE + 1);
+    for (const thread of threads) {
+        release(`a-busy-channel-${thread}`);
+    }
     await Promise.all(fires);
     expect(heard).toEqual(["queued", "end"]);
 });

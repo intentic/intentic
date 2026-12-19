@@ -29,11 +29,11 @@ offers to switch on the two automatic rules in steps 2 and 3 below.
    default it is all or nothing: one conflict and nothing is written, and a card names the files. The button is on
    the agent's card on `/agents` and on its review page; there is none in the chat. A **Collaborator** gets
    **Request land** / **Ask to accept** instead. With **Land finished work automatically** on (Sandbox ▸ Agent ▸
-   Finishing; off by default, also per agent from its ⋯ menu: **Land automatically** / **Hold work on the
-   branch**), a clean turn lands by itself; a failed or stopped one never does. A land that conflicts with what the
-   main line committed meanwhile is handed back to the agent once, as a turn of its own, to rebase and resolve; that
-   turn lands by itself in turn, and a second conflict waits for the owner. A refused land loses nothing: every
-   worktree keeps everything. Work held on its branch is not left to meet the main line only at its land: when the
+   Finishing; off by default, also per agent from its composer: More ▸ **Land when done**, a pill on the row once
+   it is the agent's own), a clean turn lands by itself; a failed or stopped one never does. A land that conflicts
+   with what the main line committed meanwhile is handed back to the agent once, as a turn of its own, to rebase and
+   resolve; that turn lands by itself in turn, and a second conflict waits for the owner. A refused land loses
+   nothing: every worktree keeps everything. Work held on its branch is not left to meet the main line only at its land: when the
    main line moves under it (a subagent's: its parent's branch), touching a file it changed, it is tried again, and one
    that no longer merges is said at once, as a notice in its record, an Activity row, and "no longer merges" on its
    `agents ls` row, with `agents show` naming the files and which conversations' landed work they clash with. Work that
@@ -187,8 +187,13 @@ Files and commits never change the sandbox's image. A tool or package that must 
    on a sandbox whose machine is connected as a device, the rebuild dialog names them and offers two ways round
    that: leave **Resume them after the restart** ticked (the sandbox resumes the
    turns the restart cut), or press **Rebuild when they're idle** (the sandbox holds the rebuild, starts it once no
-   agent is mid-turn, and the card says whom it waits for, with **Cancel rebuild**). The owner can also take a tool out
-   again with **Remove from environment** on its row in Contents; that too waits for a rebuild.
+   agent is mid-turn, and the card says whom it waits for, with **Cancel rebuild**). A hosted sandbox's Environment
+   card offers the same **Rebuild when they're idle** beside **Rebuild now** while agents work; there the sandbox
+   asks the platform for the build itself once they are idle. When the guardrails' `sandbox.restart` allows a restart
+   (Comfort), an approved change does not wait for any press: the sandbox holds its rebuild the same way and starts it
+   once no agent is mid-turn, on a connected device or, hosted, through the platform; under Secure it waits for the
+   press. The owner can also take a tool out again with **Remove from environment** on its row in Contents; that too
+   waits for a rebuild.
 4. **Apply now** takes the step's place on both cards, with **Rebuild instead** quiet beside it, when the approved change only adds steps after the ones
    the sandbox already runs and the machine's agent can apply live. The device builds the recipe as a rebuild would,
    then puts the new files into the running sandbox: nothing restarts and no turn is cut. What it installs is there at
@@ -197,7 +202,8 @@ Files and commits never change the sandbox's image. A tool or package that must 
    still rebuilds; so does anything the device refuses, which says why.
 
 Approving the overlay is the owner's. On a HOSTED sandbox (`SANDBOX_VM=1` in its environment) the rebuild is that one
-press of **Rebuild now** and the platform builds it: never hand the owner a command to paste. Elsewhere the rebuild runs
+press of **Rebuild now** (or the wait for idle agents above) and the platform builds it: never hand the owner a
+command to paste, and never ask the platform for it yourself. Elsewhere the rebuild runs
 on the machine this sandbox lives on, which is yours to run when that machine is a connected device (its skill is in
 your list): `list_sandboxes` finds this sandbox by the slug in `SANDBOX_NAME`, then `swap_sandbox` rebuilds its approved
 environment. That restarts this container and so ends your turn: say so and get a yes first.

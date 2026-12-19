@@ -10,6 +10,7 @@ import { runningOn, type TurnPulse, turnPulseOf } from "../turn/turn-pulse.js";
 import { type BudgetAccount, type BudgetWindow, capacity, type ChildCost, choose, leastShort, type Projection } from "./budget.js";
 import { POOL_ACCOUNT } from "./burn-rates.js";
 import { turnRate } from "./token-meter.js";
+import { SUBAGENT_RESERVE_PERCENT } from "../../subagents/starting/limits.js";
 
 /* THE FAN-OUT PLANNER: where a child goes, and whether it goes now, read off what the accounts can carry.
 
@@ -90,7 +91,7 @@ const runOutPointsPerAgentHour = (window: UsageWindow, runOut: RunOut | undefine
 
 const modelShare = (model: string | undefined): number => (model === undefined ? 1 : SMALL_MODEL.test(model) ? 0.3 : MID_MODEL.test(model) ? 0.6 : 1);
 
-export type PlannerDeps = Pick<Services, "burnRates" | "runOuts"> & { readonly sandboxSettings: Pick<Services["sandboxSettings"], "get"> };
+export type PlannerDeps = Pick<Services, "burnRates" | "runOuts">;
 
 /** One account as a plan reads it: its facts, its verdict on the plan's model, and its flapping mark (serviceability.ts). */
 export type PlanAccount = Pick<JudgedAccount, "id" | "state" | "flapping" | "facts">;
@@ -289,17 +290,14 @@ export interface PlanAccounts {
 
 const planAccounts = async (deps: PlannerDeps, input: PlanInput, now: number = Date.now()): Promise<PlanAccounts> => {
     await deps.burnRates.ready();
-    const [runOuts, settings] = await Promise.all([
-        // allow(silent-catch): an unreadable run-out record only costs the planner a prior; the generic one stands.
-        deps.runOuts.read().catch((): RunOuts => ({})),
-        deps.sandboxSettings.get(),
-    ]);
+    // allow(silent-catch): an unreadable run-out record only costs the planner a prior; the generic one stands.
+    const runOuts = await deps.runOuts.read().catch((): RunOuts => ({}));
     const model = { id: input.model };
     const ready = input.accounts.filter((account) => account.state.kind === "ready" && account.state.room > 0);
     const load = loadByAccount(deps, input.provider, now);
     const child = childCostOf(deps, input.provider, input.model);
     const placed = providerTraits(input.provider)?.childPlacement === "per-account";
-    const reserve = settings.subagentReservePercent;
+    const reserve = SUBAGENT_RESERVE_PERCENT;
     if (placed) {
         const accounts = ready.map(({ facts: reading, flapping }): BudgetAccount => {
             return {

@@ -2,6 +2,7 @@ import { experimentArm } from "@intentic/agent-context/experiments";
 import type { AgentTurn } from "@intentic/sandbox-contract/schemas/agent";
 import { SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
 import { capabilitiesOf } from "@intentic/sandbox-contract/models/agent-catalog";
+import { withHoldouts } from "./experiments.testing.js";
 import { armKeyOf, type ConversationEntry, premiseOf, type TurnRuntime } from "./turn-premise.js";
 
 // Whether the premise sends the map: the arm decides where one was drawn, the switch where none was.
@@ -16,23 +17,26 @@ const conversationIn = (salt: string, arm: boolean): string => {
 
 const RUNTIME: TurnRuntime = { provider: "claude", harness: "claude-code", capabilities: capabilitiesOf("claude", "claude-code"), conversationTurns: 0 };
 
-const premise = (settings: object, conversationId: string | undefined) =>
-    premiseOf(
-        { entry: undefined, settings: SandboxSettingsSchema.parse(settings), roles: [], areas: [] },
-        { prompt: "hi", ...(conversationId === undefined ? {} : { conversationId }) } as AgentTurn,
-        RUNTIME,
+// Under the shares of conversations held out, as INTENTIC_EXPERIMENT_HOLDOUTS names them (experiments.testing.ts).
+const premise = (settings: object, conversationId: string | undefined, holdouts = "*=0") =>
+    withHoldouts(holdouts, () =>
+        premiseOf(
+            { entry: undefined, settings: SandboxSettingsSchema.parse(settings), roles: [], areas: [] },
+            { prompt: "hi", ...(conversationId === undefined ? {} : { conversationId }) } as AgentTurn,
+            RUNTIME,
+        ),
     );
 
 test.each([
-    ["a treated conversation", { workspaceMap: true, workspaceMapHoldout: 0.5 }, conversationIn("workspace-map-or-none", true), true],
-    ["a held-out conversation", { workspaceMap: true, workspaceMapHoldout: 0.5 }, conversationIn("workspace-map-or-none", false), false],
-    ["a sandbox measuring nothing", { workspaceMap: true }, "conversation-0", true],
-] as const)("%s is sent the map on its opening turn only if its arm says so", (_case, settings, conversationId, sent) => {
-    expect(premise(settings, conversationId).send.map).toBe(sent);
+    ["a treated conversation", "workspaceMap=0.5", conversationIn("workspace-map-or-none", true), true],
+    ["a held-out conversation", "workspaceMap=0.5", conversationIn("workspace-map-or-none", false), false],
+    ["a sandbox measuring nothing", "*=0", "conversation-0", true],
+] as const)("%s is sent the map on its opening turn only if its arm says so", (_case, holdouts, conversationId, sent) => {
+    expect(premise({ workspaceMap: true }, conversationId, holdouts).send.map).toBe(sent);
 });
 
 test("with the switch off neither arm is sent a map", () => {
-    expect(premise({ workspaceMap: false, workspaceMapHoldout: 0.5 }, conversationIn("workspace-map-or-none", true)).send.map).toBe(false);
+    expect(premise({ workspaceMap: false }, conversationIn("workspace-map-or-none", true), "workspaceMap=0.5").send.map).toBe(false);
 });
 
 // A spawned child opens on its parent's long brief and goes unmapped; a fresh session hangs under its origin the same
@@ -76,11 +80,12 @@ test("the arms are drawn for the top of the tree a conversation hangs in", () =>
     expect(armKeyOf(undefined, () => undefined)).toBeUndefined();
 
     // A child whose own id draws the other arm composes its root's.
-    const settings = { stableSystemPrompt: true, stableSystemPromptHoldout: 0.5 };
     const root = conversationIn("stable-system-prompt", true);
     const child = conversationIn("stable-system-prompt", false);
     const drawn = (armKey: string | undefined) =>
-        premiseOf({ entry: undefined, settings: SandboxSettingsSchema.parse(settings), roles: [], areas: [], armKey }, { prompt: "hi", conversationId: child }, RUNTIME);
+        withHoldouts("*=0,stablePrompt=0.5", () =>
+            premiseOf({ entry: undefined, settings: SandboxSettingsSchema.parse({}), roles: [], areas: [], armKey }, { prompt: "hi", conversationId: child }, RUNTIME),
+        );
     expect(drawn(undefined).stablePrompt).toBe(false);
     expect(drawn(root)).toMatchObject({ stablePrompt: true, arms: { stablePrompt: true } });
 });

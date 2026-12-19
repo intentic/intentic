@@ -2,9 +2,9 @@ import type { PanelStartSource, PanelSummary } from "@intentic/sandbox-contract/
 import type { DeviceRun, RepoRunTargets } from "@intentic/sandbox-contract/schemas/run-targets";
 import { appTargetId, type PreviewTarget, repoTargetId } from "../../models/preview/previewModel";
 
-/* WHAT ONE REPOSITORY CAN RUN, and where each can run: the rows the Run view (RunView.vue) sorts onto its lanes. Pure: the
-   repository's .intentic/run.json, its panel row and the live targets in, rows out.
-   - Every target the file declares, in its order: one with a `command` runs in the sandbox (as the app
+/* WHAT ONE REPOSITORY'S APPS ARE, and where each can run: the rows the Apps view (RunView.vue) sorts onto its lanes. Pure:
+   the repository's .intentic/run.json, its panel row and the live targets in, rows out.
+   - Every app the file declares (an entry of its `targets`), in its order: one with a `command` runs in the sandbox (as
      `<repo>--<name>`, with its own preview), one with an `artifact` on a computer, one with both in either place.
    - When the file declares nothing for the sandbox, what Start finds in the repository's own files (a Procfile, a `dev`
      or `start` script, a Cargo binary) is the sandbox's row, first, so every repository Start can run is runnable here. */
@@ -31,9 +31,28 @@ export interface RunRow {
     // What it runs, said when its row is opened: the command in the sandbox, the build made here for a computer.
     readonly command: string | undefined;
     readonly build: string | undefined;
+    // An app the sandbox serves that no repository's file or Start names (a port forwarded or left running for the person,
+    // a monorepo's `_apps/` instance): listed by its own name, said to be undeclared.
+    readonly undeclared?: boolean;
 }
 
 export const FOUND = `@found`;
+
+// One live sandbox app no row claims, as a row of its own (runLanes.ts lists them on the sandbox's lane).
+export const undeclaredRow = (target: PreviewTarget): RunRow => ({
+    key: target.id,
+    name: target.label,
+    description: target.detail,
+    found: undefined,
+    sandboxId: target.id,
+    sandbox: target,
+    computers: false,
+    device: undefined,
+    isolated: false,
+    command: target.runs,
+    build: undefined,
+    undeclared: true,
+});
 
 export const runRowsOf = (
     repo: string,

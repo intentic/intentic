@@ -1,7 +1,7 @@
 {
     "extension": {
         "ports": "Ports",
-        "public": "Public"
+        "shared": "Shared"
     },
     "portRow": {
         "address": "Address",
@@ -28,19 +28,34 @@
         "services": "Your services",
         "startDevServerIn": "Start a dev server in a terminal and it appears here."
     },
-    "publicView": {
+    "shared": {
+        "shared": "Shared",
+        "reading": "Reading what is shared…",
+        "live": "Live",
+        "snapshot": "Snapshot",
+        "empty": "Nothing is shared yet. Press Share on a file, a folder, a chat or an app.",
+        "page": "shared {when} · {count} message · {detail} | shared {when} · {count} messages · {detail}",
+        "messagesOnly": "messages only",
+        "withAgentWork": "with the agent's work",
+        "files": "one file | {n} files",
+        "port": "port {port}",
         "blocked": "blocked",
+        "notServed": "{path} is not served: {why}",
+        "noAddress": "This sandbox has no public address, so nothing in public/ can be reached.",
+        "outboxAt": "Everything in public/ is live at",
         "copyAddress": "Copy address",
-        "create": "Create a",
-        "folderInWorkspacePut": "folder in your workspace and put a file in it, or ask the agent to publish something for you.",
-        "notServed": "Not served: {blocked}",
-        "nothingPublished": "Nothing is published.",
-        "openInNewTab": "Open {path} in a new tab",
-        "published": "Published",
-        "readingPublishedFiles": "Reading your published files…",
-        "sandboxNoPublicAddress": "This sandbox has no public address, so files can't be published from it.",
-        "share": "Share",
-        "unpublish": "Unpublish"
+        "stopLive": "Its link stops opening for everyone.",
+        "stopOutbox": "It leaves public/, and its link stops opening for everyone.",
+        "explainer": {
+            "title": "Live, or a snapshot that opens while it's off",
+            "sandboxOn": "Your sandbox, on",
+            "sandboxOff": "Your sandbox, off",
+            "lockedCopy": "Encrypted copy",
+            "linkHolder": "Whoever has the link",
+            "cannotRead": "The key is in the link. Intentic can't read the copy.",
+            "update": "Update takes a new copy. Same link.",
+            "shareFrom": "Share is on every file, folder, chat and app."
+        }
     },
     "sharePreview": {
         "anyoneLinkOpen": "Anyone with this link can open it",
@@ -49,36 +64,11 @@
         "share": "Share",
         "shareLivePreview": "Share this live preview"
     },
-    "sharedConversations": {
-        "copyLink": "Copy link",
-        "hoursAgo": "{n}h ago",
-        "linkStaysSame": "Same link",
-        "messagesOnly": "messages only",
-        "minutesAgo": "{n}m ago",
-        "openInNewTab": "Open {title} in a new tab",
-        "publishLatest": "Publish latest",
-        "sandboxNoPublicAddress": "This sandbox has no public address, so this page can't be reached.",
-        "sharedConversations": "Shared conversations",
-        "stopSharing": "Stop sharing",
-        "summary": "shared {when} · {count} message · {detail} | shared {when} · {count} messages · {detail}",
-        "update": "Update",
-        "withAgentWork": "with the agent's work",
-        "explainer": {
-            "title": "Strangers see it as it was",
-            "anyone": "Anyone with the link",
-            "shared": "Shared",
-            "private": "Private",
-            "readOnly": "Read-only, no sign-in",
-            "sameLink": "Update keeps the same link",
-            "shareFrom": "Share a chat from its right-click menu in the chat list."
-        }
-    },
     "common": {
         "actionFailed": "The action failed.",
         "newTab": "New tab"
     },
     "sharedLinks": {
-        "sharedLinks": "Shared links",
         "anyone": "Anyone with the link",
         "password": "Link and password",
         "invitedMore": "{first} and {n} more",
@@ -103,18 +93,8 @@
         "stopHeader": "Stop sharing “{title}”?",
         "stopDescription": "The link stops opening for everyone, and its copy is deleted.",
         "usage": "{used} of {max} used",
-        "empty": "Nothing is shared as a link yet. Press Share on a file, a folder or a chat.",
         "noPlatform": "This sandbox isn't connected to Intentic, so it can't make links that open while it's off.",
         "notOffered": "The Intentic platform this sandbox uses doesn't keep shared links.",
-        "unreachable": "Can't reach Intentic right now. The links still open; new ones wait until this sandbox is online.",
-        "explainer": {
-            "title": "Opens while your sandbox is off",
-            "sandboxOff": "Your sandbox, off",
-            "lockedCopy": "Encrypted copy",
-            "linkHolder": "Whoever has the link",
-            "cannotRead": "The key is in the link. Intentic can't read the copy.",
-            "snapshot": "A link is a snapshot. Update takes a new copy.",
-            "stop": "Stop sharing deletes the copy."
-        }
+        "unreachable": "Can't reach Intentic right now. The links still open; new ones wait until this sandbox is online."
     }
 }

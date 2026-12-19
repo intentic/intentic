@@ -1,7 +1,7 @@
 {
     "extension": {
         "ports": "Porty",
-        "public": "Publiczne"
+        "shared": "Udostępnione"
     },
     "portRow": {
         "address": "Adres",
@@ -28,19 +28,34 @@
         "services": "Twoje usługi",
         "startDevServerIn": "Uruchom serwer deweloperski w terminalu, a pojawi się tutaj."
     },
-    "publicView": {
+    "shared": {
+        "shared": "Udostępnione",
+        "reading": "Odczytywanie tego, co udostępnione…",
+        "live": "Na żywo",
+        "snapshot": "Migawka",
+        "empty": "Nic nie jest jeszcze udostępnione. Naciśnij Udostępnij przy pliku, folderze, czacie albo aplikacji.",
+        "page": "udostępniono {when} · {count} wiadomość · {detail} | udostępniono {when} · {count} wiadomości · {detail} | udostępniono {when} · {count} wiadomości · {detail}",
+        "messagesOnly": "tylko wiadomości",
+        "withAgentWork": "z pracą agenta",
+        "files": "jeden plik | {n} pliki | {n} plików",
+        "port": "port {port}",
         "blocked": "zablokowane",
+        "notServed": "{path} nie jest podawany: {why}",
+        "noAddress": "Ten sandbox nie ma publicznego adresu, więc nic z public/ nie jest osiągalne.",
+        "outboxAt": "Wszystko w public/ jest na żywo pod",
         "copyAddress": "Kopiuj adres",
-        "create": "Utwórz folder",
-        "folderInWorkspacePut": "w swojej przestrzeni roboczej i włóż do niego plik albo poproś agenta, żeby coś za Ciebie opublikował.",
-        "notServed": "Niepodawane: {blocked}",
-        "nothingPublished": "Nic nie jest opublikowane.",
-        "openInNewTab": "Otwórz {path} w nowej karcie",
-        "published": "Opublikowane",
-        "readingPublishedFiles": "Odczytywanie Twoich opublikowanych plików…",
-        "sandboxNoPublicAddress": "Ten sandbox nie ma publicznego adresu, więc nie da się z niego publikować plików.",
-        "share": "Udostępnij",
-        "unpublish": "Cofnij publikację"
+        "stopLive": "Jego link przestaje się otwierać dla wszystkich.",
+        "stopOutbox": "Opuszcza public/, a jego link przestaje się otwierać dla wszystkich.",
+        "explainer": {
+            "title": "Na żywo albo migawka, która otwiera się, gdy jest wyłączony",
+            "sandboxOn": "Twój sandbox, włączony",
+            "sandboxOff": "Twój sandbox, wyłączony",
+            "lockedCopy": "Zaszyfrowana kopia",
+            "linkHolder": "Każdy, kto ma link",
+            "cannotRead": "Klucz jest w linku. Intentic nie może przeczytać kopii.",
+            "update": "Aktualizuj robi nową kopię. Ten sam link.",
+            "shareFrom": "Udostępnij jest przy każdym pliku, folderze, czacie i aplikacji."
+        }
     },
     "sharePreview": {
         "anyoneLinkOpen": "Każdy, kto ma ten link, może to otworzyć",
@@ -49,36 +64,11 @@
         "share": "Udostępnij",
         "shareLivePreview": "Udostępnij ten podgląd na żywo"
     },
-    "sharedConversations": {
-        "copyLink": "Kopiuj link",
-        "hoursAgo": "{n} godz. temu",
-        "linkStaysSame": "Ten sam link",
-        "messagesOnly": "tylko wiadomości",
-        "minutesAgo": "{n} min temu",
-        "openInNewTab": "Otwórz {title} w nowej karcie",
-        "publishLatest": "Opublikuj nowe",
-        "sandboxNoPublicAddress": "Ten sandbox nie ma publicznego adresu, więc do tej strony nie da się dotrzeć.",
-        "sharedConversations": "Udostępnione rozmowy",
-        "stopSharing": "Przestań udostępniać",
-        "summary": "udostępniono {when} · {count} wiadomość · {detail} | udostępniono {when} · {count} wiadomości · {detail} | udostępniono {when} · {count} wiadomości · {detail}",
-        "update": "Zaktualizuj",
-        "withAgentWork": "z pracą agenta",
-        "explainer": {
-            "title": "Obcy widzą ją taką, jaka była",
-            "anyone": "Każdy z linkiem",
-            "shared": "Udostępniono",
-            "private": "Prywatne",
-            "readOnly": "Tylko do odczytu, bez logowania",
-            "sameLink": "Aktualizacja zachowuje ten sam link",
-            "shareFrom": "Udostępnij czat z jego menu pod prawym przyciskiem na liście czatów."
-        }
-    },
     "common": {
         "actionFailed": "Akcja się nie powiodła.",
         "newTab": "Nowa karta"
     },
     "sharedLinks": {
-        "sharedLinks": "Udostępnione linki",
         "anyone": "Każdy, kto ma link",
         "password": "Link i hasło",
         "invitedMore": "{first} i jeszcze {n}",
@@ -97,7 +87,6 @@
         "stopHeader": "Przestać udostępniać „{title}”?",
         "stopDescription": "Link przestaje się otwierać dla wszystkich, a jego kopia zostaje usunięta.",
         "usage": "Wykorzystano {used} z {max}",
-        "empty": "Nic nie jest jeszcze udostępnione jako link. Naciśnij Udostępnij przy pliku, folderze albo czacie.",
         "noPlatform": "Ten sandbox nie jest połączony z Intentic, więc nie może tworzyć linków, które otwierają się, gdy jest wyłączony.",
         "notOffered": "Platforma Intentic, z której korzysta ten sandbox, nie przechowuje udostępnionych linków.",
         "unreachable": "Nie można teraz połączyć się z Intentic. Linki nadal się otwierają; nowe czekają, aż ten sandbox będzie online.",
@@ -106,15 +95,6 @@
             "expired": "Wygasł",
             "held": "Wstrzymany po zgłoszeniu",
             "failed": "Nie udało się"
-        },
-        "explainer": {
-            "title": "Otwiera się, gdy Twój sandbox jest wyłączony",
-            "sandboxOff": "Twój sandbox, wyłączony",
-            "lockedCopy": "Zaszyfrowana kopia",
-            "linkHolder": "Każdy, kto ma link",
-            "cannotRead": "Klucz jest w linku. Intentic nie może przeczytać kopii.",
-            "snapshot": "Link to migawka. Zaktualizuj robi nową kopię.",
-            "stop": "Przestań udostępniać usuwa kopię."
         }
     }
 }

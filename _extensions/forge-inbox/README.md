@@ -1,6 +1,6 @@
 # forge-inbox
 
-The Issues & PRs rail view: the open issues and pull requests (merge requests on GitLab) of every workspace repository mapped to GitHub or GitLab, in the order they owe you a decision, each with the press that puts an agent on it.
+The Issues & PRs board: the open issues and pull requests (merge requests on GitLab) of every workspace repository mapped to GitHub or GitLab, in the order they owe you a decision, each with the press that puts an agent on it. Since 2026-12-19 its items are also the Inbox's forge findings, and the board opens from their rows rather than from a rail tile of its own.
 
 ```mermaid
 flowchart LR
@@ -8,17 +8,24 @@ flowchart LR
     door -->|"api.events ci<br/>a nudge, no words"| backend["backend<br/>rounds · lanes · fixed-by"]
     backend -->|"/forge/items, /forge/items/read<br/>a round every 5 min"| daemon["daemon forge routes<br/>forge/items/"]
     daemon --> forge
-    backend -->|"GET /snapshot"| view(["Issues & PRs<br/>rail tile + badge"])
+    backend -->|"GET /snapshot"| view(["Issues & PRs board<br/>its rows in the Inbox"])
     view -->|"Fix · Review with agent"| backend
     backend -->|"POST /agent as the presser,<br/>isolated worktree"| agent["forge-&lt;digest&gt;<br/>conversation"]
     view -->|"Comment · Close · Reopen · Merge"| backend
     backend -->|"/listeners/forge/dispatch"| autos["Automations<br/>held to the strangers floor"]
-    tools["agent tools<br/>items · item_brief"] --> backend
+    tools["agent tools: the inbox server's<br/>findings · brief → items · item_brief"] --> backend
 ```
 
 - Built in, like Pipelines and Product health: the view compiles into the web bundle and the backend (`dist/server.js`)
-  is baked into the image. One tile however many repositories, shown when the sandbox advertises the backend and has
+  is baked into the image. One board however many repositories, there when the sandbox advertises the backend and has
   a GitHub or GitLab connection.
+- **In the Inbox** (2026-12-19, extension API 2.81.0). The browser half registers its items as the host's forge findings
+  (`src/inboxSource.ts`, `api.inbox`): whose move by the board's own rule (`src/owed.ts`), the agent on each and the
+  board's agent press. A row opens this board on its repository with its item open (`?repo=&item=`); the board leaves
+  the rail for the Inbox's tile and is one glyph away at the Inbox's top. Left out of the Inbox: items closed from here,
+  and pull requests in the `pipelines` lane, which the Inbox lists once, as CI. A host without an Inbox draws the
+  board's own tile, as before. The agent tools (`items`, `item_brief`) are reached through the one `inbox` server
+  (`contributes.tools.inbox`), not a server of their own.
 - Reading and writing the forge stay in the daemon (`_sandbox/sandbox/src/forge/items/`, typed routes under `/forge`),
   beside the CI forge clients that already hold each account's token. This package never sees a token: it asks the
   daemon, which maps a repository to its forge project the way the Pipelines board does.
@@ -88,6 +95,7 @@ repository again soon".
 - [src/server/brief.ts](src/server/brief.ts): what an agent is handed, and the fence around other people's words.
 - [src/server/wake.ts](src/server/wake.ts): waking automations through the `forge` listener.
 - [src/owed.ts](src/owed.ts): what an item owes the reader, the badge's rule.
+- [src/inboxSource.ts](src/inboxSource.ts): the items as the Inbox's findings.
 - [src/InboxView.vue](src/InboxView.vue): the board, a group per repository and sections in the order they owe a decision.
 
 ## Commands

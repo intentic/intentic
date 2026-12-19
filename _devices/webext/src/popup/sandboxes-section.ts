@@ -141,7 +141,7 @@ const sandboxRow = (sandbox: SandboxState, paused: boolean, refresh: () => Promi
 
 export const renderSandboxes = (state: PopupState, refresh: () => Promise<void>): void => {
     const rows = state.sandboxes.map((sandbox) => sandboxRow(sandbox, state.paused, refresh));
-    byId("sandbox-list").replaceChildren(...(rows.length > 0 ? rows : [h("p", { class: "empty", text: "None connected. Connect one from its Capabilities." })]));
+    byId("sandbox-list").replaceChildren(...(rows.length > 0 ? rows : [h("p", { class: "empty", text: "None connected. Connect one from its Connections." })]));
 };
 
 // Once, when the popup opens: the render above runs on every redraw.

@@ -132,7 +132,7 @@ export const HISTORY_FILES_WITHOUT_DOCUMENT: readonly StateFile[] = [
     {
         path: "ssh-hosts/",
         portability: "secret",
-        note: "Re-add each ssh host on the Capabilities view, its key does not travel.",
+        note: "Re-add each ssh host on the Connections page, its key does not travel.",
     },
     // The container sshd's host key (docker-entrypoint.sh generates it once): the sandbox's SSH identity, which desktop
     // sync pins. A private key, so it stays; the target makes its own on first boot.

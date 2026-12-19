@@ -10,6 +10,8 @@ import { operationRunning, runOperation } from "../../../workbench/operations/op
 import { type DesktopSetupArgs, desktopSetupLink, desktopSetupStopLink } from "../../../app/environments/desktop";
 import { arrivingMode, profileForMode } from "../../../app/useProfile";
 import { seedLookForHandsOff } from "./seedLook";
+import type { GuardrailPosture } from "@intentic/sandbox-contract/schemas/guardrails";
+import { holdPosture } from "../../../models/sandbox/guardrails/heldPosture";
 import type { apiClient } from "../../../lib/useApi";
 import { autoSandboxName, SANDBOX_NAME_MAX } from "../../../client/sandbox/sandboxName";
 import { osLabel, osMark } from "../../../models/sandbox/devices/deviceFacts";
@@ -154,6 +156,9 @@ interface Flows {
     readonly mintedFor: Ref<string | undefined>;
     // The form's answer to "Who handles the code here?", which every way of starting the row carries to the machine.
     readonly mode: Ref<SandboxMode>;
+    // The form's answer to "How careful should agents be?", held in this browser until the sandbox first answers
+    // (models/sandbox/guardrails/heldPosture.ts), since the guardrails are its daemon's.
+    readonly posture: Ref<GuardrailPosture>;
     // The plan a machine of ours is made on, as the picker holds it (useAddPlan).
     readonly plan: AddPlan;
 }
@@ -401,6 +406,7 @@ const useAddPresses = (flows: Flows, offers: AddOffers, form: AddForm, starts: A
             row.createdHere.value = true;
             track(`sandbox_add_started`, { target: target === HERE || target === HOSTED || target === COMMAND ? target : `machine`, mode: flows.mode.value });
             seedLookForHandsOff(flows.mode.value, host.sandbox.sandboxes.value.filter((each) => each.id !== made.id).length);
+            holdPosture(made.id, flows.posture.value);
             await (target === HOSTED ? startHosted() : startWithCode(target, made.id, sandboxName));
         }, error);
     };
@@ -470,10 +476,12 @@ export const useAddSandbox = (host: AddSandboxHost) => {
     // Preselected by the profile the reader arrived in (a link from intentic.dev/desk preselects hands-off), and asked on
     // the form either way: nothing decides how a sandbox runs but the answer its maker gives here.
     const mode = ref<SandboxMode>(arrivingMode() ?? DEFAULT_SANDBOX_MODE);
+    // Comfort, what every sandbox starts with and the recommended answer; Secure is one press away beside it.
+    const posture = ref<GuardrailPosture>(`comfort`);
     // The offer is read for the address's plan: its "none left" is Free's only where that plan is Free.
     const plan = useAddPlan(host.plans, host.sandbox, host.tier, () => (host.tier === undefined || host.tier === FREE_TIER.id) && hosted.hostedSpent.value);
     const hosted = useHostedLane({ platform, sandbox, row, project: undefined, appTakesProjects: () => false, tier: plan.laneTier, mode: () => mode.value });
-    const flows: Flows = { host, row, hosted, setup: ref<SetupCode | null>(null), mintedFor: ref<string | undefined>(undefined), mode, plan };
+    const flows: Flows = { host, row, hosted, setup: ref<SetupCode | null>(null), mintedFor: ref<string | undefined>(undefined), mode, posture, plan };
     // Opens the workspace once the row reports in (and, for a machine of ours, once it is ready to be used).
     useRegistryWatch({ sandbox, row, hosted, mintedFor: flows.mintedFor });
     const offers = useAddOffers(flows);
@@ -505,6 +513,7 @@ export const useAddSandbox = (host: AddSandboxHost) => {
     return {
         ...form,
         mode,
+        posture,
         // The plan a machine of ours is made on: the pick, the plans offered and why one cannot be, and the press's words.
         plan,
         ...presses,

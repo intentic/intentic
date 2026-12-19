@@ -13,6 +13,7 @@ import { REACH_ALL } from "../../../secrets/credential-reach.js";
 import { GATED_CREDENTIALS_TITLE } from "../../../secrets/credential-gating.js";
 import { WORKSPACE_MAP_NOTE_TITLE } from "@intentic/agent-context/workspace-map";
 import { GUIDANCE_ON_DEMAND_REVISION, MAP_COMPARISON } from "./experiments.js";
+import { withHoldouts } from "./experiments.testing.js";
 import { opt } from "../../../opt.js";
 import type { ChildSupervisor } from "../../subagents/children.js";
 import type { TurnContext } from "../../providers/adapter.js";
@@ -70,6 +71,12 @@ const decided = (facts: TurnFacts, input = turn(), turnContext: TurnContext = co
     }
     return decision;
 };
+
+// The experiments are the engine's (experiments.ts); a case names which it measures the way a developer does, by
+// INTENTIC_EXPERIMENT_HOLDOUTS: the share of conversations held out, `*` for every experiment the list does not name.
+const NONE_MEASURED = "*=0";
+const decidedUnder = (holdouts: string, facts: TurnFacts, input = turn(), turnContext: TurnContext = context): TurnDecision =>
+    withHoldouts(holdouts, () => decided(facts, input, turnContext));
 
 const titles = (decision: TurnDecision): string[] => (decision.context.base.spec.notes ?? []).map((note) => note.title);
 
@@ -222,20 +229,11 @@ test("a gated connector loses its variables from the shell and its skill, and no
 
 // the project map: an opening, non-fork message, and only in the treatment arm of a measured conversation
 
-// Tool search, the stable prompt and the hot set measure every Claude Code conversation by default; the tables about the
-// other experiments hold them out of the comparison so each reads only its own stamps. Their own tables are further down.
-const TOOLS_UNMEASURED = {
-    toolSearchHoldout: 0,
-    stableSystemPromptHoldout: 0,
-    toolHotSetHoldout: 0,
-    guidanceOnDemandHoldout: 0,
-    contextPruneHoldout: 0,
-    meterLineHoldout: 0,
-} as const;
-
+// The engine measures tool search, the stable prompt and the others on every Claude Code conversation; the tables about one
+// experiment hold the rest out of the comparison so each reads only its own stamps. Their own tables are further down.
 const MAP = "## Map of this project\n\nbilling/ takes the payments; mailer/ sends the receipts.";
-const MAP_ON = SandboxSettingsSchema.parse({ workspaceMap: true, ...TOOLS_UNMEASURED });
-const MAP_MEASURED = SandboxSettingsSchema.parse({ workspaceMap: true, workspaceMapHoldout: 0.5, ...TOOLS_UNMEASURED });
+const MAP_ON = { settings: SandboxSettingsSchema.parse({ workspaceMap: true }), holdouts: NONE_MEASURED };
+const MAP_MEASURED = { settings: MAP_ON.settings, holdouts: `${NONE_MEASURED},workspaceMap=0.5` };
 const MAP_TREATED = conversationIn("workspace-map-or-none", true);
 const MAP_CONTROL = conversationIn("workspace-map-or-none", false);
 const LEAN: Role = { id: "lean", capabilities: [], briefing: { omit: ["map"] } };
@@ -294,13 +292,13 @@ test.each([
     ],
     [
         "a workspace with the map off",
-        SandboxSettingsSchema.parse({ workspaceMap: false, workspaceMapHoldout: 0.5, ...TOOLS_UNMEASURED }),
+        { settings: SandboxSettingsSchema.parse({ workspaceMap: false }), holdouts: MAP_MEASURED.holdouts },
         { conversationId: MAP_TREATED },
         undefined,
         false,
         { turnIndex: 0 },
     ],
-] as const)("the map on %s", (_case, settings, input, turns, sent, experiments) => {
+] as const)("the map on %s", (_case, { settings, holdouts }, input, turns, sent, experiments) => {
     // A spawned child's starter is latched as its parent before its opening turn is planned.
     const entry =
         turns === undefined
@@ -309,7 +307,7 @@ test.each([
               ? conversationAfter(0, { identity: { startedBy: "agent:parent" } })
               : conversationAfter(turns);
 
-    const decision = decided({ ...FACTS, settings, entry, roles: [LEAN], mapNote: MAP }, turn(input));
+    const decision = decidedUnder(holdouts, { ...FACTS, settings, entry, roles: [LEAN], mapNote: MAP }, turn(input));
 
     expect(titles(decision).includes(WORKSPACE_MAP_NOTE_TITLE)).toBe(sent);
     expect(decision.experiments).toEqual(experiments);
@@ -377,38 +375,16 @@ test("a card that drops the checks note never shows it, even where the facts car
 
 // tool search: native Claude on the Claude Code loop draws an arm; the arm is the switch the CLI is handed
 
-const TOOLS_MEASURED = SandboxSettingsSchema.parse({
-    toolSearch: true,
-    toolSearchHoldout: 0.5,
-    stableSystemPromptHoldout: 0,
-    toolHotSetHoldout: 0,
-    guidanceOnDemandHoldout: 0,
-    contextPruneHoldout: 0,
-    meterLineHoldout: 0,
-});
+const TOOLS_MEASURED = `${NONE_MEASURED},toolSearch=0.5`;
 
 test.each([
     ["a treated Claude conversation", TOOLS_MEASURED, "claude", conversationIn("tool-search", true), true, { turnIndex: 0, toolSearchArm: true }],
     ["a control Claude conversation", TOOLS_MEASURED, "claude", conversationIn("tool-search", false), false, { turnIndex: 0, toolSearchArm: false }],
-    ["a Claude conversation with nothing held out", SandboxSettingsSchema.parse(TOOLS_UNMEASURED), "claude", "c-tools", true, { turnIndex: 0 }],
-    [
-        "a Claude conversation with the switch off",
-        SandboxSettingsSchema.parse({
-            toolSearch: false,
-            stableSystemPromptHoldout: 0,
-            guidanceOnDemandHoldout: 0,
-            contextPruneHoldout: 0,
-            meterLineHoldout: 0,
-        }),
-        "claude",
-        "c-tools",
-        false,
-        { turnIndex: 0 },
-    ],
+    ["a Claude conversation with nothing held out", NONE_MEASURED, "claude", "c-tools", true, { turnIndex: 0 }],
     ["a Claude turn with no conversation", TOOLS_MEASURED, "claude", undefined, true, {}],
     ["native Codex, which the switch does not reach", TOOLS_MEASURED, "codex", conversationIn("tool-search", true), undefined, { turnIndex: 0 }],
-] as const)("tool search on %s", (_case, settings, agent, conversationId, toolSearch, experiments) => {
-    const decision = decided({ ...FACTS, settings }, turn({ agent, ...opt("conversationId", conversationId) }));
+] as const)("tool search on %s", (_case, holdouts, agent, conversationId, toolSearch, experiments) => {
+    const decision = decidedUnder(holdouts, FACTS, turn({ agent, ...opt("conversationId", conversationId) }));
 
     expect(decision.context.toolSearch).toBe(toolSearch);
     expect(decision.experiments).toEqual(experiments);
@@ -416,14 +392,7 @@ test.each([
 
 // the stable prompt: the Claude Code loop draws an arm, and the arm decides where the moving guidance is said
 
-const STABLE_MEASURED = SandboxSettingsSchema.parse({
-    stableSystemPromptHoldout: 0.5,
-    toolSearchHoldout: 0,
-    toolHotSetHoldout: 0,
-    guidanceOnDemandHoldout: 0,
-    contextPruneHoldout: 0,
-    meterLineHoldout: 0,
-});
+const STABLE_MEASURED = `${NONE_MEASURED},stablePrompt=0.5`;
 
 test.each([
     [
@@ -442,22 +411,7 @@ test.each([
         false,
         { turnIndex: 0, stablePromptArm: false },
     ],
-    ["a conversation with nothing held out", SandboxSettingsSchema.parse(TOOLS_UNMEASURED), "claude", "c-stable", true, { turnIndex: 0 }],
-    [
-        "a conversation with the switch off",
-        SandboxSettingsSchema.parse({
-            stableSystemPrompt: false,
-            toolSearchHoldout: 0,
-            toolHotSetHoldout: 0,
-            guidanceOnDemandHoldout: 0,
-            contextPruneHoldout: 0,
-            meterLineHoldout: 0,
-        }),
-        "claude",
-        "c-stable",
-        false,
-        { turnIndex: 0 },
-    ],
+    ["a conversation with nothing held out", NONE_MEASURED, "claude", "c-stable", true, { turnIndex: 0 }],
     [
         "native Codex, whose guidance holds nothing that moves",
         STABLE_MEASURED,
@@ -466,8 +420,8 @@ test.each([
         undefined,
         { turnIndex: 0 },
     ],
-] as const)("the stable prompt on %s", (_case, settings, agent, conversationId, stablePrompt, experiments) => {
-    const decision = decided({ ...FACTS, settings }, turn({ agent, conversationId }));
+] as const)("the stable prompt on %s", (_case, holdouts, agent, conversationId, stablePrompt, experiments) => {
+    const decision = decidedUnder(holdouts, FACTS, turn({ agent, conversationId }));
 
     expect(decision.context.base.spec.stablePrompt).toBe(stablePrompt);
     expect(decision.experiments).toEqual(experiments);
@@ -475,14 +429,18 @@ test.each([
 
 // the hot set: a conversation whose tool search defers anything draws an arm; the arm is which daemon tools stay loaded
 
-const HOT_SET_MEASURED = SandboxSettingsSchema.parse({
-    toolHotSetHoldout: 0.5,
-    toolSearchHoldout: 0,
-    stableSystemPromptHoldout: 0,
-    guidanceOnDemandHoldout: 0,
-    contextPruneHoldout: 0,
-    meterLineHoldout: 0,
-});
+const HOT_SET_MEASURED = `${NONE_MEASURED},toolHotSet=0.5`;
+
+// A conversation drawing `hotSet` under the hot set's salt and `search` under tool search's.
+const conversationInBoth = (hotSet: boolean, search: boolean): string => {
+    const id = Array.from({ length: 256 }, (_, index) => `conversation-${index}`).find(
+        (each) => experimentArm("tool-hot-set", each, 0.5) === hotSet && experimentArm("tool-search", each, 0.5) === search,
+    );
+    if (id === undefined) {
+        throw new Error("no conversation draws both arms");
+    }
+    return id;
+};
 
 test.each([
     ["a treated Claude conversation", HOT_SET_MEASURED, "claude", conversationIn("tool-hot-set", true), true, { turnIndex: 0, toolHotSetArm: true }],
@@ -494,27 +452,19 @@ test.each([
         false,
         { turnIndex: 0, toolHotSetArm: false },
     ],
-    ["a conversation with nothing held out", SandboxSettingsSchema.parse(TOOLS_UNMEASURED), "claude", "c-hot", true, { turnIndex: 0 }],
+    ["a conversation with nothing held out", NONE_MEASURED, "claude", "c-hot", true, { turnIndex: 0 }],
+    // Every tool loads anyway where tool search is held out: out of the experiment, not in its control group.
     [
-        "a conversation with the switch off",
-        SandboxSettingsSchema.parse({ ...TOOLS_UNMEASURED, toolHotSet: false }),
+        "a conversation held out of tool search",
+        `${HOT_SET_MEASURED},toolSearch=0.5`,
         "claude",
-        "c-hot",
-        false,
-        { turnIndex: 0 },
-    ],
-    // Every tool loads anyway with tool search off: out of the experiment, not in its control group.
-    [
-        "a conversation with tool search off",
-        SandboxSettingsSchema.parse({ ...TOOLS_UNMEASURED, toolSearch: false, toolHotSetHoldout: 0.5 }),
-        "claude",
-        conversationIn("tool-hot-set", true),
+        conversationInBoth(true, false),
         undefined,
-        { turnIndex: 0 },
+        { turnIndex: 0, toolSearchArm: false },
     ],
     ["native Codex, which reads no loading flag", HOT_SET_MEASURED, "codex", conversationIn("tool-hot-set", true), undefined, { turnIndex: 0 }],
-] as const)("the hot set on %s", (_case, settings, agent, conversationId, hotSet, experiments) => {
-    const decision = decided({ ...FACTS, settings }, turn({ agent, conversationId }));
+] as const)("the hot set on %s", (_case, holdouts, agent, conversationId, hotSet, experiments) => {
+    const decision = decidedUnder(holdouts, FACTS, turn({ agent, conversationId }));
 
     expect(decision.context.toolHotSet).toBe(hotSet);
     expect(decision.experiments).toEqual(experiments);
@@ -523,7 +473,7 @@ test.each([
 // the on-demand guidance: the Claude Code loop draws an arm; the arm decides whether a rarely needed capability is said
 // in one line or in full
 
-const ON_DEMAND_MEASURED = SandboxSettingsSchema.parse({ ...TOOLS_UNMEASURED, guidanceOnDemandHoldout: 0.5 });
+const ON_DEMAND_MEASURED = `${NONE_MEASURED},guidanceOnDemand=0.5`;
 
 test.each([
     [
@@ -542,15 +492,7 @@ test.each([
         false,
         { turnIndex: 0, guidanceOnDemandArm: false, guidanceOnDemandCohort: GUIDANCE_ON_DEMAND_REVISION },
     ],
-    ["a conversation with nothing held out", SandboxSettingsSchema.parse(TOOLS_UNMEASURED), "claude", "c-on-demand", true, { turnIndex: 0 }],
-    [
-        "a conversation with the switch off",
-        SandboxSettingsSchema.parse({ ...TOOLS_UNMEASURED, guidanceOnDemand: false, guidanceOnDemandHoldout: 0.5 }),
-        "claude",
-        "c-on-demand",
-        false,
-        { turnIndex: 0 },
-    ],
+    ["a conversation with nothing held out", NONE_MEASURED, "claude", "c-on-demand", true, { turnIndex: 0 }],
     [
         "native Codex, whose guidance tells every capability in full",
         ON_DEMAND_MEASURED,
@@ -559,8 +501,8 @@ test.each([
         undefined,
         { turnIndex: 0 },
     ],
-] as const)("the on-demand guidance on %s", (_case, settings, agent, conversationId, onDemand, experiments) => {
-    const decision = decided({ ...FACTS, settings }, turn({ agent, conversationId }));
+] as const)("the on-demand guidance on %s", (_case, holdouts, agent, conversationId, onDemand, experiments) => {
+    const decision = decidedUnder(holdouts, FACTS, turn({ agent, conversationId }));
 
     expect(decision.context.base.spec.guidanceOnDemand).toBe(onDemand);
     expect(decision.experiments).toEqual(experiments);
@@ -568,7 +510,7 @@ test.each([
 
 // the context prune: the Claude Code loop draws an arm; the arm is whether the agent has the tool for pruning its context
 
-const PRUNE_MEASURED = SandboxSettingsSchema.parse({ ...TOOLS_UNMEASURED, contextPruneHoldout: 0.5 });
+const PRUNE_MEASURED = `${NONE_MEASURED},contextPrune=0.5`;
 
 test.each([
     ["a treated Claude conversation", PRUNE_MEASURED, "claude", conversationIn("context-prune", true), true, { turnIndex: 0, contextPruneArm: true }],
@@ -580,18 +522,10 @@ test.each([
         false,
         { turnIndex: 0, contextPruneArm: false },
     ],
-    ["a conversation with nothing held out", SandboxSettingsSchema.parse(TOOLS_UNMEASURED), "claude", "c-prune", true, { turnIndex: 0 }],
-    [
-        "a conversation with the switch off",
-        SandboxSettingsSchema.parse({ ...TOOLS_UNMEASURED, contextPrune: false, contextPruneHoldout: 0.5 }),
-        "claude",
-        "c-prune",
-        false,
-        { turnIndex: 0 },
-    ],
+    ["a conversation with nothing held out", NONE_MEASURED, "claude", "c-prune", true, { turnIndex: 0 }],
     ["native Codex, whose loop has no such tool", PRUNE_MEASURED, "codex", conversationIn("context-prune", true), undefined, { turnIndex: 0 }],
-] as const)("the context prune on %s", (_case, settings, agent, conversationId, prune, experiments) => {
-    const decision = decided({ ...FACTS, settings }, turn({ agent, conversationId }));
+] as const)("the context prune on %s", (_case, holdouts, agent, conversationId, prune, experiments) => {
+    const decision = decidedUnder(holdouts, FACTS, turn({ agent, conversationId }));
 
     expect(decision.context.contextPrune).toBe(prune);
     expect(decision.experiments).toEqual(experiments);
@@ -599,23 +533,15 @@ test.each([
 
 // the meter line: the Claude Code loop draws an arm; the arm decides whether each tool result carries the harness's line
 
-const METER_MEASURED = SandboxSettingsSchema.parse({ ...TOOLS_UNMEASURED, meterLineHoldout: 0.5 });
+const METER_MEASURED = `${NONE_MEASURED},meterLine=0.5`;
 
 test.each([
     ["a treated Claude conversation", METER_MEASURED, "claude", conversationIn("meter-line", true), true, { turnIndex: 0, meterLineArm: true }],
     ["a control Claude conversation", METER_MEASURED, "claude", conversationIn("meter-line", false), false, { turnIndex: 0, meterLineArm: false }],
-    ["a conversation with nothing held out", SandboxSettingsSchema.parse(TOOLS_UNMEASURED), "claude", "c-meter", true, { turnIndex: 0 }],
-    [
-        "a conversation with the switch off",
-        SandboxSettingsSchema.parse({ ...TOOLS_UNMEASURED, meterLine: false, meterLineHoldout: 0.5 }),
-        "claude",
-        "c-meter",
-        false,
-        { turnIndex: 0 },
-    ],
+    ["a conversation with nothing held out", NONE_MEASURED, "claude", "c-meter", true, { turnIndex: 0 }],
     ["native Codex, whose loop takes no hook", METER_MEASURED, "codex", conversationIn("meter-line", true), undefined, { turnIndex: 0 }],
-] as const)("the meter line on %s", (_case, settings, agent, conversationId, meterLine, experiments) => {
-    const decision = decided({ ...FACTS, settings }, turn({ agent, conversationId }));
+] as const)("the meter line on %s", (_case, holdouts, agent, conversationId, meterLine, experiments) => {
+    const decision = decidedUnder(holdouts, FACTS, turn({ agent, conversationId }));
 
     expect(decision.context.base.spec.meterLine).toBe(meterLine);
     expect(decision.experiments).toEqual(experiments);
@@ -777,17 +703,12 @@ test.each([
 
 // the experiments' arms: one per salt, the same on every turn of a conversation
 
-const ALL_MEASURED = SandboxSettingsSchema.parse({
-    workspaceMap: true,
-    workspaceMapHoldout: 0.5,
-    ...TOOLS_UNMEASURED,
-});
-const MEASURED_FACTS: AdmittedTurnFacts = { ...FACTS, settings: ALL_MEASURED, mapNote: MAP };
+const MEASURED_FACTS: AdmittedTurnFacts = { ...FACTS, settings: SandboxSettingsSchema.parse({ workspaceMap: true }), mapNote: MAP };
 
 test.each(Array.from({ length: 8 }, (_, index) => `conversation-${index}`))("%s draws one arm per salt, the same on every turn", (conversationId) => {
     const map = experimentArm("workspace-map-or-none", conversationId, 0.5);
 
-    const first = decided(MEASURED_FACTS, turn({ conversationId }));
+    const first = decidedUnder(MAP_MEASURED.holdouts, MEASURED_FACTS, turn({ conversationId }));
 
     expect(first.experiments).toEqual({
         turnIndex: 0,
@@ -796,11 +717,11 @@ test.each(Array.from({ length: 8 }, (_, index) => `conversation-${index}`))("%s 
         // What the opening message paid, so only on a conversation that was sent the map.
         ...opt("mapChars", map ? MAP.length : undefined),
     });
-    expect(decided(MEASURED_FACTS, turn({ conversationId })).experiments).toEqual(first.experiments);
+    expect(decidedUnder(MAP_MEASURED.holdouts, MEASURED_FACTS, turn({ conversationId })).experiments).toEqual(first.experiments);
 });
 
 test("a turn with no conversation is in no experiment, and still stamps what its prompt paid", () => {
-    expect(decided(MEASURED_FACTS).experiments).toEqual({ mapChars: MAP.length });
+    expect(decidedUnder(MAP_MEASURED.holdouts, MEASURED_FACTS).experiments).toEqual({ mapChars: MAP.length });
 });
 
 // the spawn door: the delegate shelf and full agency, on a conversation with a supervisor handed down. A card's shelves

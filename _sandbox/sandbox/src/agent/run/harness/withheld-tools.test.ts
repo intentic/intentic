@@ -42,11 +42,11 @@ test("the turn's own policy adds to the list, each name once", () => {
 const FULL_POWERS: SkillReach["powers"] = { shell: true, files: "write", delegate: true, sandbox: true };
 const FRESH: SkillReach = { granted: [], powers: FULL_POWERS, platform: false, guests: false };
 
-test("a fresh sandbox with no account leaves links, wallet and fleet out of its skills list", () => {
+test("a fresh sandbox with no account leaves contacts, wallet and fleet out of its skills list", () => {
     const denied = skillsOutOfReach(FRESH);
-    expect(denied).toEqual(["Skill(links)", "Skill(fleet)", "Skill(wallet)"]);
+    expect(denied).toEqual(["Skill(contacts)", "Skill(fleet)", "Skill(wallet)"]);
     const overrides = skillOverridesOf(seededSkillsDenied(denied));
-    expect(overrides).toEqual({ ...HIDDEN_SKILLS, links: "off", fleet: "off", wallet: "off" });
+    expect(overrides).toEqual({ ...HIDDEN_SKILLS, contacts: "off", fleet: "off", wallet: "off" });
     // What works in any sandbox stays listed.
     for (const kept of ["capabilities", "environment", "panels", "intentic"]) {
         expect(overrides).not.toHaveProperty(kept);
@@ -57,11 +57,11 @@ test("a sandbox holding a wallet, a fleet card and a link lists all three again"
     expect(skillsOutOfReach({ ...FRESH, granted: [{ kind: "wallet" }, { kind: "fleet" }, { kind: "link" }] })).toEqual([]);
 });
 
-test("an account connection alone brings back links and fleet, but not a wallet nobody added", () => {
+test("an account connection alone brings back contacts and fleet, but not a wallet nobody added", () => {
     expect(skillsOutOfReach({ ...FRESH, platform: true })).toEqual(["Skill(wallet)"]);
 });
 
-test("a mounted contact or linked sandbox brings back links on its own", () => {
+test("a mounted contact or linked sandbox brings back contacts on its own", () => {
     expect(skillsOutOfReach({ ...FRESH, guests: true })).toEqual(["Skill(fleet)", "Skill(wallet)"]);
 });
 
@@ -75,13 +75,20 @@ test("a role's powers take what it cannot use, whatever is connected", () => {
     ]);
     expect(skillsOutOfReach({ ...connected, powers: { ...FULL_POWERS, files: "read", delegate: false, sandbox: false } })).toEqual([
         "Skill(panels)",
-        "Skill(links)",
         "Skill(fleet)",
+    ]);
+    // Contacts go only with both ways to reach one: no handing work on, and no shell for `contacts send`.
+    expect(skillsOutOfReach({ ...connected, powers: { ...FULL_POWERS, shell: false, delegate: false } })).toEqual([
+        "Skill(capabilities)",
+        "Skill(environment)",
+        "Skill(contacts)",
+        "Skill(fleet)",
+        "Skill(wallet)",
     ]);
 });
 
 test("only the seeded skills a denied list names are hidden: an account's skill comes and goes with who is watching", () => {
-    expect(seededSkillsDenied(["Skill(reddit)", "Skill(wallet)", "Bash", "Skill(links)", "Skill(toString)"])).toEqual(["wallet", "links"]);
+    expect(seededSkillsDenied(["Skill(reddit)", "Skill(wallet)", "Bash", "Skill(contacts)", "Skill(toString)"])).toEqual(["wallet", "contacts"]);
     expect(seededSkillsDenied()).toEqual([]);
     expect(skillOverridesOf()).toEqual(HIDDEN_SKILLS);
 });

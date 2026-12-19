@@ -62,7 +62,7 @@ interface TurnReport {
     readonly wallMs?: number;
     readonly answer?: string | undefined;
     readonly version?: string;
-    // Each experiment's switch and holdout as the box ran them (intentic-box.ts heldAtSwitch).
+    // Each experiment's holdout share as the box ran it (intentic-box.ts splitSettings).
     readonly experiments?: Readonly<Record<string, Json>>;
     // Conversations the run held at the end, the lead and every child it spawned.
     readonly conversations?: number;

@@ -73,7 +73,7 @@ describe(`removing a connection`, () => {
 
         await actions.confirmRemove();
         expect(actions.confirmRemoveId.value).toBeUndefined();
-        expect(actions.failure.value).toEqual({ tone: `danger`, title: `Could not remove the capability.`, detail: `in use by a running turn` });
+        expect(actions.failure.value).toEqual({ tone: `danger`, title: `Could not remove the connection.`, detail: `in use by a running turn` });
     });
 
     it(`is still removing on a page opened again mid-removal, and refuses to send it twice`, async () => {

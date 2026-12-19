@@ -177,3 +177,18 @@ describe(`Settings ▸ Messages' former parts`, () => {
         expect(router.currentRoute.value.fullPath).toBe(landing);
     });
 });
+
+// 2026-12-19: the Connections page was called Capabilities, at `capabilities/`. A bookmark, a push or an agent's link from
+// before opens it in the frame and sandbox it names, with the tile, the query and the anchor it carried.
+describe(`the Connections page's former address`, () => {
+    it.each([
+        [`/s/${BOX}/capabilities`, insidePath(BOX, page.capabilities())],
+        [`/s/${BOX}/capabilities/github?edit=i1`, insidePath(BOX, page.capabilities(`github`, { query: { edit: `i1` } }))],
+        [`/home/other/capabilities/ssh#setting-x`, homePath(`other`, page.capabilities(`ssh`, { hash: `setting-x` }))],
+        [`/capabilities/github`, insidePath(BOX, page.capabilities(`github`))],
+        [`/connections/github?edit=i1`, insidePath(BOX, page.capabilities(`github`, { query: { edit: `i1` } }))],
+    ])(`%s lands on %s`, async (old, landing) => {
+        const router = await routerAt(old);
+        expect(router.currentRoute.value.fullPath).toBe(landing);
+    });
+});

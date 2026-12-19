@@ -61,19 +61,19 @@ export const terminalChip = (facts: {
 };
 
 /**
- * Everything live the Browsers view shows, as one chip: the live apps while something answers, the agents' web windows
+ * Everything live the Browsers view shows, as one chip: the apps while something answers, the agents' web windows
  * while one is open, the sandbox's desktop while a window is open on it. They are all tabs of one view, so three chips
  * for one place only split the reader's attention; the hover card says what is behind the count. An app counts only
  * while a tab shows it: closing the tab leaves its server running, which the card still says, but the number reads as
  * what is open, and a closed tab is not.
  *
- * A repo that merely has an operator panel is somewhere to start an app from, not something running; a closed browser
+ * A repo that merely has an app Start could run is somewhere to start it from, not something running; a closed browser
  * the daemon still lists is the Browsers page's record, not news. Warning while an agent waits on the reader in one,
  * which the chat's card and Needs you say as well.
  */
 interface BrowsersFacts {
     readonly sessions: readonly BrowserSession[];
-    /** Live apps answering. */
+    /** Apps answering. */
     readonly apps: number;
     /** Of those, the ones a tab of the view shows; the rest are said on the hover card but not counted. */
     readonly appsOpen: number;
@@ -81,7 +81,7 @@ interface BrowsersFacts {
     readonly desktopWindows: number | undefined;
     /** The Browsers tab of the desktop with the most windows open (`desktop`, `desktop:<runner>`); absent reads `desktop`. */
     readonly desktopTab?: string | undefined;
-    /** What this reader calls a live app (the vocabulary's word). */
+    /** What the hover card calls the apps: the Apps destination's name. */
     readonly appsLabel: string;
     readonly here: boolean;
 }
@@ -103,7 +103,7 @@ const browsersRows = (facts: BrowsersFacts, live: number, desktop: number): { la
 
 // Where a press goes: the window asking for help; else the one kind that is live, by name, since a bare Browsers
 // reopens whatever tab was in front; with several kinds live (or none), that tab in front is as good a guess as any. The
-// live app is asked for as `?preview`, which the view reads as "pick the one most worth seeing" (BrowsersArea.vue).
+// app most worth seeing is asked for as `?preview`, which the view reads as "pick the one most worth seeing" (BrowsersArea.vue).
 const browsersTarget = (facts: BrowsersFacts, desktop: number): PageLink => {
     const asking = facts.sessions.find((session) => session.help !== undefined);
     if (asking !== undefined) {

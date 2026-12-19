@@ -80,8 +80,8 @@ export interface TurnSpec {
     readonly resumeAt?: string;
     // This conversation's runtime session store, where its checklist is read back from (sessions/session-store.ts).
     readonly sessionStore?: string;
-    // The hard cap a vendor loop the daemon drives holds this turn to (SandboxSettings.turnCapMinutes); absent is the
-    // loop's own default (turn-watchdog.ts). Claude Code and Codex hold no such cap.
+    // The hard cap a vendor loop the daemon drives holds this turn to; absent is the loop's own default, half an hour
+    // (turn-watchdog.ts). Claude Code and Codex hold no such cap.
     readonly turnCapMs?: number;
     // Defaults to the account/subscription default; override with INTENTIC_AGENT_MODEL.
     readonly model?: string;
@@ -130,7 +130,7 @@ export interface TurnPolicy {
     readonly permissionMode?: PermissionMode;
     // Narrows the turn to tool NAMES (SDK option), not the mounted servers; the Visitor chat allowlist.
     readonly allowedTools?: readonly string[];
-    // Built-in tool names removed from context, e.g. Edit/Write when hashlineEdits routes through MCP tools instead.
+    // Built-in tool names removed from context.
     readonly disallowedTools?: readonly string[];
     // Where this role's file tools may point, when its card limits them; absent wires no hook.
     readonly roleScope?: RoleScope;
@@ -172,10 +172,6 @@ export interface TurnPolicy {
     // approved set, absent when there is none, and a mid-turn edit may not move it. `plugins` are the mounted plugins the
     // set was read with, so the mid-turn check reads the same ones.
     readonly settingsHooks?: { readonly held: boolean; readonly digest?: string; readonly plugins?: readonly MountedPlugin[] };
-    // Harness's delegation ceilings: concurrent, per-turn, nesting; undefined leaves the CLI default in place.
-    readonly subagentsAtOnce?: number;
-    readonly subagentsPerTurn?: number;
-    readonly subagentDepth?: number;
     // Connected tools' schemas deferred behind the CLI's tool search (true) or all sent with every request (false);
     // undefined leaves the CLI's own rule, which turns it off whenever the base URL is not Anthropic's own host.
     readonly toolSearch?: boolean;

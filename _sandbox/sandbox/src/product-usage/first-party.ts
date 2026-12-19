@@ -25,7 +25,7 @@ import { scanSkillFolders } from "../skill-file.js";
 
 // The product's own skills the image seeds into ~/.claude/skills (Dockerfile, `seed-skills`), listed here rather than
 // read off that folder, which also holds a link to every workspace skill. first-party.test.ts holds it to the folder.
-export const SEED_SKILLS: readonly string[] = ["capabilities", "environment", "fleet", "intentic", "links", "panels", "wallet"];
+export const SEED_SKILLS: readonly string[] = ["capabilities", "contacts", "environment", "fleet", "intentic", "panels", "wallet"];
 
 // What the catalog reads of the daemon: the image's plugin dir, the workspace, files, and git on an install's checkout.
 export interface CatalogHost {

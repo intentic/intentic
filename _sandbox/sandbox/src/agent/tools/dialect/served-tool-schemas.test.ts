@@ -11,7 +11,6 @@ import { accountsServer } from "../../../browser/tools/accounts-tools.js";
 import { secretsServer } from "../../../browser/tools/secrets-tools.js";
 import { desktopRouter } from "../../../desktop/desktop-tools.js";
 import { jsExecutionServer } from "../../../execution/js-tool.js";
-import { createHashlineServer } from "../../../hashline/hashline-tools.js";
 import { createAudioServer } from "../../../hosts/audio/audio-tools.js";
 import { createCameraServer } from "../../../hosts/camera/camera-tools.js";
 import { linkMountsOf } from "../../../links/link-mounts.js";
@@ -164,7 +163,6 @@ const BUILT = {
                 signal,
             }),
         ),
-    "hashline/hashline-tools.ts": () => sdkListed(createHashlineServer(WORKSPACE_ROOT)),
     "hosts/audio/audio-tools.ts": () => sdkListed(createAudioServer(unread("audio", { devices: ["laptop"], conversationId: "c" }))),
     "hosts/camera/camera-tools.ts": () => sdkListed(createCameraServer(unread("camera", { workspaceRoot: WORKSPACE_ROOT }))),
     "links/link-mounts.ts": () => mounted((lease) => linkMountsOf(unread("links"), [LINK], lease, "c")),

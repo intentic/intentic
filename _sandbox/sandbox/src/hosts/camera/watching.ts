@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import {
-    type CameraSettings,
+    CAMERA_MAX_WATCH_MINUTES,
     parseCameraRef,
     type WatchEvent,
     type WatchingSession,
@@ -54,7 +54,6 @@ export type Wake = (ask: WakeAsk) => Promise<string>;
 export interface WatchingDeps {
     readonly broker: Pick<CameraBroker, "open" | "streams" | "subscribe">;
     readonly compare: FrameCompare;
-    readonly settings: () => Promise<CameraSettings>;
     readonly files: WatchingFiles;
     readonly audit: (event: AuditEvent) => void;
     readonly logger: Pick<Logger, "info" | "warn">;
@@ -88,7 +87,6 @@ interface Running {
     session: WatchingSession;
     readonly reader: CameraReader;
     readonly cancelTimer: () => void;
-    readonly keepFramesDays: number;
     readonly everyMs: number | undefined;
     readonly onChange: number | undefined;
     // The capture time of the last frame kept for the interval, and the thumbnail of the last frame kept at all.
@@ -159,10 +157,10 @@ const update = (state: State, running: Running, changes: Partial<WatchingSession
 const fpsOf = (everyMs: number | undefined, onChange: number | undefined): number =>
     onChange !== undefined ? CHANGE_FPS : Math.min(CHANGE_FPS, Math.max(1, Math.ceil(1000 / (everyMs ?? DEFAULT_EVERY_MS))));
 
-const sessionOf = (state: State, input: WatchStartInput, by: WatchBy, settings: CameraSettings): WatchingSession => {
+const sessionOf = (state: State, input: WatchStartInput, by: WatchBy): WatchingSession => {
     const now = state.now();
     const id = sessionIdOf(now);
-    const minutes = Math.min(input.maxMinutes ?? settings.maxWatchMinutes, settings.maxWatchMinutes);
+    const minutes = Math.min(input.maxMinutes ?? CAMERA_MAX_WATCH_MINUTES, CAMERA_MAX_WATCH_MINUTES);
     const everySeconds = input.everySeconds ?? (input.onChange === undefined ? DEFAULT_EVERY_MS / 1000 : undefined);
     return {
         id,
@@ -347,7 +345,6 @@ const auditStop = (state: State, session: WatchingSession, actor: AuditActor): v
     });
 
 const begin = async (state: State, input: WatchStartInput, by: WatchBy): Promise<WatchingSession> => {
-    const settings = await state.deps.settings();
     const everyMs = input.everySeconds === undefined ? (input.onChange === undefined ? DEFAULT_EVERY_MS : undefined) : input.everySeconds * 1000;
     const reader = await state.deps.broker.open(input.camera, {
         ...opt("width", input.width),
@@ -355,7 +352,7 @@ const begin = async (state: State, input: WatchStartInput, by: WatchBy): Promise
         fps: fpsOf(everyMs, input.onChange),
         by: { ...opt("conversationId", by.conversationId), label: "a watching session" },
     });
-    const session = sessionOf(state, input, by, settings);
+    const session = sessionOf(state, input, by);
     try {
         await state.deps.files.writeSession(session);
     } catch (error) {
@@ -366,7 +363,6 @@ const begin = async (state: State, input: WatchStartInput, by: WatchBy): Promise
         session,
         reader,
         cancelTimer: state.timer(Date.parse(session.endsAt) - state.now(), () => void stop(state, session.id, "time-limit", SYSTEM)),
-        keepFramesDays: settings.keepFramesDays,
         everyMs,
         onChange: input.onChange,
         lastIntervalAt: undefined,
@@ -412,10 +408,6 @@ const finish = async (state: State, running: Running, reason: WatchingStopReason
     running.cancelTimer();
     running.reader.close();
     await bounded(state, running.pumping, SETTLE_MS);
-    if (running.keepFramesDays === 0 && running.session.frames > 0) {
-        await persist(state, id, state.deps.files.removeFrames(id));
-        await append(state, running, { type: "note", at: iso(state.now()), text: "The frames were removed as the session stopped (camera.keepFramesDays is 0)." });
-    }
     const at = iso(state.now());
     await append(state, running, { type: "stopped", at, reason, ...opt("message", message) });
     const session: WatchingSession = { ...running.session, state: "stopped", stoppedAt: at, stopReason: reason };

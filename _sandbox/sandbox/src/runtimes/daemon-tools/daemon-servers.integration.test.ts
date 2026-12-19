@@ -143,7 +143,7 @@ test("a role's powers withhold exactly what they withhold from the Claude loop's
     for (const role of roles) {
         const context = contextOf(cardsAnswering().cards, children);
         const claude = Object.keys(
-            harnessServers(deps, { input, context, role, browser: NO_BROWSER, desktop: false, granted: [], secrets: turnSecretAccess(deps, input, context.base.signal), hashlineEdits: false }),
+            harnessServers(deps, { input, context, role, browser: NO_BROWSER, desktop: false, granted: [], secrets: turnSecretAccess(deps, input, context.base.signal) }),
         );
         const door = doorFor({ input, context, role, granted: [], settings: SETTINGS });
         // The door adds only what the Claude loop mounts in claude-code-runner.ts itself (`ui`, `terminal`), never a server
@@ -198,7 +198,7 @@ test("a spawned child is offered what it needs to ask and report, and nothing a 
 
     // The Claude loop's in-process servers withhold the same watch.
     const context = withDoors(1, {});
-    const claude = harnessServers(deps, { input, context, role: OPEN, browser: NO_BROWSER, desktop: false, granted: [], secrets: turnSecretAccess(deps, input, context.base.signal), hashlineEdits: false });
+    const claude = harnessServers(deps, { input, context, role: OPEN, browser: NO_BROWSER, desktop: false, granted: [], secrets: turnSecretAccess(deps, input, context.base.signal) });
     expect(Object.keys(claude)).toEqual(["subagents", "deps", "diagnostics"]);
 });
 

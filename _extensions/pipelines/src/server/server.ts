@@ -2,13 +2,14 @@ import { keyedLock } from "@intentic/base/async";
 import { errorMessage } from "@intentic/base/errors";
 import type { Disposable, ExtensionServerApi, ServerActivation, ToolDefinition } from "@intentic/extension-api";
 import type { CiFeedEvent, PipelineRun } from "@intentic/sandbox-contract/schemas/ci";
+import { z } from "zod";
 import { boardRoute } from "./board.js";
 import { daemonOf } from "./daemon.js";
 import { deviceReturned, presenceWatch } from "./owner-steps/device-return.js";
 import { ciLogsRoot } from "./job-logs.js";
 import { type Logger, loggerOf, type LogFields } from "./log.js";
 import { fixerSettled, heardCi, resetMainFixer, resumeMainFixer, taken } from "./main-fixer.js";
-import { mainKnown } from "./main-known.js";
+import { mainKnown, mainText } from "./main-known.js";
 import { ownerStepSettled } from "./owner-steps/owner-steps.js";
 import type { Repair } from "./repair.js";
 import { repairStore } from "./repair-store.js";
@@ -52,8 +53,29 @@ const switchOn = (api: Pick<ExtensionServerApi, "settings">, key: string): Promi
     );
 const repairsOn = (api: Pick<ExtensionServerApi, "settings">): Promise<boolean> => switchOn(api, AUTO_REPAIR);
 
-// The tools every turn gets from this extension: what main's CI is known to fail on.
+// The tool the one inbox server lists CI's findings through (`contributes.tools.inbox`), 2026-12-19.
+const FINDINGS_TOOL = "findings";
+const FindingsArgsSchema = z.object({ owed: z.boolean().optional(), where: z.string().optional() });
+
+// This extension's tools, reached through the turn's inbox server and its shell, never mounted on their own: what main's CI
+// is known to fail on, as the inbox's CI findings (words) and as `agents ci` reads it (JSON).
 const toolsOf = (repair: Repair): readonly ToolDefinition[] => [
+    {
+        name: FINDINGS_TOOL,
+        description:
+            "What main's CI is known to fail on now, in words, from the runs this sandbox already heard (no forge is asked): each failing job with its run, commit and what its log named, and the fix agent that has it. `where` keeps one repository; `owed` only the failing lines.",
+        inputSchema: z.toJSONSchema(FindingsArgsSchema),
+        effect: "read",
+        call: async (args) => {
+            const input = FindingsArgsSchema.parse(args ?? {});
+            const known = await mainKnown(repair);
+            if (input.owed !== true && input.where === undefined) {
+                return known.text;
+            }
+            const kept = known.branches.filter((branch) => (input.where === undefined || branch.repo === input.where) && (input.owed !== true || branch.state === "failing"));
+            return mainText(kept, Date.now());
+        },
+    },
     {
         name: MAIN_FAILURES_TOOL,
         description:

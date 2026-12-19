@@ -248,13 +248,13 @@ export const deriveDefinition = async (services: Services): Promise<{ definition
             } else {
                 omitted.push({
                     subject: `Connection ${entry.id}`,
-                    detail: "Its kind is not valid without the credential it holds, and a definition never carries one; re-add it on the Capabilities view.",
+                    detail: "Its kind is not valid without the credential it holds, and a definition never carries one; re-add it on the Connections page.",
                 });
             }
         } else {
             omitted.push({
                 subject: `Connection ${entry.id}`,
-                detail: "Its manifest entry does not parse as a capability this daemon knows, so it cannot travel by reference; re-add it on the Capabilities view.",
+                detail: "Its manifest entry does not parse as a capability this daemon knows, so it cannot travel by reference; re-add it on the Connections page.",
             });
         }
     }

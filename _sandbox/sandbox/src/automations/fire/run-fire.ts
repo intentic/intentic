@@ -24,6 +24,7 @@ import { type TurnProgressReader, turnProgressReader } from "../../extensions/li
 import { conversationLink } from "../../system/boot/open-in-app.js";
 import type { TurnInput } from "../../seams/turn-starter.js";
 import { refusalOf, type WakeRefusal, wakeEnding, wakePostures } from "../wake/wake-fallback.js";
+import { turnBreaksOf } from "@intentic/sandbox-contract/schemas/sandbox-mode";
 import { mintConversationId, ownOrigin, sessionsGate } from "./fire-sessions.js";
 import { fireExtension } from "../../extensions/backend/extension-fires.js";
 import type { TurnStream, FireOptions, FireOutcome } from "./fire-options.js";
@@ -532,7 +533,7 @@ export const runFire = async (
             ...opt("areas", standing?.areas),
             // Nobody presses Send again on a wake: it answers a spent allowance or a stop itself (wake-fallback.ts), on an
             // account the sandbox picked by moving onto another of the provider's first.
-            postures: wakePostures((await services.sandboxSettings.get()).limitPolicy, account !== undefined),
+            postures: wakePostures(turnBreaksOf(await services.sandboxSettings.get()).limit, account !== undefined),
         };
         // The detached run every daemon-started turn takes (a loop's iteration, a spawned child): held by the
         // conversation, so a window opening it attaches to the live rows instead of waiting on a record written only

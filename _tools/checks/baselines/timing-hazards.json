@@ -29,7 +29,6 @@
     "_editor/web/src/extension-host/tests/extensionSurface.test.ts#timeout-without-reason": 2,
     "_editor/web/src/features/browsers/useBrowserView.test.ts#real-sleep": 1,
     "_editor/web/src/features/sandbox/access/SandboxAccess.test.ts#real-sleep": 1,
-    "_editor/web/src/features/sandbox/areas/SandboxAreas.test.ts#real-sleep": 1,
     "_editor/web/src/features/sandbox/roles/SandboxRoles.test.ts#real-sleep": 3,
     "_editor/web/src/features/terminal/channel/terminalChannel.test.ts#polling-loop": 1,
     "_editor/web/src/features/workspace/health/codeLanding.test.ts#timeout-without-reason": 1,

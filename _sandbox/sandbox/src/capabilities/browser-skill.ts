@@ -41,7 +41,7 @@ export const whichBrowserBox = (example: string): string =>
     [
         "WHICH BROWSER: this site is driven ONLY through the `browser` server, with `account` set to an id below.",
         `- RIGHT: \`browser_navigate\` on the \`browser\` server (\`mcp__browser__browser_navigate\` in most tool lists) with \`account: "${example}"\`, the same \`account\` on every call after it.`,
-        "- WRONG: the `web` browser (`mcp__web__browser_navigate`). It is signed into nothing, so it shows this site's login wall, and that wall says nothing about the account.",
+        "- WRONG: a `browser` call with no `account` (the `web` browser). It is signed into nothing, so it shows this site's login wall, and that wall says nothing about the account.",
         "- WRONG: the owner's own browser (named `chrome` or after it, with tools like `describe`, `open` and `ask_access`). It is theirs, and asking it for this site puts a card in front of them for nothing.",
         "A login page in the `browser` server itself means the session expired: call `request_help` on the `accounts` server and wait. Never switch browsers.",
     ].join("\n");

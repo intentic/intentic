@@ -56,15 +56,15 @@ test("a sandbox asking for the GPU says agents use it on request, and the switch
     expect(el.textContent).toContain(`only for commands they run through gpu-run`);
     expect(toggle(el)?.checked).toBe(false);
     toggle(el)?.click();
-    expect(patch).toHaveBeenCalledWith({ gpu: { shells: `all`, timeoutMinutes: 0 } });
+    expect(patch).toHaveBeenCalledWith({ gpu: { shells: `all` } });
 });
 
 test("GPU work paused after a GPU reset names the event, and resuming clears only the pause", async () => {
-    gpu.value = { shells: `all`, timeoutMinutes: 30, pausedFor: `rog reported a GPU reset at 2026-11-02T19:30:52Z (LiveKernelEvent 141).` };
+    gpu.value = { shells: `all`, pausedFor: `rog reported a GPU reset at 2026-11-02T19:30:52Z (LiveKernelEvent 141).` };
     const el = await mount();
     expect(el.textContent).toContain(`GPU work is paused: rog reported a GPU reset at 2026-11-02T19:30:52Z (LiveKernelEvent 141).`);
     resume(el)?.click();
-    expect(patch).toHaveBeenCalledWith({ gpu: { shells: `all`, timeoutMinutes: 30 } });
+    expect(patch).toHaveBeenCalledWith({ gpu: { shells: `all` } });
 });
 
 test("no GPU asked for, or a daemon that does not know the setting, draws no row", async () => {
@@ -79,7 +79,7 @@ test("no GPU asked for, or a daemon that does not know the setting, draws no row
 // The words are the row: no switch and no resume for a member who cannot write settings.
 test("a member below maintainer reads it without being able to change it", async () => {
     canShip.value = false;
-    gpu.value = { shells: `on-request`, timeoutMinutes: 0, pausedFor: `a GPU reset` };
+    gpu.value = { shells: `on-request`, pausedFor: `a GPU reset` };
     const el = await mount();
     expect(toggle(el)).toBeNull();
     expect(resume(el)).toBeUndefined();

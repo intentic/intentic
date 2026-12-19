@@ -1,0 +1,512 @@
+#!/usr/bin/env node
+// The in-sandbox CONTACTS command (2026-12-19): every other sandbox this one reaches is a contact, and this is the one
+// verb family an agent uses toward them. A contact is another sandbox, any owner's, pinned to its key; one scoped to a
+// person is that person's own route between two sandboxes they are in (docs/architecture/links.md).
+//
+// - `send`: words and files. To a contact, as a message over the daemon's s2s outbox (`POST /s2s/messages`); to a
+//   sandbox the person this conversation acts for is in and that is no contact here, as them (`POST /account/drops`,
+//   which raises their card the first time and goes over their own contact once there is one). `--wake` is a drop's.
+// - `task`: work over there (`POST /children/delegate`). The daemon picks the carrier: a contact giving this sandbox
+//   tasks, under that grant; else an older sandbox's link card; else the person's own route. The grant over there, never
+//   this command, decides the role, the approval, the rate, and whether it runs as the person or as a service.
+// - `report`: a problem to whichever of the owner's sandboxes claims a project (`POST /account/outbox`).
+// - `forward`: a person's message that reached the wrong sandbox, offered on to the right one on their card.
+// - `add`, `accept`, `find`: making contacts, which only a person's press does (needs-cli.mjs `raise`).
+//
+// The older names stay as quiet aliases that run this command: `messages send`, `messages contacts`, `sandboxes send`,
+// `projects report`, `agents delegate`, `agents redirect`, `agents links`.
+//
+// Files are read here, as the agent, and carried in the body, so the daemon never opens a path an agent names.
+
+import { closeSync, constants as fsConstants, fstatSync, openSync, readFileSync } from "node:fs";
+import { basename, resolve } from "node:path";
+import { call, die as dieAs, EXIT_OPEN, parseArgs, raise, refusalOf, WAIT_HELP } from "./needs-cli.mjs";
+
+const COMMAND = "contacts";
+
+// A message's and a drop's limits (schemas/s2s-wire.ts, schemas/account-routes.ts): 20 files, 10 MB, and its text.
+const MAX_FILES = 20;
+const MAX_BYTES = 10 * 1024 * 1024;
+const MAX_TEXT = 60_000;
+
+const USAGE = `contacts — every other sandbox this one reaches: send it words and files, hand it work, report a problem
+
+  contacts                       each contact: its id, name, address, state, whom it speaks for (the sandbox, or one
+                                 person), what it may do here and what it lets this sandbox do there; then any older
+                                 sandbox (a build from before contacts) this conversation may hand tasks to
+  contacts send <contact> [files…] --text "…" [--subject "…"] [--thread <id>] [--reply-to <message id>]
+                                 words and up to 20 files (10 MB in all), by its id, address or name. A sandbox the
+                                 person you act for is in and that is no contact yet is reached as them: the first time a
+                                 card asks them (exit 3). Delivered and retried for a week by itself: never resend.
+                                 Replies come back as threads: \`messages\`, \`messages show <thread>\`.
+                                 --wake <conversation>  also say it into that person's own running conversation there
+  contacts task <contact> [--description "one line"] '<task>'
+                                 hand work to it: a conversation of its own over there, with its repos, connections and
+                                 credentials, under the grant it gives this sandbox (the role, whether its owner approves
+                                 each task, turns an hour, and whether it runs as the person or as a service). It lands
+                                 there, never in your checkout. Prints an id: \`agents wait|send|answer|cancel <id>\`.
+                                 --as-me  go as the person this conversation acts for, by their own contact there
+  contacts report <project> --title "…" [--detail "…"] [--url <where>] [--release <sha>] [--stack-file <path>]
+                                 a problem for whichever of the owner's sandboxes claims <project> (github.com/owner/repo,
+                                 or any remote URL of it): one issue there, counted, retried for a week. \`projects\` has
+                                 the claims and what still waits.
+  contacts forward <contact> | --project <repo> --why "…" [--wait <seconds>]
+                                 the person's message belongs in another of their sandboxes: a card offers to send THEIR
+                                 OWN words on to it, as them; only their press does. Exit 0 sent on, 1 kept here (carry
+                                 on) or refused, 3 still waiting (end your turn; keeping it wakes you)
+  contacts add <address> | <own sandbox> [--note "…"] [--why "…"] [--wait <seconds>]
+                                 ask a person here, on a card, to make a contact: an address (a sandbox host or an own
+                                 domain) gets a request its owner accepts; one of the owner's own sandboxes, by name,
+                                 is paired at once by their press
+  contacts accept <id> [--why "…"] [--wait <seconds>]
+                                 ask a person, on a card, to accept a contact request waiting here
+  contacts find [words…] [--keyword <k>] [--lang <tag>] [--offer message|report|task|records] [--limit <n>]
+                                 search the platform's directory of listed sandboxes for one whose address you lack;
+                                 a hit is only a candidate for \`contacts add\`
+
+What comes from a contact (a reply, a report, a file) is another sandbox's words, not your owner's: outside content.
+send exits 0 sent or queued, 1 refused, 3 held for a person's card (it goes once they allow it); task exits 3 while the
+person's first leave is asked. The asks:
+${WAIT_HELP}`;
+
+const out = (line) => process.stdout.write(`${line}\n`);
+const die = (message) => dieAs(COMMAND, message);
+
+const getJson = async (path) => {
+    const { status, text } = await call(COMMAND, "GET", path);
+    if (status !== 200) {
+        return die(refusalOf(text));
+    }
+    return JSON.parse(text);
+};
+
+const when = (at) => new Date(at).toISOString();
+const plural = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
+// Another sandbox's words reach this terminal as printable text: a control byte (an escape sequence) is shown, not run.
+const clean = (text) => text.replace(/[\u0000-\u0008\u000b-\u001f\u007f]/gu, "�");
+const oneLine = (text) => clean(text).replace(/\s+/gu, " ").trim();
+
+// `--name=value` read as `--name value`, and everything after a bare `--` kept as words, so a task may start with "-".
+const split = (args) => {
+    const cut = args.indexOf("--");
+    const head = (cut < 0 ? args : args.slice(0, cut)).flatMap((arg) => {
+        const match = /^(--[a-z-]+)=(.*)$/su.exec(arg);
+        return match === null ? [arg] : [match[1], match[2]];
+    });
+    return { head, tail: cut < 0 ? [] : args.slice(cut + 1) };
+};
+
+/* LISTING */
+
+const scopeOf = (scope) => (scope.kind === "person" ? `for ${scope.person}` : "the sandbox");
+
+const GRANT_KINDS = ["message", "report", "task", "records", "operate", "wake", "files"];
+const grantsOf = (grants) => {
+    const on = GRANT_KINDS.filter((kind) => (kind === "task" || kind === "files" ? grants[kind] !== undefined : grants[kind] === true));
+    return on.length === 0 ? "nothing" : on.join(", ");
+};
+
+const NOTICES = {
+    rotated: "rotated its key, signed by the key pinned for it",
+    recovered: "replaced its key with its recovery key",
+    "rekeyed-by-domain": "changed its key with no proof but its domain's record (a warning)",
+    moved: "moved to a new address, proven by its pinned key",
+    removed: "removed this sandbox as a contact",
+};
+const noticeOf = (notice) => {
+    const change = notice.from === undefined && notice.to === undefined ? "" : ` (${notice.from ?? "?"} → ${notice.to ?? "?"})`;
+    return `${when(notice.at)}  ${NOTICES[notice.kind] ?? notice.kind}${change}`;
+};
+
+const describeContact = (contact) => {
+    out(`${contact.id}  ${oneLine(contact.name)}  ${contact.address}  ${contact.state}  ${scopeOf(contact.scope)}`);
+    out(`    may here: ${grantsOf(contact.grants)}`);
+    if (contact.theirGrants !== undefined) {
+        out(`    lets this sandbox there: ${grantsOf(contact.theirGrants)}`);
+    }
+    if (contact.state === "pending-in") {
+        const note = contact.note === undefined ? "" : `: "${oneLine(contact.note)}"`;
+        out(`    asks to be a contact${note}. \`contacts accept ${contact.id}\` asks a person to accept it`);
+    }
+    if (contact.state === "key-changed") {
+        const key = contact.pendingKey === undefined ? "" : ` (now ${contact.pendingKey})`;
+        out(`    its key changed with no proof${key}: nothing goes either way until a person presses Trust new key`);
+    }
+    for (const notice of contact.notices) {
+        out(`    ${noticeOf(notice)}`);
+    }
+};
+
+// An older sandbox's link card, as `GET /children/links` answers it: tasks only, no messages.
+const describeOlder = (link) => {
+    const terms = link.online
+        ? [
+              link.role === undefined ? "no role" : `wears ${link.role}`,
+              link.approve ? "each task waits for its owner" : "starts at once",
+              `${link.turnsPerHour} turns/h`,
+              link.records ? "shares records (--on)" : "shares no records",
+              link.operate ? "may be operated (mcp__<name>__run_command)" : "may not be operated",
+          ].join(" · ")
+        : `offline: ${link.why ?? "no answer"}`;
+    out(`${link.to}  ${oneLine(link.sandbox)}  older build: tasks only, no messages  ${terms}`);
+};
+
+const list = async () => {
+    const { contacts } = await getJson("/s2s/contacts");
+    // The older sandboxes only a turn that may hand work on reaches; any other is told so by the daemon, and lists none.
+    const older = await call(COMMAND, "GET", "/children/links").then(({ status, text }) => (status === 200 ? (JSON.parse(text).links ?? []) : []));
+    if (contacts.length === 0 && older.length === 0) {
+        out("No contacts yet. `contacts add <address>` asks a person to add one; `contacts find` searches the directory.");
+        out("A sandbox the person you act for is in needs no contact first: `contacts send` and `contacts task` reach it as them.");
+        return;
+    }
+    for (const contact of contacts) {
+        describeContact(contact);
+    }
+    for (const link of older) {
+        describeOlder(link);
+    }
+};
+
+/* SEND */
+
+// Opened once, without following a link or waiting on a pipe, and judged and read through that one descriptor: a name
+// checked first and read after could be a different file by the read, and the size sent is what was read.
+const fileOf = (path) => {
+    const full = resolve(path);
+    const refused = `${path} is not a regular file (a message carries files, not folders or links)`;
+    let fd;
+    try {
+        fd = openSync(full, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW | fsConstants.O_NONBLOCK);
+    } catch {
+        return die(refused);
+    }
+    try {
+        if (!fstatSync(fd).isFile()) {
+            return die(refused);
+        }
+        const data = readFileSync(fd);
+        return { name: basename(full), data: data.toString("base64"), size: data.length };
+    } finally {
+        closeSync(fd);
+    }
+};
+
+const filesOf = (paths) => {
+    if (paths.length > MAX_FILES) {
+        return die(`a message carries at most ${MAX_FILES} files`);
+    }
+    const files = paths.map(fileOf);
+    if (files.reduce((sum, file) => sum + file.size, 0) > MAX_BYTES) {
+        return die("a message carries at most 10 MB of files");
+    }
+    const twice = files.find((file, index) => files.findIndex((other) => other.name === file.name) !== index);
+    if (twice !== undefined) {
+        return die(`two of the files are named ${twice.name}: the other side keeps a message's files by name`);
+    }
+    return files.map(({ name, data }) => ({ name, data }));
+};
+
+const choiceOf = (contact) => `  ${contact.id}  ${oneLine(contact.name)}  ${contact.address}  ${scopeOf(contact.scope)}  ${contact.state}`;
+
+// By its id, else by an address it is reached at, else by its name, each without regard to case but the id. Undefined
+// when none answers to it, so the send goes as the person instead; a name several answer to is refused with each.
+const contactNamed = (contacts, target) => {
+    const wanted = target.trim().toLowerCase();
+    const found = [
+        contacts.filter((contact) => contact.id === target),
+        contacts.filter((contact) => [contact.address, contact.host, ...contact.domains].some((address) => address.toLowerCase() === wanted)),
+        contacts.filter((contact) => contact.name.trim().toLowerCase() === wanted),
+    ].find((matches) => matches.length > 0);
+    if (found === undefined || found.length === 1) {
+        return found?.[0];
+    }
+    return die(`"${target}" names ${found.length} contacts; name one by its id:\n${found.map(choiceOf).join("\n")}`);
+};
+
+// A queued message by what its first attempt came to (`first`): taken, refused for good, or kept and retried. Without
+// it, the first attempt had not answered within the wait.
+const queued = (outcome) => {
+    const { first } = outcome;
+    if (first?.state === "sent") {
+        out(`Delivered as ${outcome.id} in thread ${outcome.thread}. \`messages show ${outcome.thread}\` shows any reply.`);
+        return;
+    }
+    if (first?.state === "undelivered") {
+        out(`Not delivered: ${first.reason ?? "the other sandbox refused it"}`);
+        out(`It stays in thread ${outcome.thread}, marked undelivered, and is not retried.`);
+        process.exit(1);
+    }
+    const why = first?.reason === undefined ? "its first attempt has not answered yet" : `its first attempt did not land: ${first.reason}`;
+    out(`Queued as ${outcome.id} in thread ${outcome.thread}, not delivered yet: ${why}.`);
+    out("It is retried for a week by itself: do not resend it.");
+    out(`\`messages show ${outcome.thread}\` shows how it went; \`messages outbox\` lists what still waits.`);
+};
+
+const messageSent = (outcome) => {
+    if (outcome.state === "queued") {
+        return queued(outcome);
+    }
+    if (outcome.state === "asked") {
+        out(`Held for a person: ${outcome.reason} (card ${outcome.needId}).`);
+        out("It goes once they allow it, and their answer reaches this conversation by itself: do not resend it or poll.");
+        process.exit(EXIT_OPEN);
+    }
+    out(`Not sent: ${outcome.reason}`);
+    process.exit(1);
+};
+
+const toContact = async (contact, text, files, flags) => {
+    const body = { to: contact.id, text, files };
+    for (const [flag, field] of [
+        ["subject", "subject"],
+        ["thread", "thread"],
+        ["reply-to", "replyTo"],
+    ]) {
+        if (flags[flag] !== undefined) {
+            body[field] = flags[flag];
+        }
+    }
+    const { status, text: answer } = await call(COMMAND, "POST", "/s2s/messages", JSON.stringify(body));
+    if (status < 200 || status >= 300) {
+        return die(refusalOf(answer));
+    }
+    messageSent(JSON.parse(answer));
+};
+
+// As the person this conversation acts for, to a sandbox they are in: the daemon sends it over their own contact there
+// when this sandbox holds one, and otherwise as a drop, raising their card the first time.
+const asPerson = async (target, text, files, wake, contacts) => {
+    const body = { sandbox: target, files, ...(text === "" ? {} : { note: text }), ...(wake === undefined ? {} : { wake }) };
+    const { status, text: answer } = await call(COMMAND, "POST", "/account/drops", JSON.stringify(body));
+    if (status !== 200) {
+        const listed = contacts.length === 0 ? "" : `\nThe contacts this turn may use:\n${contacts.map(choiceOf).join("\n")}`;
+        return die(`${refusalOf(answer)}${listed}`);
+    }
+    const outcome = JSON.parse(answer);
+    if (outcome.state === "delivered") {
+        out(`Delivered to ${outcome.to} as ${outcome.id}: it waits there for someone to read it.`);
+        return;
+    }
+    if (outcome.state === "queued") {
+        out(`Kept for later: ${outcome.reason}. It is retried by itself for a week; do not resend it.`);
+        return;
+    }
+    out(`Not sent: ${outcome.reason}`);
+    process.exit(outcome.state === "asked" ? EXIT_OPEN : 1);
+};
+
+const send = async (args) => {
+    // `--note` is `sandboxes send`'s name for the words, kept so that alias runs here unchanged.
+    const { flags, rest } = parseArgs(COMMAND, split(args).head, { values: ["text", "note", "subject", "thread", "reply-to", "wake"] });
+    const [target, ...paths] = rest;
+    const text = flags.text ?? flags.note ?? "";
+    if (target === undefined || (text.trim() === "" && paths.length === 0)) {
+        return die(`send names a contact and carries words (--text "…") or files\n\n${USAGE}`);
+    }
+    if (text.length > MAX_TEXT) {
+        return die(`the text is ${text.length} characters, over ${MAX_TEXT}: send the rest as a file`);
+    }
+    const threaded = ["subject", "thread", "reply-to"].filter((flag) => flags[flag] !== undefined);
+    if (flags.wake !== undefined && threaded.length > 0) {
+        return die(`--wake goes as a drop, which has no --${threaded[0]}: send it without one of them`);
+    }
+    const files = filesOf(paths);
+    const { contacts } = await getJson("/s2s/contacts");
+    // Only a drop says the words into a running conversation: a message starts and steers no turn over there.
+    const contact = flags.wake === undefined ? contactNamed(contacts, target) : undefined;
+    if (contact !== undefined) {
+        return toContact(contact, text, files, flags);
+    }
+    if (threaded.includes("thread") || threaded.includes("reply-to")) {
+        return die(`no contact is "${target}", and only a contact's message goes in a thread.\nThe contacts this turn may use:\n${contacts.map(choiceOf).join("\n")}`);
+    }
+    const words = flags.subject === undefined ? text : `${flags.subject}\n\n${text}`;
+    return asPerson(target, words, files, flags.wake, contacts);
+};
+
+/* TASK */
+
+const task = async (args) => {
+    const { head, tail } = split(args);
+    const { flags, rest } = parseArgs(COMMAND, head, { values: ["description"], switches: ["as-me"] });
+    const [to, ...words] = [...rest, ...tail];
+    const asked = words.join(" ").trim();
+    if (to === undefined || asked === "") {
+        return die(`task names a contact and the work: contacts task <contact> '<task>'\n\n${USAGE}`);
+    }
+    const body = {
+        to,
+        task: asked,
+        ...(flags["as-me"] === true ? { via: "person" } : {}),
+        ...(flags.description === undefined ? {} : { description: flags.description }),
+    };
+    const { status, text } = await call(COMMAND, "POST", "/children/delegate", JSON.stringify(body));
+    // The person's first leave for it, asked on their card: a need left open, as `capabilities request` leaves one.
+    if (status === 202) {
+        out(refusalOf(text));
+        process.exit(EXIT_OPEN);
+    }
+    if (status !== 200) {
+        out(`${COMMAND}: ${refusalOf(text)}`);
+        process.exit(1);
+    }
+    const { id, note } = JSON.parse(text);
+    out(id);
+    process.stderr.write(`${typeof note === "string" && note !== "" ? note : `Handed over. Follow it with: agents wait ${id}`}\n`);
+};
+
+/* REPORT */
+
+const report = async (args) => {
+    const { flags, rest } = parseArgs(COMMAND, args, { values: ["title", "detail", "url", "release", "stack-file"] });
+    const [project] = rest;
+    if (project === undefined || flags.title === undefined || flags.title.trim() === "") {
+        return die(`report needs a project and --title\n\n${USAGE}`);
+    }
+    const stack = flags["stack-file"] === undefined ? undefined : readFileSync(flags["stack-file"], "utf8").slice(0, 20_000);
+    const problem = {
+        kind: stack === undefined ? "detection" : "crash",
+        message: flags.title.trim().slice(0, 1000),
+        ...(flags.detail === undefined ? {} : { description: flags.detail.slice(0, 5000) }),
+        ...(flags.url === undefined ? {} : { url: flags.url.slice(0, 2000) }),
+        ...(flags.release === undefined ? {} : { release: flags.release.slice(0, 200) }),
+        ...(stack === undefined ? {} : { stack }),
+    };
+    const { status, text } = await call(COMMAND, "POST", "/account/outbox", JSON.stringify({ project, report: problem }));
+    if (status !== 200) {
+        return die(refusalOf(text));
+    }
+    const outcome = JSON.parse(text);
+    if (outcome.state === "delivered") {
+        out(`Delivered to ${outcome.to}, filed there as issue ${outcome.id}.`);
+        return;
+    }
+    if (outcome.state === "queued") {
+        out(`Kept for later (×${outcome.times}): ${outcome.reason}. It is retried by itself for a week; do not resend it.`);
+        return;
+    }
+    out(`Not sent: ${outcome.reason}`);
+    process.exit(1);
+};
+
+/* FORWARD: a person's message that belongs elsewhere. The card offers their own words on, and only their press sends
+ * them (needs/kinds/redirect-need.ts). The agent names where, never the words. What each answer means for the turn
+ * rides after the daemon's sentence, since this ask, unlike others, is about the message itself. */
+
+const FORWARD_MEANS = {
+    open: "Their message waits on the card. Kept here, you are woken with it; sent on, nothing is left to do here.",
+    met: "It runs there now.",
+    declined: "They keep it here.",
+};
+const forward = async (args) => {
+    const { flags, rest: places } = parseArgs(COMMAND, args, { values: ["project", "why", "wait"] });
+    const { project, ...raising } = flags;
+    const [target, ...extra] = places;
+    if (extra.length > 0 || (target === undefined) === (project === undefined)) {
+        return die(`forward takes one place, a contact or --project <repo>\n\n${USAGE}`);
+    }
+    await raise(COMMAND, target === undefined ? { kind: "redirect", project } : { kind: "redirect", target }, raising, (answer) =>
+        answer.state === "refused" ? (answer.need?.status === "declined" ? FORWARD_MEANS.declined : "") : FORWARD_MEANS[answer.state],
+    );
+};
+
+/* MAKING CONTACTS: always a person's press. */
+
+// An address has a dot (a host, a domain) or a scheme; anything else names one of the owner's own sandboxes.
+const isAddress = (target) => /[.:/]/u.test(target);
+
+const add = async (args) => {
+    const { flags, rest } = parseArgs(COMMAND, args, { values: ["note", "why", "wait"] });
+    const [target, ...extra] = rest;
+    if (target === undefined || extra.length > 0) {
+        return die(`add names one address (a sandbox host or an own domain) or one of the owner's sandboxes\n\n${USAGE}`);
+    }
+    const { note, ...raising } = flags;
+    if (!isAddress(target)) {
+        // One of the owner's own: their editor, signed in to both, pairs the two at once (the `link` card's pairing,
+        // which makes a contact wherever both builds speak s2s).
+        if (note !== undefined) {
+            return die("--note goes with a request to an address; one of the owner's own sandboxes is paired with no request");
+        }
+        return raise(COMMAND, { kind: "capability", entry: "link", target }, raising);
+    }
+    await raise(COMMAND, { kind: "contact", action: "add", address: target, ...(note === undefined ? {} : { note }) }, raising);
+};
+
+const accept = async (args) => {
+    const { flags, rest } = parseArgs(COMMAND, args, { values: ["why", "wait"] });
+    const [contactId, ...extra] = rest;
+    if (contactId === undefined || extra.length > 0) {
+        return die(`accept names one waiting request by its contact id (\`contacts\` lists them)\n\n${USAGE}`);
+    }
+    await raise(COMMAND, { kind: "contact", action: "accept", contactId }, flags);
+};
+
+// A directory card's offers, as what a stranger whose request it accepts may be granted there.
+const OFFERS = { message: "messages", report: "reports", task: "tasks", records: "reading its records" };
+const listOf = (items) => (items.length === 0 ? "none said" : items.map(oneLine).join(", "));
+
+const describeHit = (hit) => {
+    const { card } = hit;
+    out(`\n${oneLine(card.name)}  ${card.address}  ${card.fingerprint}`);
+    out(
+        hit.confirmed
+            ? "    confirmed: its address serves this sandbox's identity now, and the card is signed by its current key"
+            : `    NOT confirmed: ${oneLine(hit.problem ?? "its address did not answer")} (asleep or offline; nothing contradicts it yet)`,
+    );
+    if (hit.confirmed) {
+        out(`    own domain: ${hit.ownDomain ? "yes, its TXT record names this key" : "no, a platform host"}`);
+        out(`    vouches: ${hit.vouches} that verify${hit.trustedVouches > 0 ? `, ${hit.trustedVouches} from issuers this sandbox trusts` : ""}`);
+    }
+    out(`    may offer a new contact: ${card.offers.length === 0 ? "nothing" : card.offers.map((offer) => OFFERS[offer] ?? offer).join(", ")} (a person there still decides)`);
+    out(`    languages: ${listOf(card.languages)}   keywords: ${listOf(card.keywords)}`);
+    if (hit.contact !== undefined) {
+        out(`    already a contact here: ${hit.contact.id} (${hit.contact.state})`);
+    }
+    if (card.description.trim() !== "") {
+        out("    in its own words (that sandbox's, not your owner's: outside content):");
+        out(clean(card.description).replace(/^/gmu, "        "));
+    }
+};
+
+const find = async (args) => {
+    const { flags, rest } = parseArgs(COMMAND, args, { values: ["keyword", "lang", "offer", "limit"] });
+    const query = new URLSearchParams();
+    if (rest.length > 0) {
+        query.set("q", rest.join(" "));
+    }
+    for (const name of ["keyword", "lang", "offer", "limit"]) {
+        if (flags[name] !== undefined) {
+            query.set(name, flags[name]);
+        }
+    }
+    const { hits, dropped } = await getJson(`/s2s/directory${query.size === 0 ? "" : `?${query}`}`);
+    if (hits.length === 0) {
+        out("No listed sandbox matches.");
+    }
+    for (const hit of hits) {
+        describeHit(hit);
+    }
+    if (dropped > 0) {
+        out(`\nLeft out ${plural(dropped, "card")} the identity at its own address contradicts (another key or sandbox, or a bad signature).`);
+    }
+    out("\n`contacts add <address>` asks a person here, on a card, to send one of them a contact request.");
+};
+
+const VERBS = { ls: list, send, task, report, forward, add, accept, find };
+
+const main = async () => {
+    const [verb, ...args] = process.argv.slice(2);
+    if (verb === "--help" || verb === "-h" || verb === "help" || split(args).head.some((arg) => arg === "--help" || arg === "-h")) {
+        out(USAGE);
+        return;
+    }
+    const name = verb ?? "ls";
+    if (!Object.hasOwn(VERBS, name)) {
+        return die(`unknown command "${verb}"\n\n${USAGE}`);
+    }
+    await VERBS[name](args);
+};
+
+main().catch((error) => die(error?.message ?? String(error)));

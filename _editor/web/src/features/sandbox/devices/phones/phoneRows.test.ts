@@ -37,14 +37,14 @@ test(`asleep is calm when the sandbox can wake it, and a warning with the way ou
     expect(phoneRowOf(phone({ lastSeen: 1, facts: facts(), wake: `register` }))).toMatchObject({
         state: `unreachable`,
         tone: `warning`,
-        detail: `Google Pixel 8 · Android 16 · battery 81% charging · open Capabilities to finish setting up waking`,
+        detail: `Google Pixel 8 · Android 16 · battery 81% charging · open Connections to finish setting up waking`,
     });
     expect(phoneRowOf(phone({ lastSeen: 1, facts: facts(), wake: `none` })).detail).toContain(`answers only while its app is open`);
 });
 
 test(`the person's pause wins over everything, and a phone never seen says how to pair it`, () => {
     expect(phoneRowOf(phone({ online: true, lastSeen: 1, facts: facts(true) }))).toMatchObject({ state: `paused`, tone: `warning` });
-    expect(phoneRowOf(phone({ wake: `none` }))).toMatchObject({ state: `never paired`, detail: `scan its code from Capabilities` });
+    expect(phoneRowOf(phone({ wake: `none` }))).toMatchObject({ state: `never paired`, detail: `scan its code from Connections` });
 });
 
 test(`a phone the sandbox holds a pairing for is not "never paired" just because it has not connected since a restart`, () => {

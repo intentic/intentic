@@ -2,7 +2,7 @@ import { extensionIdOf } from "@intentic/extension-manifest";
 import { registerExtensionMessages } from "@intentic/extension-ui/i18n";
 import { messages } from "./i18n.js";
 import { manifest } from "./manifest.js";
-import { accessWords, badgeOf, changeable, copyable, expiryWords, listShown, noteOf, viewWords } from "./sharedLinkRows";
+import { accessWords, badgeOf, expiryWords, noteOf, viewWords } from "./sharedLinkRows";
 import type { ShareLink, ShareLinksList } from "./useShareLinks";
 
 // The rows' words are asserted on, so the catalog is registered the way the host does before `activate`.
@@ -62,30 +62,21 @@ describe(`a shared link's row`, () => {
         expect(badgeOf(link({ state: `held` }))).toEqual({ variant: `warning`, label: `Held after a report` });
         expect(badgeOf(link({ state: `failed`, error: `Too large` }))?.variant).toBe(`danger`);
     });
-
-    it(`keeps a held link from Update and Change access, and an expired one from Copy`, () => {
-        expect(changeable(link({ state: `held` }))).toBe(false);
-        expect(changeable(link({ state: `failed` }))).toBe(true);
-        expect(copyable(link({ state: `expired` }))).toBe(false);
-        expect(copyable(link({ state: `pending` }))).toBe(true);
-    });
 });
 
 describe(`the list as a whole`, () => {
     it(`says nothing while links can be made`, () => {
         expect(noteOf(list())).toBeUndefined();
-        expect(listShown(list())).toBe(true);
     });
 
     it(`says why none can be made, as a warning only when it is a matter of waiting`, () => {
         expect(noteOf(list({ available: false, unavailable: `unreachable` }))?.tone).toBe(`warning`);
-        expect(noteOf(list({ available: false, unavailable: `not-offered` }))?.tone).toBe(`default`);
-        expect(noteOf(list({ available: false, unavailable: `no-platform` }))?.text).toMatch(/isn't connected to Intentic/u);
+        expect(noteOf(list({ available: false, unavailable: `not-offered`, links: [link()] }))?.tone).toBe(`default`);
+        expect(noteOf(list({ available: false, unavailable: `no-platform`, links: [link()] }))?.text).toMatch(/isn't connected to Intentic/u);
     });
 
-    it(`stays away on a sandbox that has no platform and no links, and shows links it has whatever the platform says`, () => {
-        expect(listShown(list({ available: false, unavailable: `no-platform` }))).toBe(false);
-        expect(listShown(list({ available: false, unavailable: `unreachable` }))).toBe(true);
-        expect(listShown(list({ available: false, unavailable: `no-platform`, links: [link()] }))).toBe(true);
+    it(`says nothing on a sandbox that has no platform and no links`, () => {
+        expect(noteOf(list({ available: false, unavailable: `no-platform` }))).toBeUndefined();
+        expect(noteOf(list({ available: false, unavailable: `not-offered` }))).toBeUndefined();
     });
 });

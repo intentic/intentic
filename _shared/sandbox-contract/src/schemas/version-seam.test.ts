@@ -14,12 +14,9 @@ import { type AgentEvent, AgentEventSchema } from "../events/agent-events.js";
 test("a payload from a build that predates a toggle parses, with the new toggle at its default", () => {
     // What a pre-output-cleaner-switch daemon sent: every key it knew, nothing for the one added after.
     const older = {
-        stableSystemPrompt: false,
         skills: [],
-        hashlineEdits: false,
         workspaceMap: true,
         outputCleaners: "-cap",
-        outputHoldout: 0.1,
     };
     // Defaults come from the schema itself, not copied here, so a new setting doesn't fail this test.
     expect(SandboxSettingsSchema.parse(older)).toEqual({ ...SandboxSettingsSchema.parse({}), ...older });
@@ -35,7 +32,7 @@ test("no field is required: a workspace that has never written settings parses",
 
 test("a key of the wrong type is still a parse failure: tolerance is for absence, not for garbage", () => {
     expect(SandboxSettingsSchema.safeParse({ workspaceMap: "yes" }).success).toBe(false);
-    expect(SandboxSettingsSchema.safeParse({ outputHoldout: 4 }).success).toBe(false);
+    expect(SandboxSettingsSchema.safeParse({ timezone: 4 }).success).toBe(false);
     expect(SandboxSettingsSchema.safeParse({ systemPrompt: "x".repeat(20001) }).success).toBe(false);
 });
 

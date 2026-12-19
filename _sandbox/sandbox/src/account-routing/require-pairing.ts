@@ -38,7 +38,7 @@ export const requirePairing = async (
     if (contact !== undefined) {
         return {
             contact: contact.id,
-            refused: `${ask.person} reaches ${ask.target.name} through a contact of their own here ("${contact.name ?? contact.document.name}"): send it over that contact (\`messages send\`, or \`delegate\` to it) rather than routed. Nothing was sent, and nothing needs allowing.`,
+            refused: `${ask.person} reaches ${ask.target.name} through a contact of their own here ("${contact.name ?? contact.document.name}"): send it over that contact (\`contacts send\` or \`contacts task\`) rather than routed. Nothing was sent, and nothing needs allowing.`,
         };
     }
     const subject = routeSubject(ask.target, ask.person, ask.scopes, sandboxIdFromToken(services.config.connectToken));

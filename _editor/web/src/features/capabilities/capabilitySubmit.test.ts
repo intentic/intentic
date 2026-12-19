@@ -194,7 +194,7 @@ describe(`an add`, () => {
 
         await submit();
 
-        expect(failure.value).toEqual({ tone: `danger`, title: `Could not add the capability.`, detail: `host key verification failed` });
+        expect(failure.value).toEqual({ tone: `danger`, title: `Could not add the connection.`, detail: `host key verification failed` });
         expect(walk.leaveTile.mock.calls).toEqual([]);
     });
 
@@ -327,7 +327,7 @@ describe(`GPU host preflight before saving`, () => {
         expect(preflight).toHaveBeenCalledTimes(1);
         expect(form.add).toHaveBeenCalledTimes(0);
         expect(capture).toHaveBeenCalledWith(`gpu_capability_blocked`, { hosted: false });
-        expect(form.failure.value).toEqual({ tone: `danger`, title: `Could not add the capability.`, detail: `host GPU driver missing` });
+        expect(form.failure.value).toEqual({ tone: `danger`, title: `Could not add the connection.`, detail: `host GPU driver missing` });
     });
     it(`saves when the host could not be asked, leaving the GPU to the launch's own preflight`, async () => {
         const preflight = jest.fn(async () => ({ checked: false, ok: false, message: `not connected as a device` }));

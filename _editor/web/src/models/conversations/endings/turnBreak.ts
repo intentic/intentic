@@ -1,4 +1,6 @@
-import { TURN_BREAK_POLICIES, type TurnBreak, type TurnBreakPolicy } from "@intentic/sandbox-contract/schemas/turn-break";
+import { turnBreaksOf } from "@intentic/sandbox-contract/schemas/sandbox-mode";
+import type { SandboxSettings } from "@intentic/sandbox-contract/schemas/settings";
+import { TURN_BREAK_POLICIES, type TurnBreak, type TurnBreakOverrides, type TurnBreakPolicy } from "@intentic/sandbox-contract/schemas/turn-break";
 import { t } from "@intentic/ui/i18n";
 import type { IconName } from "@intentic/ui";
 
@@ -15,23 +17,43 @@ import type { IconName } from "@intentic/ui";
 // control at once rather than after the next roster.
 const FIELD = { limit: `limitPolicy`, outage: `outagePolicy`, stopped: `stopPolicy`, memory: `memoryPolicy`, memoryKill: `memoryKillPolicy` } as const;
 
-// Each ending's answer where nobody has given one, as the sandbox's settings default it (SandboxSettingsSchema), for a
-// window whose settings have not arrived yet. Memory alone goes by itself: nothing ran, so sending it once there is room
+// Each ending's answer where nobody has given one and the mode is not known yet (a window whose settings have not
+// arrived), as a hands-on sandbox answers it. Memory alone goes by itself: nothing ran, so sending it once there is room
 // spends nothing twice; and a turn memory killed comes back once there is room, one at a time, never the one that used
 // the memory up (SandboxSettingsSchema memoryKillPolicy says why that one is on where a restart's is off).
 const DEFAULT_POLICY: Readonly<Record<TurnBreak, TurnBreakPolicy>> = { limit: `wait`, outage: `wait`, stopped: `wait`, memory: `resend`, memoryKill: `resume` };
 
-// Structural, not `Pick<AgentSummary>`: `AgentSummary` and `SandboxSettings` both satisfy it, and naming the fields
-// rather than either owner is what lets one fold answer for both scopes.
+// A conversation's own answers, by field (`AgentSummary` satisfies it).
 type PolicyHolder = Partial<Record<(typeof FIELD)[TurnBreak], TurnBreakPolicy>>;
 
+// The sandbox's side. Since 2026-12-19 a usage limit, an outage and a stop follow the sandbox's mode unless the owner
+// answered one apart (settings `turnBreaks`, contract sandbox-mode.ts `turnBreaksOf`). A sandbox older than that still
+// sends the three fields it stored them in, and does what they say, so they are read where `turnBreaks` is absent.
+type SandboxPolicies = Partial<Pick<SandboxSettings, `mode` | `turnBreaks` | `memoryPolicy` | `memoryKillPolicy`>> & PolicyHolder;
+
+const sandboxAnswer = (ending: TurnBreak, settings: SandboxPolicies | undefined): TurnBreakPolicy => {
+    if (settings === undefined) {
+        return DEFAULT_POLICY[ending];
+    }
+    if (ending === `memory` || ending === `memoryKill`) {
+        return settings[FIELD[ending]] ?? DEFAULT_POLICY[ending];
+    }
+    if (settings.turnBreaks === undefined || settings.mode === undefined) {
+        return settings[FIELD[ending]] ?? DEFAULT_POLICY[ending];
+    }
+    return turnBreaksOf({ mode: settings.mode, turnBreaks: settings.turnBreaks })[ending];
+};
+
 /** An ending's current answer: the conversation's own override where it has one, else the sandbox-wide policy. */
-export const effectivePolicy = (ending: TurnBreak, agent: PolicyHolder | undefined, settings: PolicyHolder | undefined): TurnBreakPolicy =>
-    agent?.[FIELD[ending]] ?? settings?.[FIELD[ending]] ?? DEFAULT_POLICY[ending];
+export const effectivePolicy = (ending: TurnBreak, agent: PolicyHolder | undefined, settings: SandboxPolicies | undefined): TurnBreakPolicy =>
+    agent?.[FIELD[ending]] ?? sandboxAnswer(ending, settings);
 
 /** The sandbox-wide answer alone, for deciding whether a per-conversation write is an override or a clear-to-inherit. */
-export const sandboxPolicy = (ending: TurnBreak, settings: PolicyHolder | undefined): TurnBreakPolicy =>
-    effectivePolicy(ending, undefined, settings);
+export const sandboxPolicy = (ending: TurnBreak, settings: SandboxPolicies | undefined): TurnBreakPolicy => sandboxAnswer(ending, settings);
+
+/** The owner's answer for an ending apart from the mode, or undefined while it follows the mode. */
+export const breakOverride = (ending: keyof TurnBreakOverrides, settings: Pick<SandboxSettings, `turnBreaks`> | undefined): TurnBreakPolicy | undefined =>
+    settings?.turnBreaks?.[ending];
 
 export interface BreakAnswer {
     readonly value: TurnBreakPolicy;

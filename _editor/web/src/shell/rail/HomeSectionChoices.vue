@@ -19,7 +19,7 @@ const { chosen } = defineProps<{ chosen: Pick<HomeSection, `page`> | undefined }
 const emit = defineEmits<{ choose: [section: HomeSection | undefined] }>();
 
 const t = useT();
-// Capabilities is no tile of its own on the folded rail (its + and its More row are the doors, ShellDesktop.vue), so it
+// Connections is no tile of its own on the folded rail (its + and its More row are the doors, ShellDesktop.vue), so it
 // is added here for whoever may open it.
 const connects = useHeldDoor(`capabilities.list`);
 // The sandbox's sections, as its rail lists them. The chat is none of them: it stands beside every one.

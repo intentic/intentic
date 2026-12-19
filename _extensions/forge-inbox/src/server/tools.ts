@@ -6,7 +6,8 @@ import { type Item, ItemKindSchema } from "../wire.js";
 import { briefOf, refOf } from "./brief.js";
 import type { Service } from "./service.js";
 
-/* THE AGENT'S TWO TOOLS: the workspace repositories' open issues and pull requests as Issues & PRs shows them, and one
+/* THE AGENT'S TWO TOOLS, reached through the turn's one `inbox` server (`contributes.tools.inbox`, 2026-12-19: `findings`
+   calls `items`, `brief` calls `item_brief`): the workspace repositories' open issues and pull requests as Issues & PRs shows them, and one
    item's whole brief, the same words Fix or Review with agent opens a conversation with. The list reads the backend's
    last round and never asks the forge; the brief reads the item whole once. Neither writes: commenting, closing and
    merging are the owner's presses on the board. */
@@ -15,6 +16,8 @@ const ItemsArgsSchema = z.object({
     repo: z.string().optional().describe(`Only this repository, by its folder in the workspace.`),
     kind: ItemKindSchema.optional().describe(`Only issues (\`issue\`) or only pull requests (\`pull\`).`),
     owed: z.boolean().optional().describe(`Only what asks the owner for something now (true), as the board's badge counts it.`),
+    // The inbox server's filter (2026-12-19): a repository, as `repo` names it.
+    where: z.string().optional().describe(`Only this repository; the same as \`repo\`.`),
 });
 const BriefArgsSchema = z.object({ id: z.string().describe(`An item's id, as \`items\` lists it (\`<repo>:<issue|pull>:<number>\`).`) });
 
@@ -40,10 +43,11 @@ export const toolsOf = (service: Service, now: () => number): readonly ToolDefin
             const input = ItemsArgsSchema.parse(args);
             const snapshot = await service.snapshot();
             if (snapshot.repos.length === 0) {
-                return `No workspace repository is mapped to a GitHub or GitLab project with a connection: the owner connects one on the Capabilities page.`;
+                return `No workspace repository is mapped to a GitHub or GitLab project with a connection: the owner connects one on the Connections page.`;
             }
+            const scope = input.repo ?? input.where;
             const items = snapshot.items.filter(
-                (item) => (input.repo === undefined || item.repo === input.repo) && (input.kind === undefined || item.kind === input.kind) && (input.owed !== true || owedOf(item) !== undefined),
+                (item) => (scope === undefined || item.repo === scope) && (input.kind === undefined || item.kind === input.kind) && (input.owed !== true || owedOf(item) !== undefined),
             );
             const read = snapshot.repos.map((repo) => `${repo.repo} (${repo.project} on ${repo.host}) read ${repo.polledAt === undefined ? `never` : new Date(repo.polledAt).toISOString()}${repo.problem === undefined ? `` : `; could not read: ${repo.problem}`}${repo.truncated ? `; more are open than one read lists` : ``}`);
             return [`Repositories: ${read.join(` · `)}`, items.length === 0 ? `Nothing open.` : items.map(itemLine).join(`\n`)].join(`\n\n`);

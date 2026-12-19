@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { HISTORY_ROOT, WORKSPACE_ROOT } from "@intentic/constants";
 import { sleep } from "@intentic/base/async";
+import { EXPERIMENTS, holdoutOf, HOLDOUTS_ENV, holdoutOverrides } from "../src/agent/run/decide/experiments.js";
 import { opt } from "../src/opt.js";
 import { envArgs } from "./ademark/arms.js";
 import { overlayDev } from "./ademark/dev-overlay.js";
@@ -32,7 +33,8 @@ export interface AgentSummary {
 // A JSON body for one of the daemon's routes: plain strings and flags is all a bench sends.
 type RouteBody = Readonly<Record<string, string | boolean>>;
 
-// A sandbox setting a run pins, e.g. an experiment's holdout (`toolHotSetHoldout: 0` puts every conversation in its arm).
+// A sandbox setting a run pins (`systemPromptMode=claude`), or an experiment's holdout (`toolHotSetHoldout=1` holds every
+// conversation out of it; splitSettings carries it to the daemon as an environment variable, since it is no setting).
 export type SettingValue = string | number | boolean;
 
 /** `key=value` pairs as a bench's `--settings` names them; a value that reads as JSON (a number, true, false) is taken as
@@ -67,8 +69,8 @@ export interface BoxOptions {
     readonly files?: readonly { readonly from: string; readonly to: string }[] | undefined;
     // A dev snapshot (ademark/dev-overlay.ts) whose dists replace the image's own.
     readonly dev?: string | undefined;
-    // Laid over the box's settings, after every experiment is held at its switch (heldAtSwitch): a bench measuring one
-    // names its holdout here.
+    // Laid over the box's settings. A `<experiment>Holdout` key is no setting: it is the share of conversations held out
+    // of that experiment (splitSettings), which a bench measuring one names here.
     readonly settings?: Readonly<Record<string, SettingValue>> | undefined;
     // A folder copied in as the workspace root, the way a folder opened in the desktop app is.
     readonly workspace?: string | undefined;
@@ -96,7 +98,7 @@ export interface BoxTurn {
 
 export interface IntenticBox {
     readonly name: string;
-    // Each per-conversation experiment's switch and holdout as the box runs them, for a bench's receipt.
+    // Each per-conversation experiment's holdout share as the box runs it (`<name>Holdout`), for a bench's receipt.
     readonly experiments: Readonly<Record<string, Json>>;
     readonly daemon: (method: "GET" | "POST", path: string, body?: RouteBody) => Promise<string>;
     readonly fleet: () => Promise<AgentSummary[]>;
@@ -107,13 +109,48 @@ export interface IntenticBox {
 
 const HOLDOUT = "Holdout";
 
-// Every per-conversation A/B experiment held at its switch. A holdout of 0 draws no arm (src/agent/run/decide/
-// experiments.ts armOf), so every conversation in the box runs the configuration the switches name, rather than the arms
-// its id hashes to: until 2026-12-02 each bench run was a new conversation in a random mix of them (six LHTB trials ran at
-// least three different system prompts), which no comparison between arms can tell from the arm itself. Found by name, so
-// an experiment added later is held too.
-const heldAtSwitch = (current: Readonly<Record<string, Json>>): Record<string, SettingValue> =>
-    Object.fromEntries(Object.keys(current).filter((key) => key.endsWith(HOLDOUT)).map((key) => [key, 0]));
+// The experiments' names as a setting spelt them before 2026-12-19, when the engine took them over: only the stable
+// prompt's differs from its name in the registry (src/agent/run/decide/experiments.ts).
+const RENAMED: Readonly<Record<string, string>> = { stableSystemPrompt: "stablePrompt" };
+
+/**
+ * A run's `--settings`, split into what the daemon's settings take and the experiments' holdout shares, which are no
+ * setting since 2026-12-19: the engine owns them, and INTENTIC_EXPERIMENT_HOLDOUTS (`holdoutOverrides`) is the lever.
+ *
+ * Every experiment is held at 0 unless named, which draws no arm (experiments.ts armOf), so every conversation in the box
+ * runs the treatment rather than the arm its id hashes to: until 2026-12-02 each bench run was a new conversation in a
+ * random mix of them (six LHTB trials ran at least three different system prompts), which no comparison between arms can
+ * tell from the arm itself. `toolHotSetHoldout=1` holds every conversation out of one instead, the control the old
+ * `toolHotSet=false` switch gave. `outputHoldout` is the share of commands left untrimmed. A holdout of an experiment the
+ * engine does not have stays a setting, which pinSettings refuses.
+ */
+export const splitSettings = (
+    settings: Readonly<Record<string, SettingValue>>,
+): { readonly env: string; readonly settings: Record<string, SettingValue> } => {
+    const shares = new Map<string, number>();
+    const rest: Record<string, SettingValue> = {};
+    for (const [key, value] of Object.entries(settings)) {
+        const held = key.endsWith(HOLDOUT) ? key.slice(0, -HOLDOUT.length) : undefined;
+        const name = held === undefined ? undefined : (RENAMED[held] ?? held);
+        if (name === undefined || !(Object.hasOwn(EXPERIMENTS, name) || name === "output")) {
+            rest[key] = value;
+            continue;
+        }
+        const share = Number(value);
+        if (typeof value === "string" || !(share >= 0 && share <= 1)) {
+            throw new Error(`${key} is the share of conversations held out, from 0 to 1, not ${String(value)}`);
+        }
+        shares.set(name, share);
+    }
+    const env = ["*=0", ...[...shares].map(([name, share]) => `${name}=${String(share)}`)].join(",");
+    return { env, settings: rest };
+};
+
+// Each experiment's holdout share as the box runs it, in the `<name>Holdout` keys a bench's manifest has always read.
+const receiptOf = (env: string): Readonly<Record<string, Json>> => {
+    const overrides = holdoutOverrides(env);
+    return Object.fromEntries((Object.keys(EXPERIMENTS) as (keyof typeof EXPERIMENTS)[]).map((name) => [`${name}${HOLDOUT}`, holdoutOf(name, overrides)]));
+};
 
 // The assistant text a frame of the attach stream carries, if any: a patched row, or the transcript an attach opens with.
 const assistantText = (frame: string): string | undefined => {
@@ -202,17 +239,17 @@ const boxClient = (name: string) => {
     };
 
     // POST /settings writes the settings whole, so the current ones are read, the pinned keys laid over, and all written
-    // back. Answers each experiment's switch and holdout as written.
-    const pinSettings = async (settings: Readonly<Record<string, SettingValue>>): Promise<Readonly<Record<string, Json>>> => {
+    // back. A key the daemon does not know would be dropped without a word, and the run would measure something other
+    // than what it says: refused, naming the way a retired one is spelt now.
+    const pinSettings = async (settings: Readonly<Record<string, SettingValue>>): Promise<void> => {
         const current: Readonly<Record<string, Json>> = JSON.parse(await exec(name, ["curl", "-sf", `${DAEMON}/settings`]));
-        const pinned = { ...current, ...heldAtSwitch(current), ...settings };
-        await exec(name, ["curl", "-sf", "-X", "POST", `${DAEMON}/settings`, "-H", "content-type: application/json", "-d", JSON.stringify(pinned)]);
-        return Object.fromEntries(
-            Object.keys(heldAtSwitch(current)).flatMap((holdout) => {
-                const toggle = holdout.slice(0, -HOLDOUT.length);
-                return [...(toggle in pinned ? [[toggle, pinned[toggle] ?? null]] : []), [holdout, pinned[holdout] ?? null]];
-            }),
-        );
+        const unknown = Object.keys(settings).filter((key) => !(key in current));
+        if (unknown.length > 0) {
+            throw new Error(
+                `--settings ${unknown.join(", ")}: no such sandbox setting (a retired one is dropped on read). An experiment is held out with <name>${HOLDOUT}=<share>, from 0 to 1: ${Object.keys(EXPERIMENTS).join(", ")}.`,
+            );
+        }
+        await exec(name, ["curl", "-sf", "-X", "POST", `${DAEMON}/settings`, "-H", "content-type: application/json", "-d", JSON.stringify({ ...current, ...settings })]);
     };
 
     return { daemon, fleet, attach, settle, pinSettings };
@@ -221,9 +258,10 @@ const boxClient = (name: string) => {
 export const startBox = async (options: BoxOptions): Promise<IntenticBox> => {
     const { name } = options;
     const { daemon, fleet, attach, settle, pinSettings } = boxClient(name);
+    const held = splitSettings(options.settings ?? {});
     await removeBox(name, options.volumePrefix);
     // The canonical run's capabilities and volumes (sandbox-run): a throwaway box, otherwise as `ic` starts one.
-    await docker(boxCreateArgs(options));
+    await docker(boxCreateArgs({ ...options, env: { ...options.env, [HOLDOUTS_ENV]: held.env } }));
     for (const file of options.files ?? []) {
         await docker(["cp", file.from, `${name}:${file.to}`]);
     }
@@ -247,7 +285,8 @@ export const startBox = async (options: BoxOptions): Promise<IntenticBox> => {
     if (!ready) {
         throw new Error(`the Intentic daemon in ${name} never reported ready`);
     }
-    const experiments = await pinSettings(options.settings ?? {});
+    await pinSettings(held.settings);
+    const experiments = receiptOf(held.env);
 
     const sendTurn = async (conversationId: string, prompt: string, { model, effort, capMs, quietMs, ...flags }: TurnOptions): Promise<BoxTurn> => {
         const started = Date.now();

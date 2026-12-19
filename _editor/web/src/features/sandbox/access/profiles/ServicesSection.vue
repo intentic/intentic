@@ -10,6 +10,8 @@ import { idFromName } from "../../../../lib/idFromName";
 import ServicesExplainer from "./ServicesExplainer.vue";
 import { useServices } from "./useServices";
 import { useAccessProfiles } from "../../../../models/sandbox/access/useAccessProfiles";
+// BOTS (stored as services, schemas/services.ts): who work runs as when nobody is watching, each acting for a person
+// (its steward, "acts for" on screen) and held to the access picked for it, or to everything that person may.
 const t = useT();
 const { available, loaded, services, save, remove } = useServices();
 const { available: profilesAvailable, profiles } = useAccessProfiles();
@@ -104,7 +106,7 @@ const profileName = (id: string | undefined): string =>
                 <div role="status" aria-busy="true"><SkeletonRows :rows="2" :lead="false" description control /></div>
             </RowGroup>
         </template>
-        <RowGroup :label="t(`sandbox.accessServices.title`)">
+        <RowGroup data-setting="access-bots" :label="t(`sandbox.accessServices.title`)">
             <template #actions
                 ><Button
                     v-if="supportsRoute(`services.save`) && !draft"
@@ -150,8 +152,8 @@ const profileName = (id: string | undefined): string =>
                         v-if="profilesAvailable"
                         :model-value="draft.profile ?? ``"
                         :options="profileOptions"
-                        :aria-label="t(`sandbox.accessProfiles.title`)"
-                        :header="t(`sandbox.accessProfiles.title`)"
+                        :aria-label="t(`sandbox.accessServices.access`)"
+                        :header="t(`sandbox.accessServices.access`)"
                         variant="input"
                         @update:model-value="draft.profile = $event || undefined"
                     />
@@ -187,8 +189,8 @@ const profileName = (id: string | undefined): string =>
                             :model-value="service.profile ?? ``"
                             :options="profileOptions"
                             variant="ghost"
-                            :aria-label="t(`sandbox.accessProfiles.title`)"
-                            :header="t(`sandbox.accessProfiles.title`)"
+                            :aria-label="t(`sandbox.accessServices.access`)"
+                            :header="t(`sandbox.accessServices.access`)"
                             :disabled="busy"
                             @update:model-value="(profile: string | undefined) => change(service, { profile: profile || undefined })"
                         />

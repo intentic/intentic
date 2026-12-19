@@ -177,6 +177,16 @@ describe("createDockerStorage", () => {
         expect(engine.asked).toEqual(["GET /v1.42/info", `POST ${RELIEF_PRUNES[0]?.path}`, `POST ${RELIEF_PRUNES[1]?.path}`]);
     });
 
+    test("a short disk never takes a container of a compose stack, stopped or not, nor a volume", () => {
+        const containerStep = RELIEF_PRUNES.find((prune) => prune.gone === "ContainersDeleted");
+        const decoded = decodeURIComponent(containerStep?.path ?? "");
+        expect(decoded).toContain(`"label!":["com.docker.compose.project"]`);
+        expect(decoded).toContain(`"until":["24h"]`);
+        // The card's own clean, which the owner confirms, is the one that takes every stopped container a day old.
+        const cleanStep = CLEAN_PRUNES.find((prune) => prune.gone === "ContainersDeleted");
+        expect(decodeURIComponent(cleanStep?.path ?? "")).not.toContain("label!");
+    });
+
     test("an engine whose data is on another disk than the history volume is not pruned for it", async () => {
         const engine = fakeEngine({ "GET /v1.42/info": { DockerRootDir: "/nonexistent-docker-root" } });
         const docker = createDockerStorage({ processes: running(true), logger: silent, call: engine.call, now: () => NOW });

@@ -1823,7 +1823,7 @@ some link wants it, and enforces the switches ([`device/remote/`](src/device/rem
   ([`remote/watching.ts`](src/device/remote/watching.ts)). An adopted remoted of another build is kept while a sandbox
   watches, as while one listens.
 - **The procedures.** `remoteStart({ device, uplinkToken, mediaKey, iceServers? })` and `remoteStop()`, called by the
-  daemon alone and only on an agent advertising `remote`; `iceServers` (the sandbox's `remoteIceServers` URLs) only to
+  daemon alone and only on an agent advertising `remote`; `iceServers` (the sandbox's ICE server URLs, Cloudflare's public STUN) only to
   one advertising `remote-ice` as well, since the input is strict and an older agent would refuse the call. `remoteStart` is refused as `FORBIDDEN`, naming the six switches, while all
   six are off, and as `PRECONDITION_FAILED`, saying why, when no remoted can be had. Otherwise it writes the link's
   uplink under the next `generation`, starts remoted if it is not running, waits up to 10 s for its status to show the

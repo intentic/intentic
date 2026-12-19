@@ -4,7 +4,7 @@ import { experimentArm } from "@intentic/agent-context/experiments";
 import { coldTrimEligible, sessionBasis, trimDelivery } from "../cold-trim.js";
 import { parseSession } from "../../../providers/claude/claude-session-copy.js";
 import { PROMPT_CACHE_1H_MS, PROMPT_CACHE_5M_MS } from "../prompt-cache.js";
-import { armOf, EXPERIMENTS } from "../../decide/experiments.js";
+import { armOf, EXPERIMENTS, holdoutOverrides } from "../../decide/experiments.js";
 
 const turn: TurnInput = { prompt: "continue", agent: "claude", harness: "native", conversationId: "c", sessionId: "s" };
 const clock = { at: 1000, ttlMs: 300_000 };
@@ -47,13 +47,13 @@ test("eligible conversations stamp either arm; ineligible turns stamp neither", 
     const settings = SandboxSettingsSchema.parse({});
     for (const arm of [true, false]) {
         const id = Array.from({ length: 100 }, (_, i) => `cold-${i}`).find((candidate) => experimentArm("cold-trim", candidate, 0.5) === arm)!;
-        const assigned = armOf(EXPERIMENTS.coldTrim, settings, id);
+        const assigned = armOf(EXPERIMENTS.coldTrim, settings, id, holdoutOverrides("coldTrim=0.5"));
         expect(EXPERIMENTS.coldTrim.stamps(eligible() ? { arm: assigned } : undefined)).toEqual({ coldTrimArm: arm });
         expect(EXPERIMENTS.coldTrim.stamps(eligible({}, 1000) ? { arm: assigned } : undefined)).toEqual({});
     }
     expect(EXPERIMENTS.coldTrim.stamps({ arm: true, cleared: 12 })).toEqual({ coldTrimArm: true, coldTrimmed: 12 });
-    expect(armOf(EXPERIMENTS.coldTrim, SandboxSettingsSchema.parse({ coldTrim: false }), "c")).toBeUndefined();
-    expect(armOf(EXPERIMENTS.coldTrim, SandboxSettingsSchema.parse({ coldTrimHoldout: 0 }), "c")).toBeUndefined();
+    // Held out of nothing, the experiment measures no one: every conversation trims and none is stamped.
+    expect(armOf(EXPERIMENTS.coldTrim, settings, "c", holdoutOverrides("coldTrim=0"))).toBeUndefined();
 });
 
 test("delivery counts cleared results only when the runtime resumes the cold copy", () => {

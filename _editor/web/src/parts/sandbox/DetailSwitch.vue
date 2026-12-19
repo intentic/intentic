@@ -1,16 +1,18 @@
 <script setup lang="ts">
 import { SegmentedControl } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import { computed } from "vue";
-import type { DetailLevel } from "./detailLevel";
+import { computed, inject } from "vue";
+import { type DetailLevel, PAGE_DETAIL } from "./detailLevel";
 
-// The Simple | Advanced pair at the end of a settings section's header line (a Tools section, a computer's access): the
-// same section drawn two ways, so pills rather than tabs (SegmentedControl's own rule). `label` names the section it
-// switches, for a screen reader that meets six of these on one page.
+// The Simple | Advanced pair: the same surface drawn two ways, so pills rather than tabs (SegmentedControl's own rule).
+// `label` names what it switches, for a screen reader that meets several. `page`: the switch of a whole page, drawn
+// beside its title (pageDetail.ts). A section's own switch on a page that has one draws nothing: the page's decides.
 
 const t = useT();
 const level = defineModel<DetailLevel>({ required: true });
-const { label } = defineProps<{ label: string }>();
+const { label, page = false } = defineProps<{ label: string; page?: boolean }>();
+
+const underPage = inject(PAGE_DETAIL, undefined) !== undefined;
 
 const OPTIONS = computed(
     () =>
@@ -22,5 +24,12 @@ const OPTIONS = computed(
 </script>
 
 <template>
-    <SegmentedControl v-model="level" :options="OPTIONS" size="xs" :aria-label="t(`sandbox.agentTools.detailOf`, { section: label })" />
+    <SegmentedControl
+        v-if="page || !underPage"
+        v-model="level"
+        :options="OPTIONS"
+        size="xs"
+        :data-detail-switch="page ? `page` : `section`"
+        :aria-label="t(`sandbox.agentTools.detailOf`, { section: label })"
+    />
 </template>

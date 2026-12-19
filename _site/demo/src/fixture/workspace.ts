@@ -575,7 +575,7 @@ export const WEB_RUN_JSON = `{
 }
 `;
 
-// What the workspace root says it can run, the Run view's long list (opened from the file tree's toolbar ▷): seven
+// What the workspace root says it can run, the Apps view's long list (opened from the file tree's toolbar ▷): seven
 // targets in the sandbox, most with more to say than a line holds, and two that run on the owner's computer, one of them
 // inside Windows Sandbox. Parsed by daemon/settings.ts as the daemon parses the real file.
 export const ROOT_RUN_JSON = `{

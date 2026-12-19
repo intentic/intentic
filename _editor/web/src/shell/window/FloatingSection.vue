@@ -2,7 +2,7 @@
 <script setup lang="ts">
 import { useDevice } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import { computed, onMounted, onUnmounted, useTemplateRef, watch, watchEffect } from "vue";
+import { computed, defineAsyncComponent, onMounted, onUnmounted, useTemplateRef, watch, watchEffect } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { parseFloatingPath } from "@intentic/sandbox-contract/app-routes";
 import { toFloating } from "../../lib/routes/links";
@@ -23,6 +23,11 @@ import { sideDocked } from "../../workbench/side/sideTabs";
 import { shownSideTabs } from "../../workbench/side/sideViews";
 import SidePanel from "../side/SidePanel.vue";
 import FloatingBoard from "./FloatingBoard.vue";
+import { shareLinkAsk } from "../../models/share-links/shareLinkAsk";
+
+// The window's one Share dialog, as the shell draws it in the main window: a popped-out chat's pages, file chips and menus
+// ask it too, and this window has no shell around it.
+const ShareLinkHost = defineAsyncComponent(() => import(`../../features/share-links/ShareLinkHost.vue`));
 
 const route = useRoute();
 const layout = useLayout();
@@ -155,4 +160,5 @@ onUnmounted(() => {
     <div v-else class="flex h-screen w-screen flex-col overflow-hidden">
         <div ref="slot" class="contents"></div>
     </div>
+    <ShareLinkHost v-if="shareLinkAsk" />
 </template>

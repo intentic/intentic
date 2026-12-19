@@ -249,7 +249,7 @@ const legacyRefusal = async (s2s: S2s, contact: string): Promise<string | undefi
     const sender = (await s2s.threads.list()).find((thread) => thread.contact === contact && thread.legacy !== undefined)?.legacy;
     return sender === undefined
         ? undefined
-        : `${sender.sandboxName} runs a build from before contacts, so it takes no messages: answer with \`sandboxes send ${sender.sandboxName}\` from a conversation acting for ${sender.person}, which goes there as a drop`;
+        : `${sender.sandboxName} runs a build from before contacts, so it takes no messages: answer with \`contacts send ${sender.sandboxName}\` from a conversation acting for ${sender.person}, which goes there as a drop`;
 };
 
 const takeFiles = async (s2s: S2s, deps: MessagesRouteDeps, c: Context<AppEnv>, thread: ThreadRecord | Response): Promise<Response> => {

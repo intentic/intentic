@@ -2,43 +2,27 @@
 import { computed } from "vue";
 import { type Tip, toneWash } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import { commitPercent } from "./numberInputs";
 import type { Outcome, ResultRow, ResultTable } from "./experimentReadings";
 import { formatCompact, formatCount, formatDayMonth, formatFixed, formatPercent } from "@intentic/ui/format";
 
-// The measured half of a setting that holds some of its work back for comparison (the project map, the field notes,
-// the guidance form, the output cleaners). One table, every reading a row of the same shape: what it counts, each
+// The measured half of a feature that holds some of its work back for comparison (the project map, the output cleaners). One table, every reading a row of the same shape: what it counts, each
 // group's average, and the change. A clear difference is always in the last column, in the same colour, whichever
 // reading found it. The statistics behind a row (its likely range, the samples it stands on) are a hover away.
 // A row with no answer yet shows no averages: two figures side by side read as a result whatever colour they are, and on
 // 16 conversations against 19 one long session moved a mean from 36 to 84. It says how far along it is instead. When a
 // comparison restarts, the last one that answered stands under it, with its dates, until the new one finds a change or
 // stands on as many samples: "No clear difference" on 58 first turns had replaced a 47% drop measured on 1,068.
-// The comparison share closes the block because it configures the method, not the setting.
+// How many conversations are held out is the sandbox's own to decide, so nothing here sets it.
 
 const t = useT();
 
-const {
-    table,
-    percent,
-    note,
-    onLabel,
-    offLabel,
-    disabled = false,
-} = defineProps<{
+const { table, onLabel, offLabel } = defineProps<{
     /** Undefined until the daemon has an experiment to report. */
     table: ResultTable | undefined;
-    /** Share of work held back for comparison, 0-100. */
-    percent: number;
-    /** Finishes the sentence the percent box starts: "10% of conversations start without the map". */
-    note: string;
-    /** Column heads in the reader's words: "With map" / "Without", "Short" / "Long". */
+    /** Column heads in the reader's words: "With map" / "Without", "Cleaned" / "Raw". */
     onLabel: string;
     offLabel: string;
-    disabled?: boolean;
 }>();
-
-const emit = defineEmits<{ commit: [fraction: number] }>();
 
 // A share is said as a percentage of the sample, a token count compactly, any other count per sample to a tenth.
 const average = (value: number | undefined, row: ResultRow): string => {
@@ -260,25 +244,5 @@ const anyEarly = computed<boolean>(() => lines.value.some((line) => line.early))
 
         <!-- What a setting can say about its table that is not a row of it, such as whether its treatment was taken up. -->
         <slot name="note" />
-
-        <!-- The holdout as the sentence it is: a label naming it as a setting, then the box, then `note`. Unfilled,
-             unlike a form's fields, so the one input in a block of figures does not read as the loudest figure. -->
-        <p class="flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-line-subtle pt-3 text-xs text-muted">
-            <span class="text-subtle">{{ t(`sandbox.measurementPanel.comparisonGroup`) }}</span>
-            <span class="ui-field-shell inline-flex items-center gap-0.5 bg-transparent px-1.5 py-0.5">
-                <input
-                    type="number"
-                    min="0"
-                    max="100"
-                    :value="percent"
-                    :disabled="disabled"
-                    :aria-label="t(`sandbox.measurementPanel.controlGroupPercentage`)"
-                    class="field-bare w-7 p-0 text-right text-xs tabular-nums"
-                    @change="(event: Event) => commitPercent(event, percent, (fraction: number) => emit(`commit`, fraction))"
-                />
-                <span class="text-2xs text-subtle">%</span>
-            </span>
-            {{ note }}
-        </p>
     </div>
 </template>

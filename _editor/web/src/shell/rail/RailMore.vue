@@ -22,6 +22,8 @@ const pins = useRailPins();
 // Plain words gave the rail's + to a new conversation; what it used to open is a row here, for whoever may open it.
 const { maker } = useAudience();
 const connects = useHeldDoor(`capabilities.list`);
+// The Connections page, its Devices filter (an address of its own) included.
+const onConnections = computed(() => isPage(route, `capabilities`) || isPage(route, `devices`));
 const isNavActive = (to: string): boolean => routeShows(route, to);
 
 // Every offRail section, as real links (so click behaviors work), sorted alphabetically rather than by
@@ -130,11 +132,11 @@ const keepOnRail = (tile: SectionTile): void => {
                 :to="here(page.capabilities())"
                 data-tile="capabilities"
                 class="ui-row-select flex min-w-0 items-center gap-2 rounded-md px-2 py-1 text-xs text-content"
-                :class="{ 'ui-row-select-on': isPage(route, `capabilities`) }"
+                :class="{ 'ui-row-select-on': onConnections }"
                 @click="dismissMore"
             >
                 <span class="flex h-5 w-5 shrink-0 items-center justify-center" data-select-glyph>
-                    <RailIcon section="capabilities" class="text-base" :class="isPage(route, `capabilities`) ? 'text-link' : 'text-muted'" />
+                    <RailIcon section="capabilities" class="text-base" :class="onConnections ? 'text-link' : 'text-muted'" />
                 </span>
                 <span class="min-w-0 flex-1 truncate" data-select-title>{{ t(`shell.words.addCapability`) }}</span>
             </RouterLink>

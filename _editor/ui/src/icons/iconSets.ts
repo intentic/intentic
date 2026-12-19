@@ -99,6 +99,7 @@ export const ICONS = {
     history: STATUS_GLYPHS[`history`],
     home: NAVIGATION_GLYPHS[`home`],
     image: OBJECT_GLYPHS[`image`],
+    inbox: NAVIGATION_GLYPHS[`inbox`],
     "info-circle": STATUS_GLYPHS[`info-circle`],
     issue: OBJECT_GLYPHS[`issue`],
     infrastructure: NAVIGATION_GLYPHS[`infrastructure`],

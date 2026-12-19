@@ -63,6 +63,13 @@ describe(`where it stands, beside the update button`, () => {
         expect(status).toMatchObject({ tone: `consent`, title: `This update waits for you`, answer: undefined, lines: [] });
     });
 
+    // (2026-12-19) Secure keeps asking: guardrails that ask before a restart make every update the owner's press.
+    it(`guardrails that ask before a restart make every update wait for the owner, and offer no pause`, () => {
+        const status = autoUpdateStatus({ auto: waiting({ holds: [{ kind: `guardrails` }, { kind: `agents`, names: [`LEDGERLY`] }] }), downloading: false, me: ME, now: NOW });
+        expect(status).toMatchObject({ tone: `consent`, icon: `shield`, title: `This update waits for you`, answer: undefined, lines: [] });
+        expect(status?.detail).toContain(`Your guardrails ask before the sandbox restarts`);
+    });
+
     it(`says the last try's words while it waits to try again`, () => {
         const status = autoUpdateStatus({ auto: waiting({ failure: `Not enough free disk space.`, holds: [{ kind: `retry`, until: NOW + 60_000 }] }), downloading: false, me: ME, now: NOW });
         expect(status?.failure).toBe(`Not enough free disk space.`);

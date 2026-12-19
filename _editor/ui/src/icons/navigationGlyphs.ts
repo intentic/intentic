@@ -27,6 +27,10 @@ export const NAVIGATION_GLYPHS = {
         outline: `M10 7h10 M10 17h10 M3 16l2 2 3-4`,
         solid: `m5 4 3 3-3 3-3-3Z`,
     },
+    // A tray with a cut lip, where what was found in the work lands: the Inbox of findings.
+    inbox: {
+        outline: `M3 13 6 4h12l3 9v6l-2 2H5l-2-2Z M3 13h5l1 3h6l1-3h5`,
+    },
     // Three stages along one continuous run, distinct from a workflow's fork.
     pipelines: {
         outline: `M7 6h10v3 M17 15v3H7 M3 6l2-3 2 3-2 3Z M15 12l2-3 2 3-2 3Z M3 18l2-3 2 3-2 3Z`,

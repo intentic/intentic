@@ -71,7 +71,7 @@ const VISIBLE_REQUESTS = new Map<string, Allowed>([
         `daemon ALL /x/*`,
         {
             most: 60,
-            why: `Pipelines' CI runs, its badge's 60 s backstop (pipelines/src/ciAttention.ts): nothing local observes the CI provider, so the timer is the whole feed; it stops while hidden`,
+            why: `Pipelines' CI runs, its badge's 60 s backstop (pipelines/src/attention/ciAttention.ts): nothing local observes the CI provider, so the timer is the whole feed; it stops while hidden`,
             pragma: EXTENSION_BACKSTOP,
         },
     ],

@@ -1,7 +1,7 @@
 import type { z } from "zod";
 import type { ManifestProblem } from "./manifest-problems.js";
 
-// A misspelled key (e.g. `hashlineEdit`) parses fine: Zod silently drops what a schema doesn't declare, so the feature
+// A misspelled key (e.g. `workspaceMapp`) parses fine: Zod silently drops what a schema doesn't declare, so the feature
 // stays off with no visible failure. Schemas stay loose rather than strict, since strict would also reject a manifest
 // legitimately written by a newer build; the typo is reported instead.
 

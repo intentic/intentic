@@ -467,8 +467,8 @@ export const NORMAL_QUIET: BuildOutputQuiet = {
 // Under disk pressure or a person's press, every settled checkout qualifies; the order decides which goes first.
 export const NO_QUIET: BuildOutputQuiet = { quietMs: 0, landedQuietMs: 0 };
 
-// The sweep's clock as the settings set it (`buildOutputIdleHours`); a landed card's and the incremental caches' hour
-// stays an hour, unless the owner asked for less than that for everything.
+// The sweep's clock for a given idle time (NORMAL_QUIET is six hours; the setting `buildOutputIdleHours` that named another
+// went on 2026-12-19); a landed card's and the incremental caches' hour stays an hour, unless it is asked for less than that.
 export const quietOfSettings = (idleHours: number): BuildOutputQuiet => {
     const quietMs = idleHours * 60 * 60 * 1000;
     return {

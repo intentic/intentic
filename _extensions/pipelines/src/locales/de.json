@@ -20,7 +20,11 @@
         "push": "Fix gelandet: committen und pushen",
         "releaseAgain": "Fix gelandet: neu releasen, um ihn zu prüfen",
         "outside": "braucht einen Schritt außerhalb des Repositorys",
-        "stalled": "Fix gepusht, nichts prüft ihn"
+        "stalled": "Fix gepusht, nichts prüft ihn",
+        "branchFails": "{branch} schlägt fehl",
+        "workflowFails": "{workflow} schlägt auf {branch} fehl",
+        "releaseFails": "Release {branch} fehlgeschlagen",
+        "runGone": "Dieser Lauf steht nicht mehr auf dem Board. Öffne Pipelines, um ihn dort zu reparieren."
     },
     "mainFailure": {
         "autoFixAgent": "Auto-Reparatur-Agent",

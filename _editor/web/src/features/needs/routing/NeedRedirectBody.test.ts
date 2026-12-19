@@ -74,7 +74,7 @@ const mount = (subject: RedirectNeed = SUBJECT) => {
     };
 };
 
-const sendButton = (el: HTMLElement) => [...el.querySelectorAll(`button`)].find((button) => button.textContent?.trim() === `Send to ops`);
+const sendButton = (el: HTMLElement) => [...el.querySelectorAll(`button`)].find((button) => button.textContent?.trim() === `Send on to ops as me`);
 
 const settle = async (): Promise<void> => {
     await nextTick();

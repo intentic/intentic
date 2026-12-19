@@ -25,7 +25,7 @@ export const stopperName = (caller: string, why: z.infer<typeof StopWhySchema>):
     const fromView = caller === RUN_VIEW;
     switch (why) {
         case "replace":
-            return fromView ? "Run pressed again in the Run view (its new build replaced it)" : `\`devices run\` from ${caller}, whose new build replaced it`;
+            return fromView ? "Run pressed again in the Apps view (its new build replaced it)" : `\`devices run\` from ${caller}, whose new build replaced it`;
         case "interrupt":
             return fromView ? "Ctrl+C in its Run terminal" : `Ctrl+C in \`devices\` from ${caller}`;
         case "stop":

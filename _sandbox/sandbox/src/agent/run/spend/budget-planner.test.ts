@@ -6,7 +6,6 @@ import {
     type ServiceFacts,
     serviceStates,
 } from "@intentic/sandbox-contract/models/plan-pools";
-import { SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
 import { opt } from "../../../opt.js";
 import type { RunOut, RunOuts } from "../../../usage/run-outs.js";
 import { beginPulse, endPulse, resetTurnPulses } from "../turn/turn-pulse.js";
@@ -51,7 +50,7 @@ const judged = (readings: readonly ServiceFacts[], model: string = OPUS, at: num
     }));
 };
 
-const deps = (settings: Record<string, unknown> = {}): PlannerDeps => ({
+const deps = (): PlannerDeps => ({
     burnRates: {
         ready: async () => {},
         tokensPerPoint: (_provider, _account, id) => (id === "plan:5h" ? 1.1 * M : 9.3 * M),
@@ -60,7 +59,6 @@ const deps = (settings: Record<string, unknown> = {}): PlannerDeps => ({
         turnEnded: async () => {},
     },
     runOuts: { read: async () => ({}), record: async () => {} },
-    sandboxSettings: { get: async () => SandboxSettingsSchema.parse(settings) },
 });
 
 const running = (conversationId: string, account: string): void =>

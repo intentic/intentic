@@ -243,9 +243,10 @@ const planRefused = computed(() => offer.value.planRefused);
 const offering = computed(() => offer.value.offering);
 // The previous version stays parked for a day only where `ic` does the swap: not hosted, under a deploy or under Compose.
 const throughIc = computed(() => offer.value.throughIc);
-// UPDATES THAT TAKE THEMSELVES. Where the daemon can (self-hosted, through the machine's ic), a downloaded update waits
-// for a quiet moment and installs by itself (UpdateAutoStatus says when, and what it waits for); the gold button stays,
-// as "Update now", for whoever would rather not wait. The switch says whether it does any of that.
+// UPDATES THAT TAKE THEMSELVES. Where the daemon can (self-hosted, through the machine's ic; hosted,
+// through the platform), a ready update waits for a quiet moment and installs by itself (UpdateAutoStatus says when, and
+// what it waits for); the gold button stays, as "Update now", for whoever would rather not wait. The switch says whether
+// it does any of that.
 const { auto, served: autoServed } = useAutoUpdate();
 const autoOn = computed(() => auto.value?.enabled === true);
 const autoPaused = computed(() => autoOn.value && auto.value?.pausedUntil !== undefined && auto.value.pausedUntil > Date.now());
@@ -420,7 +421,7 @@ const finePrint = computed(
                                 <!-- Own block so the column's stretch doesn't draw the button at full width. -->
                                 <div v-if="isOwner">
                                     <Button
-                                        :label="t(`sandbox.sandboxUpdateCard.restartUpdate`)"
+                                        :label="autoOn ? t(`sandbox.autoUpdate.updateNow`) : t(`sandbox.sandboxUpdateCard.restartUpdate`)"
                                         tier="loud"
                                         gilded
                                         :loading="restarting"
@@ -453,7 +454,7 @@ const finePrint = computed(
                          card turns to the restart by itself once it is in, and, when updates take themselves, when this one
                          will and what it is politely waiting for. -->
                     <UpdateDownloadProgress v-if="isDownloading" :step="downloadStep(preparing)" :percent="downloadPercent(preparing)" :version="latest" />
-                    <UpdateAutoStatus v-if="throughIc && (isDownloading || slug)" :downloading="isDownloading" />
+                    <UpdateAutoStatus v-if="(throughIc && (isDownloading || slug)) || hosted" :downloading="isDownloading" />
                     <!-- Only the restart costs a turn, and only a press starts one: never said under a download that interrupts
                          nothing, nor when the update takes itself, which lists the agents it waits for and never cuts them. -->
                     <p v-if="midTurn > 0 && !isDownloading && !autoOn" class="flex items-start gap-1.5 text-2xs text-warning">

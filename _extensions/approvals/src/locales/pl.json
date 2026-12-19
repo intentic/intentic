@@ -16,7 +16,7 @@
         "waiting": "Czeka"
     },
     "approvalsView": {
-        "approvals": "Zatwierdzenia",
+        "approvals": "Posty i działania",
         "approve": "Zatwierdź",
         "approve2": "Zatwierdź {count}",
         "approveAll": "Zatwierdź wszystkie ({count})",
@@ -98,7 +98,19 @@
         "approveWithPasskeyItem": "Zatwierdź {item} swoim kluczem dostępu",
         "passkeyNotUsed": "Nie użyto klucza dostępu, więc nie zostało zatwierdzone.",
         "passkeyUnsupported": "Ta przeglądarka nie obsługuje kluczy dostępu. Zatwierdź w przeglądarce, która je obsługuje.",
-        "passkeyNoneHeld": "Nie masz jeszcze klucza dostępu w tym sandboxie. Dodaj go w sekcji Dostęp, a potem zatwierdź."
+        "passkeyNoneHeld": "Nie masz jeszcze klucza dostępu w tym sandboxie. Dodaj go w sekcji Dostęp, a potem zatwierdź.",
+        "seeEverythingWaiting": "Zobacz wszystko, co na Ciebie czeka"
+    },
+    "asks": {
+        "post": "Post",
+        "action": "Działanie",
+        "files": "Pliki",
+        "holdNote": "Zatwierdzenie zaczyna 10-sekundowe wstrzymanie, które możesz odwołać w Postach i działaniach.",
+        "failedNoReason": "Uruchomienie nie podało powodu.",
+        "hooksTitle": "Pozwól działać {count} hookowi Claude Code | Pozwól działać {count} hookom Claude Code | Pozwól działać {count} hookom Claude Code",
+        "hooksNote": "Dopóki się nie zgodzisz, tury działają z wyłączonymi hookami.",
+        "unreadableTitle": "Nie da się odczytać {count} pliku zatwierdzeń | Nie da się odczytać {count} plików zatwierdzeń | Nie da się odczytać {count} plików zatwierdzeń",
+        "ledgerTitle": "Nie da się odczytać zapisu zatwierdzonych hooków"
     },
     "bulk": {
         "approving": "Zatwierdzanie {count} elementu | Zatwierdzanie {count} elementów | Zatwierdzanie {count} elementów",
@@ -108,7 +120,7 @@
         "refusedItem": "{item}: {reason}"
     },
     "extension": {
-        "approvals": "Zatwierdzenia"
+        "approvals": "Posty i działania"
     },
     "hookSetBody": {
         "actsOn": "Działa przy",

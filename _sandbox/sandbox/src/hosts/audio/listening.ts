@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import {
+    AUDIO_MAX_LISTEN_MINUTES,
     type AudioSettings,
     type ListeningSession,
     type ListeningStopReason,
@@ -92,7 +93,6 @@ interface Running {
     recording: Promise<void>;
     listener: Listener | undefined;
     readonly cancelTimer: () => void;
-    readonly keepRecordingsDays: number;
     readonly heard: ((text: string) => boolean) | undefined;
     readonly recent: TranscriptSegment[];
     lastWakeAt: number | undefined;
@@ -190,7 +190,7 @@ const sessionOf = (state: State, input: ListenStartInput, by: ListenBy, settings
     const now = state.now();
     const id = sessionIdOf(now);
     const language = input.language ?? settings.language;
-    const minutes = Math.min(input.maxMinutes ?? settings.maxListenMinutes, settings.maxListenMinutes);
+    const minutes = Math.min(input.maxMinutes ?? AUDIO_MAX_LISTEN_MINUTES, AUDIO_MAX_LISTEN_MINUTES);
     return {
         id,
         source: input.source,
@@ -324,7 +324,6 @@ const begin = async (state: State, input: ListenStartInput, by: ListenBy): Promi
         recording: Promise.resolve(),
         listener: undefined,
         cancelTimer: state.timer(Date.parse(session.endsAt) - state.now(), () => void stop(state, session.id, "time-limit", SYSTEM)),
-        keepRecordingsDays: settings.keepRecordingsDays,
         heard: input.wakeOn === undefined ? undefined : phraseMatcher(input.wakeOn),
         recent: [],
         lastWakeAt: undefined,
@@ -355,17 +354,6 @@ const bounded = (state: State, work: Promise<void>, ms: number): Promise<void> =
         });
     });
 
-// The recording a session kept, removed where the owner keeps none past its stop.
-const settleRecording = async (state: State, running: Running): Promise<string | undefined> => {
-    const path = running.session.recordingPath;
-    if (path === undefined || running.keepRecordingsDays > 0) {
-        return path;
-    }
-    await persist(state, running.session.id, state.deps.files.removeRecording(running.session.id));
-    await append(state, running, { type: "note", at: iso(state.now()), text: "The recording was removed as the session stopped (audio.keepRecordingsDays is 0)." });
-    return undefined;
-};
-
 const finish = async (state: State, running: Running, reason: ListeningStopReason, actor: AuditActor, message: string | undefined): Promise<ListeningSession> => {
     const { id } = running.session;
     running.cancelTimer();
@@ -377,11 +365,9 @@ const finish = async (state: State, running: Running, reason: ListeningStopReaso
     }
     await running.recording;
     const recorded = running.session.recordingPath !== undefined;
-    const recordingPath = await settleRecording(state, running);
     const at = iso(state.now());
     await append(state, running, { type: "stopped", at, reason, ...opt("message", message) });
-    const { recordingPath: _kept, ...rest } = running.session;
-    const session: ListeningSession = { ...rest, state: "stopped", stoppedAt: at, stopReason: reason, ...opt("recordingPath", recordingPath) };
+    const session: ListeningSession = { ...running.session, state: "stopped", stoppedAt: at, stopReason: reason };
     await persist(state, id, state.deps.files.writeSession(session));
     running.session = session;
     state.running.delete(id);
@@ -465,19 +451,14 @@ const read = async (state: State, id: string, ask: Omit<TranscriptReadInput, "id
 const LEFT_RUNNING = "The sandbox restarted while this session was listening, and a session is not resumed across a restart: start a new one to listen on.";
 
 // One session a previous daemon left running, stopped as of now.
-const recoverOne = async (state: State, session: ListeningSession, keepRecordingsDays: number): Promise<void> => {
+const recoverOne = async (state: State, session: ListeningSession): Promise<void> => {
     const { files } = state.deps;
     const at = iso(state.now());
     const segments = (await files.events(session.id)).filter((event) => event.type === "segment" && event.final).length;
-    const dropRecording = session.recordingPath !== undefined && keepRecordingsDays === 0;
-    if (dropRecording) {
-        await files.removeRecording(session.id);
-    }
     await files.append(session.id, { type: "stopped", at, reason: "error", message: LEFT_RUNNING });
-    const { recordingPath, ...rest } = session;
-    const stopped: ListeningSession = { ...rest, state: "stopped", stoppedAt: at, stopReason: "error", segments, ...opt("recordingPath", dropRecording ? undefined : recordingPath) };
+    const stopped: ListeningSession = { ...session, state: "stopped", stoppedAt: at, stopReason: "error", segments };
     await files.writeSession(stopped);
-    auditStop(state, stopped, { kind: "system", reason: "daemon restart" }, recordingPath !== undefined);
+    auditStop(state, stopped, { kind: "system", reason: "daemon restart" }, session.recordingPath !== undefined);
 };
 
 const recover = async (state: State): Promise<string[]> => {
@@ -485,11 +466,10 @@ const recover = async (state: State): Promise<string[]> => {
     if (left.length === 0) {
         return [];
     }
-    const { keepRecordingsDays } = await state.deps.settings();
     const recovered: string[] = [];
     for (const session of left) {
         try {
-            await recoverOne(state, session, keepRecordingsDays);
+            await recoverOne(state, session);
             recovered.push(session.id);
         } catch (error) {
             state.deps.logger.warn({ err: error, session: session.id }, "listening: a session left running could not be marked stopped");
@@ -512,7 +492,7 @@ const expire = async (state: State, what: "transcripts" | "recordings", before: 
         await files.removeRecording(session.id);
         const { recordingPath: _gone, ...rest } = session;
         await files.writeSession(rest);
-        await files.append(session.id, { type: "note", at: iso(state.now()), text: "The recording was removed by the audio.keepRecordingsDays setting." });
+        await files.append(session.id, { type: "note", at: iso(state.now()), text: "The recording was removed once it was past its keeping time." });
     }
     if (old.length > 0) {
         notify(state);

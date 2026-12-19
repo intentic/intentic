@@ -5,7 +5,7 @@ One person is in several sandboxes: their own, and others where they were given 
 ```mermaid
 flowchart LR
     subgraph A["Sending sandbox"]
-      cli["projects report · claim"] --> outbox(["outbox<br/>retried for a week"])
+      cli["contacts report · projects claim"] --> outbox(["outbox<br/>retried for a week"])
     end
     platform(["Platform<br/>directory + notary"])
     subgraph B["Receiving sandbox"]
@@ -22,7 +22,7 @@ A report is keyed on the sending sandbox's owner and the project's claim. Everyt
 
 The outbox, the pairings and the inbox are on the history volume, out of the agents' reach.
 
-**Messages first (2026-11-27).** Where both sandboxes speak `s2s/1` (the target answers `GET /s2s/identity`), a report and a drop travel as messages between contacts: the platform still says which sandbox claims a project and where it is, and introduces the two once for reports, and nothing after. A person's route pairing becomes their own person-scoped contact by itself, and a new one is made as a contact. What this page describes stays for a sandbox from before, and its doors keep answering one: the pass-admitted `/account/*` doors are kept only for daemons that do not speak `s2s/1` (2026-11-27).
+**Messages first (2026-11-27).** Where both sandboxes speak `s2s/1` (the target answers `GET /s2s/identity`), a report and a drop travel as messages between contacts: the platform still says which sandbox claims a project and where it is, and introduces the two once for reports, and nothing after. A person's route pairing becomes their own person-scoped contact by itself, and a new one is made as a contact. What this page describes stays for a sandbox from before, and its doors keep answering one: the pass-admitted `/account/*` doors are kept only for daemons that do not speak `s2s/1` (2026-11-27). Since 2026-12-19 an agent reaches all of it through one command, `contacts` (`send`, `task`, `report`, `forward`; [links.md](links.md)), the older names running it.
 
 The daemon's side is [`account-routing/`](../../_sandbox/sandbox/src/account-routing) (the outbox, the pass-admitted doors and the checks they share in [`admit-route.ts`](../../_sandbox/sandbox/src/account-routing/admit-route.ts), the pairings, drops, reads and redirects) and, for a task handed on as a person, [`person-tasks.ts`](../../_sandbox/sandbox/src/links/person-tasks.ts). The platform's directory and route are [`projects/`](../../_platform/api/src/projects), the pass and its scopes [`sandbox-pass.ts`](../../_shared/sandbox-contract/src/protocol/doors/sandbox-pass.ts), and shared run-outs [`pool-signals.ts`](../../_sandbox/sandbox/src/agent/providers/accounts/pool-signals.ts) with the platform's [`pool-signals.routes.ts`](../../_platform/api/src/pool-signals/pool-signals.routes.ts).
 
@@ -44,7 +44,7 @@ The daemon's side is [`account-routing/`](../../_sandbox/sandbox/src/account-rou
 - **A misdirected message goes on by the person's press, never by the agent** (2026-11-25). Two alternatives were rejected:
   - Forwarding it on the agent's word, as a task routed as the person (`delegate(to)`). It would arrive over there as an agent's words and stay a child of the wrong conversation, with its report coming back here. Making it arrive as the person's words instead would let any agent, a misled one included, speak as them in every sandbox they are in.
   - Prefilling the composer over there and leaving the send to a second press. The card already shows the words verbatim, so a second press adds nothing. The owner chose one press.
-- **Redirect capability.** Turn guidance names `agents redirect`, which prepares a card for the owner to send the original message to another sandbox.
+- **Redirect capability.** Turn guidance names `contacts forward` (once `agents redirect`, still an alias), which prepares a card for the person to send their original message on to another of their sandboxes, as them.
 - **No `operate` over a person route.** Operating a sandbox is a link's term, set by that sandbox's owner, so neither a person route nor the contact a pairing becomes carries it.
 - **Fleet keeps its own token** (2026-11-24). Moving the `fleet` card to a grant checked with the connect token would let anyone holding that token and the grantor's address make and remove sandboxes, against the deliberate split between the two credentials ([capabilities.md](capabilities.md#credentials)).
 

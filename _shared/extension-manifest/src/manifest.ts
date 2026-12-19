@@ -290,6 +290,10 @@ const neededHoldings = (manifest: z.infer<typeof ManifestShape>, ctx: z.Refineme
     if (needs.length > 0 && tools?.perCard !== undefined) {
         ctx.addIssue({ code: "custom", path: ["contributes", "tools", "needs"], message: "tools.needs is for a server with no card: a perCard server mounts only with its card already" });
     }
+    // (2.81.0) The one inbox server joins extensions' findings; a card's own server has no findings of the extension's.
+    if (tools?.inbox !== undefined && tools.perCard !== undefined) {
+        ctx.addIssue({ code: "custom", path: ["contributes", "tools", "inbox"], message: "tools.inbox is for a server with no card: the inbox joins an extension's findings, not a card's" });
+    }
     const cards = new Set((manifest.contributes?.capabilities ?? []).filter((card) => card.kind === "cli").map((card) => card.id));
     const turn = new Set<string>(manifest.permissions?.turn ?? []);
     for (const [index, need] of needs.entries()) {

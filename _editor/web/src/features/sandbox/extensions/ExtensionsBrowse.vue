@@ -24,7 +24,7 @@ import { extensionBusy } from "./extensionWork";
 import { INSTALLS, type InstallVerb, installedSentence, installOutcome, installsInFlight } from "./installsInFlight";
 import { useT } from "@intentic/ui/i18n";
 
-// Browse: what other people have published, the other half of the Extensions section, drawn as the Capabilities catalog
+// Browse: what other people have published, the other half of the Extensions section, drawn as the Connections catalog
 // is: tiles in a grid grouped under section labels, and a picked listing opened where the grid stood (DiscoverDetail),
 // with the way back named after this list. Search and pills are owned by SandboxExtensions.vue and passed in as
 // `query`/`trust`. Shows no manifest, since the code hasn't been cloned yet; it states who vouched for it, what the scan

@@ -1,4 +1,5 @@
 import { isAbsolute, join } from "node:path";
+import { NIGHT_AWAY_MINUTES } from "@intentic/sandbox-contract/schemas/night-hours";
 import type { AgentReply } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import { type AskQuestion, sharedOwnWords } from "@intentic/sandbox-contract/events/requests";
 
@@ -31,37 +32,44 @@ const labelOf = (question: AskQuestion): string => question.header || question.q
 // What the agent reads when night hours answered for the owner (agent/night): the night first, so it never mistakes the
 // pick for one a person made, then what to do with it. Both open the same way, which is how parseAnswers tells them.
 const NIGHT_OPENING = "Nobody answered: it is the owner's night";
-const nightHead = (until: string): string =>
-    `${NIGHT_OPENING} (their night hours run until ${until} on the sandbox's clock) and nobody is at the editor, so`;
+// Nobody at the editor for half an hour is night too, with no hour it ends at: the head says so in words parseNight reads back.
+const NIGHT_AWAY = `nobody has been at the editor for ${String(NIGHT_AWAY_MINUTES)} minutes and their night hours are on`;
+// What `until` reads as for such a night rebuilt from stored text, which does not carry it: the mark says `away`, and
+// `until` says nothing then.
+const AWAY_UNTIL = "00:00";
+const nightHead = (until: string, away: boolean): string =>
+    away ? `${NIGHT_OPENING} (${NIGHT_AWAY}), so` : `${NIGHT_OPENING} (their night hours run until ${until} on the sandbox's clock) and nobody is at the editor, so`;
 const NIGHT_PICKED_TAIL =
     'Carry on with it, keep the choice easy to undo, and list it in your final message under "Decided while you slept", so they can overturn it in the morning.';
 const NIGHT_SAVED = "this question is kept for the morning instead of waiting on them";
 
 /** The answer night hours give a question kept for the morning: also what a runtime handed answers verbatim reads. */
-export const nightSavedWords = (until: string): string =>
-    `${nightHead(until)} ${NIGHT_SAVED}. Do not decide it yourself: finish everything that does not depend on the answer, ` +
+export const nightSavedWords = (until: string, away = false): string =>
+    `${nightHead(until, away)} ${NIGHT_SAVED}. Do not decide it yourself: finish everything that does not depend on the answer, ` +
     "leave the rest as it is, and end your turn with this question and your recommendation at the top of your final message.";
 
 /** One line a runtime that hands picks over as they are adds beside them, so its agent knows who chose (codex-agent.ts). */
-export const nightPickedNote = (until: string): string => `${nightHead(until)} the sandbox picked the option you recommended. ${NIGHT_PICKED_TAIL}`;
+export const nightPickedNote = (until: string, away = false): string => `${nightHead(until, away)} the sandbox picked the option you recommended. ${NIGHT_PICKED_TAIL}`;
 
-const nightPicked = (questions: readonly AskQuestion[], answers: Readonly<Record<string, readonly string[]>>, until: string): string => {
+const nightPicked = (questions: readonly AskQuestion[], answers: Readonly<Record<string, readonly string[]>>, until: string, away: boolean): string => {
     const lines = questions.map((question) => {
         const picks = answers[question.question] ?? [];
         return `- ${labelOf(question)}: ${picks.length > 0 ? picks.join(PICK_SEPARATOR) : NO_ANSWER}`;
     });
-    return `${nightHead(until)} the sandbox answered for them with the option you recommended:\n${lines.join("\n")}\n\n${NIGHT_PICKED_TAIL}`;
+    return `${nightHead(until, away)} the sandbox answered for them with the option you recommended:\n${lines.join("\n")}\n\n${NIGHT_PICKED_TAIL}`;
 };
 
 // A night answer read back from what it wrote, for a session rebuilt from stored text.
 const parseNight = (questions: readonly AskQuestion[], requestId: string, text: string): QuestionReply | undefined => {
-    const until = /run until (\d{2}:\d{2})/.exec(text)?.[1];
+    const away = text.includes(NIGHT_AWAY);
+    const until = /run until (\d{2}:\d{2})/.exec(text)?.[1] ?? (away ? AWAY_UNTIL : undefined);
     if (until === undefined) {
         return undefined;
     }
+    const mark = (outcome: "picked" | "saved"): NonNullable<QuestionReply["night"]> => (away ? { outcome, until, away } : { outcome, until });
     if (text.includes(NIGHT_SAVED)) {
-        const words = nightSavedWords(until);
-        return { kind: "question", requestId, answers: Object.fromEntries(questions.map((question) => [question.question, [words]])), night: { outcome: "saved", until } };
+        const words = nightSavedWords(until, away);
+        return { kind: "question", requestId, answers: Object.fromEntries(questions.map((question) => [question.question, [words]])), night: mark("saved") };
     }
     const answers: Record<string, string[]> = {};
     for (const question of questions) {
@@ -71,7 +79,7 @@ const parseNight = (questions: readonly AskQuestion[], requestId: string, text: 
             answers[question.question] = picks === NO_ANSWER ? [] : picks.split(PICK_SEPARATOR);
         }
     }
-    return { kind: "question", requestId, answers, night: { outcome: "picked", until } };
+    return { kind: "question", requestId, answers, night: mark("picked") };
 };
 
 // Paths ride the reply workspace-relative (as the composer uploads them); the model is handed them absolute, against
@@ -90,7 +98,8 @@ export const formatAnswers = (questions: readonly AskQuestion[], reply: Question
     }
     const answers = reply.answers;
     if (reply.night !== undefined) {
-        return reply.night.outcome === "saved" ? nightSavedWords(reply.night.until) : nightPicked(questions, answers, reply.night.until);
+        const { outcome, until, away } = reply.night;
+        return outcome === "saved" ? nightSavedWords(until, away === true) : nightPicked(questions, answers, until, away === true);
     }
     const note = answerFiles(questions, reply).length > 0 ? `\n\n${ATTACHED_NOTE}` : "";
     const words = sharedOwnWords(questions, answers);

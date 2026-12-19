@@ -1,52 +1,23 @@
 import { t } from "@intentic/ui/i18n";
 import type { MenuItem } from "primevue/menuitem";
 import { computed, type Ref, ref } from "vue";
-import { useTier } from "../../../../client/sandbox/useTier";
-import { useAccess } from "../../../../client/sandbox/access/useAccess";
-import { supportsRoute } from "../../../../client/sandbox/useDaemonRoutes";
-import { agentWork } from "../../../../models/fleet/agentActions";
-import { startOperation } from "../../../../workbench/operations/operations";
-import { downloadBundle } from "../session/agentBundle";
-import { askConversationShare } from "../../../../models/share-links/shareLinkAsk";
-import { changesToRead, drillTarget, reviewAction } from "../../../../models/agent-status/agentStatus-attention";
 import { unregistered } from "../../../../models/agent-status/agentStatus-standing";
-import {
-    type AgentMenuActions,
-    type AgentMenuFacts,
-    AUTO_APPROVE_ROUTE,
-    autoApproveRows,
-    copySessionName,
-    filingRows,
-    freshRows,
-    joinGroups,
-    landRows,
-    pressAutoApprove,
-    sessionNameRows,
-    stopAllRows,
-    watchRows,
-} from "../../../../models/fleet/presses/agentMenu";
-import { pressStopFamily } from "../../../../models/fleet/presses/familyStop";
+import { type AgentMenuActions, type AgentMenuFacts, agentMenuItems } from "../../../../models/fleet/presses/agentMenu";
+import { useAgentMenu } from "../../../../models/fleet/presses/useAgentMenu";
 import { boxNameOf, isRemote, openInSandbox } from "../../../../models/fleet/fleetScope";
 import type { FleetAgent } from "../../../../models/fleet/useAgents-fleet";
-import { draftFreshSession } from "../../../../models/fleet/freshSession";
 import { useAgentDrag } from "../useAgentDrag";
-import { useAgents } from "../../../../models/fleet/useAgents";
 
 // One menu for every card (forty cards cost one node, and only one is ever open), since a card's surface is otherwise
-// all press and drag. It adds no actions, only a place to find the ones the card already offers, including glyphs that
-// only appear on hover, and the occasional ones a small button would be mis-hit for. The rows any agent offers wherever
-// its menu is drawn (land, a fresh session, its session name, a watch, filing) are models/fleet/agentMenu's, which the
-// chat list's menu draws too; this file adds only the board's own around them.
+// all press and drag. Its rows are the one agent menu (models/fleet/presses/agentMenu.ts), which the chat list and the
+// agent page draw too; this file adds only the board's own around them: Open, and the crossing to another box.
 
-// What the menu is told about a card beyond the card itself.
+// What the menu is told about a card beyond what every agent menu is.
 export interface MenuFacts extends AgentMenuFacts {
+    // A phone leaves the review to the card's own tap.
     readonly mobile: boolean;
-    // The agent's page, read only when the menu offers it.
-    readonly href: () => string;
     // Another sandbox's name, for the row that crosses to it.
     readonly boxName: string | undefined;
-    // The reader may take the conversation's debug bundle: the daemon serves it and lets this reader read it (useAccess).
-    readonly exportable?: boolean;
     // What only the card itself can do (its title's field, its reactions' picker), handed over by the card the menu was
     // opened on; a child's row and a card that offers neither hand nothing, and the menu leaves the rows out.
     readonly presses?: CardPresses;
@@ -65,97 +36,43 @@ export interface CardOwnPresses {
     readonly react?: (from: HTMLElement | undefined) => void;
 }
 
-// What each row does.
-export interface MenuActions extends AgentMenuActions {
+// What each row does: every agent menu's presses, and the board's own.
+export interface MenuActions extends Omit<AgentMenuActions, `rename` | `react` | `viewChanges` | `close`> {
     readonly focusAgent: (agent: FleetAgent) => void;
     readonly reviewAgent: (agent: FleetAgent) => void;
-    // The card's own drill-in (useCardFocus.drillIn): the chat for an ask, the review page otherwise.
-    readonly drillIn: (agent: FleetAgent) => void;
     readonly closeAgent: (agent: FleetAgent) => void;
     readonly openInSandbox: (sandboxId: string, agentId: string) => void;
-    // Saves the conversation's debug bundle (session/agentBundle.ts): its transcript, how its turns ended, the sandbox's
-    // log lines about it and the system prompt it ran on, as one file to analyse elsewhere.
-    readonly exportTranscript: (agent: FleetAgent) => void;
-    // The Share panel on the conversation: a link or a page of it, all of it or the turns picked there.
-    readonly share: (agent: FleetAgent) => void;
 }
 
-// The BUNDLE route, asked of the daemon and of the reader's access alike.
-const BUNDLE_ROUTE = `GET /fleet/{handle}/bundle` as const;
-
-// Filing is the shared row; closing a never-registered card is just this browser's tab, the board's own.
-const closeRows = (agent: FleetAgent, act: MenuActions): MenuItem[] =>
-    unregistered(agent.status) ? [{ label: t(`ui.action.close`), icon: `times`, command: () => act.closeAgent(agent) }] : [];
-
-// Beside the session's name, the conversation passed on: Share for a person to read (a link or a page, the chat's own
-// look), then the debug bundle for looking into what the agent did, named as the agent page names it so the two are never
-// taken for one another (2026-12-15: "Export transcript" here read as the way to share a session). A card the sandbox
-// never registered has no record to give; another sandbox's card shares there, where its page opens.
-const exportRows = (agent: FleetAgent, facts: MenuFacts, act: MenuActions): MenuItem[] => {
-    if (unregistered(agent.status)) {
-        return [];
-    }
-    return [
-        ...(facts.here ? [{ label: t(`chat.chatTabList.share`), icon: `send`, command: () => act.share(agent) }] : []),
-        ...(facts.exportable === true ? [{ label: t(`agents.agentSessionMenu.bundle`), icon: `download`, command: () => act.exportTranscript(agent) }] : []),
-    ];
-};
-
-// The card's own presses, beside the name they act on.
-const ownRows = ({ rename, react }: CardPresses = {}): MenuItem[] => [
-    ...(rename === undefined ? [] : [{ label: t(`ui.action.rename`), icon: `pencil`, command: () => rename() }]),
-    ...(react === undefined ? [] : [{ label: t(`agents.agentReactions.addReaction`), icon: `face-smile`, command: () => react() }]),
-];
-
-// The card's drill-in, beside the Open chat row above it, with one icon per destination: `comments` for the chat, `diff`
-// for the agent's page. The page is always "View changes" (a link too, hoverable and Ctrl/Cmd-clickable into its own tab)
-// and offered only when it has something on it (changesToRead). A verb answered in the chat ("Approve", "View error")
-// gets its own row when it says more than Open chat does; one that leads to the page ("Review & land") is that page's
-// row, not a second row to the same place under another name (2026-11-04).
-const drillRows = (agent: FleetAgent, review: string | undefined, facts: MenuFacts, act: MenuActions): MenuItem[] => {
-    if (facts.mobile) {
-        return [];
-    }
-    const verb =
-        review !== undefined && facts.here && drillTarget(agent) === `chat` && review !== t(`agents.agentStatus.openChat`)
-            ? [{ label: review, icon: `comments`, command: () => act.drillIn(agent) }]
-            : [];
-    const page = changesToRead(agent)
-        ? [{ label: t(`agents.agentStatus.viewChanges`), icon: `diff`, url: facts.href(), command: () => act.reviewAgent(agent) }]
-        : [];
-    return [...verb, ...page];
-};
-
 export const menuItemsFor = (agent: FleetAgent, facts: MenuFacts, act: MenuActions): MenuItem[] => {
-    const review = facts.mobile ? undefined : reviewAction(agent);
     const { sandboxId } = agent;
-    return joinGroups([
-        [
-            // The chat, here; another box's card opens its page, which is where the crossing lives (useCardFocus.focusAgent).
-            facts.here
-                ? { label: t(`agents.agentStatus.openChat`), icon: `comments`, command: () => act.focusAgent(agent) }
-                : { label: t(`ui.action.open`), icon: `arrow-right`, command: () => act.focusAgent(agent) },
-            ...drillRows(agent, review, facts, act),
-            ...landRows(agent, facts, act),
-        ],
-        freshRows(agent, facts, act),
-        ownRows(facts.presses),
-        [...sessionNameRows(agent, act), ...exportRows(agent, facts, act)],
-        // The one press here costing the whole shell, so it names where it goes; it reaches what a remote card's menu drops.
+    // The chat, here; another box's card opens its page, which is where the crossing lives (useCardFocus.focusAgent).
+    const open: MenuItem = facts.here
+        ? { label: t(`agents.agentStatus.openChat`), icon: `comments`, command: () => act.focusAgent(agent) }
+        : { label: t(`ui.action.open`), icon: `arrow-right`, command: () => act.focusAgent(agent) };
+    // The one press here costing the whole shell, so it names where it goes; it reaches what a remote card's menu drops.
+    const cross: MenuItem[] =
         facts.here || sandboxId === undefined
             ? []
             : [
                   {
-                      label:
-                          facts.boxName === undefined ? t(`agents.cardMenu.openInItsSandbox`) : t(`agents.cardMenu.openIn`, { name: facts.boxName }),
+                      label: facts.boxName === undefined ? t(`agents.cardMenu.openInItsSandbox`) : t(`agents.cardMenu.openIn`, { name: facts.boxName }),
                       icon: `arrow-right`,
                       command: () => act.openInSandbox(sandboxId, agent.id),
                   },
-              ],
-        [...stopAllRows(agent, facts, act), ...watchRows(agent, facts, act)],
-        autoApproveRows(agent, facts, act),
-        [...filingRows(agent, facts, act), ...closeRows(agent, act)],
-    ]);
+              ];
+    return agentMenuItems(
+        agent,
+        facts,
+        {
+            ...act,
+            ...facts.presses,
+            viewChanges: facts.mobile ? undefined : act.reviewAgent,
+            // Closing a never-registered card is just this browser's tab, the board's own.
+            close: unregistered(agent.status) ? act.closeAgent : undefined,
+        },
+        { lead: [open], place: cross },
+    );
 };
 
 // PrimeVue opens a menu where its event says. A press from the keyboard (Enter on the card's ⋯, the menu key on the card)
@@ -172,7 +89,7 @@ const menuEventAt = (event: MouseEvent): MouseEvent => {
 export interface MenuHost {
     readonly mobile: Readonly<Ref<boolean>>;
     // What a press on a card does (useCardFocus), and where its page is.
-    readonly focus: Pick<MenuActions, `focusAgent` | `reviewAgent` | `drillIn` | `closeAgent`> & {
+    readonly focus: Pick<MenuActions, `focusAgent` | `reviewAgent` | `closeAgent`> & {
         readonly agentHref: (agent: FleetAgent) => string;
     };
     // The fleet store's writes.
@@ -191,32 +108,15 @@ export const useCardMenu = (host: MenuHost) => {
     const menuPresses = ref<CardOwnPresses>();
     // The element pressed, whose own document the clipboard is asked of (clipboardOf), not this module's `navigator`.
     const menuAnchor = ref<Element>();
-    const { canShip } = useTier();
-    const { can } = useAccess();
+    const shared = useAgentMenu(() => menuAnchor.value);
     const { pressLand } = useAgentDrag();
-    const { setAutoApprove } = useAgents();
     const act: MenuActions = {
+        ...shared.act,
         ...host.focus,
         ...host.agents,
         // The card's own Land now and Land again, which asks first on a phone as the card's button does.
         land: (agent, chosen) => void pressLand(agent, chosen, host.mobile.value),
-        copySessionName: (branch) => copySessionName(branch, menuAnchor.value),
         openInSandbox,
-        startFresh: (agent, kind) => void draftFreshSession(agent, kind),
-        setAutoApprove: (ids, on) => pressAutoApprove(setAutoApprove, ids, on),
-        stopAll: (agent) => pressStopFamily(agent),
-        // The menu closes on the press, so the read goes through the ledger: the file arriving is the answer, a refusal a
-        // receipt (as the agent page's own row does, AgentSessionMenu).
-        exportTranscript: (agent) => {
-            const at = isRemote(agent) ? agent.sandboxId : undefined;
-            void startOperation(`${agentWork(agent.id, at)}/bundle`, {
-                what: t(`agents.agentSessionMenu.bundleGathering`),
-                done: (name) => t(`agents.agentSessionMenu.bundleSaved`, { name }),
-                failed: t(`agents.agentSessionMenu.bundleFailed`),
-                task: () => downloadBundle(agent.id, at),
-            });
-        },
-        share: (agent) => void askConversationShare(agent.id, agent.title),
     };
     const ownPresses = (): CardPresses | undefined => {
         const presses = menuPresses.value;
@@ -231,14 +131,13 @@ export const useCardMenu = (host: MenuHost) => {
         }
         const here = !isRemote(agent);
         const facts: MenuFacts = {
+            ...shared.facts.value,
             mobile: host.mobile.value,
             here,
-            canShip: canShip.value,
-            href: () => host.focus.agentHref(agent),
+            href: host.focus.agentHref,
             boxName: here || agent.sandboxId === undefined ? undefined : boxNameOf.value.get(agent.sandboxId),
             presses: ownPresses(),
-            exportable: supportsRoute(BUNDLE_ROUTE) && can(BUNDLE_ROUTE),
-            autoApprove: here && supportsRoute(AUTO_APPROVE_ROUTE) && can(AUTO_APPROVE_ROUTE) ? { selected: host.selected(agent) } : undefined,
+            selected: host.selected(agent),
         };
         return menuItemsFor(agent, facts, act);
     });

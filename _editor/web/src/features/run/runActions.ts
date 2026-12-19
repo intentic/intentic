@@ -14,11 +14,11 @@ import type { RunItem, RunLane } from "./runLanes";
 import type { RunRow } from "./runRows";
 import { SANDBOX } from "./runRows";
 
-/* WHAT THE RUN VIEW'S ROWS PRESS, made once by the view and handed to every row: the computers' presses kept in the
+/* WHAT THE APPS VIEW'S ROWS PRESS, made once by the view and handed to every row: the computers' presses kept in the
    operations ledger (useRunPresses), the sandbox's Run and Stop and their refusal, the one row open at a time and the
    log it follows. One owner, so a refusal is said once at the top of the view however many rows could have caused it,
-   and opening a row closes the one open on another lane. A sandbox row's presses are its live app's, under the key
-   Browsers' tab of that app reads (models/preview/previewPresses.ts): a Run pressed here holds that tab's Start too. */
+   and opening a row closes the one open on another lane. A sandbox row's presses are its app's, under the key
+   its preview's tab reads (models/preview/previewPresses.ts): a Run pressed here holds that tab's Start too. */
 
 interface Live {
     readonly start: (target: PreviewTarget) => Promise<void>;
@@ -65,7 +65,7 @@ const newestRefusal = (lanes: readonly RunLane[]): { readonly text: string; read
 export function useRunActions(router: Router, live: Live, lanes: Ref<readonly RunLane[]>, visible: Ref<boolean>) {
     const presses = useRunPresses();
 
-    // Every press on a live app is watched while the view is up, so one that ends here is said here rather than as a
+    // Every press on a sandbox app is watched while the view is up, so one that ends here is said here rather than as a
     // receipt. The view itself holds none of them: leaving it mid-start leaves the start with the ledger, whose receipt
     // opens the app beside wherever the reader is by then.
     useOperations(PREVIEW_PRESSES);
@@ -73,7 +73,7 @@ export function useRunActions(router: Router, live: Live, lanes: Ref<readonly Ru
     onScopeDispose(() => {
         shown = false;
     });
-    // Whether a Run or Stop on the row's app is going, pressed here or in Browsers.
+    // Whether a Run or Stop on the row's app is going, pressed here or in its preview's tab.
     const pressing = (row: RunRow): boolean => pressOf(row)?.state === `running`;
     const sandboxFailure = computed(() => newestRefusal(lanes.value));
 
@@ -84,7 +84,7 @@ export function useRunActions(router: Router, live: Live, lanes: Ref<readonly Ru
     };
 
     // A program on a computer shows on that computer's screen (a window it opens, a VM's display), so seeing it is
-    // that screen, live, beside the section as Browsers shows a sandbox app; a window with no side panel opens its full
+    // that screen, live, beside the section as a sandbox app's preview opens; a window with no side panel opens its full
     // page in Devices. A run lane's place is the device card's id, which is both its machine's key and its native side's
     // connection, the side whose screen it is.
     const showScreen = (device: string): void => {
@@ -93,7 +93,7 @@ export function useRunActions(router: Router, live: Live, lanes: Ref<readonly Ru
         }
     };
 
-    // Run in the sandbox: started under the app's own key, so Browsers' tab of it holds its Start meanwhile. Seen through
+    // Run in the sandbox: started under the app's own key, so its preview's tab holds its Start meanwhile. Seen through
     // here, the app opens beside once it is up; ended with nobody watching, its receipt is how to open it.
     const runInSandbox = async (item: RunItem): Promise<void> => {
         const row = item.row;

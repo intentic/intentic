@@ -30,8 +30,8 @@ import { turnTimeoutsOf } from "./turn-timeouts.js";
 import { WORKSPACE_MAP_NOTE_TITLE } from "@intentic/agent-context/workspace-map";
 import type { TurnBase, TurnPolicy, TurnSpec, TurnTools } from "../../providers/agent-request.js";
 import { opt } from "../../../opt.js";
-import { nightNow } from "../../night/night-hours.js";
-import { peopleAtEditor } from "../../../system/presence.js";
+import { nightNow, withNightQuestions } from "../../night/night-hours.js";
+import { editorQuietMs, peopleAtEditor } from "../../../system/presence.js";
 import type { TurnContext } from "../../providers/adapter.js";
 import type { AdmittedTurnFacts } from "./turn-facts.js";
 import { notesDue, type TurnPremise } from "./turn-premise.js";
@@ -294,7 +294,6 @@ export const honoured = (
             ...opt("timeouts", turnTimeoutsOf(premise.harnessProfile, facts.harness.endpoint)),
             ...opt("reviewScope", facts.fresh?.review),
             sessionStore: facts.sessionStore,
-            turnCapMs: settings.turnCapMinutes * 60_000,
             ...opt("cwd", startPath),
             // A fact about that cwd: only an isolated turn works in a copy of its own. Read by the command gate.
             ownCheckout: isolated,
@@ -306,7 +305,8 @@ export const honoured = (
             rulebook: capabilities.rulebook,
             dependencyInstallAllowed: role.powers.files === "write" && role.powers.shell,
             // Whether the owner is asleep as the turn starts, which its instructions say (agent/night).
-            ...opt("night", nightNow(settings, peopleAtEditor(), Date.now())),
+            // What a question gets at night is the guardrails' answer (night-hours.ts withNightQuestions).
+            ...opt("night", nightNow(withNightQuestions(settings, facts.nightRule ?? "allow"), peopleAtEditor(), Date.now(), editorQuietMs())),
             // Whether the owner has said to carry on without stopping for a go-ahead (decide/proceed.ts).
             ...opt("proceed", facts.proceed === true ? true : undefined),
             // The owner's guardrail posture, which its guidance names (docs/architecture/guardrails.md).

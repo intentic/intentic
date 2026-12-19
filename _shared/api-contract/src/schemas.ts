@@ -4,6 +4,7 @@ import { ManageRightSchema } from "@intentic/sandbox-contract/schemas/members";
 import { WalletNetworkSchema } from "@intentic/sandbox-contract/schemas/capabilities";
 import { z } from "zod";
 import { BootReportSchema, HostReportSchema, SetupReportSchema } from "./ingress/ingress-schemas.js";
+import { HOSTED_OVERLAY_MAX_BYTES } from "./ingress/hosted-self-schemas.js";
 
 // Where the oRPC handler is mounted; the client link uses the same base so request URLs line up.
 export const API_BASE_PATH = "/rpc";
@@ -203,21 +204,10 @@ export const HostedStatusSchema = z.object({
 });
 export type HostedStatus = z.infer<typeof HostedStatusSchema>;
 
-// A hosted sandbox's overlay build, since there's no host to run `ic sandbox rebuild` and watch.
-// `hash` is the approved content's sha256; `log` is builder output, present above all for a failed RUN step.
-export const HostedBuildStateSchema = z.object({
-    state: z.enum(["building", "built", "failed"]),
-    hash: z.string(),
-    startedAt: z.string(),
-    finishedAt: z.string().optional(),
-    error: z.string().optional(),
-    log: z.string().optional(),
-});
-export type HostedBuildState = z.infer<typeof HostedBuildStateSchema>;
-
-// Largest overlay the platform will build; far past any real recipe, short of an abusive one.
-export const HOSTED_OVERLAY_MAX_BYTES = 256 * 1024;
-
+// A hosted sandbox's overlay build and the largest overlay the platform builds, declared beside the routes a hosted
+// sandbox follows its own build by (ingress/hosted-self-schemas.ts).
+export { HOSTED_OVERLAY_MAX_BYTES, HostedBuildStateSchema, HostedBuildStatusSchema } from "./ingress/hosted-self-schemas.js";
+export type { HostedBuildState, HostedBuildStatus } from "./ingress/hosted-self-schemas.js";
 // What the browser sends to build an overlay: content and hash, read off the daemon's /environment route.
 // The platform re-hashes it, so only bytes matching what the owner reviewed get built.
 export const HostedRebuildInputSchema = z.object({
@@ -227,12 +217,6 @@ export const HostedRebuildInputSchema = z.object({
 });
 export type HostedRebuildInput = z.infer<typeof HostedRebuildInputSchema>;
 
-// The build in flight or last finished, null if never asked; `applied` is the hash last booted.
-export const HostedBuildStatusSchema = z.object({
-    build: HostedBuildStateSchema.nullable(),
-    applied: z.string().nullable(),
-});
-export type HostedBuildStatus = z.infer<typeof HostedBuildStatusSchema>;
 
 // The hosted machine as the browser sees it; its presence means "call wake", never "it's gone".
 // State is a placement hint; only a daemon answer proves reachability. Older platforms omit it.

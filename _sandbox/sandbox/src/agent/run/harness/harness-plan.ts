@@ -3,7 +3,7 @@ import { type FleetReadDeps, fleetPressure } from "../../../runners/fleet-advice
 import { join } from "node:path";
 import type { Capability } from "@intentic/sandbox-contract/schemas/capabilities";
 import { profileOf, type RoutedAgentTurn } from "@intentic/sandbox-contract/schemas/agent";
-import { type SandboxSettings, SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
+import type { SandboxSettings } from "@intentic/sandbox-contract/schemas/settings";
 import { browserFields } from "../../../browser/tools/browser-fields.js";
 import { mcpToolsOf } from "../../../capabilities/mcp-tools.js";
 import type { Services } from "../../../composition.js";
@@ -40,6 +40,7 @@ import type { TurnNote } from "@intentic/sandbox-contract/events/transcript";
 import { pageMediaKeyPath } from "../../../workspace/files/stored/stored-page-media.js";
 import { profileSettings } from "../decide/harness-profile.js";
 import { turnResultCharsOf } from "../decide/profile-loop.js";
+import { outputHoldout } from "../decide/experiments.js";
 
 // The Claude Code loop's own arm: the request no single provider owns, built for native Claude and every provider routed
 // through the harness. Everything it reads of the daemon is named in HarnessPlanDeps; the planner never imports it.
@@ -52,10 +53,6 @@ export type HarnessPlanDeps = HarnessCredentialDeps &
     FleetReadDeps &
     Pick<Services, "agent" | "capabilities" | "files" | "guardrails" | "heavyCommands" | "hostReach" | "perf" | "phoneReach" | "sandboxSettings" | "webextReach">;
 
-// The schema's own defaults, so an untouched setting can be told from one the owner set to the same value; not restated
-// here to avoid a second, driftable copy.
-const SETTINGS_DEFAULTS = SandboxSettingsSchema.parse({});
-
 // Credential resolution and the settings read, run together rather than chained, so a turn later refused for its
 // credential doesn't also pay for an unused settings read first. The safety policy is planTurn's (turn-safety.ts).
 const harnessReads = (deps: HarnessPlanDeps, input: RoutedAgentTurn, context: TurnContext) =>
@@ -63,8 +60,7 @@ const harnessReads = (deps: HarnessPlanDeps, input: RoutedAgentTurn, context: Tu
         deps.perf.track("turn.plan.credentials", { provider: input.agent }, () =>
             resolveHarnessCredentials(deps, { agent: input.agent, ...opt("account", input.account), ...opt("model", input.model) }),
         ),
-        // Per-sandbox agent toggles; stableSystemPrompt keeps the preset prompt byte-stable so the provider prompt cache
-        // survives the turn.
+        // Per-sandbox agent toggles, read once for the turn.
         context.settings === undefined
             ? deps.perf.track("turn.plan.settings", {}, () => deps.sandboxSettings.get())
             : Promise.resolve(context.settings),
@@ -140,29 +136,16 @@ const harnessSpec = (
     };
 };
 
-// Forwarded only where the owner actually moved a cap: an untouched one is left for the harness to answer, since the
-// nesting cap's real default is remote-config'd inside the CLI and restating today's value would pin it.
-const delegationCaps = (settings: SandboxSettings): Pick<TurnPolicy, "subagentsAtOnce" | "subagentsPerTurn" | "subagentDepth"> => ({
-    ...(settings.subagentsAtOnce !== SETTINGS_DEFAULTS.subagentsAtOnce ? { subagentsAtOnce: settings.subagentsAtOnce } : {}),
-    ...(settings.subagentsPerTurn !== SETTINGS_DEFAULTS.subagentsPerTurn ? { subagentsPerTurn: settings.subagentsPerTurn } : {}),
-    ...(settings.subagentDepth !== SETTINGS_DEFAULTS.subagentDepth ? { subagentDepth: settings.subagentDepth } : {}),
-});
+// What this arm denies beside what planning denied, never in its place: the seeded skills out of this turn's reach go,
+// which also leaves them out of its skills list (withheld-tools.ts).
+const disallowedOf = (base: TurnPolicy, outOfReach: readonly string[]): Pick<TurnPolicy, "disallowedTools"> =>
+    outOfReach.length === 0 ? {} : { disallowedTools: [...new Set([...(base.disallowedTools ?? []), ...outOfReach])] };
 
-// What this arm denies beside what planning denied, never in its place: replacing the list once dropped every role and
-// `Skill(<id>)` denial whenever hashlineEdits was on (2026-10-25). hashlineEdits owns file mutation via its own MCP
-// server, so native Edit/Write go (Read stays, for viewing images/PDFs); the seeded skills out of this turn's reach go
-// too, which also leaves them out of its skills list (withheld-tools.ts).
-const disallowedOf = (base: TurnPolicy, settings: SandboxSettings, outOfReach: readonly string[]): Pick<TurnPolicy, "disallowedTools"> => {
-    const added = [...(settings.hashlineEdits ? ["Edit", "Write"] : []), ...outOfReach];
-    return added.length === 0 ? {} : { disallowedTools: [...new Set([...(base.disallowedTools ?? []), ...added])] };
-};
-
-const harnessPolicy = (base: TurnPolicy, settings: SandboxSettings, context: TurnContext, outOfReach: readonly string[]): TurnPolicy => ({
+const harnessPolicy = (base: TurnPolicy, context: TurnContext, outOfReach: readonly string[]): TurnPolicy => ({
     ...base,
     ...opt("toolSearch", context.toolSearch),
     ...opt("toolHotSet", context.toolHotSet),
-    ...disallowedOf(base, settings, outOfReach),
-    ...delegationCaps(settings),
+    ...disallowedOf(base, outOfReach),
 });
 
 // The seeded skills this turn has no use for: what its role holds and may do, whether this sandbox is connected to its
@@ -174,7 +157,7 @@ const skillReachOf = (deps: HarnessPlanDeps, granted: readonly Capability[], rol
 // and where heavy work may go instead. The heavy-command table itself rides every runtime's base (turn-safety.ts).
 const shellTools = (deps: HarnessPlanDeps, settings: SandboxSettings): Pick<TurnTools, "outputCleaners" | "outputHoldout" | "offloadCommands"> => ({
     ...(settings.outputCleaners !== "" ? { outputCleaners: settings.outputCleaners } : {}),
-    ...(settings.outputHoldout > 0 ? { outputHoldout: settings.outputHoldout } : {}),
+    ...(outputHoldout() > 0 ? { outputHoldout: outputHoldout() } : {}),
     // Read per command like the rules, so sending a kind of work elsewhere binds on the next line.
     ...(offloadRunEnabled() ? { offloadCommands: async () => (await deps.sandboxSettings.get()).offload.commands } : {}),
 });
@@ -284,7 +267,7 @@ export const planHarnessTurn = async (
     const { browser, tools: remote } = mounted;
     const plugins = mounts.map((mount) => mount.pluginDir);
     const secrets = turnSecretAccess(deps, input, context.base.signal);
-    const sdkServers = harnessServers(deps, { input, context, role, browser, desktop: mounted.desktop, granted, secrets, hashlineEdits: settings.hashlineEdits });
+    const sdkServers = harnessServers(deps, { input, context, role, browser, desktop: mounted.desktop, granted, secrets });
     const tools: TurnTools = {
         ...context.base.tools,
         ...(plugins.length > 0 ? { plugins } : {}),
@@ -317,7 +300,7 @@ export const planHarnessTurn = async (
             input.conversationId,
             {
                 spec: harnessSpec(deps, input, context, resolved.credentials, surroundings),
-                policy: harnessPolicy(context.base.policy, settings, context, skillReachOf(deps, granted, role, mounted.guests)),
+                policy: harnessPolicy(context.base.policy, context, skillReachOf(deps, granted, role, mounted.guests)),
             },
             gatedPlugins(mounts),
             deps.guardrails.rule("capabilities.extensions").rule === "allow",

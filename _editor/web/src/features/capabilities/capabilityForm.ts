@@ -110,7 +110,21 @@ export interface FormHost {
     readonly error: Ref<NoticeModel | null>;
     // A new computer opens with Comfort's switches ticked (the guardrails' `capabilities.deviceDefaults` allows it).
     readonly newDeviceGrants?: Readonly<Ref<boolean>>;
+    // The page's Simple | Advanced level: at Advanced the form opens with its advanced fields unfolded.
+    readonly advanced?: Readonly<Ref<boolean>>;
 }
+
+// The page switched to Advanced unfolds the form's advanced fields; back to Simple leaves the fold as the reader set it.
+const unfoldAtAdvanced = (advanced: Readonly<Ref<boolean>> | undefined, open: Ref<boolean>): void => {
+    watch(
+        () => advanced?.value === true,
+        (now) => {
+            if (now) {
+                open.value = true;
+            }
+        },
+    );
+};
 
 // The form's state a pairing in <LinkPairing> writes: the far sandbox already holds the link, so only Add is left.
 interface LinkedFill {
@@ -261,7 +275,7 @@ export const useCapabilityForm = (host: FormHost) => {
         // Seed is the live config plus dev autofill; credentials aren't included (see keptSecrets).
         Object.assign(values, openingAnswers(entry, instance, recommendationFor(entry.id)?.prefill ?? {}, host.newDeviceGrants?.value), rememberedSecrets(entry));
         keptSecrets.value = new Set(instance?.secrets ?? []);
-        advancedOpen.value = foldHoldsChoice(entry, values);
+        advancedOpen.value = host.advanced?.value === true || foldHoldsChoice(entry, values);
         seeded.value = answersKey(values);
         restoreSignIns(signInForm(entry.id, instance?.id), values);
     };
@@ -270,6 +284,7 @@ export const useCapabilityForm = (host: FormHost) => {
     // `device` rides along: arriving at a tile already open (Connect on one of its own machine rows) changes nothing else.
     watch([() => selected.value?.id, () => editing.value?.id, device], seed, { immediate: true });
     // The guardrails answering after it opened: a new computer's form nobody has touched yet opens again on them.
+    unfoldAtAdvanced(host.advanced, advancedOpen);
     watch(() => host.newDeviceGrants?.value, () => (selected.value?.kind === `device` && !editing.value && answersKey(values) === seeded.value ? seed() : undefined));
     // Only the opening: the row closing under an add that just landed (the tile's first connection, listed mid-write)
     // must leave the form it is still writing alone.

@@ -1,4 +1,4 @@
-<!-- One live app as a Browsers tab: a real iframe onto the dev server's own public hostname (or its loopback twin), not a
+<!-- One app's preview as a Browsers tab: a real iframe onto the dev server's own public hostname (or its loopback twin), not a
      streamed picture, with every state between "nothing runs" and "it answers" explained in its place. One per pinned
      app, kept mounted while another tab is in front, so the app keeps whatever state the reader built up in it. Its own
      verbs (start, stop, its terminal) go into the Browsers toolbar while it is in front; the address bar, reload and the

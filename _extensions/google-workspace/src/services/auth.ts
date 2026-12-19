@@ -82,7 +82,7 @@ const ownClientCard = (ctx: RootContext): OwnClientCard => {
     const clientSecret = flag(ctx.args, "client-secret") ?? cardEnv(connection, "GOOGLE_CLIENT_SECRET");
     if (clientId === "" || clientSecret === "") {
         throw new Error(
-            `"${describe(connection)}" has no OAuth client of its own: it signs in with the Connect Google button on its card under Capabilities. This command is for a card with your own client ID and secret (its Advanced section).`,
+            `"${describe(connection)}" has no OAuth client of its own: it signs in with the Connect Google button on its card under Connections. This command is for a card with your own client ID and secret (its Advanced section).`,
         );
     }
     return { connection, clientId, clientSecret };
@@ -169,7 +169,7 @@ export const accountsCommand: RootCommand = {
             return;
         }
         if (ctx.connections.length === 0) {
-            ctx.out("No Google account is connected. Add the Google Workspace card under Capabilities.");
+            ctx.out("No Google account is connected. Add the Google Workspace card under Connections.");
             return;
         }
         for (const connection of ctx.connections) {

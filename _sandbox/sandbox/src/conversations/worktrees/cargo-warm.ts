@@ -11,9 +11,9 @@ import { spawnAs } from "../../workload/workload-class.js";
 import { walkDirs } from "../../workspace/layout/dir-walk.js";
 import { cargoTagged, removeQuietly } from "./build-outputs/build-outputs.js";
 
-// ONE SET OF COMPILED RUST DEPENDENCIES PER REPOSITORY (2026-11-04, a prototype behind `sharedCargoTargets`, off by
-// default). Every checkout that built a Rust workspace held its own full `target/`: 32 of them filled a 1 TB disk with
-// 424 GB of near-identical dependency builds. With the setting on, an isolated checkout's `<workspace>/target` is an
+// ONE SET OF COMPILED RUST DEPENDENCIES PER REPOSITORY (2026-11-04, a prototype that was behind `sharedCargoTargets`, off by
+// default; since 2026-12-19 no setting reaches it, and createTurnIsolation's `cargoWarm` option, absent, keeps it off). Every checkout that built a Rust workspace held its own full `target/`: 32 of them filled a 1 TB disk with
+// 424 GB of near-identical dependency builds. With it on, an isolated checkout's `<workspace>/target` is an
 // overlay like the dependency mirrors (isolation.ts): its lower layer a frozen copy of the main checkout's last finished
 // build, its upper this checkout's own writes, so a checkout holds only what it compiled differently.
 //

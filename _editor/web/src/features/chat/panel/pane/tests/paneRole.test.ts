@@ -145,7 +145,7 @@ describe(`the notice`, () => {
         const { chat, role } = roleOf();
 
         chat.selection.apply({ kind: `set`, picks: { actsAs: `reddit` } });
-        expect(role.roleNotice.value).toBe(`Reddit isn't signed in yet, so this chat can't act as it. Finish its login under Capabilities.`);
+        expect(role.roleNotice.value).toBe(`Reddit isn't signed in yet, so this chat can't act as it. Finish its login under Connections.`);
 
         chat.selection.apply({ kind: `set`, picks: { actsAs: `gone` } });
         expect(role.roleNotice.value).toBe(

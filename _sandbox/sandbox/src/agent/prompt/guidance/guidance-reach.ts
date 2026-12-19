@@ -12,7 +12,7 @@ import {
     toolName,
     toolsOf,
 } from "./guidance-facts.js";
-type Facts = Pick<GuidanceFacts, "runtime">;
+type Facts = Pick<GuidanceFacts, "runtime" | "reachLoaders">;
 const distroOf = (environment: EnvironmentReach): string | undefined =>
     environment.distro ?? (environment.key.startsWith("wsl:") ? environment.key.slice("wsl:".length) : undefined);
 const sideOf = (environment: EnvironmentReach): string => {
@@ -137,35 +137,36 @@ const pageReading = (): string =>
     "by ref. A long page's `browser_snapshot` comes back as its controls only: " +
     '`query` finds text anywhere in it, `mode: "full"` returns everything. A click on something a dialog, banner or overlay ' +
     `covers fails at once naming the cover. `;
-export const browserFull = (facts: GuidanceFacts): string => {
-    const anonymous = facts.anonymousBrowser !== false;
-    const web =
-        (anonymous
-            ? `You have a real browser, \`web\`: ${toolsOf(facts, "web", ["browser_navigate", "browser_take_screenshot"])} and the rest.` +
-              `${loadedWith(facts, "it", "+browser")} It renders JavaScript pages. `
-            : ``) + pageReading();
-    const accounts = facts.browserAccounts
-        ? ` ${anonymous ? "That browser holds no identity. " : ""}This sandbox's signed-in accounts live in the ` +
-          `\`browser\` server: ${toolName(facts, "browser", "browser_navigate")} and the rest take an \`account\` argument` +
-          `${facts.runtime.deferredTools ? " (load them with ToolSearch `+mcp__browser__`, and the `accounts` tools with ToolSearch `+accounts`)" : ""}, ` +
-          `and ${toolName(facts, "accounts", "roster")} names the accounts. The owner's own browser refuses sites covered by these accounts. ` +
-          `${anonymous ? "The `web` browser has no access to their sessions. " : ""}A login page in the \`browser\` server means the session expired: ` +
-          `${toolName(facts, "accounts", "request_help")}.`
-        : ``;
+// One `browser` server drives every sandbox browser (browser-tools.ts): a call naming no `account` acts in `web`, which
+// holds no identity, and one naming an account acts as it.
+const browserTools = (facts: GuidanceFacts, anonymous: boolean): string => {
+    const tools = `${toolsOf(facts, "browser", ["browser_navigate", "browser_take_screenshot"])} and the rest`;
+    if (!facts.browserAccounts) {
+        return `You have a real browser that holds no identity: ${tools}.${loadedWith(facts, "they", "+browser")} It renders JavaScript pages. `;
+    }
+    const lead = anonymous
+        ? `You have a real browser: ${tools}. With no \`account\` they act in \`web\`, which holds no identity and renders JavaScript pages; ` +
+          `with an \`account\` they act as one of this sandbox's signed-in accounts`
+        : `This sandbox's signed-in accounts live in the \`browser\` server: ${tools} take an \`account\``;
     return (
-        `${web}Screenshots land in ${facts.browserOutputDir ?? ""}. \`browser_evaluate\` waits as long as the page does` +
-        `. The \`browser_mouse_click_xy\` and other \`_xy\` tools use viewport CSS pixels, as shown by \`browser_take_screenshot\`; \`annotate: true\` on the screenshot numbers each ` +
-        `interactive element with its ref.${accounts}`
+        `${lead}${facts.runtime.deferredTools ? " (load them with ToolSearch `+browser`, and the `accounts` tools with ToolSearch `+accounts`)" : ""}, ` +
+        `and ${toolName(facts, "accounts", "roster")} names the accounts. ${anonymous ? "A site an account is on is driven with that `account`: `web` has no access to its session, so a login wall there says nothing about it. " : ""}` +
+        `The owner's own browser refuses sites covered by these accounts. A login page in an account's browser means the ` +
+        `session expired: ${toolName(facts, "accounts", "request_help")}. `
     );
 };
-export const appAttachFull = (facts: Facts): string =>
+export const browserFull = (facts: GuidanceFacts): string =>
+    `${browserTools(facts, facts.anonymousBrowser !== false)}${pageReading()}Screenshots land in ${facts.browserOutputDir ?? ""}. ` +
+    `\`browser_evaluate\` waits as long as the page does. The \`browser_mouse_click_xy\` and other \`_xy\` tools use viewport CSS ` +
+    `pixels, as shown by \`browser_take_screenshot\`; \`annotate: true\` on the screenshot numbers each interactive element with its ref.`;
+export const appAttachFull = (facts: Pick<GuidanceFacts, "runtime" | "reachLoaders" | "browserAccounts">): string =>
     "An app built on Chromium, such as Electron, exposes its pages through `--remote-debugging-port=9222` (as root, Electron also needs " +
-    `\`--no-sandbox\`), then ${toolName(facts, "web", "browser_connect")} with that port points the \`web\` tools at its ` +
-    `windows, snapshot and refs included, until ${toolName(facts, "web", "browser_disconnect")} or the end of the turn. ` +
+    `\`--no-sandbox\`), then ${toolName(facts, "browser", "browser_connect")} with that port points the browser calls${facts.browserAccounts ? " that name no `account`" : ""} at its ` +
+    `windows, snapshot and refs included, until ${toolName(facts, "browser", "browser_disconnect")} or the end of the turn. ` +
     "Neither closes the app, and only a port on this sandbox's loopback is accepted.";
 export const desktopFull = (facts: Facts): string =>
     `This sandbox has a desktop of its own: a 1280×800 virtual screen for programs with a window and no other ` +
-    `way in, an app you are building, a GUI tool, an installer.${loadedWith(facts, "it", "+mcp__desktop__")} ${toolsOf(facts, "desktop", ["screenshot"])} shows it and the rest of the \`desktop\` tools act on it; programs started with the \`DISPLAY\` named by a screenshot appear there. While the owner drives it your input is ${
+    `way in, an app you are building, a GUI tool, an installer.${loadedWith(facts, "it", "+mcp__desktop__", "desktop")} ${toolsOf(facts, "desktop", ["screenshot"])} shows it and the rest of the \`desktop\` tools act on it; programs started with the \`DISPLAY\` named by a screenshot appear there. While the owner drives it your input is ${
         "refused. `ui_elements` lists a window's controls by ref, `ui_act` or `input` with `element` acts on one, and " +
         "`marks: true` on a screenshot numbers them."
     }`;
@@ -184,17 +185,15 @@ export const terminalFull = (facts: Facts): string =>
 const reference = productReference;
 const SANDBOX_TOOLS = SANDBOX_TOOLS_REFERENCE;
 export const browserPointer = (facts: GuidanceFacts): string => {
-    const web = facts.anonymousBrowser !== false;
-    const accounts = facts.browserAccounts;
-    const anonymous = web ? `a real browser, \`web\` (${toolName(facts, "web", "browser_navigate")} and the rest${hint(facts, "+browser")})` : "";
-    const signedIn = accounts
-        ? `the \`browser\` server, whose tools take an \`account\` to act as one of this sandbox's signed-in accounts ` +
-          `(${toolName(facts, "accounts", "roster")} names them${hint(facts, "+mcp__browser__")})`
-        : "";
-    const both = web && accounts;
-    const routing = both ? " The `web` browser has no access to those sessions." : "";
-    const documented = `${SANDBOX_TOOLS} documents ${both ? "both" : "it"}.`;
-    return `You have ${[anonymous, signedIn].filter((part) => part !== "").join(", and ")}.${routing} ${documented}`;
+    const tools = `${toolName(facts, "browser", "browser_navigate")} and the rest${hint(facts, "+browser")}`;
+    const roster = `${toolName(facts, "accounts", "roster")} names them`;
+    const what =
+        facts.anonymousBrowser === false
+            ? `the \`browser\` server (${tools}), whose tools take an \`account\` to act as one of this sandbox's signed-in accounts (${roster})`
+            : facts.browserAccounts
+              ? `a real browser (${tools}): with no \`account\` it acts in \`web\`, which holds no identity, and with one as one of this sandbox's signed-in accounts (${roster})`
+              : `a real browser that holds no identity (${tools})`;
+    return `You have ${what}. ${SANDBOX_TOOLS} documents it.`;
 };
 export const devicesPointer = (facts: Facts, { ids, self, onDemand }: HostDeviceReach): string => {
     const where = self === undefined ? "" : ` (this sandbox runs on \`${self}\`)`;
@@ -214,10 +213,10 @@ export const ownBrowserPointer = (facts: Facts, reach: OwnBrowserReach): string 
     );
 };
 export const appAttachPointer = (facts: Facts): string =>
-    `An Electron or other Chromium app exposes its pages and controls through ${toolName(facts, "web", "browser_connect")}. ${SANDBOX_TOOLS} documents it.`;
+    `An Electron or other Chromium app exposes its pages and controls through ${toolName(facts, "browser", "browser_connect")}. ${SANDBOX_TOOLS} documents it.`;
 export const desktopPointer = (facts: Facts): string =>
     `This sandbox has a desktop of its own, a 1280×800 virtual screen for programs with a window ` +
-    `(${toolName(facts, "desktop", "screenshot")} and the rest${hint(facts, "+mcp__desktop__")}). ${SANDBOX_TOOLS} documents it.`;
+    `(${toolName(facts, "desktop", "screenshot")} and the rest${hint(facts, "+mcp__desktop__", "desktop")}). ${SANDBOX_TOOLS} documents it.`;
 export const diagnosticsPointer = (facts: Facts): string =>
     `${
         "The daemon's own records say what went wrong with THIS sandbox (a turn that failed or died, a crashed automation, " +

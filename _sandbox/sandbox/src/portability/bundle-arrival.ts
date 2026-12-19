@@ -341,7 +341,7 @@ export const bundleActions = (manifest: BundleManifest, includeSecrets: boolean)
     if (withoutSecrets && manifest.definition.capabilities.length > 0) {
         actions.push({
             subject: "Reconnect capabilities",
-            detail: `${manifest.secrets ? "Taken in without credentials" : "Exported without secrets"}, so each connection arrived listed but unauthenticated. Open these on the Capabilities view and re-enter the credential each one asks for: ${manifest.definition.capabilities.map((capability) => `${capability.id} (${capability.kind})`).join(", ")}.`,
+            detail: `${manifest.secrets ? "Taken in without credentials" : "Exported without secrets"}, so each connection arrived listed but unauthenticated. Open these on the Connections page and re-enter the credential each one asks for: ${manifest.definition.capabilities.map((capability) => `${capability.id} (${capability.kind})`).join(", ")}.`,
         });
     }
     if (withoutSecrets && manifest.definition.secrets.length > 0) {

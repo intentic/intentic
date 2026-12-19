@@ -1,6 +1,6 @@
 ---
 name: capabilities
-description: Ask the owner on a card to connect what a task needs (a connector, account, Docker, server, device, linked sandbox) or change one. Use when a task hits something not connected, not setup steps.
+description: Ask the owner on a card to connect what a task needs (a connector, account, Docker, server, device, another of the owner's sandboxes) or change one. Use when a task hits something not connected, not setup steps.
 ---
 
 # Missing capabilities
@@ -11,6 +11,9 @@ isn't connected, **raise the ask in chat** with the `capabilities` command rathe
 set something up by hand. The card carries the setup: for a server, a CLI or an endpoint the connection's own
 form sits inside the card, filled in with everything you passed, so the owner adds only the credential (or,
 for SSH, keeps the key the sandbox generates and runs one command on the server).
+
+The owner sees these as **Connections** (the editor's page of that name, where Devices is one of its filters), so
+`connections` is the same command by that word: `connections list`, `connections request <card> …`.
 
 ## Commands
 
@@ -27,8 +30,8 @@ capabilities request <connection> --reconnect --why "…"
 capabilities request <connection> --remove --why "…"
                                            # take one away: the owner removes it with one press
 capabilities request link --target <sandbox> --why "…"
-                                           # link another of the owner's sandboxes: the card pairs the
-                                           # one named, by its name or address, in one press
+                                           # make another of the owner's sandboxes a contact: the card
+                                           # pairs the one named in one press (`contacts add <sandbox>`)
 ```
 
 Every ask answers the same way:
@@ -73,5 +76,5 @@ What that leaves you:
    several connections share is refused: ask for the one you mean by its id.
 5. **One ask per capability.** A decline means continue without it. The daemon refuses a repeat ask for a card
    the owner already declined in this conversation.
-6. **Nobody at the keyboard is not a no.** An unattended turn's ask waits in **Needs you** for the owner: finish
+6. **Nobody at the keyboard is not a no.** An unattended turn's ask waits on **Asks** for the owner: finish
    what you can and note what is blocked on it.

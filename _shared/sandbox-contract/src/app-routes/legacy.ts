@@ -1,5 +1,5 @@
 import { fillPattern, matchPattern } from "./patterns.js";
-import { type LinkExtras, page, type PageLink, type PageName } from "./app-pages.js";
+import { type LinkExtras, page, type PageLink, type PageName, type SandboxPageName } from "./app-pages.js";
 
 // THE ADDRESSES FROM BEFORE FRAMES (before 2026-11-04), read into the pages they meant. Every one of them named a page of
 // "the sandbox this browser had open last", so they are still out there and still mean something: an installed Android
@@ -52,6 +52,9 @@ const LEGACY_ROUTES: readonly LegacyRoute[] = [
     { pattern: `devices`, to: (_p, q, h) => inside(page.devices(extras(q, h))) },
     { pattern: `sandbox/devices`, to: (_p, q, h) => inside(page.devices(extras(q, h))) },
     { pattern: `capabilities/:entry?`, to: (p, q, h) => inside(page.capabilities(p[`entry`], extras(q, h))) },
+    // Not an address from before frames: the Connections page by its own name (2026-12-19) in the same short form, as the
+    // agents' skill names the views, so `/connections` opens it in the sandbox open last as `/capabilities` does.
+    { pattern: `connections/:entry?`, to: (p, q, h) => inside(page.capabilities(p[`entry`], extras(q, h))) },
     // The connect page's address until it became the sandbox's Models.
     { pattern: `connect`, to: (_p, q, h) => inside(page.sandboxSettings(`models`, extras(q, h))) },
     { pattern: `ext/:ext/:key?`, to: (p, q, h) => inside(page.extension(p[`ext`] ?? ``, p[`key`], extras(q, h))) },
@@ -68,11 +71,26 @@ const LEGACY_ROUTES: readonly LegacyRoute[] = [
                 ? inside(page.sandboxSettings(`retention`))
                 : inside(page.sandboxSettings(`activity`, { query: { ...q, section: `audit` }, hash: h })),
     },
-    // Areas was a hub section until 2026-10-26; it is a part of Access now, beside the profiles that name it.
-    { pattern: `sandbox/areas`, to: (_p, q, h) => inside(page.sandboxSettings(`access`, { query: { ...q, section: `areas` }, hash: h })) },
+    // Areas was a hub section until 2026-10-26, then a part of Access; since 2026-12-19 an area is the folders field of an
+    // access, so the address opens the shared access.
+    { pattern: `sandbox/areas`, to: (_p, q, h) => inside(page.sandboxSettings(`access`, { query: { ...q, section: `shared` }, hash: h })) },
     { pattern: `sandbox/:tab?`, to: (p, q, h) => inside(page.sandboxSettings(p[`tab`], extras(q, h))) },
     { pattern: `settings/:tab?`, to: (p, q, h) => ({ link: page.account(p[`tab`], extras(q, h)), frame: `home` }) },
     { pattern: `deleted-sandboxes`, to: (_p, q, h) => ({ link: page.deletedSandboxes(extras(q, h)), frame: `home` }) },
+];
+
+/**
+ * A page's address inside a frame (below `/s/<sandbox>` or `/home/<sandbox>`) from before the page was renamed, and the
+ * page it opens now, with the same params, query and hash, in the same frame and sandbox.
+ */
+export interface FormerInFrame {
+    readonly pattern: string;
+    readonly page: SandboxPageName;
+}
+
+export const FORMER_IN_FRAME: readonly FormerInFrame[] = [
+    // The Connections page was called Capabilities until 2026-12-19: a bookmark, a push or a link an agent wrote before.
+    { pattern: `capabilities/:entry?`, page: `capabilities` },
 ];
 
 /** The patterns of every old address, for a router to route them to `legacyTarget`. */

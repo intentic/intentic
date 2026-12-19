@@ -22,7 +22,7 @@ test("reads Comfort with every use case's answer and where it came from", async 
     const view = await call(routes.get, undefined, { context });
     expect(view.guardrails).toEqual({ posture: "comfort", useCases: {}, items: {}, paymentCapUsd: "10" });
     expect(view.unreadable).toBe(false);
-    expect(view.effective).toHaveLength(16);
+    expect(view.effective).toHaveLength(17);
     expect(view.effective.find((row) => row.useCase === "outside.risky")).toEqual({ useCase: "outside.risky", rule: "queue", source: "posture" });
 });
 

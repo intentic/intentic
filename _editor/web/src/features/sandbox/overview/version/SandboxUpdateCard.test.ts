@@ -308,6 +308,23 @@ it(`offers a hosted sandbox its update as the platform's restart, in the same go
     expect(el.textContent).not.toContain(`Undo within 24 hours`);
 });
 
+// (2026-12-19) A hosted sandbox takes its update by itself once it is quiet, through the platform: the card says so and
+// what it waits for, and the gold button is "Update now" for whoever would rather not wait.
+it(`says a hosted sandbox's update installs itself at a quiet moment, and keeps the platform's restart as Update now`, async () => {
+    active.value = { id: `sb1`, tier: `owner`, hosted: { region: `ams`, warm: true } };
+    info.value = { ...info.value, autoUpdate: { enabled: true, phase: `waiting`, version: LATEST, holds: [{ kind: `agents`, names: [`LEDGERLY`] }] } };
+    try {
+        const el = mount();
+        expect(el.textContent).toContain(`Installs by itself at a quiet moment`);
+        expect(el.textContent).toContain(`LEDGERLY is working`);
+        await press(el, `Update now`);
+        expect(hostedRestarts).toEqual([`sb1`]);
+    } finally {
+        const { autoUpdate: _auto, ...rest } = info.value;
+        info.value = rest;
+    }
+});
+
 // The platform restarts a machine it runs for the sandbox's owner alone; a maintainer's press came back "sandbox not
 // found". They read the offer and whose press it is, with no button to refuse them.
 it(`tells a maintainer of a hosted sandbox that its owner restarts it onto the update, with no button`, () => {

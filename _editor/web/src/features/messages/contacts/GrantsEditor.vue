@@ -9,11 +9,13 @@ import { computed, ref, watch } from "vue";
 import { useRoles } from "../../../models/sandbox/roles/useRoles";
 import { grantLabel } from "../../../models/messages/grantWords";
 import GrantFace from "../../../parts/messages/GrantFace.vue";
-import FolderPicker from "../../sandbox/devices/FolderPicker.vue";
+import FolderPicker from "../../../parts/sandbox/FolderPicker.vue";
+import ServicePicker from "../../sandbox/access/profiles/ServicePicker.vue";
 
 // WHAT A CONTACT MAY DO HERE, one switch per grant, each its face (GrantFace: glyph, label, what it costs, the line saying
 // what it lets the contact do, all on the page) and its control. A task grant opens its own terms under it, the link terms under their own names: whether each task waits for
-// a person here, how many turns an hour, and the role they wear. Every change goes out at once as the one field it
+// a person here, how many turns an hour, the role they wear, and whom they act as (the owner, or a service where the
+// sandbox has one). An older sandbox's link draws its terms here too, as the three grants a link carries (`kinds`). Every change goes out at once as the one field it
 // changed (`change`); the caller writes it, or keeps it as a draft for an Accept. Operating is for a contact that is a
 // sandbox as itself, never a person's route, as the daemon holds it. Files open a folder picker and a switch for changing
 // them: the grant is the folders named, so turning it on gives nothing until the first one is picked.
@@ -23,6 +25,8 @@ const props = defineProps<{
     /** A person-scoped contact, which may never operate this sandbox. */
     personal?: boolean;
     disabled?: boolean;
+    /** The grants offered, in this order; every kind when absent. */
+    kinds?: readonly S2sGrantKind[];
 }>();
 const emit = defineEmits<{ change: [change: S2sGrantsUpdate] }>();
 
@@ -75,6 +79,10 @@ const changeTask = (patch: Partial<S2sTaskGrant>): void => {
     const next: S2sTaskGrant = { ...current, ...patch };
     if (patch.actsAs === NO_ROLE) {
         delete next.actsAs;
+    }
+    // The owner again (the service picker's empty choice): the task grant goes whole, so a service no longer named is off.
+    if (`runAs` in patch && patch.runAs === undefined) {
+        delete next.runAs;
     }
     emit(`change`, { task: next });
 };
@@ -142,7 +150,7 @@ const writeTurns = (event: Event): void => {
 
 <template>
     <div class="flex flex-col divide-y divide-line-subtle" data-grants>
-        <div v-for="kind in S2S_GRANT_KINDS" :key="kind" class="flex flex-col gap-2 py-2 first:pt-0 last:pb-0">
+        <div v-for="kind in kinds ?? S2S_GRANT_KINDS" :key="kind" class="flex flex-col gap-2 py-2 first:pt-0 last:pb-0">
             <div class="flex items-center gap-3">
                 <GrantFace :kind="kind" :on="given(kind)" :held="held(kind)" class="flex-1" />
                 <ToggleSwitch
@@ -208,6 +216,7 @@ const writeTurns = (event: Event): void => {
                     class="ui-field-sm w-44"
                     @update:model-value="changeTask({ actsAs: $event })"
                 />
+                <ServicePicker :model-value="task.runAs" :disabled="disabled" class="ui-field-sm w-44" @update:model-value="changeTask({ runAs: $event })" />
             </div>
         </div>
     </div>

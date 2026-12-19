@@ -4,17 +4,43 @@ import { fileUrlRefusal, withSandboxNotes } from "./tool-notes.js";
 // into browser_run_code_unsafe, a build opened over file://.
 
 describe("the sandbox notes on the browser tools", () => {
-    it("say the browser renders in software where a model measures, and what run_code really is", () => {
+    it("say the browser renders in software once, on the navigation every browsing starts with, and what run_code really is", () => {
         const tools = withSandboxNotes([
             { name: "browser_take_screenshot", description: "Take a screenshot of the current page." },
             { name: "browser_run_code_unsafe", description: "Run a Playwright code snippet." },
             { name: "browser_navigate" },
             { name: "browser_click", description: "Perform click on a web page" },
+            { name: "browser_evaluate", description: "Evaluate JavaScript expression on page or element" },
         ]);
-        expect(tools[0]?.["description"]).toMatch(/^Take a screenshot of the current page\.\n\n.*SwiftShader.*never the owner's hardware/s);
+        expect(tools[2]?.["description"]).toMatch(/file:\/\/ URLs are refused.*SwiftShader.*never the owner's hardware/su);
         expect(tools[1]?.["description"]).toContain("no require, import, process");
-        expect(tools[2]?.["description"]).toContain("file:// URLs are refused");
         expect(tools[3]).toEqual({ name: "browser_click", description: "Perform click on a web page" });
+        // Said once in the whole list (2026-12-19): it rode the screenshot and evaluate too, on both browser servers.
+        expect(tools.filter((tool) => String(tool["description"]).includes("SwiftShader"))).toHaveLength(1);
+    });
+
+    it("describe the parameters many tools share in a few words, and drop the schema dialect", () => {
+        // As @playwright/mcp lists it, the JSON Schema dialect named on every tool.
+        const inputSchema = {
+            type: "object",
+            properties: {
+                element: { type: "string", description: "Human-readable element description used to obtain permission to interact with the element" },
+                target: { type: "string", description: "Exact target element reference from the page snapshot, or a unique element selector" },
+                fields: { type: "array", items: { type: "object", properties: { element: { type: "string", description: "long" } } } },
+            },
+            required: ["target"],
+            $schema: "https://json-schema.org/draft/2020-12/schema",
+        };
+        const [click] = withSandboxNotes([{ name: "browser_click", inputSchema }]);
+        expect(click?.inputSchema).toEqual({
+            type: "object",
+            properties: {
+                element: { type: "string", description: "The element in a few words." },
+                target: { type: "string", description: "A ref from the latest snapshot (e.g. e12), or a unique selector." },
+                fields: { type: "array", items: { type: "object", properties: { element: { type: "string", description: "The element in a few words." } } } },
+            },
+            required: ["target"],
+        });
     });
 
     it("say a screenshot's pixels are where the mouse tools act, in place of upstream's 'you can't act on it'", () => {
@@ -27,15 +53,13 @@ describe("the sandbox notes on the browser tools", () => {
             { name: "browser_mouse_drag_xy", description: "Drag left mouse button to a given position" },
             { name: "browser_mouse_wheel", description: "Scroll mouse wheel" },
         ]);
-        expect(screenshot?.["description"]).toMatch(/^Take a screenshot of the current page\.\n\n.*A point read off this picture is where browser_mouse_click_xy/su);
-        // Acting on the picture is said last, where a hint moves behaviour most; where it lands is said too.
-        expect(screenshot?.["description"]).toMatch(/`annotate: true` numbers every visible interactive element[^\n]*centre\.$/u);
-        expect(screenshot?.["description"]).toContain("It is saved under /work/.intentic/records/artifacts/browser/");
+        expect(screenshot?.["description"]).toMatch(/^Take a screenshot of the current page\.\n\nSaved under \/work\/\.intentic\/records\/artifacts\/browser\//u);
+        expect(screenshot?.["description"]).toContain("its pixels are the viewport's CSS pixels whatever the screen's pixel ratio, top-left 0,0, where `browser_mouse_click_xy` and the other `_xy` tools act");
+        // Acting on the picture is said last, where a hint moves behaviour most; `annotate` explains itself on its parameter.
+        expect(screenshot?.["description"]).toMatch(/Act by a snapshot ref whenever the element has one[^\n]*a chart\)\.$/u);
         expect(screenshot?.["description"]).not.toContain("can't perform actions");
-        expect(screenshot?.["description"]).toContain("Act by ref");
-        expect(screenshot?.["description"]).toContain("`annotate: true`");
-        expect(click?.["description"]).toMatch(/^Click mouse button at a given position\.?\n\nCoordinates are the viewport's CSS pixels/u);
-        expect(drag?.["description"]).toContain("Prefer browser_click on a ref");
+        expect(click?.["description"]).toMatch(/^Click mouse button at a given position\.?\n\nx,y are viewport CSS pixels/u);
+        expect(drag?.["description"]).toContain("as browser_take_screenshot (default scale) or a snapshot's `boxes` show them");
         expect(wheel).toEqual({ name: "browser_mouse_wheel", description: "Scroll mouse wheel" });
     });
 

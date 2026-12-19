@@ -9,7 +9,7 @@
         "readAt": "odczytano {when}",
         "neverRead": "jeszcze nie odczytano",
         "reading": "Odczytywanie PostHog…",
-        "noConnection": "Połącz PostHog na stronie Możliwości, a to, co znajdzie w twoim produkcie, pojawi się tutaj: błędy, uruchomione alerty, problemy z kontroli kondycji, raporty z Inbox.",
+        "noConnection": "Połącz PostHog na stronie Połączenia, a to, co znajdzie w twoim produkcie, pojawi się tutaj: błędy, uruchomione alerty, problemy z kontroli kondycji, raporty z Inbox.",
         "connect": "Połącz PostHog",
         "allClear": "Nic z tego, co zgłasza PostHog, nie wymaga teraz twojej uwagi.",
         "couldNotRead": "Nie udało się odczytać kondycji produktu.",

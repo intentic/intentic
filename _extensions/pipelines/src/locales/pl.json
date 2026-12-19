@@ -20,7 +20,11 @@
         "push": "poprawka wylądowała: zrób commit i push",
         "releaseAgain": "poprawka wylądowała: wydaj nową wersję, by ją sprawdzić",
         "outside": "wymaga kroku poza repozytorium",
-        "stalled": "poprawka wypchnięta, nic jej nie sprawdza"
+        "stalled": "poprawka wypchnięta, nic jej nie sprawdza",
+        "branchFails": "{branch} nie przechodzi",
+        "workflowFails": "{workflow} nie przechodzi na {branch}",
+        "releaseFails": "Wydanie {branch} nie przeszło",
+        "runGone": "Tego przebiegu nie ma już na tablicy. Otwórz Pipelines, aby naprawić go stamtąd."
     },
     "mainFailure": {
         "autoFixAgent": "Agent auto-naprawy",

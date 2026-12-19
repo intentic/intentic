@@ -1,6 +1,8 @@
 import {
     ACCOUNT_PAGES,
     type AccountPageName,
+    FORMER_IN_FRAME,
+    type FormerInFrame,
     type FrameKind,
     HOME_SEGMENT,
     page,
@@ -102,12 +104,18 @@ const SANDBOX_VIEWS = {
     // session name, `preview:<target>`, `desktop`, `app:<window>`); optional, since bare it opens on whatever was in front
     // last. A target id holds a slash (`app:shop/web`), hence the open pattern.
     browsers: { title: () => t(`shared.browsers`), component: asyncView(() => import(`../shell/browsers/BrowsersArea.vue`)) },
-    // The machines this sandbox reaches, a view of their own beside the hub rather than a section of it: the rail tiles it
-    // as Devices is tiled in a local window.
-    devices: { title: () => t(`sandbox.words.devicesSection`), component: asyncView(() => import(`../features/sandbox/devices/DevicesView.vue`)) },
+    // The machines this sandbox reaches: the Connections page with its Devices filter open (DevicesView.vue), held for
+    // maintainers as that page is.
+    devices: {
+        title: () => t(`sandbox.words.devicesSection`),
+        component: asyncView(async () =>
+            heldView((await import(`../features/sandbox/devices/DevicesView.vue`)).default, () => t(`sandbox.words.devicesSection`), `capabilities.list`),
+        ),
+    },
     // The contacts and the conversation with one of them (`messages/<contact>`), a messenger beside the agents: its contact
     // list is the split's index, the conversation its document.
     messages: { title: () => t(`sandbox.messages.view.title`), component: asyncView(() => import(`../features/messages/MessagesView.vue`)) },
+    // The Connections page (Capabilities until 2026-12-19, its name in code).
     capabilities: {
         title: () => t(`shared.capabilities`),
         // Title and description mirror the page's own copy, so the outline wears the real heading immediately. Held for
@@ -115,7 +123,7 @@ const SANDBOX_VIEWS = {
         component: asyncView(
             async () =>
                 heldView((await import(`../features/capabilities/Capabilities.vue`)).default, () => t(`shared.capabilities`), `capabilities.list`),
-            // All and Connected, then the catalog's seven categories, as one run of rows.
+            // Connected and Devices, then All and the catalog's categories, as one run of rows.
             hubOutline(
                 () => t(`shared.capabilities`),
                 () => t(`capabilities.slices.catalogDescription`),
@@ -161,6 +169,13 @@ const ACCOUNT_VIEWS = {
     },
 } satisfies Record<AccountPageName, PageView>;
 
+// A page's address from before it was renamed (legacy.ts `FORMER_IN_FRAME`), sent on to the page in the same frame and
+// sandbox, its params, query and hash kept.
+const formerRecord = (frame: FrameKind, base: string, former: FormerInFrame): RouteRecordRaw => ({
+    path: `${base}/${former.pattern}`,
+    redirect: (to) => ({ name: routeName(frame, former.page), params: to.params, query: to.query, hash: to.hash }),
+});
+
 const record = (frame: FrameKind, base: string, name: PageName, pattern: string, view: PageView): RouteRecordRaw => {
     const meta = view.title === undefined ? { frame, page: name } : { frame, page: name, title: view.title };
     const routed: RouteRecordRaw = { path: `${base}/${pattern}`, name: routeName(frame, name), meta, component: view.component };
@@ -183,6 +198,7 @@ export const pageRoutes = (): RouteRecordRaw[] => {
     const frames: FrameKind[] = [`inside`, `home`];
     return [
         ...frames.flatMap((frame) => sandboxPages.map(([name, pattern]) => record(frame, FRAME_BASES[frame], name, pattern, SANDBOX_VIEWS[name]))),
+        ...frames.flatMap((frame) => FORMER_IN_FRAME.map((former) => formerRecord(frame, FRAME_BASES[frame], former))),
         ...settingsPartRoutes(`${FRAME_BASES.inside}/${ACCOUNT_PAGES.account.split(`/`)[0]}`, routeName(`inside`, `account`)),
         ...settingsPartRoutes(`${HOME_SEGMENT}/${ACCOUNT_PAGES.account.split(`/`)[0]}`, routeName(`home`, `account`)),
         ...accountPages.flatMap(([name, pattern]) => [

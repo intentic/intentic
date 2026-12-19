@@ -45,7 +45,7 @@ import { linkBody, presentedLink } from "./link-door.js";
    (links/contacts/contact-calls.ts), each command read and stopped by the party, link or contact, that started it. */
 
 const NOT_ALLOWED =
-    "This link may not operate this sandbox. Its owner can turn that on where the link is listed: Access, Programs, Linked sandboxes (Operate this sandbox).";
+    "This link may not operate this sandbox. Its owner can turn that on where the link is listed: Messages, Older sandboxes (Operate this sandbox).";
 const JAIL_UNAVAILABLE =
     "Conversations in this sandbox can be private, so its commands run in the jail a person's shell gets, and this sandbox cannot build one (bubblewrap with user namespaces). Ask a maintainer to recreate it.";
 

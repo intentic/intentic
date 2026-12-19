@@ -25,33 +25,36 @@ It lives in two places, both tracked in git under `.intentic/config/`:
 
 The owner edits both on **Sandbox ▸ Roles** (`/sandbox/roles`, **Add a role**). A role opens on four
 tabs: **Speaks as** (name, **What it's for**, **Speaks through**), **Access** (**Starts in**, and **What it may
-reach**: the access profile that holds it, with **Held to** to move it onto another one), **Runs on** (its models, and
-**Carries**: its repositories), **What it is told** (the system prompt: **Sandbox's**, **Intentic**, **Claude** or
-**Its own**; **Its own skills**; and **Sent with every message**, the notes it may drop). A new role is held to no
-profile: it reaches what the people it works for may.
+reach**: the access that holds it, picked under **Access**, with its folders, connections and secrets, AI accounts and
+tools changed right there and kept with **Save**; whoever else holds the same access is named first, since the change
+reaches them too), **Runs on** (its models, and **Carries**: its repositories), **What it is told** (the system prompt:
+**Sandbox's**, **Intentic**, **Claude** or **Its own**; **Its own skills**; and **Sent with every message**, the notes it
+may drop). A new role holds no access: it reaches what the people it works for may, and **Limit it** gives it an
+access of its own, named after it.
 
 ## What a role may reach
 
-Its limits are access profiles (**Sandbox ▸ Access ▸ Profiles**): a profile's **Roles held to it** lists the cards
-it holds, and a conversation wearing one reaches no more than every such profile allows, whoever it works for. A
-profile answers the shelves of tools (**Files**, **Commands**, **Code**, **Web**, **Browser**, **Subagents**,
-**Sandbox settings**), the connections and secrets it may spend, the AI accounts it may run on, and the areas its file
-tools may touch. The link is on the profile, on the history volume beside the roster, rather than on the card, so a
-conversation that can edit `roles.json` still cannot widen its own role. Only someone who runs people and access
-moves a card onto a profile. A profile that lists a role cannot be deleted until it lists none.
+Its limits are access (the role's own **Access** tab, or **Sandbox ▸ Access ▸ Shared access**, where an access's
+**Roles held to it** lists the cards it holds). A conversation wearing one reaches no more than every access holding
+it allows, whoever it works for. An access answers the shelves of tools (**Files**, **Commands**, **Code**, **Web**,
+**Browser**, **Subagents**, **Sandbox settings**), the connections and secrets it may spend, the AI accounts it may run
+on, and the folders its file tools may touch (stored as areas). The link is on the access, on the history volume beside
+the roster, rather than on the card, so a conversation that can edit `roles.json` still cannot widen its own role. Only
+someone who runs people and access changes it. An access that holds a role cannot be deleted until it holds none.
 
 A turn whose role holds something back can ask with `grants request capability|folder|shelf <what> --why "…"`.
 The card it raises offers the roles whose access has it; the person's pick switches the conversation to that
-role from its next turn. It is refused outright when the people or service the conversation works for were not
+role from its next turn. It is refused outright when the people or bot the conversation works for were not
 given it, since no role has more than they do.
 
 ## "Make it work inside one project only"
 
 Give the role **Starts in** = the project folder and, under **Carries**, only the repositories the work needs. Then
-hold it to a profile whose areas are that project: file tools pointed outside are refused. With **Commands** allowed by
-the profile, a folder fence stops mistakes and misread instructions, not a shell; turn commands off in the profile for a
-role that has to be fenced in. A conversation started by someone whose access is limited to areas is narrower
-still: its turn works inside the profile's areas AND that person's.
+give it access whose folders are that project (on its **Access** tab, **Limit it**, then **Only these folders**): file
+tools pointed outside are refused. With **Commands** allowed by that access, a folder fence stops mistakes and misread
+instructions, not a shell; turn commands off there for a role that has to be fenced in. A conversation started by
+someone whose access is limited to some folders is narrower still: its turn works inside the role's folders AND that
+person's.
 
 A folder a role starts in shows a person icon on its row in the workspace file tree; it opens **Who works in
 <folder>**, where a role can be added there, moved there, or edited.

@@ -7,7 +7,7 @@ describe(`removalTakes`, () => {
     it(`lists what an owner's removal takes along`, () => {
         expect(removalTakes(`owner`)).toEqual([
             { icon: `key`, label: `Connected accounts`, note: `ChatGPT, Claude, GitHub` },
-            { icon: `cog`, label: `Settings`, note: `Instructions, capabilities` },
+            { icon: `cog`, label: `Settings`, note: `Instructions, connections` },
             { icon: `comments`, label: `Chats and files`, note: `The whole workspace` },
         ]);
     });

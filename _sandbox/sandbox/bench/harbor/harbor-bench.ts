@@ -118,8 +118,8 @@ const { values } = parseArgs({
         // Every model request the Intentic arm sends, saved whole beside an index of what each was charged (capture.py),
         // in `<prefix>-capture` beside the job: for finding where a conversation's prompt stopped matching the cache.
         capture: { type: "boolean", default: false },
-        // Sandbox settings the Intentic arm's box pins before the turn, `key=value` comma-separated, over every experiment
-        // held at its switch (intentic-box.ts heldAtSwitch): `--settings toolHotSet=false` runs without the hot set.
+        // Sandbox settings the Intentic arm's box pins before the turn, `key=value` comma-separated, with every experiment
+        // held at a holdout of 0 (intentic-box.ts splitSettings): `--settings toolHotSetHoldout=1` runs without the hot set.
         settings: { type: "string" },
     },
 });

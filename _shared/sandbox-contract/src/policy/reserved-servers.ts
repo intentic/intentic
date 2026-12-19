@@ -10,8 +10,8 @@ import { kindsWhere } from "./capabilities/capability-kinds.js";
 // - outside: the server carries content from beyond the container (a web page, a provider's verbatim sentence)
 export type ServerProvenance = "control" | "outside";
 
-// Every server agent/run/agent.ts, agent/run/harness/harness-servers.ts and runtimes/daemon-tools/daemon-servers.ts mount themselves, plus the browser router's two
-// names (web, browser) and the virtual desktop's (desktop), which a turn mounts on its lease at the daemon's MCP door
+// Every server agent/run/agent.ts, agent/run/harness/harness-servers.ts and runtimes/daemon-tools/daemon-servers.ts mount themselves, plus the browser router's
+// name (browser; web, its credential-free account, stays reserved) and the virtual desktop's (desktop), which a turn mounts on its lease at the daemon's MCP door
 // (browser-tools.ts, desktop/desktop-tools.ts) and which the text scan reads from their constants. A server added anywhere else without a row here fails the conformance test in the sandbox guard package.
 export const DAEMON_MCP_SERVERS: Readonly<Record<string, ServerProvenance>> = {
     ui: "control", // agent.ts: AskUserQuestion
@@ -19,7 +19,6 @@ export const DAEMON_MCP_SERVERS: Readonly<Record<string, ServerProvenance>> = {
     terminal: "control", // agent.ts: the owner's tmux handover; its pane output wraps at the tool, not here
     code: "control", // agent.ts: the in-container JS backend; wrapped only when its script fetches, via its own branch
     secrets: "control", // harness: types a stored value into a focused field
-    hashline: "control", // harness: hash-anchored Edit/Write replacements
     subagents: "control", // harness: the `wait` park
     watch: "control", // harness: condition watches
     deps: "control", // harness: dependency readiness
@@ -29,11 +28,12 @@ export const DAEMON_MCP_SERVERS: Readonly<Record<string, ServerProvenance>> = {
     images: "control", // harness: a job id, or a picture's path and size; a refusal quotes the sandbox's own model (agent/run/images/images-tools.ts)
     context: "control", // claude-code-runner: the agent's own context prune (agent/run/harness/prune/context-prune.ts)
     gate: "control", // daemon-servers: the policy gate a runtime's own hooks call through the door (runtimes/daemon-tools/policy-gate-server.ts)
-    web: "outside", // the turn's mounts: the anonymous browser router; the page is the internet
-    browser: "outside", // the turn's mounts: the signed-in browser router; the page is the internet
+    web: "outside", // the browser router's credential-free account, its own server until 2026-12-19; the page is the internet
+    browser: "outside", // the turn's mounts: the browser router, every sandbox browser; the page is the internet
     desktop: "outside", // the turn's mounts: the sandbox's own virtual desktop; whatever its windows show is outside content
-    reach: "control", // claude-code-runner: `devices`, the loader that adds the devices server mid-turn (devices-on-demand.ts)
+    reach: "control", // claude-code-runner: the loaders that add `devices` and the other held servers mid-turn (devices-on-demand.ts)
     devices: "outside", // the turn's mounts: every connected computer behind one server, `device` naming which (hosts/devices-server.ts)
+    inbox: "outside", // the turn's mounts: every extension's findings behind one server, `source` naming which (extensions/backend/inbox-mcp.ts); issue titles and users' errors are other people's words
 };
 
 // Every daemon-mounted server name, the set a capability id may not collide with.

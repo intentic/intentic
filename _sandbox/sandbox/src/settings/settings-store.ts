@@ -11,14 +11,18 @@ import { subscribeWorkspaceChanges } from "../workspace/watch/workspace-watch.js
 // The sandbox-owned agent-settings manifest (<workspace>/.intentic/config/settings.json). Mirrors the automations
 // store: a small JSON file the /settings routes edit and streamAgent reads. No secrets, so not on the denylist.
 
+// Night hours as every sandbox read them until they turned on by default (2026-12-19): off, with the hours the schema
+// still gives. Whole, since a pinned value is compared with what the file reads as (pinned-defaults.integration.test.ts).
+export const NIGHT_HOURS_BEFORE_ON = { on: false, from: "23:00", to: "07:00", questions: "decide" } as const;
+
 // Its conversions are the contract's (SETTINGS_HISTORY), shared with a sandbox.toml's [settings] table, then this file's
-// own: the project map turned on for new sandboxes on 2026-11-04, and a file from before that does not name it keeps it
-// off. Here, not in the shared list, so a new sandbox's sandbox.toml that leaves it out gets the new default. A file
-// never written at all is earlier-defaults-step.ts's.
+// own: the project map turned on for new sandboxes on 2026-11-04, and night hours on 2026-12-19, and a file from before
+// that does not name one keeps it as it was. Here, not in the shared list, so a new sandbox's sandbox.toml that leaves
+// it out gets the new default. A file never written at all is earlier-defaults-step.ts's.
 export const settingsDocument = defineDocument({
     path: stateRelPath(".intentic/config/settings.json"),
     schema: SandboxSettingsSchema,
-    history: [...SETTINGS_HISTORY, pinDefault("workspaceMap", false)],
+    history: [...SETTINGS_HISTORY, pinDefault("workspaceMap", false), pinDefault("nightHours", NIGHT_HOURS_BEFORE_ON)],
 });
 
 export interface SandboxSettingsStore {

@@ -13,6 +13,10 @@ import { trimmedTurn } from "../../providers/limit-handoff.js";
 import { armOf, EXPERIMENTS } from "../decide/experiments.js";
 import { PROMPT_CACHE_1H_MS, ttlFromCacheCreation } from "./prompt-cache.js";
 
+// How many measured context tokens a session must exceed before a cold follow-up can clear older tool output: a smaller
+// one saves little from trimming. (Until 2026-12-19 the setting `coldTrimMinTokens`; nobody chose it differently.)
+const COLD_TRIM_MIN_TOKENS = 100_000;
+
 export interface ColdTrimBasis {
     readonly promptCache: { readonly at: number; readonly ttlMs: number } | undefined;
     readonly contextTokens: number | undefined;
@@ -116,8 +120,8 @@ export const coldTrimTurn = async <T extends TurnInput>(
     // The whole check before any file is read when this process measured the clock; the rest of it once the session
     // file has given it back.
     const cold = (basis: ColdTrimBasis | undefined): boolean =>
-        coldTrimEligible(turn, basis?.promptCache, basis?.contextTokens, settings.coldTrimMinTokens, held, Date.now());
-    if (!settings.coldTrim || !(live ? cold(state) : coldTrimReaches(turn, held))) {
+        coldTrimEligible(turn, basis?.promptCache, basis?.contextTokens, COLD_TRIM_MIN_TOKENS, held, Date.now());
+    if (!(live ? cold(state) : coldTrimReaches(turn, held))) {
         return undefined;
     }
     try {

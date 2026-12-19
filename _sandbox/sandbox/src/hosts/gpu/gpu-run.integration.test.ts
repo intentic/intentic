@@ -77,13 +77,12 @@ test("a browser flag that overrides the GPU safety list is refused", () => {
     expect(answer.stderr).toContain("refusing --ignore-gpu-blocklist");
 });
 
-test("no wall limit by default; --timeout and the setting each stop a command that runs past theirs", () => {
-    const { run, settle } = machine(true);
+test("no wall limit by default; --timeout stops a command that runs past it", () => {
+    const { run } = machine(true);
     expect(run(["sh", "-c", "sleep 0.2; echo done"]).stdout).toBe("done\n");
     expect(run(["--timeout", "1s", "sleep", "5"]).code).toBe(124);
     expect(run(["--timeout", "soon", "true"]).code).toBe(2);
-    settle({ timeoutMinutes: 1 });
-    expect(run(["--status"]).stdout).toContain("wall limit: 1m");
+    expect(run(["--status"]).stdout).toContain("wall limit: none unless --timeout is given");
 });
 
 // settings gpu.shells = "all": the daemon puts gpu-run --if-available in front of every agent command.

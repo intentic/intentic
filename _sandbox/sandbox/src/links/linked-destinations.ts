@@ -62,18 +62,19 @@ const personTarget = (route: RouteTarget, secret: string): LinkTarget => ({
     doors: "account",
 });
 
+// Why no link card answers to a name: none here at all, or the names there are.
+const noCard = async (deps: Pick<DestinationDeps, "capabilities">, to: string): Promise<string> => {
+    const names = (await deps.capabilities()).filter(isLinkCard).map((entry) => entry.id);
+    return names.length === 0
+        ? `No contact is called "${to}" here (\`contacts\` lists them), and no older sandbox is linked. A new contact is a person's: \`contacts add <address or own sandbox>\`.`
+        : `No contact is called "${to}" here (\`contacts\` lists them), nor any older sandbox. Linked here: ${names.join(", ")}.`;
+};
+
 /** A link card, if this turn may hand work to it. */
-export const cardDestination = async (deps: DestinationDeps, conversationId: string, to: string): Promise<Destination> => {
+const cardDestination = async (deps: DestinationDeps, conversationId: string, to: string): Promise<Destination> => {
     const card = await cardFor(deps, to);
     if (card === undefined) {
-        const names = (await deps.capabilities()).filter(isLinkCard).map((entry) => entry.id);
-        return {
-            refused:
-                names.length === 0
-                    ? 'This sandbox is linked to no other sandbox. Connecting one is the owner\'s: `capabilities request link --why "…"`. ' +
-                      "A sandbox the person you work for is in takes the task as them instead: delegate with `to` and `as_person`, or `agents delegate --to <sandbox>`."
-                    : `No linked sandbox is called "${to}". Linked here: ${names.join(", ")}.`,
-        };
+        return { refused: await noCard(deps, to) };
     }
     const standing = deps.standingOf(conversationId);
     if (standing !== undefined && !standing.granted.includes(card.id)) {
@@ -119,6 +120,22 @@ export const personDestination = async (deps: DestinationDeps, conversationId: s
         target: personTarget(route, pairing.secret),
         filed: { link: `route:${route.sandboxId}`, url: route.address, sandbox: route.name, sandboxId: route.sandboxId, via: "person", person: who.person },
     };
+};
+
+/**
+ * Where a task goes when it names no contact and no carrier (2026-12-19, `contacts task`): an older sandbox's link card
+ * by that name, else a sandbox the person this conversation acts for is in, as them, the way a person-scoped contact
+ * would take it (their pairing card the first time). A name that is neither says both whys.
+ */
+export const cardOrPersonDestination = async (deps: DestinationDeps, conversationId: string, to: string): Promise<Destination> => {
+    if (deps.personRoutes === undefined || (await cardFor(deps, to)) !== undefined) {
+        return cardDestination(deps, conversationId, to);
+    }
+    const asPerson = await personDestination(deps, conversationId, to);
+    if (!("refused" in asPerson) || asPerson.open !== undefined) {
+        return asPerson;
+    }
+    return { refused: `${await noCard(deps, to)} Nor could it go as the person this conversation acts for: ${asPerson.refused}` };
 };
 
 // A filed person route reached again: the platform asked (from its cache unless `fresh`), the secret read again.

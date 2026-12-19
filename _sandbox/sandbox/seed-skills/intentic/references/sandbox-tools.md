@@ -1,28 +1,35 @@
 # The sandbox's browsers, desktop, terminal hand-off and the owner's own things
 
-What a turn holds besides its shell when the sandbox mounts them: two browsers, a way to drive an app built on
+What a turn holds besides its shell when the sandbox mounts them: its browsers, a way to drive an app built on
 Chromium like a page, a desktop of its own, a way to hand a stuck prompt to the owner, and the owner's own computers,
 browser, sound and cameras where their cards lend them; and in every shell, `backup` for whether the work is on its
 remote. The owner's phones are said in the turn's prompt whenever they
 are connected, not here. Tools are named as the
 Claude Code loop lists them (`mcp__<server>__<tool>`); another loop lists the same tools under its own prefix. Where
-a turn's connected tools wait behind `ToolSearch`, each section names the query that loads them.
+a turn's connected tools wait behind `ToolSearch`, each section names the query that loads them. A Claude Code turn
+starts without the rarely used servers (the desktop, cameras, sound, picture model, and extension servers whose
+manifest says `onDemand`, such as ChatGPT and deployments): `mcp__reach__<server>` (`mcp__reach__desktop`,
+`mcp__reach__camera`, …) adds that server's tools for the rest of the turn, and a later turn of the same session
+starts with them. Other loops mount them from the first request.
 
-## The two browsers
+## The browsers
 
-They are not interchangeable.
+One `browser` server drives every browser of the sandbox: `mcp__browser__browser_navigate`,
+`mcp__browser__browser_take_screenshot` and the rest (`ToolSearch` `+browser`). The `account` a call names picks
+the browser, and they are not interchangeable:
 
-- **`web`**, a real browser that holds no identity: `mcp__web__browser_navigate`, `mcp__web__browser_take_screenshot`
-  and the rest (`ToolSearch` `+browser`). It renders JavaScript pages.
-- **`browser`**, the sandbox's signed-in accounts: `mcp__browser__browser_navigate` and the rest take an `account`
-  argument (`ToolSearch` `+mcp__browser__`, and the `accounts` tools with `+accounts`), and `mcp__accounts__roster`
-  names the accounts. A site one of those accounts is on is ALWAYS driven there, never in `web` (where it shows a
-  login wall that says nothing about the account) and never in the owner's own browser. A login page in the
-  `browser` server means the session expired: `mcp__accounts__request_help`.
+- **No `account`** (or `account: "web"`): `web`, a real browser that holds no identity. It renders JavaScript
+  pages.
+- **An account's id**: that signed-in account's own browser (the `accounts` tools with `ToolSearch` `+accounts`;
+  `mcp__accounts__roster` names the accounts). A site one of those accounts is on is ALWAYS driven with its
+  `account`, never in `web` (where it shows a login wall that says nothing about the account) and never in the
+  owner's own browser. A login page in an account's browser means the session expired:
+  `mcp__accounts__request_help`.
 
-A role without the browser shelf has only the accounts' `browser` server, and no `web`.
+A turn with no signed-in account has no `account` parameter at all. A role without the browser shelf has no `web`:
+every call names an account.
 
-What every page tool of both answers:
+What every page tool answers:
 
 - Each click, type, key or navigation answers with a Changes section saying what appeared, went or changed on the
   page, by ref.
@@ -38,14 +45,16 @@ What every page tool of both answers:
 
 An app built on Chromium, such as an Electron app you build or run on the sandbox's desktop, is driven like a page
 rather than by screenshot pixels: start it with `--remote-debugging-port=9222` (as root, Electron also needs
-`--no-sandbox`), then `mcp__web__browser_connect` with that port points the `web` tools at its windows, snapshot and
-refs included, until `mcp__web__browser_disconnect` or the end of the turn. Neither closes the app, and only a port
-on this sandbox's loopback is accepted. It needs `web`: a turn with only the accounts' `browser` cannot attach.
+`--no-sandbox`), then `mcp__browser__browser_connect` with that port points the browser calls that name no `account`
+at its windows, snapshot and refs included, until `mcp__browser__browser_disconnect` or the end of the turn; calls
+naming an account still act as it. Neither closes the app, and only a port on this sandbox's loopback is accepted. It
+needs `web`: a turn whose role has no `web` cannot attach.
 
 ## The desktop
 
 This sandbox has a desktop of its own: a 1280×800 virtual screen for programs with a window and no other way in, an
-app you are building, a GUI tool, an installer (`ToolSearch` `+mcp__desktop__`). `mcp__desktop__screenshot` shows it
+app you are building, a GUI tool, an installer (`mcp__reach__desktop` in a Claude Code turn, `ToolSearch`
+`+mcp__desktop__` once loaded). `mcp__desktop__screenshot` shows it
 and the rest of the `desktop` tools act on it; start a program there from your own shell with the `DISPLAY` a
 screenshot names. While the owner drives it your input is refused. `ui_elements` lists them, `ui_act` or `input` with `element` acts on one, and
 `marks: true` on a screenshot numbers them.
@@ -92,8 +101,8 @@ server with its `account`, and asking this browser for it is refused. A connecte
 
 Where a computer's card allows it ("Hear what this computer plays", "Hear its microphone"):
 
-- For words, the `audio` tools (`mcp__audio__sources`, `listen`, `transcript`, `stop`, `sessions`; `ToolSearch`
-  `+audio`) transcribe a source into a transcript you read with `transcript`, with `wait` returning the next words.
+- For words, the `audio` tools (`mcp__audio__sources`, `listen`, `transcript`, `stop`, `sessions`;
+  `mcp__reach__audio` in a Claude Code turn, `ToolSearch` `+audio`) transcribe a source into a transcript you read with `transcript`, with `wait` returning the next words.
 - `<device>:output` and `<device>:mic` follow the computer's default output and microphone; to hear one device in
   particular (headphones, a second microphone), name it as `<device>:output:<endpoint>` or
   `<device>:mic:<endpoint>` from the listing, which marks the default.
@@ -110,7 +119,7 @@ The computer shows "listening" and captures the owner’s real sound. Listening 
 Where a computer's card allows it ("See through its cameras"):
 
 - The `camera` tools (`mcp__camera__cameras`, `snapshot`, `controls`, `watch`, `events`, `stop`, `sessions`;
-  `ToolSearch` `+camera`) list them, take a snapshot you see as an image, change zoom, focus, exposure, pan and tilt,
+  `mcp__reach__camera` in a Claude Code turn, `ToolSearch` `+camera`) list them, take a snapshot you see as an image, change zoom, focus, exposure, pan and tilt,
   and run watching sessions that keep a frame every few seconds or on a change and can wake this conversation when
   the scene changes.
 - For video in the shell, `host-camera` (`host-camera list`): `host-camera snap <device>:default -o shot.jpg`,

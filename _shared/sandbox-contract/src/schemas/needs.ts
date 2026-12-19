@@ -221,7 +221,7 @@ export const HostPowerNeedSchema = z.object({
 export type HostPowerNeed = z.infer<typeof HostPowerNeedSchema>;
 
 // A project claimed for this sandbox (docs/architecture/account-routing.md): the owner's other sandboxes then report the
-// problems they see in it here (`projects report`), into this sandbox's issues inbox. Only the owner, signed in to the
+// problems they see in it here (`contacts report`), into this sandbox's issues inbox. Only the owner, signed in to the
 // platform, writes a claim, so the agent proposes it and the owner's press makes it; one sandbox per project on an
 // account, so a claim another sandbox held moves here.
 export const ClaimNeedSchema = z.object({

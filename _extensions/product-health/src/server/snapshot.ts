@@ -50,7 +50,7 @@ const byWeight = (left: Finding, right: Finding): number =>
     Number(right.cameBack === true) - Number(left.cameBack === true) ||
     (right.lastSeen ?? right.since ?? 0) - (left.lastSeen ?? left.since ?? 0);
 
-/** The snapshot for the connections on the Capabilities page now; a removed connection's rows are not shown. */
+/** The snapshot for the connections on the Connections page now; a removed connection's rows are not shown. */
 export const snapshotOf = (state: State, roster: readonly AgentSummary[], connections: readonly string[]): Snapshot => {
     const live = new Set(connections);
     const findings = Object.entries(state.findings)

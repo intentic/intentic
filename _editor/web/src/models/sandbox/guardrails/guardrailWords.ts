@@ -1,5 +1,4 @@
-import { GUARDRAIL_ALLOWED_RULES, type GuardrailPosture, type GuardrailRule, type GuardrailsView, type GuardrailUseCase } from "@intentic/sandbox-contract/schemas/guardrails";
-import { postureDefault } from "@intentic/sandbox-contract/policy/guardrails/resolve";
+import { GUARDRAIL_ALLOWED_RULES, type GuardrailPosture, type GuardrailRule, type GuardrailUseCase } from "@intentic/sandbox-contract/schemas/guardrails";
 import type { IconName, PickerOption } from "@intentic/ui";
 import { t } from "@intentic/ui/i18n";
 
@@ -47,6 +46,7 @@ export const USE_CASE_ICONS = {
     "secrets.newHost": `key`,
     "connectors.requests": `plug`,
     "agents.questions": `comments`,
+    "agents.nightQuestions": `moon`,
     "agents.spawnAfterOutside": `subagents`,
     "outward.actions": `send`,
     "outside.strangers": `users`,
@@ -62,17 +62,13 @@ export const GUARDRAIL_GROUPS = [
     { key: `sandbox`, useCases: [`sandbox.commands`, `sandbox.installs`, `sandbox.restart`] },
     { key: `computers`, useCases: [`devices.commands`, `devices.admin`] },
     { key: `secrets`, useCases: [`secrets.newHost`, `connectors.requests`] },
-    { key: `agents`, useCases: [`agents.questions`, `agents.spawnAfterOutside`] },
+    { key: `agents`, useCases: [`agents.questions`, `agents.nightQuestions`, `agents.spawnAfterOutside`] },
     { key: `world`, useCases: [`outward.actions`, `outside.strangers`, `outside.risky`] },
     { key: `capabilities`, useCases: [`capabilities.proposals`, `capabilities.extensions`, `capabilities.deviceDefaults`] },
     { key: `money`, useCases: [`payments`] },
 ] as const satisfies readonly { readonly key: string; readonly useCases: readonly GuardrailUseCase[] }[];
 export type GuardrailGroupKey = (typeof GUARDRAIL_GROUPS)[number][`key`];
 export const groupTitle = (key: GuardrailGroupKey): string => t(`sandbox.guardrails.group.${key}`);
-
-/** How many use cases answer otherwise than the posture would, whatever set them so. */
-export const differingCount = (view: GuardrailsView): number =>
-    view.effective.filter((entry) => entry.rule !== postureDefault(view.guardrails.posture, entry.useCase)).length;
 
 /**
  * Whether the safety judge is off: while flagged commands run unasked (the guardrails' `sandbox.commands` allows them), no

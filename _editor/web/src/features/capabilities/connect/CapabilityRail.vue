@@ -1,4 +1,5 @@
-<!-- Category navigation for the capabilities catalog, bounded by category count rather than how many capabilities exist. -->
+<!-- The Connections page's rail: what is here (Connected, the Devices board, Recommended), then the catalog of what can be
+     added, All and its categories, bounded by category count rather than by how many tiles exist. -->
 <script lang="ts">
 import type { IconName, Tip } from "@intentic/ui";
 
@@ -13,6 +14,8 @@ export interface CapabilityScope {
     readonly connected: number;
     /** For a slice whose total isn't a tile count (Connected counts connections): how many tiles those span. */
     readonly tiles?: number;
+    /** For a slice that counts something else altogether (the Devices board counts computers): what, for its tooltip. */
+    readonly counts?: string;
 }
 </script>
 
@@ -23,23 +26,42 @@ import { useT } from "@intentic/ui/i18n";
 
 const t = useT();
 
-const { pinned, categories } = defineProps<{
-    /** Slices that cut across every category: all, connected, recommended. */
+const {
+    pinned,
+    all,
+    categories,
+    remembered = () => true,
+    active,
+} = defineProps<{
+    /** What is here, across every category: connected, the Devices board, recommended. */
     pinned: readonly CapabilityScope[];
+    /** The catalog's head: every tile there is to add. */
+    all: CapabilityScope;
     categories: readonly CapabilityScope[];
+    /** Whether a slice is one a later visit reopens; a slice at an address of its own is not. */
+    remembered?: (key: string) => boolean;
+    /** The slice on screen, which an address naming none resolves to. */
+    active: string;
 }>();
 
+// The slice the address names, `` for none: what a later visit's empty address reopens from this browser's memory.
 const selected = defineModel<string>({ required: true });
 
 // Last-browsed slice persists across visits, pinned rows included.
-const picked = useRailMemory(`capabilities.category`, selected, () => [...pinned, ...categories].map((scope) => scope.key));
+const picked = useRailMemory(`capabilities.category`, selected, () =>
+    [...pinned, all, ...categories].map((scope) => scope.key).filter((key) => remembered(key)),
+);
 
-// One unlabelled group: a heading over the only group in the rail names a distinction that is not being made.
-const groups = computed<NavGroup<CapabilityScope>[]>(() => [{ key: `categories`, items: [...categories] }]);
+// Two groups, as the page has two halves: what is here (unlabelled, pinned above), and what can be added, under its
+// heading.
+const groups = computed<NavGroup<CapabilityScope>[]>(() => [{ key: `add`, label: t(`capabilities.capabilityRail.add`), items: [all, ...categories] }]);
 
 const tone = (scope: CapabilityScope): string => (scope.connected > 0 ? `text-success` : ``);
-const meta = (scope: CapabilityScope): Tip =>
-    scope.tiles === undefined
+const meta = (scope: CapabilityScope): Tip => {
+    if (scope.counts !== undefined) {
+        return { title: scope.label, rows: [{ label: scope.counts, value: scope.total }] };
+    }
+    return scope.tiles === undefined
         ? {
               title: scope.label,
               rows: [
@@ -54,16 +76,19 @@ const meta = (scope: CapabilityScope): Tip =>
                   { label: t(`capabilities.capabilityRail.capabilities`), value: scope.tiles },
               ],
           };
+};
 
 // Asked of the split above, not of the screen: the grid beside this rail is only as wide as the workspace pane.
 const compact = useCompact();
 
 // Same model as options; `description` carries the count shown in the Picker's right column.
 const options = computed<PickerOptions<string>>(() => [
-    { options: pinned.map((scope) => ({ value: scope.key, label: scope.label, description: String(scope.total), icon: scope.icon })) },
+    ...(pinned.length === 0
+        ? []
+        : [{ options: pinned.map((scope) => ({ value: scope.key, label: scope.label, description: String(scope.total), icon: scope.icon })) }]),
     {
-        label: t(`capabilities.capabilityRail.categories`),
-        options: categories.map((scope) => ({ value: scope.key, label: scope.label, description: String(scope.total), icon: scope.icon })),
+        label: t(`capabilities.capabilityRail.add`),
+        options: [all, ...categories].map((scope) => ({ value: scope.key, label: scope.label, description: String(scope.total), icon: scope.icon })),
     },
 ]);
 </script>
@@ -71,15 +96,16 @@ const options = computed<PickerOptions<string>>(() => [
 <template>
     <Picker
         v-if="compact"
-        v-model="picked"
+        :model-value="active"
         :options="options"
+        @update:model-value="(key?: string) => (picked = key ?? ``)"
         :aria-label="t(`capabilities.capabilityRail.capabilityCategory`)"
         :header="t(`shared.category`)"
         class="w-full text-xs"
     />
 
     <NavRail v-else :aria-label="t(`capabilities.capabilityRail.capabilityCategories`)" :groups="groups">
-        <!-- Not members of any group, so "all" can't be grouped away: it's the row a cleared filter returns to. -->
+        <!-- Not members of any group: what is here, above what can be added. -->
         <template #pinned>
             <Row
                 v-for="scope in pinned"
@@ -88,7 +114,7 @@ const options = computed<PickerOptions<string>>(() => [
                 density="dense"
                 :icon="scope.icon"
                 :title="scope.label"
-                :selected="picked === scope.key"
+                :selected="active === scope.key"
                 class="rounded-md"
                 @click="picked = scope.key"
             >
@@ -105,7 +131,7 @@ const options = computed<PickerOptions<string>>(() => [
                 density="dense"
                 :icon="scope.icon"
                 :title="scope.label"
-                :selected="picked === scope.key"
+                :selected="active === scope.key"
                 class="rounded-md"
                 @click="picked = scope.key"
             >

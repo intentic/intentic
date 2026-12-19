@@ -1,8 +1,10 @@
 // data-protection: what a sandbox needs to run under a data protection officer's rules (GDPR/RODO, Poland's KRI, the
 // AI Act): how long what it keeps is kept, what its audit trail records and for how long, whether the product's own
 // analytics may watch it, and the notice its members read about working with an AI. Defaults preserve the earlier
-// behaviour except for restore points: that copy grows without bound on disk. Thirty days still covers recovering a
-// deleted file; zero remains available for people who want every snapshot. The public-office preset sets the rest.
+// behaviour except for the copies that only grow on disk: restore points, converted documents and raw command output.
+// Thirty days still covers recovering a deleted file, and what the other two hold is made again or was read already
+// (a converted document from its source, a command's full output beside the trimmed version the agent read); zero
+// remains available for people who want every copy. The public-office preset sets the rest.
 import { z } from "zod";
 import type { AdmissionRule } from "./command-admission.js";
 
@@ -31,9 +33,13 @@ const retentionDays = () => z.number().int().min(0).max(RETENTION_DAYS_MAX).defa
 // Restore points' own default, and what an earlier release's stored zero becomes (settings-history.ts): that copy grows
 // without bound on disk, and thirty days still covers recovering a deleted file.
 export const RESTORE_POINT_KEEP_DAYS_DEFAULT = 30;
+// Converted documents and raw command output (2026-12-19): both grew without bound too, and neither is anybody's work.
+// A file that already holds a value, zero included, keeps it; only a setting nobody saved reads these.
+export const CACHE_KEEP_DAYS_DEFAULT = 30;
+export const RAW_OUTPUT_KEEP_DAYS_DEFAULT = 14;
 
 // One field per kind of copy the sandbox keeps of what people and agents wrote. Zero keeps that kind forever, which is
-// what every sandbox did before this block existed, restore points aside. A positive value DELETES (it does not archive)
+// what every sandbox did before this block existed, restore points, converted documents and raw output aside. A positive value DELETES (it does not archive)
 // once the copy is older than that many days, so a person's data asked to be forgotten is gone from every place it sat.
 // (2026-10-18) `restorePointKeepDays` was `restorePointDays`, whose stored zero meant the old default as often as a
 // choice, since the settings page saves every field: renamed so a zero stored from now on is the owner's own.
@@ -49,12 +55,16 @@ export const RetentionSettingsSchema = z.object({
     privacyVaultDays: retentionDays().describe(
         "How many days the privacy shield remembers a personal value after it last saw it. After that the value and its token are deleted, and the value is matched as new if it comes back. Zero remembers them forever.",
     ),
-    cacheDays: retentionDays().describe(
-        "How many days converted copies of documents are kept: text read out of PDFs and office files, and the results of reading scans and images. Zero keeps them until the cache needs the room.",
-    ),
-    rawOutputDays: retentionDays().describe(
-        "How many days the full, untrimmed output of commands is kept beside the trimmed version the agent read. Zero keeps it until the space is needed.",
-    ),
+    cacheDays: retentionDays()
+        .default(CACHE_KEEP_DAYS_DEFAULT)
+        .describe(
+            "How many days converted copies of documents are kept: text read out of PDFs and office files, and the results of reading scans and images. They are made again from the document when read next. Zero keeps them until the cache needs the room.",
+        ),
+    rawOutputDays: retentionDays()
+        .default(RAW_OUTPUT_KEEP_DAYS_DEFAULT)
+        .describe(
+            "How many days the full, untrimmed output of commands is kept beside the trimmed version the agent read. After that only the trimmed version is left. Zero keeps it until the space is needed.",
+        ),
 });
 export type RetentionSettings = z.infer<typeof RetentionSettingsSchema>;
 

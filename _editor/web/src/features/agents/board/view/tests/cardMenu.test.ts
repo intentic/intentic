@@ -6,11 +6,17 @@ import { reviewAction } from "../../../../../models/agent-status/agentStatus-att
 import { NO_ATTENTION } from "../../../../../models/agent-status/agentStatus-lanes";
 import type { FleetAgent } from "../../../../../models/fleet/useAgents-fleet";
 import { useVocabulary } from "../../../../../workbench/views/vocabulary";
+import { AUTO_APPROVE_ROUTE, BUNDLE_ROUTE, type MenuRoute, NOTIFY_ROUTE, PROCEED_ROUTE } from "../../../../../models/fleet/presses/agentMenu";
 import { type MenuActions, type MenuFacts, menuItemsFor, useCardMenu } from "../cardMenu";
 
-// Pins what the one card menu offers for each card: opening and its page, the look's keep, the session name, the crossing
-// to another box, ending a watch and filing away or closing, each only where it can act, grouped with no stray
-// separator; and that it opens on the card pressed and copies through that card's own window.
+// Pins what the one card menu offers for each card (the board's draw of models/fleet/presses/agentMenu.ts): opening and
+// its page, the session name, the crossing to another box, ending a watch and filing away or closing, each only where it
+// can act, grouped with no stray separator; and that it opens on the card pressed and copies through that card's own
+// window.
+
+// The routes a reader may take in these tests unless one names more: starting a session and filing one away.
+const REACH: readonly MenuRoute[] = [`agent.run`, `agents.archive`, `agents.unarchive`];
+const reaching = (...more: MenuRoute[]): ((route: MenuRoute) => boolean) => (route) => [...REACH, ...more].includes(route);
 
 const card = (id: string, over: Partial<FleetAgent> = {}): FleetAgent => ({
     id,
@@ -29,6 +35,7 @@ const facts = (over: Partial<MenuFacts> = {}): MenuFacts => ({
     mobile: false,
     here: true,
     canShip: true,
+    may: reaching(),
     href: () => `/agents/a1`,
     boxName: undefined,
     ...over,
@@ -36,17 +43,19 @@ const facts = (over: Partial<MenuFacts> = {}): MenuFacts => ({
 const actions = (): { [K in keyof MenuActions]: ReturnType<typeof jest.fn> & MenuActions[K] } => ({
     focusAgent: jest.fn(),
     reviewAgent: jest.fn(),
-    drillIn: jest.fn(),
     closeAgent: jest.fn(),
-    copySessionName: jest.fn(async () => undefined),
+    copySessionName: jest.fn(),
     openInSandbox: jest.fn(),
-    stopWatching: jest.fn(async () => undefined),
-    restore: jest.fn(async () => undefined),
-    archive: jest.fn(async () => undefined),
+    stopWatching: jest.fn(),
+    restore: jest.fn(),
+    archive: jest.fn(),
     startFresh: jest.fn(),
     land: jest.fn(),
-    exportTranscript: jest.fn(),
+    exportBundle: jest.fn(),
     share: jest.fn(),
+    claim: jest.fn(),
+    notify: jest.fn(),
+    setProceed: jest.fn(),
     setAutoApprove: jest.fn(),
     stopAll: jest.fn(),
 });
@@ -76,8 +85,8 @@ describe(`what a card's menu offers`, () => {
             `—`,
             t(`agents.freshSession.menuFresh`),
             `—`,
-            t(`agents.agentsView.copySessionName`),
             SHARE,
+            t(`agents.agentsView.copySessionName`),
             `—`,
             t(`agents.agentsView.archive`),
         ]);
@@ -86,8 +95,8 @@ describe(`what a card's menu offers`, () => {
         expect(rows(menuItemsFor(landed, facts(), actions()))).toEqual([
             OPEN_CHAT,
             `—`,
-            t(`agents.agentsView.copySessionName`),
             SHARE,
+            t(`agents.agentsView.copySessionName`),
             `—`,
             t(`agents.agentsView.archive`),
         ]);
@@ -97,12 +106,12 @@ describe(`what a card's menu offers`, () => {
     // Share only on this sandbox's own cards, and neither for a card the sandbox holds no record of.
     it(`offers a registered card's Share and debug bundle beside its session name`, () => {
         const act = actions();
-        const items = menuItemsFor(landed, facts({ exportable: true }), act);
+        const items = menuItemsFor(landed, facts({ may: reaching(BUNDLE_ROUTE) }), act);
         expect(rows(items)).toEqual([
             OPEN_CHAT,
             `—`,
-            t(`agents.agentsView.copySessionName`),
             SHARE,
+            t(`agents.agentsView.copySessionName`),
             BUNDLE,
             `—`,
             t(`agents.agentsView.archive`),
@@ -110,22 +119,20 @@ describe(`what a card's menu offers`, () => {
         press(items, SHARE);
         expect(act.share.mock.calls).toEqual([[landed]]);
         press(items, BUNDLE);
-        expect(act.exportTranscript.mock.calls).toEqual([[landed]]);
+        expect(act.exportBundle.mock.calls).toEqual([[landed]]);
         expect(rows(menuItemsFor(landed, facts(), actions()))).not.toContain(BUNDLE);
-        expect(rows(menuItemsFor(landed, facts({ here: false, exportable: true }), actions()))).not.toContain(SHARE);
-        expect(rows(menuItemsFor(card(`new`, { status: `draft` }), facts({ exportable: true }), actions()))).toEqual([OPEN_CHAT, `—`, t(`ui.action.close`)]);
+        expect(rows(menuItemsFor(landed, facts({ here: false, may: reaching(BUNDLE_ROUTE) }), actions()))).not.toContain(SHARE);
+        expect(rows(menuItemsFor(card(`new`, { status: `draft` }), facts({ may: reaching(BUNDLE_ROUTE) }), actions()))).toEqual([OPEN_CHAT, `—`, t(`ui.action.close`)]);
     });
 
-    // An error is read in the chat, not on a diff page that cannot show it.
-    it(`names an error's way in and leads it to the chat`, () => {
+    // An error is read in the chat, not on a diff page that cannot show it: Open chat is that way in, and no second row
+    // named for the error ("View error") leads to the same chat (2026-12-19).
+    it(`leads an error to its chat once, by Open chat alone`, () => {
         const crashed = card(`e`, { status: `error`, branch: `agent/e` });
-        const act = actions();
-        const items = menuItemsFor(crashed, facts(), act);
-        expect(rows(items).slice(0, 2)).toEqual([OPEN_CHAT, reviewAction(crashed)!]);
-        expect(items[1]).toMatchObject({ icon: `comments` });
+        const items = menuItemsFor(crashed, facts(), actions());
+        expect(rows(items).slice(0, 2)).toEqual([OPEN_CHAT, `—`]);
+        expect(rows(items)).not.toContain(reviewAction(crashed)!);
         expect(rows(items)).not.toContain(VIEW_CHANGES);
-        press(items, reviewAction(crashed)!);
-        expect(act.drillIn.mock.calls).toEqual([[crashed]]);
     });
 
     // A spent allowance's drill-in is its chat; the partial work it wrote stays one row away, at the review's address.
@@ -136,31 +143,22 @@ describe(`what a card's menu offers`, () => {
         expect(rows(items).slice(0, 3)).toEqual([OPEN_CHAT, VIEW_CHANGES, `—`]);
         expect(items[1]).toMatchObject({ icon: `diff`, url: `/agents/a1` });
         press(items, t(`agents.agentStatus.viewChanges`));
-        expect([act.reviewAgent.mock.calls, act.drillIn.mock.calls]).toEqual([[[stranded]], []]);
+        expect(act.reviewAgent.mock.calls).toEqual([[stranded]]);
         // Nothing written, nothing to review: the chat alone.
         const empty = menuItemsFor({ ...stranded, diff: undefined }, facts(), actions());
         expect(rows(empty)).not.toContain(t(`agents.agentStatus.viewChanges`));
     });
 
-    // Its label is the ask's verb, so it goes where the ask is answered, the chat, and names no page that draws nothing.
-    it(`answers an ask in the chat, with no link to a review page`, () => {
+    // The ask is answered in the chat Open chat opens; its verb is the card's own press, not a second row to the same place.
+    it(`answers an ask through Open chat, with no link to a review page`, () => {
         const asking = card(`ask`, { status: `awaiting`, attention: { ...NO_ATTENTION, permission: true }, branch: `agent/ask` });
-        const act = actions();
-        const items = menuItemsFor(asking, facts(), act);
-        expect(items[1]).toEqual({ label: `Approve`, icon: `comments`, command: expect.any(Function) });
-        press(items, `Approve`);
-        expect([act.drillIn.mock.calls, act.reviewAgent.mock.calls]).toEqual([[[asking]], []]);
+        const items = menuItemsFor(asking, facts(), actions());
+        expect(rows(items)).not.toContain(`Approve`);
+        expect(rows(items)).not.toContain(VIEW_CHANGES);
     });
 
     it(`leaves the review to the card's own tap on a phone`, () => {
-        expect(rows(menuItemsFor(landed, facts({ mobile: true }), actions()))).toEqual([
-            OPEN_CHAT,
-            `—`,
-            t(`agents.agentsView.copySessionName`),
-            SHARE,
-            `—`,
-            t(`agents.agentsView.archive`),
-        ]);
+        expect(rows(menuItemsFor(wrote, facts({ mobile: true }), actions()))).not.toContain(VIEW_CHANGES);
     });
 
     // The card's own Land now, beside the review it would otherwise send the reader to: a maintainer's press, and Land
@@ -187,6 +185,8 @@ describe(`what a card's menu offers`, () => {
 
     it(`restores an archived card, and closes a draft that has nothing to file`, () => {
         expect(rows(menuItemsFor(card(`old`, { archivedAt: 9 }), facts(), actions()))).toEqual([OPEN_CHAT, `—`, SHARE, `—`, t(`ui.action.restore`)]);
+        // A reader the daemon would refuse is offered neither.
+        expect(rows(menuItemsFor(card(`old`, { archivedAt: 9 }), facts({ may: () => false }), actions()))).toEqual([OPEN_CHAT, `—`, SHARE]);
         expect(rows(menuItemsFor(card(`new`, { status: `draft` }), facts(), actions()))).toEqual([OPEN_CHAT, `—`, t(`ui.action.close`)]);
     });
 
@@ -230,9 +230,8 @@ describe(`what a card's menu offers`, () => {
             `—`,
             t(`ui.action.rename`),
             t(`agents.agentReactions.addReaction`),
-            `—`,
-            t(`agents.agentsView.copySessionName`),
             SHARE,
+            t(`agents.agentsView.copySessionName`),
             `—`,
             t(`agents.agentsView.archive`),
         ]);
@@ -261,6 +260,7 @@ describe(`what a card's menu offers`, () => {
         ]);
         expect(rows(menuItemsFor(landed, facts(), act))).not.toContain(t(`agents.freshSession.menuFresh`));
         expect(rows(menuItemsFor(worked, facts({ here: false }), act))).not.toContain(t(`agents.freshSession.menuFresh`));
+        expect(rows(menuItemsFor(worked, facts({ may: () => false }), act))).not.toContain(t(`agents.freshSession.menuFresh`));
     });
 
     it(`runs each row's own press on the card it was opened for`, () => {
@@ -297,7 +297,6 @@ describe(`the one menu`, () => {
         const focus = {
             focusAgent: jest.fn(),
             reviewAgent: jest.fn(),
-            drillIn: jest.fn(),
             closeAgent: jest.fn(),
             agentHref: (agent: FleetAgent) => `/agents/${agent.id}`,
         };
@@ -320,14 +319,8 @@ describe(`the one menu`, () => {
         const event = new MouseEvent(`contextmenu`);
         menu.openCardMenu(landed, event);
         expect(show.mock.calls).toEqual([[event]]);
-        expect(rows(menu.cardMenuItems.value)).toEqual([
-            OPEN_CHAT,
-            `—`,
-            t(`agents.agentsView.copySessionName`),
-            SHARE,
-            `—`,
-            t(`agents.agentsView.archive`),
-        ]);
+        expect(rows(menu.cardMenuItems.value)).toContain(OPEN_CHAT);
+        expect(rows(menu.cardMenuItems.value)).toContain(t(`agents.agentsView.copySessionName`));
         press(menu.cardMenuItems.value, OPEN_CHAT);
         expect(focus.focusAgent.mock.calls).toEqual([[landed]]);
     });
@@ -388,13 +381,13 @@ describe(`the one menu`, () => {
 // opened) so several sessions are marked in one press.
 describe(`a card's auto-approve row`, () => {
     const MARK = t(`agents.autoApprove.mark`);
-    const marking = (selected: readonly FleetAgent[]): MenuFacts => facts({ autoApprove: { selected } });
+    const marking = (selected: readonly FleetAgent[]): MenuFacts => facts({ selected, may: reaching(AUTO_APPROVE_ROUTE) });
     const rowOf = (items: readonly MenuItem[], label: string): MenuItem | undefined => items.find((item) => item.label === label);
 
     it(`sits between the watch and the filing, marks this card alone, and is not offered without the reader's reach`, () => {
         const act = actions();
         const items = menuItemsFor(landed, marking([landed]), act);
-        expect(rows(items)).toEqual([OPEN_CHAT, `—`, t(`agents.agentsView.copySessionName`), SHARE, `—`, MARK, `—`, t(`agents.agentsView.archive`)]);
+        expect(rows(items)).toEqual([OPEN_CHAT, `—`, SHARE, t(`agents.agentsView.copySessionName`), `—`, MARK, `—`, t(`agents.agentsView.archive`)]);
         expect(rowOf(items, MARK)).toMatchObject({ icon: `bolt`, hint: t(`agents.autoApprove.markHint`) });
         press(items, MARK);
         expect(act.setAutoApprove.mock.calls).toEqual([[[`a1`], true]]);

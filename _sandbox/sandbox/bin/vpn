@@ -24,7 +24,7 @@ const USAGE = `vpn — inspect and control this sandbox's VPN tunnels
 
   --json                            machine-readable output for list/status
 
-VPNs are configured by the sandbox owner under Capabilities ▸ VPN.`;
+VPNs are configured by the sandbox owner under Connections ▸ VPN.`;
 
 const die = (message) => {
     process.stderr.write(`${message}\n`);
@@ -163,7 +163,7 @@ const main = async () => {
         }
         process.stdout.write(
             links.length === 0
-                ? "No VPNs configured. The sandbox owner adds them under Capabilities ▸ VPN.\n"
+                ? "No VPNs configured. The sandbox owner adds them under Connections ▸ VPN.\n"
                 : `${links.map(renderLink).join("\n")}\n`,
         );
         return;

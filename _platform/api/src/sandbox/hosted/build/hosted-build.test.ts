@@ -10,12 +10,12 @@ import {
     buildStateOf,
     HostedBuildRefused,
     hostedBuildStatus,
-    rebuildOnMovedBase,
     reconcileHostedBuilds,
     reportHostedBuild,
     requestHostedBuild,
     sweepHostedBuilds,
 } from "./hosted-build.js";
+import { rebuildOnMovedBase } from "./base-rebuild.js";
 import { hostedInstanceId } from "../hosted.js";
 import { forgetHostedImage } from "./hosted-image.js";
 import { STATE_PROBE_ENV } from "../gate/state-gate.js";

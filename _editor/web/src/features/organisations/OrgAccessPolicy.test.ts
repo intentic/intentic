@@ -48,11 +48,11 @@ afterEach(() => {
     document.body.innerHTML = ``;
 });
 
-it(`derives a new profile's id from its name, and keeps an existing one's through a rename`, async () => {
+it(`derives a new access's id from its name, and keeps an existing one's through a rename`, async () => {
     mount();
-    [...document.body.querySelectorAll(`button`)].find((button) => button.textContent?.includes(`Add profile`))?.click();
+    [...document.body.querySelectorAll(`button`)].find((button) => button.textContent?.includes(`Add access`))?.click();
     await nextTick();
-    expect(document.body.textContent).toContain(`Unnamed profile`);
+    expect(document.body.textContent).toContain(`Unnamed access`);
     expect(document.body.textContent).not.toContain(`Brief`);
 
     const [added, existing] = nameFields();

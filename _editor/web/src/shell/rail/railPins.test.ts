@@ -58,3 +58,8 @@ it(`keeps a tile's pin by its page, so a pin made inside the sandbox holds in Ho
     pins.toggle(insidePath(`a1b2c3d4e5f6`, page.devices()));
     expect(JSON.parse(localStorage.getItem(KEY) ?? `[]`)).toEqual([`/devices`]);
 });
+
+it(`keeps a pin on the Approvals tile as a pin on Asks, the tile that took its place`, () => {
+    localStorage.setItem(KEY, JSON.stringify([`/ext/approvals`]));
+    expect([...useRailPins().pinned.value]).toEqual([`/ext/asks`]);
+});

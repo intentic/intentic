@@ -12,6 +12,7 @@ import { useT } from "@intentic/ui/i18n";
 import { computed, ref, useId } from "vue";
 import { RouterLink } from "vue-router";
 import ModeChoice from "../../../parts/sandbox/ModeChoice.vue";
+import PostureChoice from "../../../parts/sandbox/PostureChoice.vue";
 import SetupNeedsGoogle from "../SetupNeedsGoogle.vue";
 import { here, page } from "../../../lib/routes/links";
 import { sandboxLanding } from "../../../lib/routes/firstScreens";
@@ -27,7 +28,7 @@ const { add } = defineProps<{ add: AddSandboxHere[`add`] }>();
 const emit = defineEmits<{ submit: [] }>();
 
 const t = useT();
-const { name, problem, pick, options, moreOptions, hostedProblem, hostedHeldBy, loaded, busy, error, attach, mode, plan } = add;
+const { name, problem, pick, options, moreOptions, hostedProblem, hostedHeldBy, loaded, busy, error, attach, mode, posture, plan } = add;
 // The plan a machine of ours is made on, asked once the cloud is the pick and the platform sells one (useAddPlan.ts).
 const planShown = computed(() => pick.value === HOSTED && plan.sold.value);
 const planId = useId();
@@ -55,6 +56,7 @@ const hostedProblemLine = computed(() => {
 });
 const runsOnId = useId();
 const modeId = useId();
+const postureId = useId();
 // The name it was given is a suggestion: the first focus selects it, so typing replaces it and a press keeps it.
 let suggested = true;
 const takeSuggestion = (event: FocusEvent): void => {
@@ -91,6 +93,16 @@ const notice = computed(() => (pick.value === ATTACH ? attach.notice.value : err
             <span :id="modeId" class="ui-field-label">{{ t(`sandbox.mode.question`) }}</span>
             <fieldset :disabled="busy" class="min-w-0">
                 <ModeChoice v-model="mode" :labelled-by="modeId" />
+            </fieldset>
+        </div>
+
+        <!-- HOW CAREFUL: the guardrails' posture (PostureChoice.vue), the sandbox's second answer, asked beside the first so
+             one press makes a sandbox that already runs the way its maker means. Comfort is picked, and tagged as the
+             recommended answer. Not asked of an address that already answers, which keeps its own. -->
+        <div v-if="pick !== ATTACH" class="flex flex-col gap-1.5" data-add-sandbox-posture>
+            <span :id="postureId" class="ui-field-label">{{ t(`sandbox.guardrails.posture.question`) }}</span>
+            <fieldset :disabled="busy" class="min-w-0">
+                <PostureChoice v-model="posture" :labelled-by="postureId" />
             </fieldset>
         </div>
 

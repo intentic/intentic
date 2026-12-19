@@ -3,6 +3,7 @@ import { join } from "node:path";
 import type { Capability, DeviceScopes } from "@intentic/sandbox-contract/schemas/capabilities";
 import { opusPcmDecoder } from "@intentic/speech/opus";
 import { type DeviceFacts, HOST_NATIVE_ENVIRONMENT, parseHostConnection } from "@intentic/sandbox-contract/schemas/hosts";
+import { DEFAULT_REMOTE_ICE_SERVERS } from "@intentic/sandbox-contract/schemas/remote-access";
 import { publishRuntimeChange } from "../seams/runtime-feed.js";
 import type { CompositionCore } from "../composition.js";
 import { enrolledFleet, type SyncFleet, type SyncMode, syncPairBurns } from "../peers/desktop-sync.js";
@@ -104,7 +105,7 @@ export const hostsSlice = defineSlice<HostsSlice>({
                 // On the history volume, so a computer's remoted is let back in after a container restart (remote-keys.ts).
                 keys: fileRemoteKeys(join(historyRoot, "remote-keys"), { movedFrom: RUN_DIR_REMOTE_KEYS }),
                 control: (uplinkId) => remotedControl(socketOf(uplinkId)),
-                iceServers: async () => (await whole().sandboxSettings.get()).remoteIceServers,
+                iceServers: async () => DEFAULT_REMOTE_ICE_SERVERS,
                 audit: (event) => whole().audit.record(event),
                 logger,
             }),
@@ -166,7 +167,6 @@ export const hostsSlice = defineSlice<HostsSlice>({
                 refusal: (device) => link.cameraRefusal?.(device),
                 hold: (device) => whole().remoteAccess.holdCamera(device),
                 broker: () => whole().camera,
-                settings: async () => (await whole().sandboxSettings.get()).camera,
                 audit: (event) => whole().audit.record(event),
                 logger,
             }),

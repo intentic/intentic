@@ -2,9 +2,11 @@
 // Hold raises 90s by default (--wait 0..100); the hold pauses the shell's soft timeout as a queue wait does (holdRecord); the daemon owns card wording, this CLI carries words/facts.
 // Use node:http to avoid undici header timeouts. Per-boot agent auth admits only needs routes, none returning credentials.
 
+import { spawnSync } from "node:child_process";
 import { lstatSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 // Overridable so a suite can point a command at a daemon of its own; the image never sets either.
 const TOKEN_PATH = process.env.INTENTIC_AGENT_TOKEN_PATH ?? "/run/intentic/agent.token";
@@ -26,6 +28,12 @@ export const die = (command, message) => {
     // Agents discard stderr, so a failure must survive on the stream they read.
     process.stdout.write(`${command}: ${message}\n`);
     process.exit(2);
+};
+
+// An older name kept as a quiet alias: the command beside this one runs with these words, its output and exit its own.
+export const runInstead = (command, args) => {
+    const ran = spawnSync(process.execPath, [join(dirname(fileURLToPath(import.meta.url)), command), ...args], { stdio: "inherit" });
+    process.exit(ran.status ?? 1);
 };
 
 // A command pointed at another workspace (INTENTIC_ENVIRONMENT_ROOT, set only by suites) that is not told which daemon to

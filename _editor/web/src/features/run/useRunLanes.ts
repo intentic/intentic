@@ -5,8 +5,8 @@ import { useEveryDeviceRuns, useRunTargets } from "../../models/runs/useRunTarge
 import { usePreviewTargets } from "../preview/usePreviewTargets";
 import { type RunRepo, runLanesOf } from "./runLanes";
 
-// THE RUN VIEW'S LANES, read: what every repository declares and what runs on the sandbox and each computer, made into
-// lanes of the open project (runLanes.ts). One reading for the view and the rail's Run tile, so the number on the tile is
+// THE APPS VIEW'S LANES, read: what every repository declares and what runs on the sandbox and each computer, made into
+// lanes of the open project (runLanes.ts). One reading for the view and the rail's Apps tile, so the number on the tile is
 // the number on the page it opens. `active` holds every read off while nothing shows them; `pollMs` is how often the
 // computers are asked again (the view asks often, the tile seldom; the faster of the two wins while both are up).
 export function useRunLanes(active: Ref<boolean>, pollMs?: number) {

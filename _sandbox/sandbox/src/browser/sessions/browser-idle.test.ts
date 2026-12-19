@@ -8,7 +8,7 @@ import {
     holdBrowserSession,
     closeBrowserSessionsFor,
 } from "./browser-sessions.js";
-import { browserSessionHooks } from "./browser-session-hooks.js";
+import { browserOwnerOfCall, browserSessionHooks } from "./browser-session-hooks.js";
 
 // The session's OWN idle clock, without a Chromium: openBrowserSession registers the record from the hook alone and
 // stamps activityAt, which is all this question reads. `now` is a parameter precisely so the window can be crossed
@@ -54,7 +54,7 @@ test("stopped-owner cleanup preserves viewers, while forced cleanup still closes
 test("overlapping browser tools release their holds on success and failure", async () => {
     const hooks = browserSessionHooks({ web: 1 });
     const hook = hooks.PreToolUse[0]!.hooks[0]!;
-    const base = { session_id: "id1e2222-9999", transcript_path: "unused", cwd: ".", tool_name: "mcp__web__browser_navigate", tool_input: {} };
+    const base = { session_id: "id1e2222-9999", transcript_path: "unused", cwd: ".", tool_name: "mcp__browser__browser_navigate", tool_input: {} };
     const signal = { signal: new AbortController().signal };
     await hook({ ...base, hook_event_name: "PreToolUse", tool_use_id: "one" }, "one", signal);
     await hook({ ...base, hook_event_name: "PreToolUse", tool_use_id: "two" }, "two", signal);
@@ -69,15 +69,15 @@ test("overlapping browser tools release their holds on success and failure", asy
     }
 });
 
-// A `web` call that attaches an app, or drives one, goes to the app (browser/tools/apps/app-attach.ts): no `web` window is
-// opened for it, which would wait 45 s on a port no Chromium comes up on.
+// A call naming no `account` that attaches an app, or drives one, goes to the app (browser/tools/apps/app-attach.ts): no
+// `web` window is opened for it, which would wait 45 s on a port no Chromium comes up on.
 test("a web call that attaches or drives an app opens no web window; the same call with no app attached does", async () => {
     const owner = "attach-owner";
     const hooks = browserSessionHooks({ web: 1 }, {}, {}, owner);
     const hook = hooks.PreToolUse[0]!.hooks[0]!;
     const signal = { signal: new AbortController().signal };
     const call = async (sessionId: string, tool: string): Promise<void> => {
-        await hook({ session_id: sessionId, transcript_path: "unused", cwd: ".", tool_name: `mcp__web__${tool}`, tool_input: {}, hook_event_name: "PreToolUse", tool_use_id: sessionId }, sessionId, signal);
+        await hook({ session_id: sessionId, transcript_path: "unused", cwd: ".", tool_name: `mcp__browser__${tool}`, tool_input: {}, hook_event_name: "PreToolUse", tool_use_id: sessionId }, sessionId, signal);
     };
     const before = listBrowserSessions().length;
     await call("a77ac4ed-0001", "browser_connect");
@@ -97,7 +97,7 @@ const open = (sessionId: string, server: string): string => {
 test("an aborted browser tool releases its hold even without a completion hook", async () => {
     const hooks = browserSessionHooks({ web: 1 });
     const controller = new AbortController();
-    const input = { session_id: "id1e-aborted", transcript_path: "unused", cwd: ".", tool_name: "mcp__web__browser_navigate", tool_input: {}, hook_event_name: "PreToolUse", tool_use_id: "aborted" } as const;
+    const input = { session_id: "id1e-aborted", transcript_path: "unused", cwd: ".", tool_name: "mcp__browser__browser_navigate", tool_input: {}, hook_event_name: "PreToolUse", tool_use_id: "aborted" } as const;
     await hooks.PreToolUse[0]!.hooks[0]!(input, "aborted", { signal: controller.signal });
     const name = open(input.session_id, "web");
     try {
@@ -151,4 +151,17 @@ test("a finished browser is not idle, it is gone", async () => {
     const openedAt = Date.now();
     await closeBrowserSession(name);
     expect(idleBrowserSessionNames(openedAt + 10 * WINDOW_MS, WINDOW_MS)).not.toContain(name);
+});
+
+// One `browser` server drives every sandbox browser: the call's `account` says whose window it is, none meaning `web`.
+test("a browser call's window is its account's, the credential-free one's when it names none, and nobody's elsewhere", () => {
+    const turn = { ports: { web: 1, reddit: 2 }, accounts: { "reddit-main": "reddit", reddit: "reddit" } };
+    const call = (account: string | undefined, server = "browser") => browserOwnerOfCall({ server, tool: "mcp__browser__browser_navigate", account }, turn);
+    expect(call(undefined)).toBe("web");
+    expect(call("web")).toBe("web");
+    expect(call("reddit-main")).toBe("reddit");
+    expect(call("someone-else")).toBeUndefined();
+    expect(call(undefined, "chrome")).toBeUndefined();
+    // A turn without the credential-free browser has no window for a call naming no account.
+    expect(browserOwnerOfCall({ server: "browser", tool: "mcp__browser__browser_navigate", account: undefined }, { ports: { reddit: 2 }, accounts: {} })).toBeUndefined();
 });

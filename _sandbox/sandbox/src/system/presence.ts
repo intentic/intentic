@@ -86,6 +86,13 @@ export const connectedCount = (): number => entries.size;
 // Coarse by as much as the editor's away window (ten untouched minutes are reported at their end), and never early.
 export const editorActiveAt = (now: number = Date.now()): number => ([...entries.values()].some(atWork) ? now : leftAt);
 
+// When this daemon began: nobody having been at an editor since then is no longer than the daemon has been listening,
+// so a restart with nobody connected does not read as hours of absence.
+const STARTED_AT = Date.now();
+
+/** How long nobody has been at an editor: 0 while somebody is, else since the last one stopped being (or this boot). */
+export const editorQuietMs = (now: number = Date.now()): number => Math.max(0, now - Math.max(editorActiveAt(now), STARTED_AT));
+
 // The people actually at the editor right now, by the name they go by, once each: a tab on screen that somebody has
 // touched in the last few minutes (`away` is a tab left on screen untouched). What an automatic update will not restart
 // the sandbox under (system/updates/auto-update.ts).

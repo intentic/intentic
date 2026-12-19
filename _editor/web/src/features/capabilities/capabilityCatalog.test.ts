@@ -1,4 +1,4 @@
-// Pins the catalog pane's wiring: the rail's slice read from and written to the URL, the grid a slice and the filter
+// Pins the catalog pane's wiring: the rail's slice read from the URL, the grid a slice, the filter and the page's level
 // leave, the Connected slice's rows (synced machines included) under the same filter, and what "nothing matches" is
 // judged against on each.
 import type { CapabilityRecommendation, CapabilitySummary } from "@intentic/sandbox-contract/schemas/capabilities";
@@ -67,6 +67,8 @@ const catalogAt = (slice: string, filter = ``) => {
         sources: ref(SOURCES),
         syncOnly: ref([SYNCED]),
         contributionOf: (kind: string, id: string) => (kind === SENTRY.kind && id === SENTRY.id ? SENTRY : undefined),
+        advanced: ref(true),
+        machines: ref<number | undefined>(undefined),
     };
     const scope = effectScope();
     scopes.push(scope);
@@ -78,25 +80,44 @@ describe(`the rail`, () => {
     it(`offers the slices the tiles fill, and lands on the one the URL names`, () => {
         const { catalog } = catalogAt(`servers`);
 
-        expect(catalog.pinnedScopes.value.map((scope) => scope.key)).toEqual([``, `connected`, `recommended`]);
+        expect(catalog.pinnedScopes.value.map((scope) => scope.key)).toEqual([`connected`, `recommended`]);
+        expect(catalog.allScope.value.key).toBe(`all`);
         expect(catalog.categoryScopes.value.map((scope) => scope.key)).toEqual([`observability`, `devices`, `servers`]);
-        expect([catalog.activeScope.value.key, catalog.railScope.value, catalog.inCategory.value]).toEqual([`servers`, `servers`, true]);
+        expect([catalog.activeScope.value.key, catalog.inCategory.value]).toEqual([`servers`, true]);
         expect(catalog.description.value).toBe(`Give the agent remote machines over SSH, private networks over VPN, and the disks on them.`);
     });
 
-    it(`writes a pick back to the URL's slice, and reads an unknown slice as All`, () => {
+    it(`follows the URL's slice, and reads none or an unknown one as Connected while anything is connected`, () => {
         const { state, catalog } = catalogAt(`no-such-slice`);
-        expect([catalog.activeScope.value.key, catalog.inCategory.value]).toEqual([``, false]);
+        expect([catalog.activeScope.value.key, catalog.inCategory.value]).toEqual([`connected`, false]);
 
-        catalog.railScope.value = `devices`;
-        expect(state.scope.value).toBe(`devices`);
+        state.scope.value = ``;
+        expect(catalog.activeScope.value.key).toBe(`connected`);
+
+        state.scope.value = `devices`;
         expect(catalog.activeScope.value.label).toBe(`Your devices`);
+
+        state.capabilities.value = [];
+        state.scope.value = `connected`;
+        expect(catalog.activeScope.value.key).toBe(`all`);
+    });
+
+    it(`pins the Devices board for a reader it is offered to`, () => {
+        const { state, catalog } = catalogAt(`all`);
+        expect(catalog.pinnedScopes.value.some((scope) => scope.key === `machines`)).toBe(false);
+
+        state.machines.value = 2;
+        expect(catalog.pinnedScopes.value.map((scope) => [scope.key, scope.total])).toEqual([
+            [`connected`, 1],
+            [`machines`, 2],
+            [`recommended`, 1],
+        ]);
     });
 });
 
 describe(`the grid`, () => {
     it(`shows the slice's tiles under their headings, narrowed by the filter`, () => {
-        const { state, catalog } = catalogAt(``);
+        const { state, catalog } = catalogAt(`all`);
         expect(labels(catalog.groupedCatalog.value)).toEqual([`Observability`, `Your devices`, `Servers`]);
 
         state.search.value = `SSH`;
@@ -107,6 +128,20 @@ describe(`the grid`, () => {
 
         state.search.value = `stripe`;
         expect(catalog.nothingMatches.value).toBe(true);
+    });
+
+    // Simple lists fewer kinds to add; a filter's words still find every tile, and a connection is listed at either level.
+    it(`leaves the Custom kinds to Advanced, unless a filter names one`, () => {
+        const { state, catalog } = catalogAt(`all`);
+        state.entries.value = [...state.entries.value, catalogEntry(`endpoint`)];
+        expect(labels(catalog.groupedCatalog.value)).toEqual([`Observability`, `Your devices`, `Servers`, `Custom`]);
+
+        state.advanced.value = false;
+        expect(labels(catalog.groupedCatalog.value)).toEqual([`Observability`, `Your devices`, `Servers`]);
+        expect(catalog.categoryScopes.value.map((scope) => scope.key)).toEqual([`observability`, `devices`, `servers`]);
+
+        state.search.value = `endpoint`;
+        expect(labels(catalog.groupedCatalog.value)).toEqual([`Custom`]);
     });
 
     it(`follows the list as connections arrive`, () => {

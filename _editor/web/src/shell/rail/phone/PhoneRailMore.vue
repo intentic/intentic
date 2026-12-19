@@ -29,7 +29,7 @@ const router = useRouter();
 const pins = useRailPins();
 const { canShip, isGuest } = useTier();
 const { maker } = useAudience();
-// Capabilities is a maintainer's page: below that the row is no door (components/heldPlace.ts).
+// Connections is a maintainer's page: below that the row is no door (components/heldPlace.ts).
 const connects = useHeldDoor(`capabilities.list`);
 
 const trigger = ref<HTMLButtonElement | null>(null);

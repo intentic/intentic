@@ -9,7 +9,8 @@ import type { SubagentSession } from "@intentic/sandbox-contract/schemas/termina
 import type { MemoryReading } from "@intentic/constants/memory-room";
 import { listSubagentSessions, noteSubagentTask, resetSubagents, type SubagentWaitOutcome, waitForSubagent } from "../subagents.js";
 import type { Services } from "../../../composition.js";
-import { HERE_CALM, spawnServices } from "../../../harness/spawn-services.testing.js";
+import { HERE_CALM, type SpawnOverrides, spawnServices } from "../../../harness/spawn-services.testing.js";
+import { CHILD_RERUN_HORIZON_HOURS } from "../starting/limits.js";
 import { guardrailsAt } from "../../../guardrails/guardrails.testing.js";
 import type { Guardrails } from "@intentic/sandbox-contract/schemas/guardrails";
 import { startTurnRun } from "../../run/turn/turn-runs.js";
@@ -132,7 +133,7 @@ const conversationTurn = (fleet: Fleet, runtime: (input: RoutedTurn) => AsyncIte
     };
 
 // The daemon a spawn sees, over a real fleet: its children's conversations open on the fleet's registry, in its actors.
-const fleetServices = (fleet: Fleet, over: Partial<SandboxSettings>, body: TurnStarter["stream"]): Services =>
+const fleetServices = (fleet: Fleet, over: SpawnOverrides, body: TurnStarter["stream"]): Services =>
     drivenBy(unstubbed<Services>("services", { ...spawnServices(over, [], fleet.conversations), agents: fleet.agents }), body);
 
 // The parent's wait on one child of a fleet's, as a real parent reads it.
@@ -247,7 +248,7 @@ describe("what a child is", () => {
 // both read. Nobody watches a child while its parent waits on it, so a spent allowance must not park it for a person's
 // press: under a sandbox that waits, the child's own conversation answers that ending by sending the turn again.
 describe("what a child's conversation opens with", () => {
-    const opened = async (over: Partial<SandboxSettings>, spec: ChildSpawnSpec) => {
+    const opened = async (over: SpawnOverrides, spec: ChildSpawnSpec) => {
         const fleet = memoryFleet();
         await fleet.agents.init();
         const result = await spawnChild(fleetServices(fleet, over, conversationTurn(fleet)), parent, spec);
@@ -270,7 +271,7 @@ describe("what a child's conversation opens with", () => {
     it.each(answers)(
         "under a sandbox answering a spent allowance with %s, it opens answering with %s",
         async (limitPolicy, _said, postures, shown) => {
-            const { entry, summary } = await opened({ limitPolicy }, go);
+            const { entry, summary } = await opened({ turnBreaks: { limit: limitPolicy } }, go);
             expect(entry?.postures).toEqual(postures);
             expect(summary?.limitPolicy).toBe(shown);
         },
@@ -2487,7 +2488,7 @@ describe("a child whose allowance runs out", () => {
     const refusingFleet = async () => {
         const fleet = memoryFleet();
         await fleet.agents.init();
-        const base = spawnServices({ limitPolicy: "wait" }, [], fleet.conversations);
+        const base = spawnServices({ turnBreaks: { limit: "wait" } }, [], fleet.conversations);
         const services = drivenBy(
             unstubbed<Services>("services", { ...base, agents: fleet.agents }),
             conversationTurn(fleet, refusedAsked({ agents: fleet.agents, sandboxSettings: base.sandboxSettings }, fleet.conversations)),
@@ -3609,7 +3610,7 @@ describe("moving a child to another provider", () => {
     // Left half-moved by a refused admission, the child's next plain send ran on the new provider, its session forgotten.
     it("stays where it was, its session kept, when the moved turn cannot start", async () => {
         const turns: TurnInput[] = [];
-        const over: Partial<SandboxSettings> = { subagentsPerTurn: 1 };
+        const over: SpawnOverrides = { subagentsPerTurn: 1 };
         const services = drivenBy(
             spawnServices(over, [], actors),
             fakeTurn(turns, [{ kind: "session", sessionId: "cursor-session" }, { kind: "done" }]),
@@ -3693,7 +3694,7 @@ describe("a child across a daemon restart", () => {
     // and whose parent has a live turn to hear news in.
     const restartable = async (
         body: TurnStarter["stream"],
-        over: Partial<SandboxSettings> = {},
+        over: SpawnOverrides = {},
     ): Promise<{ readonly services: Services; readonly root: string }> => {
         const root = await mkdtemp(join(tmpdir(), "spawned-children-"));
         const driven = drivenBy(spawnServices(over, [], actors), body);
@@ -4179,7 +4180,7 @@ describe("a child spawned with a result schema", () => {
 });
 
 describe("how far off a reset a child waits by itself", () => {
-    it("is the owner's horizon, ninety minutes for a child with fallbacks to move to, and nothing for a conversation nobody spawned", async () => {
+    it("is the sandbox's horizon, ninety minutes for a child with fallbacks to move to, and nothing for a conversation nobody spawned", async () => {
         const services = drivenBy(spawnServices({}, [], actors), fakeTurn([], []));
         const plain = await spawnChild(services, parent, { prompt: "go", provider: "claude", model: "claude-sonnet-4-6" });
         const moving = await spawnChild(services, parent, {
@@ -4191,9 +4192,8 @@ describe("how far off a reset a child waits by itself", () => {
         if (!plain.ok || !moving.ok) {
             throw new Error("not spawned");
         }
-        expect(childRerunHorizonMs(actors, plain.id, { childRerunHorizonHours: 6 })).toBe(6 * 3_600_000);
-        expect(childRerunHorizonMs(actors, plain.id, { childRerunHorizonHours: 0 })).toBe(0);
-        expect(childRerunHorizonMs(actors, moving.id, { childRerunHorizonHours: 6 })).toBe(90 * 60_000);
-        expect(childRerunHorizonMs(actors, parent.conversationId, { childRerunHorizonHours: 6 })).toBeUndefined();
+        expect(childRerunHorizonMs(actors, plain.id)).toBe(CHILD_RERUN_HORIZON_HOURS * 3_600_000);
+        expect(childRerunHorizonMs(actors, moving.id)).toBe(90 * 60_000);
+        expect(childRerunHorizonMs(actors, parent.conversationId)).toBeUndefined();
     });
 });

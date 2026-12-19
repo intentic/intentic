@@ -339,30 +339,6 @@ test("a slash command's turn sends its words alone and says the notes through th
 // Compares against the ambient env, not undefined: a turn's env spreads `{...process.env, …}`.
 const ambient = (name: string): string | undefined => process.env[name];
 
-test("the delegation ceilings reach the CLI only where the turn names one", async () => {
-    const captured: Options[] = [];
-    const capture: QueryFn = async function* (args) {
-        captured.push(args.options);
-        yield { type: "result", subtype: "success" } as SDKMessage;
-    };
-
-    await collect(request, capture);
-    expect(captured.at(-1)?.env?.["CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS"]).toBe(ambient("CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS"));
-    expect(captured.at(-1)?.env?.["CLAUDE_CODE_MAX_SUBAGENTS_PER_SESSION"]).toBe(ambient("CLAUDE_CODE_MAX_SUBAGENTS_PER_SESSION"));
-    expect(captured.at(-1)?.env?.["CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH"]).toBe(ambient("CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH"));
-
-    // Each ceiling is independent: raising one must not add env vars for the other two.
-    await collect({ ...request, policy: { ...request.policy, subagentsAtOnce: 50 } }, capture);
-    expect(captured.at(-1)?.env?.["CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS"]).toBe("50");
-    expect(captured.at(-1)?.env?.["CLAUDE_CODE_MAX_SUBAGENTS_PER_SESSION"]).toBe(ambient("CLAUDE_CODE_MAX_SUBAGENTS_PER_SESSION"));
-    expect(captured.at(-1)?.env?.["CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH"]).toBe(ambient("CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH"));
-
-    await collect({ ...request, policy: { ...request.policy, subagentsAtOnce: 40, subagentsPerTurn: 500, subagentDepth: 5 } }, capture);
-    expect(captured.at(-1)?.env?.["CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS"]).toBe("40");
-    expect(captured.at(-1)?.env?.["CLAUDE_CODE_MAX_SUBAGENTS_PER_SESSION"]).toBe("500");
-    expect(captured.at(-1)?.env?.["CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH"]).toBe("5");
-});
-
 // The CLI turns its tool search off by itself behind any base URL that is not Anthropic's own (the privacy gateway's
 // loopback address included), so the turn says it either way, and only to a native Claude credential.
 test("tool search reaches the CLI as the turn decided it, and never past a translator", async () => {
@@ -577,7 +553,7 @@ test("a request with no mode runs Intentic's prompt, and each mode reaches the S
     // Text, split where this conversation's own paragraphs start (sdkSystemPrompt), never the preset object.
     const intentic = systemPromptText(captured.at(-1)?.systemPrompt as string | string[]);
     expect(intentic.startsWith("For actions that are hard to reverse, confirm first.")).toBe(true);
-    expect(intentic).toContain("mcp__web__browser_take_screenshot");
+    expect(intentic).toContain("mcp__browser__browser_take_screenshot");
 
     await collect({ ...request, spec: { ...request.spec, systemPromptMode: "claude" } }, capture);
     const preset = captured.at(-1)?.systemPrompt as { type: string; preset: string; append: string };
@@ -690,6 +666,26 @@ test("the request's tools become remote http MCP servers alongside the ui server
     // Set on every launch, not only bypassPermissions turns: a plan approval later sets mode to bypassPermissions,
     // which the CLI refuses without this flag at launch.
     expect(captured.at(-1)?.allowDangerouslySkipPermissions).toBe(true);
+});
+
+// A rarely used server is not among the servers the CLI starts with: its loader on `reach` adds it (devices-on-demand.ts heldServersOf).
+test("a rarely used server starts behind its loader on reach, not among the CLI's servers", async () => {
+    const captured: Options[] = [];
+    const capture: QueryFn = async function* (args) {
+        captured.push(args.options);
+        // SAFETY: a bare success result is all the runner reads to end the turn.
+        yield { type: "result", subtype: "success" } as SDKMessage;
+    };
+    const remote = [
+        { name: "obs", url: "https://signoz.example.com/mcp", token: "tok" },
+        { name: "camera", url: "http://127.0.0.1:1/mcp/camera", token: "tok" },
+        { name: "chatgpt", url: "http://127.0.0.1:1/mcp/chatgpt", token: "tok", onDemand: "ask ChatGPT." },
+    ];
+    await collect({ ...request, tools: { ...request.tools, remote } }, capture);
+    const servers = Object.keys(captured.at(-1)?.mcpServers ?? {});
+    expect(servers).toEqual(expect.arrayContaining(["obs", "reach", "ui"]));
+    expect(servers).not.toContain("camera");
+    expect(servers).not.toContain("chatgpt");
 });
 
 test("plugin checkout dirs are passed to the SDK as local plugins", async () => {
@@ -3108,14 +3104,14 @@ test("a seeded skill the policy denies is off in the turn's skills list, and an 
         yield { type: "result", subtype: "success" } as SDKMessage;
     };
     await collect(
-        { ...request, policy: { ...request.policy, disallowedTools: ["Skill(links)", "Skill(wallet)", "Skill(reddit)", "Bash"] } },
+        { ...request, policy: { ...request.policy, disallowedTools: ["Skill(contacts)", "Skill(wallet)", "Skill(reddit)", "Bash"] } },
         capture,
     );
     const options = captured.at(-1);
-    expect(options?.settings).toMatchObject({ skillOverrides: { links: "off", wallet: "off", loop: "off" } });
+    expect(options?.settings).toMatchObject({ skillOverrides: { contacts: "off", wallet: "off", loop: "off" } });
     expect(options?.settings).not.toHaveProperty("skillOverrides.reddit");
     expect(options?.settings).not.toHaveProperty("skillOverrides.fleet");
-    expect(options?.disallowedTools).toEqual(expect.arrayContaining(["Skill(links)", "Skill(wallet)", "Skill(reddit)"]));
+    expect(options?.disallowedTools).toEqual(expect.arrayContaining(["Skill(contacts)", "Skill(wallet)", "Skill(reddit)"]));
 });
 
 // The flag layer is the one place the CLI takes disableAllHooks from without the workspace's own files overriding it;

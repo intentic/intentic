@@ -35,7 +35,7 @@ const PROFILE = { agent: "claude", harness: "native" } as const;
 
 // One conversation whose turn hit its allowance at `now`, held for the reset `reopensAt` (epoch s), under `limitPolicy`.
 const heldUntil = async (now: number, reopensAt: number, limitPolicy: TurnBreakPolicy, move?: { readonly account: string; readonly carry: boolean }) => {
-    const settings = SandboxSettingsSchema.parse({ limitPolicy });
+    const settings = SandboxSettingsSchema.parse({ turnBreaks: { limit: limitPolicy } });
     const { agents, conversations } = createFleet(fleetStoreOver(openConversationsDb(IN_MEMORY)), standings(), noPresences(), {
         settings: { get: async () => settings, onSet: () => () => undefined },
     });

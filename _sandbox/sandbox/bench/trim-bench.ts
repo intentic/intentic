@@ -24,7 +24,7 @@ import { loadSession, sessionFiles } from "./handoff-arms.js";
    pnpm bench:trim [--sessions 300] [--cuts 3] [--min-tokens 100000] [--json out.json]
 
    A cut is the session as a cold trim would find it: the chain before a person's message, once its measured context is
-   over `--min-tokens` (coldTrimMinTokens' default), uncompacted, as cold-trim.ts refuses a compacted one. Up to `--cuts`
+   over `--min-tokens` (cold-trim.ts COLD_TRIM_MIN_TOKENS), uncompacted, as cold-trim.ts refuses a compacted one. Up to `--cuts`
    per session, spread over its eligible messages and always including the last. Sessions are the newest by file time,
    frozen ones included, so the corpus follows how agents work now.
 

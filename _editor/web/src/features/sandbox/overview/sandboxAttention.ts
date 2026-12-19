@@ -21,9 +21,7 @@ import { useWorkAtRisk } from "./backup/useWorkAtRisk";
 import { t } from "@intentic/ui/i18n";
 import { modelsHref } from "../../../lib/routes/modelsPath";
 import { here, page } from "../../../lib/routes/links";
-import { useExtensions } from "../../../models/extensions/useExtensions";
 import { useCapabilities } from "../../../models/capabilities/useCapabilities";
-import { useAccessRequests } from "../../../client/sandbox/access/accessRequest";
 import { useSandboxSettings } from "../../../models/sandbox/useSandboxSettings";
 import type { DiskPressure } from "@intentic/sandbox-contract/schemas/metrics";
 import { formatBytes, timeAgo } from "@intentic/ui/format";
@@ -112,13 +110,6 @@ const updateItems = (available: boolean, staged: boolean): SandboxAttentionItem[
     ];
 };
 
-// People who asked the owner for more access, from where they were refused (Access ▸ People lists them): the owner's
-// alone to answer, so it may badge the chip, worded as the count of who is waiting.
-const accessRequestItems = (count: number): SandboxAttentionItem[] =>
-    count === 0
-        ? []
-        : [{ icon: `users`, tone: `info`, message: t(`sandbox.sandboxAttention.peopleAskForAccess`, { count }, count), to: here(page.sandboxSettings(`access`)), kind: `needs`, count }];
-
 // Messages from other sandboxes the reader has not read yet, counted by thread, and the
 // contact requests waiting on a maintainer's answer: errands read on the Messages page, so each may badge, worded as the
 // count of what waits. Drops arrive as messages, which is why the Overview's Received card that held them is gone.
@@ -187,9 +178,6 @@ const awayItems = (away: readonly AwayComputer[]): SandboxAttentionItem[] =>
 export function useSandboxAttention() {
     const { isGuest, tier } = useTier();
     const { pending, proposal, slug } = useEnvironment();
-    // Extensions an agent wrote into this workspace, which run nothing until a maintainer approves the powers they ask
-    // for. They were a row in the Needs you inbox until 2026-10-12; the Extensions tab is where the yes is given.
-    const { pending: waitingExtensions } = useExtensions();
     // A first-party extension this sandbox used that left the image for its own repository (the daemon's
     // capabilities/offers/moved-extensions.ts): the Extension tile holds its install, prefilled, for the owner to approve.
     const { recommendationFor } = useCapabilities();
@@ -204,9 +192,6 @@ export function useSandboxAttention() {
     const awayComputers = useAwayComputers();
     // Where this sandbox's work exists in one place only, or a push did not get it out (useWorkAtRisk.ts).
     const { noCopyOffBox, noRepoRemote, notBackedUp } = useWorkAtRisk();
-    // People waiting on the owner's answer to what they asked for, from where they were refused: the owner's alone to
-    // grant, so read and counted only on the owner's own page.
-    const { requests: accessRequests } = useAccessRequests(computed(() => tier.value === `owner`));
     const { settings } = useSandboxSettings();
     const { pressure: diskPressure } = useDiskPressure();
     const { unread: unreadThreads, requests: contactRequests } = useThreads();
@@ -254,18 +239,6 @@ export function useSandboxAttention() {
                     tone: `warning`,
                     message: t(`sandbox.sandboxAttention.agentProposedChangeTo`),
                     to: here(page.sandboxSettings(`environment`)),
-                    kind: `needs`,
-                },
-            },
-            // The same kind of yes, for code rather than an image: below maintainer the daemon refuses the press.
-            {
-                when: waitingExtensions.value.length > 0 && tierAtLeast(tier.value, `maintainer`),
-                item: {
-                    icon: `sliders-h`,
-                    tone: `warning`,
-                    message: t(`sandbox.sandboxAttention.extensionsWaiting`, { count: waitingExtensions.value.length }, waitingExtensions.value.length),
-                    to: here(page.sandboxSettings(`extensions`)),
-                    count: waitingExtensions.value.length,
                     kind: `needs`,
                 },
             },
@@ -337,8 +310,9 @@ export function useSandboxAttention() {
                 .concat(gpuPausedItems(settings.value?.gpu?.pausedFor !== undefined))
                 .concat(awayItems(awayComputers.value), notBackedUp.value)
                 .concat(rows.filter((row) => row.when).map((row) => row.item))
-                // Split by whether the update is already downloaded (updateItems); then who waits on the owner's answer, and what waits for the reader.
-                .concat(updateItems(updateAvailable.value, updateStaged.value), accessRequestItems(accessRequests.value.length), messageItems(unreadThreads.value, tierAtLeast(tier.value, `maintainer`) ? contactRequests.value : 0))
+                // Split by whether the update is already downloaded (updateItems); then what waits for the reader. People asking
+                // for access and extensions waiting for their yes are asks, counted on the Asks tile (features/asks/), not here.
+                .concat(updateItems(updateAvailable.value, updateStaged.value), messageItems(unreadThreads.value, tierAtLeast(tier.value, `maintainer`) ? contactRequests.value : 0))
         );
     });
 

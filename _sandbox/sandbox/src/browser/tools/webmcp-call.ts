@@ -243,7 +243,7 @@ const notFound = (name: string, asked: Asked, graceMs: number): string => {
     if (registered === undefined) {
         return (
             `no WebMCP tool "${name}": this page (${page}) has no document.modelContext, so it registers none. Only the ` +
-            "`web` browser runs with WebMCP turned on; the signed-in browsers do not."
+            "`web` browser (a call naming no `account`) runs with WebMCP turned on; the signed-in browsers do not."
         );
     }
     return registered.length === 0

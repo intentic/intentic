@@ -371,7 +371,7 @@ const STATE_FILES = [
         invalidates: [],
         why: "AI-provider credentials and runtime homes, plus the capability and extension-settings secret vaults; each account is rendered through owner-gated provider routes.",
         portability: "secret",
-        note: "Sign the agent's AI accounts in again on the Agent tab, then re-enter each connection's credential on Capabilities and each extension's secret settings on Extensions, both arrived listed but unauthenticated.",
+        note: "Sign the agent's AI accounts in again on the Agent tab, then re-enter each connection's credential on Connections and each extension's secret settings on Extensions, both arrived listed but unauthenticated.",
     },
     // Session transcripts, rewritten on every streamed token; nothing renders them off disk. Excluded as a descent
     // filter, the watcher never walks this subtree at all, which is what makes it cheap.

@@ -100,7 +100,8 @@ describe(`productWords`, () => {
     const words = productWords();
 
     it(`names the rail's own tiles, its core sections among them, and no owner's view`, () => {
-        for (const id of [`agents`, `workspace`, `messages`, `devices`, `run`, `approvals`, `workflows`, `documentation`]) {
+        // No `devices`: the Devices board is a filter of the Connections page since 2026-12-19, not a tile of the rail.
+        for (const id of [`agents`, `workspace`, `messages`, `run`, `approvals`, `workflows`, `documentation`]) {
             expect(tileWord(id, words)).toBe(id);
         }
         expect(tileWord(`saldeo`, words)).toBe(`extension`);

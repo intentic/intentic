@@ -90,7 +90,7 @@ test("a runtime outside the Claude Code loop is told the workspace conventions; 
     expect(codex).toMatch(/Commits require the owner/);
     // Nothing here names a tool this turn lacks: the Claude Code loop's own card, or a browser it did not mount.
     expect(codex).not.toContain("AskUserQuestion");
-    expect(codex).not.toContain("mcp__web__browser");
+    expect(codex).not.toContain("mcp__browser__browser");
 
     const claude = turnPromptPlacement({ capabilities: CLAUDE, mode: "intentic", systemPrompt: "" });
     expect(claude.systemAppend).toBeUndefined();
@@ -228,7 +228,7 @@ test("intentic cuts its base from the preset of the turn's own model, with the h
     expect(text).not.toContain("# Environment");
     // Claude Code renders a different preset per model, so the one cut is the one this turn's model would have had.
     expect(asked.at(-1)).toBe("claude-opus-5");
-    expect(text).toContain("mcp__web__browser_take_screenshot");
+    expect(text).toContain("mcp__browser__browser_take_screenshot");
     // The reference shelf is a workspace convention: every scanner excludes /work/refs, so this line is what stops a
     // clone dropped there being treated as project code.
     expect(text).toContain("`refs/`");
@@ -239,7 +239,7 @@ test("intentic cuts its base from the preset of the turn's own model, with the h
 // turn cannot load.
 test("no browser servers this turn: the prompt advertises no browser", async () => {
     const prompt = await intenticTextOf({ ...BASE, mode: "intentic", custom: undefined, append: undefined });
-    expect(prompt).not.toContain("mcp__web__browser");
+    expect(prompt).not.toContain("mcp__browser__browser");
 });
 
 test("a turn holding accounts is told about the routed browser, and one without is not", async () => {
@@ -251,18 +251,17 @@ test("a turn holding accounts is told about the routed browser, and one without 
         browserOutputDir,
         browserAccounts: true,
     });
-    expect(withAccounts).toContain("mcp__browser__");
-    expect(withAccounts).toContain("`account` argument");
+    expect(withAccounts).toContain("mcp__browser__browser_navigate");
+    // One server for both: a call naming no `account` is the credential-free browser, one naming an account acts as it.
+    expect(withAccounts).toContain("With no `account` they act in `web`");
     // Accounts tools are deferred too, so the same sentence has to say how they load and what the roster tool is
     // called.
     expect(withAccounts).toContain("ToolSearch `+accounts`");
     expect(withAccounts).toContain("mcp__accounts__roster");
-    // Anonymous and signed-in are different tool prefixes, not one tool with a flag.
-    expect(withAccounts).toContain("mcp__web__browser_navigate");
 
     const anonymousOnly = await intenticTextOf({ ...BASE, mode: "intentic", custom: undefined, browserOutputDir });
-    expect(anonymousOnly).toContain("mcp__web__browser_navigate");
-    expect(anonymousOnly).not.toContain("mcp__browser__");
+    expect(anonymousOnly).toContain("mcp__browser__browser_navigate");
+    expect(anonymousOnly).not.toContain("`account`");
     expect(anonymousOnly).not.toContain("mcp__accounts__");
 });
 
@@ -345,7 +344,7 @@ test("the intentic prompt sends what every conversation shares before the cache 
     // Everything that differs between them is after the boundary, the role and the owner's rules included.
     expect(new Set(sides.map(({ own }) => own)).size).toBe(conversations.length);
     expect(sides[1]?.own.endsWith(`${ROLE}\n\n${MEMORY}`)).toBe(true);
-    for (const own of ["Nobody is watching this turn right now", "mcp__web__browser_navigate", "## Who this turn is acting as"]) {
+    for (const own of ["Nobody is watching this turn right now", "mcp__browser__browser_navigate", "## Who this turn is acting as"]) {
         for (const { shared } of sides) {
             expect(shared).not.toContain(own);
         }
@@ -415,12 +414,12 @@ test("a spawned child's turn is not told nobody is watching, and the on-demand a
     // Its parent's paragraphs stay, so the two share one cached prompt; who they mean rides its brief (child-preamble.ts).
     expect(child).not.toContain("The conversation that spawned you briefed this task");
     expect(child).not.toContain("Nobody is watching this turn right now");
-    expect(child).toContain("agents redirect");
+    expect(child).toContain("contacts forward");
     expect(child).toContain("references/sandbox-tools.md");
     expect(child).not.toContain("`--remote-debugging-port=9222`");
     const top = await intenticTextOf(promptInputOf(request({}), true));
     expect(top).toContain("Nobody is watching this turn right now");
-    expect(top).toContain("agents redirect");
+    expect(top).toContain("contacts forward");
     expect(top).toContain("`--remote-debugging-port=9222`");
     expect(top).not.toContain("references/sandbox-tools.md");
 });

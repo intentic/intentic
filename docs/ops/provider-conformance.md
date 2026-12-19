@@ -85,7 +85,7 @@ The global scope made no difference in either case. Over 1 to 15 December this s
 The rest of the opening is still written again for each conversation:
 
 - **The tools differ between a lead and its child.** `Bash`'s description carries the turn's timeout ceiling (`BASH_MAX_TIMEOUT_MS`, `pinned-env.ts`): 10 minutes for an attended lead, 60 for a child or an unattended turn. It is the second tool, so nothing after `Agent` is shared. The spawn tool's description also names the conversation's own provider, model and effort (`subagent-wait.ts`).
-- **The experiment arms that change the tool list** (`toolHotSet`, `contextPrune`) split conversations into separate caches.
+- **The experiment arms that change the tool list** (the hot set, `contextPrune`; `agent/run/decide/experiments.ts`) split conversations into separate caches.
 - **Claude Code's own system message** follows the first user message, which is the conversation's own. That message holds the environment, the deferred tool list, the agent types and the skills, about 6,000 tokens here. The CLI decides its place.
 - **The account, the model, the CLI version and the cache's lifetime.** The cache is per organization. Children write entries that last five minutes, leads one hour.
 - **A checkout outside `/work`.** The code tool's description names the turn's own folder, so no two conversations share their tools. A bench box on 2026-12-15 ran this way even with its volumes.

@@ -314,7 +314,7 @@ The native Android app `dev.intentic.app`: Kotlin views over the Rust core in [.
   to 117 ms after the process started, by day and by night alike, against 100 ms for the board before the redesign
   (medians). A plate with one radius all round draws as round rects rather than paths.
 - **At rest the board draws a frame a second, 13 while something runs.** The one a second is for the cards' clocks;
-  the hidden WebView used to ask for one every vsync (it is paused now, above). While anything runs, the Run tile's
+  the hidden WebView used to ask for one every vsync (it is paused now, above). While anything runs, the Apps tile's
   mark turns a twelfth of a turn 12 times a second, by its view's rotation, and only while the tile is on screen. On a
   Galaxy S25 Ultra the board drew 65 and 66 frames in 5 s at rest with a run going, against 305 with the mark as an
   animated vector turning smoothly on the RenderThread. Flinging the board on the emulator, P50/P90/P99 frame times

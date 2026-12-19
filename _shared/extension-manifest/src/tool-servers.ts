@@ -19,31 +19,47 @@ export interface ToolServer {
     // What a turn must hold, any one of, for a server with no card to mount into it (`contributes.tools.needs`):
     // `browser`, `owner-browser`, or one of the extension's own cli card ids. Absent mounts it into every turn.
     readonly needs?: readonly string[];
+    // What its tools are for, where most turns never call them (`contributes.tools.onDemand`): a Claude Code turn lists
+    // them only once their loader is called.
+    readonly onDemand?: string;
+    // (2.81.0) The tools that list and brief this extension's findings (`contributes.tools.inbox`): the server mounts as
+    // part of the one `inbox` server instead of under its own name.
+    readonly inbox?: { readonly list: string; readonly brief?: string };
     readonly serve: ToolServe;
 }
 
 // One server as it is put together, a field at a time.
 type ToolServerDraft = { -readonly [K in keyof ToolServer]: ToolServer[K] };
 
-export const toolServersOf = (manifest: ExtensionManifest): ToolServer[] => {
-    const servers: ToolServer[] = [];
-    const tools = manifest.contributes?.tools;
-    if (tools !== undefined) {
-        const serve: ToolServe =
-            tools.process !== undefined
-                ? { by: "process", process: tools.process, path: tools.path ?? "" }
-                : tools.path !== undefined
-                  ? { by: "backend", path: tools.path }
-                  : { by: "host" };
-        const server: ToolServerDraft = { serve };
-        if (tools.perCard !== undefined) {
-            server.perCard = tools.perCard;
-        }
-        if (tools.needs !== undefined) {
-            server.needs = tools.needs;
-        }
-        servers.push(server);
+type ToolsPoint = NonNullable<NonNullable<ExtensionManifest["contributes"]>["tools"]>;
+
+// The server `contributes.tools` declares, apart from any a card of the extension's own serves.
+const declaredServerOf = (tools: ToolsPoint): ToolServer => {
+    const serve: ToolServe =
+        tools.process !== undefined
+            ? { by: "process", process: tools.process, path: tools.path ?? "" }
+            : tools.path !== undefined
+              ? { by: "backend", path: tools.path }
+              : { by: "host" };
+    const server: ToolServerDraft = { serve };
+    if (tools.perCard !== undefined) {
+        server.perCard = tools.perCard;
     }
+    if (tools.needs !== undefined) {
+        server.needs = tools.needs;
+    }
+    if (tools.onDemand !== undefined) {
+        server.onDemand = tools.onDemand;
+    }
+    if (tools.inbox !== undefined) {
+        server.inbox = tools.inbox.brief === undefined ? { list: tools.inbox.list } : { list: tools.inbox.list, brief: tools.inbox.brief };
+    }
+    return server;
+};
+
+export const toolServersOf = (manifest: ExtensionManifest): ToolServer[] => {
+    const tools = manifest.contributes?.tools;
+    const servers: ToolServer[] = tools === undefined ? [] : [declaredServerOf(tools)];
     for (const card of manifest.contributes?.capabilities ?? []) {
         // `tools` naming the same card wins: a manifest may keep `mcp` for a host older than `tools`.
         if (card.kind === "cli" && card.mcp !== undefined && tools?.perCard !== card.id) {

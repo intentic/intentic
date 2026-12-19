@@ -127,7 +127,7 @@ test("an Agent tab save is committed on its own, as a settings page's write", as
     });
     const context: OrpcContext = { headers: new Headers(), method: "POST", url: "/settings/set" };
 
-    await call(createSettingsRoutes(services).set, SandboxSettingsSchema.parse({ autoRepair: false }), { context });
+    await call(createSettingsRoutes(services).set, SandboxSettingsSchema.parse({ timezone: "Europe/Warsaw" }), { context });
 
     expect(git(root, "log", "-1", "--format=%s|%an", "--name-only").trim().split("\n")).toEqual([
         "Settings: agent settings|intentic",

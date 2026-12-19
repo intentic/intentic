@@ -1,3 +1,4 @@
+import { t } from "@intentic/ui/i18n";
 import { computed, type ComputedRef, type Ref } from "vue";
 import { useRoute } from "vue-router";
 import { here, linkOf, page, pageCovers, type PageLink } from "../../../lib/routes/links";
@@ -18,7 +19,6 @@ import { quietRunRows } from "../../../models/terminal/quietRuns";
 import { usePublicOutbox } from "../../../models/workspace/push/usePublicOutbox";
 import { commandShortcut } from "../../../workbench/commands/useCommands";
 import { sectionReachable } from "../../../workbench/views/registry";
-import { useVocabulary } from "../../../workbench/views/vocabulary";
 import { browsersPinned } from "../../../workbench/browsers/browsersSurface";
 import { browsersChip, portsChip, type RuntimeChip, terminalChip, vpnChip } from "./runtimeChips";
 
@@ -46,7 +46,6 @@ export function useRuntimeChips(): RuntimeChips {
     const { canShip } = useTier();
     const { maker } = useAudience();
     const { reachable } = useSandbox();
-    const words = useVocabulary();
     const terminal = useTerminalPanel();
     const activity = useTerminalActivity();
     const { sessions: browsers } = useBrowsersQuery();
@@ -81,7 +80,7 @@ export function useRuntimeChips(): RuntimeChips {
                 // The daemon lets nobody below maintainer drive the desktop.
                 desktopWindows: canShip.value ? (desktops.value.windows ?? 0) : undefined,
                 desktopTab: desktops.value.tab,
-                appsLabel: words.value.preview,
+                appsLabel: t(`run.view.title`),
                 here: showing(page.browsers()),
             }),
             portsChip({ ports: forwarded.value.map((entry) => entry.port), here: showing(page.sandboxSettings(`ports`)) }),

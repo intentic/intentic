@@ -792,7 +792,7 @@ const outage = (conversationId: string, provider: string): HeldTurn => ({
     ran: false,
 });
 
-// `outagePolicy` is the sandbox-wide answer; `armed` is the per-conversation override that takes precedence.
+// `turnBreaks.outage` is the sandbox-wide answer; `armed` is the per-conversation override that takes precedence.
 const outageServices = async (
     root: string,
     resumeAfterOutage = true,
@@ -801,7 +801,7 @@ const outageServices = async (
 ): Promise<Services> => {
     const services = fakeServices(root, abandoned, () => true, armed);
     const settings = await services.sandboxSettings.get();
-    await services.sandboxSettings.set({ ...settings, outagePolicy: resumeAfterOutage ? "retry" : "wait" });
+    await services.sandboxSettings.set({ ...settings, turnBreaks: { ...settings.turnBreaks, outage: resumeAfterOutage ? "retry" : "wait" } });
     return services;
 };
 
@@ -872,7 +872,7 @@ test("with the toggle off the turn is remembered, not resumed: turning it on arm
     expect(heldTurn(services, "toggle-1")).toEqual(expect.any(Object));
 
     const settings = await services.sandboxSettings.get();
-    await services.sandboxSettings.set({ ...settings, outagePolicy: "retry" });
+    await services.sandboxSettings.set({ ...settings, turnBreaks: { ...settings.turnBreaks, outage: "retry" } });
     await scheduler.tick(retryAt);
     await settle(services, "toggle-1");
     expect(prompts).toHaveLength(1);
@@ -2253,7 +2253,7 @@ test("a flagged turn with no cut named resumes its session whole, and a cut neve
 
 test("the resume pass never sends a flagged turn again by itself, whatever the conversation answers for a stopped one", async () => {
     const services = fakeServices(mkdtempSync(join(tmpdir(), "held-")));
-    await services.sandboxSettings.set({ ...(await services.sandboxSettings.get()), stopPolicy: "retry" });
+    await services.sandboxSettings.set({ ...(await services.sandboxSettings.get()), turnBreaks: { stopped: "retry" } });
     const prompts: string[] = [];
     recordHeldTurn(services, flaggedHold("flag-pass"), 0);
     await createTurnResumeScheduler(drivenBy(services, fakeWake(prompts))).tick(10 * 60_000);
@@ -2638,7 +2638,7 @@ test("a turn whose session outgrew the model's window is sent again in a fresh s
 test("an overflow is re-run fresh on the next pass, on no policy, and only once", async () => {
     const services = fakeServices(mkdtempSync(join(tmpdir(), "held-")));
     const settings = await services.sandboxSettings.get();
-    await services.sandboxSettings.set({ ...settings, stopPolicy: "wait" });
+    await services.sandboxSettings.set({ ...settings, turnBreaks: { ...settings.turnBreaks, stopped: "wait" } });
     const turns: AgentTurn[] = [];
     const scheduler = createTurnResumeScheduler(drivenBy(services, heldWake(turns)));
     recordHeldTurn(
@@ -2808,7 +2808,7 @@ test("an unarmed conversation is never fired for, however long the window has be
 test("the sandbox setting arms a conversation that has said nothing itself", async () => {
     const services = fakeServices(mkdtempSync(join(tmpdir(), "limit-")));
     const settings = await services.sandboxSettings.get();
-    await services.sandboxSettings.set({ ...settings, limitPolicy: "resend" });
+    await services.sandboxSettings.set({ ...settings, turnBreaks: { ...settings.turnBreaks, limit: "resend" } });
     const turns: AgentTurn[] = [];
     recordHeldTurn(
         services,
@@ -2882,7 +2882,7 @@ test("a press that carries keeps the session across the account change, and says
 // on.
 // Only the owner's `move` answer books a move (bookLimitMove), and the pass asks it again before firing one.
 const answerLimitsWithMove = async (services: ReturnType<typeof fakeServices>): Promise<void> => {
-    await services.sandboxSettings.set({ ...(await services.sandboxSettings.get()), limitPolicy: "move" });
+    await services.sandboxSettings.set({ ...(await services.sandboxSettings.get()), turnBreaks: { limit: "move" } });
 };
 
 test("a carry the other account refused re-runs fresh on that account, once", async () => {
@@ -3147,7 +3147,7 @@ describe("the sandbox's words to a conversation stranded behind a spent allowanc
 const stopServices = async (root: string, retry: boolean, abandoned: string[] = [], takes: () => boolean = () => true): Promise<Services> => {
     const services = fakeServices(root, abandoned, takes);
     const settings = await services.sandboxSettings.get();
-    await services.sandboxSettings.set({ ...settings, stopPolicy: retry ? "retry" : "wait" });
+    await services.sandboxSettings.set({ ...settings, turnBreaks: { ...settings.turnBreaks, stopped: retry ? "retry" : "wait" } });
     return services;
 };
 

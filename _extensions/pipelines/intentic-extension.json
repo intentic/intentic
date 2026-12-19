@@ -6,7 +6,7 @@
     "category": "work",
     "icon": "bolt",
     "engines": {
-        "intentic": "^2.79.0"
+        "intentic": "^2.81.0"
     },
     "server": "dist/server.js",
     "permissions": {
@@ -72,7 +72,7 @@
                 "description": "Whether main's fix agent commits and pushes its fixes to the main line itself, its own commits alone and never by force, so the run they set off measures them at once. Off, its fixes wait on its branch for you to land, commit and push."
             }
         ],
-        "tools": {},
+        "tools": { "inbox": { "list": "findings" } },
         "modelRoles": [
             {
                 "id": "pipeline-fix",

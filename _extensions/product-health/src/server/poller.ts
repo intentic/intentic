@@ -320,7 +320,7 @@ export const pollConnection = async (deps: PollDeps, connectionId: string): Prom
     }
 };
 
-/** Forgets what the backend held for connections that are no longer on the Capabilities page. */
+/** Forgets what the backend held for connections that are no longer on the Connections page. */
 export const forgetGone = async (state: StateDocument, connections: readonly string[]): Promise<void> => {
     const live = new Set(connections);
     await state.update((current) => {

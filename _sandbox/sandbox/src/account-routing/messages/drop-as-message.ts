@@ -8,7 +8,7 @@ import { sendMessage } from "../../s2s/messages/send-message.js";
 import type { S2s } from "../../s2s/s2s-service.js";
 import type { RouteTarget } from "../route-client.js";
 
-/* A DROP SENT AS A MESSAGE (drop.routes.ts): `sandboxes send` to a sandbox this one holds an accepted contact for, one
+/* A DROP SENT AS A MESSAGE (drop.routes.ts): `contacts send` to a sandbox this one holds an accepted contact for, one
  * that speaks s2s/1 (the person's own route, a person-scoped contact; with no one person, the sandbox's own), goes as a
  * `message`: the note its text, the files its attachments, within the drops' limits, through the one outbox, under the
  * owner's rules for an agent's send. The contact is found by what someone other than the contact vouches for: the

@@ -17,12 +17,6 @@ test("an MCP server entry covers that server's tools, and only its", () => {
     expect(toolAllowed(["mcp__ui__show_page"], { name: "mcp__ui__ask" })).toBe(false);
 });
 
-test("the hashline tools count as the native file tools they stand in for", () => {
-    expect(toolAllowed(["Read"], { name: "mcp__hashline__read" })).toBe(true);
-    expect(toolAllowed(["Read"], { name: "mcp__hashline__edit" })).toBe(false);
-    expect(toolAllowed(["Edit"], { name: "mcp__hashline__edit" })).toBe(true);
-});
-
 test("a shell prefix allows the commands it starts, never one that chains past it", () => {
     const list = ["Bash(git log:*)"];
     expect(toolAllowed(list, { name: "Bash", command: "git log --oneline -5" })).toBe(true);

@@ -1,4 +1,5 @@
 import type { AgentHarness, AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
+import { HANDOFF_CARRY_UNDER } from "@intentic/sandbox-contract/schemas/providers/handoff";
 import type { Services } from "../../composition.js";
 import { moveDestinationFor, type PlaceDeps } from "../providers/accounts/placement.js";
 import { breakPolicyFor } from "../run/turn/break-policy.js";
@@ -75,10 +76,9 @@ export const bookLimitMove = async (
     if (account === undefined) {
         return undefined;
     }
-    const { limitMoveCarryUnder } = await services.sandboxSettings.get();
     const carry =
         params.ran &&
         params.carryRefused !== true &&
-        (params.carry ?? (params.contextTokens !== undefined && params.contextTokens < limitMoveCarryUnder));
+        (params.carry ?? (params.contextTokens !== undefined && params.contextTokens < HANDOFF_CARRY_UNDER));
     return { account, carry };
 };

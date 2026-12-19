@@ -23,7 +23,7 @@
         ]
     },
     "contributes": {
-        "views": [{ "id": "approvals", "label": "Approvals", "surface": "rail", "badge": true }],
+        "views": [{ "id": "approvals", "label": "Posts & actions", "surface": "rail", "badge": true }],
         "files": [
             { "path": ".intentic/config/approvals/", "invalidates": ["approvals"] },
             { "path": ".intentic/records/approvals/", "invalidates": ["automation-approvals"] }

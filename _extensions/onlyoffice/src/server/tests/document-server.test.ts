@@ -82,7 +82,7 @@ const server = (script: Scripted, log: string[] = []): DocumentServer =>
 
 describe(`before the owner's first start`, () => {
     it(`reports docker off, then not started, and opens nothing on its own`, async () => {
-        const off = scripted({ off: `Add the Docker capability on the Capabilities page to turn it on.` });
+        const off = scripted({ off: `Add Docker on the Connections page to turn it on.` });
         expect(await server(off).ensureRunning()).toEqual({ state: `docker-off`, detail: off.state.off! });
         const fresh = scripted();
         const docs = server(fresh);

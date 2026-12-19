@@ -2,14 +2,16 @@
 
 ## Why it happens
 
-The app at app.intentic.dev moves with each release, onto that release's own build, right after `:stable` does; an
-open page checks its own build every 15 minutes and offers a reload. A sandbox created from a release is the same
-build as the page. The sandbox daemon moves only to a release: on its owner's own machine it takes a downloaded update by itself once
-nothing is going on (unless the owner turned that off), and otherwise when the owner updates it. So a page newer
-than a sandbox that has not updated yet is ordinary, and the one app talks to daemons of many versions at once. When the
-sandbox connects it tells the page its version and which routes it has, with a fingerprint of each one's shape. A
-daemon older than the oldest the app supports gets one page saying so in place of the sandbox's own; above that,
-the page hides what an older daemon lacks, and where a call still lands on a gap it says so in words:
+The app at app.intentic.dev moves with each release, onto that release's own build, right after `:stable` does; an open
+page checks its own build every 15 minutes and offers a reload. A sandbox created from a release is the same build as
+the page. The sandbox daemon moves only to a release: it takes a ready update by itself once nothing is going on (on its
+owner's own machine once downloaded, hosted through the platform), unless the owner turned that off, the release is
+breaking or the guardrails ask before a restart (Secure); otherwise when the owner updates it. So a page newer than a
+sandbox that has not updated yet is ordinary, and the one app talks to daemons of many versions at once. When the
+sandbox connects it tells the page its version and which routes it has, with a fingerprint of each one's shape. A daemon
+older than the oldest the app supports gets one page saying so in place of the sandbox's own; above that, the page hides
+what an older daemon lacks, and where a call still lands on a gap it says so in words:
+
 
 | The owner sees | Means |
 |---|---|
@@ -45,12 +47,17 @@ Say what you found: the daemon's version, the newest one, and the message that n
 Sandbox ▸ Overview shows **Installed version** and, when one is out, **→ <version> available**, with the Update
 card:
 
-- **Hosted**: **Restart and update**, "the platform boots your sandbox onto the new image, files kept".
+- **Hosted**: the sandbox asks the platform to restart it onto the new image (rebuilding an approved environment on it
+  first) once no agent is mid-turn and nobody is using the editor, and the card says what it waits for. **Update
+  now** takes it at once (**Restart and update** where the owner turned updates that take themselves off).
 - **On their own machine**: the machine downloads the update in the background by itself (and starts at once when
   the card is opened on a connected machine), and the card shows how far it has got. Once it is in, **Update now** is
   a half-minute restart; before that it downloads, builds and restarts in one go. It runs on a connected device or in
   the desktop app, and otherwise opens the command to run on that machine. `ic sandbox update <slug>` on the machine
   itself does the same.
+
+Under guardrails that ask before a restart (Secure), neither kind installs itself: the card says the guardrails hold
+it, and the owner's press takes it. A release with breaking notes always waits for the owner.
 
 The sandbox restarts for about half a minute; files in `/work` and conversations are kept. Running turns stop
 (the card warns when an agent is mid-turn) and must be resumed unless **Resume turns after a restart** is on, or the

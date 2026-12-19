@@ -129,7 +129,7 @@ describe("the resume pass fires only the hold it judged", () => {
             agents,
             conversations,
             logger: pino({ level: "silent" }),
-            sandboxSettings: { get: async () => ({ limitPolicy: "resend", outagePolicy: "wait", stopPolicy: "wait", memoryPolicy: "resend" }) },
+            sandboxSettings: { get: async () => ({ mode: "hands-on", turnBreaks: { limit: "resend", outage: "wait", stopped: "wait" }, memoryPolicy: "resend" }) },
             resources: { roomSince: async () => undefined },
             claudeStore: { list: async () => [{ id: "acct-a", label: "a", connectedAt: 0 }, { id: "acct-b", label: "b", connectedAt: 0 }] },
             claudeSeats: { read: async () => ({}) },
@@ -302,7 +302,7 @@ describe("a spent allowance's hold taken at the door", () => {
             conversations,
             logger: pino({ level: "silent" }),
             // The owner's answer to a spent allowance is to send again at the reset, so the booking fires.
-            sandboxSettings: unstubbed<Services["sandboxSettings"]>("sandboxSettings", { get: async () => SandboxSettingsSchema.parse({ limitPolicy: "resend" }) }),
+            sandboxSettings: unstubbed<Services["sandboxSettings"]>("sandboxSettings", { get: async () => SandboxSettingsSchema.parse({ turnBreaks: { limit: "resend" } }) }),
             resources: unstubbed<Services["resources"]>("resources", { roomSince: async () => undefined }),
             turns: unstubbed<Services["turns"]>("turns", {
                 drain: async () => {},
@@ -525,7 +525,7 @@ describe("a stranded card's lane follows what the pass will do", () => {
 
     it("times a hold refused with no reset once the records know its pool's reopen, so its Send again goes then", async () => {
         const sibling: ProviderRefusal = { at: NOW - 240_000, kind: "limit", message: "try again at 1:53 PM", model: "gpt-6.1-sol", resetsAt: REOPEN };
-        const at = await fleet({ limitPolicy: "resend" }, [sibling]);
+        const at = await fleet({ turnBreaks: { limit: "resend" } }, [sibling]);
         await refused(at);
         expect(at.lane()).toBe("attention");
 
@@ -538,7 +538,7 @@ describe("a stranded card's lane follows what the pass will do", () => {
     });
 
     it("leaves a hold the records cannot time in Attention, where only a press sends it", async () => {
-        const at = await fleet({ limitPolicy: "resend" });
+        const at = await fleet({ turnBreaks: { limit: "resend" } });
         await refused(at);
         await createTurnResumeScheduler(at.services).tick(NOW);
         expect(at.conversations.state("c1")?.resume.held?.reopensAt).toBeUndefined();
@@ -548,17 +548,17 @@ describe("a stranded card's lane follows what the pass will do", () => {
     // Only a conversation's own answer used to re-book its card; the sandbox-wide one, changed in Settings, left every
     // held card filed by the answer it had when its turn was refused, while the pass acted on the new one.
     it("re-files every held card within a beat when the sandbox-wide answer changes", async () => {
-        const at = await fleet({ limitPolicy: "wait" });
+        const at = await fleet({ turnBreaks: { limit: "wait" } });
         await refused(at, REOPEN);
         await createTurnResumeScheduler(at.services).tick(NOW);
         expect(at.lane()).toBe("attention");
 
-        at.answer({ limitPolicy: "resend" });
+        at.answer({ turnBreaks: { limit: "resend" } });
         await createTurnResumeScheduler(at.services).tick(NOW);
         expect(at.agents.get("c1")?.next).toMatchObject({ kind: "rerun" });
         expect(at.lane()).toBe("active");
 
-        at.answer({ limitPolicy: "wait" });
+        at.answer({ turnBreaks: { limit: "wait" } });
         await createTurnResumeScheduler(at.services).tick(NOW);
         expect(at.agents.get("c1")?.next).toBeUndefined();
         expect(at.lane()).toBe("attention");
@@ -567,7 +567,7 @@ describe("a stranded card's lane follows what the pass will do", () => {
     // An armed stop reads "resuming", in Active. Answered "wait" afterwards, the pass returned before its rung for good,
     // and the card sat in Active with nothing ever to move it.
     it("withdraws a resuming card's promise once its answer is to wait, leaving the hold for a press", async () => {
-        const at = await fleet({ stopPolicy: "retry" });
+        const at = await fleet({ turnBreaks: { stopped: "retry" } });
         await beginTurn(at.conversations, { conversationId: "c1", isolated: true, prompt: PROMPT, profile: PROFILE }, NOW - 120_000);
         at.conversations.send("c1", { kind: "frame", frame: { kind: "error", message: "stopped short", autoResume: "scheduled", held: { ran: true } } }, NOW - 120_000);
         at.conversations.send("c1", { kind: "turn-held", held: { input: { conversationId: "c1", prompt: PROMPT, ...PROFILE }, reason: "stopped", ran: true } }, NOW - 120_000);
@@ -575,7 +575,7 @@ describe("a stranded card's lane follows what the pass will do", () => {
         expect(at.agents.get("c1")?.status).toBe("resuming");
         expect(at.lane()).toBe("active");
 
-        at.answer({ stopPolicy: "wait" });
+        at.answer({ turnBreaks: { stopped: "wait" } });
         await createTurnResumeScheduler(at.services).tick(NOW);
         expect(at.agents.get("c1")?.status).toBe("error");
         expect(at.lane()).toBe("attention");
@@ -599,7 +599,7 @@ describe("the pass never sends a held turn into an allowance the records call sp
 
     const fleet = async () => {
         // One settings document, read by the pass and followed by the registry, as composition wires them.
-        const settings = { get: async () => SandboxSettingsSchema.parse({ limitPolicy: "resend", stopPolicy: "retry" }), onSet: () => () => undefined };
+        const settings = { get: async () => SandboxSettingsSchema.parse({ turnBreaks: { limit: "resend", stopped: "retry" } }), onSet: () => () => undefined };
         const { agents, conversations } = createFleet(fleetStoreOver(openConversationsDb(IN_MEMORY)), standings(), noPresences(), { settings });
         await agents.init();
         const started: TurnInput[] = [];
@@ -683,7 +683,7 @@ describe("a stopped turn held for a press alone", () => {
     // Two conversations stopped two minutes ago on a sandbox whose answer to a stop is to retry: one held for a press
     // alone, one on the ladder.
     const fleet = async () => {
-        const settings = { get: async () => SandboxSettingsSchema.parse({ stopPolicy: "retry" }), onSet: () => () => undefined };
+        const settings = { get: async () => SandboxSettingsSchema.parse({ turnBreaks: { stopped: "retry" } }), onSet: () => () => undefined };
         const { agents, conversations } = createFleet(fleetStoreOver(openConversationsDb(IN_MEMORY)), standings(), noPresences(), { settings });
         await agents.init();
         const started: TurnInput[] = [];

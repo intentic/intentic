@@ -23,7 +23,7 @@ const keys = (situation: ComposerControlSituation): string[] => overflowRows(sit
 
 // When the message goes is not among them: it is the send's own caret, beside the press it changes (ChatPane).
 it(`keeps an ordinary chat's row empty and offers all six in the overflow`, () => {
-    expect(ridesRow(PLAIN)).toEqual({ mode: false, placement: false, startFrom: false, role: false, runThrough: false, voice: false, land: false });
+    expect(ridesRow(PLAIN)).toEqual({ mode: false, placement: false, startFrom: false, seal: false, role: false, runThrough: false, voice: false, land: false });
     expect(keys(PLAIN)).toEqual([`mode`, `placement`, `role`, `runThrough`, `voice`, `land`]);
 });
 
@@ -58,12 +58,15 @@ it(`puts every offered control in exactly one of the two places`, () => {
         chat({ landOwn: true, lands: true }),
         chat({ startOffered: true }),
         chat({ startOffered: true, startSet: true }),
+        chat({ startOffered: true, sealOffered: true }),
+        chat({ startOffered: true, sealOffered: true, sealOwn: true, sealPrivate: true }),
     ];
     for (const situation of situations) {
         const row = ridesRow(situation);
         const menu = new Set(keys(situation));
-        // Where it starts from is offered only to a draft (the two `startOffered` cases); a chat that ran a turn has none.
-        for (const control of CONTROL_ORDER.filter((each) => each !== `startFrom` || situation.startOffered === true)) {
+        // Where it starts from and who reads it are offered only to a draft; a chat that ran a turn has neither.
+        const draftOnly = { startFrom: situation.startOffered === true, seal: situation.sealOffered === true };
+        for (const control of CONTROL_ORDER.filter((each) => (each === `startFrom` || each === `seal` ? draftOnly[each] : true))) {
             expect(row[control] && menu.has(control)).toBe(false);
             expect(row[control] || menu.has(control)).toBe(true);
         }
@@ -118,7 +121,7 @@ it(`offers a draft where it starts from in the overflow, and rides the row once 
 // transcript.
 it(`drops the controls this chat is not offered`, () => {
     const away = chat({ placementOffered: false, roleOffered: false, voiceOffered: false, landOffered: false });
-    expect(ridesRow(away)).toEqual({ mode: false, placement: false, startFrom: false, role: false, runThrough: false, voice: false, land: false });
+    expect(ridesRow(away)).toEqual({ mode: false, placement: false, startFrom: false, seal: false, role: false, runThrough: false, voice: false, land: false });
     expect(keys(away)).toEqual([`mode`, `runThrough`]);
     // An answer given before the chat stopped being this reader's to land gets no chip either.
     expect(ridesRow(chat({ landOffered: false, landOwn: true })).land).toBe(false);
@@ -183,6 +186,28 @@ it(`reads placement as locked once the first message fixed it`, () => {
 it(`offers a chat on this computer its mode and nothing else`, () => {
     const here = chat({ computer: true, mode: `default`, startingMode: `default`, placed: true, role: `ada`, voiceAgent: true, landOwn: true });
     expect(keys(here)).toEqual([`mode`]);
-    expect(ridesRow(here)).toEqual({ mode: false, placement: false, startFrom: false, role: false, runThrough: false, voice: false, land: false });
+    expect(ridesRow(here)).toEqual({ mode: false, placement: false, startFrom: false, seal: false, role: false, runThrough: false, voice: false, land: false });
     expect(ridesRow(chat({ computer: true, mode: `plan`, startingMode: `default` })).mode).toBe(true);
+});
+
+// Who reads a new chat is the house's start for this reader until they press it otherwise (ComposerSealPill): following
+// it, private or shared, is the default and waits in More, worded by which way it reads; turned, the pill rides the row.
+// Asked of every reader, plain words included, and only of a draft.
+it(`keeps who reads a new chat in the overflow while it follows the house, and rides the row once turned`, () => {
+    const draft = chat({ startOffered: true, sealOffered: true });
+    expect(keys(draft)).toEqual([`mode`, `placement`, `startFrom`, `seal`, `role`, `runThrough`, `voice`, `land`]);
+    expect(overflowRows(draft).find((row) => row.key === `seal`)).toMatchObject({
+        label: `Who reads this`, value: `Shared`, icon: `unlock`, description: `Start it private: only you read it.`,
+    });
+    // A house whose start is private: still the default, so still in More, said the other way.
+    expect(overflowRows(chat({ sealOffered: true, sealPrivate: true })).find((row) => row.key === `seal`)).toMatchObject({ value: `Private`, icon: `lock` });
+    expect(ridesRow(chat({ sealOffered: true, sealPrivate: true })).seal).toBe(false);
+
+    const turned = chat({ sealOffered: true, sealOwn: true, sealPrivate: true });
+    expect(ridesRow(turned).seal).toBe(true);
+    expect(keys(turned)).not.toContain(`seal`);
+    expect(keys(chat({ plain: true, sealOffered: true }))).toEqual([`mode`, `seal`]);
+    // On record, or where nothing new can be private: in neither place.
+    expect(keys(chat({ sealOffered: false, sealOwn: true }))).not.toContain(`seal`);
+    expect(ridesRow(chat({ sealOffered: false, sealOwn: true })).seal).toBe(false);
 });

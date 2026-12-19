@@ -129,6 +129,7 @@ jest.mock("./useAgentChanges", () => {
         useAgentChanges: () => ({
             actionBusy: ref(false),
             actionError: ref(undefined),
+            fixable: ref(0),
             pending: ref([]),
             count: ref(0),
             loading: ref(false),

@@ -110,8 +110,18 @@ describe("GuardrailsSchema", () => {
 describe("effectiveGuardrails", () => {
     it("lists every use case once, in the table's order, with where its answer came from", () => {
         const listed = effectiveGuardrails(doc({ posture: "secure", useCases: { payments: "never" } }));
-        expect(listed).toHaveLength(16);
+        expect(listed).toHaveLength(17);
         expect(listed[0]).toEqual({ useCase: "sandbox.commands", rule: "ask", source: "posture" });
         expect(listed.at(-1)).toEqual({ useCase: "payments", rule: "never", source: "useCase" });
+    });
+});
+
+// Night questions (2026-12-19): Comfort answers them with the agent's recommendation, Secure keeps them for the morning,
+// and nothing asks, since nobody is there to answer.
+describe("agents.nightQuestions", () => {
+    it("allows under Comfort, queues under Secure, and takes no ask", () => {
+        expect(resolveGuardrail(doc({ posture: "comfort" }), "agents.nightQuestions").rule).toBe("allow");
+        expect(resolveGuardrail(doc({ posture: "secure" }), "agents.nightQuestions").rule).toBe("queue");
+        expect(GuardrailsSchema.safeParse({ useCases: { "agents.nightQuestions": "ask" } }).success).toBe(false);
     });
 });

@@ -22,6 +22,7 @@ import { FIRST_RECHECK_MS, type SeatProbe } from "../providers/claude/claude-sea
 import { BACK_ON, memorySeats, scriptedSeatCheck, seededRefusals, STILL_OFF } from "../providers/claude/claude-seat-check.testing.js";
 import { fleetCapacityOf } from "../../usage/serviceability/serviceability.js";
 import { RESET_GRACE_MS } from "../../conversations/actor/limit-booking.js";
+import { withHoldouts } from "../run/decide/experiments.testing.js";
 
 // Exercises the agent routes over the daemon's HTTP surface, as the browser does. Shared fakes and client live in
 // route-services.testing.ts and its siblings.
@@ -1805,13 +1806,15 @@ test("an arm planning drew rides the ledger row without the append naming the fi
                     yield { kind: "done" };
                 },
                 usage: { record: async (turn) => void ledger.push(turn) },
-                sandboxSettings: { get: async () => SandboxSettingsSchema.parse({ workspaceMap: true, workspaceMapHoldout: 0.5 }) },
+                sandboxSettings: { get: async () => SandboxSettingsSchema.parse({ workspaceMap: true }) },
             }),
         ),
     );
-    await runAgentTurn(client, { prompt: "go", conversationId: "conv-arm" });
+    await withHoldouts("workspaceMap=0.5", async () => {
+        await runAgentTurn(client, { prompt: "go", conversationId: "conv-arm" });
 
-    await waitFor(() => expect(ledger).toHaveLength(1), SETTLES);
+        await waitFor(() => expect(ledger).toHaveLength(1), SETTLES);
+    });
     // The arm this id draws, from the same function planning draws it with: a transcribed `true` would also pass
     // against a row carrying the opposite arm.
     expect(ledger[0]).toMatchObject({ mapArm: experimentArm("workspace-map-or-none", "conv-arm", 0.5), turnIndex: 0 });

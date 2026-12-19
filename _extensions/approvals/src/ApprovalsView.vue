@@ -48,12 +48,13 @@ import { usePlatformCatalog } from "./usePlatformCatalog";
 import { usePostEdit } from "./writes/usePostEdit";
 import { t } from "./i18n.js";
 
-// Where an empty queue points: what agents ask while they work is answered on the board, from each agent's card.
-const agentsLink = appLink(host().href(host().links.agents()), () => host().navigate(host().links.agents()));
-
-// The approval inbox: the agent proposes a post or an action, and only the owner's click makes it real. Approving isn't
-// instant: it starts a one-minute hold with a live countdown and a way to call it back. Sections are ordered by what's
-// owed: broken, needs review, about to happen, scheduled, done.
+// Where an empty queue points: everything else waiting on the reader, on the Asks page (2.82.0), else the Agents board.
+const asksHere = host().asks !== undefined;
+const elsewhere = asksHere ? host().links.extension(`asks`) : host().links.agents();
+const elsewhereLink = appLink(host().href(elsewhere), () => host().navigate(elsewhere));
+// The posts & actions board (each waiting one also an ask on Asks): the agent proposes, only the owner's click makes it
+// real. Approving starts a 10-second hold with a live countdown and a way to call it back. Sections are ordered by
+// what's owed: broken, needs review, about to happen, scheduled, done.
 
 const { approvals, invalid, loaded, save, remove, reread } = useApprovals();
 const { held, unreadable: unreadableWakes, error: heldError, approve: approveWake, reject: rejectWake } = useHeldWakes();
@@ -434,11 +435,10 @@ const NOTE = `mt-1.5 line-clamp-2 max-w-read text-2xs leading-relaxed text-subtl
                 </template>
                 <template #failed="{ error }"><Notice :of="listNoticeOf(error)" /></template>
 
-                <!-- Nothing at all. A reader arriving deliberately is owed an explanation, and the way to everything else that
-                     waits on them: what agents ask while they work is answered on the board, never here. -->
+                <!-- Nothing at all: a reader arriving deliberately is owed why, and the way to everything else waiting on them. -->
                 <div v-if="isEmpty" :class="ui.emptyState(`flex flex-col items-center gap-3 py-8`)">
                     <p>{{ t(`approvalsView.nothingWaitingPostsAgent`) }}</p>
-                    <a v-bind="agentsLink" :class="ui.textButton()">{{ t(`approvalsView.seeWhatAgentsWaitOn`) }}</a>
+                    <a v-bind="elsewhereLink" :class="ui.textButton()">{{ asksHere ? t(`approvalsView.seeEverythingWaiting`) : t(`approvalsView.seeWhatAgentsWaitOn`) }}</a>
                 </div>
 
                 <div v-else class="flex flex-col gap-6">

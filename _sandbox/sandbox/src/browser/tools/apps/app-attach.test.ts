@@ -151,7 +151,7 @@ describe("an attached app", () => {
 
         const connected = await attachment.handle(callOf("browser_connect", { endpoint: door.port }), router);
         expect(connected?.id).toBe(7);
-        expect(said(connected)).toMatch(/^### Connected\nThe browser_\* tools on this server now drive Electron 45\.5\.0 at 127\.0\.0\.1:\d+ \(1 window\)/);
+        expect(said(connected)).toMatch(/^### Connected\nThe browser_\* calls on this server that name no `account` now drive Electron 45\.5\.0 at 127\.0\.0\.1:\d+ \(1 window\)/);
         expect(said(connected)).toContain('button "Press me" [ref=e2]');
         expect(router.lines).toEqual([key]);
         expect(attachment.owner()).toBe(key);
@@ -224,7 +224,7 @@ describe("an attached app", () => {
         const listed = [{ name: "browser_close", description: "Close the page" }, { name: "browser_snapshot" }];
         const tools = createAppAttachment({ attach: async () => ({ refusal: "unused" }) }).tools(listed);
         expect(tools.map((tool) => tool.name)).toEqual(["browser_close", "browser_snapshot", "browser_connect", "browser_disconnect"]);
-        expect(tools[0]?.["description"]).toBe("Close the page\n\nWhile browser_connect has an app attached, this detaches from the app instead and leaves it running.");
+        expect(tools[0]?.["description"]).toBe("Close the page\n\nWhile browser_connect has an app attached, this call naming no `account` detaches from the app instead and leaves it running.");
         const inert = appAttachmentOf(undefined);
         expect(inert.tools(listed)).toEqual(listed);
         expect(inert.owner()).toBeUndefined();
@@ -336,7 +336,7 @@ describe("the owner's own browser", () => {
         const router = fakeRouter();
 
         const connected = said(await attachment.handle(callOf("browser_connect", { endpoint: String(door.port) }), router));
-        expect(connected).toMatch(/^### Connected\nThe browser_\* tools on this server now drive the owner's own browser \(Electron 45\.5\.0\)/);
+        expect(connected).toMatch(/^### Connected\nThe browser_\* calls on this server that name no `account` now drive the owner's own browser \(Electron 45\.5\.0\)/);
         expect(connected).toContain("for the sites they let agents use: github.com, docs.rs");
         expect(connected).toContain("the owner sees a marker on each page you hold");
         await attachment.prepare(key);

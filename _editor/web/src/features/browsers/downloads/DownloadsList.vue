@@ -3,7 +3,7 @@ import type { BrowserDownload } from "@intentic/sandbox-contract/schemas/browser
 import { Icon } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { ref, watch } from "vue";
-import FolderPicker from "../../sandbox/devices/FolderPicker.vue";
+import FolderPicker from "../../../parts/sandbox/FolderPicker.vue";
 import { removeStoredValue, settingKey, storedValue, storeValue } from "../../../app/storage/browserStorage";
 import type { DownloadTools } from "./useDownloadTools";
 import { downloadLine } from "./downloadWords";

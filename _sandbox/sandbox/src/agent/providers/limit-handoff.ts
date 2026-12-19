@@ -83,7 +83,7 @@ export const handoffOfferOf = async (
     const suggested =
         named !== undefined && available(named)
             ? named
-            : suggestHandoff(params.contextTokens, available, { carryUnder: settings.limitMoveCarryUnder, summaryOver: settings.handoffSummaryOver });
+            : suggestHandoff(params.contextTokens, available);
     if (suggested === undefined || Object.keys(offered).length < 2) {
         // One way on is no choice: the re-run takes it, as it always has.
         return undefined;

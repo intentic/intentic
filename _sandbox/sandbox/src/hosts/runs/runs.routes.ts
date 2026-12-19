@@ -50,8 +50,8 @@ const assertRunnable = (services: RunsServices, device: string): void => {
     }
 };
 
-// Who the computer records a stop from the Run view as coming from ("stopped by the Run view's Stop").
-const RUN_VIEW_STOP = "the Run view's Stop";
+// Who the computer records a stop from the Apps view as coming from ("stopped by the Apps view's Stop").
+const RUN_VIEW_STOP = "the Apps view's Stop";
 
 // The computer's refusal, in its own words, as the editor's error.
 const refusal = (message: string): ORPCError<"CONFLICT", unknown> => new ORPCError("CONFLICT", { message });
@@ -123,7 +123,7 @@ const createRunTerminals = (services: RunsServices, runner: TerminalRunner) => {
         return await open(input, session, ["attach", id, "--device", input.device]);
     };
 
-    // The terminals still open for one computer's runs, for the Run view to reopen.
+    // The terminals still open for one computer's runs, for the Apps view to reopen.
     const on = (device: string): RunTerminal[] =>
         [...live.entries()]
             .filter(([, held]) => held.input.device === device)

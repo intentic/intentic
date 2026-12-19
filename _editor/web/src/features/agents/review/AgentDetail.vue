@@ -381,16 +381,12 @@ const headerOutline = computed(() => looking.value && fleetAgent.value === undef
 // hand beats a bar every time.
 const unnamed = computed(() => headerOutline.value && named.value === undefined);
 
-// Session name and session actions, each an anchored popover on desktop and a thumb-reachable sheet on a phone
-// (ResponsiveOverlay), one open flag each instead of the old hand-written pair per surface.
+// The session's name, an anchored popover on desktop and a thumb-reachable sheet on a phone (ResponsiveOverlay).
 const identityAnchor = ref<HTMLElement | null>(null);
 const identityOpen = ref(false);
 
-const menuAnchor = ref<HTMLButtonElement | null>(null);
-const menuOpen = ref(false);
-const closeMenu = (): void => {
-    menuOpen.value = false;
-};
+// The session's actions: the one agent menu, which opens itself from the press (AgentSessionMenu.open).
+const sessionMenu = useTemplateRef<InstanceType<typeof AgentSessionMenu>>(`sessionMenu`);
 
 // The marks people left on this session, in the row that names it rather than in a band of their own: a 👍 is worth a
 // chip, never a third full-width strip above someone's code. AgentReactions in `dense` dress draws the marks and
@@ -572,11 +568,10 @@ const confirmHandOver = async (): Promise<void> => {
                 />
                 <button
                     v-if="sessionMenuShown"
-                    ref="menuAnchor"
                     type="button"
                     :class="ui.iconButton({ size: mobile ? `xl` : `md`, round: mobile })"
-                    :aria-expanded="menuOpen"
-                    @click="menuOpen = !menuOpen"
+                    aria-haspopup="menu"
+                    @click="sessionMenu?.open($event)"
                     v-tooltip.bottom="t(`agents.agentDetail.sessionActions`)"
                     :aria-label="t(`agents.agentDetail.sessionActions`)"
                 >
@@ -701,31 +696,21 @@ const confirmHandOver = async (): Promise<void> => {
         <!-- The phone's switcher, from the title above; desktop switches chats on the docked panel's own strip. -->
         <ChatSwitcherSheet v-if="mobile" v-model="switcherOpen" @select="switchTo" @close="closeTabs" @open="openPast" @new="startAgent()" />
 
-        <!-- Session menu: one body, anchored on desktop or a thumb sheet on a phone. -->
-        <ResponsiveOverlay
-            v-model="menuOpen"
-            :anchor="menuAnchor ?? undefined"
-            :header="t(`agents.agentDetail.session`)"
-            side="bottom"
-            cross="end"
-            panel-class="w-72"
-        >
-            <AgentSessionMenu
-                :agent-id="agentId"
-                :changes="changes"
-                :streaming="streaming"
-                :phone="mobile"
-                :retry-land="fixPress !== undefined"
-                :renameable="localOnly && !unnamed"
-                :session-name="fleetAgent?.branch"
-                @selected="closeMenu"
-                @rename="edit.begin()"
-                @identity="identityOpen = true"
-                @discard="askDiscard"
-                @force-land="pendingForceLand = true"
-                @hand-over="openHandOver"
-            />
-        </ResponsiveOverlay>
+        <!-- Session menu: the one agent menu, the kit's ContextMenu on a desktop or a thumb sheet on a phone (AgentSessionMenu). -->
+        <AgentSessionMenu
+            v-if="sessionMenuShown"
+            ref="sessionMenu"
+            :agent-id="agentId"
+            :changes="changes"
+            :streaming="streaming"
+            :phone="mobile"
+            :retry-land="fixPress !== undefined"
+            :renameable="localOnly && !unnamed"
+            @rename="edit.begin()"
+            @discard="askDiscard"
+            @force-land="pendingForceLand = true"
+            @hand-over="openHandOver"
+        />
 
         <!-- Session identity, in the same two dresses (anchored popover / sheet) as the menu above. -->
         <ResponsiveOverlay

@@ -1,21 +1,43 @@
-# Linked sandboxes
+# Contacts between sandboxes
 
-A link lets one of an owner's sandboxes hand tasks to another of theirs: the asking sandbox's agent calls that sandbox's `delegate` tool, and the task runs as a conversation of its own in the other sandbox, with that sandbox's repositories, connections and credentials, under terms only that sandbox's owner sets.
+Every other sandbox one sandbox reaches is a **contact**: another sandbox, any owner's, pinned to the key it showed
+([cryptography.md](cryptography.md)). A contact speaks either for **the sandbox** as itself, or for **one person**, as
+that person's own route between two sandboxes they are in. What a contact may do in a sandbox is that sandbox's
+**grants** for it, set there and only told to the other side
+([`s2s-identity.ts`](../../_shared/sandbox-contract/src/schemas/s2s-identity.ts)).
 
-```mermaid
-flowchart LR
-    subgraph A["Asking sandbox"]
-      agent["agent<br/>mcp__ops__delegate · wait · send"] --> children(["linked child<br/>on the roster"])
-      children --> client["link client<br/>link card's token"]
-    end
-    subgraph B["Taking sandbox"]
-      doors["link doors<br/>/link/*"] --> tasks(["task<br/>role · approval · limits"])
-      tasks --> turn["unattended turn<br/>own worktree, lands here"]
-    end
-    editor["Owner's editor<br/>signed in to both"] -. "pairs once" .-> client
-    editor -. "mints the link" .-> doors
-    client -->|"HTTPS, the far sandbox's own address"| doors
+```dag
+{ "title": "One contact, both ways", "direction": "LR",
+  "nodes": [{ "id": "agent", "label": "Agent", "note": "contacts send · task · report", "accent": "1" },
+            { "id": "outbox", "label": "Outbox", "note": "signed, retried a week", "accent": "neutral" },
+            { "id": "door", "label": "Other sandbox", "note": "checks its grants", "accent": "2" },
+            { "id": "thread", "label": "Thread", "note": "Messages", "accent": "neutral" },
+            { "id": "task", "label": "Task", "note": "own conversation, lands there", "accent": "neutral" }],
+  "edges": [{ "from": "agent", "to": "outbox" }, { "from": "outbox", "to": "door" },
+            { "from": "door", "to": "thread" }, { "from": "door", "to": "task" },
+            { "from": "task", "to": "outbox", "dashed": true }] }
 ```
+
+An agent reaches every contact with one command, `contacts` ([`bin/contacts`](../../_sandbox/sandbox/bin/contacts)):
+
+| Verb | What goes | Carried as |
+| --- | --- | --- |
+| `contacts send` | words and up to 20 files | a message into a thread over there; to a sandbox the person is in and that is no contact yet, as them (a drop, which their card allows once) |
+| `contacts task` | work, run in a conversation of its own over there | `task.*` messages under the contact's `task` grant; else an older sandbox's link card; else the person's own route |
+| `contacts report` | a problem, for whichever of the owner's sandboxes claims a project | a `report` message, the platform naming the claimant ([account-routing.md](account-routing.md)) |
+| `contacts forward` | a person's message that reached the wrong sandbox | nothing from here: a card, and their own press from their editor |
+
+The `task` grant decides everything about a task, on the taking side: the role it wears (`actsAs`), whether it runs as
+the person or as one of that sandbox's services (`runAs`), whether each task waits for its owner, and how many turns an
+hour it may start. A person-scoped contact's task runs as that person, with their tier, areas and accounts there.
+
+Each contact that gives this sandbox anything is also one tool server, `mcp__<contact>__…`, composed from what its
+grants allow (`delegate`, the records tools, the shared files' tools, `run_command` and its two file tools where it
+may be operated) plus `about` ([`contact-mounts.ts`](../../_sandbox/sandbox/src/s2s/contacts/contact-mounts.ts)).
+Sending, reporting and forwarding are the command's alone, so a contact adds no tools beyond what it grants.
+
+In the editor a contact is a conversation on the Messages page, and what it may do here is its Info. An older sandbox
+(below) is listed there too, under its own heading, with its terms in the same switches.
 
 **Contacts first (2026-11-27).** Between two sandboxes that speak `s2s/1` (each answers `GET /s2s/identity`), what a link
 carried is a contact's grants: its terms under their own names, its tasks as `task.*`
@@ -24,6 +46,25 @@ other, so an existing one becomes such a contact by itself, with no pairing agai
 ([`links/upgrade/`](../../_sandbox/sandbox/src/links/upgrade)), and the editor's pairing makes a contact instead of
 minting a link toward such a sandbox. The `/link/*` doors are kept only for daemons that do not speak `s2s/1`
 (2026-11-27).
+
+**One model (2026-12-19).** Until then an agent learned eight ways to reach another sandbox (`sandboxes send`,
+`messages send`, `inbox`, a link card's `delegate`, `agents delegate --to`, a contact's task grant, `projects report`,
+`agents redirect`), though the code already carried all of them as contacts' messages. The command, the seeded skill and
+the editor now say one noun. The older names stay as quiet aliases that run `contacts`; the link card left the Devices
+page and the catalog, and the Linked sandboxes section left Access ▸ Programs, both for Messages.
+
+## Older sandboxes
+
+A sandbox running a build from before contacts takes tasks only, over a **link**: a token its owner minted, held as a
+`link` capability card on the asking side and as an inbound link on the taking side, with the same terms a task grant
+holds. A link toward a sandbox that speaks `s2s/1` becomes a contact by itself and is retired. Until then:
+
+- the asking side's card is a row under Older sandboxes on Messages, with its state, and `contacts task` reaches it by its
+  name, as `mcp__<card>__delegate` does;
+- the taking side's inbound link is a row there too, its terms in the switches a contact's grants use and a waiting task's
+  Allow and Decline under them;
+- one minted by hand, for a sandbox the editor cannot pair from here, is made in Add contact ▸ Older sandboxes, which shows
+  its address and token once, and a token from another owner is pasted the same way.
 
 ## Shared files
 
@@ -64,12 +105,20 @@ shapes and limits [`s2s-files.ts`](../../_shared/sandbox-contract/src/schemas/s2
 - **Withdrawn means removed.** When the sharing side refuses (grant withdrawn, or the person no longer on its roster),
   the copy is emptied. When it is unreachable, the copy stays as last synced, and its status says since when.
 
-## A link, or delegating as yourself
+## Scoped to the sandbox, or to a person
 
-Since 2026-11-24 a task can also go to another sandbox without a link, as the person the asking conversation acts for ([account-routing.md](account-routing.md), [`person-tasks.ts`](../../_sandbox/sandbox/src/links/person-tasks.ts)). Each is for a different job:
+Since 2026-11-24 work can also go to another sandbox as the person the asking conversation acts for
+([account-routing.md](account-routing.md), [`person-tasks.ts`](../../_sandbox/sandbox/src/links/person-tasks.ts)); since
+2026-11-27 that person's one-time pairing is their own person-scoped contact. `contacts task <name>` looks, in order, for
+a contact this conversation may use, an older sandbox's link card, and a sandbox the person is in
+([`linked-destinations.ts`](../../_sandbox/sandbox/src/links/linked-destinations.ts) `cardOrPersonDestination`):
 
-- **A link** is for unattended work under a role the taking sandbox's owner chose, for a sandbox the person is not in, and for operating or reading a sandbox (`operate`, `records`). Its tasks are the taking owner's, held to the link's terms and approval.
-- **A person route** (`agents delegate --to <sandbox>`, `delegate(to, task)` on the `subagents` server) is the person's own work in a sandbox they are already in. It needs no link and waits for no owner's Allow, only the person's one-time pairing. The task runs with their tier, areas, credential reach and model accounts there, and they read it there as theirs. It offers no `operate` and no records.
+- **A sandbox-scoped contact** is for unattended work under a role the taking sandbox's owner chose, for a sandbox the
+  person is not in, and for operating or reading a sandbox (`operate`, `records`). Its tasks are that owner's, held to
+  the grant and its approval.
+- **A person-scoped contact** is the person's own work in a sandbox they are already in. It waits for no owner's Allow,
+  only the person's one-time pairing, and the task runs with their tier, areas, credential reach and model accounts
+  there, read there as theirs. It never operates. `--as-me` prefers it where the sandbox holds both.
 
 Both are followed by the same follower on the same roster, and both count toward `LINK_MAX_HOPS`.
 
@@ -80,15 +129,17 @@ A task opens a conversation, and its first turn carries the taking sandbox's who
 ## Decisions
 
 - **Accounts links withdrawn** (2026-11-11). From 2026-10-29 a link could also carry model accounts: static keys were copied across it, and a Claude sign-in was lent turn by turn, with the lending sandbox keeping the refresh token. It put a lender branch in the Claude token path and made one sandbox's turns depend on another sandbox answering, while connector cards could not travel at all. Static credentials now go through the connections hub on the owner's computer ([capabilities.md](capabilities.md#connections-hub)); a sign-in whose refresh token rotates is signed in on each sandbox. Upgrading retires the accounts-link cards, the links minted only to lend, and the borrowed list.
-- **The editor pairs, the platform never does** (2026-10-13). The platform never holds a credential that drives a daemon ([topology.md](topology.md#trust-model)). The owner's editor is the one party already signed in to both sandboxes, so it mints the link on the taking side under the owner's own session there, and fills the card on the asking side ([`linkPairing.ts`](../../_editor/web/src/components/linkPairing.ts)). It offers only the sandboxes the reader owns or maintains, the tier the taking side's own Linked sandboxes section and its `POST /system/links` floor ask for, each with the machine it runs on and whether it answers. Since 2026-11-11 the press that makes the link also adds the card, as the chat card's did: nothing is left to copy. Since 2026-11-27 the same press makes a contact holding the terms as its grants wherever this daemon serves contact pairing and the far one answers it ([`contactPairing.ts`](../../_editor/web/src/components/contactPairing.ts)), and mints a link only toward a daemon from before; an agent's card for a link is then met by that contact. The address and token fields stay under the card's Advanced, so a link another owner minted can still be pasted by hand. An agent's `capabilities request link --target <sandbox>` raises the same pairing inside its card in the chat, with the named sandbox chosen, so one press links them and saves the card (2026-10-15).
-- **A waiting task points at its Allow** (2026-10-15). A task that waits for the taking sandbox's owner has no conversation to read yet, so its row on the asking side opens the Linked sandboxes section of that sandbox's Access ▸ Programs ([`linkedSubagent.ts`](../../_editor/web/src/models/fleet/linkedSubagent.ts)), switched to it, rather than an empty transcript. One handed to a contact waits on that sandbox's Messages ▸ Contacts instead, which its row opens (2026-11-27).
+- **The editor pairs, the platform never does** (2026-10-13). The platform never holds a credential that drives a daemon ([topology.md](topology.md#trust-model)). The owner's editor is the one party already signed in to both sandboxes, so it mints the link on the taking side under the owner's own session there, and fills the card on the asking side ([`linkPairing.ts`](../../_editor/web/src/components/linkPairing.ts)). It offers only the sandboxes the reader owns or maintains, the tier the taking side's `POST /system/links` floor asks for, each with the machine it runs on and whether it answers. Since 2026-11-11 the press that makes the link also adds the card, as the chat card's did: nothing is left to copy. Since 2026-11-27 the same press makes a contact holding the terms as its grants wherever this daemon serves contact pairing and the far one answers it ([`contactPairing.ts`](../../_editor/web/src/components/contactPairing.ts)), and mints a link only toward a daemon from before; an agent's card for a link is then met by that contact. A link another owner minted can still be pasted by hand, in Add contact ▸ Older sandboxes. An agent's `capabilities request link --target <sandbox>` raises the same pairing inside its card in the chat, with the named sandbox chosen, so one press links them and saves the card (2026-10-15).
+- **A waiting task points at its Allow** (2026-10-15). A task that waits for the taking sandbox's owner has no conversation to read yet, so its row on the asking side opens that sandbox's Messages page ([`linkedSubagent.ts`](../../_editor/web/src/models/fleet/linkedSubagent.ts)), switched to it, rather than an empty transcript: the contact's conversation holds its Allow, and an older sandbox's link is listed there with its own (2026-12-19; before, a link's Allow was on Access ▸ Programs).
 - **A link of its own, not a control token.** A `drive` control token would reach the taking sandbox's whole fleet, every transcript and every file. Its prompts would also read as the owner's own words. A link reaches only what it opened, and its words are always marked as outside content.
 - **Not a runner.** A runner is the asking sandbox's own container: the conversation, credentials and landing stay with its parent, and runner mode rewrites `/work` from the parent. A linked task is the other way round. It belongs to the taking sandbox, and only its report comes back.
-- **Device-like, not a device** (2026-10-13). To the owner, another sandbox is another place their agent can act, held to what that side allows, as a computer is. So it sits under Your devices and on the Devices page, a role picks it on the same devices list, and its tools are named after it. It is not the `device` kind: a device dials in and enforces shell and screen switches on its own machine, while a link is dialled out to, and its terms are a role, an approval and an hourly limit. The first cut was a `delegate(to)` tool in the subagents server, gated by the delegate shelf alone; the owner asked for this instead.
-- **Not `spawn`.** `spawn` promises the child's work comes back into the parent's checkout. A linked task's work never does, so it gets its own verb (`delegate`) and its own row kind (`linked`). It shares the lifecycle verbs because supervising it is the same job.
-- **No model setting of its own.** A task runs on the model the link's role names, else the taking sandbox's default. Everything about what a link's tasks are is set on the link, on Sandbox ▸ Access ▸ Programs, not on a second page.
+- **Device-like, not a device** (2026-10-13). To the owner, another sandbox is another place their agent can act, held to what that side allows, as a computer is: a role picks a link card on the same devices list, and its tools are named after it. It is not the `device` kind: a device dials in and enforces shell and screen switches on its own machine, while a link is dialled out to, and its terms are a role, an approval and an hourly limit. The first cut was a `delegate(to)` tool in the subagents server, gated by the delegate shelf alone; the owner asked for this instead.
+- **On Messages, not Devices** (2026-12-19). Once links became contacts, a link card on the Devices page and an inbound link on Access ▸ Programs were the same relationship in three places under two nouns. They are listed with the contacts now, an older sandbox under its own heading. A role still picks a link card on its devices list, since that is where it reaches what the turn may use.
+- **Not `spawn`.** `spawn` promises the child's work comes back into the parent's checkout. A handed-over task's work never does, so it gets its own verb (`contacts task`, `delegate` on a contact's server) and its own row kind (`linked`). It shares the lifecycle verbs because supervising it is the same job.
+- **Send, report and forward stay out of the tool servers** (2026-12-19). One server per contact holds only what its grants allow, since every tool rides every turn's context; the verbs that need no grant over there are the command's.
+- **No model setting of its own.** A task runs on the model its grant's role names, else the taking sandbox's default. Everything about what a contact's tasks are is set on its grant, on the contact's Info in Messages, not on a second page.
 - **Unattended on purpose.** Nobody on the taking side is watching, so the task gets no signed-in account unless the link's role carries one, and anything needing consent waits for that sandbox's owner.
-- **Two hops at most** (`LINK_MAX_HOPS`). A task that came in over a link, or routed in as a person, may be handed on once more. Past that, both sides refuse, so two sandboxes cannot pass one task back and forth for ever. The asking side counts hops from the root of the parent's family.
+- **Two hops at most** (`LINK_MAX_HOPS`). A task that came in from another sandbox, by any carrier, may be handed on once more. Past that, both sides refuse, so two sandboxes cannot pass one task back and forth for ever. The asking side counts hops from the root of the parent's family.
 - **Records and operating, each off until the taking owner turns it on.** Records let a problem the owner met in one
   sandbox be looked into from another without starting a turn there. They read every conversation but a private one,
   whoever's it is, since sharing is the owner's choice for the whole sandbox. Operating exists because a delegated task
@@ -98,14 +149,21 @@ A task opens a conversation, and its first turn carries the taking sandbox's who
   person-scoped contact never operates.
 - **Speaker, not schema.** A linked task is drawn as the existing `program` speaker, not a new speaker kind. A newer daemon would otherwise send a speaker kind an older editor cannot parse, and the whole transcript would fail with it.
 
-## Links between owners: not yet
+## Between owners
 
-Today both sandboxes must be one owner's: pairing needs a session on each, and the link's terms assume the person setting them trusts the other side as their own.
+A contact is not tied to one owner: any sandbox reached by its address (a platform host or an own domain) can be one,
+found through the directory or named by hand. What the old "links between owners" design waited for is now held by
+contacts:
 
-A link between owners (an agency and its client, one team and another) needs three things this design does not have, so it waits for a decision of its own:
+1. **An identity for the asking sandbox.** Every message is signed by the sender's key set, and the receiving side pins
+   that key at the handshake, so its records and approvals name "sandbox X at address Y" whatever the platform says. A
+   key changed without proof from the pinned one holds the contact both ways until a person trusts the new key.
+2. **Terms the receiving owner sets.** Grants are decided only on the receiving side, and a contact request is accepted
+   by a person's press there. Reports, records and files each need their own grant, and every read of records and
+   change to shared files is logged there.
+3. **Whose allowance a task spends.** A task still runs on the taking sandbox's allowance. Between owners that is the
+   taking owner's choice, made when they give the `task` grant (with `approve` to see each one first); nothing bills
+   the asking owner.
 
-1. **An identity for the asking sandbox**, not just a token. The taking side should be able to say "sandbox X of account Y" in its records and its approvals. The platform could sign that the way it signs an email identity assertion: an Ed25519 statement naming the asking sandbox, its account and a nonce, which the taking daemon checks with the platform's public key. Each owner opts in per link, as they opt a person in to email sign-in. The platform would vouch for *who is asking* and still never hold the credential.
-2. **Terms that bind the far owner's data**: what a report may carry back (no file contents, a size cap, redaction through the privacy shield), and a record of every task the other owner's agent ran, kept by the taking side and readable by both.
-3. **Money**: whose model allowance a task spends. Today it is the taking sandbox's, which is right for one owner and wrong for two.
-
-Until then, a person in the other organization is reached the way people already are: as a member of the sandbox, with their own reach.
+What contacts between owners do not do: share an organisation's roster (a person in the other organisation is still
+reached as a member of a sandbox, with their own reach), or carry a model account or a credential.

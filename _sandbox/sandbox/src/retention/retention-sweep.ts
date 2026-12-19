@@ -14,7 +14,9 @@ import { removeAgedFiles } from "./aged-files.js";
 
 // THE DATA RETENTION SWEEP (2026-10-13): settings.retention made real. Each positive `*Days` DELETES the copies of one
 // kind older than that many days, for good: nothing is archived or moved to a trash first, since a copy kept anywhere
-// is a copy a person asked to be forgotten is still in. Zero runs nothing; restore points default to 30 days, and the other copies default to zero. Each kind is applied by the code that owns its store:
+// is a copy a person asked to be forgotten is still in. Zero runs nothing. Restore points default to 30 days, caches to
+// 30 and raw output to 14 (2026-12-19; both only ever grew), and the other copies to zero. Each kind is applied by the
+// code that owns its store:
 // - transcripts: conversations/registry/transcript-retention.ts (a conversation and every copy of what was said in it)
 // - restore points: history/restore-point-retention.ts (the workspace snapshots, cut with git's shallow boundary)
 // - privacy vault: privacy/privacy-vault.ts `expire` (values not seen since), with the masked pictures beside it
@@ -22,11 +24,9 @@ import { removeAgedFiles } from "./aged-files.js";
 // - raw output: the untrimmed command output and the pane captures under /history/logs, by write time
 // - listening: a stopped listening session's folder, its transcript with it, `transcriptDays` after it stopped
 //   (hosts/audio/listening.ts `expire`)
-// - recordings: a stopped listening session's recorded sound, `audio.keepRecordingsDays` after it stopped; zero there
-//   removes it as the session stops, so the sweep has nothing to do
+// - recordings: a stopped listening session's recorded sound, AUDIO_KEEP_RECORDINGS_DAYS after it stopped
 // - camera frames: a stopped watching session's folder (its frames, events and record) and the snapshots agents took,
-//   `camera.keepFramesDays` after they stopped or were taken (hosts/camera/watching.ts `expire`, watching-store.ts);
-//   zero removes a session's frames as it stops
+//   CAMERA_KEEP_FRAMES_DAYS after they stopped or were taken (hosts/camera/watching.ts `expire`, watching-store.ts)
 // Each run answers what it deleted per kind (a RetentionPass), which is logged and handed to `record`, the seam an
 // audit trail connects to.
 
@@ -71,11 +71,11 @@ export interface RetentionDeps {
     readonly rawOutputDirs: () => Promise<readonly string[]>;
     // Stopped listening sessions from before an instant: whole folders, or only their recordings; answers their ids.
     readonly listening: (what: "transcripts" | "recordings", before: number) => Promise<readonly string[]>;
-    // `audio.keepRecordingsDays`, read at each run.
+    // AUDIO_KEEP_RECORDINGS_DAYS, read at each run.
     readonly recordingDays: () => Promise<number>;
     // Stopped watching sessions' folders and snapshots from before an instant; answers what went.
     readonly cameraFrames: (before: number) => Promise<readonly string[]>;
-    // `camera.keepFramesDays`, read at each run.
+    // CAMERA_KEEP_FRAMES_DAYS, read at each run.
     readonly cameraFrameDays: () => Promise<number>;
     // Each pass that ran, as it finishes; where an audit trail is connected.
     readonly record?: (pass: RetentionPass) => void;

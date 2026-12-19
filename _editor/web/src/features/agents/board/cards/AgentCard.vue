@@ -24,8 +24,6 @@ import AgentReactions from "./AgentReactions.vue";
 import CardHoverBar from "./CardHoverBar.vue";
 import { BAR_EMOJI } from "./reactions";
 import CardLandPresses from "./CardLandPresses.vue";
-import CardStrandedClones from "./CardStrandedClones.vue";
-import CardDiskUse from "./CardDiskUse.vue";
 import SealedCard from "./SealedCard.vue";
 import { useCardRequests } from "../../../../models/fleet/presses/cardRequests";
 import ParentMark from "../session/ParentMark.vue";
@@ -41,6 +39,7 @@ import CardTitle from "./face/CardTitle.vue";
 import CardStanding from "./face/CardStanding.vue";
 import CardEvidence from "./face/CardEvidence.vue";
 import CardFailure from "./face/CardFailure.vue";
+import CardNotices from "./face/CardNotices.vue";
 import CardResend from "./face/CardResend.vue";
 import CardFacts from "./face/CardFacts.vue";
 import CardStackFigures from "./face/CardStackFigures.vue";
@@ -54,14 +53,13 @@ import { cardLine, type FamilyChip, type StandingChip, standingChip } from "../.
 import { type FleetLane, laneOf, tileRim } from "../../../../models/agent-status/agentStatus-lanes";
 import { activityLine, agentDisplayTitle, agentStandingMeta, agentStatusMeta, contextPct, cornerInk, cornerStandingShown, loopMeta } from "../../../../models/agent-status/agentStatus-meta";
 import { conflictIsYours, goesBySelf, limited, turnWorking, unregistered } from "../../../../models/agent-status/agentStatus-standing";
-import { landedAway, landedDelivery } from "../../fleet/agentStatus-land";
+import { landedAway } from "../../fleet/agentStatus-land";
 import CardStamps from "../../../../parts/fleet/CardStamps.vue";
 import AutoApproveMark from "../../../../parts/fleet/AutoApproveMark.vue";
 import { useCardStamps } from "../../../../models/fleet/board/useCardStamps";
 import CardPermissionAsk from "../../../../parts/fleet/CardPermissionAsk.vue";
 import { reachLine } from "../../../../models/fleet/board/reachLine";
 import KeepWarmPanel from "../../../../parts/fleet/KeepWarmPanel.vue";
-import LandingWords from "../../../../parts/fleet/LandingWords.vue";
 // Not an emit: the destination is the same for every host this card has, and the review panel's own ladder sends the
 // user to exactly this place for exactly this refusal.
 import type { MatchSnippet } from "@intentic/sandbox-contract/schemas/agent-search";
@@ -234,9 +232,6 @@ const holdMain = computed(() => workspaceRefusal.value?.find((conflict) => confl
 // again replaces it when both apply. Named by who took it out when the sandbox could tell, and offering no Land again
 // when that was an agent, whose doing it was on purpose (the card menu keeps it).
 const away = computed(() => (props.agent.archivedAt === undefined ? landedAway(props.agent, user.value?.email) : undefined));
-// What its last land did in the folder on the owner's computer, for a project folder attached to this computer's own
-// sandbox (landedDelivery): a fact with no press, so the archive keeps it too.
-const delivery = computed(() => landedDelivery(props.agent));
 // Whether that line carries its press. One an agent took out carries none, so the card lands whatever is new as a Ready
 // card would, leaving out what was taken, and reads as a receipt once there is nothing new.
 const relandOffered = computed(() => away.value?.offerReland === true);
@@ -677,23 +672,9 @@ const grab = (event: PointerEvent): void => {
                  it: every block below draws its content in something other than a bare div, so only empty wrappers are left. -->
             <div :class="[dense ? 'flex flex-wrap items-center gap-x-3.5 gap-y-1.5' : 'flex flex-col gap-2', '[&:not(:has(:not(div)))]:hidden']">
                 <CardEvidence :id-match="idMatch" :match="match" :needle="needle" :match-case="matchCase === true" :dense="dense" />
-                <CardFailure v-if="failure !== undefined" :failure="failure" :dense="dense" />
 
-                <!-- Where its last turn's work went besides its branch, when it is work nobody will review or land: the worst of it
-                     in one line cut short, every place in the hover. A push is the corner's glyph instead (above). -->
-                <p
-                    v-if="reach?.tone === `warning`"
-                    class="flex min-w-0 items-baseline gap-2 text-2xs text-warning"
-                    data-reach
-                    v-tooltip.top.lines="reach.detail"
-                >
-                    <Icon name="exclamation-triangle" class="shrink-0 text-2xs" />
-                    <span class="min-w-0 flex-1 truncate">{{ reach.text }}</span>
-                </p>
-                <!-- A clone of its own the reach names: folded into its repository, or made a workspace repo (CardStrandedClones). -->
-                <CardStrandedClones v-if="reach !== undefined" :agent="agent" />
-                <!-- What its checkout held at the last scan, once that is worth freeing (CardDiskUse). -->
-                <CardDiskUse :agent="agent" />
+                <!-- Its notices, one at a time by priority (CardNotices). -->
+                <CardNotices :agent="agent" :failure="failure" :reach="reach" :away="away" :dense="dense" :busy="busy" :relanding="relanding" @reland="emit('reland')" />
 
                 <!-- Provenance, ahead of the model/branch line: for an agent the user didn't start, whose it is outranks what it runs on. -->
                 <!-- Not on a stack's card, which the title already names (`provenanceShown`). -->
@@ -738,48 +719,9 @@ const grab = (event: PointerEvent): void => {
                         @restore-deleted="(owner) => emit('restoreDeleted', owner)"
                     />
 
-                    <!-- One row (fact left, press right), not a stack: this is a fact the card owes the reader regardless of action, unlike the decision blocks above. -->
-                    <div v-if="away !== undefined" class="flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
-                        <!-- Muted when an agent took it out: a fact about its own tidying, not a press this card owes anyone. -->
-                        <span
-                            v-tooltip.top="away.tip"
-                            class="inline-flex shrink-0 items-start gap-1.5 text-2xs leading-snug"
-                            :class="away.offerReland ? `text-warning` : `text-muted`"
-                        >
-                            <Icon :name="away.icon" class="shrink-0 text-2xs" /><span class="min-w-0"
-                                >{{ away.text
-                                }}<template v-if="away.hint !== undefined">
-                                    <span class="text-subtle"> ({{ away.hint }})</span></template
-                                ></span
-                            >
-                        </span>
-                        <!-- No resting glyph: the line above it already leads with this exact icon, and a repeat would read as a stutter. -->
-                        <Button
-                            v-if="away.offerReland"
-                            size="small"
-                            tier="quiet"
-                            :disabled="busy || relanding"
-                            v-tooltip.top="{ title: words.landAgain, note: t(`agents.agentCard.landAgainHint`) }"
-                            class="shrink-0 whitespace-nowrap"
-                            @click.stop="emit('reland')"
-                        >
-                            <template v-if="relanding"><Icon name="spinner" spin class="text-2xs" /><LandingWords :agent="agent" /></template
-                            ><template v-else>{{ words.landAgain }}</template>
-                        </Button>
-                    </div>
-
                     <Button v-if="retryable" size="small" tier="accent" :disabled="busy || landing" @click.stop="emit('land')">
                         {{ t(`ui.action.retry`) }}
                     </Button>
-                    <!-- What the land did in the owner's own folder: warm only where they have something to look at or do, and the paths it kept out in the hover. -->
-                    <p
-                        v-if="delivery !== undefined"
-                        v-tooltip.top="delivery.tip"
-                        class="flex min-w-0 items-start gap-1.5 text-2xs leading-snug"
-                        :class="delivery.warm ? `text-warning` : `text-muted`"
-                    >
-                        <Icon :name="delivery.icon" class="shrink-0 text-2xs" /><span class="line-clamp-2 min-w-0">{{ delivery.text }}</span>
-                    </p>
 
                     <!-- Land now, or a collaborator's Request land; shares spare space with the clock (CardLandPresses). -->
                     <CardLandPresses

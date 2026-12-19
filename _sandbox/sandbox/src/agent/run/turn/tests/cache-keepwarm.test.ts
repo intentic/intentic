@@ -2,8 +2,7 @@ import { WORKSPACE_ROOT } from "@intentic/constants";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import type { AccountUsage } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import { allowanceGroups, PLAN_GROUP } from "@intentic/sandbox-contract/models/plan-pools";
-import type { PromptFingerprint } from "@intentic/sandbox-contract/schemas/keep-warm";
-import { SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
+import { KEEP_WARM_HOURS, type PromptFingerprint } from "@intentic/sandbox-contract/schemas/keep-warm";
 import type { UsageTurn } from "@intentic/sandbox-contract/schemas/providers/usage";
 import { unstubbed } from "@intentic/testing";
 import type { Services } from "../../../../composition.js";
@@ -88,7 +87,7 @@ interface Harness {
 // The frames a refresh hears, stopping where its own signal says it was cut off.
 const harness = (
     frames: readonly AgentEvent[],
-    opts: { usage?: AccountUsage; keepWarm?: boolean; subagents?: boolean; seatRefusal?: string } = {},
+    opts: { usage?: AccountUsage; seatRefusal?: string } = {},
 ): Harness => {
     const sent: HarnessRequest[] = [];
     const rows: Omit<UsageTurn, "at" | "day">[] = [];
@@ -114,9 +113,6 @@ const harness = (
         accountUsage: unstubbed<Services["accountUsage"]>("accountUsage", {
             read: async () => (opts.usage === undefined ? {} : { acct: opts.usage }),
         }),
-        sandboxSettings: {
-            get: async () => SandboxSettingsSchema.parse({ keepWarm: { auto: opts.keepWarm ?? false, subagents: opts.subagents ?? true } }),
-        },
         usage: {
             record: async (row) => {
                 rows.push(row);
@@ -124,6 +120,12 @@ const harness = (
         },
     });
     return { deps, sent, rows };
+};
+
+// An account with most of its allowance free: spare to spend on a hold nobody asked for (KEEP_WARM_AUTO_ROOM_PERCENT).
+const ROOMY: AccountUsage = {
+    measuredAt: T0,
+    groups: allowanceGroups([{ group: { id: PLAN_GROUP, gates: "all" }, periodSeconds: 18_000, utilization: 20 }]),
 };
 
 // Opens, binds and settles one turn whose last request touched the cache at `cachedAt`.
@@ -378,18 +380,18 @@ describe("tending a hold", () => {
     });
 });
 
-describe("the sandbox-wide setting", () => {
-    test("arms after a turn a person asked for, on a conversation large enough to be worth it", async () => {
-        const { deps } = harness([], { keepWarm: true });
+describe("after a turn a person asked for", () => {
+    test("arms for the sandbox's hours, on a conversation large enough to be worth it and an account with allowance to spare", async () => {
+        const { deps } = harness([], { usage: ROOMY });
         await settled(deps);
         keep(deps);
         await autoKeepWarm(deps, { conversationId: ID, speaker: { kind: "person", email: "me@example.com" }, failure: undefined }, T0 + MINUTE);
-        expect(hold(deps)).toMatchObject({ since: T0 + MINUTE, refreshes: 0 });
+        expect(hold(deps)).toMatchObject({ since: T0 + MINUTE, until: T0 + MINUTE + KEEP_WARM_HOURS * HOUR, refreshes: 0 });
         stopKeepWarm(deps);
     });
 
     test("leaves a turn the sandbox started alone", async () => {
-        const { deps } = harness([], { keepWarm: true });
+        const { deps } = harness([], { usage: ROOMY });
         await settled(deps);
         keep(deps);
         await autoKeepWarm(deps, { conversationId: ID, speaker: undefined, failure: undefined }, T0 + MINUTE);
@@ -398,19 +400,25 @@ describe("the sandbox-wide setting", () => {
 
     // A control token is a person's grant to a program: nobody sits at a composer to come back to the warm cache.
     test("leaves a turn a program asked for alone, however a person minted its token", async () => {
-        const { deps } = harness([], { keepWarm: true });
+        const { deps } = harness([], { usage: ROOMY });
         await settled(deps);
         keep(deps);
         await autoKeepWarm(deps, { conversationId: ID, speaker: { kind: "program", token: "ci bot" }, failure: undefined }, T0 + MINUTE);
         expect(hold(deps)).toBeUndefined();
     });
 
-    test("does nothing while the setting is off", async () => {
-        const { deps } = harness([]);
-        await settled(deps);
-        keep(deps);
-        await autoKeepWarm(deps, { conversationId: ID, speaker: { kind: "person", email: "me@example.com" }, failure: undefined }, T0 + MINUTE);
-        expect(hold(deps)).toBeUndefined();
+    test("spends nothing on an account whose allowance is unread, or already more than half used", async () => {
+        const half: AccountUsage = {
+            measuredAt: T0,
+            groups: allowanceGroups([{ group: { id: PLAN_GROUP, gates: "all" }, periodSeconds: 18_000, utilization: 60 }]),
+        };
+        for (const usage of [undefined, half]) {
+            const { deps } = harness([], usage === undefined ? {} : { usage });
+            await settled(deps);
+            keep(deps);
+            await autoKeepWarm(deps, { conversationId: ID, speaker: { kind: "person", email: "me@example.com" }, failure: undefined }, T0 + MINUTE);
+            expect(hold(deps)).toBeUndefined();
+        }
     });
 });
 
@@ -423,7 +431,7 @@ describe("subagents at work", () => {
         openSpawnedChild({ conversationId: ID, conversations: deps.conversations, subagentsDir: undefined }, { id });
     const kidEnded = (deps: Services, id = KID): void => settleSpawnedChild(deps.conversations, id, { status: "completed", report: "done" });
 
-    // A settled turn with a subagent still at work, and the setting's own after-turn arming, a sandbox wake by default.
+    // A settled turn with a subagent still at work, and the after-turn arming, a sandbox wake by default.
     const working = async (
         frames: readonly AgentEvent[],
         opts: Parameters<typeof harness>[1] & { readonly speaker?: TurnSpeaker } = {},
@@ -442,12 +450,6 @@ describe("subagents at work", () => {
         expect(hold(deps)).toEqual({ since: T0 + MINUTE, until: T0 + HOUR + 9 * 50 * MINUTE, refreshes: 0 });
         expect(keepWarmDueOf(deps, ID)).toBe(T0 + 50 * MINUTE);
         stopKeepWarm(deps);
-    });
-
-    test("is on by default, and stays off where the setting is", async () => {
-        expect(SandboxSettingsSchema.parse({}).keepWarm).toMatchObject({ auto: false, subagents: true });
-        const off = await working([], { subagents: false });
-        expect(hold(off.deps)).toBeUndefined();
     });
 
     test("leaves a subagent that is paused or waiting on a person, or one already done, to wake it whenever that is", async () => {
@@ -508,11 +510,11 @@ describe("subagents at work", () => {
     });
 
     test("goes on as the person's own hold once they are done, when a person asked for the turn", async () => {
-        const { deps, sent } = await working(refreshed(T0 + 51 * MINUTE), { keepWarm: true, speaker: PERSON });
+        const { deps, sent } = await working(refreshed(T0 + 51 * MINUTE), { usage: ROOMY, speaker: PERSON });
         expect(hold(deps)?.until).toBe(T0 + HOUR + 9 * 50 * MINUTE);
         kidEnded(deps);
         await tendKeepWarm(deps, ID, T0 + 51 * MINUTE);
-        // Cut back to the four hours `auto` asked for, and looked at again before anything is spent.
+        // Cut back to the sandbox's own hours, and looked at again before anything is spent.
         expect(hold(deps)).toMatchObject({ until: T0 + MINUTE + 4 * HOUR, refreshes: 0 });
         expect(sent).toHaveLength(0);
         await tendKeepWarm(deps, ID, T0 + 51 * MINUTE);

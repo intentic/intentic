@@ -22,8 +22,8 @@ import { useSandboxStorage } from "../overview/storage/useSandboxStorage";
 import { useT } from "@intentic/ui/i18n";
 
 // Role editor: one of four questions shown at a time via its tabs (RoleFormTabs.vue), replacing a ~30-control scroll. The draft is
-// the parent's, mutated in place. What a role may reach is not on the card: the Access tab shows the access profile
-// that holds it (RoleAccessFields), which is kept off the workspace.
+// the parent's, mutated in place. What a role may reach is not on the card: the Access tab edits the access that holds
+// it (RoleAccessFields), which is kept off the workspace.
 const t = useT();
 
 export interface RoleDraft {

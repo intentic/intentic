@@ -8,6 +8,7 @@ import SandboxAgentFallback from "./SandboxAgentFallback.vue";
 // for under them with the outline its own first read draws. Module scope, as the hub's own sections are, so a category
 // drawn once draws at once from then on.
 const outlineOf = (section: AgentCategory): Component => () => h(SandboxAgentFallback, { section });
+const FromAnswers = lazySection(`AgentFromAnswers`, () => import("../agent-settings/AgentFromAnswers.vue"), () => h(SandboxAgentFallback, { section: `simple` }));
 const CATEGORIES = {
     jobs: lazySection(`AgentModels`, () => import("../agent-settings/models/AgentModels.vue"), outlineOf(`jobs`)),
     instructions: lazySection(`AgentInstructionsTab`, () => import("../agent-settings/AgentInstructionsTab.vue"), outlineOf(`instructions`)),
@@ -27,6 +28,8 @@ import { useSandbox } from "../../../client/sandbox/useSandbox";
 import { useSandboxSettings } from "../../../models/sandbox/useSandboxSettings";
 import { useT } from "@intentic/ui/i18n";
 import { here, page } from "../../../lib/routes/links";
+import DetailSwitch from "../../../parts/sandbox/DetailSwitch.vue";
+import { usePageDetail } from "../../../parts/sandbox/pageDetail";
 
 // Agent tab: how the agent works in this sandbox. Each group reads and writes the same settings object via
 // useSandboxSettings; only page-level state (which category, blocked/dropped notices) lives here. Categories are one
@@ -39,6 +42,12 @@ import { here, page } from "../../../lib/routes/links";
 // page is what the agent can do; those are what it may not, and what is kept about it.
 
 const t = useT();
+
+// SIMPLE IS WHAT THE THREE ANSWERS DECIDE (2026-12-19): finished work, a turn that breaks, an agent's questions by day
+// and at night, each read off the answer that decides it (AgentFromAnswers.vue). Advanced is the page as it was, its
+// categories and every group in them, behind the page's one switch beside its title (parts/sandbox/pageDetail.ts). A
+// link naming a category (`?section=`) or a card in one (`#setting-…`) opens Advanced for that visit.
+const detail = usePageDetail(`agent`, () => t(`shared.agent`), (id) => id !== `agent-from-answers`);
 
 const SECTIONS = computed(
     () =>
@@ -66,6 +75,16 @@ const section = computed<Section>({
     // Pushed, not replaced, so Back returns to the prior category instead of leaving the page.
     set: (value) => void router.push({ query: { ...route.query, section: value === DEFAULT ? undefined : value } }),
 });
+
+watch(
+    () => route.query[`section`],
+    (named) => {
+        if (typeof named === `string` && named !== ``) {
+            detail.land();
+        }
+    },
+    { immediate: true },
+);
 
 // The other categories, warmed at idle once the open one has drawn, so moving between tabs draws at once.
 useSectionWarmup(() => SECTIONS.value.map((entry) => CATEGORIES[entry.value]));
@@ -110,8 +129,18 @@ const settingsOffline = computed<NoticeModel | undefined>(() =>
 <template>
     <!-- `@container`: every category below thins against this pane, which the docked chat can leave a third of the window's width. -->
     <div class="@container flex flex-col gap-6">
+        <!-- The page's switch, where no hub draws it beside the title. -->
+        <div v-if="!detail.hosted" class="flex justify-end">
+            <DetailSwitch v-model="detail.level.value" page :label="t(`shared.agent`)" />
+        </div>
         <!-- Tabs, as every page's parts are (Privacy & safety's, Activity's): as pills they read as one more setting beside the settings they open. -->
-        <SegmentedControl v-model="section" :options="SECTIONS" variant="underline" :aria-label="t(`sandbox.sandboxAgent.agentSettingsCategory`)" />
+        <SegmentedControl
+            v-if="detail.advanced.value"
+            v-model="section"
+            :options="SECTIONS"
+            variant="underline"
+            :aria-label="t(`sandbox.sandboxAgent.agentSettingsCategory`)"
+        />
 
         <!-- Page-level so it sits above whichever category is showing. -->
         <Notice v-if="settingsOffline" :of="settingsOffline" />
@@ -123,8 +152,8 @@ const settingsOffline = computed<NoticeModel | undefined>(() =>
              answered (as Guardrails and Retention wait). Each category is remembered as itself, and keyed so opening one
              waits again: under its own last look while the reads only it makes (instructions, memory, skills, repo
              checks) answer, rather than drawing an empty document and a "Reading…" line where they will be. -->
-        <Await :key="section" :of="settingsRead" :imprint="`sandbox.agent.${section}`">
-            <template #fallback><SandboxAgentFallback :section /></template>
+        <Await :key="detail.advanced.value ? section : `simple`" :of="settingsRead" :imprint="`sandbox.agent.${detail.advanced.value ? section : `simple`}`">
+            <template #fallback><SandboxAgentFallback :section="detail.advanced.value ? section : `simple`" /></template>
             <template #failed="{ error, retry }">
                 <Notice
                     :of="{
@@ -137,7 +166,7 @@ const settingsOffline = computed<NoticeModel | undefined>(() =>
             </template>
 
             <!-- Each category's order is its own file's (agent-settings/Agent*Tab.vue, AgentModels.vue). -->
-            <component :is="CATEGORIES[section]" />
+            <component :is="detail.advanced.value ? CATEGORIES[section] : FromAnswers" />
         </Await>
     </div>
 </template>

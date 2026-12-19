@@ -187,8 +187,8 @@ export const RAW_ROUTES = {
     "POST /children/cancel": { agent: true, control: "never" },
     "POST /children/merge": { agent: true, control: "never" },
     "POST /children/settle": { agent: true, control: "never" },
-    // Handing a task to another of the owner's sandboxes over a link card (`agents delegate`), and which links this
-    // conversation's turn may hand work to (`agents links`); held to the cards the turn was granted, like the tool.
+    // Handing a task to another sandbox (`contacts task`): a contact, an older sandbox's link card, or the person's own
+    // route; and which link cards this conversation's turn may hand work to (`contacts`), held to the cards it was granted.
     "POST /children/delegate": { agent: true, control: "never" },
     "GET /children/links": { agent: true, control: "never" },
     "GET /children": { agent: true, control: "never" },
@@ -445,7 +445,7 @@ export const RAW_ROUTES = {
     "GET /account/routes": { floor: "viewer", control: "never" },
     // Routing as a person, a drop (schemas/account-routes.ts): another sandbox the person is in handing a note and files
     // into this one, admitted in the handler by a drop pass beside the person's pairing (admit-route.ts); it starts no
-    // turn, and lands as a message in its sender's thread (2026-11-27). The sending side, for `sandboxes send` on the
+    // turn, and lands as a message in its sender's thread (2026-11-27). The sending side, for `contacts send` on the
     // agent's PATH. The old inbox, which nothing files into since: each drop shown to the people it names and to
     // maintainers, the handler cutting the list.
     "POST /account/drop": { auth: "door", control: "never", lane: "bulk" },

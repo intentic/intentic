@@ -16,7 +16,7 @@ import { computed } from "vue";
 import { host } from "./host";
 import { t } from "./i18n.js";
 import ItemEvidence from "./ItemEvidence.vue";
-import { owedOf } from "./owed";
+import { agentAsked, agentFree as agentFreeOf, owedOf } from "./owed";
 import { descriptionOf, type SectionId } from "./sections";
 import { type Item, type ItemAction, refOf } from "./wire";
 
@@ -94,8 +94,7 @@ const checks = computed(() => {
     }[state];
 });
 
-// An agent is in play while it works, waits, asks or holds a fix: no second press until it is done.
-const agentFree = computed(() => item.agent === undefined || item.agent.stance === `ended` || item.agent.stance === `landed`);
+const agentFree = computed(() => agentFreeOf(item));
 const agentLabel = computed(() => (item.kind === `issue` ? t(`row.fix`) : t(`row.review`)));
 
 // The one press the row's state asks for: an agent on an issue to fix or a pull request to read, a merge, closing an
@@ -112,8 +111,7 @@ const press = computed<Press>(() => {
     if (owes === `merge`) {
         return canWrite ? `merge` : undefined;
     }
-    const agentLane = item.kind === `issue` ? item.lane === `fix` && item.fixedBy === undefined : item.lane === `review` || item.lane === `checks`;
-    return agentLane && agentFree.value ? `agent` : undefined;
+    return agentAsked(item) ? `agent` : undefined;
 });
 
 // The accent goes to trouble only (checks failing with nobody on them, an agent that gave an issue back): the press

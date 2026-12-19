@@ -29,7 +29,8 @@ const menu = ref<{ show: (event: Event) => void; hide: () => void } | undefined>
 // the union would indent every label past a space nothing can occupy.
 const hasGutter = computed(() => model.some((item) => item[`icon`] !== undefined || `checked` in item));
 
-/** px kept between the menu and the viewport edge. */
+/** px kept between the menu and the viewport edge; a menu is never wider than the screen less one on each side, so a
+ * long hint on a phone truncates instead of pushing the page sideways. */
 const edgeGap = 8;
 
 // PrimeVue opens the menu at the pointer and only ever flips it whole, so a model longer than the screen (a fleet's
@@ -84,7 +85,7 @@ const onRowClick = (event: MouseEvent, item: MenuItem): void => {
         :append-to="appendTo"
         @hide="emit(`hide`)"
         :pt="{
-            root: { class: `!text-xs !border-line-subtle`, style: { minWidth: `${minWidth}rem` }, 'data-area': `menu` },
+            root: { class: `!text-xs !border-line-subtle`, style: { minWidth: `${minWidth}rem`, maxWidth: `calc(100vw - ${2 * edgeGap}px)` }, 'data-area': `menu` },
             rootList: { class: [`!p-1`, !hasSubmenu && `overflow-y-auto overscroll-contain`], style: { maxHeight } },
             itemLink: `!flex !items-center !gap-2 !rounded !px-2 !py-1 !text-xs`,
             separator: `!my-1 !border-line-subtle`,

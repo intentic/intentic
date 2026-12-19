@@ -74,16 +74,16 @@ test("a field the daemon strips is NAMED, not just snapped back", async () => {
     let reads = 0;
     get.mockImplementation(async () => {
         reads += 1;
-        return reads === 1 ? DEFAULTS : SandboxSettingsSchema.parse({ ...DEFAULTS, workspaceMapHoldout: undefined });
+        return reads === 1 ? DEFAULTS : SandboxSettingsSchema.parse({ ...DEFAULTS, automationFailureLimit: undefined });
     });
     set.mockResolvedValue({ ok: true });
     const { save, settings, dropped } = mounted(() => useSandboxSettings());
     await waitFor(() => expect(settings.value).toEqual(DEFAULTS));
 
-    save.mutate({ ...DEFAULTS, workspaceMapHoldout: 0.1 });
+    save.mutate({ ...DEFAULTS, automationFailureLimit: 5 });
 
-    await waitFor(() => expect(settings.value?.workspaceMapHoldout).toBe(0));
-    await waitFor(() => expect(dropped.value).toContain(`workspaceMapHoldout`));
+    await waitFor(() => expect(settings.value?.automationFailureLimit).toBe(0));
+    await waitFor(() => expect(dropped.value).toContain(`automationFailureLimit`));
 });
 
 test("a rejected save rolls back, so a switch never claims a setting the sandbox refused", async () => {
@@ -128,9 +128,9 @@ test("patch sends the whole settings object with just the named fields changed",
     const { patch, settings } = mounted(() => useSandboxSettings());
     await waitFor(() => expect(settings.value).toEqual(DEFAULTS));
 
-    patch({ workspaceMap: !DEFAULTS.workspaceMap, hashlineEdits: true });
+    patch({ workspaceMap: !DEFAULTS.workspaceMap, automationFailureLimit: 3 });
 
-    await waitFor(() => expect(set).toHaveBeenLastCalledWith({ ...DEFAULTS, workspaceMap: !DEFAULTS.workspaceMap, hashlineEdits: true }));
+    await waitFor(() => expect(set).toHaveBeenLastCalledWith({ ...DEFAULTS, workspaceMap: !DEFAULTS.workspaceMap, automationFailureLimit: 3 }));
 });
 
 test("patch writes nothing before the settings have loaded", async () => {

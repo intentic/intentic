@@ -9,7 +9,7 @@
         "readAt": "odczytano {when}",
         "neverRead": "jeszcze nie odczytano",
         "reading": "Odczytywanie issues i pull requestów…",
-        "noRepos": "Połącz GitHub lub GitLab na stronie Możliwości, a tutaj pojawią się otwarte issues i pull requesty repozytoriów z przestrzeni roboczej.",
+        "noRepos": "Połącz GitHub lub GitLab na stronie Połączenia, a tutaj pojawią się otwarte issues i pull requesty repozytoriów z przestrzeni roboczej.",
         "connect": "Połącz GitHub",
         "allClear": "Żadne issue ani pull request nie potrzebuje teraz ciebie.",
         "nothingOpen": "Nic nie jest otwarte.",

@@ -16,7 +16,7 @@
         "waiting": "Wartend"
     },
     "approvalsView": {
-        "approvals": "Genehmigungen",
+        "approvals": "Beiträge & Aktionen",
         "approve": "Genehmigen",
         "approve2": "{count} genehmigen",
         "approveAll": "Alle {count} genehmigen",
@@ -98,7 +98,19 @@
         "approveWithPasskeyItem": "{item} mit deinem Passkey genehmigen",
         "passkeyNotUsed": "Es wurde kein Passkey verwendet, daher ist es nicht genehmigt.",
         "passkeyUnsupported": "Dieser Browser kann keine Passkeys verwenden. Genehmige es in einem Browser, der es kann.",
-        "passkeyNoneHeld": "Du hast noch keinen Passkey für diese Sandbox. Füge unter „Zugriff“ einen hinzu und genehmige es dann."
+        "passkeyNoneHeld": "Du hast noch keinen Passkey für diese Sandbox. Füge unter „Zugriff“ einen hinzu und genehmige es dann.",
+        "seeEverythingWaiting": "Alles sehen, was auf Sie wartet"
+    },
+    "asks": {
+        "post": "Beitrag",
+        "action": "Aktion",
+        "files": "Dateien",
+        "holdNote": "Genehmigen startet eine Pause von 10 Sekunden, die Sie unter Beiträge & Aktionen zurückrufen können.",
+        "failedNoReason": "Der Lauf hat keinen Grund genannt.",
+        "hooksTitle": "{count} Claude-Code-Hook ausführen lassen | {count} Claude-Code-Hooks ausführen lassen",
+        "hooksNote": "Bis Sie zustimmen, laufen Turns mit allen Hooks aus.",
+        "unreadableTitle": "{count} Genehmigungsdatei kann nicht gelesen werden | {count} Genehmigungsdateien können nicht gelesen werden",
+        "ledgerTitle": "Die Liste der genehmigten Hooks kann nicht gelesen werden"
     },
     "bulk": {
         "approving": "{count} Eintrag wird freigegeben | {count} Einträge werden freigegeben",
@@ -108,7 +120,7 @@
         "refusedItem": "{item}: {reason}"
     },
     "extension": {
-        "approvals": "Genehmigungen"
+        "approvals": "Beiträge & Aktionen"
     },
     "hookSetBody": {
         "actsOn": "Greift ein bei",

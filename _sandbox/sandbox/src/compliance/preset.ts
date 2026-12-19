@@ -9,7 +9,8 @@ import { admissionOf, loosestAnswer, ruleOfAdmission, tightenUseCase } from "./g
 
 // The public-office preset: the stricter settings an office under GDPR, KRI and the AI Act switches on, one item each,
 // so the owner picks which. The preset is never applied without being named; restore points already use its
-// thirty-day period by default, while the other measures wait for the owner.
+// thirty-day period by default, converted documents its thirty and raw command output a shorter fourteen (an item
+// proposes what is there when that is already stricter), while the other measures wait for the owner.
 //
 // No item ever loosens anything. Where the sandbox is already stricter than the preset (an action already refused, a
 // shorter retention, a longer audit trail) the item proposes what is there, so applying the whole preset to a stricter

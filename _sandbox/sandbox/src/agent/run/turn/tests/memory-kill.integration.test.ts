@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { RESTART_LOSSES, RESUME_NOTES, withoutResumeNote } from "@intentic/sandbox-contract/events/resume";
 import { MEMORY_KILL_RERUNS, type TurnBreakPolicy } from "@intentic/sandbox-contract/schemas/turn-break";
+import { turnBreakOf } from "@intentic/sandbox-contract/schemas/sandbox-mode";
 import { unstubbed } from "@intentic/testing";
 import { pino } from "pino";
 import { childActor } from "../../../../auth/principal.js";
@@ -430,7 +431,7 @@ const queriesOf = (services: Services, ladder: string[] = []): FailureQueries =>
         ...records,
         breakPolicy: async (_conversationId, ending): Promise<TurnBreakPolicy> => {
             const settings = await services.sandboxSettings.get();
-            return ending === "memoryKill" ? settings.memoryKillPolicy : ending === "stopped" ? settings.stopPolicy : "wait";
+            return ending === "memoryKill" ? settings.memoryKillPolicy : ending === "stopped" ? turnBreakOf(settings, "stopped") : "wait";
         },
         stopLadder: (conversationId) => {
             ladder.push(conversationId);
@@ -456,7 +457,7 @@ const dieIn = async (fleet: Awaited<ReturnType<typeof fleetOn>>, context: Failur
 describe("a runtime memory killed while the daemon stayed up", () => {
     test("is held for room rather than the stop ladder, told what was killed, and goes once memory has stayed free", async () => {
         const fleet = await fleetOn(["bold-wren-k2j4"]);
-        await fleet.services.sandboxSettings.set({ ...(await fleet.services.sandboxSettings.get()), stopPolicy: "retry" });
+        await fleet.services.sandboxSettings.set({ ...(await fleet.services.sandboxSettings.get()), turnBreaks: { stopped: "retry" } });
         // Another conversation's process was killed, and the budget saw the box short around the death.
         const kill = guardKill();
         recordKills(fleet.root, [kill]);

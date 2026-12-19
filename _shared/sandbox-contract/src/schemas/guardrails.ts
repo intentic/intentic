@@ -35,6 +35,7 @@ export const GUARDRAIL_USE_CASES = [
     "outside.risky",
     "agents.questions",
     "sandbox.restart",
+    "agents.nightQuestions",
     "capabilities.proposals",
     "capabilities.extensions",
     "capabilities.deviceDefaults",
@@ -58,6 +59,10 @@ export const GUARDRAIL_ALLOWED_RULES = {
     "outside.risky": ["allow", "queue", "ask"],
     "agents.questions": ["allow", "ask"],
     "sandbox.restart": ["allow", "ask"],
+    // A question an agent asks at night, with nobody at the editor (schemas/night-hours.ts): allow answers it with the
+    // agent's own recommendation, queue keeps it for the morning while the agent finishes everything else. Nothing asks:
+    // a question nobody is there to answer is what night hours exist to spare.
+    "agents.nightQuestions": ["allow", "queue"],
     "capabilities.proposals": ["allow", "ask"],
     "capabilities.extensions": ["allow", "ask"],
     "capabilities.deviceDefaults": ["allow", "ask"],
@@ -78,6 +83,7 @@ export const GUARDRAIL_ITEM_KINDS = {
     "outside.risky": undefined,
     "agents.questions": undefined,
     "sandbox.restart": undefined,
+    "agents.nightQuestions": undefined,
     "capabilities.proposals": undefined,
     "capabilities.extensions": undefined,
     "capabilities.deviceDefaults": undefined,

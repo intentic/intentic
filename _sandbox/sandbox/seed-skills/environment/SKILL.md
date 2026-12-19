@@ -39,7 +39,7 @@ profile:
   unzip/zip, tar with gzip/xz/zstd/bzip2, sponge, envsubst, uuidgen, bc, dos2unix.
 
 The heavier features are FEATURE PACKS that ride the image profile: the standard sandbox image also bakes
-**Chromium with browser tools** (`mcp__web__browser_navigate`, `mcp__web__browser_take_screenshot`, …: load
+**Chromium with browser tools** (`mcp__browser__browser_navigate`, `mcp__browser__browser_take_screenshot`, …: load
 them with ToolSearch; never install a browser yourself), a dormant Docker Engine, the provider CLIs
 (`codex`, `opencode`, `cli-proxy-api`). On a minimal (core) image each arrives through
 its capability's own fragment on an owner rebuild: never propose an overlay for those; enabling the
@@ -415,7 +415,7 @@ costs (a rebuild, a dockerd restart) and applies it with one press: `capabilitie
 ## The host GPU, once GPU access is on
 
 Nothing in the sandbox uses the GPU unless it asks: a command gets it through `gpu-run <command…>` (the whole GPU,
-no wall limit unless `--timeout` or the owner's `gpu.timeoutMinutes`), and every other process, browsers
+no wall limit unless `--timeout`), and every other process, browsers
 included, runs on the CPU: the sandbox pins OpenGL to llvmpipe and Vulkan to lavapipe for all of them, so a project
 needs no `soft.sh` of its own and nothing to unset. `gpu-run --status` says whether the GPU is there, whether GPU
 work is paused, and what renders where (a Vulkan program still lands on lavapipe through gpu-run when the image has

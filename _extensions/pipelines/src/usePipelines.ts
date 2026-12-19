@@ -8,6 +8,7 @@ import {
 } from "@intentic/sandbox-contract/schemas/ci";
 import type { FixResume } from "@intentic/sandbox-contract/state/fix-attempt-plan";
 import { runPickOf } from "@intentic/sandbox-contract/schemas/agent";
+import type { IntenticApi } from "@intentic/extension-api";
 import type { AgentRunBooking, AgentRunChoice } from "@intentic/extension-ui";
 import { useMutation, useQueryClient } from "@tanstack/vue-query";
 import { computed } from "vue";
@@ -82,6 +83,12 @@ export interface FixPress {
     readonly force?: boolean | undefined;
 }
 
+/** Puts a fix agent on a failed run, as the board's Fix and the Inbox's press both do: resolves to its conversation. */
+export const startCiFix = (api: IntenticApi, { run, pick, mode, booking, force }: FixPress): Promise<CiFixResponse> => {
+    const init = posting(fixParams({ run, pick, mode, booking, force, standing: api.models.agentRun(`pipeline-fix`) }));
+    return backendCall<CiFixResponse>(api, FIX_ROUTE, () => api.sandbox.json(LEGACY.fix, init), init);
+};
+
 export function usePipelines() {
     const api = host();
     const queryClient = useQueryClient();
@@ -120,12 +127,7 @@ export function usePipelines() {
     // `mode` is the verb the picker's bar was ended with over an attempt that already exists; absent is the plain
     // press, which the daemon reads by the contract's own rule (planFixAttempt).
     // `booking` holds it for a spent allowance's reopen, as the button that was pressed said it would.
-    const fix = useMutation({
-        mutationFn: ({ run, pick, mode, booking, force }: FixPress): Promise<CiFixResponse> => {
-            const init = posting(fixParams({ run, pick, mode, booking, force, standing: api.models.agentRun(`pipeline-fix`) }));
-            return backendCall<CiFixResponse>(api, FIX_ROUTE, () => api.sandbox.json(LEGACY.fix, init), init);
-        },
-    });
+    const fix = useMutation({ mutationFn: (press: FixPress): Promise<CiFixResponse> => startCiFix(api, press) });
 
     return {
         repos: computed(() => query.data.value?.repos ?? []),

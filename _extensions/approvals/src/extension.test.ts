@@ -1,6 +1,7 @@
 import type { ApprovalsList, HookRequest, HookRequests, PostApprovalSummary } from "@intentic/sandbox-contract/schemas/approvals";
 import type { AutomationApproval } from "@intentic/sandbox-contract/schemas/automations";
-import type { ExtensionContext, HostQuery, IntenticApi, ViewRegistration } from "@intentic/extension-api";
+import type { AskSource, ExtensionContext, HostQuery, IntenticApi, PageLink, ViewRegistration } from "@intentic/extension-api";
+import { page } from "@intentic/sandbox-contract/app-routes";
 import { waitFor } from "@intentic/testing/bun";
 import { registerExtensionMessages } from "@intentic/extension-ui/i18n";
 import { extensionIdOf } from "@intentic/extension-manifest";
@@ -8,7 +9,7 @@ import { activate, approvalsAttention } from "./extension";
 import { bindHost } from "./host";
 import { messages } from "./i18n";
 import { manifest } from "./manifest";
-import { owedBadge } from "./owed";
+import { owedBadge } from "./owed/owed";
 import { heldWakesQuery, waitingOf } from "./useHeldWakes";
 import { waitingHooksOf } from "./useHookRequests";
 
@@ -44,10 +45,25 @@ const hookSet = (digest: string, over: Partial<HookRequest> = {}): HookRequest =
 });
 
 // `hooks` absent reads as a reader below maintainer, whom the daemon refuses: the badge must not count what it can't read.
-const fakeHost = (approvals: ApprovalsList, held: AutomationApproval[], hooks?: HookRequests, unreadableWakes: string[] = []) => {
+// `withAsks`: a host from 2.82.0 on, with the Asks page; without it, an older one.
+const fakeHost = (approvals: ApprovalsList, held: AutomationApproval[], hooks?: HookRequests, unreadableWakes: string[] = [], withAsks = false) => {
     const procedures: string[] = [];
     const views: ViewRegistration[] = [];
+    const sources: AskSource[] = [];
+    const visited: PageLink[] = [];
     const api = {
+        links: page,
+        navigate: (link: PageLink) => void visited.push(link),
+        ...(withAsks
+            ? {
+                  asks: {
+                      register: (source: AskSource) => {
+                          sources.push(source);
+                          return { dispose: () => undefined };
+                      },
+                  },
+              }
+            : {}),
         sandbox: {
             readKey: (procedure: string, input?: unknown) => [procedure, ...(input === undefined ? [] : [input]), `box`],
             reachable: () => true,
@@ -55,6 +71,7 @@ const fakeHost = (approvals: ApprovalsList, held: AutomationApproval[], hooks?: 
             rpc: {
                 approvals: {
                     list: async () => approvals,
+                    upsert: async (item: { id: string; status: string }) => void procedures.push(`approvals.upsert ${item.id} ${item.status}`),
                     hookRequests: async () => {
                         if (hooks === undefined) {
                             throw new Error(`requires the maintainer tier`);
@@ -78,7 +95,7 @@ const fakeHost = (approvals: ApprovalsList, held: AutomationApproval[], hooks?: 
             },
         },
     } as unknown as IntenticApi;
-    return { api, procedures, views };
+    return { api, procedures, views, sources, visited };
 };
 
 const subscriptions: { dispose(): void }[] = [];
@@ -144,7 +161,7 @@ describe(`what the queue owes`, () => {
     });
 });
 
-describe(`the Approvals tile`, () => {
+describe(`on a host without Asks, the board's own tile`, () => {
     const activateWith = (...args: Parameters<typeof fakeHost>) => {
         const fake = fakeHost(...args);
         bindHost(fake.api);
@@ -214,5 +231,37 @@ describe(`the Approvals tile`, () => {
         // this is the poll clearing it, the direction that actually matters.
         await waitFor(() => expect(approvalsAttention.state.value?.list?.approvals.map((item) => item.status)).toEqual([`approved`]));
         expect(views[0]?.badge?.({ key: `approvals`, title: `Approvals` })).toBeUndefined();
+    });
+});
+
+describe(`on a host with the Asks page`, () => {
+    it(`hands every decision to Asks, leaves the rail tile unbadged, and answers with the board's own write`, async () => {
+        const { api, views, sources, procedures } = fakeHost({ approvals: [post(`a`)], invalid: [] }, [wake(`w`)], { requests: [hookSet(`h`)] }, [], true);
+        bindHost(api);
+        activate(api, { extensionId: `ext-approvals`, subscriptions });
+        const [source] = sources;
+        expect(source?.view).toBe(`approvals`);
+        // Counted once, on the Asks tile: a badge here as well would be the same wait twice.
+        expect(views[0]?.badge).toBeUndefined();
+        await waitFor(() => expect(source?.asks().map((ask) => ask.id)).toEqual([`a`, `hooks:h`]));
+        await source?.asks()[0]?.actions?.[0]?.run();
+        expect(procedures).toContain(`approvals.upsert a approved`);
+    });
+
+    it(`opens the board on the ask's own slice`, async () => {
+        const { api, sources, visited } = fakeHost({ approvals: [post(`a`)], invalid: [] }, [], { requests: [] }, [], true);
+        bindHost(api);
+        activate(api, { extensionId: `ext-approvals`, subscriptions });
+        await waitFor(() => expect(sources[0]?.asks().map((ask) => ask.id)).toEqual([`a`]));
+        sources[0]?.open(`a`);
+        expect(visited).toEqual([page.extension(`approvals`, undefined, { query: { scope: `x` } })]);
+    });
+
+    it(`asks nothing of a reader below maintainer, whose presses the daemon refuses`, async () => {
+        const { api, sources } = fakeHost({ approvals: [post(`a`)], invalid: [] }, [], undefined, [], true);
+        bindHost(api);
+        activate(api, { extensionId: `ext-approvals`, subscriptions });
+        await waitFor(() => expect(approvalsAttention.state.value?.list?.approvals.map((item) => item.id)).toEqual([`a`]));
+        expect(sources[0]?.asks()).toEqual([]);
     });
 });

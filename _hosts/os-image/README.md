@@ -514,7 +514,7 @@ bash _hosts/os-image/view.sh ssh journalctl -b -u greetd
 bash _hosts/os-image/view.sh down
 ```
 
-- **The editor's Run view starts it too, built from the checkout.** The `os` target in the repository's
+- **The editor's Apps view starts it too, built from the checkout.** The `os` target in the repository's
   `.intentic/run.json` builds the desktop app's `.rpm` and `ic` in the sandbox from the checkout
   (`build-desktop.sh 0.0.0 --linux-only`, through `in-desktop-image.sh`, which runs it in the release's ci-desktop
   image when the sandbox's Rust is Nix's, whose bundle needs /nix/store at run time), carries them to a computer (z440 unless another is picked) with
@@ -650,7 +650,7 @@ console.
 - [rootfs/usr/share/polkit-1/rules.d/50-intentic.rules](rootfs/usr/share/polkit-1/rules.d/50-intentic.rules) — what the `intentic` user may change without an administrator: Wi-Fi, removable drives.
 - [build.sh](build.sh), [disk.sh](disk.sh), [smoke.sh](smoke.sh) — build an image, make a disk or installer, boot and check it.
 - [view.sh](view.sh), [view-qmp.py](view-qmp.py) — an edition in a VM whose screen is the computer's screen in the editor, with screenshots, typing and clicks from a shell.
-- [view-run.sh](view-run.sh) — that VM as the Run view's `os` target: up on Run, its serial console as the log, down on Stop.
+- [view-run.sh](view-run.sh) — that VM as the Apps view's `os` app: up on Run, its serial console as the log, down on Stop.
 - [installer/image/make-iso.sh](installer/image/make-iso.sh), [install](installer/image/install) — the installer ISO:
   the installed system built ahead of time from a raw disk, with block maps and its own boot environment, and the
   initramfs program that verifies it and writes an encrypted root.

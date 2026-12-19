@@ -11,6 +11,10 @@ export const agentToolSchema = z.object({
     token: z.string().optional(),
     // How long a client should wait on one call before giving up, where the runtime takes a per-server bound.
     timeoutMs: z.number().int().positive().optional(),
+    // A server most turns never call, and what its tools are for: a Claude turn starts without it and lists it only when
+    // its loader, `mcp__reach__<name>`, is called (run/harness/devices-on-demand.ts). An extension's says so in its manifest
+    // (`contributes.tools.onDemand`); every other runtime mounts it as any other.
+    onDemand: z.string().min(1).optional(),
 });
 export type AgentTool = z.infer<typeof agentToolSchema>;
 

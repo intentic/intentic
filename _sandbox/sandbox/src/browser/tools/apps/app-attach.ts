@@ -10,9 +10,10 @@ import type { McpToolSchema, Prepared } from "../browser-router.js";
 import { DEFAULT_SCREEN_PROFILES, type GatedBrowser, onScreenBrowserOf, openScreenBrowser, type ScreenBrowserGate } from "./screen-browser-gate.js";
 
 // A Chromium-based app running in this sandbox (an Electron app an agent builds or runs on the sandbox's desktop, a
-// Chromium it started itself), driven through the `web` server's own browser tools: `browser_connect` brings up one more
-// @playwright/mcp backend, attached with --cdp-endpoint to the app's DevTools port, and every browser_* call on that
-// server goes to it until `browser_disconnect`, a `browser_close`, or the turn's end. So the agent reads the app as an
+// Chromium it started itself), driven through the `browser` server's own tools: `browser_connect` brings up one more
+// @playwright/mcp backend, attached with --cdp-endpoint to the app's DevTools port, and every browser_* call naming no
+// `account` (the calls the credential-free `web` browser would take) goes to it until `browser_disconnect`, a
+// `browser_close`, or the turn's end; a call naming a signed-in account still reaches that account. So the agent reads the app as an
 // accessibility snapshot and acts on it by ref, as on a page, instead of by desktop pixels.
 // Detaching ends the backend's process and nothing else: an attached @playwright/mcp only disconnects from a browser it
 // did not launch (its ownership "attached"; a CDP browser's close closes the socket), and the app keeps running.
@@ -28,8 +29,11 @@ import { DEFAULT_SCREEN_PROFILES, type GatedBrowser, onScreenBrowserOf, openScre
 const CONNECT_TOOL = "browser_connect";
 const DISCONNECT_TOOL = "browser_disconnect";
 
-// The conversations whose turn has an app attached right now. Their `web` calls drive the app, so the browser session
-// view, which opens the `web` window on any `web` tool call and waits 45 s on its port for a Chromium, is kept from
+/** The two tools an attachment answers itself; they take no `account`, attaching the default browser's calls. */
+export const APP_TOOLS: ReadonlySet<string> = new Set([CONNECT_TOOL, DISCONNECT_TOOL]);
+
+// The conversations whose turn has an app attached right now. Their `web` calls (naming no `account`) drive the app, so
+// the browser session view, which opens the `web` window on any such call and waits 45 s on its port for a Chromium, is kept from
 // showing a window that never comes (browser-session-hooks.ts, codex-browser-sessions.ts).
 const attachedConversations = new Set<string>();
 
@@ -42,19 +46,15 @@ const CONNECT_SCHEMA: McpToolSchema = {
     name: CONNECT_TOOL,
     title: "Connect to an app",
     description:
-        "Point this server's browser tools at a Chromium-based app running in this sandbox (an Electron app you build or " +
-        "run on the sandbox's desktop, a Chromium you started, or the owner's own browser this sandbox shows on their " +
-        "screen, whose port `on-screen --devtools` prints) through its DevTools port, so browser_snapshot, " +
-        "browser_click and the rest act on the app's windows by ref instead of on desktop pixels. Start the app with " +
-        "`--remote-debugging-port=<port>` first (an app already running must be quit and started again with it; as root " +
-        "Electron also needs `--no-sandbox`), for example `DISPLAY=<the desktop's display> npx electron . " +
-        "--remote-debugging-port=9222 --no-sandbox &`. Only this sandbox's loopback is accepted. Answers with a snapshot " +
-        "of the app's current window. Until browser_disconnect or the end of the turn every browser_* call on this " +
-        "server goes to the app, and browser_tabs lists and selects its windows. Detaching (browser_disconnect, " +
-        "browser_close, or the turn ending) never closes the app. The owner's own browser holds their sign-ins, so it is " +
-        "off until they allow sites for agents, in Intentic under Sandbox ▸ Access ▸ Allowed (\"Agents in your browser\"): " +
-        "you then see only its tabs on those sites and the blank tabs you open, anything else is refused, a tab that " +
-        "leaves those sites is taken out of your reach, and the owner sees a marker on each page you hold.",
+        "Point this server's calls that name no `account` at a Chromium-based app running in this sandbox, through its " +
+        "DevTools port: an Electron app you build or run on the sandbox's desktop, a Chromium you started, or the owner's " +
+        "own browser shown on their screen (`on-screen --devtools` prints its port). browser_snapshot, browser_click and " +
+        "the rest then act on its windows by ref, and browser_tabs lists them, until browser_disconnect or the end of the " +
+        "turn; detaching never closes the app. Start the app with `--remote-debugging-port=<port>` (one already running " +
+        "must be started again with it; as root Electron also needs `--no-sandbox`). Only this sandbox's loopback is " +
+        "accepted. Answers with a snapshot of the app's current window. The owner's own browser is off until they allow " +
+        "sites for agents (Sandbox ▸ Access ▸ Allowed): you then reach only its tabs on those sites and the blank tabs you " +
+        "open, and the owner sees a marker on each page you hold.",
     inputSchema: {
         type: "object",
         properties: {
@@ -73,12 +73,12 @@ const DISCONNECT_SCHEMA: McpToolSchema = {
     name: DISCONNECT_TOOL,
     title: "Disconnect from the app",
     description:
-        "Stop driving the app browser_connect attached to. The app keeps running; this server's browser tools act on its " +
-        "own browser again.",
+        "Stop driving the app browser_connect attached to. The app keeps running; calls naming no `account` act in this " +
+        "server's own browser again.",
     inputSchema: { type: "object", properties: {} },
 };
 
-const CLOSE_NOTE = "While browser_connect has an app attached, this detaches from the app instead and leaves it running.";
+const CLOSE_NOTE = "While browser_connect has an app attached, this call naming no `account` detaches from the app instead and leaves it running.";
 
 const DescribedSchema = z.looseObject({ description: z.string().min(1) });
 
@@ -140,7 +140,7 @@ export const ownBrowserReason = (commands: readonly string[]): string | undefine
     if (commands.some((command) => PLAYWRIGHT_MCP.test(command))) {
         return (
             "it is one of this sandbox's own agent browsers (a turn's `web` browser or a signed-in account's), not an app. " +
-            "A signed-in account is driven through the `browser` server with its `account`"
+            "A signed-in account is driven through the `browser` server's calls with its `account`"
         );
     }
     return undefined;
@@ -360,11 +360,11 @@ const appOf = async (message: RpcMessage, commandsOf: (port: number) => Promise<
 
 const connectedNote = (probed: ProbedApp, endpoint: AppEndpoint, gated: GatedBrowser | undefined): string =>
     gated === undefined
-        ? `### Connected\nThe browser_* tools on this server now drive ${probed.product} at ${where(endpoint)} ` +
+        ? `### Connected\nThe browser_* calls on this server that name no \`account\` now drive ${probed.product} at ${where(endpoint)} ` +
           `(${probed.windows === 1 ? "1 window" : `${String(probed.windows)} windows`}), not this server's own browser, until ` +
           `browser_disconnect or the end of the turn; neither closes the app. browser_tabs lists and selects its windows. Its ` +
           `current window:`
-        : `### Connected\nThe browser_* tools on this server now drive the owner's own browser (${probed.product}) at ` +
+        : `### Connected\nThe browser_* calls on this server that name no \`account\` now drive the owner's own browser (${probed.product}) at ` +
           `${where(endpoint)}, for the sites they let agents use: ${gated.sites.join(", ")}. You see only its tabs on those ` +
           `sites and the blank tabs you open; any other site is refused, a tab that leaves those sites is taken out of your ` +
           `reach, and the owner sees a marker on each page you hold. It keeps their sign-ins: act there only for what they ` +
@@ -373,9 +373,9 @@ const connectedNote = (probed: ProbedApp, endpoint: AppEndpoint, gated: GatedBro
 const disconnectedAnswer = (was: Attached | undefined, verb: string): RpcMessage =>
     textAnswer(
         was === undefined
-            ? `No app is connected; this server's browser tools act on its own browser.`
+            ? `No app is connected; this server's calls naming no \`account\` act on its own browser.`
             : `### Disconnected\n${verb} ${was.product} at ${where(was.endpoint)}; the app keeps running. This server's ` +
-                  `browser tools act on its own browser again.`,
+                  `calls naming no \`account\` act on its own browser again.`,
     );
 
 const withAppTools = (listed: readonly McpToolSchema[]): McpToolSchema[] => [
@@ -471,8 +471,9 @@ export const createAppAttachment = (deps: AttachDeps): AppAttachment => {
     };
 };
 
-// A router that offers no browser_connect: it routes nothing, answers nothing, and lists the tools as they came.
-const INERT: AppAttachment = {
+/** A router that offers no browser_connect, and a call no attached app stands in for: it routes nothing, answers
+ * nothing, and lists the tools as they came. */
+export const INERT_ATTACHMENT: AppAttachment = {
     owner: () => undefined,
     reserved: () => undefined,
     prepare: () => undefined,
@@ -485,4 +486,4 @@ const INERT: AppAttachment = {
 /** The router's attachment: a live one where `attach` is given, an inert one otherwise, so the router asks it the same
  * questions either way. */
 export const appAttachmentOf = (attach: AttachDeps["attach"] | undefined, conversationId?: string, screenBrowser?: ScreenBrowserGate): AppAttachment =>
-    attach === undefined ? INERT : createAppAttachment({ attach, conversationId, screenBrowser });
+    attach === undefined ? INERT_ATTACHMENT : createAppAttachment({ attach, conversationId, screenBrowser });

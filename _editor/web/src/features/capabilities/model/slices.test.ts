@@ -1,5 +1,5 @@
-// Pins the catalog's slices: which rail rows exist and what they count, the slice an unknown key falls back to, which
-// tiles a slice and a filter leave on the grid, and the sentence the page describes each slice with.
+// Pins the catalog's slices: which rail rows exist and what they count, at Simple and Advanced, the slice an unknown key
+// falls back to, which tiles a slice and a filter leave on the grid, and the sentence the page describes each slice with.
 import type { CapabilityRecommendation, CapabilitySummary } from "@intentic/sandbox-contract/schemas/capabilities";
 import { CAPABILITY_CATEGORIES, type CapabilityCatalogEntry, type CapabilityCategory } from "@intentic/capability-catalog";
 import { entryHaystack } from "../../../models/capabilities/tiles";
@@ -10,6 +10,7 @@ import {
     type CatalogTile,
     catalogTiles,
     groupTiles,
+    MACHINES,
     matching,
     RECOMMENDED,
     railScopes,
@@ -61,15 +62,27 @@ describe(`the catalog's tiles`, () => {
             [`postgres`, [], 0, undefined],
         ]);
     });
+
+    // 2026-12-19: an older sandbox's link card is listed with the contacts on the Messages page, not here.
+    it(`leave out an older sandbox's link card, listed on the Messages page`, () => {
+        const link: CapabilityCatalogEntry = { id: `link`, name: `Older sandbox`, kind: `link`, category: `devices`, description: ``, fields: [] };
+        const card: CapabilitySummary = { id: `ops`, kind: `link`, status: { state: `active` }, config: { url: `https://ops.test` }, secrets: [] };
+        expect(ids(catalogTiles([GITHUB, link], [card], () => undefined))).toEqual([`github`]);
+    });
+
+    // 2026-12-19: an extension or a Claude plugin installed from git is an extension, which Sandbox ▸ Extensions lists.
+    it(`leave out the git installs, listed with the extensions`, () => {
+        const install = (kind: `extension` | `plugin`): CapabilityCatalogEntry => ({ id: kind, name: kind, kind, category: `extend`, description: ``, fields: [] });
+        expect(ids(catalogTiles([GITHUB, install(`extension`), install(`plugin`)], [], () => undefined))).toEqual([`github`]);
+    });
 });
 
 describe(`the rail`, () => {
-    it(`pins All, then Connected counting connections rather than tiles, then Recommended`, () => {
+    it(`pins Connected counting connections rather than tiles, then Recommended, above All and its categories`, () => {
         const scopes = railScopes(tiles);
 
-        expect(scopes.all).toEqual({ key: ALL, label: `All capabilities`, icon: `bolt`, total: 4, connected: 1 });
+        expect(scopes.all).toEqual({ key: ALL, label: `All`, icon: `bolt`, total: 4, connected: 1 });
         expect(scopes.pinned).toEqual([
-            scopes.all,
             { key: CONNECTED, label: `Connected`, icon: `check-circle`, total: 2, connected: 2, tiles: 1 },
             { key: RECOMMENDED, label: `Recommended`, icon: `sparkles`, total: 1, connected: 0 },
         ]);
@@ -78,7 +91,15 @@ describe(`the rail`, () => {
     it(`offers a cross-cutting row only once it holds something`, () => {
         const quiet = catalogTiles([GITHUB, SENTRY], [], () => undefined);
 
-        expect(railScopes(quiet).pinned.map((scope) => scope.key)).toEqual([ALL]);
+        expect(railScopes(quiet).pinned).toEqual([]);
+    });
+
+    // The Devices board is a filter of the page: there for a reader it is offered to, empty or not, counting computers.
+    it(`pins the Devices board between Connected and Recommended, counting computers`, () => {
+        const scopes = railScopes(tiles, { machines: 0 });
+
+        expect(scopes.pinned.map((scope) => scope.key)).toEqual([CONNECTED, MACHINES, RECOMMENDED]);
+        expect(scopes.pinned[1]).toEqual({ key: MACHINES, label: `Devices`, icon: `desktop`, total: 0, connected: 0, counts: `Computers` });
     });
 
     it(`lists only the categories that have tiles, in the catalog's order`, () => {
@@ -89,12 +110,27 @@ describe(`the rail`, () => {
         ]);
     });
 
-    it(`lands an unknown or emptied slice on All rather than a blank grid`, () => {
-        const scopes = railScopes(tiles);
+    // Simple narrows what there is to add, never what is there: a connected MCP server still counts under Connected.
+    it(`leaves the Custom category to Advanced, and still counts its connections`, () => {
+        const mcp = entry(`mcp`, `MCP server`, `extend`);
+        const custom = catalogTiles([GITHUB, mcp], [connection(`mine`, `mcp`)], () => undefined);
+
+        expect(railScopes(custom).categories.map((scope) => scope.key)).toEqual([`code`, `extend`]);
+        const simple = railScopes(custom, { advanced: false });
+        expect(simple.categories.map((scope) => scope.key)).toEqual([`code`]);
+        expect(simple.all.total).toBe(1);
+        expect(simple.pinned).toEqual([{ key: CONNECTED, label: `Connected`, icon: `check-circle`, total: 1, connected: 1, tiles: 1 }]);
+    });
+
+    it(`lands no slice, an unknown or an emptied one on Connected while anything is connected, else on All`, () => {
+        const scopes = railScopes(tiles, { machines: 2 });
 
         expect(activeScopeOf(scopes, `data`).key).toBe(`data`);
-        expect(activeScopeOf(scopes, CONNECTED).key).toBe(CONNECTED);
-        expect(activeScopeOf(scopes, `no-such-slice`)).toBe(scopes.all);
+        expect(activeScopeOf(scopes, ALL)).toBe(scopes.all);
+        expect(activeScopeOf(scopes, ``).key).toBe(CONNECTED);
+        expect(activeScopeOf(scopes, `no-such-slice`).key).toBe(CONNECTED);
+        // The Devices board has an address of its own, never a slice of this one.
+        expect(activeScopeOf(scopes, MACHINES).key).toBe(CONNECTED);
         // Connected once nothing is connected: the row is gone, and so is the slice.
         expect(activeScopeOf(railScopes(catalogTiles([GITHUB], [], () => undefined)), CONNECTED).key).toBe(ALL);
     });
@@ -139,7 +175,7 @@ describe(`the page's description`, () => {
             expect(sliceDescription(category.id)).toBe(category.hint);
         }
         expect(sliceDescription(ALL)).toBe(
-            `Grow your sandbox: each capability gives your agent new tools or connects your accounts. Everything is stored only in your sandbox.`,
+            `Each one gives your agent new tools or reaches one of your accounts. Everything is stored only in your sandbox.`,
         );
     });
 });

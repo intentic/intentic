@@ -51,7 +51,7 @@ export class SdkCallFrames {
         return {
             kind: "tool_call",
             id: block.id,
-            // Through the shared tool-name vocabulary, so an MCP browser tool never shows its raw `mcp__web__` name.
+            // Through the shared tool-name vocabulary, so an MCP browser tool never shows its raw `mcp__browser__` name.
             name: displayNameOf(spelled),
             category: toolCategoryOf(block.name),
             // No result yet; a stored call that never got one is a turn interrupted mid-call, not a completed one.

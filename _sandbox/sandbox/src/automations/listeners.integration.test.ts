@@ -27,6 +27,7 @@ import { drivenBy } from "../seams/turn-starter.testing.js";
 import { memoryFleet } from "../conversations/registry/agents-registry.testing.js";
 import { createDomainEvents } from "../seams/domain-events.js";
 import { opt } from "../opt.js";
+import { THREADS_AT_ONCE } from "./fire/automation-fire.js";
 
 // The listener paths touch automations/capabilities/activity/workspace/logger, the senders roster, and on a hold the
 // held-wakes queue and push; `unstubbed` keeps the fake small.
@@ -591,21 +592,23 @@ test("two people mentioning the bot in two threads are answered side by side, ne
     await eventually(() => expect(heard).toContain("end"));
 });
 
-test("a thread beyond the sandbox's threads-at-once is told it is queued, and starts once a thread before it ends", async () => {
-    const services = fakeServices(mkdtempSync(join(tmpdir(), "listen-")), { automationThreadsAtOnce: 1 });
+test("a thread beyond THREADS_AT_ONCE is told it is queued, and starts once a thread before it ends", async () => {
+    const services = fakeServices(mkdtempSync(join(tmpdir(), "listen-")));
     await services.automations.upsert(listenerAutomation("queued-threads"));
     const turns: AgentTurn[] = [];
     const release = Promise.withResolvers<void>();
     const driven = drivenBy(services, heldOpen(turns, release.promise));
-    await dispatchListenerMessage(driven, message({ thread: "t1", mentioned: true }), 5);
-    await eventually(() => expect(turns).toHaveLength(1));
+    for (let thread = 1; thread <= THREADS_AT_ONCE; thread += 1) {
+        await dispatchListenerMessage(driven, message({ id: `m${thread}`, thread: `t${thread}`, mentioned: true }), 5);
+    }
+    await eventually(() => expect(turns).toHaveLength(THREADS_AT_ONCE));
     const heard: string[] = [];
-    await dispatchListenerMessage(driven, message({ id: "m2", thread: "t2", mentioned: true }), 5, () => recordingSink(heard));
+    await dispatchListenerMessage(driven, message({ id: "m-last", thread: "t-last", mentioned: true }), 5, () => recordingSink(heard));
     await eventually(() => expect(heard).toContain("queued"));
-    expect(turns).toHaveLength(1);
+    expect(turns).toHaveLength(THREADS_AT_ONCE);
     release.resolve();
-    await eventually(() => expect(turns).toHaveLength(2));
-    expect(turns[1]?.conversationId).not.toBe(turns[0]?.conversationId);
+    await eventually(() => expect(turns).toHaveLength(THREADS_AT_ONCE + 1));
+    expect(turns.at(-1)?.conversationId).not.toBe(turns[0]?.conversationId);
 });
 
 test("only a message that would start a turn unreleased may go into a running one: the automation's hold, a countdown, the sandbox's floor, the lane's hold each keep it out", async () => {

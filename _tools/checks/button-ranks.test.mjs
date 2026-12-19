@@ -43,3 +43,7 @@ test("the kit's words for leaving are quiet, a retired accent tone is found, and
     assert.equal(whys(`<Button tier="quiet" tone="accent" />`).length, 1);
     assert.deepEqual(whys(`<div>\n<!-- allow(buttons): two equal answers to one question -->\n<Button tier="accent" />\n<Button tier="accent" />\n</div>`), []);
 });
+
+test("a close the formatter broke over two lines still ends its Button, so the next one's words are not read as its own", () => {
+    assert.deepEqual(whys(`<Button tier="accent" @click="go"\n    >Start</Button\n>\n<Button tier="quiet">{{ t(\`ui.action.dismiss\`) }}</Button>`), []);
+});

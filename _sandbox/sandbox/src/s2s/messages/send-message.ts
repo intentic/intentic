@@ -6,7 +6,7 @@ import type { ContactsStore } from "../contacts/contacts-store.js";
 import { personOf, type S2sOutbox, type Settled } from "./outbox.js";
 import { attachmentsOf, type StoredFile, type ThreadsStore } from "./threads-store.js";
 
-// SENDING A MESSAGE: a person in the editor, or an agent through `messages send`
+// SENDING A MESSAGE: a person in the editor, or an agent through `contacts send`
 // with its turn proof, over a contact they may use. The message is filed in its thread at once, `queued`, its files
 // staged with the outbox entry, and the answer goes back before any attempt; the outbox's attempts move its delivery to
 // `sent` or `undelivered` (deliveryOf, below). A turn's send has already passed the owner's action rules at the route.
@@ -42,7 +42,7 @@ const sentBy = (asker: S2sAsker): S2sSentBy | undefined =>
 export const sendMessage = async (deps: SendDeps, asker: S2sAsker, input: S2sMessageSend): Promise<S2sMessageSendOutcome | SendRefusal> => {
     const row = await deps.contacts.get(input.to);
     if (row === undefined || !mayUse(asker, row.scope)) {
-        return { error: `no contact ${input.to} you may send to here: \`messages contacts\` lists them`, status: 404 };
+        return { error: `no contact ${input.to} you may send to here: \`contacts\` lists them`, status: 404 };
     }
     if (row.state === "blocked" || row.state === "pending-in") {
         return { state: "refused", reason: row.state === "blocked" ? `${row.address} is blocked here` : `${row.address} asked to be a contact: accept it first` };

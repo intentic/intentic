@@ -1,5 +1,5 @@
 // The one choice over every guardrail, a row like every other setting on the page: a press on the other posture saves it
-// and its line becomes the row's description, the line under it counts what answers otherwise, and a reader who may not
+// and its line becomes the row's description (what answers otherwise is the exceptions group's), and a reader who may not
 // change the guardrails reads which posture it is without a control to flip it.
 import "@intentic/testing/dom";
 import PrimeVue from "primevue/config";
@@ -58,17 +58,11 @@ it(`saves Secure when it is pressed and says what it means, without summarising 
 
     expect(guardrails.writes).toEqual([{ kind: `posture`, posture: `secure` }]);
     expect(pill(`Secure`).getAttribute(`aria-selected`)).toBe(`true`);
-    expect(row().textContent).toContain(`Agents ask you before each step listed below.`);
+    expect(row().textContent).toContain(`Agents ask you before every step a guardrail covers.`);
     expect(el.querySelector(`[data-guardrails-differ]`)).toBeNull();
     done();
 });
 
-it(`counts the use cases set apart from the posture`, () => {
-    guardrails.document.value = { posture: `comfort`, useCases: { "sandbox.installs": `ask`, payments: `never` }, items: {}, paymentCapUsd: `10` };
-    const { el, done } = mount();
-    expect(el.querySelector(`[data-guardrails-differ]`)?.textContent).toContain(`2 of 16 answers below differ from Comfort.`);
-    done();
-});
 
 it(`writes nothing for a press on the posture already chosen, and gives a reader who may not change it no control`, async () => {
     const { pill, done } = mount();

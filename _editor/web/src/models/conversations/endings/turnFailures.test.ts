@@ -245,7 +245,7 @@ describe(`an ACP agent that wants signing in`, () => {
         const kept: SessionRef = { id: `s1`, provider: `claude`, account: undefined, harness: `native` };
         host.session.value = kept;
         new TurnFailures(host).apply({ kind: `error`, message: `Authentication required.`, code: `acp-auth-required` });
-        expect(host.error.value).toBe(`Sign this agent in from its row under Capabilities (Sign in).`);
+        expect(host.error.value).toBe(`Sign this agent in from its row under Connections (Sign in).`);
         expect(host.session.value).toEqual(kept);
         expect(host.pickUp.value).toBeUndefined();
     });

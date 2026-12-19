@@ -7,7 +7,7 @@ import { onMessages, PROTOCOL_VERSION, ROUTER_CLIENT } from "./browser-schema-ca
 import { networkCallOf, networkCallRefusal, redactNetworkAnswer } from "./network-redaction.js";
 import { placeArtifact, placedNote, SCREENSHOT_VERB, writesFilename } from "../cast/browser-artifacts.js";
 import { describeBoundedWait, pauseOf, sendBoundingWait } from "./bounded-wait.js";
-import { withSignedInDoor } from "./account-hosts.js";
+import { callRouteOf, unroutedReason, withAccountParameter, withSignedInDoor } from "./account-hosts.js";
 import { createPageFeedback, withPageFeedbackSchemas } from "./page/page-feedback.js";
 import { fileUrlRefusal, withSandboxNotes } from "./tool-notes.js";
 import { settleTargets } from "./element-targets.js";
@@ -19,8 +19,10 @@ import { wantsAnnotation, withAnnotatedScreenshots, withAnnotateParameter } from
 // One MCP server standing in for every browser a turn may drive, hosted in this daemon and reached over HTTP, so a
 // session costs no router process of its own. Each tool takes an `account`, resolved through the turn's manifest to an
 // owner whose real @playwright/mcp backend spawns on the first call naming it; an unrecognised account is refused.
-// A sole-owner manifest drops the `account` parameter and routes everything to that one owner: how the credential-free
-// browser gets the same lazy spawn without its tool names growing an argument that has one legal value.
+// The credential-free browser is one more owner here (`web`), and the manifest's default: a call naming no account acts
+// there. Until 2026-12-19 it was a server of its own, `web`, whose 34 tool schemas every turn carried beside the signed-in
+// server's 32 identical ones (~7k tokens). A sole-owner manifest drops the `account` parameter and routes everything to
+// that one owner: a turn with no signed-in account, whose tools would otherwise grow an argument with one legal value.
 // The handshake and the tool list are answered from a schema cache, so a turn that never calls a browser tool never
 // pays for one. Backends are this daemon's children and die when the turn that opened the router ends: the router is
 // one of the turn's mounts (agent/tools/turn-mounts.ts), reached at the daemon's one MCP door and closed with the lease.
@@ -57,17 +59,20 @@ export interface RouterManifest {
     readonly accounts: Readonly<Record<string, string>>;
     readonly owners: Readonly<Record<string, { readonly port: number }>>;
     readonly soleOwner?: string;
+    // The owner a call naming no `account` acts as: the credential-free browser, where the turn has it. Its schemas then
+    // offer `account` as optional; with none, a call must name one.
+    readonly defaultOwner?: string;
     // Laid over the prepared environment when a backend spawns: the turn's workload stamp, so the process scan
     // attributes the browser to its conversation.
     readonly backendEnv: Readonly<Record<string, string>>;
     // The conversation whose turn holds this router, written beside every screenshot it takes (screenshot-provenance.ts).
     readonly conversationId?: string | undefined;
-    // The credential-free browser's alone: host to the signed-in account this turn holds for it (account-hosts.ts). A
-    // navigation there still runs, and its answer opens by naming the account's own browser, since this one shows that
-    // site's login wall and a turn reading the wall concludes the account is signed out.
+    // Read on calls to the default owner alone: host to the signed-in account this turn holds for it (account-hosts.ts).
+    // A navigation there still runs, and its answer opens by naming the account's own browser, since the credential-free
+    // one shows that site's login wall and a turn reading the wall concludes the account is signed out.
     readonly coveredHosts?: Readonly<Record<string, string>>;
-    // The credential-free browser's alone: it offers browser_connect, which points its tools at a Chromium-based app in
-    // this sandbox (apps/app-attach.ts). Needs RouterDeps.attach.
+    // browser_connect, which points the default owner's calls at a Chromium-based app in this sandbox
+    // (apps/app-attach.ts); calls naming a signed-in account still reach that account. Needs RouterDeps.attach.
     readonly appAttach?: boolean;
 }
 
@@ -194,43 +199,6 @@ const withPlacedNote = (answer: RpcMessage, note: string | undefined): RpcMessag
     }
     return { ...answer, result: { ...result.data, content: [...result.data.content, { type: "text", text: note }] } };
 };
-
-const ACCOUNT_PROPERTY = {
-    type: "string",
-    description:
-        "Which account to act as: a connected account's capability id, or an identity's id for its own browser. " +
-        "The account skills and `mcp__accounts__roster` name the ones this sandbox holds.",
-};
-
-// What a login page means in an account's own browser, said on its navigation rather than in every turn's prompt
-// (2026-12-04): the session expired, which the owner clears, and no other browser holds the account.
-const EXPIRED_NOTE = "A login page in an account's browser means its session expired: call `request_help` on the `accounts` server, never switch browsers.";
-
-const DescribedToolSchema = z.looseObject({ description: z.string() });
-
-// browser_navigate with EXPIRED_NOTE after upstream's words; every other tool as it came.
-const withExpiredNote = (tool: McpToolSchema): McpToolSchema => {
-    if (tool.name !== "browser_navigate") {
-        return tool;
-    }
-    const upstream = DescribedToolSchema.safeParse(tool).data?.description;
-    return { ...tool, description: upstream === undefined || upstream === "" ? EXPIRED_NOTE : `${upstream}\n\n${EXPIRED_NOTE}` };
-};
-
-// Required, so a call can't leave the router guessing the profile. Granted ids are not enumerated per tool, to avoid
-// re-multiplying the schemas the router exists to collapse.
-const withAccountParameter = (tools: readonly McpToolSchema[]): McpToolSchema[] =>
-    tools.map((tool) => {
-        const schema: NonNullable<McpToolSchema["inputSchema"]> = tool.inputSchema ?? { type: "object", properties: {} };
-        return {
-            ...withExpiredNote(tool),
-            inputSchema: {
-                ...schema,
-                properties: { ...schema.properties, account: ACCOUNT_PROPERTY },
-                required: [...(schema.required ?? []), "account"],
-            },
-        };
-    });
 
 export { WEBMCP_CALL_TOOL } from "./webmcp-call.js";
 export { createSchemaCache } from "./browser-schema-cache.js";
@@ -459,23 +427,18 @@ export const createBrowserRouter = (manifest: RouterManifest, deps: RouterDeps):
     const attachRouter = attachRouterOf(backends, lineFor, () => closed);
 
     const call = async (message: RpcMessage, signal: AbortSignal | undefined): Promise<RpcMessage> => {
-        const attaching = await app.handle(message, attachRouter, signal);
-        if (attaching !== undefined) {
-            return attaching;
-        }
         // `account` is stripped either way: a sole-owner router never declared it, so one passed anyway is noise the
         // real server would reject.
         const { account, ...rest } = (message.params?.["arguments"] ?? {}) as Record<string, unknown>;
-        const owner = app.owner() ?? manifest.soleOwner ?? (typeof account === "string" ? manifest.accounts[account] : undefined);
+        const route = callRouteOf(manifest, app, message.params?.["name"], account);
+        const attaching = await route.attachment.handle(message, attachRouter, signal);
+        if (attaching !== undefined) {
+            return attaching;
+        }
+        const owner = route.standIn.owner() ?? route.named;
         const reserved = owner === undefined ? undefined : (manifest.owners[owner] ?? app.reserved(owner));
         if (owner === undefined || reserved === undefined) {
-            return toolRefusal(
-                message.id,
-                typeof account !== "string"
-                    ? `this call names no account, pass \`account\` (granted this turn: ${granted()})`
-                    : `no account "${account}" this turn can act as, granted: ${granted()}. ` +
-                          `An account opened this turn lives in its identity's browser: pass the identity's id.`,
-            );
+            return toolRefusal(message.id, unroutedReason(route.account, granted()));
         }
         if (closed) {
             return toolRefusal(message.id, "this turn's browsers are already closed");
@@ -515,7 +478,7 @@ export const createBrowserRouter = (manifest: RouterManifest, deps: RouterDeps):
             deps.screenshotTaken?.({ owner, conversationId: manifest.conversationId, params: message.params, answer });
         }
         tellBrowsed(deps.castd, !closed, owner, manifest.conversationId);
-        const steered = withSignedInDoor(manifest.coveredHosts, message.params, withPlacedNote(app.noted(answer), note));
+        const steered = withSignedInDoor(route.coveredHosts(owner), message.params, withPlacedNote(route.standIn.noted(answer), note));
         return { ...(network === undefined ? steered : redactNetworkAnswer(network, steered)), id: message.id ?? null };
     };
 
@@ -544,7 +507,7 @@ export const createBrowserRouter = (manifest: RouterManifest, deps: RouterDeps):
                     return {
                         jsonrpc: "2.0",
                         id: message.id ?? null,
-                        result: { tools: withPageFeedbackSchemas(manifest.soleOwner !== undefined ? tools : withAccountParameter(tools)) },
+                        result: { tools: withPageFeedbackSchemas(manifest.soleOwner !== undefined ? tools : withAccountParameter(tools, manifest.defaultOwner)) },
                     };
                 } catch (error) {
                     return rpcError(message.id, -32603, `browser tools unavailable: ${errorMessage(error)}`);

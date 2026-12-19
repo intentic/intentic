@@ -249,13 +249,12 @@ const startTurn = async (deps: LinkTaskDeps, link: TaskOrigin, task: StoredLinkT
     return deps.links.moveTask(link.id, task.conversationId, { state: "running", forgetTask: true }, nowOf(deps));
 };
 
-// Where a held task's Allow and Decline are: Access ▸ Programs, scrolled to the link's row, or the contact on the Messages
-// tab (editor sandboxNav.ts). Written as every notification writes a page of the sandbox, which the sender places in this
-// one (push/push.ts `placedIn`).
+// Where a held task's Allow and Decline are: on the Messages page, the contact it came from, or the older sandbox's link
+// under Older sandboxes (`link:<id>`, 2026-12-19; Access ▸ Programs before). Written as every notification writes a page
+// of the sandbox, which the sender places in this one (push/push.ts `placedIn`), and as the editor's router still takes
+// from an older daemon (pageRoutes.ts `formerMessages`).
 const allowedAt = (link: TaskOrigin): string =>
-    link.contact === undefined
-        ? legacyPathOf(page.sandboxSettings(`access`, { query: { section: `programs` }, hash: `linked-sandboxes` }))
-        : legacyPathOf(page.sandboxSettings(`messages`, { query: { section: `contacts`, open: link.id } }));
+    legacyPathOf(page.sandboxSettings(`messages`, { query: { section: `contacts`, open: link.contact === undefined ? `link:${link.id}` : link.id } }));
 
 const heldNotice = (link: TaskOrigin, task: StoredLinkTask, words: string): PushNotification => ({
     title: `${link.label} asks to run a task here`,

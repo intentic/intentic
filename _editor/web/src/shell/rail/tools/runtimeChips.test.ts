@@ -44,7 +44,7 @@ const facts = (overrides: Partial<Parameters<typeof browsersChip>[0]> = {}): Par
     apps: 0,
     appsOpen: 0,
     desktopWindows: 0,
-    appsLabel: `Live app`,
+    appsLabel: `Apps`,
     here: false,
     ...overrides,
 });
@@ -54,7 +54,7 @@ describe(`the browsers' chip`, () => {
         const chip = browsersChip(facts({ apps: 1, appsOpen: 1, sessions: [browser(), browser({ name: `b2` })], desktopWindows: 1 }));
         expect(chip).toMatchObject({ label: `Browsers`, count: 4, to: page.browsers() });
         expect(chip.tip?.rows).toEqual([
-            { label: `Live app`, value: `1 running` },
+            { label: `Apps`, value: `1 running` },
             { label: `Browsers`, value: `2 open` },
             { label: `Desktop`, value: `1 window open` },
         ]);
@@ -73,7 +73,7 @@ describe(`the browsers' chip`, () => {
         const closed = browsersChip(facts({ apps: 1, appsOpen: 0 }));
         expect(closed).toMatchObject({ to: page.browsers(undefined, { query: { preview: `1` } }) });
         expect(closed.count).toBeUndefined();
-        expect(closed.tip?.rows).toEqual([{ label: `Live app`, value: `1 running` }]);
+        expect(closed.tip?.rows).toEqual([{ label: `Apps`, value: `1 running` }]);
         expect(browsersChip(facts({ apps: 2, appsOpen: 1, sessions: [browser()] })).count).toBe(2);
     });
 

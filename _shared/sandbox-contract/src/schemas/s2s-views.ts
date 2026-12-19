@@ -285,7 +285,7 @@ export type S2sThread = z.infer<typeof S2sThreadSchema>;
 
 /* SENDING, and the outbox. */
 
-// POST /s2s/messages: a person in the editor, or an agent through `messages send` with its turn proof.
+// POST /s2s/messages: a person in the editor, or an agent through `contacts send` with its turn proof.
 export const S2sMessageSendSchema = z.object({
     to: contactId.describe("The contact, by its id here."),
     text: z.string().max(S2S_MESSAGE_TEXT_MAX),

@@ -1,17 +1,20 @@
-import type { ShareLink, ShareLinkSource } from "@intentic/sandbox-contract/schemas/share-link";
+import type { ShareLink } from "@intentic/sandbox-contract/schemas/share-link";
 import { computed, shallowRef } from "vue";
 import { unregistered } from "../agent-status/agentStatus-standing";
 import type { FleetAgent } from "../fleet/useAgents-fleet";
+import type { ShareSource } from "./shareHow";
 
-// The app's one Share dialog, asked for from wherever a file, a folder or a conversation is (an answer's file chips, the
-// file tree's menu, an open file's bar, a chat's menu, the preview extension's list through `api.shareLinks`) and drawn
-// once by the shell (features/share-links/ShareLinkHost.vue). Each ask answers the link the dialog closed on, or nothing.
-// An ask made by a press on screen hands over what was pressed, and the panel hangs off it; one with nothing left to point
-// at (a menu that has closed, an extension) gets the centred dialog.
+// The app's one Share dialog, asked for from wherever a file, a folder, a conversation, a chat's page or a running app is
+// (an answer's file chips and pages, the file tree's menu, an open file's bar, a chat's menu, an app's Share, the preview
+// extension's list through `api.shareLinks`) and drawn once by the shell (features/share-links/ShareLinkHost.vue). It asks
+// what, then how: Live from this sandbox, or a Snapshot that opens while it is off (shareHow.ts). Each ask answers the
+// snapshot link the dialog closed on, or nothing (a Live share has no link record to hand back). An ask made by a press on
+// screen hands over what was pressed, and the panel hangs off it; one with nothing left to point at (a menu that has
+// closed, an extension) gets the centred dialog.
 
 export type ShareLinkTarget =
-    /** A new link to `source`, headed `title` (a conversation's name; a path's own name when absent). */
-    | { readonly source: ShareLinkSource; readonly title?: string | undefined }
+    /** A new share of `source`, headed `title` (a conversation's or app's name; a path's own name when absent). */
+    | { readonly source: ShareSource; readonly title?: string | undefined }
     /** Who may open a link already made, and until when: the dialog's edit mode. */
     | { readonly id: string };
 
@@ -90,3 +93,14 @@ export const askConversationShare = (conversationId: string, title: string | und
 
 /** Whether a chat has anything to share: this sandbox has it on record (a draft nobody sent has not, nor another box's chat). */
 export const shareableChat = (agent: FleetAgent | undefined): agent is FleetAgent => agent !== undefined && !unregistered(agent.status);
+
+/**
+ * The Share panel on a running app: THE call site every app's Share goes through (the Apps view, a live app's tab). Give
+ * `url` where the app already has its outside address (a panel's preview), `port` (and `runner`, for a runner's own port)
+ * where forwarding gives it one. An app is shared Live only: the dialog forwards it, hands over its address, and stops it.
+ */
+export const askAppShare = (
+    app: { readonly title: string; readonly url?: string | undefined; readonly port?: number | undefined; readonly runner?: string | undefined },
+    anchor?: HTMLElement,
+): Promise<void> =>
+    askShareLink({ source: { kind: `app`, port: app.port, runner: app.runner, url: app.url }, title: app.title }, anchor).then(() => undefined);

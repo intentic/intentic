@@ -60,7 +60,7 @@ import {
     TUCKED_STRIP_PX,
 } from "./side/sideLayout";
 import { type RailTile, useRailMemory } from "./rail/railMemory";
-import { type SectionTile, tileLabel, tileParts, useSectionTiles } from "./rail/sectionTiles";
+import { type SectionTile, tileLabel, tileParts, useConnectionsBadge, useSectionTiles } from "./rail/sectionTiles";
 import { useRailSplit } from "./rail/railSplit";
 import { useRailMorph } from "./rail/railMorph";
 import { appOpening } from "../models/home/thisComputerAway";
@@ -134,6 +134,12 @@ const words = useVocabulary();
 // connecting Docker, SSH or a wallet is a maintainer's errand, one press further in and no door for anyone below one.
 const { maker } = useAudience();
 const connects = useHeldDoor(`capabilities.list`);
+const onConnections = computed(() => isPage(route, `capabilities`) || isPage(route, `devices`));
+const connectionsBadge = useConnectionsBadge();
+// Its name, then what its corners say, for the hover and a screen reader, as every tile's (sectionTiles.ts `tileLabel`).
+const connectionsLabel = computed(() =>
+    [t(`shell.words.addCapability`), connectionsBadge.value?.tooltip, connectionsBadge.value?.running].filter((part) => part !== undefined && part !== ``).join(` · `),
+);
 
 // By page, not active-class: a splat param (workspace/:path) drops it once set, and a tile is its page in any frame.
 const isNavActive = (to: string): boolean => routeShows(route, to);
@@ -485,22 +491,31 @@ useGettingStarted();
                     >
                         <Icon name="plus" class="icon-rail-glyph" aria-hidden="true" />
                     </button>
+                    <!-- The Connections page, its Devices filter included: so it wears what the Devices tile did (a port another
+                         sandbox took, a machine being worked on), in the corners every tile keeps them in. -->
                     <RouterLink
                         v-else-if="connects"
                         :to="here(page.capabilities())"
                         :class="[
                             ui.addTile(
-                                `icon-rail-tile ui-row-select-horizontal rounded-lg`,
-                                isPage(route, `capabilities`) ? `ui-row-select-on text-link` : `hover:bg-overlay`,
+                                `icon-rail-tile ui-row-select-horizontal relative rounded-lg`,
+                                onConnections ? `ui-row-select-on text-link` : `hover:bg-overlay`,
                             ),
                         ]"
                         data-rail-key="section:capabilities"
                         data-rail-into="sections"
                         data-tile="capabilities"
-                        :aria-label="t(`shell.words.addCapability`)"
-                        v-tooltip.right="t(`shell.words.addCapability`)"
+                        :aria-label="connectionsLabel"
+                        v-tooltip.right="connectionsLabel"
                     >
                         <RailIcon section="capabilities" class="icon-rail-glyph" />
+                        <ViewBadgeChip :badge="connectionsBadge" class="icon-rail-mark absolute right-0.5 top-0.5" />
+                        <TileMark
+                            v-if="connectionsBadge?.running !== undefined"
+                            name="spinner"
+                            spin
+                            :class="[RUNNING_MARK_CLASS, `icon-rail-mark absolute bottom-0.5 right-0.5`]"
+                        />
                     </RouterLink>
                 </template>
 

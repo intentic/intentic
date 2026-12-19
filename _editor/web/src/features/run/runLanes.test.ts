@@ -1,10 +1,10 @@
 import type { DeviceRun, RepoRunTargets } from "@intentic/sandbox-contract/schemas/run-targets";
 import { RunTargetsFileSchema } from "@intentic/sandbox-contract/schemas/run-targets";
-import { appTargets } from "../../models/preview/previewModel";
+import { appTargets, runnerPortTarget } from "../../models/preview/previewModel";
 import { type DeviceRunList, narrowLanes, type RunDevice, type RunLaneInput, runLanesOf, runningCount } from "./runLanes";
 import { SANDBOX } from "./runRows";
 
-// The Run view's lanes: the sandbox and each computer, what runs on each whoever started it, and what could start there.
+// The Apps view's lanes: the sandbox and each computer, what runs on each whoever started it, and what could start there.
 
 const declared = (repo: string, targets: unknown[]): RepoRunTargets => ({
     repo,
@@ -115,6 +115,28 @@ test(`the sandbox's running apps are active; a computer with nothing in scope to
     const lanes = runLanesOf(input({ repos: [{ repo: `shop`, declared: declared(`shop`, [{ name: `web`, command: `pnpm dev` }]), panel: undefined }], live }));
     expect(lanes.map((lane) => lane.place)).toEqual([SANDBOX]);
     expect(lanes[0]!.active.map((item) => [item.key, item.state])).toEqual([[`shop/web`, `running`]]);
+});
+
+test(`what the sandbox serves that no file names is an app of its own on the sandbox's lane, kept to the scope`, () => {
+    const live = [
+        ...appTargets(`shop`, [{ app: `web`, command: `pnpm dev`, running: true, healthy: true, installed: true }]),
+        // A monorepo's `_apps/` instance no run.json names, stopped: it waits to be run like a declared one.
+        ...appTargets(`site`, [{ app: `admin`, running: false, healthy: false, installed: true }]),
+        // A port forwarded or left running for the person: running, belonging to no repository.
+        runnerPortTarget(`rog`, 5173, `https://port.example`, `vite`),
+    ];
+    const lanes = runLanesOf(input({ repos: [{ repo: `shop`, declared: declared(`shop`, [{ name: `web`, command: `pnpm dev` }]), panel: undefined }], live }));
+    const sandbox = lanes[0]!;
+    expect(sandbox.active.map((item) => [item.key, item.state, item.row?.undeclared === true])).toEqual([
+        [`shop/web`, `running`, false],
+        [`port:rog:5173`, `running`, true],
+    ]);
+    expect(sandbox.idle.map((item) => [item.key, item.row?.name])).toEqual([[`app:site/admin`, `admin`]]);
+    expect(runningCount(lanes)).toBe(2);
+    // A project narrows them like any row: a port no repository is known for leaves, an app of another repository too.
+    const scoped = runLanesOf(input({ repos: [], live, inScope: (repo) => repo === `site` }));
+    expect(scoped[0]!.active).toEqual([]);
+    expect(keys(scoped[0]!.idle)).toEqual([`app:site/admin`]);
 });
 
 test(`one repository picked: its rows only, its places only; programs of another stay out`, () => {

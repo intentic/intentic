@@ -93,6 +93,10 @@ export const agentsDoors = {
     autoApprove: ({ ids, on }) => ({
         agents: ids.map((id) => agentAnswer(amendAgent(id, ({ autoApprove: _held, ...card }) => (on ? { ...card, autoApprove: `own` } : card)))),
     }),
+    // As the daemon does: the conversation's own answer to whether it goes ahead without asking, or none (null) to follow
+    // the guardrails again; Guardrails lists each one as an exception to the posture.
+    proceed: ({ id, proceed }) =>
+        agentAnswer(amendAgent(id, ({ proceedWithoutAsking: _held, ...card }) => (proceed === null ? card : { ...card, proceedWithoutAsking: proceed }))),
     breakPolicy: setBreakPolicy,
     keepWarm: keepWarmAgent,
     stopJob,

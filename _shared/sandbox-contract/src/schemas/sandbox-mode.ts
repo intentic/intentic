@@ -1,6 +1,7 @@
 import { DEFAULT_SANDBOX_MODE, SANDBOX_MODES, type SandboxMode } from "@intentic/constants";
 import { z } from "zod";
-import type { Audience, Rule } from "./settings.js";
+import type { Audience, Rule, SandboxSettings } from "./settings.js";
+import type { LimitPolicy, ModeBreak, RetryPolicy, TurnBreakPolicy } from "./turn-break.js";
 
 // HOW A SANDBOX RUNS (@intentic/constants sandbox-mode.ts), as its settings carry it and as both sides act on it.
 //
@@ -15,6 +16,11 @@ import type { Audience, Rule } from "./settings.js";
 // the one it tracks is sent once the repository has been quiet a moment, a branch with a remote but no upstream yet is
 // published, and a refusal is kept as a problem in the person's terms. Hands-on with the back-up rule keeps the rule's
 // moment, after a land's commit, and never publishes a branch by itself.
+//
+// The mode also answers what becomes of a turn that breaks (2026-12-19, MODE_TURN_BREAKS below): hands-off sends a turn a
+// usage limit refused again once allowance returns and keeps trying one an outage or a stop cut short; hands-on waits for
+// the person each time. Unlike the managed rules this is only a default: an ending answered apart in `turnBreaks` keeps
+// its answer whatever the mode, and dropping that key returns it to following the mode.
 
 export const SandboxModeSchema = z.enum(SANDBOX_MODES);
 
@@ -96,6 +102,37 @@ export const handsOffRules = <T extends readonly Rule[]>(rules: T): T | Rule[] =
  * own switch otherwise. The settings store reads `followOrigin` through it, as it reads the rules through handsOffRules.
  */
 export const followsOrigin = (mode: SandboxMode, followOrigin: boolean): boolean => mode === "hands-off" || followOrigin;
+
+// WHAT HAPPENS TO A TURN THAT STOPS, AS THE MODE ANSWERS IT (2026-12-19). A hands-off sandbox is one nobody watches, so a
+// turn a spent limit, a provider's outage or a hung runtime stopped goes again by itself, on the bounded ladder each ending
+// already climbs: a spent limit once its allowance reopens (and never for a provider that publishes no reset), an outage
+// on the provider's breaker (provider-health.ts OUTAGE_MAX_ATTEMPTS), a stopped turn up to RETRY_LADDER_TRIES times. A
+// hands-on sandbox holds each for a press, as every sandbox did before, since a re-run spends the reader's allowance on a
+// turn they sent once. The owner's own answer for one ending (`turnBreaks`) wins over the mode's; a conversation's own
+// answer wins over both (the daemon's break-policy.ts).
+export const MODE_TURN_BREAKS = {
+    "hands-off": { limit: "resend", outage: "retry", stopped: "retry" },
+    "hands-on": { limit: "wait", outage: "wait", stopped: "wait" },
+} as const satisfies Record<SandboxMode, { readonly limit: LimitPolicy; readonly outage: RetryPolicy; readonly stopped: RetryPolicy }>;
+
+export interface TurnBreakAnswers {
+    readonly limit: LimitPolicy;
+    readonly outage: RetryPolicy;
+    readonly stopped: RetryPolicy;
+}
+
+/** The sandbox-wide answer to each ending the mode answers: the owner's own where they set one, else the mode's. */
+export const turnBreaksOf = (settings: Pick<SandboxSettings, "mode" | "turnBreaks">): TurnBreakAnswers => {
+    const mode = MODE_TURN_BREAKS[settings.mode];
+    return {
+        limit: settings.turnBreaks.limit ?? mode.limit,
+        outage: settings.turnBreaks.outage ?? mode.outage,
+        stopped: settings.turnBreaks.stopped ?? mode.stopped,
+    };
+};
+
+/** The sandbox-wide answer to one ending the mode answers. */
+export const turnBreakOf = (settings: Pick<SandboxSettings, "mode" | "turnBreaks">, ending: ModeBreak): TurnBreakPolicy => turnBreaksOf(settings)[ending];
 
 /** The words a sandbox speaks to everyone who has not chosen for themselves. */
 export const audienceOfMode = (mode: SandboxMode): Audience => (mode === "hands-off" ? "maker" : "developer");

@@ -41,8 +41,8 @@ streams progress, then says where it ended up. A failure puts it back where it w
 keeps a stopped copy for 7 days. `--manager compose` hands it to Docker Compose on the target instead of `ic`.
 
 It never moves the sandbox it runs in (that would stop the move halfway): run it from another sandbox. One move of a
-sandbox at a time: a second one, from here or from the owner's Devices page, is refused while the first runs. The owner
-can also move sandboxes themselves from the Devices page, without a card.
+sandbox at a time: a second one, from here or from the owner's Devices board (Connections ▸ Devices), is refused while
+the first runs. The owner can also move sandboxes themselves from that board, without a card.
 
 ## When a new sandbox is the right answer
 
@@ -99,10 +99,9 @@ there as a draft the owner still approves, and credentials land as names to fill
 
 ## Handing the new sandbox work
 
-Creating a sandbox does not give this one a way to hand it tasks. That is a **link**, which the owner pairs in their
-editor once the new box is up: its terms (the role its tasks wear, whether each waits for its owner, its hourly
-limit) are set over there. Then `delegate` reaches it; see the `links` skill. Ask for one with
-`capabilities request link --why "…"`.
+Creating a sandbox does not make it a **contact** of this one. Once the new box is up, `contacts add <name>` asks the
+owner to pair the two on a card: what this sandbox may do there (the role its tasks wear, whether each waits for its
+owner, its hourly limit) is set over there. Then `contacts task <name>` reaches it; see the `contacts` skill.
 
 ## If there is no account connection
 

@@ -13,11 +13,10 @@ describe(`linkedConversationHref`, () => {
         expect(linkedConversationHref({ kind: `linked`, status: `completed`, linked })).toBe(`/?sandbox=sbx+1&conversation=link-brave-otter-1`);
     });
 
-    // 2026-10-15: a task waited on the far sandbox's Access page, and nothing on its row here said where.
-    it(`opens the far sandbox's Linked sandboxes section while the task waits for its owner's yes`, () => {
-        expect(linkedConversationHref({ kind: `linked`, status: `pending`, linked })).toBe(
-            insidePath(`sbx 1`, page.sandboxSettings(`access`, { query: { section: `programs` }, hash: `linked-sandboxes` })),
-        );
+    // 2026-10-15: a task waited on the far sandbox's Access page, and nothing on its row here said where. Since 2026-12-19
+    // an older sandbox's link is answered on its Messages page too, under Older sandboxes.
+    it(`opens the far sandbox's Messages while a task over its link waits for its owner's yes`, () => {
+        expect(linkedConversationHref({ kind: `linked`, status: `pending`, linked })).toBe(insidePath(`sbx 1`, page.messages()));
     });
 
     // 2026-11-27: a task handed to a contact waits on the far sandbox's Messages page; its Linked sandboxes no longer lists it.

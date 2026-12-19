@@ -589,8 +589,5 @@ export const CiRepairHandOverSchema = z.object({
     fleetReruns: z.record(z.string(), z.array(z.number())),
     // Keyed by fix conversation id: the step outside the repository its latest turn ended on.
     ownerSteps: z.record(z.string(), CiOwnerStepKeptSchema),
-    // Whether the owner had switched repairs off in the sandbox's own setting, which the taking extension's own setting
-    // of the same name now holds. Absent: they had not.
-    autoRepair: z.literal(false).optional(),
 });
 export type CiRepairHandOver = z.infer<typeof CiRepairHandOverSchema>;

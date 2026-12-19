@@ -22,7 +22,6 @@
                 "git",
                 "workspace",
                 "derived",
-                "hashline",
                 "engines",
                 "terminal",
                 "processes",

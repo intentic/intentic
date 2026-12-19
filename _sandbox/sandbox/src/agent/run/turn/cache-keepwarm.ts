@@ -8,6 +8,10 @@ import {
     type KeepWarmEnd,
     keepWarmCap,
     keepWarmDueAt,
+    KEEP_WARM_AUTO_ROOM_PERCENT,
+    KEEP_WARM_HOURS,
+    KEEP_WARM_MIN_TOKENS,
+    KEEP_WARM_RESERVE_PERCENT,
     type PromptFingerprint,
 } from "@intentic/sandbox-contract/schemas/keep-warm";
 import { SPENT_UTILIZATION } from "@intentic/sandbox-contract/models/plan-pools";
@@ -47,12 +51,12 @@ export interface Keepable extends WarmReplay {
     readonly fingerprint: PromptFingerprint | undefined;
 }
 
-export type KeepWarmDeps = ServiceabilityDeps & Pick<Services, "agents" | "conversations" | "headroom" | "logger" | "sandboxSettings" | "usage">;
+export type KeepWarmDeps = ServiceabilityDeps & Pick<Services, "agents" | "conversations" | "headroom" | "logger" | "usage">;
 
 const KEEPABLE: Holding<Keepable> = { name: "keepable" };
 const REFRESHING: Holding<AbortController> = { name: "keep-warm refreshes", dropped: (controller) => controller.abort() };
 // A hold armed because its conversation's subagents were at work, and the person's own hold it falls back to once none
-// is (`auto` after a turn they asked for), else nothing. Any other arming or stop clears it.
+// is (after a turn they asked for, with allowance to spare), else nothing. Any other arming or stop clears it.
 const FOR_SUBAGENTS: Holding<{ readonly fallback: number | undefined }> = { name: "keep-warm for subagents" };
 // Each live hold's next look, at the exact instant something about it is due.
 const DUE = deadlineKind("keep-warm");
@@ -194,10 +198,24 @@ export const dropKeepWarm = (deps: KeepWarmDeps, conversationId: string): void =
     conversations.send(conversationId, { kind: "keep-warm-ended" });
 };
 
+// Whether the account that served a turn has allowance to spare for a hold nobody asked for: measured, and at least
+// KEEP_WARM_AUTO_ROOM_PERCENT of its limit still free. Spare allowance spent on a re-read costs nothing the owner would
+// have used; a scarce or unmeasured one (a pay-per-token account has no limit to read) is never spent this way.
+const roomToSpare = async (deps: KeepWarmDeps, conversationId: string, now: number): Promise<boolean> => {
+    const keepable = deps.conversations.holdings(KEEPABLE).get(conversationId);
+    if (keepable === undefined) {
+        return false;
+    }
+    const state = await serviceability(deps, keepable.provider, keepable.account, keepable.model === undefined ? undefined : { id: keepable.model }, now);
+    return state.kind === "ready" && state.room >= KEEP_WARM_AUTO_ROOM_PERCENT;
+};
+
 /**
- * After a turn: arms a hold where the sandbox-wide settings and the conversation allow it. Two reasons can: a person
- * asked for the turn and `auto` is on, or subagents it started are still at work (`subagents`, on by default), whose
- * reports will wake it whoever asked. The second asks for no end of its own and ends once none of them is at work.
+ * After a turn, arms a hold where the sandbox decides it pays, for a conversation of at least KEEP_WARM_MIN_TOKENS. Two
+ * reasons can: subagents it started are still at work, whose reports will wake it whoever asked (asks for no end of its
+ * own and ends once none of them is at work), or a person asked for the turn and their account has allowance to spare
+ * (`roomToSpare`), which holds it KEEP_WARM_HOURS. Neither is the owner's setting: what a refresh costs follows from the
+ * provider's cache prices and what it may spend from the account's remaining allowance (2026-12-19).
  */
 export const autoKeepWarm = async (
     deps: KeepWarmDeps,
@@ -208,14 +226,13 @@ export const autoKeepWarm = async (
     if (settled.failure !== undefined) {
         return;
     }
-    const { keepWarm } = await deps.sandboxSettings.get();
     const tokens = deps.conversations.state(conversationId)?.turn.contextTokens ?? 0;
-    if (tokens < keepWarm.minTokens) {
+    if (tokens < KEEP_WARM_MIN_TOKENS) {
         return;
     }
     // A person at the keyboard, not a program holding a token a person minted: only they come back to a warm cache.
-    const personUntil = keepWarm.auto && spokenByPerson(settled.speaker) ? now + keepWarm.hours * HOUR_MS : undefined;
-    const forSubagents = keepWarm.subagents && childrenAtWorkOf(deps.conversations, conversationId) > 0;
+    const personUntil = spokenByPerson(settled.speaker) && (await roomToSpare(deps, conversationId, now)) ? now + KEEP_WARM_HOURS * HOUR_MS : undefined;
+    const forSubagents = childrenAtWorkOf(deps.conversations, conversationId) > 0;
     if (!forSubagents) {
         if (personUntil !== undefined) {
             refusedAfterTurn(deps, conversationId, armKeepWarm(deps, conversationId, personUntil, now));
@@ -386,8 +403,7 @@ const allowanceStop = async (deps: KeepWarmDeps, keepable: Keepable, now: number
     if (state.kind === "spent") {
         return { reason: "allowance", detail: `${SPENT_UTILIZATION}%` };
     }
-    const { reserve } = (await deps.sandboxSettings.get()).keepWarm;
-    return state.kind === "ready" && state.room <= reserve ? { reason: "allowance", detail: `${Math.round(SPENT_UTILIZATION - state.room)}%` } : undefined;
+    return state.kind === "ready" && state.room <= KEEP_WARM_RESERVE_PERCENT ? { reason: "allowance", detail: `${Math.round(SPENT_UTILIZATION - state.room)}%` } : undefined;
 };
 
 // Why the cache this hold keeps is no longer the one the next turn reads; undefined while it still is.

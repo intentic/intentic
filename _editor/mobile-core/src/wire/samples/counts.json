@@ -512,32 +512,20 @@
     "SandboxSettingsSchema": {
         "GPU work paused after a reset": {
             "mode": "hands-on", "timezone": "Europe/Berlin", "skills": ["lsp", "fileq"], "roleRouting": true,
-            "chatPages": true, "documentSearch": true, "sleepWhenUnused": true, "hashlineEdits": false,
-            "systemPromptMode": "intentic", "systemPrompt": "", "toolSearch": true, "toolSearchHoldout": 0,
-            "stableSystemPrompt": true, "stableSystemPromptHoldout": 0.5, "toolHotSet": true, "toolHotSetHoldout": 0.5,
-            "guidanceOnDemand": true, "guidanceOnDemandHoldout": 0.5,
-            "meterLine": true, "meterLineHoldout": 0.5, "coldTrim": true, "coldTrimHoldout": 0.5, "contextPrune": true,
-            "contextPruneHoldout": 0.5, "coldTrimMinTokens": 100000, "workspaceMap": true, "workspaceMapHoldout": 0,
-            "outputCleaners": "", "outputHoldout": 0, "modelSetups": [], "autoModelGuidance": "", "changelogRepos": [],
-            "agentRetentionDays": 3, "heldCheckoutDays": 7, "buildOutputIdleHours": 6, "diskReapBelowPercent": 15,
-            "runnerReclaimHours": 24, "leanRustBuilds": false, "rustIncrementalOff": false,
-            "commitAttribution": "trailer", "sharedCargoTargets": false, "limitPolicy": "wait", "outagePolicy": "wait",
-            "remoteIceServers": [{ "urls": ["stun:stun.cloudflare.com:3478"] }], "turnCapMinutes": 30,
+            "chatPages": true, "documentSearch": true, "sleepWhenUnused": true, "systemPromptMode": "intentic", "systemPrompt": "",
+            "workspaceMap": true, "outputCleaners": "", "modelSetups": [], "autoModelGuidance": "", "changelogRepos": [],
+            "agentRetentionDays": 3, "heldCheckoutDays": 7, "commitAttribution": "trailer", "limitPolicy": "wait", "outagePolicy": "wait",
             "stopPolicy": "wait", "memoryPolicy": "resend", "memoryKillPolicy": "resume", "limitHandoff": "suggested",
-            "limitMoveCarryUnder": 150000, "handoffSummaryOver": 700000, "homeFreshOver": 150000,
-            "keepWarm": { "auto": false, "subagents": true, "hours": 4, "minTokens": 100000, "reserve": 15 },
-            "autoRepair": true, "followOrigin": true, "backupDestination": "branch",
+            "followOrigin": true, "backupDestination": "branch",
             "offload": { "commands": {}, "sessions": "suggest" }, "contextContinues": 0, "continueWhenNeedMet": true,
             "autoResumeOnRestart": true,
             "nightHours": { "on": false, "from": "23:00", "to": "07:00", "questions": "decide" }, "adoptedChecks": {},
             "rules": [], "automationFailureLimit": 0,
             "gpu": {
                 "pausedFor": "The GPU on studio reset at 14:02 (driver timeout); GPU work waits until you resume it.",
-                "shells": "on-request",
-                "timeoutMinutes": 0
+                "shells": "on-request"
             },
-            "audio": { "engine": "auto", "diarize": false, "maxListenMinutes": 240, "keepRecordingsDays": 7 },
-            "camera": { "maxWatchMinutes": 240, "keepFramesDays": 7 },
+            "audio": { "engine": "auto", "diarize": false },
             "voice": { "replies": true, "interrupt": false, "speed": 1, "voices": {}, "wake": { "word": "Leon" } },
             "retention": {
                 "transcriptDays": 0,
@@ -556,34 +544,22 @@
                 "workspace": "allow",
                 "workflow": "allow"
             },
-            "actionRules": {}, "contacts": { "agentMayAccept": false }, "subagentsAtOnce": 20, "subagentsPerTurn": 200,
-            "subagentDepth": 3, "childRerunHorizonHours": 6, "subagentReservePercent": 10,
-            "automationThreadsAtOnce": 3
+            "actionRules": {}, "contacts": { "agentMayAccept": false }
         },
         "GPU free to use": {
             "mode": "hands-off", "timezone": "UTC", "skills": ["lsp", "fileq"], "roleRouting": true, "chatPages": true,
-            "documentSearch": true, "sleepWhenUnused": true, "hashlineEdits": false, "systemPromptMode": "intentic",
-            "systemPrompt": "", "toolSearch": true, "toolSearchHoldout": 0, "stableSystemPrompt": true,
-            "stableSystemPromptHoldout": 0.5, "toolHotSet": true, "toolHotSetHoldout": 0.5, "guidanceOnDemand": true,
-            "guidanceOnDemandHoldout": 0.5, "meterLine": true,
-            "meterLineHoldout": 0.5, "coldTrim": true, "coldTrimHoldout": 0.5, "contextPrune": true,
-            "contextPruneHoldout": 0.5, "coldTrimMinTokens": 100000, "workspaceMap": true, "workspaceMapHoldout": 0,
-            "outputCleaners": "", "outputHoldout": 0, "modelSetups": [], "autoModelGuidance": "", "changelogRepos": [],
-            "agentRetentionDays": 3, "heldCheckoutDays": 7, "buildOutputIdleHours": 6, "diskReapBelowPercent": 15,
-            "runnerReclaimHours": 24, "leanRustBuilds": false, "rustIncrementalOff": false,
-            "commitAttribution": "trailer", "sharedCargoTargets": false, "limitPolicy": "wait", "outagePolicy": "wait",
-            "remoteIceServers": [{ "urls": ["stun:stun.cloudflare.com:3478"] }], "turnCapMinutes": 30,
+            "documentSearch": true, "sleepWhenUnused": true, "systemPromptMode": "intentic",
+            "systemPrompt": "", "workspaceMap": true, "outputCleaners": "", "modelSetups": [], "autoModelGuidance": "",
+            "changelogRepos": [], "agentRetentionDays": 3, "heldCheckoutDays": 7, "commitAttribution": "trailer",
+            "limitPolicy": "wait", "outagePolicy": "wait",
             "stopPolicy": "wait", "memoryPolicy": "resend", "memoryKillPolicy": "resume", "limitHandoff": "suggested",
-            "limitMoveCarryUnder": 150000, "handoffSummaryOver": 700000, "homeFreshOver": 150000,
-            "keepWarm": { "auto": false, "subagents": true, "hours": 4, "minTokens": 100000, "reserve": 15 },
-            "autoRepair": true, "followOrigin": true, "backupDestination": "branch",
+            "followOrigin": true, "backupDestination": "branch",
             "offload": { "commands": {}, "sessions": "suggest" }, "contextContinues": 0, "continueWhenNeedMet": true,
             "autoResumeOnRestart": true,
             "nightHours": { "on": true, "from": "23:00", "to": "07:00", "questions": "defer", "asleepSince": 1765700000000 }, "adoptedChecks": {},
             "rules": [], "automationFailureLimit": 0,
-            "gpu": { "shells": "all", "timeoutMinutes": 30 },
-            "audio": { "engine": "auto", "diarize": false, "maxListenMinutes": 240, "keepRecordingsDays": 7 },
-            "camera": { "maxWatchMinutes": 240, "keepFramesDays": 7 },
+            "gpu": { "shells": "all" },
+            "audio": { "engine": "auto", "diarize": false },
             "voice": { "replies": true, "interrupt": false, "speed": 1, "voices": {}, "wake": { "word": "Leon" } },
             "retention": {
                 "transcriptDays": 0,
@@ -602,9 +578,7 @@
                 "workspace": "allow",
                 "workflow": "allow"
             },
-            "actionRules": {}, "contacts": { "agentMayAccept": false }, "subagentsAtOnce": 20, "subagentsPerTurn": 200,
-            "subagentDepth": 3, "childRerunHorizonHours": 6, "subagentReservePercent": 10,
-            "automationThreadsAtOnce": 3
+            "actionRules": {}, "contacts": { "agentMayAccept": false }
         }
     }
 }
