@@ -321,8 +321,10 @@ if [ -n "$x11" ]; then
             number=$((number + 1))
             continue
         fi
+        # Open a fresh log before the background process starts so the first poll can read it.
+        : >"$log"
         WAYLAND_DISPLAY=/run/intentic/screen/wayland-0 XDG_RUNTIME_DIR="$x11_dir" RUST_LOG=info RUST_LOG_STYLE=never \
-            xwayland-satellite ":$number" </dev/null >"$log" 2>&1 &
+            xwayland-satellite ":$number" </dev/null >>"$log" 2>&1 &
         satellite=$!
         # Said once Xwayland is up and satellite is its window manager, so a window the app maps is shown. It took 0.2 s
         # on a headless sway; ten seconds before giving up.
