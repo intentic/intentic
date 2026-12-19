@@ -74,6 +74,8 @@ const DIAGRAM_ICONS = {
     automations: "automations",
     approvals: "approvals",
     "self-hosting": "infrastructure",
+    // Where it runs: cloud, desktop and server are the big picture's below; the OS is the app's chip.
+    os: "cpu",
     learn: "book",
     sandbox: "box",
     orchestration: "sitemap",
@@ -86,6 +88,8 @@ const DIAGRAM_ICONS = {
     code: "code",
     api: "ports",
     extensions: "extensions",
+    // The network extension's own mark in the app (extensions/network/intentic-extension.json).
+    network: "globe",
     branch: "git-branch",
     command: "terminal",
     info: "info-circle",

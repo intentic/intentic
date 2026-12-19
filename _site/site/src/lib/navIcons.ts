@@ -52,6 +52,32 @@ const NAV_GLYPHS = {
         jewel: `M12 3l4 3.6H8Z`,
     },
 
+    // Where it runs: the four machines under Product, one silhouette each.
+    // A stepped cloud, its corners cut, the lit stone at its heart: our servers.
+    cloud: {
+        plane: `M5 19h14l3-3v-3l-3-3h-1l-2-4h-6l-2.5 4H5l-3 3v3Z`,
+        line: `M5 19h14l3-3v-3l-3-3h-1l-2-4h-6l-2.5 4H5l-3 3v3Z`,
+        jewel: `m12 12.2 1.8 1.8-1.8 1.8-1.8-1.8Z`,
+    },
+    // The app's desktop: a screen on its stand beside the tower, the stone lit on the screen. The app on your computer.
+    desktop: {
+        plane: `M2 4h15v12H2Z`,
+        line: `M2 4h15v12H2Z M9 16v4 M5 20h8 M17 9h5v12h-5Z`,
+        jewel: `m9.5 8.4 1.6 1.6-1.6 1.6-1.6-1.6Z`,
+    },
+    // The app's server: two rack units, the upper one's light lit. A machine that stays on.
+    server: {
+        plane: `M5 3h14l2 2v5H3V5Z M3 14h18v5l-2 2H5l-2-2Z`,
+        line: `M5 3h14l2 2v5H3V5Z M3 14h18v5l-2 2H5l-2-2Z M12 6.5h5 M12 17.5h5`,
+        jewel: `m7 5 1.5 1.5L7 8 5.5 6.5Z`,
+    },
+    // The app's cpu, its die set with the stone: an operating system that is the whole machine.
+    os: {
+        plane: `M6 6h12v12H6Z`,
+        line: `M6 6h12v12H6Z M9 2v4 M15 2v4 M9 18v4 M15 18v4 M2 9h4 M2 15h4 M18 9h4 M18 15h4`,
+        jewel: `m12 9.6 2.4 2.4-2.4 2.4-2.4-2.4Z`,
+    },
+
     // Docs.
     // The app's manuscript, with lines on its pages and a lotus point above the spine.
     learn: {
@@ -121,6 +147,12 @@ const NAV_GLYPHS = {
         plane: `M5 3h14l2 2v12h-5v4H8v-4H3V5Z`,
         line: `M5 3h14l2 2v12h-5v4H8v-4H3V5Z M8 7v3 M12 7v3 M16 7v3`,
         jewel: `m12 15.2 1.6 1.6-1.6 1.6-1.6-1.6Z`,
+    },
+    // Three lozenge nodes joined in a ring, the first one lit: authors and their holders, with no centre.
+    network: {
+        plane: `M12 2.4 14.6 5 12 7.6 9.4 5Z M5 16.4 7.6 19 5 21.6 2.4 19Z M19 16.4 21.6 19 19 21.6 16.4 19Z`,
+        line: `M12 2.4 14.6 5 12 7.6 9.4 5Z M5 16.4 7.6 19 5 21.6 2.4 19Z M19 16.4 21.6 19 19 21.6 16.4 19Z M10.9 7.2 6.1 16.8 M13.1 7.2l4.8 9.6 M7.6 19h8.8`,
+        jewel: `m12 4 1 1-1 1-1-1Z`,
     },
     // The app's extensions: the plug, lit where it carries current.
     extensions: {

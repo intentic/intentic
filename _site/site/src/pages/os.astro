@@ -1,31 +1,133 @@
 ---
+import { WHERE_IT_RUNS_PATH } from "@intentic/site-content/product";
 import BaseLayout from "../layouts/BaseLayout.astro";
 import Nav from "../components/Nav.astro";
 import Footer from "../components/Footer.astro";
 import PageHero from "../components/content/PageHero.astro";
 import Band from "../components/kit/Band.astro";
+import SectionHead from "../components/kit/SectionHead.astro";
 import OsInstaller from "../components/download/OsInstaller.astro";
 
-/* INTENTIC OS: the dedicated operating system for autonomous coding agents.
-   A minimal, immutable Linux host based on Fedora bootc, Kata microVMs, and the ic host authority. */
+/* INTENTIC OS: a spare PC given over to sandboxes. One of the four machines on /where-it-runs/. Every line here is what
+   the shipped image does by default, from _hosts/README.md, _hosts/os-image/README.md and docs/architecture/os.md;
+   the "Not yet" list is that doc's own "Not done yet", in a reader's words. */
+
+// THE SPEC SHEET: what the machine is, one line each.
+const spec: { label: string; value: string }[] = [
+    { label: "Built from", value: "Fedora 44, as one bootc image. The system is read-only; your data lives beside it." },
+    { label: "Runs", value: "Docker and the intentic sandbox, several sandboxes to a machine." },
+    { label: "Isolation", value: "Containers, with privileged sandboxes moved into a Kata microVM. One setting puts every sandbox in one." },
+    { label: "Disk", value: "Always encrypted. With a TPM 2.0 and Secure Boot it unlocks by itself; otherwise with your passphrase." },
+    { label: "Updates", value: "Checked daily and staged in the background. They apply at the next restart; it never restarts itself to update." },
+    { label: "Rollback", value: "A release whose sandboxes do not come back fails its health check, and after three such boots the machine returns to the one before." },
+    { label: "Needs", value: "An x86-64 PC with UEFI and a disk of 32 GB or more. Tested with 4 GB of memory." },
+];
+
+// ON YOUR COMPUTER OR ON INTENTIC OS: the same sandbox, a different machine under it.
+const differs: { what: string; computer: string; os: string }[] = [
+    { what: "The sandbox", computer: "The same image", os: "The same image" },
+    { what: "What runs it", computer: "Docker Desktop, or a WSL engine on Windows", os: "Docker on the metal, no layers between" },
+    { what: "Its other jobs", computer: "Everything else you use it for", os: "None. It is the sandboxes' machine." },
+    { what: "System updates", computer: "Yours to look after", os: "One image, staged daily, rolled back if it fails" },
+    { what: "Privileged sandboxes", computer: "A container", os: "A Kata microVM" },
+];
+
+// BEFORE YOU INSTALL: what a reader should know before the stick goes in.
+const before: { title: string; line: string }[] = [
+    {
+        title: "It erases the first internal disk",
+        line: "With two internal disks, unplug the one you keep, or name the disk at boot.",
+    },
+    { title: "Pairing happens at its screen", line: "Plug in a screen and keyboard once, to type the setup code." },
+    { title: "Save the recovery key", line: "A machine that unlocks through its TPM shows one on its screen. Copy it before pairing." },
+    { title: "Check the download", line: "Releases are not signed yet. Compare the SHA-256 under the button." },
+];
+
+const notYet = ["ARM machines", "NVIDIA graphics", "release signatures", "pairing without a screen"];
 ---
 
-<BaseLayout breadcrumbs={[{ name: "Intentic OS", path: "/os/" }]}>
+<BaseLayout breadcrumbs={[{ name: "Where it runs", path: WHERE_IT_RUNS_PATH }, { name: "Intentic OS", path: "/os/" }]}>
     <Nav />
     <main class="flex-1">
         <PageHero
             eyebrow="Intentic OS"
-            heading="An immutable Linux OS built for autonomous coding agents."
-            sub="Bare-metal performance, atomic bootc deployments, hardware-isolated sandboxes, and zero-touch setup on any x86-64 PC or server."
+            heading="A spare PC, given over to your agents"
+            sub="An operating system that only hosts sandboxes. Install it from a USB stick, pair it once, reach it from anywhere."
         >
             <div class="mt-8 flex flex-wrap items-center gap-4">
                 <a href="#installer" class="btn btn-primary">Download the ISO</a>
-                <a href="/docs/architecture/" class="btn btn-secondary">Explore Architecture</a>
+                <a href="/docs/intentic-os/" class="btn btn-secondary">Read the docs</a>
             </div>
         </PageHero>
 
+        <Band ground="plain" labelledby="spec-heading" reveal={false}>
+            <SectionHead slot="head" id="spec-heading" heading="What the machine is" />
+            {/* A spec sheet: quiet labels, plain values, one hairline per row. */}
+            <dl class="max-w-4xl divide-y divide-line border-y border-line">
+                {
+                    spec.map((row) => (
+                        <div class="grid gap-1 py-3.5 sm:grid-cols-[11rem_minmax(0,1fr)] sm:gap-6">
+                            <dt class="text-sm text-subtle">{row.label}</dt>
+                            <dd class="text-sm text-content">{row.value}</dd>
+                        </div>
+                    ))
+                }
+            </dl>
+        </Band>
+
         <Band ground="plain" id="installer" label="Intentic OS installer" class="scroll-mt-24">
             <OsInstaller />
+        </Band>
+
+        <Band ground="wall" labelledby="differs-heading">
+            <SectionHead
+                slot="head"
+                id="differs-heading"
+                heading="Your computer, or a machine of its own"
+                lede="The sandbox is the same either way. What changes is everything under it."
+            />
+            <div class="max-w-4xl overflow-x-auto">
+                <table class="w-full min-w-[36rem] text-left text-sm">
+                    <thead>
+                        <tr class="border-b border-line-strong">
+                            <th class="py-2.5 pr-6 font-normal text-subtle"><span class="sr-only">Part</span></th>
+                            <th class="py-2.5 pr-6 font-semibold text-content">On your computer</th>
+                            <th class="py-2.5 font-semibold text-gold-bright">On Intentic OS</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-line">
+                        {
+                            differs.map((row) => (
+                                <tr>
+                                    <th scope="row" class="py-3 pr-6 font-normal text-subtle">
+                                        {row.what}
+                                    </th>
+                                    <td class="py-3 pr-6 text-muted">{row.computer}</td>
+                                    <td class="py-3 text-content">{row.os}</td>
+                                </tr>
+                            ))
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </Band>
+
+        <Band ground="plain" labelledby="before-heading">
+            <SectionHead slot="head" id="before-heading" heading="Before you install" />
+            <div class="grid max-w-5xl gap-x-10 gap-y-7 sm:grid-cols-2">
+                {
+                    before.map((item) => (
+                        <div>
+                            <h3 class="text-sm font-semibold text-content">{item.title}</h3>
+                            <p class="mt-1 text-sm text-muted">{item.line}</p>
+                        </div>
+                    ))
+                }
+            </div>
+            <p class="mt-8 max-w-5xl border-t border-line pt-4 text-sm text-subtle">
+                Not yet: {notYet.join(", ")}.{" "}
+                <a href="/docs/intentic-os/#not-yet" class="text-link hover:underline">What is still being built</a>
+            </p>
         </Band>
     </main>
     <Footer />

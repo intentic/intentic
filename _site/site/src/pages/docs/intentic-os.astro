@@ -1,0 +1,214 @@
+---
+import DocsCodeBlock from "../../components/docs/DocsCodeBlock.astro";
+import DocsLayout from "../../components/docs/DocsLayout.astro";
+import DocsRelated from "../../components/docs/DocsRelated.astro";
+
+/* Intentic OS for the person installing it. The source of every rule here is _hosts/README.md (the host interface and
+   `ic os`), _hosts/os-image/README.md (the image and the installer) and docs/architecture/os.md (the design and its
+   "Not done yet" list). Change a claim only with those in hand. */
+
+const updates = `# Is a newer image out? Nothing is downloaded.
+ic os update --check
+
+# Download and stage it for the next boot. Nothing restarts.
+sudo ic os update
+
+# Stage it, then restart into it.
+sudo ic os update --apply
+
+# Go back to the previous release at the next boot, or now.
+sudo ic os rollback --apply`;
+
+const status = `ic os status --json`;
+
+const policy = `{ "isolation": "auto", "pairOnLan": false, "updates": "stage" }`;
+
+const verbs: { verb: string; does: string }[] = [
+    { verb: "ic os status", does: "Version, edition, channel, what is staged and the last boot's health" },
+    { verb: "ic os update", does: "Downloads and stages a newer image; --apply restarts into it" },
+    { verb: "ic os rollback", does: "Queues the previous release for the next boot; --apply restarts into it" },
+    { verb: "ic os channel stable|beta", does: "Moves the machine to the other channel, same edition" },
+    { verb: "ic os reboot", does: "Restarts the orderly way: sandboxes are recorded, then brought back" },
+    { verb: "ic os recovery show", does: "The disk's recovery key and the boot menu password, while the machine keeps them" },
+];
+
+const isolation: { value: string; means: string }[] = [
+    { value: "auto", means: "The default. Privileged sandboxes and runners run in a Kata microVM; the rest are containers." },
+    { value: "vm", means: "Every sandbox runs in a Kata microVM." },
+    { value: "container", means: "Every sandbox is a container, privileged ones included." },
+];
+
+const notYet = [
+    "ARM machines. Published downloads are x86-64 only.",
+    "NVIDIA graphics. The server edition has no GPU drivers; an NVIDIA image exists but has not run on a real card.",
+    "Release signatures. Downloads and updates are not signed yet, so check the SHA-256 the download page shows.",
+    "Pairing without a screen: a short code the machine shows and you type in the app.",
+    "Kata microVMs are not yet validated for every privileged workload on bare metal.",
+];
+---
+
+<DocsLayout
+    pageId="intentic-os"
+    heading="Intentic OS"
+    lead="An operating system that only hosts sandboxes. Install it on a spare x86-64 PC from a USB stick, pair it with your account once, and it runs your workspaces from then on, updating itself and rolling back a release that fails."
+>
+    <h2 id="what">What it is</h2>
+    <p>
+        Intentic OS is Fedora 44 built as one bootc image: the system is read-only and replaced whole on update, while your sandboxes and
+        settings live beside it and survive every update and rollback. It runs Docker with the intentic sandbox, the same image as on any other
+        computer, and <code>ic</code>, the one tool everything goes through to change the machine or a sandbox on it. A machine can run several
+        sandboxes.
+    </p>
+    <p>
+        Only the server edition is published as a download. It has no desktop: after pairing, you reach it from{" "}
+        <a href="https://app.intentic.dev">app.intentic.dev</a> and the phone app.
+    </p>
+
+    <h2 id="requirements">What it needs</h2>
+    <ul>
+        <li>An x86-64 PC that boots with UEFI. Legacy BIOS is not supported by the download.</li>
+        <li>A disk of 32 GB or more. The installer refuses a smaller one.</li>
+        <li>Memory: no minimum is enforced. The image is tested with 4 GB.</li>
+        <li>A USB stick larger than the ISO, about a gigabyte.</li>
+        <li>A screen and keyboard, once: for the disk passphrase if it asks, the recovery key, and the setup code.</li>
+    </ul>
+
+    <h2 id="install">Install</h2>
+    <ol>
+        <li>Download the ISO from <a href="/os/#installer">the Intentic OS page</a> and compare its SHA-256 with the one shown there.</li>
+        <li>Write it to a USB stick with Fedora Media Writer, balenaEtcher, or Rufus in DD mode.</li>
+        <li>
+            Boot the machine from the stick. The menu waits five seconds, then installs. Nothing else is asked unless the machine needs a disk
+            passphrase (below).
+        </li>
+        <li>It checks the whole payload, writes the system, and restarts into it. On a typical machine this takes about a minute.</li>
+    </ol>
+    <p>
+        <strong>It erases the first internal disk</strong>, in the order the system lists them. It never picks a USB disk or the stick it booted
+        from. On a machine with two internal disks it can pick the one you meant to keep: unplug that one, or name the disk to use by adding{" "}
+        <code>intentic.disk=/dev/…</code> to the boot entry.
+    </p>
+    <p>A failed install never restarts the machine. It stops with the reason on screen.</p>
+
+    <h3 id="encryption">Disk encryption and the recovery key</h3>
+    <p>
+        The disk is always encrypted with LUKS2. A machine with a TPM 2.0 and Secure Boot turned on unlocks it by itself at every boot. Without
+        both, or if you choose <em>Install with a disk passphrase</em> in the boot menu, the installer asks for a passphrase of at least 12
+        characters. Keep a copy offline: the machine has no other way in.
+    </p>
+    <p>
+        A machine that unlocks through its TPM has a recovery key. <strong>Save it before pairing.</strong> On the machine's screen, type{" "}
+        <code>/recovery</code>, then <code>show</code>, and copy the key and the boot menu password somewhere off the machine. Anyone at that
+        screen before pairing has the same access, so keep the machine with you during setup.
+    </p>
+
+    <h2 id="pair">Pair it with your account</h2>
+    <ol>
+        <li>In the app, add a sandbox and choose <strong>More ways</strong>, then <strong>A command for a server</strong>.</li>
+        <li>
+            On the machine's screen, type the setup code, or paste the whole command. A code lasts 30 minutes; a wrong one leaves it waiting for
+            another.
+        </li>
+        <li>
+            The machine connects and starts its first sandbox. The sandbox image starts downloading as soon as the machine is up, so it is
+            usually ready by the time you type the code.
+        </li>
+    </ol>
+    <p>
+        Once paired, the machine shows up as a connected machine: adding another sandbox offers it as a place to run, with no second code.
+    </p>
+    <p>
+        A setup page on the local network exists, but it is off. Turning it on (<code>pairOnLan</code>, below) lets anyone on that network pair
+        the machine first, so use it only on a network that is yours alone.
+    </p>
+
+    <h2 id="updates">Updates and rollback</h2>
+    <p>
+        Once a day, about an hour after boot, the machine checks for a newer release on its channel and downloads it in the background. It
+        never restarts itself to apply one: the new release takes over at the next restart, which you start from the app or with{" "}
+        <code>ic os update --apply</code>. An agent may restart it to update only after you say yes in chat.
+    </p>
+    <p>
+        A restart records which sandboxes are running. At every boot a health check waits up to ten minutes for Docker to answer and for each
+        of those sandboxes to be back. A boot that fails restarts the machine, and after three failed boots it returns to the previous release.
+        A release that failed on this machine is never downloaded again.
+    </p>
+    <DocsCodeBlock code={updates} lang="bash" title="On the machine" />
+    <p>
+        <code>stable</code> follows tagged releases. <code>beta</code> follows every change to the OS on the main branch.
+    </p>
+
+    <h2 id="isolation">Isolation</h2>
+    <p>
+        On Intentic OS a sandbox's isolation is a machine-wide policy. A Kata microVM refuses what would reach the machine itself: host
+        namespaces, the Docker socket and GPUs. A change takes effect when a sandbox is next connected or recreated.
+    </p>
+    <table>
+        <thead>
+            <tr><th><code>isolation</code></th><th>What runs where</th></tr>
+        </thead>
+        <tbody>
+            {
+                isolation.map((row) => (
+                    <tr>
+                        <td>
+                            <code>{row.value}</code>
+                        </td>
+                        <td>{row.means}</td>
+                    </tr>
+                ))
+            }
+        </tbody>
+    </table>
+
+    <h3 id="policy">The machine's policy</h3>
+    <p>
+        Defaults ship in <code>/usr/lib/intentic-os/os.json</code>. Your own values go in <code>/etc/intentic/os.json</code> and win key by key.
+        <code>updates</code> is <code>stage</code> (download daily, apply at restart) or <code>off</code> (check nothing).
+    </p>
+    <DocsCodeBlock code={policy} lang="json" title="/usr/lib/intentic-os/os.json" />
+
+    <h2 id="commands">Commands</h2>
+    <p>Everything that changes the machine goes through <code>ic os</code>. On a computer that is not Intentic OS it refuses with exit code 3.</p>
+    <table>
+        <thead>
+            <tr><th>Command</th><th>What it does</th></tr>
+        </thead>
+        <tbody>
+            {
+                verbs.map((row) => (
+                    <tr>
+                        <td>
+                            <code>{row.verb}</code>
+                        </td>
+                        <td>{row.does}</td>
+                    </tr>
+                ))
+            }
+        </tbody>
+    </table>
+    <DocsCodeBlock code={status} lang="bash" title="What the machine is running" />
+
+    <h2 id="security">Worth knowing about access</h2>
+    <ul>
+        <li>The machine dials out to intentic and to its image registry. No setup page listens unless you turn one on.</li>
+        <li>The <code>intentic</code> account can run Docker, which is the same as root on that machine. Treat a shell on it accordingly.</li>
+        <li>
+            A TPM unlock is tied to Secure Boot's state, not yet to the exact system that boots. Another Secure Boot signed medium started on the
+            same machine could unlock the disk, so keep it somewhere you control.
+        </li>
+    </ul>
+
+    <h2 id="not-yet">Not yet</h2>
+    <ul>
+        {notYet.map((item) => <li>{item}</li>)}
+    </ul>
+
+    <DocsRelated
+        links={[
+            { href: "/os/", title: "Intentic OS", why: "the download, and how it compares with running a sandbox on your own computer." },
+            { href: "/where-it-runs/", title: "Where it runs", why: "the four machines a workspace can run on, side by side." },
+            { href: "/docs/move-sandbox/", title: "Move to another computer", why: "to bring a sandbox you already have onto the new machine." },
+        ]}
+    />
+</DocsLayout>

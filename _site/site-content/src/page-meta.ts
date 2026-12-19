@@ -77,18 +77,18 @@ export const pageMeta: Record<string, PageMeta> = {
             "Run an intentic sandbox on your computer without using a terminal. The desktop app installs Docker if needed, starts the sandbox and handles updates.",
         datePublished: "2026-08-02",
     },
-    // Names the three answers, not the question: the doubt forms before sign-in, past where setup can reach.
+    // Names the four answers, not the question: the doubt forms before sign-in, past where setup can reach.
     "/where-it-runs/": {
-        title: "Where your intentic workspace runs",
+        title: "Where your intentic workspace runs: cloud, desktop, server or Intentic OS",
         description:
-            "Run your coding agents on our servers or on your own computer. What each costs, what it asks of you, and what the install does.",
+            "Run your coding agents in our cloud, on your own computer, on a server you own or on a spare PC with Intentic OS. What each costs and asks of you.",
         datePublished: "2026-08-29",
     },
-    // The dedicated OS page: immutable Linux, bootc, Kata microVMs, and zero-touch installation.
+    // The dedicated OS page. Claims match _hosts/README.md and os-image/README.md: what holds by default, not at best.
     "/os/": {
-        title: "Intentic OS · An immutable Linux operating system for coding agents",
+        title: "Intentic OS · A spare PC as a machine for your coding agents",
         description:
-            "An immutable, self-healing Linux operating system for autonomous coding agents. Atomic bootc updates, hardware-isolated sandboxes, and zero-touch setup.",
+            "Intentic OS turns a spare x86-64 PC into a dedicated machine for intentic sandboxes: an immutable Fedora bootc system with Docker, encrypted disk and updates that roll back.",
         datePublished: "2026-11-21",
     },
     // Entries come from GitHub Releases at build; description says what changed, not version numbers.

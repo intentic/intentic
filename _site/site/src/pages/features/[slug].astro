@@ -13,7 +13,7 @@ import PageNext from "../../components/content/PageNext.astro";
 import Band from "../../components/kit/Band.astro";
 import { COLUMN_SIZES, HALF_COLUMN_SIZES, shotAsset } from "../../lib/shots";
 
-/* One template, six pages. */
+/* One template, a page per feature. */
 
 export function getStaticPaths() {
     return productPages.map((page) => ({ params: { slug: page.slug }, props: { page } }));

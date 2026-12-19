@@ -26,12 +26,12 @@ const countryOf = (request: Request): string | undefined => {
 // Vanity install-script paths, from @intentic/constants' table, which the app also writes into its one-liners.
 const SCRIPTS: Record<string, string> = Object.fromEntries(Object.values(INSTALL_SCRIPTS).map((script) => [script.path, script.file]));
 
-// /product/<verb> now redirects to /features/<verb>; kept since URLs, unlike labels, get bookmarked elsewhere.
+// /product/<verb> now redirects to /features/<verb>; kept since URLs, unlike labels, get bookmarked elsewhere. "delegate"
+// was the self-hosting page, which became the /where-it-runs/ hub (MOVED_PAGES below).
 const MOVED_VERBS: Record<string, string> = {
     orchestrate: "run",
     empower: "connect",
     supervise: "review",
-    delegate: "host",
 };
 
 // Pages moved or retired, matched exactly not by prefix. /developers/http moved into the generated /api/ page; /earn
@@ -40,6 +40,10 @@ const MOVED_PAGES: Record<string, string> = {
     "/developers/http": "/api/",
     "/earn": "/pricing/",
     "/desk": "/",
+    // Self-hosting was a feature page; running it on your own server is one of the hub's four machines now.
+    "/features/host": "/where-it-runs/",
+    "/features/host.md": "/where-it-runs.md",
+    "/product/delegate": "/where-it-runs/",
 };
 
 function movedPath(pathname: string): string | undefined {

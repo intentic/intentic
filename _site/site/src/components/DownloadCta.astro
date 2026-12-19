@@ -18,9 +18,13 @@ interface Props {
     /** A chevron beside the button that opens every other install: the big doors, where a guess about the reader's
         system decides what one press downloads. Off in the bar, which has no room for a second target. */
     menu?: boolean;
+    /** What the button becomes where the reader's system has no build (a Mac, a phone, a tablet): the bar, which has
+        no picker beside it, would otherwise send them to a page with nothing for their machine. */
+    fallback?: { label: string; href: string };
 }
 
-const { class: className, label = "Download the app", icon = true, primary = false, menu = false } = Astro.props;
+const { class: className, label = "Download the app", icon = true, primary = false, menu = false, fallback } = Astro.props;
+const fallbackData = fallback ? JSON.stringify(fallback) : undefined;
 
 // Name and link only: the glyph in the table is the download page's, and shipping it in an attribute here
 // would put a Windows logo in the hero's HTML for nobody to draw.
@@ -114,7 +118,13 @@ const pickerId = menu ? nextPickerId() : undefined;
             </div>
         </div>
     ) : (
-        <a class:list={["btn", tone, className]} href={DESKTOP_DOWNLOADS_PAGE} data-download-cta data-platforms={JSON.stringify(targets)}>
+        <a
+            class:list={["btn", tone, className]}
+            href={DESKTOP_DOWNLOADS_PAGE}
+            data-download-cta
+            data-platforms={JSON.stringify(targets)}
+            data-fallback={fallbackData}
+        >
             {/* Keep the platform meaning in the button label; the small icon is only decorative. */}
             {icon && (
                 <svg viewBox="0 0 24 24" class="btn-icon" fill="currentColor" aria-hidden="true">
@@ -143,16 +153,23 @@ const pickerId = menu ? nextPickerId() : undefined;
                 : /Linux|X11/i.test(hint)
                   ? "linux"
                   : null;
-        if (!key) {return;}
 
-        for (const row of document.querySelectorAll(`[data-picker-row][data-system="${key}"]`)) {
-            row.setAttribute("data-here", "");
+        if (key) {
+            for (const row of document.querySelectorAll(`[data-picker-row][data-system="${key}"]`)) {
+                row.setAttribute("data-here", "");
+            }
         }
         for (const cta of document.querySelectorAll("[data-download-cta]")) {
-            const platform = JSON.parse(cta.dataset.platforms || "{}")[key];
-            if (!platform) {continue;}
-            cta.href = platform.href;
-            cta.querySelector("[data-download-label]").textContent = `Download for ${platform.name}`;
+            const platform = key ? JSON.parse(cta.dataset.platforms || "{}")[key] : undefined;
+            // No build for this system: a button that carries a fallback becomes it, the others keep the downloads page.
+            const target = platform
+                ? { href: platform.href, label: `Download for ${platform.name}` }
+                : cta.dataset.fallback
+                  ? JSON.parse(cta.dataset.fallback)
+                  : null;
+            if (!target) {continue;}
+            cta.href = target.href;
+            cta.querySelector("[data-download-label]").textContent = target.label;
         }
     })();
 </script>

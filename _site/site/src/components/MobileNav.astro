@@ -2,7 +2,7 @@
 import AppIcon from "./AppIcon.astro";
 import { githubStars } from "@intentic/astro-integrations";
 import { navEntries } from "@intentic/site-content/nav";
-import { discordUrl, githubUrl } from "@intentic/site-content/site";
+import { APP_URL, discordUrl, githubUrl, HOSTED_START_URL } from "@intentic/site-content/site";
 import DownloadCta from "./DownloadCta.astro";
 import { formatStars, starsPhrase } from "../lib/stars";
 import { isCurrentRow, isCurrentSection } from "../lib/navCurrent";
@@ -127,7 +127,10 @@ const stars = await githubStars();
             </a>
         </div>
 
-        <DownloadCta primary class="mobile-cta" icon={false} />
+        <div class="mobile-nav-ends">
+            <a href={APP_URL} class="btn btn-secondary mobile-signin">Sign in</a>
+            <DownloadCta primary class="mobile-cta" icon={false} fallback={{ label: "Start in your browser", href: HOSTED_START_URL }} />
+        </div>
     </div>
 </div>
 
@@ -393,11 +396,17 @@ const stars = await githubStars();
         fill: var(--color-gold);
     }
 
-    /* CTA button */
-    .mobile-cta {
+    /* The two ways in, at the foot of the sheet: back to your workspace, or the first step to one. */
+    .mobile-nav-ends {
+        display: grid;
+        gap: 0.6rem;
         margin-top: auto;
         padding-top: 1.5rem;
+    }
+    .mobile-signin,
+    .mobile-nav-ends :global(.mobile-cta) {
         width: 100%;
+        justify-content: center;
         text-align: center;
     }
 

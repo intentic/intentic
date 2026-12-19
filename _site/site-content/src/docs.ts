@@ -9,7 +9,7 @@ export const docsBook: Book = {
     sections: [
         {
             label: "Learn",
-            tagline: "What this is",
+            tagline: "How the parts fit together",
             icon: "learn",
             entry: "",
             groups: [
@@ -128,7 +128,7 @@ export const docsBook: Book = {
         },
         {
             label: "Run a sandbox",
-            tagline: "Install, reproduce, keep",
+            tagline: "Install, update, move it",
             icon: "sandbox",
             entry: "quickstart",
             groups: [
@@ -154,6 +154,17 @@ export const docsBook: Book = {
                                 description:
                                     "The anatomy every install path shares: the containers, volumes and network created, the capability posture, the nested engine, overlays and updates.",
                                 datePublished: "2026-07-23",
+                            },
+                        },
+                        {
+                            id: "intentic-os",
+                            title: "Intentic OS",
+                            blurb: "A spare PC as a machine for sandboxes",
+                            meta: {
+                                title: "Intentic OS: install, pair, update and roll back · intentic docs",
+                                description:
+                                    "Install Intentic OS from a USB stick, pair it with a setup code, and keep it updated: disk encryption, recovery key, isolation policy, rollback and the ic os commands.",
+                                datePublished: "2026-12-18",
                             },
                         },
                         {
@@ -248,8 +259,9 @@ export const docsBook: Book = {
             ],
         },
         {
-            label: "Integrations",
-            tagline: "Outside systems and machines",
+            // The app's own word for the panel these pages document; "Integrations" is the feature page's.
+            label: "Capabilities",
+            tagline: "Services, accounts and computers",
             icon: "integrations",
             entry: "capabilities",
             groups: [
@@ -322,7 +334,7 @@ export const docsBook: Book = {
         },
         {
             label: "Agent Orchestration",
-            tagline: "The everyday work",
+            tagline: "Parallel agents, automations, models",
             icon: "orchestration",
             entry: "parallel-agents",
             groups: [

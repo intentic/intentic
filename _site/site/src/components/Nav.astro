@@ -4,7 +4,7 @@ import AppIcon from "./AppIcon.astro";
 import { getImage } from "astro:assets";
 import { githubStars } from "@intentic/astro-integrations";
 import { type MenuItem, navEntries } from "@intentic/site-content/nav";
-import { discordUrl, githubUrl } from "@intentic/site-content/site";
+import { APP_URL, discordUrl, githubUrl, HOSTED_START_URL } from "@intentic/site-content/site";
 import { isCurrentRow, isCurrentSection } from "../lib/navCurrent";
 import { shotPair } from "../lib/shots";
 import { formatStars, starsPhrase } from "../lib/stars";
@@ -100,8 +100,8 @@ const shownPreview = (index: number): string | undefined => {
                             <div class="menu-panel">
                                 <div class="menu-panel-body" id={`bar-menu-${index}`}>
                                     <div class:list={["menu-main", { "menu-main--preview": (previews[index]?.length ?? 0) > 0 }]}>
-                                        <div class="menu-rows" style={`--menu-cols:${entry.sections.length}`}>
-                                            {entry.sections.map((section) => (
+                                        <div class="menu-rows" style={`--menu-cols:${entry.sections.filter((section) => section.shape !== "strip").length}`}>
+                                            {entry.sections.filter((section) => section.shape !== "strip").map((section) => (
                                                 <div class="menu-section">
                                                     {section.label && <div class="eyebrow eyebrow-bare menu-section-label">{section.label}</div>}
                                                     <ul>
@@ -165,6 +165,30 @@ const shownPreview = (index: number): string | undefined => {
                                         )}
                                     </div>
 
+                                    {/* A STRIP: a short set of peers the reader picks between, as tiles across the sheet's foot. */}
+                                    {entry.sections
+                                        .filter((section) => section.shape === "strip")
+                                        .map((section) => (
+                                            <div class="menu-strip">
+                                                {section.label && <div class="eyebrow eyebrow-bare menu-section-label">{section.label}</div>}
+                                                <ul style={`--strip-cols:${section.items.length}`}>
+                                                    {section.items.map((item) => (
+                                                        <li>
+                                                            <a
+                                                                href={item.href}
+                                                                class:list={["menu-tile", { current: isCurrentRow(item, currentPath) }]}
+                                                                aria-current={isCurrentRow(item, currentPath) ? "page" : undefined}
+                                                            >
+                                                                <NavNiche icon={item.icon} />
+                                                                <span class="menu-tile-label">{item.label}</span>
+                                                                {item.description && <span class="menu-tile-blurb">{item.description}</span>}
+                                                            </a>
+                                                        </li>
+                                                    ))}
+                                                </ul>
+                                            </div>
+                                        ))}
+
                                     {entry.action && (
                                         <a
                                             href={entry.action.href}
@@ -216,10 +240,11 @@ const shownPreview = (index: number): string | undefined => {
                     )
                 }
             </a>
-            <a href={discordUrl} target="_blank" rel="noopener" class="bar-icon" aria-label="Discord community" title="Discord community">
+            <a href={discordUrl} target="_blank" rel="noopener" class="bar-icon bar-discord" aria-label="Discord community" title="Discord community">
                 <DiscordIcon size={18} />
             </a>
-            <DownloadCta primary class="btn-sm bar-cta" icon={false} />
+            <a href={APP_URL} class="bar-link bar-signin">Sign in</a>
+            <DownloadCta primary class="btn-sm bar-cta" icon={false} fallback={{ label: "Start in your browser", href: HOSTED_START_URL }} />
 
             <button class="hamburger" id="mobile-nav-open" aria-label="Toggle navigation" aria-expanded="false">
                 <span></span><span></span><span></span>
@@ -304,6 +329,9 @@ const shownPreview = (index: number): string | undefined => {
 
         // The open value is a complete menu; its index is only for travel direction.
         let open: Menu | null = null;
+        // A menu the pointer or focus opened is not pinned yet, so the click that usually follows the hover keeps it
+        // open instead of toggling it shut. Only a click on a pinned menu's trigger closes it.
+        let pinned = false;
         let leaving: HTMLElement | null = null;
         let openTimer = 0;
         let closeTimer = 0;
@@ -341,6 +369,7 @@ const shownPreview = (index: number): string | undefined => {
             idle();
             const next = items[i];
             if (!next || next === open) {return;}
+            pinned = false;
             warm();
             // Content drifts toward the next menu; a cold open only rises.
             flyout.style.setProperty("--dir", String(open ? Math.sign(i - items.indexOf(open)) : 0));
@@ -384,6 +413,7 @@ const shownPreview = (index: number): string | undefined => {
             const home = open.trigger;
             const holding = open.page.contains(document.activeElement);
             open = null;
+            pinned = false;
             flyout.removeAttribute("data-open");
             for (const item of items) {
                 item.menu.removeAttribute("data-open");
@@ -422,11 +452,12 @@ const shownPreview = (index: number): string | undefined => {
         for (const [i, item] of items.entries()) {
             item.trigger.addEventListener("click", (event) => {
                 event.preventDefault();
-                if (open === item) {
+                if (open === item && pinned) {
                     hide();
-                } else {
-                    show(i);
+                    return;
                 }
+                show(i);
+                pinned = true;
             });
         }
 
@@ -857,6 +888,82 @@ const shownPreview = (index: number): string | undefined => {
         color: var(--color-muted);
     }
 
+    /* THE STRIP: the menu's peers as small upright tiles across the sheet, under a hairline. Glyph, name, and a few words;
+       the same hover wash and lit glyph as a row, so the two read as one family in two shapes. */
+    .menu-strip {
+        margin-top: 0.7rem;
+        padding-top: 0.6rem;
+        background: linear-gradient(var(--ui-overlay-line), var(--ui-overlay-line)) top / 100% 1px no-repeat;
+    }
+    .menu-strip ul {
+        display: grid;
+        grid-template-columns: repeat(var(--strip-cols, 4), minmax(8.5rem, 1fr));
+        gap: 0.25rem;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+    }
+    .menu-tile {
+        --niche-size: 2.4rem;
+        --glyph-size: 1.45rem;
+        position: relative;
+        isolation: isolate;
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        height: 100%;
+        padding: 0.6rem 0.6rem 0.65rem;
+        text-decoration: none;
+    }
+    .menu-tile::before {
+        --cut: 10px;
+        content: "";
+        position: absolute;
+        inset: 0;
+        z-index: -1;
+        background: var(--role-nav-row);
+        clip-path: inset(0 round var(--cut));
+        opacity: 0;
+        transition: opacity 0.18s ease;
+    }
+    .menu-tile:hover,
+    .menu-tile:focus-visible {
+        --niche-lit: 1;
+    }
+    .menu-tile:hover::before,
+    .menu-tile:focus-visible::before {
+        opacity: 1;
+    }
+    .menu-tile:focus-visible {
+        outline-offset: -2px;
+    }
+    .menu-tile.current {
+        --niche-lit: 1;
+        --niche-glow: 1;
+    }
+    .menu-tile-label {
+        margin-top: 0.55rem;
+        font-family: var(--font-sans);
+        font-size: 0.9375rem;
+        font-weight: var(--font-weight-semibold);
+        line-height: 1.3;
+        color: var(--color-content);
+    }
+    .menu-tile.current .menu-tile-label {
+        color: var(--color-gold-bright);
+    }
+    .menu-tile-blurb {
+        margin-top: 0.1rem;
+        font-size: 0.8125rem;
+        line-height: 1.4;
+        color: var(--color-subtle);
+        transition: color 0.18s ease;
+    }
+    .menu-tile:hover .menu-tile-blurb,
+    .menu-tile:focus-visible .menu-tile-blurb {
+        color: var(--color-muted);
+    }
+
     /* THE PREVIEW WINDOW: the hovered row's screen, framed in the sheet's own hairline and sunk into it at its foot. Its shots are app screens, so the top-left corner, where the rail and the heading are, is the part kept. */
     .menu-preview {
         --cut: 9px;
@@ -1034,6 +1141,11 @@ const shownPreview = (index: number): string | undefined => {
     .bar-end :global(.bar-cta) {
         margin-left: 0.75rem;
     }
+    /* A returning reader's way back in, beside the first-timer's button: a bar word, not a second button. */
+    .bar-signin {
+        margin-left: 0.5rem;
+        white-space: nowrap;
+    }
 
     /* The bar CTA hides when the hero already exposes the same action. */
     /* Global scope is required: in the bar the CTA is DownloadCta's root, which carries no scope of this file. */
@@ -1082,6 +1194,15 @@ const shownPreview = (index: number): string | undefined => {
         transform: translateY(-7px) rotate(-45deg);
     }
 
+    /* Between the hamburger and a roomy bar, the bar keeps its words and drops two marks: Discord, which is also
+       Resources' Community row, and the star figure, which stays in the GitHub mark's label. Without this, Sign in and
+       the longest button label ("Start in your browser") push the bar past the window below about 80rem. */
+    @media (max-width: 80rem) {
+        .bar-discord,
+        .bar-stars-count {
+            display: none;
+        }
+    }
     /* Narrow bars hide labels when the full navigation no longer fits. */
     @media (max-width: 72rem) {
         .bar-links {
@@ -1093,7 +1214,8 @@ const shownPreview = (index: number): string | undefined => {
     }
     /* Phones and small tablets use the hamburger instead of the bar CTA. */
     @media (max-width: 48rem) {
-        .bar :global(.bar-cta) {
+        .bar :global(.bar-cta),
+        .bar-signin {
             display: none;
         }
     }

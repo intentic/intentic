@@ -178,7 +178,7 @@ export default defineConfig({
             sections: [
                 // /about/ sits under Overview, not Optional: it answers "who's behind this" for a young domain.
                 { label: "Overview", paths: ["/", "/facts/", "/benchmarks/", "/about/"] },
-                { label: "Product", paths: ["/product/", ...productPages.map((page) => productHref(page.slug))] },
+                { label: "Product", paths: ["/product/", ...productPages.map((page) => productHref(page.slug)), "/where-it-runs/", "/os/"] },
                 // Guides sit above Compare: they answer what a reader asks before knowing this product exists.
                 { label: "Guides", paths: [guidesHref(""), ...guidePages.map((page) => guidesHref(page.slug))] },
                 { label: "Compare", paths: [compareHref(""), ...comparePages.map((page) => compareHref(page.slug))] },

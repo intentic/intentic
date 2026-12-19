@@ -1,13 +1,9 @@
 ---
 import AppIcon from "./AppIcon.astro";
 import { githubStars } from "@intentic/astro-integrations";
-import { developersHref } from "@intentic/site-content/developers";
-import { referenceHref } from "@intentic/site-content/reference";
 import { compareFamilies, compareHref, comparePages } from "@intentic/site-content/compare";
-import { docsDestinations } from "@intentic/site-content/docs";
-import { guidePages, guidesHref } from "@intentic/site-content/guides";
-import { productHref, productPages } from "@intentic/site-content/product";
-import { APP_URL, discordUrl, githubIssuesUrl, githubReleasesUrl, githubUrl, ORG_NAME, ORG_TAGLINE } from "@intentic/site-content/site";
+import { navEntries } from "@intentic/site-content/nav";
+import { APP_URL, discordUrl, githubIssuesUrl, githubUrl, ORG_NAME, ORG_TAGLINE } from "@intentic/site-content/site";
 import { formatStars, starsPhrase } from "../lib/stars";
 import DiscordIcon from "./DiscordIcon.astro";
 import ExternalIcon from "./ExternalIcon.astro";
@@ -17,72 +13,34 @@ const year = 2026;
 // The bar's read, one per build; null leaves the mark alone.
 const stars = await githubStars();
 
-/* The five columns, as data. */
-const columns: { label: string; links: { href: string; label: string; external?: boolean }[] }[] = [
+type FooterLink = { href: string; label: string; external?: boolean };
+
+/* THE COLUMNS ARE THE BAR'S MENUS, read from the same data (nav.ts), so a page is called one thing at the top of the
+   site and at its foot. A menu's column is its rows and then its foot action; the bar's plain links (Pricing, About)
+   join the column they belong to, and Company holds what is about the people rather than the product. */
+const menu = (label: string): FooterLink[] => {
+    const entry = navEntries.find((candidate) => candidate.label === label);
+    if (entry?.type !== "menu") {
+        return [];
+    }
+    const rows = entry.sections.flatMap((section) => section.items).map(({ href, label: name, external }) => ({ href, label: name, external }));
+    return entry.action ? [...rows, { href: entry.action.href, label: entry.action.label, external: entry.action.external }] : rows;
+};
+
+const columns: { label: string; links: FooterLink[] }[] = [
+    { label: "Product", links: [...menu("Product"), { href: "/pricing/", label: "Pricing" }] },
+    { label: "Docs", links: menu("Docs") },
+    { label: "Developers", links: menu("Developers") },
+    { label: "Resources", links: menu("Resources") },
     {
-        label: "Features",
-        links: productPages.map((page) => ({ href: productHref(page.slug), label: page.navLabel })),
-    },
-    {
-        // The four destinations, not the tree: the same list the top bar carries, and for the same reason:
-        // this column was every docs page, so it grew a row per page written and stood three times the height
-        // of its neighbours. A footer column is a shortcut, and nineteen shortcuts is a table of contents.
-        label: "Docs",
+        label: "Company",
         links: [
-            ...docsDestinations.map((destination) => ({ href: destination.href, label: destination.label })),
-            { href: githubReleasesUrl, label: "Release notes", external: true },
-        ],
-    },
-    {
-/* The authoring book, named page by page rather than shelf by shelf: the opposite of the column above, on purpose. */
-        label: "Developers",
-        links: [
-            { href: developersHref(""), label: "Extension API" },
-            { href: developersHref("build"), label: "Build an extension" },
-            { href: developersHref("publish"), label: "Publish & registries" },
-            { href: developersHref("manifest"), label: "Manifest reference" },
-/* The wire API's sitewide row, pointing OUT of this column into its own book. */
-            { href: referenceHref(""), label: "Sandbox API reference" },
-        ],
-    },
-    {
-/* The guides, named one by one rather than as a single hub row. */
-        label: "Guides",
-        links: [
-            { href: guidesHref(""), label: "All guides" },
-            ...guidePages.map((page) => ({ href: guidesHref(page.slug), label: page.navLabel })),
-        ],
-    },
-    {
-        label: "Resources",
-        links: [
-            { href: APP_URL, label: "Open the app", external: true },
-            // Directly under "Open the app", and worded to rhyme with it, because they are the same app
-            // reached two ways rather than two products, which is the one thing a reader weighing an
-            // installer against a browser needs to know. This is also the sitewide home of the download
-            // page: it is deliberately not in the top bar (see nav.ts for why).
-            { href: "/download/", label: "Download the app" },
-            // …and the question BEFORE both of those: which machine any of this runs on. It sits with them
-            // rather than in Docs because it is a decision, not a reference, and it is out of the top bar for
-            // the reason the download page is (nav.ts): a permanent tab beside "Create your workspace" offers
-            // two openings where there is one.
-            { href: "/where-it-runs/", label: "Where it runs" },
-            { href: "/os/", label: "Intentic OS" },
-            { href: "/changelog/", label: "Changelog" },
-            // Beside the changelog, which is the pair a reader is choosing between: what shipped, and what
-            // we think. Both are rows of the bar's Resources menu too.
-            { href: "/blog/", label: "Blog" },
-            { href: "/pricing/", label: "Pricing" },
-            { href: "/benchmarks/", label: "Benchmarks" },
-            { href: "/facts/", label: "Facts" },
-            { href: "/about/", label: "About the creator" },
-            { href: githubUrl, label: "GitHub", external: true },
-            // Directly under Issues, because the two are one decision made twice a day: a question goes to
-            // Discord and a bug goes to Issues, and a reader choosing between them should not have to hunt
-            // for the second option in a different column.
-            { href: discordUrl, label: "Discord community", external: true },
-            { href: githubIssuesUrl, label: "Issues", external: true },
+            { href: "/about/", label: "About" },
             { href: "/#faq", label: "FAQ" },
+            { href: githubUrl, label: "GitHub", external: true },
+            // Beside GitHub, because a bug goes to Issues and a question to Discord (Resources' Community row).
+            { href: githubIssuesUrl, label: "Issues", external: true },
+            { href: APP_URL, label: "Sign in", external: true },
         ],
     },
 ];

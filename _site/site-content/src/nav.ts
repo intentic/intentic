@@ -1,16 +1,17 @@
 import { BENCHMARKS_PATH } from "./benchmarks";
 import { comparePages, compareHref } from "./compare";
-import { developersDestinations } from "./developers";
+import { developersDestinations, developersHref } from "./developers";
 import { docsDestinations, docsHref } from "./docs";
 import { guidePages, guidesHref } from "./guides";
 import type { ShotImage } from "./landing";
-import { productHref, productPages } from "./product";
+import { productHref, productPages, runOptions, WHERE_IT_RUNS_PATH } from "./product";
 import { referenceDestinations, referenceHref } from "./reference";
 import { DEMO_PATH, discordUrl } from "./site";
 
 // Site navigation as data: one source for the bar, phone overlay and footer menus. The bar holds only the buyer's path
-// (Features, Docs, Resources, Pricing, About); everything for a builder lives in Developers. Compare is a Resources
-// row, not a tab; Download is deliberately omitted, since the app is not a separate way in.
+// (Product, Docs, Resources, Pricing, About); everything for a builder lives in Developers. Compare is a Resources
+// row, not a tab. Download is not a tab of its own: it is one of the four machines under Product, "Where it runs",
+// beside the cloud, a server and Intentic OS, because those are the one decision a reader makes before signing in.
 
 export interface MenuItem {
     label: string;
@@ -30,6 +31,9 @@ export interface MenuSection {
     /** Absent for a single-shelf menu, where the rows are the grouping and a header would just repeat the trigger. */
     label?: string;
     items: MenuItem[];
+    /** "strip": a row of small tiles across the panel's foot, under the rows and their preview, rather than a column.
+     *  For a short set of peers the reader picks between (Product's four machines). The phone sheet lists it as rows. */
+    shape?: "strip";
 }
 
 export type NavEntry =
@@ -44,7 +48,7 @@ export type NavEntry =
       }
     | { type: "link"; label: string; href: string; prefix: string; external?: boolean };
 
-// Feature pages as menu rows, one column, no group labels; each row's label is its page's navLabel, not its slug.
+// Feature pages as menu rows, one column; each row's label is its page's navLabel, not its slug.
 // Every row carries a shot (even Automations' diagram), so the preview rail never falls back to the row above's picture.
 const productItems = (): MenuItem[] =>
     productPages.map((page) => {
@@ -61,12 +65,19 @@ const productItems = (): MenuItem[] =>
 
 export const navEntries: NavEntry[] = [
     {
-        // Named "Features", not "Product": the copy is open source, not a vendor's script. Label and path now agree.
+        // One product, two questions about it: what it does, and which machine it runs on. Singular on purpose: a
+        // "Products" menu would promise a suite, and the four machines are one workspace run four ways.
         type: "menu",
-        label: "Features",
-        prefixes: ["/features"],
-        // Extension gallery is a Developers row, not here; no destination sits in two neighbouring menus.
-        sections: [{ items: productItems() }],
+        label: "Product",
+        prefixes: ["/features", WHERE_IT_RUNS_PATH, "/download", "/os"],
+        sections: [
+            { label: "What it does", items: productItems() },
+            {
+                label: "Where it runs",
+                shape: "strip",
+                items: runOptions.map((option) => ({ label: option.label, href: option.href, description: option.blurb, icon: option.icon })),
+            },
+        ],
         action: { label: "Try the demo workspace", href: DEMO_PATH },
     },
     {
@@ -89,7 +100,7 @@ export const navEntries: NavEntry[] = [
                     {
                         label: "Guides",
                         href: guidesHref(""),
-                        description: "Asked before you find us",
+                        description: "Questions people ask about coding agents",
                         icon: "guides",
                         covers: [guidesHref(""), ...guidePages.map((page) => guidesHref(page.slug))],
                     },
@@ -129,7 +140,8 @@ export const navEntries: NavEntry[] = [
                 ],
             },
         ],
-        action: { label: "The blog by RSS", href: "/blog/rss.xml", external: true },
+        // A page, not a file: the one-page answer to what intentic is, costs and runs on.
+        action: { label: "intentic, in facts", href: "/facts/" },
     },
     // Everything for someone building on intentic; API and gallery are one row each, with their own rail on /api/.
     {
@@ -153,10 +165,18 @@ export const navEntries: NavEntry[] = [
                         description: "What people have published",
                         icon: "extensions",
                     },
+                    // The protocol sandboxes publish to each other with. A spec with a status, so it sits with what a
+                    // builder reads, not under Product, until a reader can use it end to end.
+                    {
+                        label: "Network protocol",
+                        href: docsHref("network"),
+                        description: "How sandboxes publish to each other",
+                        icon: "network",
+                    },
                 ],
             },
         ],
-        action: { label: "Download the OpenAPI document", href: `${referenceHref("")}openapi.json` },
+        action: { label: "Build an extension", href: developersHref("build") },
     },
     // Highest-intent click on a dev-tool site; a visitor who finds no pricing link assumes it's hidden.
     {

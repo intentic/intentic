@@ -2,7 +2,7 @@ import { compareHref } from "./compare";
 import { docsHref } from "./docs";
 import { compareLink, type GuidePage, guidesHref } from "./guides-model";
 import { phoneGuide } from "./guides-phone";
-import { productHref } from "./product";
+import { productHref, WHERE_IT_RUNS_PATH } from "./product";
 
 export * from "./guides-model";
 
@@ -256,7 +256,7 @@ export const guidePages: GuidePage[] = [
             },
         ],
         related: [
-            { label: "Host agent work", href: productHref("host") },
+            { label: "Where it runs", href: WHERE_IT_RUNS_PATH },
             { label: "Your own machine, in the docs", href: docsHref("your-machine") },
             { label: "Automations", href: docsHref("automations") },
             { label: "Background agents on your own hardware", href: guidesHref("self-hosted-background-coding-agents") },
@@ -601,7 +601,7 @@ export const guidePages: GuidePage[] = [
             },
         ],
         related: [
-            { label: "Host agent work", href: productHref("host") },
+            { label: "Where it runs", href: WHERE_IT_RUNS_PATH },
             { label: "Your own machine, in the docs", href: docsHref("your-machine") },
             { label: "Which models it uses", href: docsHref("models") },
             { label: "Self-hosting instead of Claude Code on the web", href: guidesHref("self-hosted-alternative-to-claude-code-on-the-web") },
@@ -881,7 +881,7 @@ export const guidePages: GuidePage[] = [
         related: [
             { label: "Where your code goes", href: guidesHref("where-your-code-goes-with-cloud-coding-agents") },
             { label: "Agents that persist", href: guidesHref("keep-a-coding-agent-running-after-you-close-your-laptop") },
-            { label: "Host agent work", href: productHref("host") },
+            { label: "Where it runs", href: WHERE_IT_RUNS_PATH },
             { label: "Quickstart", href: docsHref("quickstart") },
             { label: "intentic vs cloud agents", href: compareHref("cloud-agents") },
             { label: "intentic vs Codex", href: compareHref("codex") },

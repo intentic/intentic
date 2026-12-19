@@ -1,6 +1,6 @@
 import type { ProviderBrand } from "@intentic/constants";
 
-import { productHref } from "./product";
+import { productHref, WHERE_IT_RUNS_PATH } from "./product";
 
 export interface LandingFact {
     title: string;
@@ -86,7 +86,7 @@ export interface LandingContent {
         pitch: HeroPitch;
         demo: HeroDemo;
     };
-    // Same five rows as the Features menu; no `sub` (showcase). Its old branch claim now closes `workspace`.
+    // The Product menu's four features, then where it runs; no `sub` (showcase). Its old branch claim now closes `workspace`.
     verbs: Omit<LandingSectionIntro, "sub" | "heading"> & { heading?: string; items: VerbTourItem[]; cta: string };
     workspace: LandingSectionIntro & { comparison: WorkspaceComparison };
     economics: LandingSectionIntro & { accounts: { name: string; logo: ProviderBrand; detail: string }[]; points: string[] };
@@ -145,7 +145,8 @@ export const landingContent: LandingContent = {
             note: "The real app, live, on a recorded workspace. Approve a plan, answer an agent, read a diff.",
         },
     },
-    // Five rows, one screenful each, order matches the Features menu; Automations draws a diagram, not a screenshot.
+    // Five rows, one screenful each: the Product menu's four features in its order, then the hub of the four machines.
+    // Automations draws a diagram, not a screenshot.
     verbs: {
         eyebrow: "What you do",
         // One eyebrow ("Why a workspace" style); no heading below, the verbs and screenshots carry it.
@@ -190,8 +191,8 @@ export const landingContent: LandingContent = {
                 },
             },
             {
-                label: "Self-hosting",
-                href: productHref("host"),
+                label: "Where it runs",
+                href: WHERE_IT_RUNS_PATH,
                 line: "Move the workspace to a server so it runs without your laptop, and invite your team into the same one.",
                 shot: {
                     name: "stage-host",

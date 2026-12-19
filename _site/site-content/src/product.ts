@@ -1,6 +1,9 @@
+import { FREE_TIER, PAID_TIERS } from "@intentic/constants";
+import { hosted } from "./hosted";
 import type { ShotImage } from "./landing";
+import { APP_URL, HOSTED_START_URL } from "./site";
 
-// Feature pages: one per slug (run, connect, automate, review, host); the nav label is a separate, value-first
+// Feature pages: one per slug (run, connect, automate, review); the nav label is a separate, value-first
 // string, decoupled from the slug and the URL on purpose. Every `src` is a real screenshot from
 // `_tools/e2e/shots/capture.mts`; a diagram appears only where no honest screenshot exists.
 
@@ -330,86 +333,86 @@ export const productPages: ProductPage[] = [
             datePublished: PUBLISHED,
         },
     },
-    {
-        slug: "host",
-        navLabel: "Self-hosting",
-        menuBlurb: "Self-hosted",
-        icon: "self-hosting",
-        heading: "Host the work. Keep control.",
-        sub: "A sandbox is a Docker container on any machine; on a server, agents work while your laptop is off.",
-        menuShot: {
-            name: "menu-host",
-            alt: "The Devices page: a Windows desktop, an Ubuntu build server and a Mac, each live, with the sandboxes they run.",
-        },
-        hero: {
-            name: "stage-host",
-            alt: "The Devices page: the three machines this account's sandboxes run on, a Windows desktop, an Ubuntu build server with 128 GiB and 32 cores, and a Mac, each live, with the sandboxes each one runs and the ports it mirrors to localhost.",
-            frame: "browser",
-            label: "acme-shop · /sandbox/devices",
-        },
-        facts: [
-            { value: "No code", label: "the platform stores no source, prompts or credentials" },
-            { value: "MIT", label: "all of intentic is open source, platform included" },
-            { value: "No open ports", label: "the sandbox makes a private outbound connection" },
-        ],
-        blocks: [
-            {
-                title: "Self-hosted",
-                body: "A private tunnel connects your browser to the sandbox. On a server, it keeps running without you.",
-                figure: "ownership",
-            },
-            {
-                title: "You control what is installed",
-                body: "A Dockerfile defines the sandbox's installed software. The agent can propose a change, but it waits for your approval before applying it.",
-                shot: {
-                    name: "sandbox-environment",
-                    alt: "The sandbox's Environment section: an agent's change to its Dockerfile awaiting review, adding an ImageMagick install, with Approve and Reject above the diff.",
-                    frame: "browser",
-                    label: "acme-shop · /sandbox/environment",
-                },
-            },
-            {
-                title: "Make the environment reproducible",
-                body: "Download its live shape as sandbox.toml: repository remotes, connection shapes, secret names, the approved overlay and non-default agent settings. Commit it, compare another sandbox for drift, or seed a fleet without exporting a credential or transcript.",
-                bullets: [
-                    "Definitions are deterministic TOML derived from the live sandbox, never a stale second copy",
-                    "Applying one is preview-first: overlays wait for the new owner's approval and connections wait for authentication",
-                ],
-            },
-            {
-                title: "See usage where it happens",
-                body: "The sandbox records the tokens and cost of each turn. The usage stays in your own ledger because the AI account is yours.",
-                shot: {
-                    name: "sandbox-spend",
-                    alt: "The sandbox Usage tab: a month of spend per day, stacked by Claude Code and Codex, with the cost broken down by model and by the agent that spent it.",
-                    frame: "browser",
-                    label: "acme-shop · /sandbox/usage",
-                },
-            },
-            {
-                title: "What the platform actually holds",
-                body: "It stores your identity, sandbox URL and teammate access. It does not store your code, keys or transcripts.",
-                figure: "platform-boundary",
-            },
-            {
-                title: "One sandbox, several people",
-                body: "The owner installs the tools; invited teammates share the sandbox, each signed in as themselves.",
-                bullets: [
-                    "Invite people by email. The sandbox enforces their access, not just the interface.",
-                    "Teammates can chat, work, review and open the web apps running in the sandbox.",
-                    "Removing someone's access takes effect immediately.",
-                ],
-                figure: "sharing",
-            },
-        ],
-        guide: { slug: "where-your-code-goes-with-cloud-coding-agents", question: "Where does your code go when you use a cloud coding agent?" },
-        meta: {
-            title: "Self-hosted coding agents on a server you own · intentic",
-            description:
-                "Run the sandbox on a server you own. You approve installed software, connect through a private tunnel and keep usage data in the sandbox.",
-            datePublished: PUBLISHED,
-        },
-    },
 ];
 
 export const productPage = (slug: string): ProductPage | undefined => productPages.find((page) => page.slug === slug);
+
+// THE FOUR MACHINES a workspace can run on, as data: one source for the Product menu's strip, the footer and the
+// /where-it-runs/ hub, so a name or a price cannot say one thing in the bar and another on the page. Each option
+// answers the same four questions in the same order, which is what lets the hub set them side by side.
+
+export const WHERE_IT_RUNS_PATH = "/where-it-runs/";
+
+/** The setup screen opened on "a machine of mine": it hands out the one-line command with a setup code in it. */
+export const MINE_SETUP_URL = `${APP_URL}/setup?machine=mine`;
+
+export type RunOptionId = "cloud" | "desktop" | "server" | "os";
+
+export interface RunOption {
+    id: RunOptionId;
+    /** Its name in the menu, the footer and the hub's column head. */
+    label: string;
+    /** The menu tile's second line: a few words, the one thing that sets it apart. */
+    blurb: string;
+    /** Glyph key (site/src/lib/navIcons.ts). */
+    icon: string;
+    /** Where the menu sends a reader to read about it. */
+    href: string;
+    /** The hub's answers, one per row. */
+    whose: string;
+    cost: string;
+    asks: string;
+    away: string;
+    start: { label: string; href: string };
+}
+
+export const runOptions: readonly RunOption[] = [
+    {
+        id: "cloud",
+        label: "Cloud sandbox",
+        blurb: "No install",
+        icon: "cloud",
+        href: `${WHERE_IT_RUNS_PATH}#cloud`,
+        whose: "Our servers",
+        cost: `Free for ${FREE_TIER.monthlyHours} hours a month. Bigger machines from $${PAID_TIERS[0]?.priceUsd}.`,
+        asks: "A sign-in. No card for the free machine.",
+        away: `Yes. It sleeps after ${hosted.idleStopMinutes} idle minutes.`,
+        start: { label: "Start a cloud sandbox", href: HOSTED_START_URL },
+    },
+    {
+        id: "desktop",
+        label: "Desktop app",
+        blurb: "Windows, Linux",
+        icon: "desktop",
+        href: "/download/",
+        whose: "Your laptop or desktop",
+        cost: "Free. No hour limit.",
+        asks: "An installer. It offers to install Docker if it is missing. On a Mac, one pasted command.",
+        away: "Only while the computer is awake.",
+        start: { label: "Download the app", href: "/download/" },
+    },
+    {
+        id: "server",
+        label: "Your server",
+        blurb: "One command",
+        icon: "server",
+        href: `${WHERE_IT_RUNS_PATH}#server`,
+        whose: "A server you own or rent",
+        cost: "Free. No hour limit.",
+        asks: "One pasted command. It installs Docker if it is missing.",
+        away: "Yes.",
+        start: { label: "Get the command", href: MINE_SETUP_URL },
+    },
+    {
+        id: "os",
+        label: "Intentic OS",
+        blurb: "A spare PC",
+        icon: "os",
+        href: "/os/",
+        whose: "A spare PC, given over to it",
+        cost: "Free. No hour limit.",
+        asks: "A USB stick. Installing erases the machine's disk.",
+        away: "Yes.",
+        start: { label: "Get Intentic OS", href: "/os/" },
+    },
+];
