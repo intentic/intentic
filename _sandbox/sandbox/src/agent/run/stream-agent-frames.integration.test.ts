@@ -141,7 +141,7 @@ test("a clean turn streams every frame once, stamps the ones that name an accoun
     const stamp = { account: "default", actor: "ada@example.com" };
     expect(frames).toStrictEqual([
         MAIN_TREE_OPENING_PREAMBLE,
-        { kind: "session", sessionId: "s-clean", ...stamp },
+        { kind: "session", sessionId: "s-clean", ...stamp, provider: "claude" },
         { kind: "delta", text: "Looking." },
         { kind: "text_end" },
         edit,
@@ -273,7 +273,7 @@ test("a spent allowance naming its reset is held whole, filed as a limit, and re
     const stamp = { account: "default", actor: "ada@example.com" };
     expect(frames).toStrictEqual([
         MAIN_TREE_OPENING_PREAMBLE,
-        { kind: "session", sessionId: "s-limit", ...stamp },
+        { kind: "session", sessionId: "s-limit", ...stamp, provider: "claude" },
         { kind: "rate_limit_info", status: "rejected", resetsAt: 1_900_000_000, ...stamp },
         {
             kind: "error",
@@ -399,7 +399,7 @@ test("an outage goes out as the breaker's retry frame, and remembers the session
 
     expect(frames).toStrictEqual([
         MAIN_TREE_OPENING_PREAMBLE,
-        { kind: "session", sessionId: "s-outage", account: "default" },
+        { kind: "session", sessionId: "s-outage", account: "default", provider: "claude" },
         {
             kind: "error",
             code: "provider-outage",
@@ -452,7 +452,7 @@ test("a refused credential is promised a re-mint and held for it, unless the tur
 
     expect(frames).toStrictEqual([
         MAIN_TREE_OPENING_PREAMBLE,
-        { kind: "session", sessionId: "s-token", account: "default" },
+        { kind: "session", sessionId: "s-token", account: "default", provider: "claude" },
         { kind: "error", code: "claude-token-refused", message: "401 invalid bearer token", account: "default", autoResume: "scheduled" },
         { kind: "done" },
     ]);
@@ -565,7 +565,7 @@ test("a stopped turn's error frames never reach the stream, and the ledger calls
 
     expect(frames).toStrictEqual([
         MAIN_TREE_OPENING_PREAMBLE,
-        { kind: "session", sessionId: "s-cancel", account: "default" },
+        { kind: "session", sessionId: "s-cancel", account: "default", provider: "claude" },
         { kind: "delta", text: "working" },
         { kind: "done" },
     ]);
@@ -609,7 +609,7 @@ test("a routed runtime's readings are re-measured, the cache clock dropped, and 
         // Planning's own notes, disclosed before the runtime says anything: where its files live and what runs after it
         // lands. No spawning note: Codex reaches the daemon's subagents server over the door, which carries its own words.
         MAIN_TREE_OPENING_PREAMBLE,
-        { kind: "session", sessionId: "thread-1", ...stamp },
+        { kind: "session", sessionId: "thread-1", ...stamp, provider: "codex" },
         { kind: "delta", text: "on it" },
         { kind: "text_end" },
         edit,

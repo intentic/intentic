@@ -502,6 +502,7 @@
             "signedOut": "Déconnecté",
             "providerDown": "Fournisseur en panne",
             "modelUnavailable": "Modèle indisponible",
+            "keyRefused": "Clé refusée",
             "contextFull": "Contexte plein",
             "updateNeeded": "Mise à jour requise",
             "flagged": "Signalé",
@@ -4052,6 +4053,7 @@
             "signedOut": "Le fournisseur n'accepte plus la connexion de ce compte.",
             "outage": "Le fournisseur n'a pas répondu.",
             "model": "Ce modèle n'est pas disponible pour ce compte.",
+            "key": "La clé API de ce chat a été refusée.",
             "contextFull": "La conversation est trop longue pour ce modèle.",
             "update": "Le moteur d'agent installé est trop ancien pour ce modèle.",
             "flagged": "Les garde-fous du modèle ont signalé ce tour.",
@@ -4317,6 +4319,7 @@
             "trialReviewChanges": "Voir les changements ({count} fichier) | Voir les changements ({count} fichiers)",
             "continueOtherModel": "Continuer avec un autre modèle",
             "continueOn": "Continuer sur {where}",
+            "sendAgainOn": "Renvoyer sur {where}",
             "privacyOthersLetThrough": "Le propriétaire, une personne ayant l’accès complet ou une personne qui gère le Bouclier de confidentialité peuvent le laisser passer."
         },
         "shieldedWords": {

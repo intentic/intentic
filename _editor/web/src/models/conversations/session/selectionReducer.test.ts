@@ -14,6 +14,8 @@ const WORLD: PickWorld = {
     // Codex was last picked on the Claude Code loop; every other provider on its own.
     rememberedHarness: (provider) => (provider === `codex` ? `claude-code` : `native`),
     defaults: () => ({ provider: `claude`, picked: undefined, harness: `native`, effort: `high`, thinking: true, auto: false }),
+    // An Anthropic key is filed under Claude, whose catalog spells Opus 5.5 with its date.
+    modelOnKeySignIn: (from, to, model) => (from === `endpoint/anthropic` && to === `claude` && model === `claude-opus-5-5` ? `claude-opus-5-5-20261201` : undefined),
 };
 const LIVE: PickWorld = { ...WORLD, streaming: true, generating: true };
 // A turn parked on a card: live, and not generating.
@@ -364,6 +366,27 @@ describe(`the session`, () => {
             selection: { ...picked, accountPicked: false },
             effects: { session: ranThere },
         });
+    });
+
+    // 2026-12-19: the daemon moved a chat off its Anthropic key, out of credit, onto the Claude sign-in with the same
+    // model; the composer stayed on the key and the next message went back to it, refused again.
+    it(`follows the daemon's move off a refused API key onto the sign-in it is filed under, with the same model`, () => {
+        const onKey: Selection = { ...SENT, provider: `endpoint/anthropic`, model: `claude-opus-5-5`, account: undefined };
+        const keySession: SessionRef = { id: `s-key`, provider: `endpoint/anthropic`, account: undefined, harness: `native` };
+        const moved: SessionRef = { id: `s-moved`, provider: `claude`, account: `home`, harness: `native` };
+
+        expect(reduceSelection(onKey, { kind: `bindSession`, session: moved }, { ...WORLD, session: keySession })).toEqual({
+            selection: { ...onKey, provider: `claude`, harness: `native`, account: `home`, model: `claude-opus-5-5-20261201`, modelSeeded: false },
+            effects: { session: moved },
+        });
+        // The same session read again after the person picked the key back: their pick stands.
+        expect(reduceSelection(onKey, { kind: `bindSession`, session: moved }, { ...WORLD, session: moved }).selection).toBe(onKey);
+        // A session on any provider the key is not filed under, or a model the sign-in does not list, is not taken.
+        expect(reduceSelection(onKey, { kind: `bindSession`, session: { ...moved, provider: `codex` } }, WORLD).selection).toBe(onKey);
+        const otherModel = { ...onKey, model: `claude-haiku-9` };
+        expect(reduceSelection(otherModel, { kind: `bindSession`, session: moved }, WORLD).selection).toBe(otherModel);
+        // Nor on a chat another box holds.
+        expect(reduceSelection(onKey, { kind: `bindSession`, session: moved }, { ...WORLD, local: false }).selection).toBe(onKey);
     });
 
     it(`follows the daemon's session again once the pick has run`, () => {

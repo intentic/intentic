@@ -42,6 +42,8 @@ const HANDLED_FAILURE_CODES: ReadonlySet<string> = new Set([
     "account-not-verified",
     // Filed against the model (model-refusals.json); happens once, since the picker stops offering it after.
     "model-unavailable",
+    // Kept as the conversation's ending, so its next turn moves onto the sign-in the key is filed under (key-move.ts).
+    "key-refused",
     // The provider's classifier, not this sandbox: held for a person with the vendor's own words.
     "safeguard-flagged",
 ]);
@@ -72,12 +74,10 @@ export interface FailureContext {
     readonly childRerunHorizonMs?: number | undefined;
     // Whether this turn re-ran a held one, its session carried onto another account than the one it was held on.
     readonly carriedOff?: boolean | undefined;
-    // The way on this turn kept from the held turn it took the place of, for a refusal that runs nothing to keep in turn
-    // (handoff-way.ts keptHandoffOf).
+    // The way on this turn kept from the held turn it replaced, for a refusal that runs nothing to keep in turn (handoff-way.ts keptHandoffOf).
     readonly keptHandoff?: HandoffOffer | undefined;
-    // Held at the door for a spent allowance (spent-door.ts): no request went out, so nothing is filed against the
-    // provider (the records already say it, and a refusal filed now would only push its reopening out), and the
-    // session is as the last turn left it.
+    // Held at the door for a spent allowance (spent-door.ts): no request went out, so nothing is filed against the provider
+    // (the records already say it, and a refusal filed now would only push its reopening out), and the session is as the last turn left it.
     readonly door?: boolean | undefined;
     // The stored Claude credential a refusal of it would re-mint and re-run the turn on; undefined when none would be.
     readonly remint: HeldTurn["remint"];

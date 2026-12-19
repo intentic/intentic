@@ -41,6 +41,18 @@ export const releaseOf = (id: string): ModelRelease => {
     };
 };
 
+/**
+ * The id `options` lists for the same release as `model`: the same id, else the same family and version under that
+ * catalog's own spelling. How one model is found on another provider that serves it (an API key's sign-in, key-move.ts).
+ */
+export const sameRelease = (options: readonly string[], model: string): string | undefined => {
+    if (options.includes(model)) {
+        return model;
+    }
+    const version = releaseOf(model).version.join(".");
+    return options.find((option) => familyOf(option) === familyOf(model) && releaseOf(option).version.join(".") === version);
+};
+
 // Newest first. A missing component reads as -1, so gpt-5 sorts under gpt-5.1; the date stamp breaks the rest.
 const compareRelease = (left: ModelRelease, right: ModelRelease): number => {
     for (let index = 0; index < Math.max(left.version.length, right.version.length); index += 1) {

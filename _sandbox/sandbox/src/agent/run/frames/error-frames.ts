@@ -165,18 +165,14 @@ export const retryStormFrame = (attempts: number, status: number | undefined, th
 // authenticate. API Error: 403 You've reached your 5-hour usage limit"), and filed as the model being off the plan it hid
 // that model for a day while the window reopened in two hours, where a sibling refused by the same limit was held for the
 // reset (2026-10-17): the allowance's wording is read first, and it goes out as the spent allowance it is.
-// A key the vendor refuses outright (isDeadKeyText) is still a way on through another model, so it keeps the code, but it
-// is said as the key it is: "until the plan covers it" sent a reader whose key had been deleted looking at their plan.
+// A key the vendor refuses outright (isDeadKeyText) is the key's refusal, not the model's: "until the plan covers it" sent
+// a reader whose key had been deleted looking at their plan.
 export const modelUnavailableFrame = (model: string, refusal: string): ErrorEvent => {
     if (mentionsSpentAllowance(refusal)) {
         return { kind: "error", code: "rate_limit", message: refusal };
     }
     if (isDeadKeyText(refusal)) {
-        return {
-            kind: "error",
-            code: "model-unavailable",
-            message: `${refusal}: the vendor refused the API key this chat runs on (revoked, deleted or mistyped). Nothing here can retry past that: connect a working key, or pick another model for this chat.`,
-        };
+        return deadKeyFrame(refusal);
     }
     if (isOutOfCreditText(refusal)) {
         return keyOutOfCreditFrame(refusal);
@@ -215,14 +211,25 @@ const requestRefusedFrame = (cause: string): ErrorEvent => ({
     own: true,
 });
 
-// A key with no credit left: coded as the key it is, like a dead key, so the chat offers another model rather than a
-// Continue into the same refusal, and nothing is filed against the model, which every key's balance would hide.
-// The sandbox's own sentence (`own`), so the chat leads with the key rather than "This model is not available", with the
-// vendor's words kept in it.
+/* THE KEY, NOT THE MODEL (`key-refused`). A key out of credit, removed from its endpoint or revoked refuses every model
+   behind it alike, so nothing is filed against the model, and none of it is a model "not available to this account":
+   coded `model-unavailable` until 2026-12-19, the chat said exactly that while the same model served on the owner's
+   Claude sign-ins. Each is the sandbox's own sentence (`own`), with the vendor's words kept in it, and each names the
+   sign-in the key is filed under as a way on, which the daemon takes by itself where it has room (key-move.ts). */
+
+// A key with no credit left: no reopen to wait for, no sign-in to renew; a Continue only meets the same refusal.
 const keyOutOfCreditFrame = (refusal: string): ErrorEvent => ({
     kind: "error",
-    code: "model-unavailable",
+    code: "key-refused",
     message: `The API key this chat runs on has no credit left (${refusal.trim().replace(/[.!]+$/u, "")}). Top it up with its vendor, or pick another model for this chat.`,
+    own: true,
+});
+
+// A key the vendor refuses outright: revoked, deleted or mistyped.
+export const deadKeyFrame = (refusal: string): ErrorEvent => ({
+    kind: "error",
+    code: "key-refused",
+    message: `The vendor refused the API key this chat runs on: revoked, deleted or mistyped (${refusal.trim().replace(/[.!]+$/u, "")}). Connect a working key, or pick another model for this chat.`,
     own: true,
 });
 
@@ -230,7 +237,7 @@ const keyOutOfCreditFrame = (refusal: string): ErrorEvent => ({
 // logged in", which read as a Claude sign-in to reconnect, though there was no account to reconnect (2026-11-07).
 export const keyMissingFrame = (said: string): ErrorEvent => ({
     kind: "error",
-    code: "model-unavailable",
+    code: "key-refused",
     message: `${KEY_MISSING_SENTENCE} Add the key again, or pick another model for this chat. (${said.trim()})`,
     own: true,
 });
@@ -383,6 +390,10 @@ export const codedFailure = (frame: ErrorEvent, rules: readonly FailureRule[] = 
     // A key with no credit left, whichever loop ran it: worded as the key, never a rate limit's wait for a reopen.
     if (isOutOfCreditText(said)) {
         return keyOutOfCreditFrame(sentenceOf(said, frame.message));
+    }
+    // A key the vendor refused, whichever loop ran it: the key, never the model a rule below would read it as.
+    if (isDeadKeyText(said)) {
+        return deadKeyFrame(sentenceOf(said, frame.message));
     }
     // A template or a parameter set refusing what the request carried, whichever loop sent it: before the runtime's own
     // rules, which read a sentence naming the model (OpenCode's "Model unavailable") as the model being gone.

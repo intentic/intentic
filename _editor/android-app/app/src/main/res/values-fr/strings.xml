@@ -94,6 +94,7 @@
     <string name="agents_agent_status_needs_input">Saisie requise</string>
     <string name="agents_agent_status_no_access">Pas d’accès</string>
     <string name="agents_agent_status_signed_out">Déconnecté</string>
+    <string name="agents_agent_status_key_refused">Clé refusée</string>
     <string name="agents_agent_status_provider_down">Fournisseur en panne</string>
     <string name="agents_agent_status_model_unavailable">Modèle indisponible</string>
     <string name="agents_agent_status_settings_refused">Réglages refusés</string>
@@ -117,6 +118,7 @@
     <string name="agents_words_new">Nouveau</string>
     <string name="chat_failure_access">Le fournisseur a refusé ce compte : son forfait ou son organisation ne le permet pas.</string>
     <string name="chat_failure_signed_out">Le fournisseur n\'accepte plus la connexion de ce compte.</string>
+    <string name="chat_failure_key">La clé API de ce chat a été refusée.</string>
     <string name="chat_failure_outage">Le fournisseur n\'a pas répondu.</string>
     <string name="chat_failure_model">Ce modèle n\'est pas disponible pour ce compte.</string>
     <string name="chat_failure_settings">Le modèle a refusé les réglages que ce tour lui a envoyés.</string>

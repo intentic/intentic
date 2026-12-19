@@ -96,6 +96,7 @@
     <string name="agents_agent_status_needs_input">Czeka na dane</string>
     <string name="agents_agent_status_no_access">Brak dostępu</string>
     <string name="agents_agent_status_signed_out">Wylogowany</string>
+    <string name="agents_agent_status_key_refused">Klucz odrzucony</string>
     <string name="agents_agent_status_provider_down">Dostawca nie działa</string>
     <string name="agents_agent_status_model_unavailable">Model niedostępny</string>
     <string name="agents_agent_status_settings_refused">Ustawienia odrzucone</string>
@@ -119,6 +120,7 @@
     <string name="agents_words_new">Nowy</string>
     <string name="chat_failure_access">Dostawca odrzucił to konto: jego plan lub organizacja na to nie pozwala.</string>
     <string name="chat_failure_signed_out">Dostawca nie akceptuje już logowania tego konta.</string>
+    <string name="chat_failure_key">Klucz API, na którym działa ten czat, został odrzucony.</string>
     <string name="chat_failure_outage">Dostawca nie odpowiedział.</string>
     <string name="chat_failure_model">Ten model nie jest dostępny dla tego konta.</string>
     <string name="chat_failure_settings">Model odrzucił ustawienia, z którymi wysłano tę turę.</string>

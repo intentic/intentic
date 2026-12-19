@@ -25,6 +25,7 @@ const kindWords = () =>
     ({
         access: t(`agents.agentStatus.noAccess`),
         signedOut: t(`agents.agentStatus.signedOut`),
+        key: t(`agents.agentStatus.keyRefused`),
         outage: t(`agents.agentStatus.providerDown`),
         model: t(`agents.agentStatus.modelUnavailable`),
         settings: t(`agents.agentStatus.settingsRefused`),

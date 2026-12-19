@@ -413,6 +413,7 @@ fn failure_kind_of(code: &str) -> Option<FailureKind> {
         "codex-reauth" | "acp-auth-required" | "claude-reauth" | "claude-token-refused" => {
             SignedOut
         }
+        "key-refused" => Key,
         "claude-not-entitled"
         | "account-not-entitled"
         | "account-not-allowed"

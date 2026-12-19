@@ -7,6 +7,7 @@ import {
     isFrontierModel,
     namesThinking,
     releaseOf,
+    sameRelease,
     tierRankOf,
 } from "./model-order.js";
 
@@ -278,4 +279,12 @@ test("an id is answered with the line that put it there", () => {
 test("every line is listed once", () => {
     const families = FRONTIER_LINES.map((line) => line.family);
     expect(new Set(families).size).toBe(families.length);
+});
+
+// One model found on another provider that serves it: an API key's sign-in lists Opus under its own spelling (key-move.ts).
+test("sameRelease finds the same id, else the same family and version under the catalog's own id, else nothing", () => {
+    expect(sameRelease(["claude-opus-5-5"], "claude-opus-5-5")).toBe("claude-opus-5-5");
+    expect(sameRelease(["claude-opus-5-20260201", "claude-opus-4-5-20251101"], "claude-opus-5")).toBe("claude-opus-5-20260201");
+    expect(sameRelease(["claude-opus-5-20260201"], "claude-opus-6")).toBeUndefined();
+    expect(sameRelease(["claude-sonnet-5-5"], "claude-opus-5-5")).toBeUndefined();
 });

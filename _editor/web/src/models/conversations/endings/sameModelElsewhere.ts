@@ -1,4 +1,4 @@
-import { familyOf, releaseOf } from "@intentic/sandbox-contract/models/model-order";
+import { sameRelease } from "@intentic/sandbox-contract/models/model-order";
 import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import { providerRunnable } from "../../providers/access";
 import { keyedBeside, modelOptionsFor } from "../../providers/providerCatalog";
@@ -32,15 +32,6 @@ export interface ElsewhereFacts {
     readonly serves: (provider: AgentProvider, model: string) => boolean;
 }
 
-/** The id `options` lists for the same release as `model`: the same id, else the same family and version under that catalog's own id. */
-export const sameRelease = (options: readonly string[], model: string): string | undefined => {
-    if (options.includes(model)) {
-        return model;
-    }
-    const version = releaseOf(model).version.join(`.`);
-    return options.find((option) => familyOf(option) === familyOf(model) && releaseOf(option).version.join(`.`) === version);
-};
-
 /** The same model on the sign-in the selected key is filed under, while a turn there would be served; else undefined. */
 export const sameModelElsewhereOf = (model: string, facts: ElsewhereFacts): ModelRoute | undefined => {
     const { family } = facts;
@@ -60,3 +51,16 @@ export const sameModelElsewhere = (provider: AgentProvider, model: string): Mode
         // A key's switch lands on the sign-in's own default loop, as the picker's account rows read it (pickerAccounts.ts).
         serves: (target, same) => servesTurn(runServing({ provider: target, harness: `native`, model: same }).state),
     });
+
+/**
+ * The model a chat on the API key `from` runs as on `to` once the daemon has moved it there, where `to` is the sign-in the
+ * key is filed under (the daemon's move off a refused key, key-move.ts): the same release as the sign-in's catalog spells
+ * it, or the same id while that catalog lists nothing yet. Undefined for any other pair.
+ */
+export const modelOnKeySignIn = (from: AgentProvider, to: AgentProvider, model: string): string | undefined => {
+    if (keyedBeside(from) !== to) {
+        return undefined;
+    }
+    const options = modelOptionsFor(to).flatMap((option) => (option.helperOnly === undefined ? [option.value] : []));
+    return sameRelease(options, model) ?? (options.length === 0 ? model : undefined);
+};

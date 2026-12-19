@@ -14,6 +14,8 @@ export type FailureKind =
     | "access"
     // The account's credential is dead or missing; a reconnect fixes it.
     | "signedOut"
+    // The API key the turn ran on was refused for itself (out of credit, removed, revoked), every model behind it alike.
+    | "key"
     // The provider failed and kept failing past the retries.
     | "outage"
     // The model the turn named is not served to this account, or cannot run this kind of turn.
@@ -102,6 +104,9 @@ export const FAILURE_CODES = {
     "grok-model-invalid": { kind: "model", course: "bare" },
     "codex-model-invalid": { kind: "model", course: "bare" },
     "model-unavailable": { kind: "model", course: "door", anotherModelClears: true },
+    // The key, not the model: topping it up or adding it again fixes it, and so does the same model on the sign-in the
+    // key is filed under, which the daemon moves the conversation onto by itself where it has room (key-move.ts).
+    "key-refused": { kind: "key", course: "door", anotherModelClears: true },
     "context-window-too-small": { kind: "contextFull", course: "door", anotherModelClears: true },
     "model-helper-only": { kind: "model", course: "door", anotherModelClears: true },
     // The endpoint the turn would run on is no longer connected. Not `repeats`: that names a wall no other model gets

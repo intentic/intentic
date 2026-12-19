@@ -13,7 +13,7 @@ test("every code the wire names has a row, and the table names no code the wire 
 });
 
 // The door course names the codes refused before the model saw a word.
-test("the codes turned away at the door are exactly the twenty-two refused before the model saw a word", () => {
+test("the codes turned away at the door are exactly the twenty-three refused before the model saw a word", () => {
     const door = codesWhere((code) => failureCourseOf(code) === "door");
     expect(door).toEqual(
         [
@@ -37,6 +37,7 @@ test("the codes turned away at the door are exactly the twenty-two refused befor
             "trial-model-unavailable",
             "trial-exhausted",
             "model-unavailable",
+            "key-refused",
             "engine-version-floor",
             "standby",
         ].toSorted(),
@@ -45,7 +46,7 @@ test("the codes turned away at the door are exactly the twenty-two refused befor
     expect(turnedAwayCode(undefined)).toBe(false);
 });
 
-test("another model clears exactly the refusals about the model, its trial or its account", () => {
+test("another model clears exactly the refusals about the model, its trial, its account or its key", () => {
     const cleared = [
         "claude-not-entitled",
         "account-not-allowed",
@@ -58,6 +59,7 @@ test("another model clears exactly the refusals about the model, its trial or it
         "trial-model-unavailable",
         "trial-exhausted",
         "model-unavailable",
+        "key-refused",
     ].toSorted();
     expect(codesWhere((code) => failureTraitsOf(code)?.anotherModelClears === true)).toEqual(cleared);
     expect(codesWhere(anotherModelClears)).toEqual(cleared);
@@ -95,6 +97,7 @@ test("every code keeps the kind the board named it by", () => {
         "codex-reauth": "signedOut",
         "claude-token-refused": "signedOut",
         "acp-auth-required": "signedOut",
+        "key-refused": "key",
         "provider-outage": "outage",
         "trial-unavailable": "outage",
         "grok-model-invalid": "model",

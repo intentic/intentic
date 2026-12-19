@@ -299,7 +299,7 @@ const accountRouteOf = async (services: TurnFactsDeps, input: RoutedTurn, entry:
 // Who a turn acts for before its conversation has recorded it: the person asking, the service it runs as. Begin records
 // both, and planning must not lean on its order.
 // `withRole` false asks what the people and services alone allow, whatever role the turn wears.
-const principalsOfTurn = (
+export const principalsOfTurn = (
     input: RoutedTurn,
     withRole = true,
 ): [string | undefined, readonly string[], readonly string[], { readonly id: string | undefined }] => [

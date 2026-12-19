@@ -92,6 +92,7 @@
     <string name="agents_agent_status_needs_input">Needs input</string>
     <string name="agents_agent_status_no_access">No access</string>
     <string name="agents_agent_status_signed_out">Signed out</string>
+    <string name="agents_agent_status_key_refused">Key refused</string>
     <string name="agents_agent_status_provider_down">Provider down</string>
     <string name="agents_agent_status_model_unavailable">Model unavailable</string>
     <string name="agents_agent_status_settings_refused">Settings refused</string>
@@ -115,6 +116,7 @@
     <string name="agents_words_new">New</string>
     <string name="chat_failure_access">The provider refused this account: its plan or organization does not allow it.</string>
     <string name="chat_failure_signed_out">The provider no longer accepts this account\'s sign-in.</string>
+    <string name="chat_failure_key">The API key this chat runs on was refused.</string>
     <string name="chat_failure_outage">The provider failed to answer.</string>
     <string name="chat_failure_model">This model is not available to this account.</string>
     <string name="chat_failure_settings">The model refused the settings this turn sent it.</string>

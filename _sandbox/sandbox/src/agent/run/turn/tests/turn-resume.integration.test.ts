@@ -1674,7 +1674,7 @@ test("a parked turn is rehydrated at boot: the cards go back up as they stood, a
     await cardsUp(observed, "plan");
 
     // Session frame comes first, then the card verbatim: same id and text, so a saved answer draft still matches.
-    expect(observed[0]).toEqual({ kind: "session", sessionId: "s-parked" });
+    expect(observed[0]).toEqual({ kind: "session", sessionId: "s-parked", provider: "claude" });
     expect(observed[1]).toEqual(planRequest("r-up"));
     expect(prompts).toEqual([]);
     // Re-journals through the ordinary frame loop, so a second restart rehydrates it again.

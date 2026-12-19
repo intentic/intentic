@@ -39,6 +39,7 @@ const REFUSED_OUTRIGHT: ReadonlySet<string> = new Set([
     "account-not-verified",
     "claude-not-entitled",
     "model-unavailable",
+    "key-refused",
     "trial-exhausted",
 ]);
 

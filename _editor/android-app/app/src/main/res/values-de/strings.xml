@@ -92,6 +92,7 @@
     <string name="agents_agent_status_needs_input">Eingabe nötig</string>
     <string name="agents_agent_status_no_access">Kein Zugriff</string>
     <string name="agents_agent_status_signed_out">Abgemeldet</string>
+    <string name="agents_agent_status_key_refused">Schlüssel abgelehnt</string>
     <string name="agents_agent_status_provider_down">Anbieter gestört</string>
     <string name="agents_agent_status_model_unavailable">Modell nicht verfügbar</string>
     <string name="agents_agent_status_settings_refused">Einstellungen abgelehnt</string>
@@ -115,6 +116,7 @@
     <string name="agents_words_new">Neu</string>
     <string name="chat_failure_access">Der Anbieter hat dieses Konto abgelehnt: Sein Tarif oder seine Organisation erlaubt es nicht.</string>
     <string name="chat_failure_signed_out">Der Anbieter akzeptiert die Anmeldung dieses Kontos nicht mehr.</string>
+    <string name="chat_failure_key">Der API-Schlüssel dieses Chats wurde abgelehnt.</string>
     <string name="chat_failure_outage">Der Anbieter hat nicht geantwortet.</string>
     <string name="chat_failure_model">Dieses Modell ist für dieses Konto nicht verfügbar.</string>
     <string name="chat_failure_settings">Das Modell hat die Einstellungen abgelehnt, mit denen dieser Zug gesendet wurde.</string>

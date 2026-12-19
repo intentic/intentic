@@ -1205,6 +1205,7 @@ pub enum Standing {
 pub enum FailureKind {
     Access,
     SignedOut,
+    Key,
     Outage,
     Model,
     Settings,

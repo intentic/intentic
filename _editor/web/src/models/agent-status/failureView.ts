@@ -22,6 +22,7 @@ export interface FailureView {
 const KIND_LINES = {
     access: () => t(`chat.failure.access`),
     signedOut: () => t(`chat.failure.signedOut`),
+    key: () => t(`chat.failure.key`),
     outage: () => t(`chat.failure.outage`),
     model: () => t(`chat.failure.model`),
     settings: () => t(`chat.failure.settings`),

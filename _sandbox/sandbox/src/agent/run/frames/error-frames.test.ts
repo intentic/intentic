@@ -20,9 +20,9 @@ const CODED: readonly (readonly [string, AgentErrorCode])[] = [
     ["prompt is too long: maximum context length is 200000 tokens", "context-overflow"],
     ["400 invalid_request_error: Unsupported parameter: prompt_cache_retention is not found for this model", "provider-outage"],
     // A key's prepaid credit spent (2026-11-07, two Anthropic keys): the key's wall, which another model gets past.
-    ["Credit balance is too low", "model-unavailable"],
-    ["Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits.", "model-unavailable"],
-    ["402 Insufficient Balance", "model-unavailable"],
+    ["Credit balance is too low", "key-refused"],
+    ["Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits.", "key-refused"],
+    ["402 Insufficient Balance", "key-refused"],
     // A template or a parameter set refusing what the request carried, on any loop: the settings' fault, nothing filed
     // against the model (OpenCode's own rules would read "Model unavailable" in the same body as the model being gone).
     ['Bad Request: {"error":{"message":"Jinja Exception: reasoning_effort must be one of low, medium, high"}}. Model unavailable', "request-refused"],

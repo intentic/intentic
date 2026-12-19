@@ -12,6 +12,7 @@ import type { TurnClient } from "../session/turnClient";
 import { importOrReload } from "../../../lib/staleChunk";
 import { harnessRefusedTurn } from "../../providers/computer/computerHarnesses";
 import { markNeedsReauth, providerAccounts } from "../../providers/providerAccounts";
+import { keyedBeside } from "../../providers/providerCatalog";
 
 // Maps a turn failure to what this window does, by the course the contract's failure table gives its code
 // (failure-codes.ts, the row the daemon's hold reads too): what it reloads, what it waits for, and whether the turn
@@ -167,6 +168,19 @@ export class TurnFailures {
                 // The plan does not carry the pinned model, or its endpoint is gone: the reloaded catalog repoints the picker.
                 this.reloadModels();
                 return;
+            case `key-refused`: {
+                // The key, not the model: the way on is the same model on the sign-in the key is filed under, which the
+                // daemon takes by itself where it has room (key-move.ts) and the press offers (sameModelElsewhere.ts). Its
+                // catalog is what both read the model off, so it is read now rather than when the picker next opens.
+                const signIn = keyedBeside(this.host.selection.provider.value);
+                if (signIn !== undefined) {
+                    importOrReload(
+                        () => import(`../accounts/useChat-catalog`),
+                        (chat) => chat.loadProviderModels(signIn),
+                    );
+                }
+                return;
+            }
             case `engine-version-floor`: {
                 // The old engine refused it. Where to install a newer one is all this adds, since the daemon's row can't
                 // say that; that the message is held is the row's to say.

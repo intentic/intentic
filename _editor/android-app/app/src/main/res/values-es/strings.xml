@@ -94,6 +94,7 @@
     <string name="agents_agent_status_needs_input">Pide entrada</string>
     <string name="agents_agent_status_no_access">Sin acceso</string>
     <string name="agents_agent_status_signed_out">Sesión cerrada</string>
+    <string name="agents_agent_status_key_refused">Clave rechazada</string>
     <string name="agents_agent_status_provider_down">Proveedor caído</string>
     <string name="agents_agent_status_model_unavailable">Modelo no disponible</string>
     <string name="agents_agent_status_settings_refused">Ajustes rechazados</string>
@@ -117,6 +118,7 @@
     <string name="agents_words_new">Nuevo</string>
     <string name="chat_failure_access">El proveedor rechazó esta cuenta: su plan u organización no lo permite.</string>
     <string name="chat_failure_signed_out">El proveedor ya no acepta el inicio de sesión de esta cuenta.</string>
+    <string name="chat_failure_key">Se rechazó la clave de API con la que funciona este chat.</string>
     <string name="chat_failure_outage">El proveedor no respondió.</string>
     <string name="chat_failure_model">Este modelo no está disponible para esta cuenta.</string>
     <string name="chat_failure_settings">El modelo rechazó los ajustes que le envió este turno.</string>

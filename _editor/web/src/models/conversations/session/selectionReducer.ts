@@ -123,6 +123,9 @@ export interface PickWorld {
     // chat onto Grok, whose Claude Code loop needs a login of its own.
     readonly rememberedHarness: (provider: AgentProvider) => AgentHarness;
     readonly defaults: () => SeedDefaults;
+    // The model a chat on the API key `from` runs as on `to`, where `to` is the sign-in the key is filed under; undefined
+    // for any other pair (sameModelElsewhere.ts modelOnKeySignIn).
+    readonly modelOnKeySignIn: (from: AgentProvider, to: AgentProvider, model: string) => string | undefined;
 }
 
 export type PickAction =
@@ -451,7 +454,30 @@ const REDUCERS: Reducers = {
     // A standing pick outranks it: the session reported is where the conversation RAN (the parked turn the pick was made
     // under, a record read before the move landed), not where the next turn goes. Only a new session minted on the pick
     // says a turn ran there, which honours it.
+    //
+    // One session on another provider is taken: the daemon's own move off an API key its last turn was refused on, onto
+    // the sign-in the key is filed under, with the same model (key-move.ts). Left on the key, the composer sent the
+    // person's next message back to it, refused again. Only a session new to this chat says so: the record read again
+    // later reports the same session, which must not undo a pick of the key made since.
     bindSession: (selection, { session }, world) => {
+        const keyMove = world.local && session.provider !== selection.provider && session.id !== world.session?.id;
+        const moved = keyMove ? world.modelOnKeySignIn(selection.provider, session.provider, selection.model) : undefined;
+        if (moved !== undefined) {
+            return {
+                selection: {
+                    ...selection,
+                    provider: session.provider,
+                    harness: session.harness,
+                    account: session.account,
+                    accountPicked: false,
+                    model: moved,
+                    modelSeeded: false,
+                    movedFrom: undefined,
+                    displacedModel: undefined,
+                },
+                effects: { session },
+            };
+        }
         if (!world.local || session.provider !== selection.provider || session.account === undefined) {
             return { selection, effects: { session } };
         }

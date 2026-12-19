@@ -19,7 +19,7 @@ test("a plan that lacks the model is still the model being unavailable", () => {
 // plan, 2026-11-06), and still another model's to get past.
 test("a refused API key is said as the key, not as the model being off the plan", () => {
     const frame = modelUnavailableFrame("claude-opus-5-5", "invalid x-api-key");
-    expect(frame).toMatchObject({ code: "model-unavailable" });
+    expect(frame).toMatchObject({ code: "key-refused", own: true });
     expect(frame.message).toContain("refused the API key");
     expect(frame.message).not.toContain("until the plan covers it");
 });
@@ -62,8 +62,8 @@ test.each([
 test.each([
     ["a plan without the model", "Your plan does not have access to this model.", "model-unavailable"],
     ["a model the server does not have", "model_not_found: the model `qwen3:32b` does not exist, unsupported value", "model-unavailable"],
-    ["a dead key", "invalid x-api-key", "model-unavailable"],
-    ["a spent key", "Your credit balance is too low to access the Anthropic API.", "model-unavailable"],
+    ["a dead key", "invalid x-api-key", "key-refused"],
+    ["a spent key", "Your credit balance is too low to access the Anthropic API.", "key-refused"],
     ["a spent allowance", "Failed to authenticate. API Error: 403 You've reached your 5-hour usage limit.", "rate_limit"],
 ])("%s keeps its classification", (_case, refusal, code) => {
     expect(modelUnavailableFrame("lab/m", refusal)).toMatchObject({ code });

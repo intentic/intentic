@@ -106,6 +106,14 @@ test("a decorated frame takes both rewrites, and neither touches the other's kin
     });
 });
 
+// A turn moved off a refused API key runs on the sign-in (key-move.ts): a window that asked for the key binds the session
+// it is told about to the provider it is told, not to the one it asked for.
+test("a session frame names the provider the turn ran on, and no other frame does", () => {
+    const turn = { attribution: both, provider: "claude", oauth: true };
+    expect(decorateFrame({ kind: "session", sessionId: "s-1" }, turn)).toStrictEqual({ kind: "session", sessionId: "s-1", ...both, provider: "claude" });
+    expect(decorateFrame({ kind: "usage", costUsd: 1 }, turn)).not.toHaveProperty("provider");
+});
+
 const suppressions: [string, AgentEvent, boolean, boolean][] = [
     ["an error after an abort", { kind: "error", message: "aborted" }, true, true],
     ["an error before one", { kind: "error", message: "died" }, false, false],

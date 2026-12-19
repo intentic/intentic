@@ -99,6 +99,7 @@ agents.agentStatus.edits
 agents.agentStatus.needsInput
 agents.agentStatus.noAccess
 agents.agentStatus.signedOut
+agents.agentStatus.keyRefused
 agents.agentStatus.providerDown
 agents.agentStatus.modelUnavailable
 agents.agentStatus.settingsRefused
@@ -122,6 +123,7 @@ chat.chatHeld.scheduled
 agents.words.new
 chat.failure.access
 chat.failure.signedOut
+chat.failure.key
 chat.failure.outage
 chat.failure.model
 chat.failure.settings

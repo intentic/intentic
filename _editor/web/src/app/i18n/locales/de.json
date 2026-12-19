@@ -502,6 +502,7 @@
             "signedOut": "Abgemeldet",
             "providerDown": "Anbieter gestört",
             "modelUnavailable": "Modell nicht verfügbar",
+            "keyRefused": "Schlüssel abgelehnt",
             "contextFull": "Kontext voll",
             "updateNeeded": "Update nötig",
             "flagged": "Markiert",
@@ -4052,6 +4053,7 @@
             "signedOut": "Der Anbieter akzeptiert die Anmeldung dieses Kontos nicht mehr.",
             "outage": "Der Anbieter hat nicht geantwortet.",
             "model": "Dieses Modell ist für dieses Konto nicht verfügbar.",
+            "key": "Der API-Schlüssel dieses Chats wurde abgelehnt.",
             "contextFull": "Die Unterhaltung ist zu lang für dieses Modell.",
             "update": "Die installierte Agent-Engine ist zu alt für dieses Modell.",
             "flagged": "Die Schutzmechanismen des Modells haben diesen Durchgang markiert.",
@@ -4317,6 +4319,7 @@
             "trialReviewChanges": "Änderungen ansehen ({count} Datei) | Änderungen ansehen ({count} Dateien)",
             "continueOtherModel": "Mit einem anderen Modell fortsetzen",
             "continueOn": "Auf {where} fortsetzen",
+            "sendAgainOn": "Erneut über {where} senden",
             "privacyOthersLetThrough": "Durchlassen können es der Eigentümer, jemand mit vollem Zugriff oder wer den Datenschutzschild verwalten darf."
         },
         "shieldedWords": {

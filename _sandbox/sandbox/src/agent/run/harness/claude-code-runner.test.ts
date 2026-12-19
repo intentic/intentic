@@ -1300,7 +1300,7 @@ test("a routed turn sent with no key is refused as the missing key, never as a s
     };
     const events = await collect(keyless, refused);
     expect(events).toContainEqual(
-        expect.objectContaining({ kind: "error", code: "model-unavailable", message: expect.stringContaining("No API key is set") }),
+        expect.objectContaining({ kind: "error", code: "key-refused", message: expect.stringContaining("No API key is set") }),
     );
     // A key that is there and refused stays the credential refusal it was.
     const keyed = { ...keyless, credential: { ...keyless.credential, authToken: "sk-ant-1" } };
@@ -1310,6 +1310,14 @@ test("a routed turn sent with no key is refused as the missing key, never as a s
             fakeQuery({ type: "assistant", session_id: "s", error: "authentication_failed", message: { content: [{ type: "text", text: said }] } }),
         ),
     ).toContainEqual(expect.objectContaining({ kind: "error", code: "claude-token-refused" }));
+    // A key the vendor refused is the key: no re-mint brings it back, and the sign-in it is filed under is the way on.
+    const dead = "Failed to authenticate. API Error: 401 invalid x-api-key";
+    expect(
+        await collect(
+            keyed,
+            fakeQuery({ type: "assistant", session_id: "s", error: "authentication_failed", message: { content: [{ type: "text", text: dead }] } }),
+        ),
+    ).toContainEqual(expect.objectContaining({ kind: "error", code: "key-refused", own: true, message: expect.stringContaining("refused the API key") }));
 });
 
 // 5xx/socket failures (server_error) and pre-retry capacity refusals (overloaded) are both coded provider-outage,

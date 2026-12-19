@@ -74,6 +74,7 @@ object CardWords {
         when (kind) {
             FailureKind.Access -> R.string.agents_agent_status_no_access
             FailureKind.SignedOut -> R.string.agents_agent_status_signed_out
+            FailureKind.Key -> R.string.agents_agent_status_key_refused
             FailureKind.Outage -> R.string.agents_agent_status_provider_down
             FailureKind.Model -> R.string.agents_agent_status_model_unavailable
             FailureKind.Settings -> R.string.agents_agent_status_settings_refused
@@ -94,6 +95,7 @@ object CardWords {
         when (kind) {
             FailureKind.Access -> R.string.chat_failure_access
             FailureKind.SignedOut -> R.string.chat_failure_signed_out
+            FailureKind.Key -> R.string.chat_failure_key
             FailureKind.Outage -> R.string.chat_failure_outage
             FailureKind.Model -> R.string.chat_failure_model
             FailureKind.Settings -> R.string.chat_failure_settings

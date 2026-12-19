@@ -501,6 +501,7 @@
             "signedOut": "Wylogowany",
             "providerDown": "Dostawca nie działa",
             "modelUnavailable": "Model niedostępny",
+            "keyRefused": "Klucz odrzucony",
             "contextFull": "Kontekst pełny",
             "updateNeeded": "Wymaga aktualizacji",
             "flagged": "Oznaczony",
@@ -4052,6 +4053,7 @@
             "signedOut": "Dostawca nie akceptuje już logowania tego konta.",
             "outage": "Dostawca nie odpowiedział.",
             "model": "Ten model nie jest dostępny dla tego konta.",
+            "key": "Klucz API, na którym działa ten czat, został odrzucony.",
             "contextFull": "Rozmowa jest za długa dla tego modelu.",
             "update": "Zainstalowany silnik agenta jest za stary dla tego modelu.",
             "flagged": "Zabezpieczenia modelu oznaczyły tę turę.",
@@ -4317,6 +4319,7 @@
             "trialReviewChanges": "Zobacz zmiany ({count} plik) | Zobacz zmiany ({count} pliki) | Zobacz zmiany ({count} plików)",
             "continueOtherModel": "Kontynuuj z innym modelem",
             "continueOn": "Kontynuuj na {where}",
+            "sendAgainOn": "Wyślij ponownie przez {where}",
             "privacyOthersLetThrough": "Przepuścić go może właściciel, ktoś z pełnym dostępem albo ktoś, kto zarządza Osłoną prywatności."
         },
         "shieldedWords": {

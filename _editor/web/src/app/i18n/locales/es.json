@@ -502,6 +502,7 @@
             "signedOut": "Sesión cerrada",
             "providerDown": "Proveedor caído",
             "modelUnavailable": "Modelo no disponible",
+            "keyRefused": "Clave rechazada",
             "contextFull": "Contexto lleno",
             "updateNeeded": "Hace falta actualizar",
             "flagged": "Marcado",
@@ -4052,6 +4053,7 @@
             "signedOut": "El proveedor ya no acepta el inicio de sesión de esta cuenta.",
             "outage": "El proveedor no respondió.",
             "model": "Este modelo no está disponible para esta cuenta.",
+            "key": "Se rechazó la clave de API con la que funciona este chat.",
             "contextFull": "La conversación es demasiado larga para este modelo.",
             "update": "El motor de agente instalado es demasiado antiguo para este modelo.",
             "flagged": "Las salvaguardas del modelo marcaron este turno.",
@@ -4317,6 +4319,7 @@
             "trialReviewChanges": "Ver cambios ({count} archivo) | Ver cambios ({count} archivos)",
             "continueOtherModel": "Continuar con otro modelo",
             "continueOn": "Continuar en {where}",
+            "sendAgainOn": "Reenviar en {where}",
             "privacyOthersLetThrough": "Pueden dejarlo pasar el propietario, alguien con acceso total o quien gestione el Escudo de privacidad."
         },
         "shieldedWords": {

@@ -84,6 +84,9 @@ export const AgentErrorCodeSchema = z.enum([
     // or the template arguments it was handed, a value outside a parameter's set. Nothing is filed against the model,
     // and sending the same request again fails the same way until those parameters change.
     "request-refused",
+    // The API key the turn runs on was refused for itself (out of credit, removed, revoked), whatever model it named:
+    // nothing is filed against the model, and the sign-in the key is filed under serves it where it has room (key-move.ts).
+    "key-refused",
     // The privacy shield is on, the provider is untrusted, and the runtime is one it cannot read by content at
     // all (an ACP agent, Pi), refused before sending; the words wait for a covered provider.
     "privacy-unshielded",
@@ -139,6 +142,7 @@ export const AgentEventSchema = z.discriminatedUnion("kind", [
         kind: z.literal("session"),
         sessionId: z.string(),
         account: z.string().optional().describe("Which stored account this session belongs to, as the daemon resolved it for the turn."),
+        provider: z.string().optional().describe("The provider the turn ran on: the sign-in, for a turn moved off a refused API key."),
     }),
     // Where an isolated turn stands: worktree branch and the root repo's base sha, repeated each emission. `unenforced`
     // marks a degraded container rewriting tool paths; `sync` reports a mid-turn rebase.

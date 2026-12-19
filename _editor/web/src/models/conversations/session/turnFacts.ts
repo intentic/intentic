@@ -103,7 +103,7 @@ const FACTS: { readonly [K in TurnFact["kind"]]: FactConsequence<K> } = {
             conversation.agentTerminal.value = undefined;
             conversation.agentBrowser.value = undefined;
         }
-        conversation.selection.apply({ kind: `bindSession`, session: boundSession(fact.sessionId, turn, fact.account) });
+        conversation.selection.apply({ kind: `bindSession`, session: boundSession(fact.sessionId, turn, fact.account, fact.provider) });
     },
     // First fact of an isolated turn: which branch/base this conversation works on. The sandbox can't enforce the
     // worktree with mounts, so tool paths redirect instead; said once, ever.

@@ -10,6 +10,7 @@ import { supportsRoute } from "../../../client/sandbox/useDaemonRoutes";
 import { daemonRecordsSwitches } from "../../../client/sandbox/daemon/recordedSwitches";
 import { followPick } from "./queueCalls";
 import { runServing } from "../accounts/runServing";
+import { modelOnKeySignIn } from "../endings/sameModelElsewhere";
 import { clampEffort, ownsReasoning } from "../../providers/effortScale";
 import { capabilitiesHere } from "../run/computerRuntime";
 import { rememberedHarnessFor, rememberedModelFor, rememberedProviderFor, rememberHarness, rememberPick, turnDefaults } from "../run/turnDefaults";
@@ -354,6 +355,7 @@ export class ComposerSelection {
             local: this.host.box.value === undefined,
             rememberedModel: rememberedModelFor,
             rememberedHarness: rememberedHarnessFor,
+            modelOnKeySignIn,
             defaults: () => {
                 const provider = rememberedProviderFor();
                 return {

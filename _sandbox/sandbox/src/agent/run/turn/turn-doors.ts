@@ -9,6 +9,7 @@ import { createAdmission } from "./turn-admission.js";
 import { applyReply, steerComposed } from "./turn-interactions.js";
 import { fireHeldResume, startConversationTurn } from "./turn-resume.js";
 import { onItsSession, routeTurn } from "./turn-routing.js";
+import { offRefusedKey } from "./holds/key-move.js";
 import { startTurnRun } from "./turn-runs.js";
 import { turnPulseOf } from "./turn-pulse.js";
 
@@ -89,7 +90,7 @@ export const turnDoors = (services: () => Services, body: TurnStarter["stream"])
                 // The run is claimed at once, so its starter follows it from its first frame; the run routes the turn
                 // before the provider is asked.
                 route: async (claimed) => {
-                    const routed = await routeTurn(daemon, claimed);
+                    const routed = await offRefusedKey(daemon, await routeTurn(daemon, claimed));
                     return options?.continuing === true ? onItsSession(daemon, routed) : routed;
                 },
                 opening: (startedAt) => openingRows(sent, daemon.workspace.root, startedAt),

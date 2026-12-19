@@ -58,13 +58,21 @@ export interface SessionRef {
     readonly harness: AgentHarness;
 }
 
-// Builds a session ref from the turn that produced it and the daemon's own account for it. Account falls back
-// to what was asked for only when the daemon named none (env-token or translator turns).
+// Builds a session ref from the turn that produced it and the daemon's own account and provider for it. Account falls
+// back to what was asked for only when the daemon named none (env-token or translator turns), and only on the provider
+// asked for: a turn the daemon ran elsewhere (off a refused API key, onto its sign-in) ran on none of the key's accounts.
+// A daemon too old to name the provider ran the turn where it was asked.
 export const boundSession = (
     sessionId: string,
     turn: { readonly provider: AgentProvider; readonly account: string | undefined; readonly harness: AgentHarness },
     resolvedAccount: string | undefined,
-): SessionRef => ({ id: sessionId, provider: turn.provider, account: resolvedAccount ?? turn.account, harness: turn.harness });
+    ranOn: AgentProvider = turn.provider,
+): SessionRef => ({
+    id: sessionId,
+    provider: ranOn,
+    account: resolvedAccount ?? (ranOn === turn.provider ? turn.account : undefined),
+    harness: turn.harness,
+});
 
 // This window's reading of the daemon's continuation rule (routing.ts `continues`: same runtime, account and harness),
 // for two things only: the words of the "switched" divider, and whether a past session opened from the history menu

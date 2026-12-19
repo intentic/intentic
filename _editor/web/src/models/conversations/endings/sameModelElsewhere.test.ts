@@ -1,7 +1,7 @@
 import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import { accountsLoaded, providerAccounts } from "../../providers/providerAccounts";
 import { endpointProviders, endpointsLoaded } from "../../providers/providerCatalog";
-import { type ElsewhereFacts, sameModelElsewhere, sameModelElsewhereOf, sameRelease } from "./sameModelElsewhere";
+import { type ElsewhereFacts, sameModelElsewhere, sameModelElsewhereOf } from "./sameModelElsewhere";
 
 // The chat on an Anthropic key that ran dry offered "another model" while Opus 5.5 served on the owner's Claude sign-ins
 // (2026-12-19). The way on is the same model there, for as long as a turn there would be served.
@@ -47,15 +47,6 @@ describe(`sameModelElsewhereOf`, () => {
         };
         sameModelElsewhereOf(`claude-opus-5-5`, facts({ serves }));
         expect(asked).toEqual([`claude-opus-5-5`]);
-    });
-});
-
-describe(`sameRelease`, () => {
-    it(`finds the same id, else the same family and version under the catalog's own id, else nothing`, () => {
-        expect(sameRelease([`claude-opus-5-5`], `claude-opus-5-5`)).toBe(`claude-opus-5-5`);
-        expect(sameRelease([`claude-opus-5-20260201`, `claude-opus-4-5-20251101`], `claude-opus-5`)).toBe(`claude-opus-5-20260201`);
-        expect(sameRelease([`claude-opus-5-20260201`], `claude-opus-6`)).toBeUndefined();
-        expect(sameRelease([`claude-sonnet-5-5`], `claude-opus-5-5`)).toBeUndefined();
     });
 });
 

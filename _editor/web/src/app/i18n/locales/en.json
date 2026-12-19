@@ -502,6 +502,7 @@
             "signedOut": "Signed out",
             "providerDown": "Provider down",
             "modelUnavailable": "Model unavailable",
+            "keyRefused": "Key refused",
             "contextFull": "Context full",
             "updateNeeded": "Update needed",
             "flagged": "Flagged",
@@ -4052,6 +4053,7 @@
             "signedOut": "The provider no longer accepts this account's sign-in.",
             "outage": "The provider failed to answer.",
             "model": "This model is not available to this account.",
+            "key": "The API key this chat runs on was refused.",
             "contextFull": "The conversation is too long for this model.",
             "update": "The installed agent engine is too old for this model.",
             "flagged": "The model's safeguards flagged this turn.",
@@ -4317,6 +4319,7 @@
             "trialReviewChanges": "View changes ({count} file) | View changes ({count} files)",
             "continueOtherModel": "Continue with another model",
             "continueOn": "Continue on {where}",
+            "sendAgainOn": "Send again on {where}",
             "privacyOthersLetThrough": "The owner, Full access, or someone given the Privacy shield can let it through."
         },
         "shieldedWords": {

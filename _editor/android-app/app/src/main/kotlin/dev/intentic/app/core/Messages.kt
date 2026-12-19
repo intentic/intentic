@@ -300,6 +300,8 @@ enum class FailureKind(val string: String) {
 	Access("Access"),
 	@SerialName("SignedOut")
 	SignedOut("SignedOut"),
+	@SerialName("Key")
+	Key("Key"),
 	@SerialName("Outage")
 	Outage("Outage"),
 	@SerialName("Model")

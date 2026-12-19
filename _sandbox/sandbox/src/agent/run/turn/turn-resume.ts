@@ -38,6 +38,7 @@ import { restartCost } from "../../../system/boot/restarts/restart-record.js";
 import { notResumedReason, type RestartResume } from "./recovery/restart-resume-policy.js";
 import { spentUntil } from "./holds/allowance-gate.js";
 import { releaseRoomHolds } from "./holds/room-holds.js";
+import { offRefusedKey, releaseKeyHolds } from "./holds/key-move.js";
 import { releaseRefusedWords } from "./holds/trial-retry.js";
 import { memoryRerunsOf, memoryTail } from "./holds/memory-kill.js";
 import { holdCutForMemory } from "./recovery/memory-restart.js";
@@ -239,8 +240,11 @@ export const startConversationTurn = async (
     { attempts = 0, senderKeeps = false, continues }: StartOptions & Pick<RunOptions, "continues"> = {},
 ): Promise<TurnRun | BeginRefusal> => {
     // Routed on the way in (idempotent): the one path every detached turn starts through names its provider and loop,
-    // after the run role or role pin had the chance to, since a pin fills only what the turn left unnamed.
-    const turn = await routeTurn(services, sent);
+    // after the run role or role pin had the chance to, since a pin fills only what the turn left unnamed. Then off an
+    // API key its conversation's last turn was refused on, onto the sign-in the key is filed under (key-move.ts); a
+    // parked run carried across a restart goes on as itself.
+    const routed = await routeTurn(services, sent);
+    const turn = continues === undefined ? await offRefusedKey(services, routed) : routed;
     const { conversationId, prompt } = turn;
     // The record is copied now; the pump waits for it before invoking the provider.
     const transcriptOpen = openTurnTranscript(services, turn);
@@ -608,6 +612,11 @@ export const createTurnResumeScheduler = (services: Services, backstopMs = RESUM
         } catch (error) {
             services.logger.error({ err: error }, "resume pass: a low-memory hold could not be let go, the next pass tries again");
         }
+        try {
+            await releaseKeyHolds(services, now, (held, routing) => dispatch(false)(services, held, routing, now));
+        } catch (error) {
+            services.logger.error({ err: error }, "resume pass: what a refused API key held could not be sent on its sign-in, the next pass tries again");
+        }
         await releaseRefusedWords(services, now, due);
     };
     const passes = nudgedPass(pass, {
@@ -624,11 +633,12 @@ export const createTurnResumeScheduler = (services: Services, backstopMs = RESUM
     };
 };
 
-// Reads the registry, not the journalled turn: the registry holds the account that served this conversation; the turn
-// itself may carry none. Blank here would let a reattached tab bind its own pick and retire this session.
-const sessionAccount = (services: Services, conversationId: string): { account?: string } => {
-    const account = services.agents.entry(conversationId)?.profile.account;
-    return account === undefined ? {} : { account };
+// Reads the registry, not the journalled turn: the registry holds the account and provider that served this
+// conversation; the turn itself may carry no account. Blank here would let a reattached tab bind its own pick and retire
+// this session.
+const sessionAccount = (services: Services, conversationId: string): { account?: string; provider?: string } => {
+    const profile = services.agents.entry(conversationId)?.profile;
+    return { ...opt("account", profile?.account), ...opt("provider", profile?.provider) };
 };
 
 // Restores parked requests verbatim under their original request ids, via a placeholder turn on the ordinary start path

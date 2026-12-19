@@ -28,6 +28,8 @@ import { setLocale } from "@intentic/ui/i18n";
 import { useAudience } from "../../../../app/useAudience";
 import { useToolCalls } from "../../../../models/conversations/tools/useToolCalls";
 import { releaseQuestion } from "../../drafts/questionAnswer";
+import { accountsLoaded, providerAccounts } from "../../../../models/providers/providerAccounts";
+import { endpointProviders, endpointsLoaded } from "../../../../models/providers/providerCatalog";
 
 // `onSandbox`: the running turn's start was stamped on the sandbox's clock rather than this browser's.
 const clock = { turnStartedAt: undefined as number | undefined, onSandbox: false };
@@ -61,6 +63,8 @@ const pane = {
     // Whether several people have typed here (ConversationView.severalPeople), and the signed-in one.
     severalPeople: false,
     self: { email: `owner@example.com`, name: `Owner` } as { email: string; name?: string } | undefined,
+    // What the composer runs on: a sign-in, unless a test puts the chat on an API key.
+    provider: `claude`,
 };
 // Why what waits is held, if it is: a held queue's row is said by the held message's own line instead.
 interface QueueHold {
@@ -71,6 +75,8 @@ const queueHold: QueueHold = { paused: undefined };
 const resume = jest.fn(async () => undefined);
 // The conversation's ask that the sandbox run a turn it kept, which is what a press on a sandbox-kept refusal is.
 const resendKept = jest.fn(async () => undefined);
+// What a press points the composer at before it sends (paneModelPick.ts applyChoice).
+const selectionApply = jest.fn();
 // A Continue booked for later (TurnClient.scheduleContinue): what a kept turn's press books on a spent account.
 const scheduleContinue = jest.fn(async () => true);
 const beginEdit = jest.fn();
@@ -215,6 +221,8 @@ jest.mock("@intentic/ui", async () => {
             return url.hostname === `localhost` ? { port: Number(url.port), path: `${url.pathname}${url.search}` } : undefined;
         },
         openForwardedPort: () => {},
+        // A live reading's freshness, reported where a surface shows its age; nothing here shows one.
+        reportFreshness: () => false,
     };
 });
 // Stub renders one prose run naming its source, enough to tell a drawn document from a folded one without a real
@@ -278,6 +286,7 @@ jest.mock("../../../../models/conversations/panel/useChat-view", () => {
                 },
             },
         },
+        selection: { apply: selectionApply },
         // Nothing is ever in flight, so the card's buttons stay offered in every mount here.
         requests: { reply, isReplying: () => false },
         transcript: { beginEdit },
@@ -296,8 +305,8 @@ jest.mock("../../../../models/conversations/panel/useChat-view", () => {
             queuePaused: computed(() => queueHold.paused),
             // No card says anything about the last turn here: the rows under test say it themselves.
             lastFailure: computed(() => undefined),
-            // A sign-in's own pick: no key here whose sign-in a turn could carry on on (sameModelElsewhere.ts).
-            provider: computed(() => `claude`),
+            // A sign-in's own pick unless a test says otherwise: no key whose sign-in a turn could carry on on.
+            provider: computed(() => pane.provider),
             model: computed(() => `claude-opus-5-5`),
             continueTurn: jest.fn(),
             spentReopensAt: computed(() => pane.spentReopensAt),
@@ -418,6 +427,8 @@ beforeEach(() => {
     scheduleContinue.mockClear();
     pane.spentReopensAt = undefined;
     pane.severalPeople = false;
+    pane.provider = `claude`;
+    selectionApply.mockClear();
     reply.mockClear();
     beginEdit.mockClear();
     resizers.length = 0;
@@ -2051,6 +2062,42 @@ describe(`a low-memory hold`, () => {
             .click();
 
         expect(resendKept).toHaveBeenCalledWith({ text: withFile.text, attachments: [{ name: `plan.md`, path: `notes/plan.md` }] });
+    });
+
+    // 2026-12-19: two subagent reports a dry Anthropic key turned away offered "Send again", which went back to the key,
+    // while Opus 5.5 was ready on the owner's Claude sign-ins.
+    it(`sends a turn its API key turned away on the sign-in the key is filed under, and says so`, () => {
+        // The window's own readings (sameModelElsewhere.ts): the key filed under Claude, a Claude sign-in with room.
+        const before = { providers: providerAccounts.value, endpoints: endpointProviders.value, endpointsLoaded: endpointsLoaded.value, accountsLoaded: accountsLoaded.value };
+        endpointProviders.value = [{ id: `endpoint/anthropic`, label: `Anthropic`, kind: `endpoint`, beside: `claude` }];
+        endpointsLoaded.value = true;
+        accountsLoaded.value = true;
+        const room = { id: `plan`, gates: `all` as const, windows: [{ id: `plan:7d`, periodSeconds: 604_800, utilization: 40, resetsAt: Math.floor(Date.now() / 1_000) + 86_400, gates: `all` as const }] };
+        providerAccounts.value = { ...before.providers, claude: [{ id: `max`, label: `Claude Max`, connectedAt: 0, usage: { measuredAt: Date.now(), groups: [room] } }] };
+        pane.provider = `endpoint/anthropic`;
+        const report: ChatMessage = { id: 30, role: `user`, text: `The subagent finished: 3 files changed.`, run: `run-3` };
+        const row: ChatMessage = {
+            id: 31,
+            role: `notice`,
+            text: `The API key this chat runs on has no credit left. Nothing ran; the message above is kept to send again.`,
+            noticeAction: `sendAgain`,
+            sandboxHeld: true,
+            noticeCode: { code: `kept`, params: { error: `key-refused` } },
+            run: `run-3`,
+        };
+        pane.messages = [report, row];
+        const element = mount(row);
+
+        buttons(element)
+            .find((button) => button.textContent?.trim() === `Send again on Claude Code`)!
+            .click();
+
+        expect(selectionApply).toHaveBeenCalledWith({ kind: `selectModel`, pick: { provider: `claude`, value: `claude-opus-5-5` } });
+        expect(resendKept).toHaveBeenCalledWith({ text: report.text, attachments: [] });
+        providerAccounts.value = before.providers;
+        endpointProviders.value = before.endpoints;
+        endpointsLoaded.value = before.endpointsLoaded;
+        accountsLoaded.value = before.accountsLoaded;
     });
 
     it(`withdraws both presses with nothing held to send, or a turn already running`, () => {

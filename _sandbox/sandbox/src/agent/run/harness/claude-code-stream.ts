@@ -5,6 +5,7 @@ import type { Options, Query, SDKAssistantMessage, SDKMessage, SDKUserMessage, S
 import { within } from "@intentic/base/async";
 import type { SessionHandle } from "./devices-on-demand.js";
 import { sdk } from "../../../engines/claude-sdk.js";
+import { isDeadKeyText } from "../../../engines/failure-sentences.js";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import type { FastModeState } from "@intentic/sandbox-contract/schemas/providers/fast-mode";
 import { type PermissionMode, PermissionModeSchema } from "@intentic/sandbox-contract/schemas/agent";
@@ -14,7 +15,7 @@ import { agentSessionName, browserSessionName } from "@intentic/sandbox-contract
 import { browserServerOfTool } from "../../../browser/sessions/browser-sessions.js";
 import { localCommandText, unknownCommandName } from "../../providers/agent-commands.js";
 import type { SteeringQueue } from "../../checkpoints/agent-steering.js";
-import { apiErrorMessage, contextOverflowFrame, errorFrame, keyMissingFrame, modelUnavailableFrame, retryLimitFrame, retryStormFrame, safeguardFrame, trialRetryFrame } from "../frames/error-frames.js";
+import { apiErrorMessage, contextOverflowFrame, deadKeyFrame, errorFrame, keyMissingFrame, modelUnavailableFrame, retryLimitFrame, retryStormFrame, safeguardFrame, trialRetryFrame } from "../frames/error-frames.js";
 import { fallbackNotice, isSafeguardRefusal, RefusalFork } from "../refusal-fork.js";
 import { InformationalLines } from "../informational.js";
 import { probeRoutedEndpoint, type RoutedEndpoint } from "../../providers/routed-refusal.js";
@@ -53,6 +54,18 @@ export const defaultQuery: QueryFn = (args) => sdk().query(args);
 
 // Maps the SDK's slash commands onto the composer's `/` popover shape. `argumentHint` is always a string on the SDK
 // side; empty means no hint. `builtin` is said either way: the SDK leaves it off exactly for a command somebody wrote.
+// A routed turn's refused credential is its API key, with no Claude sign-in behind it to renew or reconnect: one sent with
+// no key at all is the key gone, and one the vendor refused (revoked, deleted, mistyped) is a key no re-mint brings back.
+const routedKeyFrame = (read: Extract<AgentEvent, { kind: "error" }>, routed: RoutedEndpoint): Extract<AgentEvent, { kind: "error" }> => {
+    if (read.code !== "claude-token-refused") {
+        return read;
+    }
+    if (routed.authToken.trim() === "") {
+        return keyMissingFrame(read.message);
+    }
+    return isDeadKeyText(read.message) ? deadKeyFrame(read.message) : read;
+};
+
 const commandFrame = (commands: readonly SlashCommand[]): AgentEvent => ({
     kind: "commands",
     items: commands.map((command) => ({
@@ -638,9 +651,7 @@ class TurnFold {
      * five hours of work ended failed for a press (2026-12-05, owl-mf86; 2026-12-03 and 2026-12-01 the same). */
     private async *onFailure(message: SDKAssistantMessage): AsyncGenerator<AgentEvent, boolean> {
         const read = await errorFrame(message, this.args.allowance, this.args.trial, this.args.routed?.model);
-        // A routed turn sent with no key has no Claude sign-in behind it to renew or reconnect: the key is what is missing.
-        const keyless = this.args.routed !== undefined && this.args.routed.authToken.trim() === "" && read.code === "claude-token-refused";
-        const failure = keyless ? keyMissingFrame(read.message) : read;
+        const failure = this.args.routed === undefined ? read : routedKeyFrame(read, this.args.routed);
         this.overflowed ||= failure.code === "context-overflow";
         // The provider's own sentence, which the SDK repeats on exit: a frame may reword it (a rate limit, a trial turn).
         this.failures.report(apiErrorMessage(message));
