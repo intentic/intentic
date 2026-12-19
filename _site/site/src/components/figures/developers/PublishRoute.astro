@@ -1,0 +1,138 @@
+---
+/* THE ROUTE IN (/developers/publish/): one column, top to bottom, because getting listed is a funnel and not a
+   topology. Two entrances meet at one pull request: the topic (your repo, lit) and, dashed beside it, opening it by
+   hand. The pull request faces two reviewers side by side inside one wall, and only through both does it reach the
+   outcome, Listed. Every wire drops on one line, the glyphs' own. */
+import DocsFigure from "../DocsFigure.astro";
+import FigureGroup from "../FigureGroup.astro";
+import FigureNode from "../FigureNode.astro";
+import FigureWire from "../FigureWire.astro";
+
+const checks = [
+    { glyph: "shield", title: "Trivy (deterministic)", sub: "Dependencies · secrets · deploy config" },
+    { glyph: "agents", title: "An intentic agent (adversarial)", sub: "Every executable surface, running none" },
+] as const;
+const text =
+    "The route to a listing, as a funnel. Two entrances converge on one pull request: a nightly job opens it for you, at your latest sha, once your repo carries the intentic-extension topic, or you open it by hand, which subdirectories and other git hosts must do. That pull request then faces two independent automated reviewers side by side, both reading its exact source: Trivy, deterministically checking dependencies, committed secrets and deployment configuration, and an intentic agent, adversarially reading every executable surface without running any of it. Both must pass; a finding or an unjudged audit keeps it unmergeable. Merged, you are listed: a row in the registry, installable in one click.";
+---
+
+<DocsFigure name="The route to a listing" text={text} class="pr">
+    <div class="pr-scene" aria-hidden="true">
+        <div class="pr-in">
+            <div class="pr-entry">
+                <FigureNode class="pr-mine" glyph="branch" title="Your repo" tone="lit">
+                    <span class="pr-sub">+ the <code>intentic-extension</code> topic</span>
+                </FigureNode>
+                <p class="pr-drop">
+                    <FigureWire axis="y" />
+                    <span>A nightly job, on your latest sha</span>
+                </p>
+            </div>
+            <div class="pr-entry">
+                <FigureNode glyph="pencil" title="Or open it yourself" tone="quiet">
+                    <span class="pr-sub">Subdirectories · other hosts</span>
+                </FigureNode>
+                <p class="pr-drop">
+                    <FigureWire axis="y" tone="quiet" />
+                </p>
+            </div>
+        </div>
+        <FigureNode glyph="branch" title="A pull request">
+            <span class="pr-sub">Opened for you, at your latest sha</span>
+        </FigureNode>
+        <p class="pr-drop">
+            <FigureWire axis="y" />
+        </p>
+        <FigureGroup class="pr-gate" ground="wall" glyph="eye" title="Both read the exact source in that pull request" detail="A finding, or an unjudged audit → not mergeable">
+            <ul class="bare pr-checks">
+                {
+                    checks.map((check) => (
+                        <li>
+                            <FigureNode glyph={check.glyph} title={check.title}>
+                                <span class="pr-sub">{check.sub}</span>
+                            </FigureNode>
+                        </li>
+                    ))
+                }
+            </ul>
+        </FigureGroup>
+        <p class="pr-drop">
+            <FigureWire axis="y" />
+            <span>Both pass</span>
+        </p>
+        <FigureNode glyph="check" title="Listed" tone="success">
+            <span class="pr-sub">A row in the registry · installable in one click</span>
+        </FigureNode>
+    </div>
+</DocsFigure>
+
+<style>
+    /* Every node's glyph and the wall's sit on one vertical, so each wire drops from a glyph to the next one. */
+    .pr {
+        --pr-pad: 0.75rem;
+        --pr-glyph: 1rem;
+    }
+    .pr-scene {
+        display: flex;
+        max-width: 40rem;
+        flex-direction: column;
+    }
+    .pr-scene :global(.diagram-node) {
+        --node-title-size: var(--text-note);
+        --node-pad: var(--pr-pad);
+        --node-glyph-size: var(--pr-glyph);
+        --node-gap: 0.5rem;
+    }
+    .pr-sub {
+        font-size: var(--text-xs);
+        line-height: var(--text-xs--line-height);
+        color: var(--color-muted);
+    }
+    .pr-scene :global(.pr-gate[data-ground]) {
+        --group-pad: var(--pr-pad);
+    }
+
+    .pr-in {
+        display: grid;
+        grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+        gap: 0 0.75rem;
+    }
+    .pr-entry {
+        display: flex;
+        min-width: 0;
+        flex-direction: column;
+    }
+    .pr-entry :global(.diagram-node) {
+        flex: 1;
+    }
+    .pr-drop {
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+        margin: 0 0 0 calc(1px + var(--pr-pad) + var(--pr-glyph) / 2 - 0.375rem);
+        font-size: var(--text-xs);
+        line-height: var(--text-xs--line-height);
+        color: var(--color-subtle);
+    }
+    .pr-drop :global(.figure-wire) {
+        --wire-length: 1.75rem;
+    }
+
+    .pr-checks {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 0.5rem;
+    }
+    .pr-checks > li {
+        display: flex;
+    }
+    .pr-checks :global(.diagram-node) {
+        flex: 1;
+    }
+
+    @container figure-flow (max-width: 30rem) {
+        .pr-checks {
+            grid-template-columns: minmax(0, 1fr);
+        }
+    }
+</style>

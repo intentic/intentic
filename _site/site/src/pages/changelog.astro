@@ -79,7 +79,7 @@ const dateline = (iso: string): string =>
                                     {entry.version}
                                 </a>
                                 {entry.breaking.length > 0 && (
-                                    <span class="rounded-full border border-red-500/40 bg-red-500/10 px-2 py-0.5 text-xs font-medium text-red-600 dark:text-red-400">
+                                    <span class="rounded-full bg-danger/12 px-2 py-0.5 text-xs font-medium text-danger">
                                         Breaking
                                     </span>
                                 )}
@@ -89,7 +89,7 @@ const dateline = (iso: string): string =>
                                 <ul class="mt-4 space-y-3">
                                     {entry.breaking.map((note) => (
                                         <li class="flex max-w-longform gap-3 text-base leading-relaxed text-muted">
-                                            <span class="mt-2.5 h-1 w-1 shrink-0 rounded-full bg-red-500" />
+                                            <span class="mt-2.5 h-1 w-1 shrink-0 rounded-full bg-danger" />
                                             <span>{note}</span>
                                         </li>
                                     ))}

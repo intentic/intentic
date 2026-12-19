@@ -1,36 +1,6 @@
 ---
 import DocsLayout from "../../components/docs/DocsLayout.astro";
-import { glyphSvg } from "../../lib/diagram-glyphs";
-
-// Small helpers so the tiers stay data-driven. Class strings appear literally in this file, so Tailwind's
-// content scanner still generates them even though the cards are rendered through set:html.
-const cubeGlyph = glyphSvg("sandbox", "", 15);
-
-// Cards render through set:html, so escape the trusted-but-ampersand-bearing data (e.g. "Payroll & approvals").
-const esc = (t: string) => t.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
-const chip = (t: string) => `<span class="rounded-md border border-line bg-overlay/50 px-2 py-0.5 text-2xs text-muted">${esc(t)}</span>`;
-const sandboxCard = (c: { title: string; fns: string[] }) => `
-    <div class="rounded-lg border border-line bg-card p-4">
-        <div class="flex items-center gap-2">
-            <span class="text-link">${cubeGlyph}</span>
-            <span class="text-sm font-medium text-content">${esc(c.title)} <span class="font-normal text-subtle">Sandbox</span></span>
-        </div>
-        <div class="mt-3 flex flex-wrap gap-1.5">${c.fns.map(chip).join("")}</div>
-    </div>`;
-
-const oversight = [{ title: "Agent Governance", fns: ["Human-in-the-loop review", "Sandbox rules", "AI oversight"] }];
-const sharedServices = ["GitHub · code", "Discord · collaboration", "Outline · docs", "Infisical · secrets"];
-const business = [
-    { title: "Operations", fns: ["Strategy", "Products", "Finance summaries", "Legal constraints", "Priorities"] },
-    { title: "Governance", fns: ["HR", "Legal", "Finance", "Contracts", "Payroll & approvals"] },
-    { title: "Customer & Market", fns: ["Market analysis", "Promotion", "Content writing", "Sales"] },
-];
-const delivery = [
-    { title: "Product Team A", fns: ["Development", "Dev testing", "QA", "Security"] },
-    { title: "Product Team B", fns: ["Development", "QA"] },
-    { title: "Per-customer", fns: ["A private, dedicated sandbox per customer"] },
-];
-const outputs = ["Email management", "Documents · Outline", "Data visualizations", "Infra visualization"];
+import ArchitectureCompany from "../../components/figures/architecture/ArchitectureCompany.astro";
 ---
 
 <DocsLayout
@@ -46,45 +16,9 @@ const outputs = ["Email management", "Documents · Outline", "Data visualization
         services</strong>: code, chat, docs, secrets. Nothing here is a new feature; it's the primitives you already have, wired together.
     </p>
 
-    <figure class="rounded-lg docs-embed my-8 space-y-5 border border-line bg-canvas/40 p-5 sm:p-7">
-        <div class="flex justify-center">
-            <div class="border border-success/40 bg-success/10 px-4 py-2 text-center">
-                <div class="text-sm font-medium text-content">intentic app</div>
-                <div class="text-2xs text-subtle">one browser UI · every sandbox · watch and steer</div>
-            </div>
-        </div>
-
-        <div class="eyebrow eyebrow-bare flex justify-center">Human in the loop · how you supervise the fleet</div>
-        <div class="grid gap-3" set:html={oversight.map(sandboxCard).join("")}></div>
-
-        <div class="eyebrow eyebrow-bare flex justify-center">Role sandboxes · one per function</div>
-        <div class="grid gap-3 sm:grid-cols-3" set:html={business.map(sandboxCard).join("")}></div>
-
-        <div class="eyebrow eyebrow-bare flex justify-center">Team sandboxes · one per team, per product, per customer</div>
-        <div class="grid gap-3 sm:grid-cols-3" set:html={delivery.map(sandboxCard).join("")}></div>
-
-        <div class="flex items-center justify-center gap-2 text-center text-2xs text-subtle">
-            <span class="h-px w-8 bg-line-strong"></span>each sandbox connects explicitly · scoped via capabilities &amp; members, never an ambient bus<span aria-hidden="true">↓</span>
-        </div>
-
-        <div class="border border-primary-600/30 bg-primary-600/[0.05] p-4">
-            <div class="eyebrow text-link">Shared services</div>
-            <div class="mt-2 flex flex-wrap gap-2">
-                {
-                    sharedServices.map((s) => (
-                        <span class="border border-primary-600/30 bg-canvas/60 px-2.5 py-1 text-2xs text-content">{s}</span>
-                    ))
-                }
-            </div>
-        </div>
-
-        <div class="border-t border-line pt-4">
-            <div class="eyebrow mb-2">Tools &amp; outputs the agents drive</div>
-            <div class="flex flex-wrap gap-2">
-                {outputs.map((o) => <span class="border border-success/30 bg-success/10 px-2.5 py-1 text-2xs text-success">{o}</span>)}
-            </div>
-        </div>
-    </figure>
+    <div class="docs-embed my-8">
+        <ArchitectureCompany />
+    </div>
 
     <h2>How it maps to shipping features</h2>
     <ul>

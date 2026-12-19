@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { ICONS } from "@intentic/ui/icons";
 import { automateCard } from "../components/figures/automate-flow";
+import { specialDrawingFiles } from "../components/kit/samples";
 import { diagramGlyph } from "./diagram-glyphs";
 
 const SITE_SRC = resolve(import.meta.dirname, "..");
@@ -24,7 +25,7 @@ const SHARED_DRAWINGS = new Set<string>(["components/figures/DiagramGlyph.astro"
 
 const stripComments = (source: string): string => source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/<!--[\s\S]*?-->/g, "");
 // The docs pages' scenes (every component in these folders) and the parts they are drawn with.
-const MIGRATED_DOCS_SCENES = ["components/figures/between-sandboxes", "components/figures/network"] as const;
+const MIGRATED_DOCS_SCENES = ["components/figures/between-sandboxes", "components/figures/developers", "components/figures/network"] as const;
 const MIGRATED_DOCS_PARTS = [
     "components/figures/DocsFigure.astro",
     "components/figures/FigureBox.astro",
@@ -126,27 +127,7 @@ describe("diagram glyphs and pilot guardrails", () => {
         // The kit's Drawings section (`specialDrawings` in components/kit/samples.ts) says why each of these draws its own
         // shapes. A new file here is a new exception: compose it from the editor's parts instead, or add it to that
         // inventory with its reason after reviewing it against the nearest existing one.
-        const drawings = new Set([
-            "components/CreatorLinks.astro",
-            "components/DownloadCta.astro",
-            "components/Landing.astro",
-            "components/MobileNav.astro",
-            "components/Nav.astro",
-            "components/ProviderMark.astro",
-            "components/ornaments.ts",
-            "components/download/SameSandbox.astro",
-            "components/download/glyphs.ts",
-            "components/figures/RoleMark.astro",
-            "components/figures/TempleFigure.astro",
-            "components/figures/WorksiteFigure.astro",
-            "components/kit/Glyph.astro",
-            "components/landing/SharedAgentEmblem.astro",
-            "lib/navIcons.ts",
-            "pages/about.astro",
-            "pages/developers/index.astro",
-            "pages/developers/publish.astro",
-            "pages/extensions/index.astro",
-        ]);
+        const drawings = new Set(specialDrawingFiles);
         const shapes = /<(?:path|circle|rect|polygon|polyline|line|ellipse)\b/u;
         const drawing = readdirSync(SITE_SRC, { recursive: true, encoding: "utf8" })
             .filter((relative) => /\.(?:astro|ts)$/u.test(relative) && !relative.endsWith(".test.ts"))

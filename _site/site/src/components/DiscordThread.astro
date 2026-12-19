@@ -51,7 +51,7 @@ const plusGlyph = glyphSvg("plus");
                 <div class="flex gap-3">
                     {msg.app ? (
                         <span
-                            class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary-600/15 text-link [&>svg]:h-5 [&>svg]:w-5"
+                            class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-(--role-chip-fill) text-(--role-niche-ink) [&>svg]:h-5 [&>svg]:w-5"
                             set:html={botGlyph}
                         />
                     ) : (
@@ -64,7 +64,7 @@ const plusGlyph = glyphSvg("plus");
                             <span class={`text-sm font-medium ${msg.app ? "text-link" : "text-content"}`}>{msg.author}</span>
                             {/* Mark app messages so they are not mistaken for human messages. */}
                             {msg.app && (
-                                <span class="rounded bg-primary-600/20 px-1 py-px text-[0.625rem] font-semibold tracking-wide text-link uppercase">
+                                <span class="chip min-h-0 px-1.5 py-px text-2xs">
                                     App
                                 </span>
                             )}
@@ -81,7 +81,7 @@ const plusGlyph = glyphSvg("plus");
     {
         input && (
             <div class="px-4 pb-4">
-                <div class="flex items-center gap-2.5 bg-overlay/60 px-3 py-2.5">
+                <div class="flex items-center gap-2.5 rounded-md bg-(--ui-well) px-3 py-2.5 shadow-(--ui-well-shadow)">
                     <span class="shrink-0 text-subtle [&>svg]:h-4 [&>svg]:w-4" set:html={plusGlyph} />
                     <span class="text-sm text-subtle">{input}</span>
                 </div>

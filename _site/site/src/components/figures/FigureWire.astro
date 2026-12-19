@@ -1,6 +1,6 @@
 ---
-/* A WIRE between two parts of a docs figure, the editor's explainer ARROW drawn in CSS. At rest it is 1px of
-   `--role-edge`; `lit`, the one path being traced, 1.5px of `--role-edge-lit`; `quiet` is dashed, only where the
+/* A WIRE between two parts of a docs figure, the editor's explainer ARROW drawn in CSS. At rest it is
+   `--role-edge-weight` of `--role-edge`; `lit`, the one path being traced, `--role-edge-weight-lit` of `--role-edge-lit`; `quiet` is dashed, only where the
    scene's words say what a dash means. `axis="turn"` runs across and turns down where the nearest `figure-flow`
    container (DocsFigure) is under 40rem, the width at which the scene's own layout stacks too. A scene places a
    vertical wire with `--wire-align` and sizes either with `--wire-length`. Decorative: the words beside it say what
@@ -21,7 +21,7 @@ const { axis = "turn", tone = "rest", head = true, class: className } = Astro.pr
 <style>
     .figure-wire {
         --wire-ink: var(--role-edge);
-        --wire-weight: 1px;
+        --wire-weight: var(--role-edge-weight);
         --wire-style: solid;
         position: relative;
         display: block;
@@ -52,7 +52,7 @@ const { axis = "turn", tone = "rest", head = true, class: className } = Astro.pr
     }
     .figure-wire[data-tone="lit"] {
         --wire-ink: var(--role-edge-lit);
-        --wire-weight: 1.5px;
+        --wire-weight: var(--role-edge-weight-lit);
     }
     .figure-wire[data-tone="quiet"] {
         --wire-style: dashed;

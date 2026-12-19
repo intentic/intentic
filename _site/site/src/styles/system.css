@@ -101,7 +101,9 @@
     /* The dotted rule under a term that has a Tip: the reader's cue that there is more under it. */
     --role-tip-cue: color-mix(in oklab, var(--color-gold) 70%, transparent);
 
-    /* ── Figures. Nodes and outcomes use the editor's surface and status roles; wires carry the one accent. ─────── */
+    /* ── Figures (DESIGN.md, "Figure grammar"). Every diagram on the site, HTML or SVG, is drawn from these and nothing
+          else: a node, a box, a group, a wire, a lane name, a series. Nodes and outcomes use the editor's surface and
+          status roles; wires carry the one accent. The SVG parts in figure.css read the same names. ─────────────── */
     --role-node-fill: var(--color-card);
     --role-node-line: var(--color-line);
     --role-node-radius: var(--radius-md);
@@ -109,13 +111,25 @@
     --role-node-active-fill: color-mix(in oklab, var(--color-gold) 10%, var(--color-card));
     --role-node-success-fill: color-mix(in oklab, var(--color-success) 10%, var(--color-card));
     --role-node-success-line: color-mix(in oklab, var(--color-success) 40%, var(--color-line));
-    --role-edge: var(--color-line-strong); /* a wire at rest */
-    --role-edge-lit: var(--color-primary-500); /* a wire carrying something now */
-    --role-pulse: var(--color-primary-400); /* the thing it carries */
-    --role-pulse-glow: 0 0 10px 2px rgb(245 155 63 / 0.55);
+    --role-node-danger-fill: color-mix(in oklab, var(--color-danger) 8%, var(--color-card));
+    --role-node-danger-line: color-mix(in oklab, var(--color-danger) 40%, var(--color-line));
     /* Selection is a readable accent and a stronger rim, not another ornamental surface. */
     --role-node-rim-lit: var(--role-node-active-ink);
     --role-node-glow-lit: none;
+    /* A named group (FigureGroup): the ground things stand on, a wall nothing crosses, a lane inside a wall. */
+    --role-group-zone: color-mix(in oklab, var(--color-overlay) 62%, transparent);
+    --role-group-wall-line: var(--color-line-strong);
+    --role-group-lane-fill: color-mix(in oklab, var(--color-content) 3%, transparent);
+    --role-group-lane-line: var(--color-line);
+    --role-group-radius: calc(var(--role-node-radius) * 2);
+    /* Wires, at the app map's weights (MapStage.vue): 1.15 at rest, 1.5 lit, `5 4` where a dash means something. */
+    --role-edge: var(--color-line-strong); /* a wire at rest */
+    --role-edge-lit: var(--color-primary-500); /* a wire carrying something now */
+    --role-edge-weight: 1.15px;
+    --role-edge-weight-lit: 1.5px;
+    --role-edge-dash: 5 4;
+    --role-pulse: var(--color-primary-400); /* the thing it carries */
+    --role-pulse-glow: 0 0 10px 2px rgb(245 155 63 / 0.55);
 
     /* ── Chart series, in the order a chart reaches for them. Gold and ember are the brand; verdigris and lapis
           are the app's Sanctum success and info, so a chart beside a screenshot shares its hues; stone is "the rest". */
@@ -126,6 +140,10 @@
     --series-5: var(--color-subtle);
     /* A meter's empty track. */
     --role-track: rgb(239 227 205 / 0.08);
+
+    /* ── A plate the reader should find first: the comparison's verdict, the reader's own machine. The app's picked
+          session card (sanctum.css, `.session-card-on`): a tint of the accent and its ring, never an ember wash. ──── */
+    --role-picked-fill: color-mix(in oklab, var(--color-accent) 6%, var(--color-card));
 }
 
 /* Reduced motion keeps every end state and drops every journey. A token at zero, not a rule per component, so a

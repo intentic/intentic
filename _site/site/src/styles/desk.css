@@ -104,6 +104,9 @@ html:root {
         0 2px 8px -3px rgb(var(--desk-shadow-tint) / 0.09);
     --ui-hover-wash: color-mix(in oklab, var(--desk-brand-600) 8%, transparent);
     --ui-room-light: radial-gradient(1400px 900px at 0% 0%, rgb(255 255 255 / 0.7), rgb(255 255 255 / 0.25) 55%, transparent 85%);
+    /* The app's light body is the canvas alone: the room's light is on the plates, not the window. */
+    --role-window-light: none;
+    --role-window-grain: none;
     --ui-overlay-fill: var(--color-card);
     --ui-overlay-line: var(--color-line);
     --ui-overlay-shadow: var(--ui-lip), var(--ui-edge), var(--ui-drop-lg);
@@ -219,6 +222,9 @@ html:root {
     --role-node-active-fill: color-mix(in oklab, var(--desk-brand-300) 24%, var(--color-card));
     --role-node-success-fill: color-mix(in oklab, var(--desk-green-300) 24%, var(--color-card));
     --role-node-success-line: color-mix(in oklab, var(--color-success) 40%, var(--color-line));
+    /* A zone on paper: the canvas raised to the overlay is a step no eye finds, so the ground a group stands on is a
+       breath of ink instead, recessed where the dark scheme raises it. */
+    --role-group-zone: color-mix(in oklab, var(--color-content) 4.5%, transparent);
     /* A pulse on paper is the mark step, and a glow would smudge: a ring of the paper keeps it crisp instead. */
     --role-pulse: var(--color-primary-500);
     --role-pulse-glow: 0 0 0 2px var(--color-card);

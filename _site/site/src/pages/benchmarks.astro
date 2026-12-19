@@ -40,7 +40,6 @@ const buildRows = (pick: "minutes" | "usd") => [
     <Nav />
     <main class="flex-1 benchmarks">
         <section class="page-hero">
-            <div class="wall" aria-hidden="true"></div>
             <div class="below-bar relative mx-auto max-w-(--shell-max) px-6 pb-12">
                 <SectionHead level={1} eyebrow={copy.hero.eyebrow} heading={copy.hero.heading} lede={copy.hero.lede} />
                 <dl class="bench-facts">
@@ -77,7 +76,7 @@ const buildRows = (pick: "minutes" | "usd") => [
             </div>
         </Band>
 
-        <Band ground="wall" id="real" labelledby="real-heading">
+        <Band ground="plain" id="real" labelledby="real-heading">
             <SectionHead slot="head" id="real-heading" eyebrow={copy.real.eyebrow} heading={copy.real.heading} lede={copy.real.lede} />
             <div class="frame bench-exhibit bench-pair">
                 <FieldChart standing={f.real.field} unit="tokens" title={copy.real.tokensTitle} note={copy.real.tokensNote} share={shareOf("real-prompt")} />
@@ -86,7 +85,7 @@ const buildRows = (pick: "minutes" | "usd") => [
             </div>
         </Band>
 
-        <Band ground="lamp" id="anatomy" labelledby="anatomy-heading">
+        <Band ground="plain" id="anatomy" labelledby="anatomy-heading">
             <SectionHead slot="head" id="anatomy-heading" eyebrow={copy.anatomy.eyebrow} heading={copy.anatomy.heading} lede={copy.anatomy.lede} tip={copy.anatomy.tip} />
             <div class="frame bench-exhibit bench-narrow">
                 <PairedBars title={copy.anatomy.chartTitle} names={copy.anatomy.rows} groups={anatomyGroups} />

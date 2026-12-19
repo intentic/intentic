@@ -1,0 +1,58 @@
+---
+/* THE SYSTEMS AROUND ONE SANDBOX (features: Connect): one sandbox with its credentials inside its wall, and the
+   systems it reaches outside it. */
+import DocsFigure from "../DocsFigure.astro";
+import FigureBox from "../FigureBox.astro";
+import FigureGroup from "../FigureGroup.astro";
+import FigureWire from "../FigureWire.astro";
+
+const sandbox = { title: "One sandbox", holds: "Credentials inside it" };
+const systems = ["GitHub", "GitLab", "PostgreSQL", "MySQL", "Sentry", "SigNoz", "Komodo", "Stripe", "Discord", "Outline", "Redmine", "SSH", "Any MCP server"];
+const text = `One sandbox, with the credentials inside it, connects to ${systems.slice(0, -1).join(", ")} and any MCP server.`;
+---
+
+<DocsFigure name="The systems around one sandbox" text={text} class="pi" data-figure="integrations">
+    <div class="pi-scene" aria-hidden="true">
+        <FigureGroup class="pi-sandbox" ground="wall" glyph="sandbox" title={sandbox.title}>
+            <span class="pi-holds">
+                <FigureBox glyph="key">{sandbox.holds}</FigureBox>
+            </span>
+        </FigureGroup>
+        <FigureWire class="pi-wire" axis="y" />
+        <ul class="bare pi-systems">
+            {
+                systems.map((name) => (
+                    <li>
+                        <FigureBox>{name}</FigureBox>
+                    </li>
+                ))
+            }
+        </ul>
+    </div>
+</DocsFigure>
+
+<style>
+    .pi-scene {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+    }
+    .pi :global(.pi-sandbox) {
+        max-width: 100%;
+    }
+    .pi-holds {
+        display: flex;
+    }
+    .pi :global(.pi-wire) {
+        --wire-length: 2rem;
+    }
+    .pi-systems {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 0.375rem;
+    }
+    .pi-systems :global(.figure-box) {
+        padding: 0.25rem 0.625rem;
+    }
+</style>

@@ -4,7 +4,8 @@
    ground says what its edge is, so the drawing can tell a wall from a lane without a word about it:
    - `zone`: ground things stand on, such as a machine. A change of tone and no edge.
    - `wall`: an edge nothing crosses, such as a sandbox or a turn's own box. A full hairline.
-   - `lane`: a division inside a wall, such as an area. A tint and a soft edge; `lit` when it is the one being traced.
+   - `lane`: a division inside a wall, such as an area. A tint and a soft edge.
+   `lit` marks the reader's own boundary, or the one being traced, on any of the three.
    A person's lane takes their face in the `mark` slot instead of a glyph. */
 import type { DiagramGlyphName } from "../../lib/diagram-glyphs";
 import DiagramGlyph from "./DiagramGlyph.astro";
@@ -44,26 +45,29 @@ const { ground, title, glyph, name, detail, lit = false, class: className } = As
         min-width: 0;
         flex-direction: column;
         gap: var(--group-gap);
-        border-radius: calc(var(--role-node-radius) * 2);
+        border-radius: var(--role-group-radius);
         padding: var(--group-pad);
         color: var(--color-content);
     }
     .figure-group[data-ground="zone"] {
-        background: color-mix(in oklab, var(--color-overlay) 62%, transparent);
+        background: var(--role-group-zone);
     }
     .figure-group[data-ground="wall"] {
-        border: 1px solid var(--color-line-strong);
+        border: 1px solid var(--role-group-wall-line);
         background: var(--role-node-fill);
     }
     .figure-group[data-ground="lane"] {
         --group-pad: 0.625rem;
         --group-gap: 0.5rem;
-        border: 1px solid var(--color-line);
-        background: color-mix(in oklab, var(--color-content) 3%, transparent);
+        border: 1px solid var(--role-group-lane-line);
+        background: var(--role-group-lane-fill);
     }
-    .figure-group[data-ground="lane"][data-lit] {
-        border-color: color-mix(in oklab, var(--role-node-active-ink) 38%, var(--color-line));
+    /* Lit: the reader's own boundary (their machine, their sandbox) or the one being traced, on any ground. */
+    .figure-group[data-lit] {
         background: var(--role-node-active-fill);
+    }
+    .figure-group:is([data-ground="wall"], [data-ground="lane"])[data-lit] {
+        border-color: color-mix(in oklab, var(--role-node-active-ink) 38%, var(--color-line));
     }
 
     /* The glyph on the first line of the words (`.mark`), never wrapped away from them; the words on one baseline, the

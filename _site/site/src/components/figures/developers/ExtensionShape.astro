@@ -1,0 +1,130 @@
+---
+/* THE SHAPE OF IT (/extensions/): three extensions, each a wall around the surfaces it bundles, each plugging down into
+   the core every sandbox already has, the ground they stand on. Between them they cover all four surfaces. On a phone
+   the extensions stack and one wire carries them all into the core. */
+import type { DiagramGlyphName } from "../../../lib/diagram-glyphs";
+import DiagramGlyph from "../DiagramGlyph.astro";
+import DocsFigure from "../DocsFigure.astro";
+import FigureBox from "../FigureBox.astro";
+import FigureGroup from "../FigureGroup.astro";
+import FigureWire from "../FigureWire.astro";
+
+const core = [
+    { name: "Files", glyph: "file" },
+    { name: "Events", glyph: "bell" },
+    { name: "Agents", glyph: "agents" },
+    { name: "Secrets", glyph: "key" },
+    { name: "Processes", glyph: "command" },
+] as const satisfies readonly { name: string; glyph: DiagramGlyphName }[];
+const surfaces = {
+    capabilities: { name: "Capabilities", glyph: "capabilities" },
+    ui: { name: "UI", glyph: "screen" },
+    automations: { name: "Automations", glyph: "automations" },
+    backend: { name: "Backend", glyph: "server" },
+} as const satisfies Record<string, { name: string; glyph: DiagramGlyphName }>;
+const extensions = [
+    [surfaces.capabilities, surfaces.ui],
+    [surfaces.automations, surfaces.backend],
+    [surfaces.capabilities, surfaces.backend],
+];
+const text =
+    "Several extensions bundle Capabilities, UI, Automations or Backend surfaces and plug into the core every sandbox has: Files, Events, Agents, Secrets and Processes.";
+---
+
+<DocsFigure name="The shape of it" text={text} class="xs">
+    <div class="xs-scene" aria-hidden="true">
+        <ul class="bare xs-extensions">
+            {
+                extensions.map((bundle) => (
+                    <li class="xs-extension">
+                        <FigureGroup ground="wall" glyph="extensions" title="Extension">
+                            <ul class="bare xs-surfaces">
+                                {bundle.map((surface) => (
+                                    <li>
+                                        <FigureBox glyph={surface.glyph}>{surface.name}</FigureBox>
+                                    </li>
+                                ))}
+                            </ul>
+                        </FigureGroup>
+                        <FigureWire axis="y" class="xs-plug" />
+                    </li>
+                ))
+            }
+        </ul>
+        <FigureWire axis="y" class="xs-plug-all" />
+        <FigureGroup class="xs-core" ground="zone" glyph="sandbox" title="Core">
+            <ul class="bare xs-primitives">
+                {
+                    core.map((part) => (
+                        <li class="line">
+                            <span class="mark">
+                                <DiagramGlyph name={part.glyph} />
+                            </span>
+                            <span>{part.name}</span>
+                        </li>
+                    ))
+                }
+            </ul>
+        </FigureGroup>
+    </div>
+</DocsFigure>
+
+<style>
+    .xs-scene {
+        display: flex;
+        max-width: 46rem;
+        flex-direction: column;
+    }
+    .xs-extensions {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 1rem;
+    }
+    .xs-extension {
+        display: flex;
+        min-width: 0;
+        flex-direction: column;
+    }
+    .xs-extension :global(.figure-group) {
+        flex: 1;
+    }
+    .xs-surfaces {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.375rem;
+    }
+    .xs-scene :global(.xs-plug),
+    .xs-scene :global(.xs-plug-all) {
+        --wire-length: 1.75rem;
+    }
+    .xs-scene :global(.xs-plug-all) {
+        display: none;
+    }
+    .xs-primitives {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: space-around;
+        gap: 0.5rem 1.25rem;
+        color: var(--color-muted);
+    }
+    .xs-primitives > .line {
+        color: var(--color-content);
+    }
+
+    /* A phone: the extensions stack, and one wire plugs them all in. */
+    @container figure-flow (max-width: 40rem) {
+        .xs-extensions {
+            grid-template-columns: minmax(0, 1fr);
+            gap: 0.5rem;
+        }
+        .xs-scene :global(.xs-plug) {
+            display: none;
+        }
+        .xs-scene :global(.xs-plug-all) {
+            display: block;
+        }
+        .xs-primitives {
+            justify-content: flex-start;
+        }
+    }
+</style>

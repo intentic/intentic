@@ -1,6 +1,7 @@
 ---
 import NumberedSteps from "../../components/content/NumberedSteps.astro";
 import ArchitectureFigure from "../../components/figures/ArchitectureFigure.astro";
+import ArchitectureFanOut from "../../components/figures/architecture/ArchitectureFanOut.astro";
 import DocsLayout from "../../components/docs/DocsLayout.astro";
 import DocsRelated from "../../components/docs/DocsRelated.astro";
 
@@ -124,28 +125,9 @@ const state = [
         a control that the selected runtime would silently ignore.
     </p>
 
-    <figure class="rounded-lg docs-embed my-8 border border-line bg-canvas/40 p-5 sm:p-7">
-        <figcaption class="eyebrow eyebrow-bare mb-4 text-center">One conversation can fan out without losing one supervision model</figcaption>
-        <div class="mx-auto max-w-xl border border-primary-600/35 bg-primary-600/[0.06] p-4 text-center">
-            <div class="text-sm font-medium text-content">Parent conversation</div>
-            <div class="mt-1 text-2xs text-subtle">registry · transcript · questions · review · land</div>
-        </div>
-        <div class="mx-auto h-5 w-px bg-line-strong"></div>
-        <div class="grid gap-3 sm:grid-cols-2">
-            <div class="rounded-lg border border-line bg-card p-4">
-                <div class="text-sm font-medium text-content">Runtime subagent</div>
-                <p class="mt-1 text-xs leading-relaxed text-muted">Created inside the current harness. It shares the parent turn's provider and working tree.</p>
-            </div>
-            <div class="rounded-lg border border-line bg-card p-4">
-                <div class="text-sm font-medium text-content">Full child agent</div>
-                <p class="mt-1 text-xs leading-relaxed text-muted">Created by intentic's meta-harness. It gets its own conversation, provider, worktree and placement.</p>
-            </div>
-        </div>
-        <div class="mt-3 grid gap-3 text-center sm:grid-cols-2">
-            <div class="rounded-lg border border-line bg-overlay/40 p-3 text-xs text-muted">Execute in this sandbox</div>
-            <div class="rounded-lg border border-line bg-overlay/40 p-3 text-xs text-muted">Execute on a connected runner</div>
-        </div>
-    </figure>
+    <div class="docs-embed my-8">
+        <ArchitectureFanOut />
+    </div>
 
     <p>
         The two child shapes share one roster but not one isolation model. A harness-native subagent is part of its parent's turn. A full

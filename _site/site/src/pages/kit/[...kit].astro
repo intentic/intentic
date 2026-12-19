@@ -12,6 +12,10 @@ import BaseLayout from "../../layouts/BaseLayout.astro";
 import Footer from "../../components/Footer.astro";
 import Nav from "../../components/Nav.astro";
 import Band from "../../components/kit/Band.astro";
+import DocsFigure from "../../components/figures/DocsFigure.astro";
+import FigureBox from "../../components/figures/FigureBox.astro";
+import FigureGroup from "../../components/figures/FigureGroup.astro";
+import FigureWire from "../../components/figures/FigureWire.astro";
 import FeatureTile from "../../components/kit/FeatureTile.astro";
 import Flow from "../../components/kit/Flow.astro";
 import Glyph from "../../components/kit/Glyph.astro";
@@ -200,6 +204,29 @@ const budgets = Object.entries(COPY_BUDGETS);
                         <div class="kit-ground plinth"><span>Plinth</span></div>
                         <div class="kit-ground"><span>Plain</span></div>
                     </div>
+                </div>
+
+                <div>
+                    <p class="eyebrow eyebrow-bare">Figure parts, one per meaning</p>
+                    <DocsFigure name="The figure grammar's parts" class="mt-4 grid gap-6 lg:grid-cols-3">
+                        <ul class="bare flex flex-wrap items-start gap-2">
+                            <li><FigureBox glyph="sandbox">a thing</FigureBox></li>
+                            <li><FigureBox glyph="pencil" tone="lit">yours, traced</FigureBox></li>
+                            <li><FigureBox glyph="check" tone="success">the outcome</FigureBox></li>
+                            <li><FigureBox glyph="warning" tone="danger">fails a check</FigureBox></li>
+                            <li><FigureBox tone="quiet">optional</FigureBox></li>
+                        </ul>
+                        <ul class="bare grid gap-2">
+                            <li class="flex items-center gap-3"><FigureWire axis="x" /><span class="lane">at rest</span></li>
+                            <li class="flex items-center gap-3"><FigureWire axis="x" tone="lit" /><span class="lane">traced</span></li>
+                            <li class="flex items-center gap-3"><FigureWire axis="x" tone="quiet" /><span class="lane">through a role</span></li>
+                        </ul>
+                        <FigureGroup ground="zone" glyph="server" title="Zone">
+                            <FigureGroup ground="wall" glyph="sandbox" title="Wall">
+                                <FigureGroup ground="lane" glyph="folder" title="Lane" lit />
+                            </FigureGroup>
+                        </FigureGroup>
+                    </DocsFigure>
                 </div>
 
                 <div class="grid gap-10 lg:grid-cols-2">

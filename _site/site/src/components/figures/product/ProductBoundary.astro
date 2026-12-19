@@ -1,0 +1,104 @@
+---
+/* THE PLATFORM BOUNDARY (features: Host, Connect): what stays inside the reader's sandbox, drawn as things inside its
+   wall, beside all the platform holds, a quiet node that is not the reader's and holds no code. */
+import type { DiagramGlyphName } from "../../../lib/diagram-glyphs";
+import DiagramGlyph from "../DiagramGlyph.astro";
+import DocsFigure from "../DocsFigure.astro";
+import FigureBox from "../FigureBox.astro";
+import FigureGroup from "../FigureGroup.astro";
+import FigureNode from "../FigureNode.astro";
+
+type Held = { glyph: DiagramGlyphName; name: string };
+
+const inside = {
+    title: "Stays inside your sandbox",
+    items: [
+        { glyph: "folder", name: "Your code and repos" },
+        { glyph: "key", name: "Every credential and token" },
+        { glyph: "message", name: "The agent's transcripts" },
+        { glyph: "sandbox", name: "The container and its image" },
+    ] satisfies Held[],
+};
+const platform = {
+    title: "All the platform holds",
+    items: [
+        { glyph: "user", name: "Your identity (Google or email sign-in)" },
+        { glyph: "link", name: "The sandbox's name and URL" },
+        { glyph: "payment", name: "Billing state" },
+        { glyph: "users", name: "Grants to invited teammates" },
+    ] satisfies Held[],
+    sealed: "Stored records use AES-256-GCM encryption. The product has no feature that can decrypt them.",
+};
+const list = (items: Held[]): string => items.map((item) => item.name.charAt(0).toLowerCase() + item.name.slice(1)).join(", ");
+const text = `${inside.title}: ${list(inside.items)}. ${platform.title}: ${list(platform.items)}. ${platform.sealed}`;
+---
+
+<DocsFigure name="What stays in your sandbox and what the platform holds" text={text} class="pb" data-figure="platform-boundary">
+    <div class="pb-scene" aria-hidden="true">
+        <FigureGroup class="pb-inside" ground="wall" glyph="lock" title={inside.title} lit>
+            <ul class="bare pb-things">
+                {
+                    inside.items.map((item) => (
+                        <li>
+                            <FigureBox glyph={item.glyph}>{item.name}</FigureBox>
+                        </li>
+                    ))
+                }
+            </ul>
+        </FigureGroup>
+        <FigureNode class="pb-platform" glyph="platform" title={platform.title} tone="quiet">
+            <ul class="bare pb-records">
+                {
+                    platform.items.map((item) => (
+                        <li class="line">
+                            <span class="mark"><DiagramGlyph name={item.glyph} /></span>
+                            <span>{item.name}</span>
+                        </li>
+                    ))
+                }
+            </ul>
+            <p class="line pb-sealed" slot="footer">
+                <span class="mark"><DiagramGlyph name="lock" /></span>
+                <span>{platform.sealed}</span>
+            </p>
+        </FigureNode>
+    </div>
+</DocsFigure>
+
+<style>
+    .pb-scene {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+        align-items: start;
+        gap: 0.75rem;
+    }
+    .pb-things {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 0.375rem;
+    }
+
+    .pb :global(.pb-platform) {
+        --node-pad: 0.75rem;
+        --node-title-size: var(--text-note);
+        --node-gap: 0.5rem;
+    }
+    .pb-records {
+        display: flex;
+        flex-direction: column;
+        gap: 0.375rem;
+        margin-top: 0.375rem;
+        font-size: var(--text-xs);
+        line-height: var(--text-xs--line-height);
+        color: var(--color-muted);
+    }
+    .pb-sealed {
+        --node-glyph-size: 0.75rem;
+        border-top: 1px dashed var(--role-node-line);
+        padding: 0.625rem 0.75rem 0.75rem;
+        font-size: var(--text-2xs);
+        line-height: var(--text-2xs--line-height);
+        color: var(--color-subtle);
+    }
+</style>

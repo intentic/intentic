@@ -64,12 +64,7 @@ const installs = total > 0 ? `${n(Math.round(total / 1000))},000` : undefined;
 
             {/* The white-background portrait as a tinted plate instead of removing its background. */}
             <figure slot="aside" class="relative mx-auto w-full max-w-[17rem] lg:mx-0 lg:justify-self-end">
-                <div
-                    class="pointer-events-none absolute -inset-8 rounded-full blur-xl"
-                    style="background: radial-gradient(circle, color-mix(in srgb, var(--color-primary-500) 26%, transparent), transparent 70%)"
-                    aria-hidden="true"
-                >
-                </div>
+                <div class="lamp-pool pointer-events-none absolute -inset-16" aria-hidden="true"></div>
                 <div class="rounded-lg relative overflow-hidden border border-line-strong shadow-2xl shadow-black/60">
                     <Image
                         src={portrait}
@@ -143,13 +138,7 @@ const installs = total > 0 ? `${n(Math.round(total / 1000))},000` : undefined;
                 </div>
 
                 {/* Pin the origin panel beside the full career spine. */}
-                <div class="rounded-lg relative overflow-hidden border border-line bg-card/60 p-7 lg:sticky lg:top-28 lg:self-start sm:p-8">
-                    <div
-                        class="pointer-events-none absolute -top-16 -right-16 h-48 w-48 rounded-full"
-                        style="background: radial-gradient(circle, color-mix(in srgb, var(--color-primary-500) 14%, transparent), transparent 70%)"
-                        aria-hidden="true"
-                    >
-                    </div>
+                <div class="card p-7 lg:sticky lg:top-28 lg:self-start sm:p-8">
                     <div class="relative">
                         <div class="eyebrow">{aboutBands.why}</div>
                         <svg

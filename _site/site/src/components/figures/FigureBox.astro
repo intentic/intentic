@@ -67,8 +67,8 @@ const { glyph, tone = "default", mono = false, class: className } = Astro.props;
     }
     .figure-box[data-tone="danger"] {
         --box-ink: var(--color-danger);
-        border-color: color-mix(in oklab, var(--color-danger) 40%, var(--color-line));
-        background: color-mix(in oklab, var(--color-danger) 8%, var(--color-card));
+        border-color: var(--role-node-danger-line);
+        background: var(--role-node-danger-fill);
     }
     .figure-box[data-tone="lit"] {
         --box-ink: var(--role-node-active-ink);

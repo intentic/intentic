@@ -1,13 +1,13 @@
 ---
-import { glyphBody } from "@intentic/ui/glyph";
-import { diagramGlyph, type DiagramGlyphName } from "../../lib/diagram-glyphs";
 import { REGISTRY_TOPIC } from "@intentic/registry";
-import { developersHref, extensionLifecycle } from "@intentic/site-content/developers";
+import { developersHref } from "@intentic/site-content/developers";
 import { APP_URL } from "@intentic/site-content/site";
 import BaseLayout from "../../layouts/BaseLayout.astro";
 import Footer from "../../components/Footer.astro";
 import Nav from "../../components/Nav.astro";
 import PageHero from "../../components/content/PageHero.astro";
+import ExtensionShape from "../../components/figures/developers/ExtensionShape.astro";
+import Lifecycle from "../../components/figures/developers/Lifecycle.astro";
 import NumberedSteps from "../../components/content/NumberedSteps.astro";
 import type { RegistryEntry } from "@intentic/registry";
 import { loadGallery, markArtUrl, markInitials, markLogoUrl, sourceHref } from "../../lib/registry";
@@ -56,40 +56,6 @@ const publishSteps = [
     { title: "Add the topic" },
     { title: "Get listed", body: "The registry bot opens a listing pull request for you." },
 ];
-
-/* Lead figure shows extensions connecting to the core. */
-const gGlyph = (glyph: DiagramGlyphName, x: number, y: number, size = 18) =>
-    `<svg x="${(x - size / 2).toFixed(1)}" y="${(y - size / 2).toFixed(1)}" width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true">${glyphBody(diagramGlyph(glyph))}</svg>`;
-
-const corePrimitives: { name: string; glyph: DiagramGlyphName }[] = [
-    { name: "Files", glyph: "file" },
-    { name: "Events", glyph: "bell" },
-    { name: "Agents", glyph: "agents" },
-    { name: "Secrets", glyph: "key" },
-    { name: "Processes", glyph: "command" },
-];
-
-const buildingBlocks = [
-    { name: "Capabilities", glyph: "capabilities" },
-    { name: "UI", glyph: "screen" },
-    { name: "Automations", glyph: "automations" },
-    { name: "Backend", glyph: "server" },
-] as const;
-
-// Extensions connect their contributed surfaces to one core.
-const EXT_W = 150;
-const EXT_H = 104;
-const EXT_Y = 16;
-// The extension set covers all four surfaces.
-const extensions = [
-    { x: 12, surfaces: [buildingBlocks[0], buildingBlocks[1]] },
-    { x: 185, surfaces: [buildingBlocks[2], buildingBlocks[3]] },
-    { x: 358, surfaces: [buildingBlocks[0], buildingBlocks[3]] },
-];
-const CORE = { x: 12, y: 170, w: 496, h: 68 };
-const coreChips = corePrimitives.map((p, i) => ({ ...p, x: CORE.x + 70 + i * 90, y: CORE.y + 36 }));
-
-/* Chips link to the corresponding documentation pages. */
 ---
 
 <BaseLayout
@@ -129,7 +95,7 @@ const coreChips = corePrimitives.map((p, i) => ({ ...p, x: CORE.x + 70 + i * 90,
                         </div>
                         <div class="mt-6 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
                             {group.entries.map((entry) => (
-                                <article class="card flex flex-col gap-3 p-6">
+                                <article class="card flex min-w-0 flex-col gap-3 p-6">
                                     <div class="flex items-center gap-3">
                                         {/* Author marks use initials over the neutral plate. */}
                                         <span
@@ -192,68 +158,9 @@ const coreChips = corePrimitives.map((p, i) => ({ ...p, x: CORE.x + 70 + i * 90,
             }
 
             <section aria-label="How an extension fits the core the sandbox already has">
-                <div class="rounded-lg relative overflow-hidden border border-line bg-canvas/60">
-                    <div class="wall"></div>
-                    <div
-                        class="pointer-events-none absolute top-1/2 left-1/2 h-72 w-72 -translate-x-1/2 -translate-y-1/2 rounded-full"
-                        style="background: radial-gradient(circle, color-mix(in srgb, var(--color-primary-500) 16%, transparent), transparent 70%)"
-                        aria-hidden="true"
-                    >
-                    </div>
-                    <figure class="relative flex flex-col items-center px-4 py-5 text-center sm:px-8">
-                        <div class="eyebrow eyebrow-bare">The shape of it</div>
-                        <svg
-                            viewBox="0 0 520 256"
-                            class="mt-3 h-auto w-full max-w-[32.5rem] text-link"
-                            role="img"
-                            aria-label="Several extensions bundle Capabilities, UI, Automations or Backend surfaces and plug into the core every sandbox has: Files, Events, Agents, Secrets and Processes."
-                        >
-                            {/* Core shared by every sandbox. */}
-                            <rect x={CORE.x} y={CORE.y} width={CORE.w} height={CORE.h} rx="16" fill="color-mix(in srgb, var(--color-content) 4%, transparent)" stroke="var(--color-line-strong)" stroke-width="1.5" />
-                            <text x={CORE.x + 20} y={CORE.y + 17} text-anchor="start" dominant-baseline="central" font-size="11" font-weight="700" letter-spacing="1" style="fill: var(--color-content)">CORE</text>
-                            <g style="color: var(--color-muted)">
-                                {
-                                    coreChips.map((p) => (
-                                        <Fragment>
-                                            <Fragment set:html={gGlyph(p.glyph, p.x, p.y, 16)} />
-                                            <text x={p.x} y={p.y + 16} text-anchor="middle" dominant-baseline="central" font-size="10.5" font-weight="500" style="fill: var(--color-muted)">{p.name}</text>
-                                        </Fragment>
-                                    ))
-                                }
-                            </g>
-
-                            {/* Extension container connected to the core. */}
-                            {
-                                extensions.map((e) => {
-                                    const cx = e.x + EXT_W / 2;
-                                    return (
-                                        <g>
-                                            {/* Two pins connect the extension to the core. */}
-                                            <rect x={cx - 13} y={EXT_Y + EXT_H} width="6" height="54" rx="1.5" fill="color-mix(in srgb, var(--color-primary-500) 55%, transparent)" />
-                                            <rect x={cx + 7} y={EXT_Y + EXT_H} width="6" height="54" rx="1.5" fill="color-mix(in srgb, var(--color-primary-500) 55%, transparent)" />
-                                            <rect x={cx - 15} y={CORE.y - 4} width="10" height="6" rx="1" fill="var(--color-canvas)" stroke="var(--color-line-strong)" stroke-width="1" />
-                                            <rect x={cx + 5} y={CORE.y - 4} width="10" height="6" rx="1" fill="var(--color-canvas)" stroke="var(--color-line-strong)" stroke-width="1" />
-                                            {/* Extension surface container. */}
-                                            <rect x={e.x} y={EXT_Y} width={EXT_W} height={EXT_H} rx="14" fill="color-mix(in srgb, var(--color-primary-500) 9%, transparent)" stroke="color-mix(in srgb, var(--color-primary-500) 46%, transparent)" stroke-width="1.5" />
-                                            <text x={cx} y={EXT_Y + 16} text-anchor="middle" dominant-baseline="central" font-size="10" font-weight="700" letter-spacing="1" style="fill: var(--color-link)">EXTENSION</text>
-                                            {
-                                                e.surfaces.map((s, j) => {
-                                                    const chipY = EXT_Y + 30 + j * 36;
-                                                    return (
-                                                        <g>
-                                                            <rect x={e.x + 10} y={chipY} width={EXT_W - 20} height="30" rx="8" fill="color-mix(in srgb, var(--color-primary-500) 13%, transparent)" stroke="color-mix(in srgb, var(--color-primary-500) 30%, transparent)" stroke-width="1.25" />
-                                                            <Fragment set:html={gGlyph(s.glyph, e.x + 26, chipY + 15, 16)} />
-                                                            <text x={e.x + 44} y={chipY + 15} text-anchor="start" dominant-baseline="central" font-size="11" font-weight="600" style="fill: var(--color-content)">{s.name}</text>
-                                                        </g>
-                                                    );
-                                                })
-                                            }
-                                        </g>
-                                    );
-                                })
-                            }
-                        </svg>
-                    </figure>
+                <div class="eyebrow">The shape of it</div>
+                <div class="mt-4">
+                    <ExtensionShape />
                 </div>
                 {scannedNote && <p class="mt-6 text-2xs text-subtle">{scannedNote}</p>}
             </section>
@@ -261,23 +168,8 @@ const coreChips = corePrimitives.map((p, i) => ({ ...p, x: CORE.x + 70 + i * 90,
             <section aria-labelledby="lifecycle-heading">
                 <h2 id="lifecycle-heading" class="text-lg font-semibold tracking-tight text-content">From your repo to an install, and around again</h2>
 
-                {/* Each cycle chip links to its explanatory page. */}
-                <div class="mt-6 flex flex-wrap items-center gap-x-2 gap-y-2">
-                    {
-                        extensionLifecycle.map((stage, i) => (
-                            <Fragment>
-                                {i > 0 && <span class="text-line-strong" aria-hidden="true">→</span>}
-                                <a
-                                    href={stage.href}
-                                    title={stage.what}
-                                    class="rounded-full border border-line bg-overlay/50 px-3 py-1 text-sm text-content no-underline transition-colors hover:border-primary-600/40 hover:text-link"
-                                >
-                                    {stage.step}
-                                </a>
-                            </Fragment>
-                        ))
-                    }
-                    <span class="text-line-strong" aria-hidden="true">↻</span>
+                <div class="mt-6 max-w-3xl">
+                    <Lifecycle />
                 </div>
 
                 <div class="mt-5 flex flex-wrap gap-x-5 gap-y-2 text-xs">

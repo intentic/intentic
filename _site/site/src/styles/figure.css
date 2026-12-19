@@ -1,0 +1,89 @@
+/* THE FIGURE GRAMMAR, FOR A DRAWING THAT HAS TO BE SVG (DESIGN.md, "Figure grammar").
+
+   Most diagrams are HTML built from the kit's parts (DocsFigure, FigureNode, FigureBox, FigureGroup, FigureWire), which
+   read the figure roles in system.css. A line that bends between cards cannot be HTML, so an SVG drawing puts the same
+   parts on its shapes by class instead of spelling out a fill, a stroke width or a font size of its own:
+
+     .fig-wire                 a wire at rest; `data-tone="lit"` the one path being traced, `data-tone="quiet"` dashed
+     .fig-head                 an arrowhead, filled in its wire's ink (`data-tone` as the wire's)
+     .fig-node                 a node's plate; `data-tone="lit" | "success" | "quiet" | "danger"` as FigureNode/FigureBox
+     .fig-lane                 a lane inside a wall: FigureGroup's lane, as a rect
+     .fig-text                 a node's title; `.fig-text-label` its mono sub-label; `.fig-text-lane` a lane's name
+
+   Strokes do not scale with the viewBox (`vector-effect`), so a wire is the same weight at every width, and the same
+   weight as FigureWire's beside it. Text keeps its viewBox size, so set a drawing's viewBox near the width it renders at. */
+
+.fig-svg {
+    overflow: visible;
+    font-family: var(--font-sans);
+}
+
+.fig-svg .fig-wire {
+    fill: none;
+    stroke: var(--role-edge);
+    stroke-width: var(--role-edge-weight);
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    vector-effect: non-scaling-stroke;
+}
+.fig-svg .fig-wire[data-tone="lit"] {
+    stroke: var(--role-edge-lit);
+    stroke-width: var(--role-edge-weight-lit);
+}
+.fig-svg .fig-wire[data-tone="quiet"] {
+    stroke-dasharray: var(--role-edge-dash);
+}
+
+.fig-svg .fig-head {
+    fill: var(--role-edge);
+    stroke: none;
+}
+.fig-svg .fig-head[data-tone="lit"] {
+    fill: var(--role-edge-lit);
+}
+
+.fig-svg .fig-node {
+    fill: var(--role-node-fill);
+    stroke: var(--role-node-line);
+    stroke-width: 1px;
+    vector-effect: non-scaling-stroke;
+}
+.fig-svg .fig-node[data-tone="lit"] {
+    fill: var(--role-node-active-fill);
+    stroke: var(--role-node-rim-lit);
+}
+.fig-svg .fig-node[data-tone="success"] {
+    fill: var(--role-node-success-fill);
+    stroke: var(--role-node-success-line);
+}
+.fig-svg .fig-node[data-tone="danger"] {
+    fill: var(--role-node-danger-fill);
+    stroke: var(--role-node-danger-line);
+}
+.fig-svg .fig-node[data-tone="quiet"] {
+    fill: none;
+    stroke-dasharray: var(--role-edge-dash);
+}
+
+.fig-svg .fig-lane {
+    fill: var(--role-group-lane-fill);
+    stroke: var(--role-group-lane-line);
+    stroke-width: 1px;
+    vector-effect: non-scaling-stroke;
+}
+
+.fig-svg .fig-text {
+    fill: var(--color-content);
+    font-weight: var(--font-weight-medium);
+}
+.fig-svg .fig-text[data-tone="lit"] {
+    fill: var(--role-node-active-ink);
+}
+.fig-svg .fig-text-label {
+    fill: var(--color-subtle);
+    font-family: var(--font-mono);
+}
+.fig-svg .fig-text-lane {
+    fill: var(--color-subtle);
+    font-weight: var(--font-weight-medium);
+}

@@ -10,6 +10,8 @@
      `.ok` and `.no` colour its glyph for a result that holds or fails; the words say which.
    - `.bare`: a list without the docs' bullets and indents.
    - `.surface`: a plain node surface for a group that is not a FigureNode (the editor's raised surface).
+   - `.wire-run`: a wire down and the words that say what travels it, side by side; `.wire-words` the words alone, in
+     the wire's ink when the run is `data-tone="lit"`.
    - The named container `figure-flow`: sequences turn vertical below 40rem, and so does `<FigureWire axis="turn">`. */
 interface Props {
     name: string;
@@ -70,6 +72,30 @@ const { name, text, class: className, ...scope } = Astro.props;
         border: 1px solid var(--role-node-line);
         border-radius: var(--role-node-radius);
         background: var(--role-node-fill);
+    }
+    :global(:where(.docs-figure) .wire-run) {
+        --wire-length: 2.25rem;
+        display: flex;
+        align-items: center;
+        gap: 0.625rem;
+        padding-inline-start: 1.25rem;
+    }
+    :global(:where(.docs-figure) .wire-words) {
+        --node-glyph-size: 0.75rem;
+        display: flex;
+        min-width: 0;
+        align-items: flex-start;
+        gap: 0.375rem;
+        font-size: var(--text-2xs);
+        font-weight: var(--font-weight-medium);
+        line-height: var(--text-2xs--line-height);
+        color: var(--color-subtle);
+    }
+    :global(:where(.docs-figure) .wire-run[data-tone="lit"] .wire-words) {
+        color: var(--role-node-active-ink);
+    }
+    :global(:where(.docs-figure) .wire-words > .mark) {
+        color: inherit;
     }
     /* Inside a drawing a command, a field or an id is literal data in mono, not the prose's inline-code chip. */
     :global(:where(.docs-figure) code) {

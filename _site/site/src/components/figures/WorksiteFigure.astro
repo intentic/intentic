@@ -377,7 +377,7 @@ const highlightCss = [
         --face: url(#ws-face);
     }
     .ws-part {
-        transition: filter 0.35s ease;
+        transition: filter var(--motion-base) var(--ease-smooth);
     }
 
     /* One stroke vocabulary for the whole carving. */
@@ -514,7 +514,7 @@ const highlightCss = [
         fill: none;
         stroke: var(--color-line-bright);
         stroke-width: 1;
-        transition: stroke 0.3s ease;
+        transition: stroke var(--motion-base) var(--ease-smooth);
     }
     .ws-lead-dot {
         fill: var(--color-gold);
@@ -577,7 +577,7 @@ const highlightCss = [
         border: 1px solid var(--ws-edge, var(--color-line));
         background: var(--color-card);
         padding: 1.1rem 1.2rem 1.2rem;
-        transition: border-color 0.3s ease;
+        transition: border-color var(--motion-base) var(--ease-smooth);
     }
     .ws-def-head {
         display: flex;
@@ -591,7 +591,7 @@ const highlightCss = [
         font-weight: var(--font-weight-semibold);
         line-height: 1.2;
         color: var(--ws-word, var(--color-content));
-        transition: color 0.3s ease;
+        transition: color var(--motion-base) var(--ease-smooth);
     }
     .ws-def-drawn {
         font-family: var(--font-sans);

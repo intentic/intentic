@@ -6,7 +6,7 @@ interface Props {
     glyph: DiagramGlyphName;
     title: string;
     label?: string;
-    tone?: "default" | "success" | "quiet";
+    tone?: "default" | "lit" | "success" | "quiet";
     /** Marks the whole node as the pointer area for a slotted Tip. */
     tipArea?: boolean;
     class?: string;
@@ -42,6 +42,13 @@ const hasFooter = Astro.slots.has("footer");
         transition:
             border-color var(--motion-base) var(--ease-smooth),
             background-color var(--motion-base) var(--ease-smooth);
+    }
+    /* The reader's own thing, or the node on the path being traced (FigureBox's lit, a node's size). */
+    .diagram-node[data-tone="lit"] {
+        --node-glyph-ink: var(--role-node-active-ink);
+        --node-title-ink: var(--role-node-active-ink);
+        border-color: var(--role-node-rim-lit);
+        background: var(--role-node-active-fill);
     }
     .diagram-node[data-tone="success"] {
         --node-glyph-ink: var(--color-success);

@@ -7,6 +7,8 @@
 @import "./faces.css";
 /* The design system's own tokens: motion, display steps, rhythm, niches, the lamp, the Tip, figures (DESIGN.md). */
 @import "./system.css";
+/* The same figure roles on SVG shapes, for a drawing whose lines bend (DESIGN.md, "Figure grammar"). */
+@import "./figure.css";
 
 /* Site tokens and components use the shared carved-stone vocabulary. */
 
@@ -141,8 +143,12 @@
     --ui-plate-shadow: inset 0 1px 0 rgb(255 240 210 / 0.045), 0 1px 2px rgb(6 4 2 / 0.3), 0 2px 8px -3px rgb(6 4 2 / 0.42);
     /* Hover is a breath of light, not a colour: gold is for what is picked. */
     --ui-hover-wash: rgb(255 246 228 / 0.035);
-    /* The room's light: the body's own gold from the top left, as Sanctum's window ground has it. */
-    --ui-room-light: radial-gradient(90% 70% at 0% 0%, rgb(229 196 137 / 0.07), transparent 62%);
+    /* The room's light on a plate, Sanctum's to the value: fixed to the window, so it falls across every card alike. */
+    --ui-room-light: radial-gradient(1400px 900px at 0% 0%, rgb(236 200 140 / 0.075), rgb(236 200 140 / 0.02) 55%, transparent 85%);
+    /* THE WINDOW'S GROUND, Sanctum's body (_editor/web/src/skins/sanctum.css): the canvas, the one light from the top
+       left, and a whisper of tooth. The light scheme's body is the plain canvas, as the app's is (desk.css). */
+    --role-window-light: radial-gradient(90% 70% at 0% 0%, rgb(229 196 137 / 0.07), transparent 62%);
+    --role-window-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='480' height='480'%3E%3Cdefs%3E%3Cfilter id='f' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.006' numOctaves='3' seed='37' stitchTiles='stitch' result='macro'/%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.95' numOctaves='2' seed='19' stitchTiles='stitch' result='fine'/%3E%3CfeComposite in='fine' in2='macro' operator='arithmetic' k1='0.35' k2='0.65' k3='0' k4='-0.06' result='grain'/%3E%3CfeColorMatrix type='matrix' values='0 0 0 0 0.55 0 0 0 0 0.52 0 0 0 0 0.48 0.04 0 0 0 -0.012'/%3E%3C/filter%3E%3C/defs%3E%3Crect width='480' height='480' filter='url(%23f)'/%3E%3C/svg%3E");
     /* An overlay (a menu, a Tip) is a slab held up to the light, a step above the cards it covers. */
     --ui-overlay-fill: color-mix(in oklab, var(--color-card) 50%, var(--color-overlay));
     --ui-overlay-line: rgb(255 240 210 / 0.08);
@@ -250,8 +256,9 @@
         overflow-x: hidden;
         text-rendering: optimizeLegibility;
         /* The app's window ground: the canvas, with the one light falling from the top left. */
-        background-image: var(--ui-room-light);
-        background-repeat: no-repeat;
+        background-image: var(--role-window-light), var(--role-window-grain);
+        background-repeat: no-repeat, repeat;
+        background-size: auto, 480px 480px;
         background-attachment: fixed;
     }
 /* GREYSCALE AA BELONGS ONLY WHERE THE HALATION IS, which is the rule the app keeps in
@@ -537,6 +544,12 @@
         border-radius: var(--ui-radius);
         transition: box-shadow var(--motion-quick) var(--ease-smooth);
     }
+    /* The card the reader should find first (a verdict, their own machine): the app's picked session card, a tint of the
+       accent and its ring, never an ember wash of a page's own alpha. */
+    .card-picked {
+        background-color: var(--role-picked-fill);
+        box-shadow: 0 0 0 1px var(--role-picked-ring), var(--ui-card-shadow);
+    }
     /* A card that is one press answers the pointer the app's way: its lip and drop a step up, no lift, no rim. */
     a.card:hover {
         box-shadow: var(--ui-card-shadow-lit);
@@ -670,13 +683,17 @@
     }
 
     /* SURFACES */
-/* THE WALL — what a band without a photograph behind it sits on: the app's room light, one warm source from the top
-   left, rather than a drawn grid. The app's window ground has no lines on it. */
+/* THE WALL — a band lit by the room: one warm pool from the top left, rather than a drawn grid. The pool rises out of
+   the band above and settles before the band below, so two bands never meet on a line of light: lit at full strength
+   from the band's own edge, every wall drew a step across the page where it began (site-visual-audit.md). */
     .wall {
         position: absolute;
         inset: 0;
         pointer-events: none;
         background: radial-gradient(70% 60% at 15% 0%, var(--role-wall-light), transparent 70%);
+        --wall-feather: linear-gradient(180deg, transparent 0, black min(40%, 18rem), black calc(100% - 8rem), transparent 100%);
+        -webkit-mask-image: var(--wall-feather);
+        mask-image: var(--wall-feather);
     }
 
 /* THE FIRST THING UNDER A FIXED BAR has to clear it, and the bar's height is a function of the window — so the clearance has to be too. */
@@ -710,6 +727,11 @@
 /* A section that names its own edge takes the app's quiet rule, the full width of its shell. */
     .band-rule {
         border-color: var(--color-line);
+    }
+
+    /* THE LAMP outside a Band: the same pool (`--role-lamp`) behind one exhibit, such as a portrait in a page's head. */
+    .lamp-pool {
+        background: var(--role-lamp);
     }
 
     /* The plinth is a full-bleed strip for measured figures: a step of tone, no rules. */

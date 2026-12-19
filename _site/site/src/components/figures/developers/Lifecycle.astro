@@ -1,0 +1,242 @@
+---
+/* THE WHOLE LIFECYCLE (/developers/): six steps, each a link to the page that owns it, in runs by who takes them: you
+   build, publish and verify, your user discovers and installs, you maintain. Each run is a lane (yours lit, as the
+   reader's own); a dashed loop under the row carries a maintained release back to Publish. On a phone the runs stack
+   in reading order and the loop is said in words. */
+import { extensionLifecycle } from "@intentic/site-content/developers";
+import type { DiagramGlyphName } from "../../../lib/diagram-glyphs";
+import DiagramGlyph from "../DiagramGlyph.astro";
+import DocsFigure from "../DocsFigure.astro";
+import FigureGroup from "../FigureGroup.astro";
+import FigureNode from "../FigureNode.astro";
+import FigureWire from "../FigureWire.astro";
+
+const GLYPHS = {
+    Build: "wrench",
+    Publish: "send",
+    Verify: "shield",
+    Discover: "search",
+    Install: "download",
+    Maintain: "update",
+} as const satisfies Record<string, DiagramGlyphName>;
+const WHO = {
+    author: { title: "You", glyph: "user", lit: true },
+    user: { title: "Your user", glyph: "users", lit: false },
+} as const satisfies Record<string, { title: string; glyph: DiagramGlyphName; lit: boolean }>;
+
+type Stage = (typeof extensionLifecycle)[number] & { glyph: DiagramGlyphName; at: number };
+const runs = extensionLifecycle.reduce<{ audience: Stage["audience"]; stages: Stage[] }[]>((all, stage, at) => {
+    const glyph = Object.entries(GLYPHS).find(([step]) => step === stage.step)?.[1];
+    if (glyph === undefined) {
+        throw new Error(`Lifecycle: no glyph for the step "${stage.step}".`);
+    }
+    const last = all.at(-1);
+    if (last?.audience === stage.audience) {
+        last.stages.push({ ...stage, glyph, at });
+    } else {
+        all.push({ audience: stage.audience, stages: [{ ...stage, glyph, at }] });
+    }
+    return all;
+}, []);
+
+// The loop: from the last step back to Publish, which a new sha re-enters. Each end sits in its own run's column.
+const where = (step: string) => {
+    const run = runs.findIndex((r) => r.stages.some((s) => s.step === step));
+    const stages = runs[run]?.stages;
+    if (stages === undefined) {
+        throw new Error(`Lifecycle: the loop needs a "${step}" step.`);
+    }
+    return { run, index: stages.findIndex((s) => s.step === step), count: stages.length };
+};
+const back = where("Publish");
+const from = where(extensionLifecycle.at(-1)?.step ?? "");
+if (from.run <= back.run) {
+    throw new Error("Lifecycle: the loop runs back to an earlier lane.");
+}
+// Runs sit in the odd grid columns, the wires between them in the even ones.
+const column = (run: number) => run * 2 + 1;
+const text =
+    "The lifecycle as a cycle. You build, publish and verify. Your user discovers and installs. You maintain, and a new sha re-enters review at publish.";
+---
+
+<DocsFigure name="The extension lifecycle" text={text} class="lc">
+    <div class="lc-scene" style={`--lc-columns: ${runs.map((r) => `minmax(0, ${r.stages.length}fr)`).join(" var(--lc-hop) ")}`}>
+        {
+            runs.map((run, r) => (
+                <>
+                    {r > 0 && <FigureWire class="lc-hop" />}
+                    <FigureGroup class="lc-run" ground="lane" lit={WHO[run.audience].lit} glyph={WHO[run.audience].glyph} title={WHO[run.audience].title}>
+                        <ol
+                            class="bare lc-steps"
+                            start={(run.stages[0]?.at ?? 0) + 1}
+                            style={`--n: ${run.stages.length}; --lc-steps: ${run.stages.map(() => "minmax(0, 1fr)").join(" var(--lc-wire) ")}`}
+                        >
+                            {run.stages.map((stage, s) => (
+                                <li class="lc-step">
+                                    <a class="lc-link" href={stage.href} title={stage.what}>
+                                        <FigureNode class="lc-node" glyph={stage.glyph} title={stage.step} />
+                                    </a>
+                                    {s < run.stages.length - 1 && <FigureWire axis="x" />}
+                                </li>
+                            ))}
+                        </ol>
+                    </FigureGroup>
+                </>
+            ))
+        }
+        <span
+            class="lc-loop lc-loop-to"
+            aria-hidden="true"
+            style={`grid-column: ${column(back.run)}; --i: ${back.index}; --n: ${back.count}`}
+        ></span>
+        {
+            from.run - back.run > 0 && (
+                <span class="lc-loop lc-loop-mid" aria-hidden="true" style={`grid-column: ${column(back.run) + 1} / ${column(from.run)}`} />
+            )
+        }
+        <span class="lc-loop lc-loop-from" aria-hidden="true" style={`grid-column: ${column(from.run)}; --i: ${from.index}; --n: ${from.count}`}></span>
+        <p class="line lc-again" style={`--lc-span: ${column(back.run)} / ${column(from.run) + 1}`}>
+            <span class="mark"><DiagramGlyph name="restart" /></span>
+            <span>A new sha re-enters review</span>
+        </p>
+    </div>
+</DocsFigure>
+
+<style>
+    /* One lane's padding and a step's height, named here so the wires can meet a step's middle and the loop a step's
+       centre without measuring anything. */
+    .lc {
+        --lc-pad: 0.625rem;
+        --lc-node: 4.25rem;
+        --lc-wire: 1.5rem;
+        --lc-hop: 2rem;
+        --lc-loop: 1.25rem;
+    }
+    .lc-scene {
+        display: grid;
+        grid-template-columns: var(--lc-columns);
+        grid-template-rows: auto var(--lc-loop) auto;
+        align-items: stretch;
+    }
+    .lc-scene :global(.lc-run[data-ground]) {
+        --group-pad: var(--lc-pad);
+        --group-gap: 0.5rem;
+        grid-row: 1;
+    }
+    .lc-scene > :global(.lc-hop) {
+        --wire-length: var(--lc-hop);
+        grid-row: 1;
+        align-self: end;
+        margin-bottom: calc(var(--lc-pad) + 1px + var(--lc-node) / 2 - 0.375rem);
+    }
+
+    /* A run's steps: equal columns with a wire between each, so a step's centre is arithmetic. */
+    .lc-steps {
+        display: grid;
+        grid-template-columns: var(--lc-steps);
+    }
+    .lc-step {
+        display: grid;
+        grid-column: span 2;
+        grid-template-columns: subgrid;
+        align-items: center;
+    }
+    .lc-step:last-child {
+        grid-column: span 1;
+    }
+    .lc-step :global(.figure-wire) {
+        min-inline-size: 0;
+    }
+    .lc-link {
+        display: block;
+        min-width: 0;
+        border-radius: var(--role-node-radius);
+        color: inherit;
+        text-decoration: none;
+    }
+    .lc-link :global(.lc-node) {
+        --node-direction: column;
+        --node-align: center;
+        --node-copy-align: center;
+        --node-text-align: center;
+        --node-gap: 0.4rem;
+        --node-pad: 0.625rem 0.375rem;
+        --node-title-size: var(--text-note);
+        justify-content: center;
+        block-size: var(--lc-node);
+    }
+    .lc-link:hover :global(.lc-node),
+    .lc-link:focus-visible :global(.lc-node) {
+        --node-glyph-ink: var(--role-node-active-ink);
+        --node-title-ink: var(--role-node-active-ink);
+        border-color: var(--role-node-rim-lit);
+    }
+
+    /* The loop, quiet: down from the last step, back along under the row, up into Publish's lane under Publish. Each
+       end finds its step's centre from the run's width: padding and border, then whole steps and wires, then half a
+       step. */
+    .lc-loop {
+        --lc-inner: calc(100% - 2 * (var(--lc-pad) + 1px) - (var(--n) - 1) * var(--lc-wire));
+        --lc-centre: calc(var(--lc-pad) + 1px + var(--i) * (var(--lc-inner) / var(--n) + var(--lc-wire)) + var(--lc-inner) / var(--n) / 2);
+        position: relative;
+        grid-row: 2;
+        border-bottom: var(--role-edge-weight) dashed var(--role-edge);
+    }
+    .lc-loop-to {
+        margin-left: calc(var(--lc-centre) - var(--role-edge-weight) / 2);
+        border-left: var(--role-edge-weight) dashed var(--role-edge);
+        border-bottom-left-radius: var(--role-node-radius);
+    }
+    .lc-loop-to::after {
+        content: "";
+        position: absolute;
+        top: 1px;
+        left: calc(var(--role-edge-weight) / -2);
+        width: 6px;
+        height: 6px;
+        border-top: var(--role-edge-weight) solid var(--role-edge);
+        border-left: var(--role-edge-weight) solid var(--role-edge);
+        transform: translateX(-50%) rotate(45deg);
+        transform-origin: center;
+    }
+    .lc-loop-from {
+        width: calc(var(--lc-centre) + var(--role-edge-weight) / 2);
+        border-right: var(--role-edge-weight) dashed var(--role-edge);
+        border-bottom-right-radius: var(--role-node-radius);
+    }
+    .lc-again {
+        grid-column: var(--lc-span);
+        grid-row: 3;
+        justify-content: center;
+        margin-top: 0.375rem;
+        font-size: var(--text-xs);
+        line-height: var(--text-xs--line-height);
+        color: var(--color-subtle);
+    }
+
+    /* A phone: the runs stack in reading order, a wire dropping between them, and the loop is its words. */
+    @container figure-flow (max-width: 40rem) {
+        .lc-scene {
+            grid-template-columns: minmax(0, 1fr);
+            grid-template-rows: none;
+        }
+        .lc-scene :global(.lc-run[data-ground]),
+        .lc-scene > :global(.lc-hop) {
+            grid-row: auto;
+        }
+        .lc-scene > :global(.lc-hop) {
+            --wire-length: 1.25rem;
+            justify-self: center;
+            margin: 0;
+        }
+        .lc-loop {
+            display: none;
+        }
+        .lc-again {
+            grid-column: 1;
+            grid-row: auto;
+            justify-content: flex-start;
+            margin-top: 0.5rem;
+        }
+    }
+</style>

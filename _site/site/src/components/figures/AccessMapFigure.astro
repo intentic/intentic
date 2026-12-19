@@ -527,7 +527,7 @@ const nodeCaptions = nodeIdsOf(scene).map((id) => {
         visibility: hidden;
         opacity: 0;
         transition:
-            opacity var(--motion-quick) ease-out,
+            opacity var(--motion-quick) var(--ease-smooth),
             visibility 0s linear var(--motion-quick);
     }
     .map-cap[data-on="true"] {
@@ -904,7 +904,7 @@ const nodeCaptions = nodeIdsOf(scene).map((id) => {
     .map :global(.map-lines path) {
         fill: none;
         stroke: var(--map-line);
-        stroke-width: 1.15;
+        stroke-width: var(--role-edge-weight);
         stroke-linecap: round;
         transition:
             stroke var(--map-ease),
@@ -913,18 +913,18 @@ const nodeCaptions = nodeIdsOf(scene).map((id) => {
     }
     .map :global(.map-lines path[data-state="on"]) {
         stroke: var(--map-stroke);
-        stroke-width: 1.5;
+        stroke-width: var(--role-edge-weight-lit);
     }
     .map :global(.map-lines path[data-state="off"]) {
         opacity: 0.14;
     }
     .map :global(.map-lines path[data-dashed="true"]) {
-        stroke-dasharray: 5 4;
+        stroke-dasharray: var(--role-edge-dash);
     }
     .map :global(.map-sockets circle) {
         fill: var(--color-card);
         stroke: var(--map-line);
-        stroke-width: 1.5;
+        stroke-width: var(--role-edge-weight-lit);
         transition:
             fill var(--map-ease),
             stroke var(--map-ease),
@@ -957,7 +957,7 @@ const nodeCaptions = nodeIdsOf(scene).map((id) => {
     }
     .map-key-line {
         width: 1.5rem;
-        border-top: 1.5px solid var(--map-stroke);
+        border-top: var(--role-edge-weight-lit) solid var(--map-stroke);
     }
     .map-key-dashed {
         border-top-style: dashed;

@@ -116,6 +116,39 @@ try {
     ]) {
         assert.ok(page.includes(`aria-label="${label}"`), `${name} no longer ends on PageNext`);
     }
+    // THE GROUNDS' RHYTHM (DESIGN.md, "Grounds"; docs/marketing/site-visual-audit.md): read from each band's
+    // `data-ground`. A wall never follows a wall, a page has at most one lamp and its neighbours are quiet, the plate
+    // opens and closes a page and nowhere else, and no wall is left on a band that does not say it is one.
+    const benchmarks = await render("/benchmarks/");
+    for (const [name, page] of [
+        ["/", home],
+        ["/about/", about],
+        ["/pricing/", pricing],
+        ["/download/", download],
+        ["/benchmarks/", benchmarks],
+        ["/features/", features],
+    ]) {
+        const bandTags = [...main(page).matchAll(/<section\b[^>]*>/g)].map((tag) => tag[0]);
+        const grounds = bandTags.map((tag) => /data-ground="(\w+)"/.exec(tag)?.[1]).filter((ground) => ground !== undefined);
+        const rhythm = grounds.join(" → ");
+        assert.ok(grounds.length > 0, `${name} has no band that names its ground`);
+        grounds.forEach((ground, index) => {
+            const [before, after] = [grounds[index - 1], grounds[index + 1]];
+            if (ground === "wall") {
+                assert.notEqual(after, "wall", `${name} runs two walls together: ${rhythm}`);
+            }
+            if (ground === "lamp") {
+                assert.ok(![before, after].includes("wall") && ![before, after].includes("lamp"), `${name} crowds its lamp: ${rhythm}`);
+            }
+            if (ground === "plate") {
+                assert.ok(index === 0 || index === grounds.length - 1, `${name} has a plate mid-page: ${rhythm}`);
+            }
+        });
+        assert.ok(grounds.filter((ground) => ground === "lamp").length <= 1, `${name} lights more than one lamp: ${rhythm}`);
+        const walls = (main(page).match(/<div class="wall"/g) ?? []).length;
+        assert.equal(walls, grounds.filter((ground) => ground === "wall").length, `${name} has a wall on a band that is not a wall: ${rhythm}`);
+    }
+    assert.ok(!/<footer\b[\s\S]*?<div class="wall"/.test(home), "The footer is the shadow step, not a lit band");
     const lastSection = html.slice(html.indexOf('id="kit-flows"'), html.indexOf("</main>"));
     assert.match(lastSection, /<figure\b[^>]*\bdata-kit-flow\b/, "/kit/ is missing its final Flow examples");
     assert.ok(html.includes("</main>") && html.includes("</html>"), "/kit/ stopped before the end of the page");

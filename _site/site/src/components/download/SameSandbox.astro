@@ -37,8 +37,8 @@ const appHost = new URL(APP_URL).host;
     </div>
 
     {/* Wide: the two doors' wires meet and run on into the sandbox. Narrow: one arrow down. */}
-    <svg class="flow-join hidden lg:block" viewBox="0 0 64 120" preserveAspectRatio="none" aria-hidden="true">
-        <path d="M0 30 C 32 30, 30 60, 60 60 M0 90 C 32 90, 30 60, 60 60" fill="none" stroke="var(--color-line-bright)" stroke-width="1.25" vector-effect="non-scaling-stroke" />
+    <svg class="fig-svg flow-join hidden lg:block" viewBox="0 0 64 120" preserveAspectRatio="none" aria-hidden="true">
+        <path d="M0 30 C 32 30, 30 60, 60 60 M0 90 C 32 90, 30 60, 60 60" class="fig-wire" />
     </svg>
     <span class="flow-arrow" set:html={glyphSvg("arrow", "h-5 w-5")} />
 

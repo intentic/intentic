@@ -70,7 +70,7 @@ const { steps: appSteps, alternatives } = content.connect;
 
         <main class="flex-1">
             <!-- The first screen remains symmetric with its plate. -->
-            <section class="hero" id="hero">
+            <section class="hero" id="hero" data-ground="plate">
                 {/* The entrance plays once a session (focused-hero.css, THE ENTRANCE). Inline and ahead of the hero, so a
                     second visit is marked before the first paint and never starts an animation it then cuts. */}
                 <script is:inline>
@@ -204,7 +204,7 @@ const { steps: appSteps, alternatives } = content.connect;
             </section>
 
             <!-- The build section follows the hero. -->
-            <section class="band" id="build">
+            <section class="band" id="build" data-ground="wall">
                 <div class="wall" aria-hidden="true"></div>
                 <div class="shell build-open fade-in">
                     <div class="eyebrow">{templeScene.eyebrow}</div>

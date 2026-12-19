@@ -1,0 +1,194 @@
+---
+/* THE SHAPE OF IT (/developers/publish/): two lanes between your repo and their sandbox, and which lane the code
+   travels on is the whole argument. The listing lane passes through a registry and carries only a pointer; the code's
+   own lane, lit, runs straight from your git host to their sandbox, under the registry rather than through it. What
+   intentic never does stands apart, dashed. On a phone the two lanes run down side by side between the two ends. */
+import DocsFigure from "../DocsFigure.astro";
+import FigureBox from "../FigureBox.astro";
+import FigureNode from "../FigureNode.astro";
+import FigureWire from "../FigureWire.astro";
+
+const never = ["hosts your code", "builds it", "signs it", "takes a cut"];
+const text =
+    "Publishing as two separate lanes. Along the top, metadata only: a pull request adds a pointer to a registry, a git repo holding your repo name and one commit sha, and the person installing browses that list and clicks install. Along the bottom, the extension itself travels its own path, cloned at that sha from your git host straight into their sandbox, passing underneath the registry rather than through it. A registry is discovery only: a repo URL and a sha install it without one. intentic never hosts your code, builds it, signs it, or takes a cut.";
+---
+
+<DocsFigure name="Publishing, in two lanes" text={text} class="ps">
+    <div class="ps-scene" aria-hidden="true">
+        <FigureNode class="ps-end ps-mine" glyph="branch" title="Your repo" label="acme/incidents" tone="lit">
+            <span class="ps-sub">@ 9f2c1ab, one commit</span>
+        </FigureNode>
+        <div class="ps-lanes">
+            <div class="ps-listing">
+                <p class="ps-hop">
+                    <span class="ps-say">A pull request adds a pointer</span>
+                    <FigureWire />
+                </p>
+                <FigureNode class="ps-registry" glyph="list-check" title="A registry">
+                    <span class="ps-sub">A git repo, ours by default or your own</span>
+                    <FigureBox mono class="ps-pointer">acme.incidents → 9f2c1ab</FigureBox>
+                    <span class="ps-sub">A pointer, not a copy</span>
+                </FigureNode>
+                <p class="ps-hop">
+                    <span class="ps-say">They browse and click install</span>
+                    <FigureWire />
+                </p>
+            </div>
+            <p class="ps-code">
+                <span class="ps-say ps-say-code">The extension itself, cloned at that sha, straight from your git host</span>
+                <FigureWire tone="lit" />
+                <span class="ps-aside">A registry is discovery only: a repo URL and a sha install this without one</span>
+            </p>
+        </div>
+        <FigureNode class="ps-end" glyph="sandbox" title="Their sandbox" label="Discover → Install">
+            <span class="ps-sub">Someone else's machine</span>
+        </FigureNode>
+    </div>
+    <div class="ps-never" aria-hidden="true">
+        <span class="lane">intentic never</span>
+        <ul class="bare ps-nevers">
+            {
+                never.map((what) => (
+                    <li>
+                        <FigureBox tone="quiet" glyph="times">
+                            {what}
+                        </FigureBox>
+                    </li>
+                ))
+            }
+        </ul>
+    </div>
+</DocsFigure>
+
+<style>
+    /* Wide: the two ends stand the full height of both lanes, so each lane's wire meets them at its own level. */
+    .ps-scene {
+        display: grid;
+        grid-template-columns: minmax(0, 9.5rem) minmax(0, 1fr) minmax(0, 9.5rem);
+    }
+    .ps-scene :global(.diagram-node) {
+        --node-title-size: var(--text-note);
+        --node-pad: 0.75rem;
+        --node-gap: 0.5rem;
+    }
+    .ps-sub {
+        font-size: var(--text-xs);
+        line-height: var(--text-xs--line-height);
+        color: var(--color-muted);
+    }
+    .ps-scene :global(.ps-pointer) {
+        margin-block: 0.125rem;
+    }
+
+    .ps-lanes {
+        display: grid;
+        grid-template-rows: auto auto;
+        row-gap: 1.25rem;
+        min-width: 0;
+    }
+    .ps-listing {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(12rem, 2fr) minmax(0, 1fr);
+    }
+    .ps-hop {
+        display: grid;
+        grid-template-rows: 1fr auto 1fr;
+        margin: 0;
+    }
+    .ps-hop :global(.figure-wire),
+    .ps-code :global(.figure-wire) {
+        grid-row: 2;
+    }
+    .ps-say,
+    .ps-aside {
+        padding-inline: 0.25rem;
+        font-size: var(--text-xs);
+        line-height: var(--text-xs--line-height);
+        text-align: center;
+        text-wrap: balance;
+    }
+    .ps-say {
+        align-self: end;
+        padding-bottom: 0.25rem;
+        color: var(--color-muted);
+    }
+    .ps-say-code {
+        font-weight: var(--font-weight-medium);
+        color: var(--color-content);
+    }
+    .ps-code {
+        display: grid;
+        grid-template-rows: auto auto auto;
+        align-content: end;
+        margin: 0;
+        padding-bottom: 0.75rem;
+    }
+    .ps-aside {
+        grid-row: 3;
+        padding-top: 0.25rem;
+        color: var(--color-subtle);
+    }
+
+    .ps-never {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        justify-content: center;
+        gap: 0.5rem 0.75rem;
+        margin-top: 1.25rem;
+    }
+    .ps-nevers {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.375rem;
+    }
+
+    /* A phone: the ends above and below, the listing lane and the code's lane running down side by side. */
+    @container figure-flow (max-width: 40rem) {
+        .ps-scene {
+            grid-template-columns: minmax(0, 1fr);
+        }
+        .ps-lanes {
+            grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+            grid-template-rows: none;
+            column-gap: 0.75rem;
+        }
+        .ps-listing {
+            grid-template-columns: minmax(0, 1fr);
+            grid-template-rows: auto auto 1fr;
+        }
+        .ps-hop,
+        .ps-code {
+            --wire-align: stretch;
+            --wire-length: auto;
+            grid-template-columns: auto minmax(0, 1fr);
+            grid-template-rows: none;
+            align-content: stretch;
+            padding: 0;
+        }
+        .ps-hop :global(.figure-wire),
+        .ps-code :global(.figure-wire) {
+            grid-row: 1 / span 2;
+            grid-column: 1;
+            min-block-size: 2.25rem;
+            margin-left: 1.25rem;
+        }
+        .ps-say,
+        .ps-aside {
+            grid-column: 2;
+            align-self: center;
+            padding: 0.375rem 0 0.375rem 0.5rem;
+            text-align: start;
+        }
+        .ps-say {
+            grid-row: 1;
+        }
+        .ps-aside {
+            grid-row: 2;
+            align-self: start;
+        }
+        .ps-never {
+            justify-content: flex-start;
+        }
+    }
+</style>

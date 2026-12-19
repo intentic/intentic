@@ -35,17 +35,17 @@ The [site kit](src/pages/kit/%5B...kit%5D.astro) shows current components and re
 
 ## Grounds
 
-Start with a plain canvas for reading, diagrams and product controls. A different ground can mark a change in the story.
+Start with a plain canvas for reading, diagrams and product controls. A different ground can mark a change in the story. The page itself is the app's window: Sanctum's canvas with its one light from the top left and its grain, the plain canvas in daylight (`--role-window-light`, `--role-window-grain`).
 
 | Ground | What it is | Where it goes |
 | --- | --- | --- |
 | Plate | The temple photograph under a scrim well (`.plate`, `PageBackdrop`). | A page's first screen and the homepage's closing band. Nowhere else. |
-| Wall | The room's light: one warm pool from the top left (`.wall`), as the app's window ground has. | A marketing section with little text. |
-| Lamp | A warm pool of light behind the exhibit (`--role-lamp`). | One featured figure or live shot, away from the plate. |
+| Wall | The room's light: one warm pool from the top left (`.wall`), rising out of the band above and settling before the band below. | A marketing section with little text. Never two walls running. |
+| Lamp | A warm pool of light behind the exhibit (`--role-lamp`, `.lamp-pool` outside a Band). | One featured figure or live shot per page, away from the plate, with plain bands either side. |
 | Plinth | A strip one step of tone off the canvas, no rules (`.plinth`). | A row of stats, or one measured figure. |
 | Plain | The canvas. | Docs, tables, FAQ, legal pages and detailed diagrams. |
 
-Use `Band` for spacing and the separator between sections. A plinth has its own rules and shorter `--plinth-pad`. Keep adjacent sections quiet around a lamp.
+Use `Band` for spacing and the separator between sections. Every band names its ground in `data-ground` (`Band` and `IntroBand` do it), and `check-kit.mjs` reads them: it fails on two walls running, a second lamp, a lamp beside a wall, a plate mid-page or a wall on a band that does not say it is one. A plinth has its own rules and shorter `--plinth-pad`. The footer is Sanctum's shadow step (`--color-ground`) and carries no light. A panel, a figure or a card never brings a glow or a tint of its own: the reader's own card is `.card-picked`. [site-visual-audit.md](../../docs/marketing/site-visual-audit.md) holds the measured grounds in both schemes.
 
 ## Materials and depth
 
@@ -58,7 +58,7 @@ The site uses the app's elevation tokens, answered per scheme (Sanctum's values 
 | Plate | `--ui-plate` with `--ui-plate-shadow` | A glyph's tile, a small control inside a card, the picked row. |
 | Overlay | `--ui-overlay-fill`, its hairline and `--ui-overlay-shadow` | The nav menus, the download picker and Tips. |
 | Well | `--role-code-fill` or `--ui-well` | A command or editable field. |
-| Picked | `--role-picked-ring` round the card | The reader's own system, the step they are on. |
+| Picked | `.card-picked`: `--role-picked-fill` ringed in `--role-picked-ring` | The reader's own system, the step they are on, a comparison's verdict. |
 
 Use [house.css](../../_shared/entry-css/house.css) for the bronze shared with the entry screens and the app's loud button. [global.css](src/styles/global.css) defines the palette and base styles, [system.css](src/styles/system.css) the kit's roles, and [desk.css](src/styles/desk.css) the light overrides. Keep the app's reset, layout and theme selectors in the app.
 
@@ -145,7 +145,30 @@ Under reduced motion `system.css` sets movement durations to zero and `--motion-
 | How much? | Labelled bars or a table. Retain the source, method and date on benchmark figures with `Signature` and the shareable `ResultPoster`. |
 | Where does each part belong? | Use named groups for containment: `FigureGroup` draws the editor's ground, a wall or a lane, each headed by its glyph and name, as on Architecture and Sandboxing. Keep a custom scene such as Worksite when position makes the concept clearer. |
 
-Follow the editor's [explainer parts](../../_editor/web/src/components/explainerAtoms.ts). A node is a named thing, an arrow shows direction, a lane groups related items and a subdued alternative stays legible. Use `--role-node-fill` and `--role-node-line` for a node that needs separation. The resting wire uses `--role-edge` at 1px. A traced wire uses `--role-edge-lit` at 1.5px with an optional `--role-pulse`. On the access map a dashed wire means indirect access. Use words for optional steps.
+Follow the editor's [explainer parts](../../_editor/web/src/components/explainerAtoms.ts). A node is a named thing, an arrow shows direction, a lane groups related items and a subdued alternative stays legible. On the access map a dashed wire means indirect access. Use words for optional steps.
+
+### Figure grammar
+
+Every diagram, chart and scene on the site, homepage to docs, is drawn from one set of parts. A new figure is composed from them. It never brings its own palette, line weights, type or frame.
+
+| Part | HTML | SVG (`.fig-svg`, [figure.css](src/styles/figure.css)) | Roles ([system.css](src/styles/system.css)) |
+| --- | --- | --- | --- |
+| Node: a named thing | `FigureNode` (tones `lit`, `success`, `quiet`) | `.fig-node` | `--role-node-fill`, `--role-node-line`, `--role-node-radius` |
+| Box: a key, a field, a step's button | `FigureBox` | `.fig-node` | the node's, at `text-xs` |
+| Group: containment | `FigureGroup` (`zone`, `wall`, `lane`; `lit` on any) | `.fig-lane` | `--role-group-*` |
+| Wire: direction, and what travels it | `FigureWire`; `.wire-run` with `.wire-words` beside it | `.fig-wire`, `.fig-head` | `--role-edge`, `--role-edge-weight` (1.15px); lit `--role-edge-lit` at `--role-edge-weight-lit` (1.5px); quiet `--role-edge-dash` |
+| Lane name | `.lane` in `DocsFigure` | `.fig-text-lane` | `text-xs`, medium, `--color-subtle`, sentence case |
+| Series | bars on `--role-track` | — | `--series-1` to `--series-5` |
+| Glyph | `DiagramGlyph` | `glyphSvg` | `currentColor` |
+
+- **Tone means one thing everywhere.** `lit` is the path being traced or the thing that is the reader's own. `success` is the outcome they want, `danger` a check that fails, `quiet` (dashed, no fill) an alternative, something missing or optional. The words say it too.
+- **No colour of a figure's own.** No literal, no Tailwind palette step, no alpha of the brand ramp (`bg-primary-600/[0.05]`). Need a role that is missing? Add it to system.css with its desk.css answer.
+- **Line.** Wires at the app map's weights, never scaled by a viewBox (`vector-effect: non-scaling-stroke`). Nodes have a 1px edge. Radii are the node's and the group's, never a pill or a square corner.
+- **Type.** Node titles `--text-title` at medium weight, labels mono `text-2xs` in `--color-subtle`, lane names as above. No tracked capitals and no `uppercase` in a figure.
+- **Ground.** A figure stands on its band's ground with no frame of its own. Containment comes from a group. A figure that is the band's one exhibit can sit on `.frame`. A wall, a lamp or a glow belongs to the band (`Band`), never inside a figure.
+- **Still.** The complete answer shows at rest. Motion uses the motion tokens and pauses with `--motion-loop`. A figure has no `@keyframes` of its own.
+
+The special drawings (the temple, the worksite, the shared agent, brand marks and the rest) keep their own shapes, listed with the reason each one exists in the kit's Drawings section (`specialDrawings` in [samples.ts](src/components/kit/samples.ts)). They still read the roles above for colour and line. [figure-grammar.test.ts](src/lib/design/figure-grammar.test.ts) holds every visual file on the site to these rules. Its exemptions are that list, so a new exception is a new row with a reason, reviewed against the nearest drawing already there.
 
 A docs page draws each picture as its own component, in a folder named for the page (`src/components/figures/network/`). It is built from `DocsFigure` (the frame, its name, and its text equivalent as a screen-reader caption the Markdown mirror keeps), `FigureNode`, `FigureBox` (the explainer's box, with quiet, success, danger and lit tones) and `FigureWire` (the arrow, drawn in CSS, turning down when the figure narrows). Any number a picture shows is worked out in a tested module under `src/lib/`, such as `src/lib/network/`.
 
