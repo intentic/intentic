@@ -624,8 +624,8 @@ const shownPreview = (index: number): string | undefined => {
             background-color var(--motion-quick) var(--ease-smooth),
             opacity var(--motion-quick) var(--ease-smooth);
     }
-    /* The pointer lays the app's hover wash under a link; the section you are in is state, so it wears the accent and
-       keeps it under the pointer (_editor/ui/README.md, "One signal colour"). */
+    /* The pointer lays the app's hover wash under a link; the section you are in is picked, so it stands on the app's
+       plate in full ink and keeps it under the pointer (`.ui-row-select-on`). */
     .bar-link:hover,
     .menu[data-open] .menu-trigger {
         background-color: var(--ui-hover-wash);
@@ -633,7 +633,8 @@ const shownPreview = (index: number): string | undefined => {
     }
     .bar-link.active,
     .bar-link.active:hover {
-        color: var(--color-gold-bright);
+        background: var(--ui-plate);
+        box-shadow: var(--ui-plate-shadow);
         opacity: 1;
     }
     .chev {
@@ -856,9 +857,17 @@ const shownPreview = (index: number): string | undefined => {
     .menu-item:focus-visible {
         outline-offset: -2px;
     }
+    /* The page you are on stands on the app's plate, its glyph lit: the app's picked row (`.ui-row-select-on`). */
     .menu-item.current {
         --niche-lit: 1;
-        --niche-glow: 1;
+    }
+    .menu-item.current::before {
+        background: var(--ui-plate);
+        box-shadow: var(--ui-plate-shadow);
+        clip-path: none;
+        border-radius: var(--cut);
+        opacity: 1;
+        transition: none;
     }
     .menu-item-text {
         display: flex;
@@ -871,9 +880,6 @@ const shownPreview = (index: number): string | undefined => {
         font-weight: var(--font-weight-semibold);
         line-height: 1.3;
         color: var(--color-content);
-    }
-    .menu-item.current .menu-item-label {
-        color: var(--color-gold-bright);
     }
     .menu-item-blurb {
         margin-top: 0.1rem;
@@ -939,7 +945,14 @@ const shownPreview = (index: number): string | undefined => {
     }
     .menu-tile.current {
         --niche-lit: 1;
-        --niche-glow: 1;
+    }
+    .menu-tile.current::before {
+        background: var(--ui-plate);
+        box-shadow: var(--ui-plate-shadow);
+        clip-path: none;
+        border-radius: var(--cut);
+        opacity: 1;
+        transition: none;
     }
     .menu-tile-label {
         margin-top: 0.55rem;
@@ -948,9 +961,6 @@ const shownPreview = (index: number): string | undefined => {
         font-weight: var(--font-weight-semibold);
         line-height: 1.3;
         color: var(--color-content);
-    }
-    .menu-tile.current .menu-tile-label {
-        color: var(--color-gold-bright);
     }
     .menu-tile-blurb {
         margin-top: 0.1rem;

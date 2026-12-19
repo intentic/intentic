@@ -3,7 +3,7 @@
    in the accent's ink (lib/navIcons.ts). The row that holds it decides its state through custom properties, so the
    bar's panel and the phone sheet light it the same way without reaching into this file:
      --niche-lit    0 or 1, the glyph takes the bright ink (hover, focus, the current page)
-     --niche-glow   0 or 1, the plate takes the accent's tint: the current page, the app's "one picked tile"
+   The current page's row stands on the app's plate itself; the tile takes no tint of its own.
    Its measure comes from --niche-size and --glyph-size, which the row sets. */
 import { navGlyphMarkup } from "../lib/navIcons";
 
@@ -34,17 +34,6 @@ const markup = navGlyphMarkup(Astro.props.icon);
         background: var(--ui-plate);
         box-shadow: var(--ui-plate-shadow);
     }
-    .niche::before {
-        content: "";
-        position: absolute;
-        inset: 0;
-        border-radius: inherit;
-        background: var(--role-niche-glow);
-        opacity: var(--niche-glow, 0);
-        transition: opacity var(--motion-base) var(--ease-smooth);
-        pointer-events: none;
-    }
-
     .glyph {
         position: relative;
         width: var(--glyph-size, 1.8rem);

@@ -800,6 +800,7 @@
         position: absolute;
         inset: 0;
         z-index: -1;
+        border-radius: inherit;
         background: var(--role-nav-wash);
         opacity: 0;
         transition: opacity 0.18s ease;
@@ -808,6 +809,17 @@
     .nav-wash:hover::before,
     .nav-wash:focus-visible::before {
         opacity: 1;
+    }
+
+    /* THE PICKED ROW is the app's (`.ui-row-select-on`, _editor/ui utilities.css): the page you are on stands on the
+       plate, a neutral sheet a step off its ground, its title in full ink. No accent edge and no gold word: the app's
+       only colour on a pick is its glyph. The pointer adds nothing to what is already picked. */
+    .nav-picked {
+        background: var(--ui-plate);
+        box-shadow: var(--ui-plate-shadow);
+    }
+    .nav-wash.nav-picked::before {
+        opacity: 0;
     }
 
     /* ── Docs rail scroll edge ───────────────────────────── */
