@@ -59,15 +59,27 @@ describe(`a failure, as one line`, () => {
 
     // An account its organization turned off is refused in a paragraph: the provider's reason, the re-check schedule and
     // three ways out. Drawn whole it was seven lines, once per subagent report that woke the chat (2026-11-23).
-    it(`leads a sandbox paragraph too long for one row with its kind's line, the paragraph behind the press`, () => {
+    it(`leads a sandbox paragraph too long for one row with its own first claim, the paragraph behind the press`, () => {
         const held = `The Claude Code account this conversation runs on cannot serve it: Your organization has disabled Claude subscription access for Claude Code. No other connected Claude Code account can serve right now. Or connect another Claude Code account in Sandbox ▸ Agent.`;
         expect(failureView({ message: held, error: `claude-not-entitled`, own: true })).toEqual({
-            line: `The provider refused this account: its plan or organization does not allow it.`,
+            line: `The Claude Code account this conversation runs on cannot serve it: Your organization has disabled Claude subscription access for Claude Code.`,
             said: held,
             ends: true,
         });
         const uncoded = `${`This turn may use only Read, and this runtime cannot hold a turn to a tool list, so it was not sent. `.repeat(2)}`;
         expect(failureView({ message: uncoded, own: true }).line).toBe(`This turn may use only Read, and this runtime cannot hold a turn to a tool list, so it was not sent.`);
+    });
+
+    // One code covers causes only the sandbox's words tell apart: a key out of credit is coded `model-unavailable`, whose
+    // kind's line said "This model is not available to this account" while the model served on the owner's sign-ins
+    // (2026-12-19, as the sandbox wrote it).
+    it(`never trades the sandbox's own claim for its code's kind line`, () => {
+        const said = `The API key this chat runs on has no credit left (Credit balance is too low · Add funds: clau.de/add-funds). Top it up with its vendor, or pick another model for this chat.`;
+        expect(failureView({ message: said, error: `model-unavailable`, own: true })).toEqual({
+            line: `The API key this chat runs on has no credit left.`,
+            said,
+            ends: true,
+        });
     });
 
     // The sentence a broken copy of the workspace is refused with carries the namespace holder's own error after it

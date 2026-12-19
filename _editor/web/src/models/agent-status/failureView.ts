@@ -216,13 +216,20 @@ const unclassified = (said: string): Pick<FailureView, `line` | `said`> => ({ li
 
 // The sandbox's own sentence is the line while it fits one row. Past that it is a paragraph (an account turned off
 // explains the re-check schedule and three ways out: seven lines, once per subagent report, on 2026-11-23), so it is
-// led by the line for its kind, or its own first claim, and kept whole behind the press.
+// led by its own first claim and kept whole behind the press. Never by its kind's line: one code covers several causes
+// the sandbox tells apart in its words, and the kind's line said "This model is not available to this account" over
+// "The API key this chat runs on has no credit left" while the same model served on the owner's sign-ins (2026-12-19).
+// The kind's line stands in only where the paragraph has no claim to lead with.
 const ownLine = (said: string, kind: FailureKind | undefined): Pick<FailureView, `line` | `said`> => {
     const whole = said.trim();
     if (whole.length <= SHORT && !whole.includes(`\n`)) {
         return { line: whole };
     }
-    return { line: kind === undefined || kind === `advisory` ? firstClaim(whole) : KIND_LINES[kind](), said };
+    const claim = firstClaim(whole);
+    if (HAS_WORD.test(claim) || kind === undefined || kind === `advisory`) {
+        return { line: claim, said };
+    }
+    return { line: KIND_LINES[kind](), said };
 };
 
 // A failure nothing coded: a safeguard flag by the CLI's words for one, else what its words say, else unclassified.

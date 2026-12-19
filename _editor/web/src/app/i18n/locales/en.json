@@ -3993,7 +3993,7 @@
                 "summaryFellBack": "Couldn't write a summary; started fresh from recent messages."
             },
             "stoppedPartway": "{message} Stopped partway, changes kept: send a message to go on.",
-            "stoppedPartwaySwitch": "{message} Stopped partway, changes kept: continue with another model.",
+            "stoppedPartwaySwitch": "{message} Stopped partway, changes kept: continue on another account or model.",
             "freshStart": {
                 "budget": "Memory full: fresh session",
                 "budgetFrom": "Memory full at ~{from} tokens: fresh session",
@@ -4316,6 +4316,7 @@
             "trialFreshGrace": "Free trial: {remaining} agent steps left today. A small task can use 10 or more, and one you start can run past them to finish.",
             "trialReviewChanges": "View changes ({count} file) | View changes ({count} files)",
             "continueOtherModel": "Continue with another model",
+            "continueOn": "Continue on {where}",
             "privacyOthersLetThrough": "The owner, Full access, or someone given the Privacy shield can let it through."
         },
         "shieldedWords": {

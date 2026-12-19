@@ -296,6 +296,10 @@ jest.mock("../../../../models/conversations/panel/useChat-view", () => {
             queuePaused: computed(() => queueHold.paused),
             // No card says anything about the last turn here: the rows under test say it themselves.
             lastFailure: computed(() => undefined),
+            // A sign-in's own pick: no key here whose sign-in a turn could carry on on (sameModelElsewhere.ts).
+            provider: computed(() => `claude`),
+            model: computed(() => `claude-opus-5-5`),
+            continueTurn: jest.fn(),
             spentReopensAt: computed(() => pane.spentReopensAt),
             servingState: computed(() => undefined),
             self: computed(() => pane.self),
@@ -2176,7 +2180,9 @@ describe(`a provider's failure`, () => {
     it(`quotes a paragraph a sentence to a line`, async () => {
         const own = `The Claude Code account this conversation runs on cannot serve it: Your organization has disabled Claude subscription access for Claude Code. No other connected Claude Code account can serve right now. Or connect another Claude Code account in Sandbox ▸ Agent.`;
         const element = mount({ id: 38, ...foldTurn([], [{ kind: `error`, code: `claude-not-entitled`, message: own, own: true, held: { ran: false } }]).at(-1)! });
-        expect(lineOf(element).textContent).toContain(`The provider refused this account: its plan or organization does not allow it.`);
+        expect(lineOf(element).textContent).toContain(
+            `The Claude Code account this conversation runs on cannot serve it: Your organization has disabled Claude subscription access for Claude Code.`,
+        );
         expect(lineOf(element).textContent).not.toContain(`No other connected`);
         const quote = (await cardOf(element)).querySelector(`[data-failure-details] p`)?.textContent ?? ``;
         expect(quote.split(`\n`)).toEqual([

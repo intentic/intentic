@@ -3993,7 +3993,7 @@
                 "summaryFellBack": "No se pudo escribir un resumen; sesión nueva desde los mensajes recientes."
             },
             "stoppedPartway": "{message} Detenido a medias, cambios conservados: envía un mensaje para seguir.",
-            "stoppedPartwaySwitch": "{message} Detenido a medias, cambios conservados: continúa con otro modelo.",
+            "stoppedPartwaySwitch": "{message} Detenido a medias, cambios conservados: continúa en otra cuenta u otro modelo.",
             "freshStart": {
                 "budget": "Memoria llena: sesión nueva",
                 "budgetFrom": "Memoria llena a ~{from} tokens: sesión nueva",
@@ -4316,6 +4316,7 @@
             "trialFreshGrace": "Prueba gratuita: te quedan {remaining} pasos de agente hoy. Una tarea pequeña puede usar 10 o más, y una que empieces puede pasarse de ellos para terminar.",
             "trialReviewChanges": "Ver cambios ({count} archivo) | Ver cambios ({count} archivos)",
             "continueOtherModel": "Continuar con otro modelo",
+            "continueOn": "Continuar en {where}",
             "privacyOthersLetThrough": "Pueden dejarlo pasar el propietario, alguien con acceso total o quien gestione el Escudo de privacidad."
         },
         "shieldedWords": {

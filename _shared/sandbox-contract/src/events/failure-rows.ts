@@ -43,7 +43,7 @@ const stoppedPartwayText = (said: FailureSaid, switchModel: boolean): string => 
         return said.message;
     }
     return switchModel
-        ? `${said.message} Stopped partway, changes kept: continue with another model.`
+        ? `${said.message} Stopped partway, changes kept: continue on another account or model.`
         : `${said.message} Stopped partway, changes kept: send a message to go on.`;
 };
 

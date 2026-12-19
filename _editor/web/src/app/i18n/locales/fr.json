@@ -3993,7 +3993,7 @@
                 "summaryFellBack": "Impossible d'écrire un résumé ; nouvelle session à partir des messages récents."
             },
             "stoppedPartway": "{message} Arrêté en cours, modifications conservées : envoyez un message pour continuer.",
-            "stoppedPartwaySwitch": "{message} Arrêté en cours, modifications conservées : continuez avec un autre modèle.",
+            "stoppedPartwaySwitch": "{message} Arrêté en cours, modifications conservées : continuez sur un autre compte ou un autre modèle.",
             "freshStart": {
                 "budget": "Mémoire pleine : nouvelle session",
                 "budgetFrom": "Mémoire pleine à ~{from} tokens : nouvelle session",
@@ -4316,6 +4316,7 @@
             "trialFreshGrace": "Essai gratuit : {remaining} étapes d'agent restantes aujourd'hui. Une petite tâche peut en utiliser 10 ou plus, et une tâche commencée peut les dépasser pour se terminer.",
             "trialReviewChanges": "Voir les changements ({count} fichier) | Voir les changements ({count} fichiers)",
             "continueOtherModel": "Continuer avec un autre modèle",
+            "continueOn": "Continuer sur {where}",
             "privacyOthersLetThrough": "Le propriétaire, une personne ayant l’accès complet ou une personne qui gère le Bouclier de confidentialité peuvent le laisser passer."
         },
         "shieldedWords": {
