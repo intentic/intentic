@@ -61,10 +61,22 @@
                     "connectedBy": "ada@example.com",
                     "usage": {
                         "measuredAt": 1765700000000,
-                        "windows": [
-                            { "kind": "five_hour", "utilization": 42, "resetsAt": 1765710000, "periodSeconds": 18000, "gates": "all" },
-                            { "kind": "seven_day", "utilization": 71.5, "resetsAt": 1766200000, "gates": "all" },
-                            { "kind": "seven_day_opus", "utilization": 100, "resetsAt": 1766100000, "gates": "none" }
+                        "groups": [
+                            {
+                                "id": "surface:cowork",
+                                "gates": "none",
+                                "windows": [
+                                    { "id": "surface:cowork:7d", "utilization": 100, "resetsAt": 1766100000, "gates": "none" }
+                                ]
+                            },
+                            {
+                                "id": "plan",
+                                "gates": "all",
+                                "windows": [
+                                    { "id": "plan:7d", "utilization": 71.5, "resetsAt": 1766200000, "gates": "all" },
+                                    { "id": "plan:5h", "utilization": 42, "resetsAt": 1765710000, "periodSeconds": 18000, "gates": "all", "within": "plan:7d" }
+                                ]
+                            }
                         ]
                     }
                 },
@@ -77,8 +89,14 @@
                     "detail": "Sign in again: the refresh token was revoked.",
                     "usage": {
                         "measuredAt": 1765700000000,
-                        "windows": [
-                            { "kind": "seven_day_fable", "utilization": 100, "resetsAt": 1766000000, "rounded": true, "gates": { "models": ["fable"] } }
+                        "groups": [
+                            {
+                                "id": "plan",
+                                "gates": "all",
+                                "windows": [
+                                    { "id": "plan:7d:fable", "utilization": 100, "resetsAt": 1766000000, "rounded": true, "gates": { "models": ["fable"] } }
+                                ]
+                            }
                         ]
                     }
                 }

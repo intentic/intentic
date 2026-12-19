@@ -39,11 +39,11 @@ fn models_and_accounts() {
     let lists = samples.checked::<AccountList>("OauthAccountListSchema");
     let spent = &lists[1].1.accounts;
     assert_eq!(spent[1].needs_reauth, Some(true));
-    let windows = &spent[0].usage.as_ref().unwrap().windows;
-    assert!(windows[2].gates.gates_nothing() && !windows[0].gates.gates_nothing());
+    let windows: Vec<_> = spent[0].usage.as_ref().unwrap().windows().collect();
+    assert!(windows[0].gates.gates_nothing() && !windows[1].gates.gates_nothing());
     assert!(matches!(
-        &spent[1].usage.as_ref().unwrap().windows[0].gates,
-        WindowGates::Models { models } if models == &["fable"]
+        spent[1].usage.as_ref().unwrap().windows().next().map(|window| &window.gates),
+        Some(WindowGates::Models { models }) if models == &["fable"]
     ));
     samples.finish();
     for route in [

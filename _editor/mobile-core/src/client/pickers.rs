@@ -18,7 +18,7 @@ use crate::wire::git::{BRANCHES, CHANGES, GitBranches, GitChanges, GitRepos, REP
 use crate::wire::providers::{
     ACCOUNTS, Account, AccountList, AccountUsage, ENDPOINT_MODELS, ENDPOINT_PREFIX, EndpointKind,
     Model, ModelBadge, Models, NATIVE_PROVIDERS, PROVIDER_MODELS, PROVIDERS, ReasoningMode,
-    RunnableProviders, UsageWindow,
+    RunnableProviders, WindowReading,
 };
 use crate::wire::roles::{ACCESS_PROFILES, AccessProfiles, FilesCeiling, ROLES, Role, RolesList};
 use crate::wire::runners::{RUNNERS, Runner, RunnerParity, RunnersList};
@@ -559,13 +559,12 @@ fn account_choice(account: &Account) -> AccountChoice {
     }
 }
 
-/// The fullest pool that gates any model, the first of them on a tie, as the contract's `fullest` keeps it.
-fn binding_window(usage: &AccountUsage) -> Option<&UsageWindow> {
+/// The fullest pool that gates any model, the first of them on a tie.
+fn binding_window(usage: &AccountUsage) -> Option<&WindowReading> {
     usage
-        .windows
-        .iter()
+        .windows()
         .filter(|window| !window.gates.gates_nothing())
-        .fold(None, |worst: Option<&UsageWindow>, window| match worst {
+        .fold(None, |worst: Option<&WindowReading>, window| match worst {
             Some(worst) if window.utilization <= worst.utilization => Some(worst),
             _ => Some(window),
         })
@@ -998,13 +997,32 @@ mod tests {
         assert_eq!((cursor.used, cursor.resets_at), (None, None));
         // A reading whose every pool binds nothing reads as empty, with no reset to name.
         let mut idle = list.accounts[0].clone();
-        idle.usage
-            .as_mut()
-            .unwrap()
-            .windows
-            .retain(|window| window.gates.gates_nothing());
+        let Some(AccountUsage::Grouped { groups, .. }) = &mut idle.usage else {
+            panic!("expected grouped allowances");
+        };
+        groups.retain(|group| group.gates.gates_nothing());
         assert_eq!(account_choice(&idle).used, Some(0.0));
         assert_eq!(account_choice(&idle).resets_at, None);
+    }
+
+    #[test]
+    fn reads_flat_allowances_from_an_older_sandbox() {
+        let account: Account = serde_json::from_value(serde_json::json!({
+            "id": "claude-ada",
+            "label": "Ada",
+            "connectedAt": 1765000000000_i64,
+            "usage": {
+                "measuredAt": 1765700000000_i64,
+                "windows": [
+                    { "kind": "five_hour", "utilization": 42, "resetsAt": 1765710000, "gates": "all" },
+                    { "kind": "seven_day_opus", "utilization": 100, "gates": "none" }
+                ]
+            }
+        }))
+        .unwrap();
+        let choice = account_choice(&account);
+        assert_eq!(choice.used, Some(0.42));
+        assert_eq!(choice.resets_at, Some(1_765_710_000_000.0));
     }
 
     #[test]

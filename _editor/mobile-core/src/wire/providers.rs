@@ -144,18 +144,59 @@ pub struct Account {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct AccountUsage {
+#[serde(untagged, rename_all_fields = "camelCase")]
+pub enum AccountUsage {
+    Grouped {
+        groups: Vec<AllowanceGroup>,
+        measured_at: Millis,
+    },
+    /// Sandboxes released before allowance groups send one flat list.
+    Legacy {
+        windows: Vec<LegacyUsageWindow>,
+        measured_at: Millis,
+    },
+}
+
+impl AccountUsage {
+    pub fn windows(&self) -> impl Iterator<Item = &WindowReading> {
+        let (groups, legacy) = match self {
+            Self::Grouped { groups, .. } => (groups.as_slice(), &[][..]),
+            Self::Legacy { windows, .. } => (&[][..], windows.as_slice()),
+        };
+        groups
+            .iter()
+            .flat_map(|group| &group.windows)
+            .map(|window| &window.reading)
+            .chain(legacy.iter().map(|window| &window.reading))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AllowanceGroup {
+    pub id: String,
+    pub gates: WindowGates,
     pub windows: Vec<UsageWindow>,
-    pub measured_at: Millis,
 }
 
 /// One plan limit (`UsageWindowSchema`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct UsageWindow {
+    pub id: String,
+    #[serde(flatten)]
+    pub reading: WindowReading,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LegacyUsageWindow {
     /// The provider's own key for the pool.
     pub kind: String,
+    #[serde(flatten)]
+    pub reading: WindowReading,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WindowReading {
     /// How full it is, 0 to 100.
     pub utilization: f64,
     /// When it opens again, in epoch seconds.
