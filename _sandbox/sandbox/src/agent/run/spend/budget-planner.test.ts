@@ -112,6 +112,50 @@ describe("the fan-out planner", () => {
         expect((await claimBudget(deps(), { provider: "claude", model: OPUS, accounts: judged(full), childId: "sub-b", childrenRunning: 1 }, () => NOW)).go).toBe(false);
     });
 
+    it("keeps even a lone child back for a near reset that a measured allowance cannot reach", async () => {
+        const input = { provider: "claude", model: OPUS, accounts: judged([claude("solo", 84, 34 / 60, 10)]), childId: "solo", childrenRunning: 0 } as const;
+        const planner = deps({ subagentReservePercent: 0 });
+        const burnRates = { ...planner.burnRates, tokensPerPoint: () => 161_810, modelPace: () => ({ tokensPerHour: 5.4 * M, childHours: 1 }) };
+        expect(await claimBudget({ ...planner, burnRates }, input, () => NOW)).toMatchObject({ go: false, retryAt: NOW + 35 * 60_000 });
+    });
+
+    it("keeps the cost of a long Opus assignment when estimating a short Sonnet assignment", async () => {
+        const planner = deps({ subagentReservePercent: 0 });
+        const burnRates = { ...planner.burnRates, modelPace: (_: string, model: string) => ({ tokensPerHour: 9 * M, childHours: model === OPUS ? 1.5 : 0.25 }) };
+        const target = { provider: "claude", accounts: judged([claude("mix", 87, 4, 10)]) } as const;
+        const plan = { ...planner, burnRates };
+        expect((await claimBudget(plan, { ...target, model: OPUS, childId: "long", childrenRunning: 0 }, () => NOW)).go).toBe(true);
+        const short = { ...target, model: "sonnet" };
+        expect((await forecastBudget(plan, short, NOW))?.more).toBe(0);
+        running("long", "mix");
+        expect((await forecastBudget(plan, short, NOW))?.more).toBe(0);
+        endPulse("long", "t-long");
+        dropClaim("long");
+        expect((await forecastBudget(plan, short, NOW))?.more).toBeGreaterThan(1);
+    });
+
+    it("limits the recovering account across models for one period after a shared five-hour exhaustion", async () => {
+        const planner = deps({ subagentReservePercent: 0 });
+        const last = { at: NOW - 4 * 3_600_000, account: "hit", reopensAt: S - 240, kind: "plan:5h", models: { opus: 2, sonnet: 1 } };
+        const plan = {
+            ...planner,
+            burnRates: { ...planner.burnRates, modelPace: () => ({ tokensPerHour: 5.4 * M, childHours: 0.25 }) },
+            runOuts: { ...planner.runOuts, read: async () => ({ "claude:plan:5h": last }) },
+        };
+        const target = { provider: "claude", accounts: judged([claude("hit", 5, 5, 10)]), model: "sonnet" } as const;
+        const forecast = await forecastBudget(plan, target, NOW);
+        expect(forecast?.more).toBe(2);
+        expect(forecastWords(forecast!, "sonnet")).toContain("up to 2 agents");
+        const claims = await Promise.all([OPUS, "sonnet", OPUS].map((model, index) =>
+            claimBudget(plan, { ...target, model, childId: `resume-${index}`, childrenRunning: 0 }, () => NOW)));
+        expect(claims.map((claim) => claim.go)).toEqual([true, true, false]);
+        expect((await forecastBudget(plan, target, NOW))?.more).toBe(0);
+        dropClaim("resume-0");
+        expect((await forecastBudget(plan, target, NOW))?.more).toBe(1);
+        expect((await forecastBudget(plan, { ...target, accounts: judged([claude("other", 5, 5, 10)]) }, NOW))?.more).toBeGreaterThan(2);
+        expect((await forecastBudget(plan, target, NOW + 5 * 3_600_000))?.more).toBeGreaterThan(2);
+    });
+
     it("judges a routed provider's ready accounts as one pool, placing nothing", async () => {
         const codex = [claude("codex-a.json", 50, 2, 10), claude("codex-b.json", 100, 2, 10)];
         const claim = await claimBudget(deps(), { provider: "codex", model: "gpt-6.1-sol", accounts: judged(codex, "gpt-6.1-sol"), childId: "sub-c", childrenRunning: 0 }, () => NOW);

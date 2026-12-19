@@ -1,7 +1,7 @@
 /* Pure account-capacity projection: usable = points left - owner reserve; burn includes running agents plus the proposed child.
- * horizon = min(window reset, expected child duration); every spent window must satisfy burn * horizon <= usable.
+ * Each reservation runs to its own estimated end or the proposed child's, whichever is later, bounded by reset.
  * Resets refill windows, so capacity only needs to last until reset. Estimates that do not fit cause waiting, not refusal.
- * budget-planner still lets one child go where none of the parent's kind is running.
+ * A short window that just cut off several agents also limits concurrency for its next period.
  *
  * Among the accounts that carry it, a child goes on the one whose allowance renews first (`choose`): what is left of a
  * pool at its reset is lost, so the pool that resets first is the one to spend, and the fit above already keeps it from
@@ -32,16 +32,16 @@ export interface BudgetWindow {
     readonly measured?: boolean | undefined;
     // How long the window runs, where its reader stated it (plan-pools.ts windowPeriod): which window is the longest.
     readonly periodHours?: number | undefined;
+    // A recent shared exhaustion limits how many turns may draw on the reopened window together.
+    readonly maxAgents?: number | undefined;
 }
 
 export interface BudgetAccount {
     readonly id: string;
     readonly label?: string | undefined;
     readonly windows: readonly BudgetWindow[];
-    // What the turns running on it spend an hour, the children already placed on it included.
-    readonly loadTokensPerHour: number;
-    // How many turns that is, for the words.
-    readonly agents: number;
+    // One entry per running or reserved turn. A shorter newcomer cannot shrink a sibling's reservation.
+    readonly load: readonly ChildCost[];
     // Its organisation keeps switching it off (plan-pools.ts flappingAccounts): placed after every steady account.
     readonly flapping?: boolean | undefined;
     // Nothing here has measured what a point of any window it spends costs: it carries one child at a time, its probe.
@@ -68,6 +68,7 @@ export interface WindowProjection {
     readonly need: number;
     // Hours until it is empty at that burn; undefined for no burn.
     readonly lastsHours: number | undefined;
+    readonly full: boolean;
     readonly fits: boolean;
 }
 
@@ -81,20 +82,27 @@ export interface Projection {
     readonly windows: readonly WindowProjection[];
 }
 
-const projectWindow = (window: BudgetWindow, loadTokensPerHour: number, child: ChildCost, reserve: number): WindowProjection => {
+const projectWindow = (window: BudgetWindow, account: BudgetAccount, child: ChildCost, reserve: number): WindowProjection => {
     const usable = Math.max(0, window.leftPoints - reserve);
-    const burn = (loadTokensPerHour + child.tokensPerHour) / Math.max(1, window.tokensPerPoint);
-    const horizon = Math.min(window.resetsInHours ?? Number.POSITIVE_INFINITY, child.hours);
-    const need = burn * Math.max(0, horizon);
-    return { window, usable, burn, need, lastsHours: burn > 0 ? usable / burn : undefined, fits: need <= usable };
+    const price = Math.max(1, window.tokensPerPoint);
+    const burn = account.load.reduce((total, turn) => total + turn.tokensPerHour, child.tokensPerHour) / price;
+    const untilReset = Math.max(0, window.resetsInHours ?? Number.POSITIVE_INFINITY);
+    const horizon = Math.min(untilReset, child.hours);
+    // Keep at least the old projection for turns that have already outlasted their estimate.
+    const existing = account.load.reduce((sum, turn) => sum + turn.tokensPerHour * Math.min(untilReset, Math.max(horizon, turn.hours)), 0);
+    const need = (child.tokensPerHour * horizon + existing) / price;
+    const full = window.maxAgents !== undefined && account.load.length >= window.maxAgents;
+    return { window, usable, burn, need, lastsHours: burn > 0 ? usable / burn : undefined, full, fits: need <= usable && !full };
 };
 
 const marginOf = (projection: WindowProjection): number => (projection.usable - projection.need) / Math.max(1, projection.usable);
 
 /** Whether the account carries what runs on it plus one child like this through every window the child spends. */
 export const project = (account: BudgetAccount, child: ChildCost, reserve: number): Projection => {
-    const windows = account.windows.map((window) => projectWindow(window, account.loadTokensPerHour, child, reserve));
-    const binding = windows.reduce<WindowProjection | undefined>((tightest, next) => (tightest === undefined || marginOf(next) < marginOf(tightest) ? next : tightest), undefined);
+    const windows = account.windows.map((window) => projectWindow(window, account, child, reserve));
+    const binding = windows.find((window) => window.full) ?? windows.reduce<WindowProjection | undefined>(
+        (tightest, next) => (tightest === undefined || marginOf(next) < marginOf(tightest) ? next : tightest), undefined,
+    );
     return {
         account,
         // An account still being measured takes no second child, whatever its prior says.
@@ -140,7 +148,7 @@ export const leastShort = (accounts: readonly BudgetAccount[], child: ChildCost,
 
 // The account with one more child running on it; an unmeasured one is then being probed, and takes no other.
 const withChild = (account: BudgetAccount, child: ChildCost): BudgetAccount => {
-    const loaded: BudgetAccount = { ...account, loadTokensPerHour: account.loadTokensPerHour + child.tokensPerHour, agents: account.agents + 1 };
+    const loaded: BudgetAccount = { ...account, load: [...account.load, child] };
     return account.unmeasured === true ? { ...loaded, probedBy: `` } : loaded;
 };
 

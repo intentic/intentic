@@ -19,6 +19,7 @@ import { breakPolicyFor } from "../../run/turn/break-policy.js";
 import { clearTurnTaint, conversationTaintSource, createTurnTaint, publishTurnTaint } from "../../../guard/turn-taint.js";
 import { unstubbed } from "@intentic/testing";
 import { reportChildTurn } from "../child-report.js";
+import { claudeLimitRefusal } from "../../providers/claude/claude-usage.testing.js";
 import { FAN_OUT } from "../fan-out-governor.js";
 import { childLandingWords } from "../../../conversations/land/child-lands.js";
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
@@ -26,7 +27,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { childActor } from "../../../auth/principal.js";
 import { spawnedChildren } from "../spawned-children.js";
-import { CHILDREN, childRerunHorizonMs, childResultDoor, childResultOf, ledgerOf } from "../child-records.js";
+import { CHILDREN, childRerunHorizonMs, childResultDoor, childResultOf, ledgerOf, SEATS } from "../child-records.js";
 import { childRecordOf } from "../child-spec.js";
 import type { DelegateAsk } from "../../../links/linked-children.js";
 import { cutChildrenInFlight, RESTART_CUT, spawnedChildrenInFlight } from "../child-restore.js";
@@ -3262,7 +3263,7 @@ describe("the fan-out budget", () => {
         measuredAt: Date.now(),
         account,
     });
-    const budgeted = (body: TurnStarter["stream"]): Services =>
+    const budgeted = (body: TurnStarter["stream"], spent = () => false): Services =>
         drivenBy(
             unstubbed<Services>("services", {
                 ...spawnServices({}, [], actors),
@@ -3282,7 +3283,9 @@ describe("the fan-out budget", () => {
                 cliProxy: unstubbed<Services["cliProxy"]>("cliProxy", {
                     accounts: async () => ({ codex: [], kimi: [], gemini: [], grok: [] }) as Awaited<ReturnType<Services["cliProxy"]["accounts"]>>,
                 }),
-                providerRefusals: unstubbed<Services["providerRefusals"]>("providerRefusals", { onFile: async () => ({}) }),
+                providerRefusals: unstubbed<Services["providerRefusals"]>("providerRefusals", {
+                    onFile: async () => spent() ? { claude: ["radarsu", "artur"].map((account) => claudeLimitRefusal({ account, at: Date.now(), resetsAt: S + 3600 })) } : {},
+                }),
                 runOuts: { read: async () => ({}), record: async () => {} },
                 burnRates: {
                     ready: async () => {},
@@ -3328,6 +3331,80 @@ describe("the fan-out budget", () => {
         await settled(second.id);
         expect(turns.map((turn) => turn.prompt)).toEqual(["architect 1", "architect 2"]);
         expect(turns[1]?.account).toEqual(expect.any(String));
+    });
+
+    it("keeps a queued assignment and its dependent under their original IDs across an allowance reset", async () => {
+        const turns: string[] = [];
+        const gate = Promise.withResolvers<void>();
+        let spent = false;
+        const services = budgeted(async function* (input: TurnInput): AsyncGenerator<AgentEvent> {
+            turns.push(input.prompt);
+            if (turns.length === 1) {
+                await gate.promise;
+            }
+            yield { kind: "delta", text: "On it." };
+            yield { kind: "done" };
+        }, () => spent);
+        FAN_OUT.served(opus);
+        const first = await spawnChild(services, parent, { prompt: "first", ...opus });
+        const second = await spawnChild(services, parent, { prompt: "second", ...opus });
+        if (!first.ok || !second.ok) {
+            throw new Error("not spawned");
+        }
+        const review = await spawnChild(services, parent, { prompt: "review", ...opus, after: [second.id] });
+        if (!review.ok) {
+            throw new Error("review not spawned");
+        }
+        spent = true;
+        gate.resolve();
+        await settled(first.id);
+        await waitFor(() => expect(listSubagentSessions(actors).find((row) => row.id === second.id)?.summary).toContain("retry after"), SETTLES);
+        expect(actors.holdings(CHILDREN).get(second.id)?.held).toBe("lane");
+        expect(actors.holdings(CHILDREN).get(review.id)?.held).toBe("after");
+        expect(turns).toEqual(["first"]);
+        spent = false;
+        FAN_OUT.reconsider("claude");
+        await settled(second.id);
+        await settled(review.id);
+        expect(turns).toEqual(["first", "second", "review"]);
+    });
+
+    it("gives memory back and keeps the original seat when the window runs out during a memory wait", async () => {
+        const turns: TurnInput[] = [];
+        let spent = false;
+        const driven = budgeted(fakeTurn(turns), () => spent);
+        const released: string[] = [];
+        let admissions = 0;
+        const services = unstubbed<Services>("services", {
+            ...driven,
+            resources: {
+                ...driven.resources,
+                admit: async (request) => {
+                    if (request.forTurn && ++admissions === 1) {
+                        spent = true;
+                        return { verdict: "run", waitedMs: 20 * 60_000 };
+                    }
+                    return driven.resources.admit(request);
+                },
+                release: (id) => {
+                    released.push(id);
+                    driven.resources.release(id);
+                },
+            },
+        });
+        const child = await spawnChild(services, parent, { prompt: "original brief", ...opus });
+        if (!child.ok) {
+            throw new Error(child.message);
+        }
+        await waitFor(() => expect(actors.holdings(CHILDREN).get(child.id)?.held).toBe("lane"), SETTLES);
+        expect(released).toContain(child.id);
+        expect(turns).toEqual([]);
+        expect(actors.holdings(SEATS).get(parent.conversationId)).toEqual({ live: 1, total: 1 });
+        spent = false;
+        FAN_OUT.reconsider("claude");
+        await settled(child.id);
+        expect(turns.map((turn) => turn.prompt)).toEqual(["original brief"]);
+        expect(actors.holdings(SEATS).get(parent.conversationId)).toEqual({ live: 0, total: 1 });
     });
 
     // 2026-12-14: a parent moved four children off a spent Gemini onto Kimi in five seconds, and a move never asked the

@@ -361,6 +361,24 @@ describe("a spent allowance's refusal", () => {
         }
     });
 
+    test("attributes an independently placed refusal only to turns on the exhausted account", async () => {
+        const recordedRunOuts: unknown[] = [];
+        const { deps } = recorded({ runOuts: { read: async () => ({}), record: async (_provider, runOut) => void recordedRunOuts.push(runOut) } });
+        for (const account of ["a", "b"]) {
+            beginPulse({ conversationId: account, turnId: account, provider: "claude", harness: "native", account, model: "opus", startedAt: 1 });
+        }
+        try {
+            performFailureWrites(deps, [{ kind: "provider-refusal", provider: "claude", refusal: { at: 5, kind: "limit", message: "spent", account: "a" } }]);
+            // The refused runtime can finish while the account readings are still loading.
+            endPulse("a", "a");
+            await waitFor(() => expect(recordedRunOuts).toHaveLength(1), SETTLES);
+            expect(recordedRunOuts[0]).toMatchObject({ account: "a", models: { opus: 1 } });
+        } finally {
+            endPulse("a", "a");
+            endPulse("b", "b");
+        }
+    });
+
     test("notes nothing for a refused credential", async () => {
         const recordedRunOuts: unknown[] = [];
         const { deps } = recorded({ runOuts: { read: async () => ({}), record: async (_provider, runOut) => void recordedRunOuts.push(runOut) } });

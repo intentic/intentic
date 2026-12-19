@@ -714,6 +714,14 @@ flowchart LR
   spawn listing says it is metered and when it was last read. 2026-12-14: Kimi's newest reading was four days old, the
   listing called it "not metered", and four children moved onto K3 at once emptied its five-hour window in ten minutes;
   no routed provider had learned a point's cost in two months, so each was priced at the Claude-calibrated prior.
+- The planner reserves time for each running or admitted turn. A short Sonnet estimate used to shorten the
+  reservation for an Opus turn already running. Interrupted turns still teach the planner how fast a model spends.
+  Only completed child turns teach it how long a task takes. If a measured allowance would run out before a reset
+  due within 90 minutes, even the first child waits.
+  Queued tasks keep their IDs and dependencies across a reset within their retry horizon. Automatic retries also
+  need room in the budget and a free seat under the parent's limit. When a window of five hours or less runs out
+  with several turns active, the planner admits children up to two concurrent turns on that account or routed
+  pool for one period after the reset. Running turns and reservations both count toward the two.
 - What a refusal leaves on record is read as narrowly as it was given (`agent/run/frames/classify-failure.ts`). An
   account its provider refuses outright, like Cursor's `[role_forbidden]` (code `account-not-entitled`), is filed against
   that account as an entitlement refusal, which blocks it for every model for a day. Placement, the spawn gate and a

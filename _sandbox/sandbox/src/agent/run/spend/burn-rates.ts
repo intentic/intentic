@@ -49,7 +49,7 @@ export interface EndedTurn {
     readonly startedAt: number;
     readonly endedAt: number;
     readonly weighted: number;
-    // A spawned child's turn: only these say how long a child runs, since a person's turns are answers, not tasks.
+    // Only a completed child turn teaches duration. Every metered turn can still teach pace.
     readonly child: boolean;
 }
 

@@ -135,6 +135,25 @@ test("a start the budget still holds goes back to the head of its lane, and goes
     governor.reset();
 });
 
+test("a new reading during the last waiter's budget check is not lost", async () => {
+    const governor = createFanOutGovernor(now);
+    governor.served(OPUS);
+    let attempts = 0;
+    governor.hold({
+        childId: "last",
+        lane: OPUS,
+        start: async () => ++attempts === 1 ? { wait: true, retryAt: clock + 3_600_000 } : true,
+        abandon: async () => undefined,
+        cancel: () => undefined,
+    });
+    governor.reconsider(OPUS.provider);
+    governor.reconsider(OPUS.provider);
+    await settle();
+    expect(attempts).toBe(2);
+    expect(governor.runningOn(OPUS.provider)).toBe(1);
+    governor.reset();
+});
+
 test("a held start withdrawn by a cancel never starts", async () => {
     const governor = createFanOutGovernor(now);
     governor.admit("sub-1", OPUS);

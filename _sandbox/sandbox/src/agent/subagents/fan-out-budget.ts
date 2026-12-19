@@ -1,8 +1,15 @@
+import { fleetOf } from "@intentic/sandbox-contract/models/plan-pools";
+import { withRuntimeDefaults } from "@intentic/sandbox-contract/schemas/agent";
 import type { Services } from "../../composition.js";
+import { sendableAt } from "../../conversations/actor/limit-booking.js";
+import { opt } from "../../opt.js";
+import type { TurnInput } from "../../seams/turn-starter.js";
 import { judgedAccounts } from "../../usage/serviceability/serviceability.js";
+import { routedTurn } from "../run/frames/limits/limit-cause.js";
 import { type BudgetClaim, claimBudget, dropClaim } from "../run/spend/budget-planner.js";
 import { budgetHeldWords, budgetPlacedWords } from "../run/spend/budget-words.js";
 import type { ChildSpawnResult, ChildSpawnSpec } from "./children.js";
+import { CHILDREN, childRerunHorizonMs, SEATS, SEAT_LINE } from "./child-records.js";
 import { laneHeldNote } from "./child-words.js";
 import { FAN_OUT, type HeldWait, type Lane, siblingNewsWords } from "./fan-out-governor.js";
 import { noteSpawnedChild } from "./subagents.js";
@@ -16,21 +23,37 @@ import { noteSpawnedChild } from "./subagents.js";
 const CLAIM_READING_MAX_AGE_MS = 5 * 60_000;
 const CLAIM_READING_WAIT_MS = 3_000;
 
+type Route = Pick<ChildSpawnSpec, "provider" | "model" | "account">;
+interface Spent {
+    readonly spent: string;
+    readonly reopensAt: number | undefined;
+}
+
 // A claim on the provider's accounts, each judged for the child's model with every other (serviceability.ts), on readings
 // no older than CLAIM_READING_MAX_AGE_MS where the provider answers in time: a reading days old said nothing of now, and a
 // child held behind a probe is planned from the reading taken after the probe spent (budget-planner.ts). A child its
 // spec already names an account for is placed on that account alone, and kept there. A provider whose accounts read no
 // figure goes as it always did; so does a claim that fails, since a budget is advice.
-const claimFor = async (services: Services, childId: string, spec: ChildSpawnSpec): Promise<BudgetClaim> => {
+const claimFor = async (services: Services, childId: string, spec: Route, laneCounted = true): Promise<BudgetClaim | Spent> => {
     try {
         await services.headroom.refresh({ scope: { providers: [spec.provider] }, maxAgeMs: CLAIM_READING_MAX_AGE_MS, withinMs: CLAIM_READING_WAIT_MS });
+    } catch (error) {
+        services.logger.warn({ err: error, childId, provider: spec.provider }, "subagents: could not refresh the allowance, checking the readings on file");
+    }
+    try {
         const all = await judgedAccounts(services, spec.provider, { id: spec.model });
         const accounts = spec.account === undefined ? all : all.filter((account) => account.id === spec.account);
         if (accounts.length === 0) {
             return { go: true };
         }
-        // The child itself was counted as running by its lane's admission a moment ago.
-        const childrenRunning = Math.max(0, FAN_OUT.runningOn(spec.provider) - 1);
+        // A sibling may have spent the window since preflight. Read this *after* the refresh, including
+        // for starts restored after a restart. No ready account would otherwise mean an unmetered start.
+        const capacity = fleetOf(accounts.map((account) => account.facts), new Map(accounts.map((account) => [account.id, account.state])));
+        if (capacity.kind === "spent" && spec.model !== "") {
+            return { spent: `${spec.provider}/${spec.model} has no available account`, reopensAt: capacity.reopensAt };
+        }
+        // A start or move already counts on its lane. An automatic resume is adopted only at run.started.
+        const childrenRunning = Math.max(0, FAN_OUT.runningOn(spec.provider) - (laneCounted ? 1 : 0));
         return await claimBudget(services, { provider: spec.provider, model: spec.model, accounts, childId, childrenRunning });
     } catch (error) {
         services.logger.warn({ err: error, childId, provider: spec.provider }, "subagents: the fan-out budget could not be read, the child starts unplanned");
@@ -50,26 +73,46 @@ export interface BudgetHeld {
     readonly retryAt: number | undefined;
 }
 
+interface Refused {
+    readonly refused: string;
+}
+
 // The budget's answer for a child its lane let through; one it holds no longer counts as running on its provider.
-const budgetGate = async (services: Services, childId: string, spec: ChildSpawnSpec, lane: Lane): Promise<Placed | BudgetHeld> => {
+const budgetGate = async (services: Services, childId: string, spec: ChildSpawnSpec): Promise<Placed | BudgetHeld | Refused> => {
     const claim = await claimFor(services, childId, spec);
+    if ("spent" in claim) {
+        FAN_OUT.retract(childId);
+        const horizon = childRerunHorizonMs(services.conversations, childId, await services.sandboxSettings.get());
+        if (claim.reopensAt === undefined || horizon === undefined || claim.reopensAt * 1000 - Date.now() > horizon) {
+            return { refused: claim.spent };
+        }
+        const retryAt = sendableAt(claim.reopensAt);
+        return { held: `${claim.spent}. It will retry after ${new Date(retryAt).toISOString()}`, retryAt };
+    }
     if (!claim.go) {
         FAN_OUT.retract(childId);
-        return { held: budgetHeldWords(claim, lane), retryAt: claim.retryAt };
+        return { held: budgetHeldWords(claim, spec), retryAt: claim.retryAt };
     }
     const placed = claim.account === undefined || spec.account !== undefined ? spec : { ...spec, account: claim.account };
     return { spec: placed, note: budgetPlacedWords(claim) };
 };
 
 /** A start as it is first asked: by its lane (a canary still unanswered holds it), then by the budget. */
-export const startGate = async (services: Services, childId: string, spec: ChildSpawnSpec, lane: Lane): Promise<Placed | BudgetHeld> => {
+export const startGate = async (services: Services, childId: string, spec: ChildSpawnSpec, lane: Lane): Promise<Placed | BudgetHeld | Refused> => {
     const admission = FAN_OUT.admit(childId, lane);
-    return admission.go ? budgetGate(services, childId, spec, lane) : { held: admission.reason, retryAt: undefined };
+    return admission.go ? budgetGate(services, childId, spec) : { held: admission.reason, retryAt: undefined };
+};
+
+// A long memory wait can outlive both a claim and the allowance it reserved. Replace the old
+// reservation so this child cannot count against itself, including as an unmeasured account's probe.
+export const recheckStart = (services: Services, childId: string, spec: ChildSpawnSpec): Promise<Placed | BudgetHeld | Refused> => {
+    dropClaim(childId);
+    return budgetGate(services, childId, spec);
 };
 
 /** A held start the governor released, asked of the budget again: placed, or still waiting, its row saying why. */
-export const releasedGate = async (services: Services, childId: string, spec: ChildSpawnSpec, lane: Lane): Promise<Placed | HeldWait> => {
-    const gate = await budgetGate(services, childId, spec, lane);
+export const releasedGate = async (services: Services, childId: string, spec: ChildSpawnSpec): Promise<Placed | HeldWait | Refused> => {
+    const gate = await budgetGate(services, childId, spec);
     if (!("held" in gate)) {
         return gate;
     }
@@ -94,15 +137,65 @@ export const moveGate = async (services: Services, childId: string, spec: ChildS
     const lane: Lane = { provider: spec.provider, model: spec.model };
     FAN_OUT.adopt(childId, lane);
     const claim = await claimFor(services, childId, spec);
-    if (claim.go) {
+    if (!("spent" in claim) && claim.go) {
         return undefined;
     }
     FAN_OUT.retract(childId);
-    return budgetHeldWords(claim, lane, true);
+    return "spent" in claim ? claim.spent : budgetHeldWords(claim, lane, true);
 };
 
 /** A move the budget let go whose turn did not start after all: no longer counted on the provider, nor measuring it. */
 export const moveUndone = (childId: string): void => {
     FAN_OUT.retract(childId);
     dropClaim(childId);
+};
+
+// A reset makes a paused child eligible. Claim against the same budget as a new child before spending
+// its booking, so a group of interrupted siblings cannot all restart on the same fresh allowance.
+export const claimChildResume = async (
+    services: Services,
+    turn: TurnInput & { conversationId: string },
+): Promise<{ go: false } | { go: true; account?: string; finish?: (started: boolean) => void }> => {
+    const id = turn.conversationId;
+    const records = services.conversations.holdings(CHILDREN);
+    const kid = records.get(id);
+    if (kid === undefined) {
+        return { go: true };
+    }
+    if (kid.running || kid.cancelled) {
+        return { go: false };
+    }
+    const { agent: provider, harness } = withRuntimeDefaults(turn);
+    // A routed turn carries a label such as "codex-subscription". No individual account has that ID.
+    const account = routedTurn(provider, harness) ? undefined
+        : turn.account ?? (provider === kid.spec.provider ? services.agents.entry(id)?.profile.account ?? kid.spec.account : undefined);
+    const route = { provider, model: turn.model || kid.spec.model, ...opt("account", account) };
+    const settings = await services.sandboxSettings.get();
+    const claim = await claimFor(services, id, route, false);
+    if ("spent" in claim || !claim.go) {
+        return { go: false };
+    }
+    const seats = services.conversations.holdings(SEATS);
+    const ledger = seats.get(kid.parent) ?? { live: 0, total: 0 };
+    if (records.get(id) !== kid || kid.running || kid.cancelled || ledger.live >= settings.subagentsAtOnce) {
+        dropClaim(id);
+        return { go: false };
+    }
+    // Reserve a live seat only. Adoption takes it over without charging a second lifetime turn.
+    seats.hold(kid.parent, kid.parent, { ...ledger, live: ledger.live + 1 });
+    kid.resumeSeat = true;
+    const finish = (started: boolean): void => {
+        if (!started) {
+            dropClaim(id);
+        }
+        if (kid.resumeSeat) {
+            kid.resumeSeat = false;
+            const current = seats.get(kid.parent);
+            if (current !== undefined) {
+                seats.hold(kid.parent, kid.parent, { ...current, live: Math.max(0, current.live - 1) });
+                SEAT_LINE.freed(kid.parent);
+            }
+        }
+    };
+    return { go: true, ...opt("account", claim.account), finish };
 };

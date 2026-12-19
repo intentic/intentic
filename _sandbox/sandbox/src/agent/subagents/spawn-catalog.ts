@@ -262,16 +262,15 @@ const heardRunOutOf = (refusals: readonly ProviderRefusal[] | undefined): number
     return heard.length === 0 ? undefined : Math.max(...heard);
 };
 
-// The model a budget line is said for: the one this sandbox runs most on the provider now, else the heaviest it lists,
-// since a line said for the lightest would promise room the usual child does not get.
+// Quote the largest estimated assignment among the models in use, or across the catalog when idle.
+// A majority of short Sonnet tasks once set the forecast for a mixed batch of Sonnet and Opus.
 const budgetModel = (services: Services, row: SpawnableProvider): string | undefined => {
-    const busiest = Object.entries(row.running ?? {}).toSorted((left, right) => right[1] - left[1])[0]?.[0];
-    if (busiest !== undefined && row.models.some((model) => model.id === busiest)) {
-        return busiest;
-    }
-    return row.models.reduce<{ readonly id: string; readonly rate: number } | undefined>((heaviest, model) => {
-        const rate = childCostOf(services, row.id, model.id).tokensPerHour;
-        return heaviest === undefined || rate > heaviest.rate ? { id: model.id, rate } : heaviest;
+    const active = row.models.filter((model) => (row.running?.[model.id] ?? 0) > 0);
+    const candidates = active.length > 0 ? active : row.models;
+    return candidates.reduce<{ readonly id: string; readonly cost: number } | undefined>((heaviest, model) => {
+        const { tokensPerHour, hours } = childCostOf(services, row.id, model.id);
+        const cost = tokensPerHour * hours;
+        return heaviest === undefined || cost > heaviest.cost ? { id: model.id, cost } : heaviest;
     }, undefined)?.id;
 };
 
@@ -441,7 +440,7 @@ const modelsText = (models: readonly SpawnableModel[], now: number, named: numbe
 // sentence says what it does with it. Where nothing has measured what a child costs, the count is a guess, and the
 // sandbox measures one first (budget-planner.ts, 2026-12-14).
 const SHARED_POOL =
-    "Each figure is one account's, and subagents started together spend together. The sandbox places each subagent on the account whose allowance renews first among those that can carry it, and one the accounts cannot carry through their windows waits as pending and starts by itself when room is back. Where nothing has measured yet what a child costs of an allowance, the first child goes alone and the rest wait as pending until a reading shows what it spent. Spawn what the work needs, and read the budget line for how many start at once.";
+    "Each figure is one account's, and subagents started together spend together. The sandbox places each subagent on the account whose allowance renews first among those that can carry it, and one the accounts cannot carry through their windows waits as pending and starts by itself when room is back. Where nothing has measured yet what a child costs of an allowance, the first child goes alone and the rest wait as pending until a reading shows what it spent.";
 
 /** Every unmetered model named rather than counted, for `agents providers --all`. */
 export interface CatalogTextOptions {

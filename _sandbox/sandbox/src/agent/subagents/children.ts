@@ -59,7 +59,7 @@ import type { DelegateAsk } from "../../links/linked-children.js";
 import type { LinkListing } from "../../links/link-listing.js";
 import { type ChildRehome, type ChildSpawnAsk, canonicalRehome, canonicalSpawn, childOpening, childRecordOf, childRouting, failedOnCapacity, movesOn, onceOnly, onOwnLane, type OwnLane, parentLaneOf, pendingOf, providerRefusal, rehomeChild, rehomedSpec, repointedNote, taskLine, wearingParent, withRun } from "./child-spec.js";
 import { LINKED_MERGE, LINKED_REHOME, NOT_STARTED, START_SUMMARY, carryOnWords, heldAnswer, heldMessage, heldStart, movedWords, headingsOf, nowhereToAsk, questionWords, quoted, startedWhy } from "./child-words.js";
-import { childEnding, spentAsked, takeServedModel } from "./child-listing.js";
+import { childEnding, takeServedModel } from "./child-listing.js";
 import { type HeldChild, heldChildrenOf, mergeChild, noSuchChild, settleHeldChild } from "./child-held.js";
 import { type ResultSchema, type ResultValue, turnResult } from "./child-result.js";
 import { briefOf, opensWithBrief, takeBriefRead, withBrief } from "./starting/child-brief.js";
@@ -183,6 +183,8 @@ export interface ChildRecord {
     readonly cwd: string;
     sessionId: string | undefined;
     running: boolean;
+    // A due automatic limit retry has reserved its live seat until run.started adopts the turn.
+    resumeSeat?: boolean;
     // When `running` was last set; invariant.ts compares this to tell a not-yet-started record from a stale one.
     startedAt: number;
     pending: PendingChildCard | undefined;
@@ -711,14 +713,27 @@ const followChildRun = async (
 // caller returns with the child queued, and every ending, a refusal included, settles the record and frees its seat.
 // `carriesBrief`: the turn opens with the child's brief (child-brief.ts). Answers the room's first verdict
 // (child-room.ts), or why the start ended without one, so a spawn says whether its child started.
-const runChildTurn = (services: Services, childId: string, parent: string, turn: TurnInput & { conversationId: string }, where: WorkPlace, carriesBrief: boolean): Promise<FirstRoom> =>
+const runChildTurn = (
+    services: Services,
+    childId: string,
+    parent: string,
+    turn: TurnInput & { conversationId: string },
+    where: WorkPlace,
+    carriesBrief: boolean,
+    holdStart?: (reason: string) => void,
+): Promise<FirstRoom> =>
     new Promise((tell) => {
         void (async () => {
             const kid = services.conversations.holdings(CHILDREN).get(childId);
             const tally = freshTally(carriesBrief);
             let run: StartedChildTurn | undefined;
             try {
-                run = await admitAndStart(services, childId, kid, turn, where, tally, tell);
+                const outcome = await admitAndStart(services, childId, kid, turn, where, tally, tell, holdStart);
+                if (outcome === "held") {
+                    // The lane now owns the original seat and task. Nothing has run to settle.
+                    return;
+                }
+                run = outcome;
             } catch (error) {
                 tally.failure = errorMessage(error);
             }
@@ -830,9 +845,13 @@ export const followAdopted = (services: Services, childId: string, kid: ChildRec
     kid.running = true;
     kid.startedAt = Date.now();
     kid.submitted = undefined;
-    const seats = services.conversations.holdings(SEATS);
-    const ledger = seats.get(kid.parent) ?? { live: 0, total: 0 };
-    seats.hold(kid.parent, kid.parent, { live: ledger.live + 1, total: ledger.total });
+    if (kid.resumeSeat) {
+        kid.resumeSeat = false;
+    } else {
+        const seats = services.conversations.holdings(SEATS);
+        const ledger = seats.get(kid.parent) ?? { live: 0, total: 0 };
+        seats.hold(kid.parent, kid.parent, { live: ledger.live + 1, total: ledger.total });
+    }
     openSpawnedChild(rosterHandle(services, kid.parent), { ...childBirth(childId, kid.spec, kid.depth), again: true });
     // A row restored at boot still says it waits to see whether its turn resumes: this is that turn.
     if (services.conversations.holdings(ROSTER).get(childId)?.status === "pending") {
@@ -974,6 +993,10 @@ const governedStart = async (services: Services, parent: ChildParent, start: Gov
         FAN_OUT.served(lane);
     }
     const gate = await startGate(services, start.id, start.spec, lane);
+    if ("refused" in gate) {
+        seat.release();
+        return { ok: false, message: gate.refused };
+    }
     if (!("held" in gate)) {
         return gate;
     }
@@ -992,19 +1015,24 @@ const holdOnLane = (services: Services, parent: ChildParent, start: GovernedStar
         await abandonChildStart(services, parent.conversationId, start.id, why);
     };
     // Cancelled once off its lane (cancelRecord): ends killed, and its parent, answered already, hears nothing more.
-    const cancelled = (): boolean => services.conversations.holdings(CHILDREN).get(start.id)?.cancelled === true;
+    const cancelled = (): boolean => services.conversations.holdings(CHILDREN).get(start.id)?.cancelled !== false;
     FAN_OUT.hold({
         childId: start.id,
         lane,
         // Asked of the records again first: the sibling it waited on may have filed the refusal that makes it pointless.
         start: async () => {
             try {
-                const spent = (await spentAsked(services, start.spec)) ?? (cancelled() ? NOT_STARTED.cancelled : undefined);
-                const gate = spent === undefined ? await releasedGate(services, start.id, start.spec, lane) : { spec: start.spec };
+                const gate = await releasedGate(services, start.id, start.spec);
+                if (cancelled()) {
+                    moveUndone(start.id);
+                    start.seat.release();
+                    endUnstarted(services, start.id);
+                    return false;
+                }
                 if ("wait" in gate) {
                     return gate;
                 }
-                const started = spent === undefined ? await startChild(services, parent, { ...start, spec: gate.spec }) : { ok: false as const, message: spent };
+                const started = "refused" in gate ? { ok: false as const, message: gate.refused } : await startChild(services, parent, { ...start, spec: gate.spec });
                 if (!started.ok && cancelled()) {
                     start.seat.release();
                     endUnstarted(services, start.id);
@@ -1101,7 +1129,7 @@ const startChild = async (
             return { ok: false, message: placed.message };
         }
         // A held start its parent cancelled while this was placing it: the fresh record below would wipe the cancel.
-        if (start.seat !== undefined && services.conversations.holdings(CHILDREN).get(id)?.cancelled === true) {
+        if (start.seat !== undefined && services.conversations.holdings(CHILDREN).get(id)?.cancelled !== false) {
             return { ok: false, message: NOT_STARTED.cancelled };
         }
         const record = Object.assign(childRecordOf(parent, governed.spec, depth), opt("after", start.after), opt("briefOutside", start.outside));
@@ -1122,7 +1150,8 @@ const startChild = async (
         // Files under the parent's conversation, what `wait` matches; a held start's waiting row gives way to this one.
         openSpawnedChild(rosterHandle(services, parent.conversationId), childBirth(id, governed.spec, depth), true);
         record.turns = (services.conversations.holdings(CHILDREN).get(id)?.turns ?? 0) + 1;
-        const first = runChildTurn(services, id, parent.conversationId, turn, dispatchOf(placed), true);
+        const first = runChildTurn(services, id, parent.conversationId, turn, dispatchOf(placed), true, (reason) =>
+            holdOnLane(services, parent, { ...start, seat: admitted }, { provider, model: start.spec.model }, reason));
         handedOff = true;
         keepChild(services, id);
         const costNote = placed.kind === "here" ? await spawnCheckoutCostNote(services, parent.conversationId, id, governed.spec) : undefined;
@@ -1268,7 +1297,9 @@ export const resumeHeldChild = async (services: Services, id: string, kid: Child
     }
     const seat = reservedSeat(services, kid.parent, (await services.sandboxSettings.get()).limitPolicy);
     const governed = await governedStart(services, parent, start, seat);
-    if (!("ok" in governed)) {
+    if ("ok" in governed && !governed.ok) {
+        await abandonChildStart(services, kid.parent, id, governed.message);
+    } else if (!("ok" in governed)) {
         await startAllowedWithSeat(services, parent, { ...start, spec: governed.spec }, seat);
     }
 };

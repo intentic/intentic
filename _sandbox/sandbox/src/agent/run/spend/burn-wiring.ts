@@ -20,14 +20,16 @@ const learnFromReadings = (services: Pick<Services, "headroom" | "burnRates">): 
 const learnFromTurns = (services: Pick<Services, "events" | "burnRates" | "conversations">): (() => void) => {
     // The turn each conversation last taught, since a run that settles before its runtime starts finds the last one's pulse.
     const taught = new Map<string, string>();
-    return services.events.subscribe("run.settled", ({ conversationId }) => {
+    return services.events.subscribe("run.settled", ({ conversationId, failure, stopped }) => {
         const pulse = turnPulseOf(conversationId);
         if (pulse?.endedAt === undefined || taught.get(conversationId) === pulse.turnId) {
             return;
         }
         taught.set(conversationId, pulse.turnId);
         const spend = turnSpend(conversationId, pulse.turnId);
-        const learned = spend === undefined ? Promise.resolve() : services.burnRates.turnEnded({ ...spend, endedAt: pulse.endedAt, child: isSpawnedChild(services.conversations, conversationId) });
+        // Interrupted work still measures spend. Its time to interruption says nothing about time to completion.
+        const completedChild = failure === undefined && !stopped && isSpawnedChild(services.conversations, conversationId);
+        const learned = spend === undefined ? Promise.resolve() : services.burnRates.turnEnded({ ...spend, endedAt: pulse.endedAt, child: completedChild });
         // Whatever it was, what it spent no longer runs: a child the budget held on its provider may fit now.
         void learned.then(() => FAN_OUT.reconsider(pulse.provider));
     });

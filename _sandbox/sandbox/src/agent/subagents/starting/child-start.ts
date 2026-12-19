@@ -6,6 +6,7 @@ import type { WorkPlace } from "../../../workload/resource-budget.js";
 import type { ChildRecord, ChildTurnTally } from "../children.js";
 import { spentAsked } from "../child-listing.js";
 import { CHILDREN } from "../child-records.js";
+import { recheckStart } from "../fan-out-budget.js";
 import { admitChildRoom, type FirstRoom } from "./child-room.js";
 import { BEHIND_MAX_MS, NOT_STARTED } from "../child-words.js";
 import { noteSpawnedChild } from "../subagents.js";
@@ -21,11 +22,12 @@ const BEHIND_SUMMARY = "Waiting for the turn already running on it to end; your 
 const BEHIND_TRIES = 3;
 
 export type StartedChildTurn = Exclude<ReturnType<Services["turns"]["run"]>, string>;
+type ChildTurn = TurnInput & { conversationId: string };
 
 // Starts the child's turn at once, so it is followed from its first frame, and journalled, so it survives a container
 // recreate the way every turn the daemon starts does: its parent keeps waiting on it across one, and at the next boot it
 // resumes and its report still reaches that parent (child-report.ts reads the parent off the registry).
-const startChildTurn = (services: Services, turn: TurnInput & { conversationId: string }): ReturnType<Services["turns"]["run"]> =>
+const startChildTurn = (services: Services, turn: ChildTurn): ReturnType<Services["turns"]["run"]> =>
     services.turns.run(turn, { journalled: true });
 
 // Waits out the turn holding the child's conversation, once: whether it ended in time.
@@ -52,7 +54,7 @@ const startWhenFree = async (
     services: Services,
     childId: string,
     kid: ChildRecord | undefined,
-    turn: TurnInput & { conversationId: string },
+    turn: ChildTurn,
     readmit: () => Promise<string | undefined>,
 ): Promise<{ readonly started: StartedChildTurn } | { readonly refused: string }> => {
     let run = startChildTurn(services, turn);
@@ -82,40 +84,81 @@ const startWhenFree = async (
 // How long a wait for memory may run before the records are asked again whether the child's model is still askable.
 const STALE_ADMISSION_MS = 30_000;
 
+const cancelled = (services: Services, childId: string, kid: ChildRecord): boolean =>
+    kid.cancelled || services.conversations.holdings(CHILDREN).get(childId) !== kid;
+
+// A queued start can return to its lane. A follow-up already belongs to a conversation and can only
+// report a refusal to its parent. In both cases the allowance may have changed during the wait.
+const afterMemoryWait = async (
+    services: Services,
+    kid: ChildRecord,
+    turn: ChildTurn,
+    holdStart?: (reason: string) => void,
+): Promise<{ turn: ChildTurn } | { refused: string } | "held"> => {
+    const childId = turn.conversationId;
+    if (holdStart === undefined) {
+        const spent = await spentAsked(services, kid.spec);
+        return spent === undefined ? { turn } : { refused: `Not started after waiting for memory, and nothing spent on it: ${spent}` };
+    }
+    const gate = await recheckStart(services, childId, kid.spec);
+    if ("refused" in gate) {
+        return gate;
+    }
+    if (cancelled(services, childId, kid)) {
+        return { refused: NOT_STARTED.cancelled };
+    }
+    if ("held" in gate) {
+        services.resources.release(childId);
+        holdStart(gate.held);
+        return "held";
+    }
+    if (gate.spec.account === undefined || turn.account !== undefined) {
+        return { turn };
+    }
+    kid.spec = gate.spec;
+    kid.profile = { ...kid.profile, account: gate.spec.account };
+    return { turn: { ...turn, account: gate.spec.account } };
+};
+
 // Admits one child turn to the box and starts it once its conversation is free, or says in the tally why it did not;
 // `onFirst` hears the room's first verdict (child-room.ts).
 export const admitAndStart = async (
     services: Services,
     childId: string,
     kid: ChildRecord | undefined,
-    turn: TurnInput & { conversationId: string },
+    turn: ChildTurn,
     where: WorkPlace,
     tally: ChildTurnTally,
-    onFirst?: (first: FirstRoom) => void,
-): Promise<StartedChildTurn | undefined> => {
-    const queuedAt = Date.now();
-    const short = await admitChildRoom(services, childId, kid, where, onFirst);
-    if (short !== undefined) {
-        tally.failure = short.refused;
-        tally.ceiling = short.ceiling;
+    onFirst: (first: FirstRoom) => void,
+    holdStart?: (reason: string) => void,
+): Promise<StartedChildTurn | "held" | undefined> => {
+    const room = await admitChildRoom(services, childId, kid, where, onFirst);
+    if ("refused" in room) {
+        tally.failure = room.refused;
+        tally.ceiling = room.ceiling;
         return undefined;
     }
     // Cancelled while it waited, or its record gone with a parent disposed meanwhile, which starting it would bring back.
-    if (kid?.cancelled === true || (kid !== undefined && services.conversations.holdings(CHILDREN).get(childId) !== kid)) {
+    if (kid !== undefined && cancelled(services, childId, kid)) {
         tally.failure = NOT_STARTED.cancelled;
         return undefined;
     }
-    // A start that waited for memory is asked of the records again: what was askable when it queued may be spent now.
-    const spent = Date.now() - queuedAt < STALE_ADMISSION_MS || kid === undefined ? undefined : await spentAsked(services, kid.spec);
-    if (spent !== undefined) {
-        tally.failure = `Not started after waiting for memory, and nothing spent on it: ${spent}`;
+    const opening = room.waitedMs >= STALE_ADMISSION_MS && kid !== undefined ? await afterMemoryWait(services, kid, turn, holdStart) : { turn };
+    if (opening === "held") {
+        return "held";
+    }
+    if ("refused" in opening) {
+        tally.failure = opening.refused;
         return undefined;
     }
     if (kid !== undefined) {
         kid.oomKillsAtStart = (await services.resources.snapshot(0)).reading.oomKills;
     }
     // The parent's agent asked for it, never a person.
-    const start = await startWhenFree(services, childId, kid, turn, async () => (await admitChildRoom(services, childId, kid, where))?.refused);
+    const start = await startWhenFree(services, childId, kid, opening.turn, async () => {
+        const next = await admitChildRoom(services, childId, kid, where);
+        return "refused" in next ? next.refused : undefined;
+    });
     if ("refused" in start) {
         tally.failure = start.refused;
         return undefined;

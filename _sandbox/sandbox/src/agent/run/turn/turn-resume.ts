@@ -30,6 +30,7 @@ import { type HeldRecord, windowShut } from "../../../conversations/actor/conver
 import { heldReopen, sendableAt } from "../../../conversations/actor/limit-booking.js";
 import { carryingOn } from "../../../conversations/actor/conversation-holdings.js";
 import { opt } from "../../../opt.js";
+import { claimChildResume } from "../../subagents/fan-out-budget.js";
 import { spentRung } from "../../models/role-model-quota.js";
 import { recordInterrupted } from "./recovery/interrupted-ledger.js";
 import { previousRun } from "../../../system/boot/restarts/boot-marker.js";
@@ -320,8 +321,7 @@ interface Rung {
 }
 
 // A held turn's re-run, the sandbox's own, logged once it starts; a refusal names why it did not.
-const rerun = async (services: Services, held: HeldTurn, routing?: ResumeRouting): Promise<StartedRun | BeginRefusal> => {
-    const turn = rerunOf(services.conversations, held, routing);
+const rerun = async (services: Services, held: HeldTurn, turn = rerunOf(services.conversations, held)): Promise<StartedRun | BeginRefusal> => {
     const started = await services.turns.start(turn);
     const { conversationId } = held.input;
     const { agent, harness } = withRuntimeDefaults(turn);
@@ -351,13 +351,18 @@ const rerun = async (services: Services, held: HeldTurn, routing?: ResumeRouting
 const dispatch =
     (ladder: boolean): Rung["fire"] =>
     async (services, held, routing) => {
-        const { conversationId } = held.input;
-        await carryingOn(services.conversations, conversationId, "held-rerun", async () => {
-            if (services.conversations.send(conversationId, { kind: "held-fired", ladder, judged: held }).reply) {
-                await rerun(services, held, routing);
-            }
-        });
+        await fireBooking(services, held, rerunOf(services.conversations, held, routing), ladder);
     };
+
+const fireBooking = async (services: Services, held: HeldRecord, turn: TurnInput & { conversationId: string }, ladder: boolean): Promise<boolean> => {
+    const { conversationId } = turn;
+    return carryingOn(services.conversations, conversationId, "held-rerun", async () => {
+        if (!services.conversations.send(conversationId, { kind: "held-fired", ladder, judged: held }).reply) {
+            return false;
+        }
+        return typeof (await rerun(services, held, turn)) !== "string";
+    });
+};
 
 // Whether the conversation still holds the very record the pass read: every change to a hold makes a new record, so a
 // different one is a hold replaced, re-pointed or fired since, which the next pass judges as it stands. Asked right
@@ -446,14 +451,25 @@ const heldBehind = (services: Services, told: WeakSet<HeldRecord>, conversationI
 
 // A spent allowance's hold: read against the records, and fired where its verdict says it goes now (held-verdict.ts).
 // One whose refusal's own instant has come while the reading still holds it later says so once.
-const runLimitHold = async (services: Services, conversationId: string, held: HeldRecord, now: number, pass: PassNotes): Promise<void> => {
+const runLimitHold = async (services: Services, conversationId: string, held: HeldRecord, now: number, pass: PassNotes): Promise<"waiting" | void> => {
     const verdict = await heldVerdict(services, conversationId, held, now);
     const booking = verdict?.booking;
     if (verdict === undefined || booking === undefined) {
         return;
     }
     if (booking.at <= now) {
-        await dispatch(false)(services, verdict.held, verdict.routing, now);
+        const turn = rerunOf(services.conversations, verdict.held, verdict.routing);
+        const claim = await claimChildResume(services, turn);
+        if (!claim.go) {
+            // Leave this booking unfired. A reading, a turn ending or the pass's backstop asks again.
+            return "waiting";
+        }
+        let started = false;
+        try {
+            started = await fireBooking(services, verdict.held, { ...turn, ...opt("account", claim.account) }, false);
+        } finally {
+            claim.finish?.(started);
+        }
         return;
     }
     const refused = held.reason === "limit" ? held.reopensAt : undefined;
@@ -498,13 +514,12 @@ const giveUp = async (
     }
 };
 
-const runRung = async (services: Services, conversationId: string, held: HeldRecord, now: number, pass: PassNotes): Promise<void> => {
+const runRung = async (services: Services, conversationId: string, held: HeldRecord, now: number, pass: PassNotes): Promise<"waiting" | void> => {
     if (droppedForHalt(services, conversationId, held)) {
         return;
     }
     if (held.reason === "limit") {
-        await runLimitHold(services, conversationId, held, now, pass);
-        return;
+        return runLimitHold(services, conversationId, held, now, pass);
     }
     if (held.reason === "auth") {
         await runAuthHold(services, conversationId, held, now, pass, {
@@ -576,10 +591,10 @@ export const createTurnResumeScheduler = (services: Services, backstopMs = RESUM
         for (const { conversationId, record } of services.conversations.stranded()) {
             // Per conversation, so one record that throws leaves the rest of the pass to run.
             try {
-                await runRung(services, conversationId, record, now, notes);
+                const waiting = await runRung(services, conversationId, record, now, notes);
                 // After the rung, so a resend it just fired goes first and hears them as it runs.
                 // The hold as the rung left it: its verdict may have read a later window onto it.
-                if (wakesReopened(services, conversationId, services.conversations.state(conversationId)?.resume.held ?? record, now, due)) {
+                if (waiting !== "waiting" && wakesReopened(services, conversationId, services.conversations.state(conversationId)?.resume.held ?? record, now, due)) {
                     await services.turns.drain(conversationId);
                 }
                 await keepStandingTrue(services, conversationId, now);

@@ -2,6 +2,7 @@ import type { AccountUsage, ProviderRefusal, UsageWindow } from "@intentic/sandb
 import { allowanceGroups, PLAN_GROUP } from "@intentic/sandbox-contract/models/plan-pools";
 import { codexConnectedProxy, services, withTranslator } from "../../../harness/route-services.testing.js";
 import { spawnBlocked, spawnableProviders, spawnCatalogText } from "../spawn-catalog.js";
+import { beginPulse, endPulse } from "../../run/turn/turn-pulse.js";
 import { unstubbed } from "@intentic/testing";
 import type { ProviderRefusalStore } from "../../../usage/provider-refusals.js";
 
@@ -22,6 +23,35 @@ const claudeOnly = (accounts: Record<string, AccountUsage>) =>
         claudeStore: { list: async () => Object.keys(accounts).map((id) => ({ id, label: id })) as never },
         accountUsage: { read: async () => accounts, record: async () => {}, markUnread: async () => undefined, contradict: async () => undefined, clear: async () => {} },
     });
+
+test("quotes the costlier active assignment when two short tasks outnumber one long one", async () => {
+    const base = claudeOnly({ one: usage(window({ id: "plan:5h", periodSeconds: 18_000 })) });
+    const composed = {
+        ...base,
+        providerCatalogs: {
+            ...base.providerCatalogs,
+            claude: { models: async () => ({ models: [{ id: "sonnet", label: "Sonnet" }, { id: "opus", label: "Opus" }], default: "sonnet" }) },
+        },
+        burnRates: {
+            ...base.burnRates,
+            ready: async () => {},
+            tokensPerPoint: () => 1_000_000,
+            modelPace: (_: string, model: string) => ({ tokensPerHour: 5_000_000, childHours: model === "opus" ? 1 : 0.25 }),
+        },
+        runOuts: { read: async () => ({}), record: async () => {} },
+    };
+    const tasks = ["sonnet", "sonnet", "opus"];
+    try {
+        tasks.forEach((model, index) => {
+            const id = `mixed-${index}`;
+            beginPulse({ conversationId: id, turnId: id, provider: "claude", harness: "native", model, account: "one", startedAt: T });
+        });
+        const row = (await spawnableProviders(composed)).find((provider) => provider.id === "claude");
+        expect(row?.budget).toContain("more opus children fit");
+    } finally {
+        tasks.forEach((_, index) => endPulse(`mixed-${index}`, `mixed-${index}`));
+    }
+});
 
 test("reports the most headroom any one account has, and names only a pool the plan scopes", async () => {
     const spent = { id: "plan:7d", label: "Weekly", periodSeconds: 604_800, gates: "all" } as const;

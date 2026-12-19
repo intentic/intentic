@@ -104,7 +104,7 @@ const personWatches = (services: Pick<Services, "conversations">, parent: string
     parent !== undefined && liveRunOf(services.conversations, parent) !== undefined && turnStandingOf(services.conversations, parent)?.unattended === false;
 
 /**
- * Admits one child turn to the box: undefined once there is room, else why there is none. Admitted here, where the wait
+ * Admits one child turn to the box, returning its wait time or why it could not start. Admitted here, where the wait
  * can be shown on the child's row, and kept for the door, which takes this admission instead of judging the same turn a
  * second time. A child placed on a runner holds nothing here. `onFirst` hears the first verdict, so the spawn's answer
  * says whether the child started or waits for room.
@@ -115,7 +115,7 @@ export const admitChildRoom = async (
     kid: ChildRecord | undefined,
     where: WorkPlace,
     onFirst?: (first: FirstRoom) => void,
-): Promise<RoomRefusal | undefined> => {
+): Promise<RoomRefusal | { readonly waitedMs: number }> => {
     if (kid !== undefined) {
         kid.queued = true;
     }
@@ -152,7 +152,7 @@ export const admitChildRoom = async (
             if (room.waitedMs > 0) {
                 noteSpawnedChild(services.conversations, childId, { status: "running", summary: "" });
             }
-            return undefined;
+            return { waitedMs: room.waitedMs };
         }
         if (stop.signal.aborted) {
             return { refused: NOT_STARTED.cancelled, ceiling: false };

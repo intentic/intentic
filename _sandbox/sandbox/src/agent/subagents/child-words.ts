@@ -143,7 +143,7 @@ export const heldAnswer = (reason: string): string => `${heldFor(reason)} Your a
 export const START_SUMMARY = "Waiting for the owner to allow its start, on the card in your chat.";
 
 export const laneHeldNote = (id: string, reason: string): string =>
-    `Held before it starts: ${reason}. It starts by itself, or comes back unstarted (having spent nothing) if the records call its model spent by then; its state is available through wait(target: "${id}").`;
+    `Held before it starts: ${reason}. It starts by itself when room returns. A reset beyond its retry window leaves it unstarted. Its state is available through wait(target: "${id}").`;
 
 export const movedWords = (from: ChildSpawnSpec, to: ChildSpawnSpec): string =>
     `Moved from ${from.provider}/${from.model} to ${to.provider}/${to.model}: its next turn runs there in the same worktree, in a fresh session seeded from its own record.`;

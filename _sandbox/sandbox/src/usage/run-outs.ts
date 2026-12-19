@@ -30,6 +30,8 @@ import { opt } from "../opt.js";
    read through windowFor), and a reader asks for the window the model in question spends. */
 
 export const RunOutSchema = z.object({
+    // Where the refusal happened, when known. Older records only identify the provider and pool.
+    account: z.string().optional(),
     // Epoch ms the provider first refused for a spent allowance in this window.
     at: z.number(),
     // The pool that ran out, as a person names it ("five-hour", "Weekly"), where a reading named one.
@@ -60,7 +62,7 @@ export const runOutsDocument = defineDocument({
     granularity: "record",
 });
 
-/** Every run-out on file, keyed `${provider}:${pool}` (runOutKey); read it through the lookups below, never by key. */
+/** Every run-out on file, by provider, pool and optional account. Use the lookups below. */
 export type RunOuts = Readonly<Record<string, RunOut>>;
 
 export interface RunOutStore {
@@ -85,8 +87,9 @@ const sameWindow = (left: RunOut, right: RunOut): boolean =>
 const WHOLE_ALLOWANCE = "*";
 const poolKeyOf = (runOut: RunOut): string => runOut.kind ?? runOut.pool ?? WHOLE_ALLOWANCE;
 
-/** Where a run-out is filed: its provider and the pool that ran out. */
-const runOutKey = (provider: string, runOut: RunOut): string => `${provider}:${poolKeyOf(runOut)}`;
+// Independently placed accounts can run out at different times, even for the same pool.
+const runOutKey = (provider: string, runOut: RunOut): string =>
+    `${provider}:${poolKeyOf(runOut)}${runOut.account === undefined ? "" : `:${runOut.account}`}`;
 
 // A provider's name has no colon, and a pool's key may (`google:models:gemini`); a key with none is a record written
 // before 2026-11-08, filed under its provider alone.
@@ -118,7 +121,7 @@ const rekeyed = (stored: Record<string, RunOut>): Record<string, RunOut> =>
 // whatever its pool recorded.
 const withRunOut = (current: Record<string, RunOut>, provider: string, runOut: RunOut) => {
     const filed = rekeyed(current);
-    const ofPool = ([at, record]: readonly [string, RunOut]): boolean => providerOfKey(at) === provider && samePool(record, runOut);
+    const ofPool = ([at, record]: readonly [string, RunOut]): boolean => providerOfKey(at) === provider && record.account === runOut.account && samePool(record, runOut);
     const pool = Object.entries(filed).filter(ofPool);
     const first = pool
         .map(([, record]) => record)
@@ -165,8 +168,8 @@ const ranOutIn = (runOut: RunOut, window: Pick<UsageWindow, "id" | "label" | "pe
     runOut.kind === undefined ? runOut.pool !== undefined && runOut.pool === poolName(window) : matchesKind(runOut.kind, runOut.pool, window.id);
 
 /** The last run-out of one of the provider's pools, where it ran out within the week. */
-export const poolRunOut = (runOuts: RunOuts, provider: string, window: Pick<UsageWindow, "id" | "label" | "periodSeconds">): RunOut | undefined =>
-    runOutsOf(runOuts, provider).find((runOut) => ranOutIn(runOut, window));
+export const poolRunOut = (runOuts: RunOuts, provider: string, window: Pick<UsageWindow, "id" | "label" | "periodSeconds">, account?: string): RunOut | undefined =>
+    runOutsOf(runOuts, provider).find((runOut) => (account === undefined || runOut.account === undefined || runOut.account === account) && ranOutIn(runOut, window));
 
 /**
  * The newest run-out of a pool this model spends on any of the readings, or of the whole allowance (a record naming no
@@ -216,19 +219,26 @@ const windowThatRanOut = (
     model: string | undefined,
     reopensAt: number | undefined,
 ): { readonly usage: AccountUsage; readonly window: UsageWindow } | undefined => {
+    const target = model === undefined ? undefined : { id: model };
+    if (reopensAt !== undefined) {
+        for (const usage of readings) {
+            const window = gatingWindows(usage, target).find((candidate) =>
+                candidate.resetsAt !== undefined && Math.abs(candidate.resetsAt - reopensAt) <= SAME_WINDOW_S);
+            if (window !== undefined) {
+                return { usage, window };
+            }
+        }
+    }
     const windows = readings.flatMap((usage) => {
-        const binding = bindingWindow(usage, model === undefined ? undefined : { id: model });
+        const binding = bindingWindow(usage, target);
         return binding === undefined ? [] : [{ usage, window: binding }];
     });
-    const named =
-        reopensAt === undefined
-            ? undefined
-            : windows.find(({ window }) => window.resetsAt !== undefined && Math.abs(window.resetsAt - reopensAt) <= SAME_WINDOW_S);
-    return named ?? windows.reduce<(typeof windows)[number] | undefined>((fullest, next) => (fullest === undefined || next.window.utilization > fullest.window.utilization ? next : fullest), undefined);
+    return windows.reduce<(typeof windows)[number] | undefined>((fullest, next) => (fullest === undefined || next.window.utilization > fullest.window.utilization ? next : fullest), undefined);
 };
 
 /** A run-out as it is recorded: the refusal's moment and reopening, the window the readings show ran out, and the agents running then. */
 export const runOutOf = (refusal: {
+    readonly account?: string | undefined;
     readonly at: number;
     readonly model?: string | undefined;
     readonly resetsAt?: number | undefined;
@@ -248,6 +258,7 @@ export const runOutOf = (refusal: {
     }
     return {
         at: refusal.at,
+        ...opt("account", refusal.account),
         ...opt("pool", pool),
         ...opt("kind", window?.id),
         ...opt("openedAt", reopensAt === undefined || period === undefined ? undefined : (reopensAt - period.seconds) * 1000),

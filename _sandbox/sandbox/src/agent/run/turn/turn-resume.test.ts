@@ -1,3 +1,4 @@
+import { WORKSPACE_ROOT } from "@intentic/constants";
 import type { HandoffOffer } from "@intentic/sandbox-contract/schemas/providers/handoff";
 import { RESUME_NOTES } from "@intentic/sandbox-contract/events/resume";
 import { laneOf } from "@intentic/sandbox-contract/models/agent-lanes";
@@ -15,6 +16,10 @@ import type { LandStandings } from "../../../conversations/land/standing.js";
 import type { Services } from "../../../composition.js";
 import type { TurnInput } from "../../../seams/turn-starter.js";
 import { claudeLimitRefusal, claudeReading } from "../../providers/claude/claude-usage.testing.js";
+import { CHILDREN, SEATS } from "../../subagents/child-records.js";
+import { childRecordOf } from "../../subagents/child-spec.js";
+import { claimChildResume } from "../../subagents/fan-out-budget.js";
+import { dropClaim, resetBudgetPlanner } from "../spend/budget-planner.js";
 import { createTurnResumeScheduler } from "./turn-resume.js";
 import { handoffFor } from "./holds/handoff-way.js";
 import { reopenedBy, sendableAt } from "../../../conversations/actor/limit-booking.js";
@@ -144,6 +149,97 @@ describe("the resume pass fires only the hold it judged", () => {
         } as unknown as Services;
         return { conversations, services, started, releaseC0, runsOf: (id: string) => started.filter((input) => input.conversationId === id) };
     };
+
+    const pausedChildren = async () => {
+        const pair = await twoHeld({ c0: "first", c1: "second" }, "acct-a");
+        const { conversations, services } = pair;
+        const parent = { conversationId: "parent", cwd: WORKSPACE_ROOT };
+        for (const id of ["c0", "c1"]) {
+            const kid = childRecordOf(parent, { prompt: id, provider: "claude", model: "opus", account: "acct-a" }, 1);
+            kid.running = false;
+            conversations.holdings(CHILDREN).hold(parent.conversationId, id, kid, id);
+        }
+        // Exactly enough room for one more turn. The first claim must count before its pulse appears.
+        const reading = claudeReading({ five_hour: { utilization: 75, resetsAt: Math.floor(Date.now() / 1000) + 3600 } });
+        const metered: Services = {
+            ...services,
+            sandboxSettings: unstubbed<Services["sandboxSettings"]>("settings", { get: async () => SandboxSettingsSchema.parse({ limitPolicy: "resend", subagentReservePercent: 10 }) }),
+            accountUsage: unstubbed<Services["accountUsage"]>("accountUsage", { read: async () => ({ "acct-a": reading }) }),
+            headroom: unstubbed<Services["headroom"]>("headroom", { refresh: async () => {} }),
+            runOuts: { read: async () => ({}), record: async () => {} },
+            burnRates: {
+                ready: async () => {},
+                tokensPerPoint: () => 1_000_000,
+                modelPace: () => ({ tokensPerHour: 10_000_000, childHours: 1 }),
+                reading: async () => {},
+                turnEnded: async () => {},
+            },
+        };
+        pair.releaseC0();
+        resetBudgetPlanner();
+        return { ...pair, services: metered };
+    };
+
+    it("keeps a second child booked at a shared reset until it fits alongside other work", async () => {
+        const { conversations, services, started } = await pausedChildren();
+        const pass = createTurnResumeScheduler(services);
+        try {
+            await pass.tick(200_000);
+            expect(started.map((turn) => turn.conversationId)).toEqual(["c0"]);
+            expect(conversations.state("c1")?.resume.held).toMatchObject({ fired: false, reopensAt: 100 });
+            dropClaim("c0");
+            await pass.tick(230_000);
+            expect(started.map((turn) => turn.conversationId)).toEqual(["c0", "c1"]);
+        } finally {
+            resetBudgetPlanner();
+        }
+    });
+
+    it("checks a routed retry against the pool on file even if the refresh fails", async () => {
+        const { services } = await pausedChildren();
+        const usage = claudeReading({ five_hour: { utilization: 99, resetsAt: Math.floor(Date.now() / 1000) + 3600 } });
+        const pooled = {
+            ...services,
+            providerAccounts: async () => [],
+            headroom: unstubbed<Services["headroom"]>("headroom", { refresh: async () => { throw new Error("offline"); } }),
+            cliProxy: unstubbed<Services["cliProxy"]>("cliProxy", {
+                accounts: async () => ({ codex: [{ name: "account.json", label: "account", usage }], grok: [], kimi: [], gemini: [] }),
+            }),
+        };
+        try {
+            const claim = await claimChildResume(pooled, { conversationId: "c0", prompt: "resume", agent: "codex", harness: "native", model: "gpt-6", account: "codex-subscription" });
+            expect(claim.go).toBe(false);
+        } finally {
+            resetBudgetPlanner();
+        }
+    });
+
+    it("keeps a paused child behind the parent's live ceiling and refunds a refused start", async () => {
+        const { conversations, services } = await pausedChildren();
+        const seats = conversations.holdings(SEATS);
+        const ceiling = (await services.sandboxSettings.get()).subagentsAtOnce;
+        seats.hold("parent", "parent", { live: ceiling, total: 31 });
+        const attempts: string[] = [];
+        const pass = createTurnResumeScheduler({
+            ...services,
+            turns: { ...services.turns, start: async (turn) => {
+                attempts.push(turn.conversationId);
+                expect(seats.get("parent")).toEqual({ live: ceiling, total: 31 });
+                return "archived";
+            } },
+        });
+        try {
+            await pass.tick(200_000);
+            expect(attempts).toEqual([]);
+            expect(conversations.state("c0")?.resume.held?.fired).toBe(false);
+            seats.hold("parent", "parent", { live: ceiling - 1, total: 31 });
+            await pass.tick(230_000);
+            expect(attempts).toEqual(["c0", "c1"]);
+            expect(seats.get("parent")).toEqual({ live: ceiling - 1, total: 31 });
+        } finally {
+            resetBudgetPlanner();
+        }
+    });
 
     it("leaves a hold replaced while the pass was busy elsewhere to fire at its own reset, never the words it replaced", async () => {
         const { conversations, services, started, releaseC0, runsOf } = await twoHeld({ c0: "other work", c1: "old words" });

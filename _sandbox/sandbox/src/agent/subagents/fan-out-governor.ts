@@ -247,7 +247,9 @@ const release = (governor: Governor, state: LaneState): void => {
 
 const reconsider = (governor: Governor, provider: string): void => {
     for (const state of governor.lanes.values()) {
-        if (state.held.some((held) => held.lane.provider === provider)) {
+        // The last waiter is temporarily off the queue while its claim is in flight. A reading
+        // arriving then must still schedule the second pass if that claim tells it to wait.
+        if (state.lane.provider === provider && (state.held.length > 0 || releasing.has(state))) {
             release(governor, state);
         }
     }

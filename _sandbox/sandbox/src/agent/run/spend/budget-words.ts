@@ -39,7 +39,9 @@ const windowWords = (window: WindowProjection): string => {
 // One account's standing with one more child on it: its binding window, its load, and how long it lasts at that.
 const standingWords = (projection: Projection, now: number = Date.now()): string => {
     const binding = projection.binding;
-    const load = `${agentsWords(projection.account.agents)} on it now`;
+    const limit = projection.windows.find(({ window }) => window.maxAgents !== undefined)?.window.maxAgents;
+    const recovery = limit === undefined ? "" : `, up to ${agentsWords(limit)} at once after the previous window ran out`;
+    const load = `${agentsWords(projection.account.load.length)} on it now${recovery}`;
     if (projection.account.unreadSince !== undefined) {
         return `${whose(projection)} has no current reading of its allowance, the last taken ${agoWords(projection.account.unreadSince, now)} (${load})`;
     }
@@ -47,7 +49,7 @@ const standingWords = (projection: Projection, now: number = Date.now()): string
         return `${whose(projection)} (${load})`;
     }
     // How long it lasts is the prior's guess on an account nothing has measured, so it is not said there.
-    const lasts = binding.lastsHours === undefined || projection.account.unmeasured === true ? `` : `, lasting ${hoursWords(binding.lastsHours)} with one more`;
+    const lasts = binding.full || binding.lastsHours === undefined || projection.account.unmeasured === true ? `` : `, lasting ${hoursWords(binding.lastsHours)} with one more`;
     return `${whose(projection)} ${windowWords(binding)} (${load}${lasts})`;
 };
 

@@ -1,3 +1,4 @@
+import { providerTraits } from "@intentic/sandbox-contract/models/providers/provider-traits";
 import type { ActivityEvent } from "@intentic/sandbox-contract/schemas/activity";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import { type AgentProvider, AgentProviderSchema } from "@intentic/sandbox-contract/schemas/agent";
@@ -196,14 +197,18 @@ type FailureWriteDeps = Pick<
 // A spent allowance's refusal is also the moment its window ran out (usage/run-outs.ts): the window the readings show
 // ran out, and the agents running on the provider then, which the next spawn listing quotes beside the figure left.
 const noteRunOut = async (deps: FailureWriteDeps, provider: string, refusal: ProviderRefusal): Promise<void> => {
+    // Take attendance before reading the stores. A refused turn may settle during the read.
+    const account = providerTraits(provider)?.childPlacement === "per-account" ? refusal.account : undefined;
+    const running = runningOn(provider).filter((pulse) => account === undefined || pulse.account === account);
     const known = AgentProviderSchema.safeParse(provider);
     const facts = known.success ? await accountFactsOf(deps, known.data).catch((): readonly ServiceFacts[] => []) : [];
     const runOut = runOutOf({
         at: refusal.at,
+        account,
         model: refusal.model,
         resetsAt: refusal.resetsAt,
-        readings: facts.flatMap((fact) => (fact.usage === undefined ? [] : [fact.usage])),
-        running: runningOn(provider),
+        readings: facts.filter((fact) => account === undefined || fact.account === account).flatMap((fact) => (fact.usage === undefined ? [] : [fact.usage])),
+        running,
     });
     await deps.runOuts.record(provider, runOut);
 };

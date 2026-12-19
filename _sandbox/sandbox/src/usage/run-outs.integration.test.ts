@@ -27,7 +27,8 @@ describe("a run-out as it is recorded", () => {
             at: (REOPENS - 5 * H + 70 * 60) * 1000,
             model: "gpt-6.1-sol",
             resetsAt: REOPENS - 1,
-            readings: [planUsage(fiveHour(97, REOPENS), weekly(31))],
+            // The last poll can still show more room in the window the refusal identifies.
+            readings: [planUsage(fiveHour(82, REOPENS), weekly(95))],
             running: [{ model: "gpt-6.1-sol" }, { model: "gpt-6.1-sol" }, { model: "gpt-6.1-sol" }, { model: "gpt-6-sol" }],
         });
         expect(runOut).toStrictEqual({
@@ -66,6 +67,18 @@ describe("the run-outs on file", () => {
         await runOuts.record("codex", first);
         await runOuts.record("codex", { at: Date.now(), reopensAt: REOPENS + 60, models: { "gpt-6.1-sol": 1 } });
         expect(newestRunOut(await runOuts.read(), "codex")).toStrictEqual(first);
+    });
+
+    it("keeps the first shared exhaustion separately on each independently placed account", async () => {
+        const runOuts = store();
+        const a = { ...first, kind: "plan:5h", account: "a" };
+        const b = { ...a, account: "b", at: Date.now(), models: { opus: 1 } };
+        await runOuts.record("claude", a);
+        await runOuts.record("claude", b);
+        const records = await runOuts.read();
+        expect(poolRunOut(records, "claude", fiveHour(80, REOPENS), "a")).toEqual(a);
+        expect(poolRunOut(records, "claude", fiveHour(80, REOPENS), "b")).toEqual(b);
+        expect(poolRunOut(records, "claude", fiveHour(80, REOPENS), "c")).toBeUndefined();
     });
 
     it("takes the next window's in its place", async () => {

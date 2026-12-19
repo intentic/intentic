@@ -14,8 +14,7 @@ const account = (id: string, fiveHour: number, resetsIn: number, weekly: number,
         { id: "plan:5h", pool: "five-hour", leftPoints: fiveHour, resetsInHours: resetsIn, tokensPerPoint: 1.1 * M, periodHours: 5 },
         { id: "plan:7d", pool: "weekly", leftPoints: weekly, resetsInHours: weeklyResetsIn, tokensPerPoint: 9.3 * M, periodHours: 168 },
     ],
-    loadTokensPerHour: agents * OPUS.tokensPerHour,
-    agents,
+    load: Array.from({ length: agents }, () => OPUS),
 });
 
 const radarsu = account("radarsu", 84, 2.7, 45, 2);
@@ -33,7 +32,7 @@ describe("whether an account carries one more agent", () => {
     });
 
     it("reads the window that binds and how long it lasts at that load", () => {
-        const loaded = { ...radarsu, loadTokensPerHour: 12 * OPUS.tokensPerHour, agents: 12 };
+        const loaded = { ...radarsu, load: Array.from({ length: 12 }, () => OPUS) };
         const projection = project(loaded, OPUS, RESERVE);
         expect(projection.fits).toBe(false);
         expect(projection.binding?.window.id).toBe("plan:5h");
@@ -60,8 +59,7 @@ describe("whether an account carries one more agent", () => {
         const weekly = (id: string, left: number, resetsIn: number, agents: number): BudgetAccount => ({
             id,
             windows: [{ id: "plan:7d", pool: "weekly", leftPoints: left, resetsInHours: resetsIn, tokensPerPoint: 9.3 * M, periodHours: 168 }],
-            loadTokensPerHour: agents * OPUS.tokensPerHour,
-            agents,
+            load: Array.from({ length: agents }, () => OPUS),
         });
         expect(choose([weekly("later", 70, 144, 0), weekly("sooner", 40, 10, 0)], OPUS, RESERVE)?.account.id).toBe("sooner");
         // Thirty usable points carry twenty children's hour and a half; the twenty-first goes on the later account.
@@ -77,11 +75,11 @@ describe("whether an account carries one more agent", () => {
         expect(choose([later, sooner], OPUS, RESERVE)?.account.id).toBe("sooner");
         expect(choose([later, { ...sooner, flapping: true }], OPUS, RESERVE)?.account.id).toBe("later");
         // With no window naming its length, the first to reset decides.
-        const unnamed = (id: string, resetsIn: number): BudgetAccount => ({ id, windows: [{ id: "pool", leftPoints: 50, resetsInHours: resetsIn, tokensPerPoint: 9.3 * M }], loadTokensPerHour: 0, agents: 0 });
+        const unnamed = (id: string, resetsIn: number): BudgetAccount => ({ id, windows: [{ id: "pool", leftPoints: 50, resetsInHours: resetsIn, tokensPerPoint: 9.3 * M }], load: [] });
         expect(choose([unnamed("b", 30), unnamed("a", 3)], OPUS, RESERVE)?.account.id).toBe("a");
     });
 
     it("carries anything on an account no window meters", () => {
-        expect(project({ id: "x", windows: [], loadTokensPerHour: 0, agents: 0 }, OPUS, RESERVE)).toMatchObject({ fits: true, margin: 1 });
+        expect(project({ id: "x", windows: [], load: [] }, OPUS, RESERVE)).toMatchObject({ fits: true, margin: 1 });
     });
 });
