@@ -58,6 +58,11 @@ const schedule = (element: Element): void => {
         return;
     }
     cancel(source);
+    // A source with no name records nothing (most <Await> answers): arming a wait for it only wakes the page, as each
+    // change inside it (a board header's clock turning) would.
+    if (source.name === undefined || source.name === ``) {
+        return;
+    }
     const scope = skeletonScope();
     source.timer = setTimeout(() => {
         source.timer = undefined;
