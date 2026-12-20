@@ -69,7 +69,7 @@ export const tallyUsage = async (historyRoot: string, key: TallyKey, at: number 
     const day = utcDayOf(at);
     await tallyFile(historyRoot).update((tally) => {
         const before = dayOf(tally, day);
-        return pruned({ ...tally, days: { ...tally.days, [day]: { ...before, counts: { ...before.counts, [key]: (before.counts[key] ?? 0) + 1 } } } }, Date.now());
+        return pruned({ ...tally, days: { ...tally.days, [day]: { ...before, counts: { ...before.counts, [key]: (before.counts[key] ?? 0) + 1 } } } }, at);
     });
 };
 
@@ -86,7 +86,7 @@ export const tallyExtensionCalls = async (historyRoot: string, extension: string
         for (const [route, count] of calls) {
             routes[route] = (routes[route] ?? 0) + count;
         }
-        return pruned({ ...tally, days: { ...tally.days, [day]: { ...before, extensionCalls: { ...before.extensionCalls, [extension]: routes } } } }, Date.now());
+        return pruned({ ...tally, days: { ...tally.days, [day]: { ...before, extensionCalls: { ...before.extensionCalls, [extension]: routes } } } }, at);
     });
 };
 
