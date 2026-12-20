@@ -290,6 +290,7 @@ describe.skipIf(!tier.runs)(tier.title, () => {
             mode: `subscription`,
             "line_items[0][price]": STRIPE.priceId,
             "line_items[0][quantity]": `1`,
+            "adaptive_pricing[enabled]": `false`,
             client_reference_id: alice.id,
             customer_email: alice.email,
             success_url: `${WEB_ORIGIN}/home/account/billing?plan=welcome`,

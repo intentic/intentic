@@ -217,6 +217,8 @@ export const stripeGateway = (client: StripeClientConfig, fetchFn: typeof fetch 
                 mode: `subscription`,
                 "line_items[0][price]": priceId,
                 "line_items[0][quantity]": `1`,
+                // Every buyer pays the advertised USD price; Stripe would otherwise convert it to their local currency.
+                "adaptive_pricing[enabled]": `false`,
                 client_reference_id: clientReferenceId,
                 // Stripe refuses both at once: an existing customer is addressed by id, a new one by email.
                 ...(customer === undefined ? { customer_email: customerEmail } : { customer }),
