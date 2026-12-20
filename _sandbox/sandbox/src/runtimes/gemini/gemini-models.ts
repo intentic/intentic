@@ -22,8 +22,8 @@ export interface GeminiModel {
     readonly id: string;
     readonly label: string;
     readonly inputModalities: readonly InputModality[];
-    // The reasoning tiers the translator takes for this model, in the shared vocabulary (EFFORT_TIERS); absent where it
-    // publishes none, which offers no effort rather than a guessed one.
+    // The reasoning tiers the translator takes for this model, in the shared vocabulary (EFFORT_TIERS); read from its
+    // management catalog or inferred from multiple same-family level ids when that catalog omits the scale.
     readonly efforts?: string[];
     // The tokens one request may carry, and one answer may take, as the translator publishes them (`inputTokenLimit`,
     // `outputTokenLimit`); absent where it publishes none. OpenCode has no catalog row for this channel, and a model it
@@ -138,13 +138,59 @@ const TIERED = /-tiered$/;
 // The model a row is one form of: its id without the level it ends on, or the tiered qualifier.
 const familyOf = (id: string): string => (levelOf(id)?.stem ?? id).replace(TIERED, "");
 
-// What a row's own label ends on that a row standing for its whole family no longer is: its level, or "(Tiered)".
-const qualifierOf = (id: string): string | undefined => levelOf(id)?.level ?? (TIERED.test(id) ? "tiered" : undefined);
+// What a row's own label ends on that a row standing for its whole family no longer is: its level, plus "(Tiered)".
+const qualifiersOf = (id: string): string[] => {
+    const named = levelOf(id);
+    if (named === undefined) {
+        return TIERED.test(id) ? ["tiered"] : [];
+    }
+    return [...(TIERED.test(named.stem) ? ["tiered"] : []), named.level];
+};
 
-// The translator lists each thinking level of one Google model as an id of its own (`gemini-4-neon-low` … `-xhigh`),
-// plus a bare family id of its own making that picks a level itself (`gemini-4-neon`), while one of those ids publishes
-// the whole scale and takes the level as `reasoning_effort` (opencode-config.ts effortVariants). Listed side by side,
-// the picker offered every level as a model and the composer's effort meter beside it. Each level the scaled row offers,
+// Some translator catalog versions list every reasoning level as a separate id but omit `thinking.levels` from their
+// management catalog. When at least two known level suffixes share a family, those ids themselves publish the supported
+// scale. Prefer the bare family id for the OpenCode row; where there is none, use the strongest ordinary variant. This
+// works for future family names without maintaining a list of Gemini models, and does not infer a scale from one suffix.
+const inferEffortScales = (models: readonly GeminiModel[]): GeminiModel[] => {
+    const families = new Map<string, GeminiModel[]>();
+    for (const model of models) {
+        const family = familyOf(model.id);
+        const siblings = families.get(family) ?? [];
+        siblings.push(model);
+        families.set(family, siblings);
+    }
+    const inferred = new Map<string, string[]>();
+    for (const [family, siblings] of families) {
+        if (siblings.some((model) => model.efforts !== undefined)) {
+            continue;
+        }
+        const levels = new Set(siblings.flatMap((model) => {
+            const named = levelOf(model.id);
+            return named === undefined ? [] : [named.level];
+        }));
+        if (levels.size < 2) {
+            continue;
+        }
+        const efforts = EFFORT_TIERS.filter((tier) => levels.has(tier));
+        const strongest = efforts.at(-1);
+        const head = siblings.find((model) => model.id === family) ??
+            siblings.find((model) => levelOf(model.id)?.level === strongest && !TIERED.test(model.id)) ??
+            siblings.find((model) => levelOf(model.id)?.level === strongest);
+        if (head !== undefined) {
+            inferred.set(head.id, efforts);
+        }
+    }
+    return models.map((model) => {
+        const efforts = inferred.get(model.id);
+        return efforts === undefined ? model : { ...model, efforts };
+    });
+};
+
+// The translator may list each thinking level of one Google model as an id of its own (`gemini-4-neon-low` … `-xhigh`),
+// plus a bare family id of its own making that picks a level itself (`gemini-4-neon`). Ordinarily one of those ids
+// publishes the whole scale and takes the level as `reasoning_effort` (opencode-config.ts effortVariants); some
+// management catalogs omit that scale, so infer it from multiple level ids in the family. Listed side by side, the
+// picker offered every level as a model and the composer's effort meter beside it. Each level the scaled row offers,
 // and the bare id, is marked as folded into it; the ids all stay in the catalog, so a chat or automation pinned to one
 // still runs, and so does a level Google serves on its tiered capacity. The scaled row drops the level or "(Tiered)" its
 // own label ends on ("Claude Opus 5.5 (High)"), since it now stands for the whole family. A family two scaled rows claim
@@ -152,8 +198,9 @@ const qualifierOf = (id: string): string | undefined => levelOf(id)?.level ?? (T
 // (CLIProxyAPI selectThinkingVariant: `gemini-4-hydrogen-xhigh` at `low` goes out as `gemini-4-hydrogen-low`), and Google
 // thinks to it: 91 and 110 reasoning tokens at `low`, 414 at `xhigh`, for the same question (2026-12-17).
 export const foldLevels = (models: readonly GeminiModel[]): GeminiModel[] => {
+    const scaledModels = inferEffortScales(models);
     const scaled = new Map<string, GeminiModel | undefined>();
-    for (const model of models.filter((row) => row.efforts !== undefined)) {
+    for (const model of scaledModels.filter((row) => row.efforts !== undefined)) {
         const family = familyOf(model.id);
         scaled.set(family, scaled.has(family) ? undefined : model);
     }
@@ -163,21 +210,31 @@ export const foldLevels = (models: readonly GeminiModel[]): GeminiModel[] => {
         return into !== undefined && (named === undefined || into.efforts?.includes(named.level) === true) ? into.id : undefined;
     };
     const folded = new Map(
-        models.flatMap((model) => {
+        scaledModels.flatMap((model) => {
             const into = intoOf(model);
             return into === undefined ? [] : [[model.id, into] as const];
         }),
     );
     const heads = new Set(folded.values());
-    return models.map((model) => {
+    return scaledModels.map((model) => {
         const into = folded.get(model.id);
         if (into !== undefined) {
             return { ...model, foldedInto: into };
         }
-        const qualifier = heads.has(model.id) ? qualifierOf(model.id) : undefined;
-        return qualifier === undefined
-            ? model
-            : { ...model, label: model.label.replace(new RegExp(`\\s*(?:\\(${qualifier}\\)|\\b${qualifier})$`, "i"), "") || model.label };
+        const qualifiers = heads.has(model.id) ? qualifiersOf(model.id) : [];
+        if (qualifiers.length === 0) {
+            return model;
+        }
+        let label = model.label;
+        for (let pass = 0; pass < qualifiers.length; pass++) {
+            for (const qualifier of qualifiers) {
+                label = label.replace(new RegExp(`\\s*(?:\\(${qualifier}\\)|\\b${qualifier})$`, "i"), "");
+            }
+        }
+        if (label === model.label || label === "") {
+            return model;
+        }
+        return { ...model, label };
     });
 };
 
