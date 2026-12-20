@@ -281,7 +281,7 @@ const ANSWER_MARKDOWN = [
 
 const NOTES = [
     {
-        title: `Map of this project`,
+        title: `Project outline`,
         text: `intentic/_sandbox: one private box per project\nintentic/_editor: the editor\nintentic/_tools: the foundation`,
     },
     { title: `Checks after landing`, text: `Run the checks that cover what you changed while you work.` },
