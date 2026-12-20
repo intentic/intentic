@@ -14,7 +14,6 @@
     },
     "automationFields": {
         "aboutSecondEachVisitors": "Environ une seconde du temps navigateur de chaque visiteur. Aucune clé.",
-        "addFallback": "Ajouter un repli",
         "addMorePeople": "Ajouter d'autres personnes",
         "afterEveryIsolatedAgent": "Après chaque tour d'agent isolé, y compris ceux qui ont échoué ou sont entrés en conflit.",
         "allowedSites": "Sites autorisés",
@@ -40,7 +39,6 @@
         "everyoneElse": "Tous les autres",
         "firesIn": "Se déclenche {when}.",
         "fri": "Ven",
-        "moveUp": "Monter",
         "visitorChat": "Accueil",
         "googleClientId": "Identifiant client Google",
         "googleSignIn": "Connexion Google",
@@ -60,10 +58,8 @@
         "live": "En direct",
         "minutes": "minutes",
         "minutes2": "Minutes",
-        "modelAutomationChange": "Modèle {index} pour cette automatisation : {label}. Le changer",
         "mon": "Lun",
         "monthly": "Mensuel",
-        "moveModelUp": "Monter le modèle {index}",
         "n0FiresOnEvery": "0 déclenche à chaque occurrence. En dessous du seuil, une exécution due est notée comme sautée et indique de combien elle manque.",
         "n0x4aaa": "0x4AAA…",
         "name": "Nom",
@@ -85,10 +81,7 @@
         "roleAutomationRuns": "Parle en tant que",
         "roleRuleAnswers": "La règle de rôle {index} répond en tant que",
         "pickAtLeastOne": "Choisissez au moins un jour.",
-        "pickModel": "Choisissez un modèle",
         "readGrepGlob": "Read, Grep, Glob",
-        "removeModel": "Retirer le modèle",
-        "removeModel2": "Retirer le modèle {index}",
         "removeRule": "Retirer la règle {index}",
         "removeRule2": "Retirer la règle",
         "repeats": "Se répète",
@@ -355,7 +348,6 @@
         "neverFires": "Cette planification ne se déclenche jamais.",
         "notAnOrigin": "« {origin} » n'est pas une origine : utilisez uniquement schéma + hôte, p. ex. https://example.com",
         "pickDateTime": "Choisissez la date et l'heure du déclenchement.",
-        "pickModel": "Choisissez au moins un modèle : une automatisation tourne sans que personne ne regarde, donc rien n'est choisi pour elle.",
         "promptRequired": "La consigne est obligatoire.",
         "guardRequired": "Écrivez la commande, ou choisissez une autre condition.",
         "pageUrl": "Donnez l'adresse complète de la page, commençant par http:// ou https://.",
@@ -499,12 +491,16 @@
     "roleProperty": {
         "runsAs": "Parle en tant que"
     },
-    "modelProperty": {
-        "cannotRunOn": "Une automatisation ne peut pas tourner sur {model}.",
-        "change": "Changer de modèle : {now}",
-        "model": "Modèle",
-        "none": "Aucun modèle choisi",
-        "use": "Utiliser ce modèle"
+    "rungProperty": {
+        "label": "Tourne sur",
+        "change": "Changer où elle tourne : {now}",
+        "none": "Sur aucun échelon",
+        "noneNote": "Ses exécutions échouent tant qu’elle n’est sur aucun",
+        "ownList": "Sa propre liste",
+        "ownListOf": "Sa propre liste : {models}",
+        "more": "{model} +{count}",
+        "noModels": "Pas encore de modèles",
+        "editRungs": "Modifier les échelons dans Tâches"
     },
     "gateProperty": {
         "afterCheck": "Une fois sa vérification réussie",

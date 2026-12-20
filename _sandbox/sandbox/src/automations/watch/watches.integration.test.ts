@@ -286,14 +286,19 @@ test("a conversation target whose conversation is gone records an error rather t
     expect(after.runs[0]?.detail).toContain("no longer exists");
 });
 
-test("a new agent with no model to run on is an error run, never a guess", async () => {
-    const services = fakeServices(tmp());
+test("a new agent whose job is on no rung of the model ladder is an error run, never a guess", async () => {
+    // The owner placed their jobs, and took this one off every rung: nothing is chosen for it.
+    const services: Services = {
+        ...fakeServices(tmp()),
+        sandboxSettings: unstubbed<Services["sandboxSettings"]>("sandboxSettings", { get: async () => SandboxSettingsSchema.parse({ roleSetups: {} }) }),
+    };
     const { models: _models, ...automation } = automationConfig("modelless");
     await services.automations.upsert(automation);
     const prompts: string[] = [];
     const after = await fire(drivenBy(services, recordingWake(prompts)), "modelless");
     expect(prompts).toEqual([]);
     expect(after.runs[0]?.outcome).toBe("error");
+    expect(after.runs[0]?.detail).toContain("on no rung of the model ladder");
 });
 
 test("a held watch keeps what its check saw, and the approved wake is told the same thing without checking again", async () => {

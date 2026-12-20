@@ -28,6 +28,16 @@ export interface AutomationWrites {
     readonly written: () => Promise<void>;
 }
 
+/**
+ * The automation without the rung its job is on (`setup`). The list says which rung that is, but it is the Jobs page's to
+ * keep, and a write naming one puts the job there: a copy echoing what the list said then would move it back over a move
+ * made on that page since. So every change is made to a copy without it, and only one that chooses a rung names one.
+ */
+export const withoutRung = (automation: Automation): Automation => {
+    const { setup: _rung, ...rest } = automation;
+    return rest;
+};
+
 /** A change asked for in one sandbox that the person has since left: never written into the next one's manifest. */
 export class SandboxSwitched extends Error {}
 
@@ -46,7 +56,7 @@ interface Lane {
 }
 
 // ONE WRITE AT A TIME PER AUTOMATION, EACH ON WHAT THE DAEMON HOLDS. The daemon's upsert takes a whole automation and
-// offers no field-level patch, so every setting on an automation's page (its instructions autosaving, its model, its
+// offers no field-level patch, so every setting on an automation's page (its instructions autosaving, its rung, its
 // schedule, its check...) and its All settings form write the whole record. Made the obvious way, each from the copy the
 // page's list holds, two edits a moment apart both started from the same copy and the second put back what the first had
 // just written; and anything the daemon had changed that the list had not caught yet (the automation switched off for
@@ -71,7 +81,7 @@ const copyFor = async (id: string, queued: Queued, lane: Lane): Promise<StoredAu
 // The change made to `from` and written naming its revision; refused as made from a copy since replaced, made once more
 // to the copy the refusal hands back and written naming that one. Answers the copy the write left.
 const writeChange = async (queued: Queued, from: StoredAutomation): Promise<StoredAutomation> => {
-    const changed = queued.change(from.automation);
+    const changed = queued.change(withoutRung(from.automation));
     try {
         return { automation: changed, revision: await queued.writes.write(changed, from.revision) };
     } catch (error) {
@@ -83,7 +93,7 @@ const writeChange = async (queued: Queued, from: StoredAutomation): Promise<Stor
             throw new SandboxSwitched();
         }
         const { revision, ...automation } = current;
-        const again = queued.change(automation);
+        const again = queued.change(withoutRung(automation));
         return { automation: again, revision: await queued.writes.write(again, revision) };
     }
 };

@@ -22,6 +22,7 @@ import { useAgents } from "../models/fleet/useAgents";
 import { startAgent } from "../models/fleet/agentActions";
 import { draftFromBranch } from "../models/fleet/branches/branchStart";
 import { hostLaunchAgent } from "./agentLaunch";
+import { modelRungs } from "./modelRungs";
 import { extensionBackendApi } from "./backendApi";
 import { extensionSettingsApi } from "./settingsApi";
 import { extensionSessionApi } from "./sessionApi";
@@ -535,6 +536,8 @@ export const createExtensionApi = (
                     thinking: selection.thinking,
                     fast: selection.fast,
                 }),
+            // The Jobs page's own reading of the ladder (modelRungs.ts), each rung's models named as every other is here.
+            rungs: () => modelRungs(named),
             pick: async (options) => {
                 const choice = await shellModelPicking().pick(options);
                 if (choice === undefined) {

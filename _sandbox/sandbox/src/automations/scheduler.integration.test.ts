@@ -640,6 +640,26 @@ test("the automation's own ladder resolves onto the wake, tier and all, with no 
     expect(inputs.every((turn) => turn.unattended === true)).toBe(true);
 });
 
+// (2026-12-20) An automation holding no list of its own runs on its job's rung of the model ladder (automation-rung.ts),
+// as the Jobs page placed it, and its turn names the job so its spend is counted under it there.
+test("a wake runs on its job's rung of the model ladder, tier and all, and names its job", async () => {
+    const pin = { provider: "codex" as const, model: "gpt-5-codex", harness: "claude-code" as const, effort: "high" };
+    const services = fakeServices(mkdtempSync(join(tmpdir(), "sched-")), {
+        modelSetups: [{ id: "setup-1", name: "Codex", pins: [pin] }],
+        roleSetups: { "automation-placed": "setup-1" },
+    });
+    const { models: _models, ...placed } = automationConfig("placed");
+    await services.automations.upsert(placed);
+    const inputs: AgentTurn[] = [];
+    const capture: TurnStarter["stream"] = async function* (input) {
+        inputs.push(input);
+        yield { kind: "done" };
+    };
+    await fireAutomation(drivenBy(services, capture), (await services.automations.get("placed")) as AutomationRecord);
+    expect(inputs[0]).toMatchObject({ agent: "codex", model: "gpt-5-codex", harness: "claude-code", effort: "high", job: "automation-placed" });
+    expect(inputs[0]?.runRole).toBeUndefined();
+});
+
 // A fire held to a tool list runs only on a rung whose runtime checks every call against it (AgentCapabilities
 // .toolAllowlist): grok on xAI's own Grok Build CLI cannot, the Claude Code loop running grok can.
 test("a fire held to a tool list passes over rungs that cannot keep it, and records why when none can", async () => {

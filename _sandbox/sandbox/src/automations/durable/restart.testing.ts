@@ -74,6 +74,13 @@ const chatGateway = (root: string): ChatGateway => {
             body += chunk.toString("utf8");
         });
         request.on("end", () => {
+            // Only the daemon's POST /deliver is an answer: a sandbox running these tests probes every new port it
+            // sees with a bare GET / (ports/port-probe.ts), which is no delivery.
+            if (request.method !== "POST" || request.url !== "/deliver") {
+                response.writeHead(404);
+                response.end();
+                return;
+            }
             const deliver = ListenerDeliverSchema.parse(JSON.parse(body));
             delivered.push({ channelId: deliver.channelId, text: deliver.text });
             response.writeHead(200, { "content-type": "application/json" });

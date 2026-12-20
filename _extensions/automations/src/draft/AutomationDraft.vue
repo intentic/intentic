@@ -1,7 +1,6 @@
 <!-- A new automation, drawn as the open row it will become: its name and note written in its head, then the same document and column of settings an opened automation has, each value changed where it is read. Nothing is sent until Create. -->
 <script setup lang="ts">
-import type { Automation, AutomationSummary, AutomationTemplate, Trigger } from "@intentic/sandbox-contract/schemas/automations";
-import { ModelPinSchema } from "@intentic/sandbox-contract/schemas/agent";
+import { AUTOMATION_JOB_SETUP, type Automation, type AutomationSummary, type AutomationTemplate, type Trigger } from "@intentic/sandbox-contract/schemas/automations";
 import { localZone, zoneLabel } from "@intentic/sandbox-contract/time";
 import {
     Button,
@@ -26,10 +25,10 @@ import { host } from "../host";
 import { useRoleDefault } from "../role/useRoleDefault";
 import GateProperty from "../properties/GateProperty.vue";
 import GroupProperty from "../properties/GroupProperty.vue";
-import ModelProperty from "../properties/ModelProperty.vue";
 import PropertyRow from "../properties/PropertyRow.vue";
 import { FIXED_VALUE } from "../properties/propertyLook";
 import RoleProperty from "../properties/RoleProperty.vue";
+import RungProperty from "../properties/RungProperty.vue";
 import ServiceProperty from "../properties/ServiceProperty.vue";
 import { type AutomationChange, provideDraftWriter } from "../properties/useAutomationPatch";
 import { isVisitorChat as isChat, openVisitorChatInstall, useAutomations, useSandboxZone, webhookUrl } from "../useAutomations";
@@ -57,31 +56,10 @@ const state = useAutomationForm(
     computed(() => templates),
     sandboxZone,
 );
-const { form, touched, markTouched, touchAll, valid, build, loadTemplate, isVisitorChat, retireOffered, targetsOffered, needsModels, effectiveTarget } = state;
+const { form, touched, markTouched, touchAll, valid, build, loadTemplate, isVisitorChat, retireOffered, targetsOffered, startsAgent, effectiveTarget } = state;
 // Who a new automation acts as follows its trigger until the picker is touched: Full access for a plain schedule, No
 // accounts for anything that brings outside words in.
 useRoleDefault(form, touched);
-
-// It starts on the model this sandbox gives automations, said in its column like any other value, rather than on a blank
-// that refuses Create until somebody finds the picker.
-const seedModel = (): void => {
-    if (form.models.length > 0) {
-        return;
-    }
-    const start = host().models.agentRun(`automation`);
-    const pin = ModelPinSchema.safeParse({
-        provider: start.provider,
-        model: start.model,
-        effort: start.effort,
-        thinking: start.thinking,
-        fast: start.fast,
-        harness: start.harness,
-    });
-    if (pin.success) {
-        form.models = [pin.data];
-        form.account = start.account ?? ``;
-    }
-};
 
 // A moment clicked on the calendar: a one-time wake there, on the clock it was clicked on (the reader's).
 if (at !== undefined) {
@@ -106,11 +84,8 @@ const template = computed(() => (picked.value !== undefined && triggerKey(picked
 const pickTemplate = (recipe: AutomationTemplate): void => {
     picked.value = recipe;
     loadTemplate(recipe);
-    seedModel();
 };
-if (prefill === undefined) {
-    seedModel();
-} else {
+if (prefill !== undefined) {
     pickTemplate(prefill);
 }
 
@@ -118,7 +93,6 @@ if (prefill === undefined) {
 
 // The draft as the record it would save, for the components that read one.
 const summary = computed<AutomationSummary>(() => ({ ...build(), runs: [] }));
-const samePins = (a: Automation[`models`], b: Automation[`models`]): boolean => JSON.stringify(a) === JSON.stringify(b);
 // A change those components make, read back into the form field by field: only what they can change.
 const write = (change: AutomationChange): void => {
     const before: Automation = build();
@@ -130,11 +104,8 @@ const write = (change: AutomationChange): void => {
     if (next.runAs !== before.runAs) {
         form.runAs = next.runAs ?? ``;
     }
-    if (!samePins(next.models, before.models)) {
-        form.models = (next.models ?? []).map((pin) => ({ ...pin }));
-    }
-    if (next.account !== before.account) {
-        form.account = next.account ?? ``;
+    if (next.setup !== before.setup) {
+        form.setup = next.setup ?? AUTOMATION_JOB_SETUP;
     }
     form.requireApproval = next.requireApproval === true;
     form.holdForSeconds = next.holdForSeconds ?? 0;
@@ -145,7 +116,7 @@ const write = (change: AutomationChange): void => {
 provideDraftWriter(write);
 
 // Who it acts as matters wherever something runs: a new agent, or a check command run with that role's credentials.
-const roleShown = computed(() => needsModels.value || form.condition === `guard`);
+const roleShown = computed(() => startsAgent.value || form.condition === `guard`);
 
 /* ---- its head ---- */
 
@@ -165,7 +136,6 @@ const missing = computed(() =>
     [
         state.nameError.value,
         state.promptError.value,
-        state.modelsError.value,
         state.onceError.value,
         state.conditionError.value,
         state.originsError.value,
@@ -306,7 +276,7 @@ const promptPlaceholder = computed(() =>
                 <div v-else class="flex flex-col gap-6 pr-3" @keydown="sendFromField">
                     <Notice v-if="submitError" :of="noticeOf(submitError)" />
 
-                    <!-- The full form, for what has no value of its own on the draft (a listener's people, tools, a fallback model):
+                    <!-- The full form, for what has no value of its own on the draft (a listener's people, its tools):
                          the same draft, with its way back and its Create at its top. -->
                     <template v-if="mode === `settings`">
                         <div class="flex items-center justify-between gap-2">
@@ -331,12 +301,9 @@ const promptPlaceholder = computed(() =>
                             <PropertyRow v-else :label="t(`axes.lasts`)">
                                 <span :class="FIXED_VALUE" class="text-sm text-content">{{ t(`axes.once`) }}</span>
                             </PropertyRow>
-                            <ServiceProperty v-if="needsModels" :automation="summary" />
+                            <ServiceProperty v-if="startsAgent" :automation="summary" />
                             <RoleProperty v-if="roleShown" :automation="summary" />
-                            <template v-if="needsModels">
-                                <ModelProperty :automation="summary" />
-                                <p v-if="touched.has(`models`) && state.modelsError.value" class="text-xs text-danger">{{ state.modelsError.value }}</p>
-                            </template>
+                            <RungProperty v-if="startsAgent" :automation="summary" />
                             <GateProperty :automation="summary" />
                             <GroupProperty :automation="summary" />
                         </dl>

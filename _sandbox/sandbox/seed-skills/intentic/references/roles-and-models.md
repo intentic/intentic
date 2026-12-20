@@ -132,7 +132,8 @@ is a default, though, and a model chosen for the turn wins.
 - A role's **Runs on** list is ordered: picking the role moves the composer's model pill to the first model whose
   provider is connected. The pill is what runs.
 - A turn that names no model (a Fix, a chore, another job the sandbox starts) is filled from the role's list, then the
-  job's, stepping over a model whose account is spent or failing. An automation names its own models.
+  job's, stepping over a model whose account is spent or failing. An automation that starts a new agent is a job of
+  its own (`automation-<id>`, listed on Jobs), so it runs on its rung the same way.
 - Each job's models are set on Agent ▸ **Jobs**, on the **model ladder**: **rungs**, each a named, ordered list of
   models (`modelSetups`) that any number of jobs share. **Low**, **Medium** and **High** are always there, worked out
   from the connected accounts until someone edits one. Until a job is placed, it runs on its suggested rung. Once

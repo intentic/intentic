@@ -7144,6 +7144,9 @@
             "ends": "Se termine",
             "then": "Ensuite",
             "runsOn": "S'exécute sur",
+            "rungFirst": "{rung} · d’abord {model}",
+            "rungKept": "L’échelon où il se trouve maintenant",
+            "ownRung": "{models}, comme échelon à part",
             "runsAs": "S'exécute en tant que",
             "approval": "Approbation",
             "trigger": {

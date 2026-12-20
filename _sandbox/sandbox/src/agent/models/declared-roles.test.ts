@@ -1,12 +1,13 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { repoRoot } from "@intentic/constants/node";
-import { ExtensionManifestSchema } from "@intentic/extension-manifest";
-import { CORE_MODEL_ROLES } from "@intentic/sandbox-contract/models/model-roles";
+import { ExtensionManifestSchema, MODEL_ROLE_ID, MODEL_ROLE_ID_MAX } from "@intentic/extension-manifest";
+import { CORE_MODEL_ROLES, coreModelRoleEntries } from "@intentic/sandbox-contract/models/model-roles";
 import { roleLadder } from "@intentic/sandbox-contract/models/model-setups";
 import { SandboxSettingsSchema, SandboxSettingsWriteSchema } from "@intentic/sandbox-contract/schemas/settings";
 import type { InstalledExtension } from "../../capabilities/extension-inventory/installed-extensions.js";
-import { modelRolesOf } from "./declared-roles.js";
+import { automationJob } from "@intentic/sandbox-contract/schemas/automations";
+import { automationModelRole, modelRolesOf, withAutomationJobs } from "./declared-roles.js";
 
 // The jobs the settings page lists and a run resolves by id: the sandbox's own, then each installed extension's
 // declaration (`contributes.modelRoles`). Pipelines' is read off its manifest in this repository.
@@ -72,4 +73,55 @@ test("one declaration per id: the sandbox's own wins, then the first installed, 
     expect(modelRolesOf([installed(pipelinesManifest, false), installed(second, true)]).filter((role) => role.id === "pipeline-fix")).toEqual([
         expect.objectContaining({ extension: "acme.other", enabled: true }),
     ]);
+});
+
+// An automation's job is stored under its id (`roleSetups`) and named by its turns, so the id must be a job's id for every
+// automation id the schema takes, and two automations must never share one.
+
+describe(`the job an automation runs as`, () => {
+    test(`is its id behind a prefix when that is already a job's words and short enough`, () => {
+        expect(automationJob(`x-grow`)).toBe(`automation-x-grow`);
+    });
+
+    test(`is a job's id, and its own, for any id the automation schema takes`, () => {
+        const ids = [`X_grow`, `x-grow-`, `x--grow`, `x-grow`, `Nightly_Dependency_Audit_For_The_Whole_Monorepo_2026`, `___`, `9lives`, `a`.repeat(60)];
+        const jobs = ids.map(automationJob);
+        for (const job of jobs) {
+            expect(job).toMatch(MODEL_ROLE_ID);
+            expect(job.length).toBeLessThanOrEqual(MODEL_ROLE_ID_MAX);
+        }
+        expect(new Set(jobs).size).toBe(ids.length);
+    });
+});
+
+describe(`automations listed as jobs`, () => {
+    const prompt = `Read the timeline.\nThen post.`;
+
+    test(`lists one that starts a new agent, by its id, on Medium until placed, its note or first line said under it`, () => {
+        expect(automationModelRole({ id: `x-grow`, prompt })).toEqual({
+            id: `automation-x-grow`,
+            label: `x-grow`,
+            blurb: `Read the timeline.`,
+            kind: `run`,
+            icon: `clock`,
+            setup: `medium`,
+            extension: `intentic.automations`,
+            enabled: true,
+        });
+        expect(automationModelRole({ id: `x-grow`, prompt, note: `Bun ships` })?.blurb).toBe(`Bun ships`);
+    });
+
+    test(`leaves out one that continues a conversation or only notifies, which spends no models of its own`, () => {
+        expect(automationModelRole({ id: `ping`, prompt, target: { kind: `notify` } })).toBeUndefined();
+        expect(automationModelRole({ id: `wake`, prompt, target: { kind: `conversation`, conversationId: `c` } })).toBeUndefined();
+    });
+
+    test(`come after every other job, and never take an id another holds`, () => {
+        const core = coreModelRoleEntries();
+        const held = { ...core[0]!, id: `automation-x-grow` };
+        const roles = withAutomationJobs([...core, held], [{ id: `x-grow`, prompt }, { id: `x-publish`, prompt }]);
+        expect(roles.slice(0, core.length + 1)).toEqual([...core, held]);
+        expect(roles.at(-1)?.id).toBe(`automation-x-publish`);
+        expect(roles.filter((role) => role.id === `automation-x-grow`)).toEqual([held]);
+    });
 });

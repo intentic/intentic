@@ -163,3 +163,24 @@ test(`a whole-record form changes only what it changed from the copy it opened o
     await queueAutomationChange(`nightly`, formChange(loaded, built), writes);
     expect(state.stored).toEqual({ ...NIGHTLY, prompt: `Audit and open a PR.`, note: `weekly`, models: [{ provider: `anthropic`, model: `opus` }], enabled: false });
 });
+
+// The list says which rung of the model ladder an automation's job is on, but that is the Jobs page's to keep, and a write
+// naming a rung moves the job there: the rung the list said, written back, would undo a move made on that page since.
+test(`a change names a rung only when it chose one, never the one its copy said`, async () => {
+    const { state, writes } = daemon();
+    state.stored = { ...NIGHTLY, setup: `high` };
+    await queueAutomationChange(`nightly`, (stored) => ({ ...stored, group: `Chores` }), writes);
+    expect(state.stored).toEqual({ ...NIGHTLY, group: `Chores` });
+
+    await queueAutomationChange(`nightly`, (stored) => ({ ...stored, setup: `low` }), writes);
+    expect(state.stored.setup).toBe(`low`);
+    // The next change is made to the copy that write left, less the rung it named.
+    await queueAutomationChange(`nightly`, (stored) => ({ ...stored, note: `weekly` }), writes);
+    expect(state.stored).toEqual({ ...NIGHTLY, group: `Chores`, note: `weekly` });
+
+    // Refused as made from a replaced copy, it is made again to the daemon's, less the rung that one says too.
+    state.listed = { ...NIGHTLY, setup: `high` };
+    state.stored = { ...NIGHTLY, setup: `medium` };
+    await queueAutomationChange(`nightly`, (stored) => ({ ...stored, prompt: `Audit and open a PR.` }), writes);
+    expect(state.stored).toEqual({ ...NIGHTLY, prompt: `Audit and open a PR.` });
+});

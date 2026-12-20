@@ -6,9 +6,9 @@ import { answersPhrase } from "../senderSummary";
 import GateProperty from "./GateProperty.vue";
 import GroupProperty from "./GroupProperty.vue";
 import LastsProperty from "./LastsProperty.vue";
-import ModelProperty from "./ModelProperty.vue";
 import ServiceProperty from "./ServiceProperty.vue";
 import RoleProperty from "./RoleProperty.vue";
+import RungProperty from "./RungProperty.vue";
 import PropertyRow from "./PropertyRow.vue";
 import { FIXED_VALUE } from "./propertyLook";
 import ScheduleProperty from "./ScheduleProperty.vue";
@@ -34,11 +34,11 @@ const answers = computed(() => answersPhrase(props.automation.senders));
             <span :class="FIXED_VALUE" class="text-sm text-content">{{ targetPhrase ?? t(`axes.agent`) }}</span>
         </PropertyRow>
         <LastsProperty :automation="automation" />
-        <!-- A conversation runs as itself on its own model, and a notification runs nothing: only a new agent has either. -->
+        <!-- A conversation runs as itself on its own model, and a notification runs nothing: only a new agent has any of these. -->
         <template v-if="targetPhrase === undefined">
             <ServiceProperty :automation="automation" />
             <RoleProperty :automation="automation" />
-            <ModelProperty :automation="automation" />
+            <RungProperty :automation="automation" />
         </template>
         <GateProperty :automation="automation" />
         <PropertyRow v-if="answers" :label="t(`automationRow.answers`)">

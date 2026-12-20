@@ -13,6 +13,7 @@ import type {
 } from "@intentic/sandbox-contract/schemas/automations";
 import type { ModelPin } from "@intentic/sandbox-contract/schemas/agent";
 import {
+    AUTOMATION_JOB_SETUP,
     AutomationSchema,
     BUILT_IN_WATCH_KINDS,
     isUrlSource,
@@ -21,8 +22,9 @@ import {
 } from "@intentic/sandbox-contract/schemas/automations";
 import { unwatchedPick, VISITOR_CHAT_ROLE } from "@intentic/sandbox-contract/schemas/roles";
 import { asZone, type Zone } from "@intentic/sandbox-contract/time";
-import { computed, type ComputedRef, reactive, watch } from "vue";
+import { computed, type ComputedRef, reactive, shallowRef, watch } from "vue";
 import { type AvailableSource, listenerSourceOf } from "./catalog";
+import { withoutRung } from "./properties/automationWrites";
 import { cronOf, defaultSchedule, instantOf, localInputOf, parseCron, previewOf } from "./cronSchedule";
 import { t } from "./i18n";
 
@@ -136,6 +138,11 @@ export function useAutomationForm(
     // A template's guard, as opposed to one the owner typed: only the first leaves with its template's prompt.
     const templateGuards = computed(() => new Set<string>(templates.value.flatMap((template) => (template.guard === undefined ? [] : [template.guard]))));
     let original: Automation | undefined;
+    // The rung its job was on when it was loaded, as the list said; blank for a new one and for one on none.
+    let loadedSetup = ``;
+    // The list of its own models a record from before rungs still holds, where the ladder had no room for it: what it
+    // runs on until a rung is picked for it.
+    const ownModels = shallowRef<readonly ModelPin[]>([]);
     const form = reactive({
         kind: `schedule` as TriggerKind,
         id: ``,
@@ -160,10 +167,9 @@ export function useAutomationForm(
         note: ``,
         group: ``,
         prompt: ``,
-        // Replaces provider/harness/model; each rung is a full ModelPin, and the list must never be empty.
-        models: [] as ModelPin[],
-        // Pinned account by its daemon-minted id; blank ⇒ absent ⇒ the provider's first account.
-        account: ``,
+        // The rung of the model ladder (Sandbox ▸ Agent ▸ Jobs) its new agents run on, by id; blank is none. A new one
+        // starts where the sandbox puts an automation nobody placed.
+        setup: AUTOMATION_JOB_SETUP as string,
         // Role this wake runs as; blank means no logged-in account but the full toolbox.
         actsAs: ``,
         runAs: ``,
@@ -293,8 +299,8 @@ export function useAutomationForm(
     // A listener answers whoever wrote, so it only ever starts an agent: the daemon refuses any other target there.
     const targetsOffered = computed(() => form.kind !== `listener`);
     const effectiveTarget = computed<TargetKind>(() => (targetsOffered.value ? form.target : `agent`));
-    // Only a new agent spends a model of the automation's own: a conversation runs on its own, a notification on none.
-    const needsModels = computed(() => effectiveTarget.value === `agent`);
+    // Only a new agent runs on a rung of its own: a conversation runs on its own model, a notification on none.
+    const startsAgent = computed(() => effectiveTarget.value === `agent`);
     // A one-time wake retires itself as it fires, so neither way of retiring one means anything there.
     const retireOffered = computed(() => form.kind !== `once`);
 
@@ -425,8 +431,6 @@ export function useAutomationForm(
         touched.add(`name`);
         touched.add(`prompt`);
         touched.add(`origins`);
-        // Required like the other touched fields, so an empty ladder's refusal has a visible reason.
-        touched.add(`models`);
         touched.add(`senders`);
         touched.add(`condition`);
         touched.add(`expiresAt`);
@@ -457,13 +461,6 @@ export function useAutomationForm(
         return bad === undefined ? undefined : t(`useAutomationForm.notAnOrigin`, { origin: bad });
     });
 
-    // The one error about spending rather than syntax: no sandbox-wide tier to fall back on, so an empty ladder must
-    // refuse. Enforced here too, not just in the schema, so the refusal happens at save with an actionable message.
-    // Only a new agent needs one: a conversation continues on its own model, and a notification runs none.
-    const modelsError = computed<string | undefined>(() =>
-        needsModels.value && form.models.length === 0 ? t(`useAutomationForm.pickModel`) : undefined,
-    );
-
     // A rule naming nobody would be refused by the daemon's schema; said here so the refusal points at the row.
     const sendersError = computed<string | undefined>(() => {
         if (!sendersOffered.value || !form.senders) {
@@ -478,7 +475,6 @@ export function useAutomationForm(
             nameError.value === undefined &&
             promptError.value === undefined &&
             originsError.value === undefined &&
-            modelsError.value === undefined &&
             sendersError.value === undefined &&
             onceError.value === undefined &&
             conditionError.value === undefined &&
@@ -491,6 +487,8 @@ export function useAutomationForm(
 
     const reset = (): void => {
         original = undefined;
+        loadedSetup = ``;
+        ownModels.value = [];
         Object.assign(form, {
             kind: `schedule`,
             id: ``,
@@ -509,9 +507,7 @@ export function useAutomationForm(
             note: ``,
             group: ``,
             prompt: ``,
-            // Empty: a template can't know which providers this sandbox has connected, so it never fills this.
-            models: [],
-            account: ``,
+            setup: AUTOMATION_JOB_SETUP,
             actsAs: ``,
             runAs: ``,
             allowedTools: ``,
@@ -626,11 +622,21 @@ export function useAutomationForm(
         }
     };
 
+    // Where its job runs, as the list said: on a rung, or on none (blank), maybe still on a list of its own from before
+    // rungs. One that starts no agent is on none; switched to a new agent here, it starts where a new automation does.
+    // Read after its trigger and target, which decide whether it starts one.
+    const loadRung = (automation: Pick<Automation, `setup` | `models`>): void => {
+        loadedSetup = automation.setup ?? ``;
+        ownModels.value = automation.models ?? [];
+        form.setup = automation.setup ?? (startsAgent.value ? `` : AUTOMATION_JOB_SETUP);
+    };
+
     // Puts the user back in front of the form that produced this record, the inverse of `build`: a save that changes
     // nothing must round-trip identically.
     const load = (automation: AutomationSummary | Automation): void => {
         reset();
-        original = AutomationSchema.parse(automation);
+        // Without the rung it is on (automationWrites.ts withoutRung): `build` names one only when it was changed here.
+        original = withoutRung(AutomationSchema.parse(automation));
         const trigger = automation.trigger;
         form.kind = trigger.kind;
         form.id = automation.id;
@@ -642,9 +648,6 @@ export function useAutomationForm(
         form.note = boxOf(automation.note);
         form.group = boxOf(automation.group);
         form.prompt = automation.prompt;
-        // Copied, not aliased: the picker edits in place, and a cancelled edit must not touch the stored record.
-        form.models = (automation.models ?? []).map((pin) => ({ ...pin }));
-        form.account = automation.account ?? ``;
         form.actsAs = unwatchedPick(automation.actsAs) ?? ``;
         form.runAs = automation.runAs ?? ``;
         form.allowedTools = (automation.allowedTools ?? []).join(`, `);
@@ -654,6 +657,7 @@ export function useAutomationForm(
         form.holdForSeconds = automation.holdForSeconds ?? 0;
         form.chore = automation.chore === true;
         loadTrigger(trigger);
+        loadRung(automation);
         const webchat = automation.webchat;
         if (webchat !== undefined) {
             form.access = webchat.access ?? `public`;
@@ -825,20 +829,17 @@ export function useAutomationForm(
             enabled: original?.enabled ?? true,
         };
         applyWatch(automation);
-        // Only a new agent spends models of its own, so only it carries them, and the account that pays for them. The
-        // form keeps the ladder while another target is picked, so switching back finds it where it was.
-        if (needsModels.value) {
-            // Copied, not aliased, so a later form edit can't reach a record already handed to the caller.
-            automation.models = form.models.map((pin) => ({ ...pin }));
-        } else {
+        // A new agent runs on its job's rung, named only for a new automation or one whose rung was changed here: the
+        // Jobs page may have moved it since this form opened, and the rung it was on then, sent back, would undo that.
+        // Naming one leaves a list of its own models from before rungs behind; keeping its rung keeps that list, which
+        // the sandbox moves onto a rung as it saves. One that starts no agent carries neither.
+        if (startsAgent.value && form.setup !== `` && (original === undefined || form.setup !== loadedSetup)) {
+            automation.setup = form.setup;
             delete automation.models;
-        }
-        // Clear an account pin when model choices span providers.
-        const oneProvider = new Set(form.models.map((pin) => pin.provider)).size <= 1;
-        if (form.account === `` || !oneProvider || !needsModels.value) {
             delete automation.account;
-        } else {
-            automation.account = form.account;
+        } else if (!startsAgent.value) {
+            delete automation.models;
+            delete automation.account;
         }
         // Blank ⇒ absent ⇒ the owner's authority, limited only by the role.
         setOrDrop(automation, `runAs`, form.runAs);
@@ -927,14 +928,14 @@ export function useAutomationForm(
         nameError,
         promptError,
         originsError,
-        modelsError,
         sendersError,
         onceAt,
         onceError,
         // the check, its target, its retirement
         targetsOffered,
         effectiveTarget,
-        needsModels,
+        startsAgent,
+        ownModels,
         retireOffered,
         watchSource,
         watchKind,

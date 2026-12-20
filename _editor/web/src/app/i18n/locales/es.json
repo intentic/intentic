@@ -7144,6 +7144,9 @@
             "ends": "Termina",
             "then": "Entonces",
             "runsOn": "Se ejecuta en",
+            "rungFirst": "{rung} · primero {model}",
+            "rungKept": "El peldaño en el que está ahora",
+            "ownRung": "{models}, como un peldaño propio",
             "runsAs": "Se ejecuta como",
             "approval": "Aprobación",
             "trigger": {

@@ -3,10 +3,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { verifyExtensionPayload, verifyIdentity } from "@intentic/sandbox-contract/s2s";
 import { waitFor } from "@intentic/testing/bun";
-import { connectExtensionProcess } from "./runtime.js";
-import type { AutomationFire } from "./server.js";
-import type { ConnectedDevices, RunSettled, SandboxActivity } from "./server-reach.js";
-import { FAKE_SANDBOX_IDENTITY, type FakeExtension, type FakeManifest, fakeExtensionApi } from "./testing.js";
+import { connectExtensionProcess } from "../runtime.js";
+import type { AutomationFire } from "../server.js";
+import type { ConnectedDevices, RunSettled, SandboxActivity } from "../server-reach.js";
+import { FAKE_SANDBOX_IDENTITY, type FakeExtension, type FakeManifest, fakeExtensionApi } from "../testing.js";
 
 // What a backend hears, holds, runs and is woken by beyond its routes (backend-reach.ts, runtime.ts), each declared under
 // its manifest's `permissions`: driven through the SDK's own fake daemon, which refuses what the manifest does not

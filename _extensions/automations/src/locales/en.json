@@ -14,7 +14,6 @@
     },
     "automationFields": {
         "aboutSecondEachVisitors": "About a second of each visitor's browser time. No keys.",
-        "addFallback": "Add a fallback",
         "addMorePeople": "Add more people",
         "afterEveryIsolatedAgent": "After every isolated agent turn, including the ones that errored or conflicted.",
         "allowedSites": "Allowed sites",
@@ -40,7 +39,6 @@
         "everyoneElse": "Everyone else",
         "firesIn": "Fires {when}.",
         "fri": "Fri",
-        "moveUp": "Move up",
         "visitorChat": "Visitor chat",
         "googleClientId": "Google client ID",
         "googleSignIn": "Google sign-in",
@@ -60,10 +58,8 @@
         "live": "Live",
         "minutes": "minutes",
         "minutes2": "Minutes",
-        "modelAutomationChange": "Model {index} for this automation: {label}. Change it",
         "mon": "Mon",
         "monthly": "Monthly",
-        "moveModelUp": "Move model {index} up",
         "n0FiresOnEvery": "0 fires on every occurrence. Short of the bar, a due run is recorded as skipped and says how far off it is.",
         "n0x4aaa": "0x4AAA…",
         "name": "Name",
@@ -85,10 +81,7 @@
         "roleAutomationRuns": "Speaks as",
         "roleRuleAnswers": "Role rule {index} answers as",
         "pickAtLeastOne": "Pick at least one day.",
-        "pickModel": "Pick a model",
         "readGrepGlob": "Read, Grep, Glob",
-        "removeModel": "Remove model",
-        "removeModel2": "Remove model {index}",
         "removeRule": "Remove rule {index}",
         "removeRule2": "Remove rule",
         "repeats": "Repeats",
@@ -355,7 +348,6 @@
         "neverFires": "This schedule never fires.",
         "notAnOrigin": "\"{origin}\" isn't an origin, use scheme + host only, e.g. https://example.com",
         "pickDateTime": "Pick the date and time it should fire.",
-        "pickModel": "Pick at least one model: an automation runs while nobody is watching, so nothing is chosen for it.",
         "promptRequired": "Prompt is required.",
         "guardRequired": "Write the command, or pick another condition.",
         "pageUrl": "Give the page's full address, starting with http:// or https://.",
@@ -499,12 +491,16 @@
     "roleProperty": {
         "runsAs": "Speaks as"
     },
-    "modelProperty": {
-        "cannotRunOn": "An automation can't run on {model}.",
-        "change": "Change model: {now}",
-        "model": "Model",
-        "none": "No model chosen",
-        "use": "Use this model"
+    "rungProperty": {
+        "label": "Runs on",
+        "change": "Change where it runs: {now}",
+        "none": "On no rung",
+        "noneNote": "Its runs fail until it is on one",
+        "ownList": "Its own list",
+        "ownListOf": "Its own list: {models}",
+        "more": "{model} +{count}",
+        "noModels": "No models yet",
+        "editRungs": "Edit rungs on Jobs"
     },
     "gateProperty": {
         "afterCheck": "Once its check passes",

@@ -70,6 +70,7 @@ import type { BootPhase } from "./boot-phase.js";
 import { wakeConversation } from "../hosts/audio/listening-wake.js";
 import { wakeConversation as wakeForChange } from "../hosts/camera/watching-wake.js";
 import { inBackground } from "../system/background-git.js";
+import { moveOwnListsOntoRungs } from "../automations/automation-save.js";
 import { publicAddressOf } from "../env.config.js";
 import { reportedPairings } from "../hosts/device-reports.js";
 import { liveTurnConversations } from "../conversations/actor/conversation-holdings.js";
@@ -287,6 +288,11 @@ const startAutomations = ({ role, services, shutdown }: Pick<BootPhase, "role" |
     shutdown.push(() => scheduler.stop());
     if (role.container) {
         inBackground("automations", () => scheduler.start());
+        // (2026-12-20) What automations carried before they ran on rungs of the model ladder, moved there once; no fire
+        // waits on it, since a record not moved yet runs on the list it still holds (automation-save.ts).
+        void inBackground("automations", () => moveOwnListsOntoRungs(services)).catch((error: Error) =>
+            services.logger.warn({ err: error }, "automations: their own models were not moved onto rungs this start"),
+        );
         shutdown.push(services.events.subscribe("run.settled", scheduler.nudge));
         shutdown.push(services.automations.onSaved(scheduler.nudge));
     }

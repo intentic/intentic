@@ -29,6 +29,14 @@ flowchart LR
 
 A conversation's condition watches and loops live with the conversation and end with it, so they are read from the agents list (each card's `watches` and `loop`) rather than copied into `automations.json`. The view puts them on a shelf of their own, **Conversations**, where each can be opened or stopped. A gated workflow's run shows in the Workflows view, and a held wake (an automation that needs approval before it runs) is answered on the Asks page.
 
+## Which models a new agent runs on
+
+A saved automation whose *what runs* is a new agent is a job, listed on Agent ▸ Jobs next to the sandbox's own and the extensions' (`GET /settings/model-roles`, [`declared-roles.ts`](../../_sandbox/sandbox/src/agent/models/declared-roles.ts) `servedModelRoles`). Its id is `automation-<id>`, and when the automation's id is not a job id it is shortened and given a digest ([`automationJob`](../../_shared/sandbox-contract/src/schemas/automations.ts)). It runs on the rung of the model ladder its job is placed on (`roleSetups`), with the fallbacks, accounts and allowances every job gets. A fire whose model's allowance is spent moves the wake to the rung's next model ([`wake-fallback.ts`](../../_sandbox/sandbox/src/automations/wake/wake-fallback.ts)).
+
+The automation record does not store the rung. A save may name one (`setup`), and the daemon writes that to `roleSetups` ([`automation-rung.ts`](../../_sandbox/sandbox/src/automations/automation-rung.ts)). A new automation that names none goes on Medium. The list reports each automation's current rung, read back from `roleSetups`, and removing an automation removes its placement. A save that still sends its own `models` list is put on the rung holding exactly those models, and a rung named after the automation is made when none holds them. At start the daemon moves every stored list the same way (`moveOwnListsOntoRungs` in [`automation-save.ts`](../../_sandbox/sandbox/src/automations/automation-save.ts)). An automation keeps running on its own list only while the ladder is full (20 rungs). An edit that leaves that list as it was keeps it, and naming a rung moves the automation onto that rung.
+
+Until 2026-12-20 each automation named its own ordered models, and the Automations extension had its own editor for them. That meant two places to say what a run falls back to, and most automations had a single model with no fallback.
+
 ## Workflow, chain of steps, fan-out
 
 "Workflow" means one thing: a designed chain of steps, saved in `workflows.json` and run step by step. The editor calls it a chain of steps wherever it is one of the choices for what runs.

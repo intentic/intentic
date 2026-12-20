@@ -1,4 +1,4 @@
-import type { Automation, AutomationTemplate } from "@intentic/sandbox-contract/schemas/automations";
+import { AUTOMATION_JOB_SETUP, type Automation, type AutomationSummary, type AutomationTemplate } from "@intentic/sandbox-contract/schemas/automations";
 import { ZoneSchema } from "@intentic/sandbox-contract/time";
 import { computed, nextTick } from "vue";
 import type { AvailableSource } from "./catalog";
@@ -58,7 +58,7 @@ const REVIEW: AutomationTemplate = {
     chore: true,
 };
 
-// Every automation needs a model ladder; round-trip tests check it survives an edit untouched.
+// A list of models of its own, as an automation held before it ran on a rung, kept where the ladder had no room for it.
 const LADDER = [
     { provider: `claude`, model: `claude-sonnet-4-6` },
     { provider: `codex`, model: `gpt-5.3-codex` },
@@ -137,7 +137,6 @@ describe(`a template's own text`, () => {
         loadTemplate(assistant);
         await nextTick();
         expect(form.mentioned).toBe(true);
-        form.models = [...LADDER];
         expect(build().trigger).toEqual({ kind: `listener`, provider: `discord`, eventType: `message`, mentioned: true });
     });
 
@@ -190,21 +189,21 @@ describe(`a template's own text`, () => {
     });
 
     it(`prefills a watch: its source, when it fires, when it retires and what it sets off`, () => {
-        const { form, loadTemplate, build, modelsError } = formState();
+        const { form, loadTemplate, build, valid } = formState();
         loadTemplate(PAGE_CHANGES);
         expect(form.condition).toBe(`url`);
         expect(form.pageUrl).toBe(`https://example.com/status`);
         expect(form.fireOn).toBe(`change`);
         expect(form.stopAfterFirst).toBe(true);
         expect(form.target).toBe(`notify`);
-        // A notification runs no model, so a template that cannot know the sandbox's providers is still saveable.
-        expect(modelsError.value).toBeUndefined();
+        // A notification runs no model, so it is placed on no rung.
+        expect(valid.value).toBe(true);
         const built = build();
         expect(built.source).toEqual({ kind: `url`, url: `https://example.com/status` });
         expect(built.fireOn).toBe(`change`);
         expect(built.until).toBe(`first-fire`);
         expect(built.target).toEqual({ kind: `notify` });
-        expect(built.models).toBeUndefined();
+        expect(built.setup).toBeUndefined();
         // The template's note is its card's disclosure, not what the automation watches for.
         expect(built.note).toBeUndefined();
     });
@@ -213,7 +212,7 @@ describe(`a template's own text`, () => {
 describe(`editing a stored automation`, () => {
     it(`keeps the owner's prompt when its source is changed`, async () => {
         const { form, load } = formState();
-        load({ id: `inbox`, trigger: { kind: `listener`, provider: `discord` }, prompt: `Mine, hand-written.`, models: LADDER, enabled: true });
+        load({ id: `inbox`, trigger: { kind: `listener`, provider: `discord` }, prompt: `Mine, hand-written.`, enabled: true });
         await nextTick();
         form.provider = `ci`;
         await nextTick();
@@ -227,7 +226,6 @@ describe(`editing a stored automation`, () => {
             id: `on-failed-ci`,
             trigger: { kind: `listener`, provider: `ci`, eventType: `pipeline_failed` },
             prompt: DISCORD.starterPrompt ?? ``,
-            models: LADDER,
             enabled: true,
         });
         expect(staleStarter.value?.label).toBe(DISCORD.label);
@@ -245,7 +243,6 @@ describe(`editing preserves fields outside the changed control`, () => {
             id: `fix-broken-deps`,
             trigger: { kind: `workspace`, event: `deps.broken`, repo: `web` },
             prompt: `Fix what the land broke.`,
-            models: LADDER,
             enabled: true,
             // A workspace trigger is a chore by definition, so the stored record says so.
             chore: true,
@@ -262,7 +259,6 @@ describe(`editing preserves fields outside the changed control`, () => {
             id: `nightly-audit`,
             trigger: { kind: `schedule`, cron: `0 3 * * *` },
             prompt: `Audit the dependencies for known vulnerabilities.`,
-            models: LADDER,
             enabled: true,
             safeguardFallback: true,
         };
@@ -279,7 +275,6 @@ describe(`editing preserves fields outside the changed control`, () => {
             id: `dream`,
             trigger: { kind: `schedule`, cron: `0 5 * * *`, afterSessions: 30 },
             prompt: `Dream.`,
-            models: LADDER,
             enabled: true,
         };
         const { form, load, build } = formState();
@@ -296,7 +291,6 @@ describe(`editing preserves fields outside the changed control`, () => {
             id: `market`,
             trigger: { kind: `schedule`, cron: `0 9 * * *`, tz: ZoneSchema.parse(`Asia/Tokyo`) },
             prompt: `Open of business.`,
-            models: LADDER,
             enabled: true,
         };
         const { form, load, build, effectiveZone } = formState();
@@ -321,7 +315,6 @@ describe(`editing preserves fields outside the changed control`, () => {
             id: `dentist`,
             trigger: { kind: `once`, at: moment.getTime() },
             prompt: `Remind me about the dentist.`,
-            models: LADDER,
             enabled: true,
         };
         const { form, load, build, onceError, valid } = formState();
@@ -339,7 +332,6 @@ describe(`editing preserves fields outside the changed control`, () => {
         form.kind = `once`;
         form.id = `too-late`;
         form.prompt = `Tell me.`;
-        form.models = [...LADDER];
         // Nothing picked yet: an error, but the one that says to pick, not the one that says it has passed.
         expect(onceError.value).toMatch(/Pick the date and time/);
         expect(valid.value).toBe(false);
@@ -358,7 +350,6 @@ describe(`editing preserves fields outside the changed control`, () => {
             id: `deploy-hook`,
             trigger: { kind: `event`, dailyMax: 40 },
             prompt: `Handle the deploy.`,
-            models: LADDER,
             enabled: false,
         };
         const { form, load, build } = formState();
@@ -372,11 +363,6 @@ describe(`editing preserves fields outside the changed control`, () => {
             id: `support`,
             trigger: { kind: `listener`, provider: `webchat`, eventType: `message`, allowedOrigins: [`https://example.com`] },
             prompt: `Answer support questions.`,
-            // Single provider throughout, so the account pin (that provider's store key) survives the round trip.
-            models: [
-                { provider: `claude`, model: `claude-opus-4-6` },
-                { provider: `claude`, model: `claude-sonnet-4-6` },
-            ],
             webchat: {
                 access: `google`,
                 requireName: true,
@@ -397,7 +383,6 @@ describe(`editing preserves fields outside the changed control`, () => {
             // Narrower than its role; editing must not widen a security boundary.
             allowedTools: [`Read`],
             actsAs: `visitor-chat`,
-            account: `reliable-account`,
             holdForSeconds: 20,
             enabled: false,
         };
@@ -428,54 +413,67 @@ describe(`editing preserves fields outside the changed control`, () => {
     });
 });
 
-// Pins that a saveable automation must always name its own models; there is no sandbox-wide default to fall back on.
-describe(`the model ladder`, () => {
+// Where its new agents run is its job's rung on Sandbox ▸ Agent ▸ Jobs, kept there and not in the record: the list says
+// which rung it is on, and a save names one only when it was chosen here, since the Jobs page may have moved it since.
+describe(`the rung it runs on`, () => {
     const filled = () => {
         const state = formState();
         state.form.id = `nightly`;
         state.form.prompt = `Sweep the dependencies.`;
         return state;
     };
+    const ON_HIGH: AutomationSummary = { id: `nightly`, trigger: { kind: `schedule`, cron: `0 5 * * *` }, prompt: `Sweep.`, enabled: true, runs: [], setup: `high` };
 
-    it(`refuses to save until a model is named`, () => {
-        const { form, modelsError, valid } = filled();
-        expect(modelsError.value).toMatch(/at least one model/i);
-        expect(valid.value).toBe(false);
-        form.models = [...LADDER];
-        expect(modelsError.value).toBeUndefined();
+    it(`puts a new one on Medium, or the rung picked, and needs no model to be saved`, () => {
+        const { form, valid, build } = filled();
         expect(valid.value).toBe(true);
+        expect(build().setup).toBe(AUTOMATION_JOB_SETUP);
+        form.setup = `setup-2`;
+        expect(build().setup).toBe(`setup-2`);
+        expect(build().models).toBeUndefined();
     });
 
-    // Templates are authored before this sandbox exists and cannot know which providers are connected.
-    it(`is not filled in by a template`, () => {
+    it(`sends a stored one's rung back only once it is changed here`, () => {
+        const { form, load, build } = formState();
+        load(ON_HIGH);
+        expect(form.setup).toBe(`high`);
+        // Unchanged, it names none: the Jobs page may have moved the job since the list said High.
+        expect(build().setup).toBeUndefined();
+        expect(build()).toEqual({ id: `nightly`, trigger: { kind: `schedule`, cron: `0 5 * * *` }, prompt: `Sweep.`, enabled: true });
+        form.setup = `low`;
+        expect(build().setup).toBe(`low`);
+        form.setup = `high`;
+        expect(build().setup).toBeUndefined();
+    });
+
+    it(`keeps a list of its own until a rung is picked, which leaves the list behind`, () => {
+        const { form, load, build, ownModels } = formState();
+        const legacy: Automation = { id: `nightly`, trigger: { kind: `schedule`, cron: `0 5 * * *` }, prompt: `Sweep.`, models: LADDER, account: `reliable-account`, enabled: true };
+        load(legacy);
+        expect(form.setup).toBe(``);
+        expect(ownModels.value).toEqual(LADDER);
+        // Saved for anything else, it keeps the list, which the sandbox moves onto a rung as it saves.
+        expect(build()).toEqual(legacy);
+        form.setup = `medium`;
+        const built = build();
+        expect(built.setup).toBe(`medium`);
+        expect(built.models).toBeUndefined();
+        expect(built.account).toBeUndefined();
+    });
+
+    it(`names none for one that starts no agent, and Medium once it is switched to one`, () => {
+        const { form, load, build } = formState();
+        load({ id: `ping`, trigger: { kind: `schedule`, cron: `0 5 * * *` }, prompt: `Ping.`, target: { kind: `notify` }, enabled: true, runs: [] });
+        expect(build().setup).toBeUndefined();
+        form.target = `agent`;
+        expect(build().setup).toBe(AUTOMATION_JOB_SETUP);
+    });
+
+    // Templates are authored before this sandbox exists: they start where any new automation does.
+    it(`is not chosen by a template`, () => {
         const { form, loadTemplate } = formState();
         loadTemplate(REVIEW);
-        expect(form.models).toEqual([]);
-    });
-
-    it(`round-trips in the owner's order, since order is what the daemon walks`, () => {
-        const { form, load, build } = formState();
-        const automation: Automation = {
-            id: `nightly`,
-            trigger: { kind: `schedule`, cron: `0 5 * * *` },
-            prompt: `Sweep.`,
-            models: LADDER,
-            enabled: true,
-        };
-        load(automation);
-        expect(form.models).toEqual(LADDER);
-        expect(build()).toEqual(automation);
-    });
-
-    // An account id is one provider's store key; pinning one only makes sense while the ladder stays on that provider,
-    // so crossing providers clears it.
-    it(`clears a pinned account once the ladder crosses providers`, () => {
-        const { form, build } = filled();
-        form.models = [{ provider: `claude`, model: `claude-sonnet-4-6` }];
-        form.account = `reliable-account`;
-        expect(build().account).toBe(`reliable-account`);
-        form.models = [...LADDER];
-        expect(build().account).toBeUndefined();
+        expect(form.setup).toBe(AUTOMATION_JOB_SETUP);
     });
 });
 
@@ -485,7 +483,6 @@ describe(`sender rules`, () => {
         id: `front-line`,
         trigger: { kind: `listener`, provider: `discord`, eventType: `message` },
         prompt: `Answer the team.`,
-        models: LADDER,
         actsAs: `customer-service`,
         runAs: `support-service`,
         senders: {
@@ -536,7 +533,6 @@ describe(`sender rules`, () => {
         form.provider = `ci`;
         form.id = `failed-builds`;
         form.prompt = `Fix it.`;
-        form.models = [...LADDER];
         form.senders = true;
         form.senderRules.push({ label: ``, ids: `u-mark`, groups: ``, actsAs: ``, runAs: ``, requireApproval: false });
         expect(sendersOffered.value).toBe(false);
@@ -544,7 +540,7 @@ describe(`sender rules`, () => {
     });
 });
 
-// Who pays: a new agent names its models; a conversation runs on its own and a notification on none.
+// Who pays: a new agent runs on its rung; a conversation runs on its own model and a notification on none.
 describe(`what a passing check sets off`, () => {
     const filled = () => {
         const state = formState();
@@ -553,42 +549,36 @@ describe(`what a passing check sets off`, () => {
         return state;
     };
 
-    it(`needs no model to notify, and writes none`, () => {
-        const { form, modelsError, valid, build } = filled();
-        form.models = [...LADDER];
-        form.account = `reliable-account`;
+    it(`names no rung to notify`, () => {
+        const { form, valid, build } = filled();
         form.target = `notify`;
-        expect(modelsError.value).toBeUndefined();
         expect(valid.value).toBe(true);
         const built = build();
         expect(built.target).toEqual({ kind: `notify` });
-        expect(built.models).toBeUndefined();
-        expect(built.account).toBeUndefined();
-        // The ladder waits in the form, so switching back to a new agent finds it where it was.
+        expect(built.setup).toBeUndefined();
+        // The rung waits in the form, so switching back to a new agent finds it where it was.
         form.target = `agent`;
-        expect(build().models).toEqual(LADDER);
+        expect(build().setup).toBe(AUTOMATION_JOB_SETUP);
         expect(build().target).toBeUndefined();
     });
 
     it(`continues a conversation only once one is named`, () => {
-        const { form, conversationError, modelsError, valid, build } = filled();
+        const { form, conversationError, valid, build } = filled();
         form.target = `conversation`;
-        expect(modelsError.value).toBeUndefined();
         expect(conversationError.value).toMatch(/conversation to continue/);
         expect(valid.value).toBe(false);
         form.conversationId = `c-123`;
         expect(valid.value).toBe(true);
         expect(build().target).toEqual({ kind: `conversation`, conversationId: `c-123` });
+        expect(build().setup).toBeUndefined();
     });
 
     it(`is always a new agent for a listener, which answers whoever wrote`, () => {
-        const { form, modelsError, build } = filled();
+        const { form, build } = filled();
         form.kind = `listener`;
         form.target = `notify`;
-        expect(modelsError.value).toMatch(/at least one model/i);
-        form.models = [...LADDER];
         expect(build().target).toBeUndefined();
-        expect(build().models).toEqual(LADDER);
+        expect(build().setup).toBe(AUTOMATION_JOB_SETUP);
     });
 });
 
@@ -598,7 +588,6 @@ describe(`the condition`, () => {
         const state = formState();
         state.form.id = `watch`;
         state.form.prompt = `Look.`;
-        state.form.models = [...LADDER];
         return state;
     };
 
@@ -690,7 +679,6 @@ describe(`retiring`, () => {
         const state = formState();
         state.form.id = `watch`;
         state.form.prompt = `Look.`;
-        state.form.models = [...LADDER];
         return state;
     };
     const inputOf = (date: Date): string =>
@@ -756,7 +744,7 @@ describe(`a stored watch`, () => {
 
     it(`drops a blank note rather than saving an empty one`, () => {
         const { form, load, build } = formState();
-        load({ id: `x`, trigger: { kind: `event` }, prompt: `Go.`, models: LADDER, note: `Old`, enabled: true });
+        load({ id: `x`, trigger: { kind: `event` }, prompt: `Go.`, note: `Old`, enabled: true });
         form.note = `   `;
         expect(build().note).toBeUndefined();
     });
@@ -766,7 +754,7 @@ describe(`a stored watch`, () => {
 describe(`service authority`, () => {
     it(`defaults to owner and clears a service without changing its role`, () => {
         const { form, load, build } = formState();
-        load({ id: `nightly`, trigger: { kind: `schedule`, cron: `0 1 * * *` }, prompt: `Review`, models: LADDER, enabled: true, runAs: `review-service`, actsAs: `reviewer` });
+        load({ id: `nightly`, trigger: { kind: `schedule`, cron: `0 1 * * *` }, prompt: `Review`, enabled: true, runAs: `review-service`, actsAs: `reviewer` });
         expect(form.runAs).toBe(`review-service`);
         expect(build().runAs).toBe(`review-service`);
         form.runAs = ``;
@@ -775,7 +763,7 @@ describe(`service authority`, () => {
     });
     it(`clears a rule override to inherit automation authority`, () => {
         const { form, load, build } = formState();
-        load({ id: `support`, trigger: { kind: `listener`, provider: `discord`, eventType: `message` }, prompt: `Answer`, models: LADDER, enabled: true, runAs: `support-service`, senders: { rules: [{ ids: [`person`], runAs: `special-service` }], others: `ignore` } });
+        load({ id: `support`, trigger: { kind: `listener`, provider: `discord`, eventType: `message` }, prompt: `Answer`, enabled: true, runAs: `support-service`, senders: { rules: [{ ids: [`person`], runAs: `special-service` }], others: `ignore` } });
         expect(form.senderRules[0]?.runAs).toBe(`special-service`);
         form.senderRules[0]!.runAs = ``;
         expect(build().senders).toEqual({ rules: [{ ids: [`person`] }], others: `ignore` });

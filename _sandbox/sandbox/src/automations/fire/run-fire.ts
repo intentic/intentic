@@ -1,8 +1,6 @@
 import { type ServiceStanding, serviceStanding } from "../../access/service-standing.js";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
-import type { AgentTurn, ModelPin } from "@intentic/sandbox-contract/schemas/agent";
-import type { AutomationApproval, Trigger } from "@intentic/sandbox-contract/schemas/automations";
-import { capabilitiesOf } from "@intentic/sandbox-contract/models/agent-catalog";
+import { type AutomationApproval, automationJob, type Trigger } from "@intentic/sandbox-contract/schemas/automations";
 import type { Services } from "../../composition.js";
 import { admissionFloorOf, sessionStart } from "../../guard/actions.js";
 import { wakeSourceFor } from "./wake-source.js";
@@ -11,7 +9,6 @@ import { nextRunOf, sandboxZone } from "../schedule-zone.js";
 import { guard } from "../../guard/guard.js";
 import { wrapOutsideContent } from "@intentic/base/outside-text";
 import { automationPending, automationQuarantined, turnFinished } from "../../push/notifications.js";
-import { pinnedRunModel } from "../../agent/models/run-role-model.js";
 import { pinnedAccount } from "@intentic/sandbox-contract/models/model-pins";
 import { sessionFor } from "../../conversations/registry/routing.js";
 import { type AutomationRecord, consecutiveFailures } from "../automations-store.js";
@@ -29,6 +26,7 @@ import { mintConversationId, ownOrigin, sessionsGate } from "./fire-sessions.js"
 import { fireExtension } from "../../extensions/backend/extension-fires.js";
 import type { TurnStream, FireOptions, FireOutcome } from "./fire-options.js";
 import { automationAudience, OPERATORS } from "../../push/push-audience.js";
+import { pinFields, wakeModel } from "./wake-model.js";
 
 // The automation's allowlist as it stands now, falling back to the record the fire was handed when it is gone.
 const currentAllowedTools = async (services: Pick<Services, "automations">, automation: AutomationRecord): Promise<readonly string[] | undefined> =>
@@ -87,66 +85,6 @@ const quarantineIfSpinning = async (services: Services, id: string): Promise<str
     const to = automationAudience((entry) => services.agents.entry(entry), record.createdBy);
     void services.pushSender.notifyIfAway(automationQuarantined(id, failures, lastError), to);
     return `Disabled after ${failures} consecutive failed runs (automationFailureLimit is ${automationFailureLimit}). Fix the cause and re-enable it.`;
-};
-
-// Resolved model pin as turn fields (model, effort, thinking, fast, harness); an unpinned knob stays absent. Named
-// return type, not Partial<AgentTurn>, so spreading it can't re-answer conversationId.
-const pinFields = (
-    pin: ModelPin,
-): Pick<Required<AgentTurn>, "agent" | "model"> & Partial<Pick<AgentTurn, "effort" | "thinking" | "fast" | "harness">> => ({
-    agent: pin.provider,
-    model: pin.model,
-    ...(pin.effort !== undefined ? { effort: pin.effort } : {}),
-    ...(pin.thinking !== undefined ? { thinking: pin.thinking } : {}),
-    ...(pin.fast !== undefined ? { fast: pin.fast } : {}),
-    ...(pin.harness !== undefined ? { harness: pin.harness } : {}),
-});
-
-// Whether a rung's runtime keeps a turn to its tool list (AgentCapabilities.toolAllowlist); a rung naming no loop runs on
-// its provider's own.
-const keepsToolList = (rung: ModelPin): boolean => capabilitiesOf(rung.provider, rung.harness ?? "native").toolAllowlist;
-
-// Walks the automation's model ladder for the first rung this sandbox can run; undefined means no wake, already
-// recorded. A fully disconnected ladder is an `error` run, counted toward the failure streak.
-const wakeModel = async (
-    services: Services,
-    automation: AutomationRecord,
-    stream: TurnStream | undefined,
-    allowedTools: readonly string[] | undefined,
-): Promise<ModelPin | undefined> => {
-    const configured = automation.models ?? [];
-    // A fire held to a tool list runs only on a rung whose runtime checks every call against it; any other rung would
-    // run with its whole toolbox, so it is passed over here rather than refused at the door after a model was spent on
-    // choosing it.
-    const ladder = allowedTools === undefined ? configured : configured.filter(keepsToolList);
-    if (allowedTools !== undefined && configured.length > 0 && ladder.length === 0) {
-        const reason =
-            "This automation may use only the tools on its list, and none of its models runs on a loop that can hold a turn to one: pin a model that runs on the Claude Code loop, or take the tool list off.";
-        await services.automations.recordRun(automation.id, { at: Date.now(), outcome: "error", detail: reason });
-        stream?.failed(reason);
-        return undefined;
-    }
-    // Upsert refuses a new-agent automation naming no model; one hand-edited into that state says so rather than guessing.
-    if (ladder.length === 0) {
-        const reason =
-            "This automation starts a new agent but names no model to run it on: pick one, or point it at a conversation or a notification.";
-        await services.automations.recordRun(automation.id, { at: Date.now(), outcome: "error", detail: reason });
-        stream?.failed(reason);
-        return undefined;
-    }
-    // A single-rung ladder fires as configured regardless: no next entry, and automations have no floor to fall to.
-    const [only, ...rest] = ladder;
-    if (only !== undefined && rest.length === 0) {
-        return only;
-    }
-    const pin = await pinnedRunModel(services, ladder);
-    if (pin !== undefined) {
-        return pin;
-    }
-    const reason = `This automation's models are all on providers this sandbox cannot reach right now: connect one of them, or pin a model it can run.`;
-    await services.automations.recordRun(automation.id, { at: Date.now(), outcome: "error", detail: reason });
-    stream?.failed(reason);
-    return undefined;
 };
 
 // Whether this automation is a watch: something a person asked to hear about when it happens, rather than a chore run on
@@ -466,10 +404,11 @@ export const runFire = async (
         // it was when a queued or held fire was set up, so narrowing it takes effect on the very next turn. A caller's
         // own list replaces it only where it was given.
         const allowedTools = narrowedTools ?? (await currentAllowedTools(services, automation));
-        const pin = await wakeModel(services, automation, stream, allowedTools);
-        if (pin === undefined) {
+        const chosen = await wakeModel(services, automation, stream, allowedTools);
+        if (chosen === undefined) {
             return {};
         }
+        const { pin } = chosen;
         // Journals the fire's trigger inputs, not the resolved turn, so a re-fire re-reads a prompt since fixed. The
         // sender's lane, thread and session ride along: without them a stranger a sender rule put on a narrow role
         // would come back after a restart wearing the automation's own, on a conversation its thread no longer knows.
@@ -486,11 +425,11 @@ export const runFire = async (
         let refusal: WakeRefusal | undefined;
         let runtimeSessionId: string | undefined;
         // A rung naming its own account (ModelPinSchema `account`) runs on it, the ladder having stepped over it were it gone
-        // or spent. Else the automation's account rides only if every rung agrees on provider, meaningless elsewhere; else
-        // the sandbox's pick decides.
+        // or spent. Else, on a list of the automation's own, its account rides only if every entry agrees on provider,
+        // meaningless elsewhere; else the sandbox's pick decides.
+        const own = automation.models;
         const account =
-            pinnedAccount(pin) ??
-            (automation.account !== undefined && (automation.models ?? []).every((rung) => rung.provider === pin.provider) ? automation.account : undefined);
+            pinnedAccount(pin) ?? (automation.account !== undefined && own !== undefined && own.every((rung) => rung.provider === pin.provider) ? automation.account : undefined);
         // A thread's session resumes only on the runtime and account that minted it, judged on the rung this fire resolved to
         // (routing.ts): an automation whose ladder moved to another provider since the last message opens a fresh session
         // seeded from the record, rather than naming one the provider will not hold. A fire whose thread named no session
@@ -525,6 +464,9 @@ export const runFire = async (
                 : { origin: ownOrigin(automation) }),
             // Resolved rung spread verbatim, not through turn-resume's fill step, since this turn walked its ladder.
             ...pinFields(pin),
+            // The job it runs as on Sandbox ▸ Agent ▸ Jobs, which its spend is counted under there; routing never reads
+            // it here, since the model is already named.
+            job: automationJob(automation.id),
             ...opt("account", account),
             // Absence here is deliberate: the resolver reads no pin as no account on an unattended turn, not all.
             ...(actsAs !== undefined ? { actsAs } : {}),
@@ -563,7 +505,7 @@ export const runFire = async (
             stream?.failed(failure);
         }
         // A spent allowance its ladder answers moves on now; one a near reset answers goes again then (its postures).
-        const ending = await wakeEnding(services, { conversationId, ladder: automation.models, ran: pin }, failure, refusal);
+        const ending = await wakeEnding(services, { conversationId, ladder: chosen.ladder, ran: pin }, failure, refusal);
         // Conversation id rides on the run record so a wake that reached a turn is openable with no runtime session.
         await services.automations.recordRun(automation.id, { at: Date.now(), ...ending.run, conversationId });
         // Read after recording so this fire's own outcome is part of the streak the guard weighs. A wake the sandbox

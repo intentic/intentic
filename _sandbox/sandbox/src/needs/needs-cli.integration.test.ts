@@ -1022,7 +1022,7 @@ describe("the automations command speaks the automations and needs contracts", (
         expect(ask.automation.models).toBeUndefined();
     });
 
-    it("a kind's parameters are its declared fields, a switch named alone, and a new agent needs a model", async () => {
+    it("a kind's parameters are its declared fields, a switch named alone, and a new agent names its rung or its models", async () => {
         server.answer = withKinds(raised({ state: "open", message: "Asked.", need: OPEN_NEED }));
         await run(server.port, "automations", [
             "propose",
@@ -1068,20 +1068,21 @@ describe("the automations command speaks the automations and needs contracts", (
             { provider: "claude", model: "claude-sonnet-4-6", effort: "low" },
         ]);
 
-        const modelless = await run(server.port, "automations", [
-            "propose",
-            "x",
-            "--watch",
-            "github-release",
-            "--with",
-            "repo=a/b",
-            "--target",
-            "new",
-            "--prompt",
-            "p",
+        // A new agent naming neither goes on its job's suggested rung once approved: nothing to refuse here.
+        const rungless = ["propose", "x", "--watch", "github-release", "--with", "repo=a/b", "--target", "new", "--prompt", "p"];
+        expect((await run(server.port, "automations", rungless)).code).toBe(3);
+        expect((await run(server.port, "automations", [...rungless, "--rung", "high"])).code).toBe(3);
+        const later = asked().map((seen) => NeedRaiseSchema.parse(seen.body).ask);
+        expect(later.slice(2).map((ask) => (ask.kind === "automation" ? [ask.automation.setup, ask.automation.models] : undefined))).toEqual([
+            [undefined, undefined],
+            ["high", undefined],
         ]);
-        expect(modelless.code).toBe(2);
-        expect(modelless.stdout).toContain("needs at least one --model");
+        const both = await run(server.port, "automations", [...rungless, "--rung", "high", "--model", "claude/claude-sonnet-4-6"]);
+        expect(both).toMatchObject({ code: 2 });
+        expect(both.stdout).toContain("give --rung or --model, not both");
+        const notify = await run(server.port, "automations", ["propose", "x", "--watch", "github-release", "--with", "repo=a/b", "--target", "notify", "--rung", "high", "--prompt", "p"]);
+        expect(notify.stdout).toContain("--rung is for a new agent");
+        expect(asked()).toHaveLength(4);
     });
 
     it("a kind's fields are held before anything is asked, and the retired spellings say what replaced them", async () => {
@@ -1123,8 +1124,8 @@ describe("the automations command speaks the automations and needs contracts", (
             "deputy@example.com",
             "--as",
             "mail-reader",
-            "--model",
-            "claude/claude-opus-5-5",
+            "--rung",
+            "high",
             "--prompt",
             "Act on the mail.",
             "--why",
@@ -1140,7 +1141,7 @@ describe("the automations command speaks the automations and needs contracts", (
             enabled: true,
             trigger: { kind: "listener", provider: "google", eventType: "mail" },
             target: { kind: "agent" },
-            models: [{ provider: "claude", model: "claude-opus-5-5" }],
+            setup: "high",
             actsAs: "mail-reader",
             senders: { rules: [{ ids: ["boss@example.com", "deputy@example.com"], actsAs: "mail-reader" }], others: "ignore" },
             prompt: "Act on the mail.",
@@ -1148,9 +1149,6 @@ describe("the automations command speaks the automations and needs contracts", (
     });
 
     it("propose --on refuses what a listener cannot be, and a listener's filters without --on", async () => {
-        const modelless = await run(server.port, "automations", ["propose", "x", "--on", "google", "--prompt", "p"]);
-        expect(modelless).toMatchObject({ code: 2 });
-        expect(modelless.stdout).toContain("needs at least one --model");
         const scheduled = await run(server.port, "automations", [
             "propose",
             "x",

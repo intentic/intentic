@@ -467,8 +467,7 @@ export interface IntenticApi {
     };
     // The shell's chat, the way `terminal` is the shell's terminal panel: the extension names a transcript, the host owns the tab.
     readonly chat: {
-        // Opens (or focuses) the tab for a stored session id. A session the daemon no longer holds opens an
-        // empty tab rather than failing.
+        // Opens (or focuses) the tab for a stored session id. A session the daemon no longer holds opens an empty tab rather than failing.
         openSession(sessionId: string): void;
         /* Open (or focus) the docked chat for a fleet agent by its id: the same thing a card press on the agents board does. */
         openAgent(agentId: string): void;
@@ -506,6 +505,7 @@ export interface IntenticApi {
             readonly thinking?: boolean | undefined;
             readonly fast?: boolean | undefined;
         }): PickedModel;
+        rungs?(): readonly import("./model-rungs.js").ModelRung[]; // The model ladder, read only (model-rungs.ts, 2.86.0); absent on an older host.
         /* Open the picker over `anchor`, a popover on desktop, a sheet on mobile, starting on the selection the caller is holding. */
         pick(options: {
             readonly anchor: HTMLElement;
@@ -549,8 +549,7 @@ export interface IntenticApi {
     readonly route: {
         // The current query, flattened; a repeated key takes its first value.
         query(): Readonly<Record<string, string>>;
-        // Merges a patch in; a key set to `undefined` is removed. Replaces the history entry by default, or
-        // pushes one when `push` is set.
+        // Merges a patch in; a key set to `undefined` is removed. Replaces the history entry by default, or pushes one when `push` is set.
         setQuery(patch: Readonly<Record<string, string | undefined>>, options?: { readonly push?: boolean }): void;
     };
     readonly theme: {

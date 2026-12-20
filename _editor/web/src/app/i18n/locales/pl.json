@@ -16666,6 +16666,9 @@
             "ends": "Kończy się",
             "then": "Wtedy",
             "runsOn": "Działa na",
+            "rungFirst": "{rung} · najpierw {model}",
+            "rungKept": "Szczebel, na którym jest teraz",
+            "ownRung": "{models} jako osobny szczebel",
             "runsAs": "Działa jako",
             "approval": "Zatwierdzanie",
             "trigger": {

@@ -2,7 +2,19 @@ import type { ModelPin } from "../schemas/agent.js";
 import { type ModelSource, readyChain } from "./model-pins.js";
 import { endpointProvider } from "./agent-catalog.js";
 import type { ModelRole } from "./model-roles.js";
-import { ladderIsEmpty, ModelSetupSchema, presetPins, roleLadder, rolePins, roleSetupId, setupsFromRoleLists } from "./model-setups.js";
+import {
+    ladderIsEmpty,
+    MODEL_SETUPS_MAX,
+    ModelSetupSchema,
+    placedJobs,
+    presetPins,
+    roleLadder,
+    rolePins,
+    roleSetupId,
+    setupForPins,
+    setupsFromRoleLists,
+    withJobsPlaced,
+} from "./model-setups.js";
 
 // What a job runs on is read here by the daemon and the browser alike, so the rules are pinned once: where a job starts,
 // what a preset is worked out from, and what a written setup overrides.
@@ -120,4 +132,45 @@ test("Low skips explicitly slow models and keeps the fast capable alternatives",
         { provider: "devin", model: "swe-1-6-fast" },
         { provider: "claude", model: "claude-haiku-4-5-20251001" },
     ]);
+});
+
+describe(`a list of models written elsewhere, moved onto a setup`, () => {
+    test(`goes onto the stored setup holding exactly that list, knobs and all, whatever order each entry's fields are in`, () => {
+        const settings = { modelSetups: [{ id: `high`, pins: [{ effort: `high`, model: `claude-opus-5-5`, provider: `claude` } as ModelPin] }] };
+        expect(setupForPins(settings, [opus], `x-studio`)).toEqual({ id: `high`, modelSetups: settings.modelSetups });
+    });
+
+    test(`makes a new setup named for it when none holds that list, at the lowest free number`, () => {
+        const settings = { modelSetups: [{ id: `setup-1`, name: `Mine`, pins: [haiku] }, { id: `high`, pins: [{ ...opus, effort: `low` }] }] };
+        const moved = setupForPins(settings, [opus, haiku], `x-grow`);
+        expect(moved?.id).toBe(`setup-2`);
+        expect(moved?.modelSetups.at(-1)).toEqual({ id: `setup-2`, name: `x-grow`, pins: [opus, haiku] });
+    });
+
+    test(`finds no room once the settings hold as many setups as they may`, () => {
+        const modelSetups = Array.from({ length: MODEL_SETUPS_MAX }, (_, n) => ({ id: `setup-${n + 1}`, name: `S${n}`, pins: [haiku] }));
+        expect(setupForPins({ modelSetups }, [opus], `full`)).toBeUndefined();
+        expect(setupForPins({ modelSetups }, [haiku], `full`)?.id).toBe(`setup-1`);
+    });
+});
+
+describe(`placing jobs`, () => {
+    const known = [
+        { id: `commit-message`, setup: `low` as const },
+        { id: `loop-iteration`, setup: `high` as const },
+    ];
+
+    test(`in a sandbox that never placed its jobs, writes every known job down on its suggestion beside the one moved`, () => {
+        expect(withJobsPlaced({}, known, [`automation-x-grow`], () => `setup-1`)).toEqual({
+            "commit-message": `low`,
+            "loop-iteration": `high`,
+            "automation-x-grow": `setup-1`,
+        });
+    });
+
+    test(`moves only the named jobs in a saved map, and takes one off every setup when it names none`, () => {
+        const settings = { roleSetups: { "commit-message": `low`, "loop-iteration": `high` } };
+        expect(withJobsPlaced(settings, known, [`loop-iteration`], () => undefined)).toEqual({ "commit-message": `low` });
+        expect(placedJobs(settings, known)).toEqual(settings.roleSetups);
+    });
 });

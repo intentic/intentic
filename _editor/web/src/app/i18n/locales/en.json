@@ -7144,6 +7144,9 @@
             "ends": "Ends",
             "then": "Then",
             "runsOn": "Runs on",
+            "rungFirst": "{rung} · {model} first",
+            "rungKept": "The rung it is on now",
+            "ownRung": "{models}, as a rung of its own",
             "runsAs": "Runs as",
             "approval": "Approval",
             "trigger": {

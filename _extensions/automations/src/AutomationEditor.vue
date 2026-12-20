@@ -6,7 +6,7 @@ import type { AvailableSource } from "./catalog";
 import AutomationFields from "./AutomationFields.vue";
 import { useSandboxZone } from "./useAutomations";
 import { useAutomationForm } from "./useAutomationForm";
-import { formChange, SandboxSwitched } from "./properties/automationWrites";
+import { formChange, SandboxSwitched, withoutRung } from "./properties/automationWrites";
 import { useAutomationWrites } from "./properties/useAutomationPatch";
 import { onSendKey } from "./sendKey";
 import { t } from "./i18n.js";
@@ -33,8 +33,8 @@ const form = useAutomationForm(
     useSandboxZone(),
 );
 form.load(props.automation);
-// The copy the form opened on, which its save is measured against.
-const loaded = AutomationSchema.parse(props.automation);
+// The copy the form opened on, which its save is measured against: without its rung, which only a change names.
+const loaded = withoutRung(AutomationSchema.parse(props.automation));
 
 const write = useAutomationWrites();
 const saving = ref(false);

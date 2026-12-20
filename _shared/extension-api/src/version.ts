@@ -318,4 +318,12 @@
 // 2.85.0 (2026-12-20) adds optional `pressed: true` to `WorkspaceEventSchema` in
 // `@intentic/sandbox-contract/schemas/automations`: an `agent.landed` event records that an owner or maintainer pressed
 // Land. Additive; the automations wire schema digest moves.
-export const extensionApiVersion = "2.85.0";
+// 2.86.0 (2026-12-20) lets a view read the model ladder: `api.models.rungs()` answers each rung of Sandbox ▸ Agent ▸ Jobs
+// (`ModelRung`: its id, the reader's name for it, its preset, and its models in try order as `PickedModel`s, a preset's as
+// worked out from what is connected), reactive, empty until the settings are read. Read only: an automation's job is
+// placed through the automation's own save. An automation that starts a new agent is such a job now, and the wire's
+// automations schemas say so: `setup` on an automation names its rung (in a save, the rung to put it on; in the list, the
+// one it is on), `models` and `account` are superseded, and `startsAgent`, `automationJob`, `AUTOMATION_JOB_PREFIX` and
+// `AUTOMATION_JOB_SETUP` join its exports. Additive: `api.models.rungs` is optional, absent on an older host. The recorded
+// surface grows `modelsApi`, and re-records the automations and automation-revisions wire digests.
+export const extensionApiVersion = "2.86.0";

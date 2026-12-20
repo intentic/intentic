@@ -1,6 +1,6 @@
 import { refuseServiceMismatch } from "../access/automation-runs-as.js";
 import { type AutomationSaver, refuseForeignExtensionTarget } from "./watch/extension-target.js";
-import type { Automation, AutomationCatalog } from "@intentic/sandbox-contract/schemas/automations";
+import { type Automation, type AutomationCatalog, startsAgent } from "@intentic/sandbox-contract/schemas/automations";
 import { cronOptions } from "@intentic/sandbox-contract/time/zone";
 import { isBuiltInRole, VISITOR_CHAT_ROLE } from "@intentic/sandbox-contract/schemas/roles";
 import { ORPCError } from "@orpc/server";
@@ -16,6 +16,15 @@ import { parentOfActor } from "../auth/principal.js";
 import { checkHostPowerFor } from "../hosts/power/host-power.js";
 import { watchSourceProblem } from "./watch/watch-kinds.js";
 import { opt } from "../opt.js";
+import { servedModelRoles } from "../agent/models/declared-roles.js";
+import { settingsDocument } from "../settings/settings-store.js";
+import { versionedSettingsWrite } from "../seams/config-commits/settings-versions.js";
+import { type RungMove, rungMove } from "./automation-rung.js";
+import type { ModelPin } from "@intentic/sandbox-contract/schemas/agent";
+import { setupLadder } from "@intentic/sandbox-contract/models/model-setups";
+import { ladderPinsNow } from "../agent/models/role-model.js";
+import { automationRevision } from "./automations-store.js";
+import { StaleRevision } from "../store/record-revision.js";
 
 // What saving an automation refuses and what it brings into being, shared by the Automations page's upsert route and an
 // agent's proposal approved on its card (needs/kinds/automation-need.ts), so the two can never hold an automation to
@@ -39,8 +48,8 @@ export const refusePastEnd = (automation: Pick<Automation, "expiresAt">, now: nu
 };
 
 // The watch fields' rules across fields, which the schema cannot state one field at a time: one check, not two; a
-// change needs something to compare; a new agent needs a model to run on; a conversation must be there to continue;
-// and a listener answers whoever wrote, so it only ever starts an agent. The source itself is checked against its kind
+// change needs something to compare; a conversation must be there to continue; and a listener answers whoever wrote, so
+// it only ever starts an agent. Where a new agent runs is its rung's (refuseUnplaceable). The source itself is checked against its kind
 // below (watch-kinds.ts), which needs the installed extensions.
 const refuseMisshapenWatch = (services: Services, automation: Automation): void => {
     if (automation.guard !== undefined && automation.source !== undefined) {
@@ -52,9 +61,6 @@ const refuseMisshapenWatch = (services: Services, automation: Automation): void 
         throw new ORPCError("BAD_REQUEST", { message: "firing only on a change needs a check to compare: give it a guard command or a source" });
     }
     const target = automation.target ?? { kind: "agent" as const };
-    if (target.kind === "agent" && (automation.models === undefined || automation.models.length === 0)) {
-        throw new ORPCError("BAD_REQUEST", { message: "a new agent needs a model to run on: pick at least one" });
-    }
     if (target.kind === "conversation" && services.agents.entry(target.conversationId) === undefined) {
         throw new ORPCError("BAD_REQUEST", { message: `there is no conversation ${target.conversationId} to continue` });
     }
@@ -113,6 +119,32 @@ const refuseUnknownRole = async (services: Services, automation: Automation): Pr
     }
 };
 
+// Where saving it would put its job (automation-rung.ts), against the settings and jobs as they stand now.
+const plannedRung = async (services: Services, automation: Automation, stored: Automation | undefined): Promise<RungMove> => {
+    const [settings, known] = await Promise.all([services.sandboxSettings.get(), servedModelRoles(services)]);
+    return rungMove(settings, known, automation, stored);
+};
+
+type PlacedRung = Extract<RungMove, { kind: "placed" }>;
+
+// A new agent runs on its job's rung: one it names must be there, and a list of its own must find one (2026-12-20).
+const refuseUnplaceable = async (services: Services, automation: Automation): Promise<PlacedRung> => {
+    const move = await plannedRung(services, automation, await services.automations.get(automation.id));
+    if (move.kind !== "placed") {
+        throw new ORPCError("BAD_REQUEST", { message: move.reason });
+    }
+    return move;
+};
+
+// The models on the rung saving it puts it on, as that rung stands now: what the service it acts as is held to.
+const placedRungModels = async (services: Services, move: PlacedRung): Promise<readonly ModelPin[]> => {
+    if (move.setup === undefined) {
+        return [];
+    }
+    const modelSetups = move.write?.modelSetups ?? (await services.sandboxSettings.get()).modelSetups;
+    return ladderPinsNow(services, setupLadder({ modelSetups }, move.setup));
+};
+
 // Everything saving an automation refuses, each refusal a BAD_REQUEST naming what to change: shared by the upsert route
 // and an approved automation need (needs/kinds/automation-need.ts), so an agent's proposal is held to exactly what the
 // Automations page is. `upsert` validates the cron with the scheduler's own parser, so what's accepted is what will fire.
@@ -120,6 +152,7 @@ export const refuseInvalidAutomation = async (services: Services, automation: Au
     refusePastMoment(automation.trigger, Date.now());
     refusePastEnd(automation, Date.now());
     refuseMisshapenWatch(services, automation);
+    const placed = await refuseUnplaceable(services, automation);
     // A source no enabled extension checks, or whose parameters its kind does not take, would only ever fail.
     const problem = automation.source === undefined ? undefined : await watchSourceProblem(services, automation.source);
     if (problem !== undefined) {
@@ -127,7 +160,7 @@ export const refuseInvalidAutomation = async (services: Services, automation: Au
     }
     await refuseForeignExtensionTarget(services, automation, saver);
     await refuseUnknownRole(services, automation);
-    await refuseServiceMismatch(services, automation);
+    await refuseServiceMismatch(services, automation, () => placedRungModels(services, placed));
     if (automation.trigger.kind === "schedule") {
         // Both halves matter: a pattern that won't parse, and one that parses into a moment that can never
         // come (a fixed date in the past, the 30th of February). The second used to be accepted and then sit
@@ -176,8 +209,16 @@ export const refuseInvalidAutomation = async (services: Services, automation: Au
 export const saveAutomation = async (services: Services, sent: Automation, by: string | undefined, base?: string): Promise<string> => {
     const { createdBy: _claimed, quarantined: _marked, ...rest } = sent;
     const stored = await services.automations.get(sent.id);
-    const automation: Automation = { ...rest, ...opt("createdBy", stored?.createdBy ?? by), ...opt("quarantined", stored?.quarantined) };
+    // The rung it names, or the list it carries, is the Jobs page's to keep (automation-rung.ts): the record goes without them.
+    const planned = await plannedRung(services, rest, stored);
+    if (planned.kind !== "placed") {
+        throw new ORPCError("BAD_REQUEST", { message: planned.reason });
+    }
+    const automation: Automation = { ...planned.automation, ...opt("createdBy", stored?.createdBy ?? by), ...opt("quarantined", stored?.quarantined) };
     const revision = await services.automations.upsertAt(automation, base);
+    if (planned.write !== undefined) {
+        await placeJob(services, sent, stored);
+    }
     // The door's credential is minted with the door, never stored in the manifest; a re-post of the same record
     // keeps it, so an edit can't rotate a live credential out from under a shipped caller.
     // A trigger that changed kind drops the credential the old door held.
@@ -209,6 +250,52 @@ export const saveAutomation = async (services: Services, sent: Automation, by: s
     void reconcileListenerProcesses(services);
     checkAutomationPower(services, automation);
     return revision;
+};
+
+// Writes where its job runs, worked out again against the settings as they stand at the write, so a page's edit made
+// meanwhile is not written over; committed as a settings page's own write is (settings-versions.ts).
+const placeJob = async (services: Services, sent: Automation, stored: Automation | undefined): Promise<void> => {
+    await versionedSettingsWrite(services, [settingsDocument.path], `Settings: automation ${sent.id} placed on a rung`, async () => {
+        const [settings, known] = await Promise.all([services.sandboxSettings.get(), servedModelRoles(services)]);
+        const move = rungMove(settings, known, sent, stored);
+        if (move.kind === "placed" && move.write !== undefined) {
+            await services.sandboxSettings.set({ ...settings, ...move.write });
+        }
+    });
+};
+
+// (2026-12-20) THE LISTS OF MODELS AUTOMATIONS CARRIED before they ran on rungs, moved onto rungs once as the daemon
+// starts, as a save moves one sent now (automation-rung.ts): the rung already holding exactly that list, or a new one
+// named after the automation. The settings are written first: a record whose own write then fails still holds its list,
+// runs on it, and finds the same rung at the next start. A record edited meanwhile is left to its own save, which moves
+// its list the same way, and one the ladder has no room for keeps its list and runs on it. Fires need not wait for it:
+// until its record is written, a wake runs on the list it still holds.
+export const moveOwnListsOntoRungs = async (services: Services): Promise<void> => {
+    const holding = (await services.automations.list()).filter((automation) => startsAgent(automation) && (automation.models?.length ?? 0) > 0);
+    for (const { runs: _runs, watch: _watch, ...record } of holding) {
+        let stored: Automation | undefined;
+        await versionedSettingsWrite(services, [settingsDocument.path], `Settings: automation ${record.id} moved onto a rung of the model ladder`, async () => {
+            const [settings, known] = await Promise.all([services.sandboxSettings.get(), servedModelRoles(services)]);
+            const move = rungMove(settings, known, record, record);
+            if (move.kind !== "placed" || move.setup === undefined) {
+                services.logger.warn({ automation: record.id }, "automation keeps its own models: the model ladder has no room for them");
+                return;
+            }
+            if (move.write !== undefined) {
+                await services.sandboxSettings.set({ ...settings, ...move.write });
+            }
+            stored = move.automation;
+        });
+        if (stored === undefined) {
+            continue;
+        }
+        await services.automations.upsertAt(stored, automationRevision(record)).catch((error: unknown) => {
+            if (!(error instanceof StaleRevision)) {
+                throw error;
+            }
+        });
+        services.logger.info({ automation: record.id }, "automation's own models moved onto a rung of the model ladder");
+    }
 };
 
 // What switching an automation on or off sets going: the first enabled listener automation materializes its gateway

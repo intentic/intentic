@@ -1,5 +1,16 @@
-import { isPresetSetup, type ModelSetup, presetPins, roleSetupId, type SetupSettings, storedSetup } from "@intentic/sandbox-contract/models/model-setups";
-import { type ModelRole, type ModelRoleSpec, PRESET_SETUPS, type PresetSetup } from "@intentic/sandbox-contract/models/model-roles";
+import {
+    freeSetupId,
+    isPresetSetup,
+    type ModelSetup,
+    placedJobs,
+    type PlacedJob,
+    presetPins,
+    roleSetupId,
+    type SetupSettings,
+    storedSetup,
+    withJobsPlaced,
+} from "@intentic/sandbox-contract/models/model-setups";
+import { type ModelRole, PRESET_SETUPS, type PresetSetup } from "@intentic/sandbox-contract/models/model-roles";
 import type { ModelPin } from "@intentic/sandbox-contract/schemas/agent";
 import { modelPinKey, type ModelSource, pinnedAccount } from "@intentic/sandbox-contract/models/model-pins";
 
@@ -9,7 +20,7 @@ import { modelPinKey, type ModelSource, pinnedAccount } from "@intentic/sandbox-
 // the sandbox's own and its extensions'.
 
 // A job as the page places it: its id and the setup it is suggested.
-export type PlacedJob = Pick<ModelRoleSpec, "id" | "setup">;
+export type { PlacedJob };
 
 export interface SetupView {
     readonly id: string;
@@ -74,11 +85,6 @@ export interface SetupsWrite {
 export interface NewSetup {
     readonly id: string;
     readonly write: SetupsWrite;
-}
-
-interface FreeId {
-    readonly id: string;
-    readonly n: number;
 }
 
 const replaced = (settings: SetupSettings, id: string, change: (setup: ModelSetup) => ModelSetup | undefined): ModelSetup[] => {
@@ -160,55 +166,20 @@ export const withSuggestedModels = (settings: SetupSettings, id: PresetSetup): S
     modelSetups: replaced(settings, id, ({ pins: _pins, ...setup }) => (setup.name === undefined ? undefined : setup)),
 });
 
-// The lowest free `setup-N`, so ids stay short and a deleted one's number is reused.
-const freeId = (settings: SetupSettings): FreeId => {
-    for (let n = 1; ; n += 1) {
-        if (storedSetup(settings, `setup-${n}`) === undefined) {
-            return { id: `setup-${n}`, n };
-        }
-    }
-};
-
 /** A new setup of the owner's, named by the caller (who knows the words), holding a copy of the models given. */
 export const withNewSetup = (settings: SetupSettings, name: (n: number) => string, pins: readonly ModelPin[]): NewSetup => {
-    const { id, n } = freeId(settings);
+    const { id, n } = freeSetupId(settings);
     return { id, write: { modelSetups: [...settings.modelSetups, { id, name: name(n), pins: [...pins] }] } };
-};
-
-// The map a placement starts from: as stored, or, in a sandbox that never placed its jobs, every job it knows on its
-// suggestion, written down now so placing one job leaves the rest where they ran. `known` is every job, switched-off
-// extensions' included, so their choices are not lost.
-const placedMap = (settings: SetupSettings, known: readonly PlacedJob[]): Record<string, string> =>
-    settings.roleSetups === undefined
-        ? Object.fromEntries(known.map((job) => [job.id, job.setup]))
-        : Object.fromEntries(Object.entries(settings.roleSetups).flatMap(([role, id]) => (id === undefined ? [] : [[role, id]])));
-
-const placing = (
-    settings: SetupSettings,
-    known: readonly PlacedJob[],
-    roles: readonly ModelRole[],
-    target: (role: ModelRole) => string | undefined,
-): Record<string, string> => {
-    const next = placedMap(settings, known);
-    for (const role of roles) {
-        const id = target(role);
-        if (id === undefined) {
-            delete next[role];
-        } else {
-            next[role] = id;
-        }
-    }
-    return next;
 };
 
 /** A job put on another setup, or (undefined) taken off every setup, back to running on nothing. */
 export const withJobOn = (settings: SetupSettings, known: readonly PlacedJob[], role: ModelRole, target: string | undefined): SetupsWrite => ({
-    roleSetups: placing(settings, known, [role], () => target),
+    roleSetups: withJobsPlaced(settings, known, [role], () => target),
 });
 
 /** Each of these jobs put on the preset suggested for it: the one press that sets a fresh sandbox going. */
 export const withSuggestedPlaces = (settings: SetupSettings, known: readonly PlacedJob[], roles: readonly PlacedJob[]): SetupsWrite => ({
-    roleSetups: placing(
+    roleSetups: withJobsPlaced(
         settings,
         known,
         roles.map((role) => role.id),
@@ -225,7 +196,7 @@ export const withJobOnNewSetup = (
     pins: readonly ModelPin[],
 ): SetupsWrite => {
     const { id, write } = withNewSetup(settings, name, pins);
-    return { ...write, roleSetups: placing(settings, known, [role], () => id) };
+    return { ...write, roleSetups: withJobsPlaced(settings, known, [role], () => id) };
 };
 
 /**
@@ -237,5 +208,5 @@ export const withoutSetup = (settings: SetupSettings, id: string): SetupsWrite =
     if (settings.roleSetups === undefined) {
         return { modelSetups };
     }
-    return { modelSetups, roleSetups: Object.fromEntries(Object.entries(placedMap(settings, [])).filter(([, target]) => target !== id)) };
+    return { modelSetups, roleSetups: Object.fromEntries(Object.entries(placedJobs(settings, [])).filter(([, target]) => target !== id)) };
 };

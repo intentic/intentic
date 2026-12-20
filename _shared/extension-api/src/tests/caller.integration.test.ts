@@ -1,6 +1,6 @@
 import type { ExtensionCallerIdentity } from "@intentic/sandbox-contract/extension-protocol";
-import type { ExtensionServerApi } from "./server.js";
-import { type FakeExtension, fakeExtensionApi } from "./testing.js";
+import type { ExtensionServerApi } from "../server.js";
+import { type FakeExtension, fakeExtensionApi } from "../testing.js";
 
 // Who a request into a backend comes from (`api.caller`), handed back to the daemon to act as them
 // (`api.daemon.asCaller`), and the public routes a backend serves (`api.publicRoutes.serve`), on the SDK's fake daemon,

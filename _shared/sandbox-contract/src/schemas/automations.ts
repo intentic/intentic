@@ -1,4 +1,5 @@
 // automations: scheduled agent wake-ups (.intentic/config/automations.json)
+import { MODEL_ROLE_ID_MAX } from "@intentic/extension-manifest";
 import { z } from "zod";
 import { AgentOriginSchema, ModelPinSchema } from "./agent.js";
 import { entryId } from "./internal.js";
@@ -383,24 +384,36 @@ export const AutomationSchema = z.object({
         .describe(
             "Narrow the woken turn to these tools. For one driven by an outside message this list is the real boundary, because prompt wording is only advice and an empty toolbox is not.",
         ),
-    // Ordered ladder (replaces separate agent/harness/model fields): an automation spends real money unwatched, so it must
-    // name what it spends rather than inherit a chat's default. Walked in order at fire time to the first rung that can
-    // start; each rung is a whole pin (provider+model+effort+harness together). Required for a new agent, the default
-    // target, and refused there at upsert when absent; a conversation target runs on that conversation's own model and a
-    // notification runs none, so neither needs one.
+    // (2026-12-20) An automation that starts a new agent is a job on Sandbox ▸ Agent ▸ Jobs (`automationJob`), placed on a
+    // rung of the model ladder like the sandbox's own jobs, so the models it spends are named once there and shared with
+    // every job on the rung, fallbacks and all. Where it is placed lives with the Jobs page's placements (`roleSetups`),
+    // not in this file: a save naming `setup` moves it there (automation-save.ts), and the list answers where it is now.
+    setup: z
+        .string()
+        .min(1)
+        .max(40)
+        .optional()
+        .describe(
+            "Which rung of the model ladder its new agents run on: `low`, `medium`, `high`, or a rung the owner made on Sandbox ▸ Agent ▸ Jobs. Its models are tried in order there, so a spent account does not stop the job, and editing the rung changes every job on it. Kept with that page's placements, not in this file: a save naming one puts the automation's job there, one naming none leaves it where it is, and a new automation saved with none goes on `medium`. The list answers the rung it is on now, absent while it is on none. Not used to continue a conversation, which runs on its own model, or to only notify.",
+        ),
+    // Until 2026-12-20 an automation named its own ordered list of models. A list sent now is moved onto a rung at save
+    // (one already holding exactly these models, or a new one named after the automation), and one stored before was
+    // moved at the sandbox's first start on this version (automations-store.ts automationModelsOntoRungsStep). A record
+    // still holding one, where the ladder had no room for another rung, runs on it as before.
     models: z
         .array(ModelPinSchema)
         .min(1)
         .max(10)
         .optional()
         .describe(
-            "Which models this automation may run on, best first. Required when it starts a new agent, and nothing is chosen for you: work that fires while nobody is watching spends a real allowance, so it names the models it spends rather than inheriting one. Tried in order, so a spent account does not silently stop the job. Not needed to continue a conversation, which runs on its own model, or to only notify.",
+            "Superseded by `setup`. A list of models sent with a save is moved onto a rung of the model ladder: the rung already holding exactly these models, or a new one named after the automation, and the automation runs there.",
         ),
-    // Absent means the daemon's pick: the account its conversation runs on for a continuing thread (moved off one that
-    // can no longer serve), else the sandbox's pick among those that can serve (the first to renew unless nearly out).
-    // Named, it is a pin, run whatever its state, so a refused account says so rather than being swapped; pinning
-    // matters more here than for a chat, since nobody is watching to notice a stuck one.
-    account: z.string().optional().describe("Which account pays for it."),
+    // Read only beside a list of its own (`models`), where it pins every entry of one provider to this account. On a rung
+    // an entry names its own account (ModelPinSchema `account`).
+    account: z
+        .string()
+        .optional()
+        .describe("Superseded by the rung's own entries, each of which may name the account that pays for it. Sent beside `models` naming one provider, it is kept on that rung's entries."),
     // Absent means the wake reaches no logged-in account at all, the strictest default here, since nobody is at the
     // composer when it fires. Posture only: what the wake may reach is `runAs`'s (docs/architecture/access.md).
     actsAs: entryId.optional().describe("Which role it speaks as. An unwatched turn naming none reaches no signed-in account at all."),
@@ -462,6 +475,40 @@ export const AutomationSchema = z.object({
         ),
 });
 export type Automation = z.infer<typeof AutomationSchema>;
+
+/** Whether its fires start a new agent (the default target), the one kind that spends models of its own. */
+export const startsAgent = (automation: Pick<Automation, "target">): boolean => (automation.target?.kind ?? "agent") === "agent";
+
+// (2026-12-20) THE JOB AN AUTOMATION'S NEW AGENTS RUN AS on Sandbox ▸ Agent ▸ Jobs, the id its rung is stored under
+// (`roleSetups`) and its turns name (`AgentTurn.job`). A job's id is lowercase words joined by dashes, at most
+// MODEL_ROLE_ID_MAX long; an automation's may be wider (capitals, underscores, sixty characters), so one that is not such
+// words already, or is too long, keeps a shortened slug and a digest of its whole id, which keeps it its own.
+export const AUTOMATION_JOB_PREFIX = "automation-";
+// Where an automation's job goes when nobody named a rung for it: what most automations need, as an extension's job is.
+export const AUTOMATION_JOB_SETUP = "medium";
+const JOB_WORDS = /^[a-z0-9]+(?:-[a-z0-9]+)*$/u;
+const SLUG_KEPT = 20;
+// FNV-1a over the id's UTF-16 units, in base 36: short, stable on every runtime, and no crypto module needed in a browser.
+const digestOf = (text: string): string => {
+    let hash = 0x81_1c_9d_c5;
+    for (let index = 0; index < text.length; index += 1) {
+        hash ^= text.charCodeAt(index);
+        hash = Math.imul(hash, 0x01_00_01_93) >>> 0;
+    }
+    return hash.toString(36);
+};
+export const automationJob = (id: string): string => {
+    if (JOB_WORDS.test(id) && AUTOMATION_JOB_PREFIX.length + id.length <= MODEL_ROLE_ID_MAX) {
+        return `${AUTOMATION_JOB_PREFIX}${id}`;
+    }
+    const slug = id
+        .toLowerCase()
+        .replaceAll(/[^a-z0-9]+/gu, "-")
+        .slice(0, SLUG_KEPT)
+        .replaceAll(/^-+|-+$/gu, "");
+    return `${AUTOMATION_JOB_PREFIX}${slug === "" ? "" : `${slug}-`}${digestOf(id)}`;
+};
+
 // A wake held for owner approval (automation-holds/<id>.json on the history volume); snapshots the trigger payload so an approved
 // run replays exactly what fired, even across a daemon restart.
 export const AutomationApprovalSchema = z.object({

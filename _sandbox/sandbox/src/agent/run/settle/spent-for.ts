@@ -1,4 +1,5 @@
 import { coreModelRole } from "@intentic/sandbox-contract/models/model-roles";
+import { AUTOMATION_JOB_PREFIX } from "@intentic/sandbox-contract/schemas/automations";
 import type { AgentTurn } from "@intentic/sandbox-contract/schemas/agent";
 import type { ExtensionHost } from "../../../capabilities/extension-inventory/installed-extensions.js";
 import type { Services } from "../../../composition.js";
@@ -9,8 +10,9 @@ import { declaredModelRoles } from "../../models/declared-roles.js";
 // what each job and each extension spent. The job is the one routing reads (turn-routing.ts). The extension is the one
 // that opened its conversation at POST /agent (extension-conversations.ts), else, for a run whose job an extension
 // declares (`contributes.modelRoles`), that extension: main's fix agent runs the pipelines extension's `pipeline-fix`
-// without the extension having opened anything. The sandbox's own jobs are nobody's. A record that cannot be read names
-// none: it costs the row its attribution, never the turn its settle.
+// without the extension having opened anything. The sandbox's own jobs are nobody's, an automation's among them
+// (`automation-<id>`, which no extension declares). A record that cannot be read names none: it costs the row its
+// attribution, never the turn its settle.
 
 export type SpentForDeps = ExtensionHost & Pick<Services, "logger">;
 
@@ -23,7 +25,7 @@ export const extensionSpentFor = async (services: SpentForDeps, turn: Pick<Agent
     const job = jobOf(turn);
     try {
         const opened = conversationId === undefined ? undefined : await extensionThatStarted(services.config.historyRoot, conversationId);
-        if (opened !== undefined || job === undefined || coreModelRole(job) !== undefined) {
+        if (opened !== undefined || job === undefined || coreModelRole(job) !== undefined || job.startsWith(AUTOMATION_JOB_PREFIX)) {
             return opened;
         }
         return (await declaredModelRoles(services)).find((role) => role.id === job)?.extension;

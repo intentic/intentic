@@ -1,6 +1,9 @@
 import { extensionIdOf } from "@intentic/extension-manifest";
 import { contributedModelRole, coreModelRole, coreModelRoleEntries, type ModelRole, type ModelRoleEntry, type PresetSetup } from "@intentic/sandbox-contract/models/model-roles";
+import { oneLine } from "@intentic/base/one-line";
+import { type Automation, AUTOMATION_JOB_SETUP, automationJob, startsAgent } from "@intentic/sandbox-contract/schemas/automations";
 import { installedExtensions, type ExtensionHost, type InstalledExtension } from "../../capabilities/extension-inventory/installed-extensions.js";
+import type { Services } from "../../composition.js";
 
 // (2026-11-26) THE JOBS A MODEL SETUP CAN BE CHOSEN FOR: the sandbox's own (the contract's table), then the jobs each
 // installed extension declares (`contributes.modelRoles`), read off the inventory as the watch kinds are. The settings page
@@ -26,10 +29,69 @@ export const modelRolesOf = (installed: readonly InstalledExtension[]): ModelRol
 
 export const declaredModelRoles = async (host: ExtensionHost): Promise<ModelRoleEntry[]> => modelRolesOf(await installedExtensions(host));
 
+// (2026-12-20) AN AUTOMATION THAT STARTS A NEW AGENT IS A JOB too, listed after the sandbox's own and the extensions' and
+// placed on a rung of the model ladder like them, so it runs on that rung's models in order, sharing its fallbacks with
+// every job there. Until then each automation named its own list of models, which nobody saw beside the rest and which
+// went stale one automation at a time.
+
+// The Automations extension, which lists and edits them: the page marks a job by the extension it belongs to.
+export const AUTOMATIONS_EXTENSION = "intentic.automations";
+
+// The first line of what it is told, when it carries no note of its own: what the chip's panel says it does.
+const BLURB_MAX = 200;
+const blurbOf = (automation: Pick<Automation, "note" | "prompt">): string => {
+    const line = (automation.note ?? automation.prompt).split("\n").find((text) => text.trim() !== "") ?? automation.prompt;
+    return oneLine(line, BLURB_MAX);
+};
+
+type JobOf = Pick<Automation, "id" | "note" | "prompt" | "target">;
+
+/** The job one automation's new agents run as, as the Jobs page lists it; undefined for one that starts none. */
+export const automationModelRole = (automation: JobOf): ModelRoleEntry | undefined =>
+    startsAgent(automation)
+        ? {
+              id: automationJob(automation.id),
+              label: automation.id,
+              blurb: blurbOf(automation),
+              kind: "run",
+              icon: "clock",
+              setup: AUTOMATION_JOB_SETUP,
+              extension: AUTOMATIONS_EXTENSION,
+              enabled: true,
+          }
+        : undefined;
+
+/**
+ * Every job, as served: the sandbox's own and its extensions' first, then one per automation that starts a new agent. An
+ * id already taken keeps its holder, so an automation can never move a job it does not own.
+ */
+export const withAutomationJobs = (roles: readonly ModelRoleEntry[], automations: readonly JobOf[]): ModelRoleEntry[] => {
+    const taken = new Set(roles.map((role) => role.id));
+    const jobs = automations.flatMap((automation) => {
+        const job = automationModelRole(automation);
+        if (job === undefined || taken.has(job.id)) {
+            return [];
+        }
+        taken.add(job.id);
+        return [job];
+    });
+    return [...roles, ...jobs];
+};
+
+// What a job is read against: the installed extensions, and the automations.
+export type JobsHost = ExtensionHost & Pick<Services, "automations">;
+
+/** Every job the Jobs page places: the declared ones, then one per automation that starts a new agent. */
+export const servedModelRoles = async (host: JobsHost): Promise<ModelRoleEntry[]> => {
+    const declared = await declaredModelRoles(host);
+    return withAutomationJobs(declared, await host.automations.list());
+};
+
 /**
  * The setup a job is suggested, by id: the sandbox's own job's from its table, an extension's from its declaration, or
  * undefined for a job nobody declares. An inventory that cannot be read suggests nothing rather than failing the run,
- * which then opens on its caller's model as a run on no setup does; `unread` hears why.
+ * which then opens on its caller's model as a run on no setup does; `unread` hears why. An automation's job is never
+ * asked here: its fire walks its rung itself (automations/fire/wake-model.ts).
  */
 export const declaredSuggestion = async (host: ExtensionHost, role: ModelRole, unread: (error: Error) => void): Promise<PresetSetup | undefined> => {
     const own = coreModelRole(role);

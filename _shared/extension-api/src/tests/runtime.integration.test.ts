@@ -4,9 +4,9 @@ import { join } from "node:path";
 import { rename } from "@intentic/sandbox-contract/documents";
 import { waitFor } from "@intentic/testing/bun";
 import { z } from "zod";
-import { connectExtensionProcess } from "./runtime.js";
-import type { ExtensionServerApi, ServerActivation, StoredJson } from "./server.js";
-import { type FakeExtension, fakeExtensionApi } from "./testing.js";
+import { connectExtensionProcess } from "../runtime.js";
+import type { ExtensionServerApi, ServerActivation, StoredJson } from "../server.js";
+import { type FakeExtension, fakeExtensionApi } from "../testing.js";
 
 // The backend api as a server bundle and a process both get it (runtime.ts), driven through the SDK's own fake daemon
 // (testing.ts), which judges every call by the reach rule the daemon's grant applies.

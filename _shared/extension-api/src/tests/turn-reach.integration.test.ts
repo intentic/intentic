@@ -1,6 +1,6 @@
 import { waitFor } from "@intentic/testing/bun";
-import type { ExtensionServerApi, JobSpec, RunningJob, ToolCallContext, ToolCallGrants, ToolDefinition } from "./server.js";
-import { type FakeExtension, fakeExtensionApi } from "./testing.js";
+import type { ExtensionServerApi, JobSpec, RunningJob, ToolCallContext, ToolCallGrants, ToolDefinition } from "../server.js";
+import { type FakeExtension, fakeExtensionApi } from "../testing.js";
 
 // (2026-11-26) What an extension's tools do with the turn calling them (turn-reach.ts), through the SDK's fake daemon
 // (testing.ts), which judges each call as the daemon's turn doors do: the declared power, a live ticket, and the grants

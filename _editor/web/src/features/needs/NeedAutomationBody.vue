@@ -1,6 +1,17 @@
 <!-- An automation need's own answer: what would be saved and switched on, said in plain words, then approved whole. -->
 <script setup lang="ts">
-import { type Automation, BUILT_IN_WATCH_KINDS, isUrlSource, type Trigger, type WatchSource, watchSentence } from "@intentic/sandbox-contract/schemas/automations";
+import {
+    type Automation,
+    AUTOMATION_JOB_SETUP,
+    BUILT_IN_WATCH_KINDS,
+    isUrlSource,
+    startsAgent,
+    type Trigger,
+    type WatchSource,
+    watchSentence,
+} from "@intentic/sandbox-contract/schemas/automations";
+import { isPresetSetup, presetPins, storedSetup } from "@intentic/sandbox-contract/models/model-setups";
+import type { PresetSetup } from "@intentic/sandbox-contract/models/model-roles";
 import type { AutomationNeed, Need } from "@intentic/sandbox-contract/schemas/needs";
 import { Code, Icon, Notice, ui } from "@intentic/ui";
 import { formatDateTime } from "@intentic/ui/format";
@@ -12,6 +23,8 @@ import ChatDecisionButton from "../../components/ChatDecisionButton.vue";
 import { useNeedAnswer } from "./needAnswer";
 import { useNeeds } from "../../models/needs/useNeeds";
 import { roleLabel } from "../../models/sandbox/roles/builtInRoles";
+import { readConnectedCatalogs, roleSources } from "../../models/providers/roleModel";
+import { useSandboxSettings } from "../../models/sandbox/useSandboxSettings";
 
 const t = useT();
 
@@ -77,7 +90,7 @@ const sourceWords = (source: WatchSource): string => {
     return watchSentence(props.subject.watchKind ?? BUILT_IN_WATCH_KINDS.find((kind) => kind.id === source.kind), source);
 };
 
-// What a passing check sets off; a new agent names the models it would spend, best first.
+// What a passing check sets off; where a new agent runs is its rung's (rungWords).
 const thenWords = computed<string>(() => {
     const target = automation.value.target;
     if (target?.kind === `conversation`) {
@@ -88,6 +101,36 @@ const thenWords = computed<string>(() => {
     }
     return target?.kind === `notify` ? t(`needs.automation.notify`) : t(`needs.automation.agent`);
 });
+
+// (2026-12-20) Where a new agent it starts runs: its job's rung of the model ladder (Sandbox ▸ Agent ▸ Jobs), the one it
+// names or, for a new automation naming none, Medium, by the rung's name and the model it tries first. A list of models
+// sent instead is said as sent, since approving puts exactly those on a rung of their own. One that replaces an
+// automation and names no rung stays where the Jobs page has it.
+const { settings } = useSandboxSettings();
+const PRESET_NAMES = {
+    low: () => t(`sandbox.agentModels.presets.low`),
+    medium: () => t(`sandbox.agentModels.presets.medium`),
+    high: () => t(`sandbox.agentModels.presets.high`),
+} as const satisfies Record<PresetSetup, () => string>;
+const rungWords = (it: Automation): string | undefined => {
+    if (!startsAgent(it)) {
+        return undefined;
+    }
+    if (it.setup === undefined && it.models !== undefined && it.models.length > 0) {
+        return t(`needs.automation.ownRung`, { models: it.models.map((pin) => modelLabelFor(pin.provider, pin.model)).join(`, `) });
+    }
+    if (it.setup === undefined && props.subject.replaces === true) {
+        return t(`needs.automation.rungKept`);
+    }
+    const id = it.setup ?? AUTOMATION_JOB_SETUP;
+    const stored = storedSetup({ modelSetups: settings.value?.modelSetups ?? [] }, id);
+    const name = stored?.name ?? (isPresetSetup(id) ? PRESET_NAMES[id]() : id);
+    if (stored?.pins === undefined && isPresetSetup(id)) {
+        readConnectedCatalogs();
+    }
+    const [first] = stored?.pins ?? (isPresetSetup(id) ? presetPins(id, roleSources.value) : []);
+    return first === undefined ? name : t(`needs.automation.rungFirst`, { rung: name, model: modelLabelFor(first.provider, first.model) });
+};
 
 // Who its wakes act as, by name: the role cards live in the sandbox feature, which this one may not reach
 // (editor-boundaries), so a card is its id. Said for every wake that starts an agent, since naming none is a choice too:
@@ -137,7 +180,7 @@ const facts = computed<readonly { key: string; label: string; value: string; mon
                 ? undefined
                 : t(`needs.automation.at`, { date: formatDateTime(it.expiresAt) });
     const role = runsAs(it);
-    const models = (it.target === undefined || it.target.kind === `agent`) && it.models !== undefined ? it.models : [];
+    const rung = rungWords(it);
     return [
         { key: `name`, label: t(`needs.automation.name`), value: it.id, mono: true },
         ...(it.note === undefined ? [] : [{ key: `for`, label: t(`needs.automation.for`), value: it.note }]),
@@ -169,15 +212,7 @@ const facts = computed<readonly { key: string; label: string; value: string; mon
             : []),
         ...(ends === undefined ? [] : [{ key: `ends`, label: t(`needs.automation.ends`), value: ends }]),
         { key: `then`, label: t(`needs.automation.then`), value: thenWords.value },
-        ...(models.length === 0
-            ? []
-            : [
-                  {
-                      key: `models`,
-                      label: t(`needs.automation.runsOn`),
-                      value: models.map((pin) => modelLabelFor(pin.provider, pin.model)).join(`, `),
-                  },
-              ]),
+        ...(rung === undefined ? [] : [{ key: `rung`, label: t(`needs.automation.runsOn`), value: rung }]),
         ...(role === undefined ? [] : [{ key: `role`, label: t(`needs.automation.runsAs`), value: role }]),
         ...(it.requireApproval === true ? [{ key: `approval`, label: t(`needs.automation.approval`), value: t(`needs.automation.heldForYou`) }] : []),
     ];

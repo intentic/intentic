@@ -132,6 +132,83 @@ export const rolePins = (
     suggested: PresetSetup | undefined = coreSuggestion(role),
 ): readonly ModelPin[] => ladderPins(roleLadder(settings, role, suggested), sources);
 
+// A job as a placement reads it: its id and the preset it is suggested.
+export type PlacedJob = Pick<ModelRoleSpec, "id" | "setup">;
+
+/**
+ * The map a placement starts from: as stored, or, in a sandbox that never placed its jobs, every job it knows on its
+ * suggestion, written down now so placing one job leaves the rest where they ran. `known` is every job, switched-off
+ * extensions' included, so their choices are not lost.
+ */
+export const placedJobs = (settings: Pick<SetupSettings, "roleSetups">, known: readonly PlacedJob[]): Record<ModelRole, string> =>
+    settings.roleSetups === undefined
+        ? Object.fromEntries(known.map((job) => [job.id, job.setup]))
+        : Object.fromEntries(Object.entries(settings.roleSetups).flatMap(([role, id]) => (id === undefined ? [] : [[role, id]])));
+
+/** The map with these jobs moved: each onto the setup `target` names, or (undefined) off every setup. */
+export const withJobsPlaced = (
+    settings: Pick<SetupSettings, "roleSetups">,
+    known: readonly PlacedJob[],
+    roles: readonly ModelRole[],
+    target: (role: ModelRole) => string | undefined,
+): Record<ModelRole, string> => {
+    const next = placedJobs(settings, known);
+    for (const role of roles) {
+        const id = target(role);
+        if (id === undefined) {
+            delete next[role];
+        } else {
+            next[role] = id;
+        }
+    }
+    return next;
+};
+
+// Two lists are the same ladder when every entry names the same model run the same way, in the same order.
+const pinsKey = (pins: readonly ModelPin[]): string =>
+    JSON.stringify(pins.map((pin) => Object.fromEntries(Object.entries(pin).filter(([, value]) => value !== undefined).toSorted(([a], [b]) => a.localeCompare(b)))));
+
+/** Whether two lists are the same ladder: the same models, run the same way, in the same order. */
+export const samePins = (a: readonly ModelPin[], b: readonly ModelPin[]): boolean => pinsKey(a) === pinsKey(b);
+
+// The lowest free `setup-N`, so ids stay short and a deleted one's number is reused: the Jobs page names its own the same way.
+export interface FreeSetupId {
+    readonly id: string;
+    readonly n: number;
+}
+export const freeSetupId = (settings: Pick<SetupSettings, "modelSetups">): FreeSetupId => {
+    for (let n = 1; ; n += 1) {
+        if (storedSetup(settings, `setup-${n}`) === undefined) {
+            return { id: `setup-${n}`, n };
+        }
+    }
+};
+
+// How many setups settings may hold (SandboxSettingsSchema `modelSetups`).
+export const MODEL_SETUPS_MAX = 20;
+
+/**
+ * The setup a list of models written somewhere else moves onto (2026-12-20, an automation's own list): the stored setup
+ * already holding exactly that list, or a new one named `name` holding it. Undefined when a new one is needed and the
+ * settings hold as many as they may.
+ */
+export interface SetupForPins {
+    readonly id: string;
+    readonly modelSetups: readonly ModelSetup[];
+}
+export const setupForPins = (settings: Pick<SetupSettings, "modelSetups">, pins: readonly ModelPin[], name: string): SetupForPins | undefined => {
+    const key = pinsKey(pins);
+    const same = settings.modelSetups.find((setup) => setup.pins !== undefined && setup.pins.length > 0 && pinsKey(setup.pins) === key);
+    if (same !== undefined) {
+        return { id: same.id, modelSetups: settings.modelSetups };
+    }
+    if (settings.modelSetups.length >= MODEL_SETUPS_MAX) {
+        return undefined;
+    }
+    const { id } = freeSetupId(settings);
+    return { id, modelSetups: [...settings.modelSetups, { id, name: name.trim().slice(0, 40), pins: [...pins] }] };
+};
+
 // Setups made from per-job lists: every job that held a list is placed, so the map holds a setup for each it names.
 export interface RoleListSetups {
     readonly modelSetups: ModelSetup[];

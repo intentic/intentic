@@ -18,6 +18,7 @@ export * from "./host.js";
 export * from "./session/inbox.js";
 export * from "./session/asks.js";
 export * from "./loaded.js";
+export * from "./model-rungs.js";
 export * from "./session/notify.js";
 export * from "./session/operations.js";
 export * from "./session/rebase.js";

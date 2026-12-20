@@ -15,6 +15,7 @@ import type { OrpcContext } from "../app-env.js";
 import { testConfig } from "../env.config.testing.js";
 import { readWorkspaceFile } from "../workspace/files/workspace-files.js";
 import { createAutomationsRoutes } from "./automations.routes.js";
+import { moveOwnListsOntoRungs } from "./automation-save.js";
 import { automationRevision, fileAutomationsStore } from "./automations-store.js";
 import { installWatchKinds } from "./watch/watch-kinds.testing.js";
 
@@ -28,13 +29,24 @@ const fakeServices = (root: string): Services =>
 
 const context: OrpcContext = { headers: new Headers(), method: "POST", url: "/automations" };
 
+// A new agent runs on its job's rung of the model ladder (automation-rung.ts): a fixture names none, so it goes on Medium.
 const automation = (id: string, trigger: Automation["trigger"]): Automation => ({
     id,
     trigger,
     prompt: `wake:${id}`,
-    models: [{ provider: "claude", model: "claude-sonnet-4-6" }],
     enabled: true,
 });
+
+// Settings that keep what is written: a save places its automation's job there (`roleSetups`).
+const heldSettings = (initial: Record<string, unknown> = {}): Services["sandboxSettings"] => {
+    let held = SandboxSettingsSchema.parse(initial);
+    return unstubbed<Services["sandboxSettings"]>("sandboxSettings", {
+        get: async () => held,
+        set: async (next) => {
+            held = next;
+        },
+    });
+};
 
 // A schedule's promise is a wall clock, not an epoch: the epoch moves with the date, "20:43 in Warsaw" does not.
 const wallClockIn = (tz: string, at: number): string =>
@@ -66,7 +78,7 @@ const catalogServices = (root: string, overrides: Partial<Services> = {}): Servi
         capabilities: unstubbed<Services["capabilities"]>("capabilities", { list: async (): Promise<Capability[]> => [] }),
         // Read by the cron half of upsert: "has a next run" is only answerable against a clock, so the route resolves
         // the zone the schedule would fire in before judging it.
-        sandboxSettings: unstubbed<Services["sandboxSettings"]>("sandboxSettings", { get: async () => SandboxSettingsSchema.parse({}) }),
+        sandboxSettings: heldSettings(),
         guardrails: guardrailsAt(),
         config: { ...testConfig, extensionsDir: join(root, "extensions") },
         // Reached only once a write gets PAST the refusals: a stored automation has its door reconciled, and the
@@ -326,19 +338,143 @@ test("a watch is refused two checks at once, a change with nothing to compare, a
     expect((await services.automations.list()).map((stored) => stored.id)).toEqual(["vague"]);
 });
 
-test("a new agent needs a model, a conversation target needs its conversation, and either other target needs no model", async () => {
+test("a conversation target needs its conversation, and neither it nor a notification is placed on a rung", async () => {
     const root = mkdtempSync(join(tmpdir(), "routes-"));
     await installWatchKinds(join(root, "extensions"));
     const services = watchServices(root, ["rapid-ridge"]);
     const routes = createAutomationsRoutes(services);
-    const { models: _models, ...modelless } = watching("bun", { source: { kind: "npm", package: "bun", range: ">=1.4.3" }, until: "first-fire" });
-    await expect(call(routes.upsert, modelless, { context })).rejects.toThrow(/needs a model/);
-    await expect(call(routes.upsert, { ...modelless, target: { kind: "conversation", conversationId: "gone" } }, { context })).rejects.toThrow(
+    const bun = watching("bun", { source: { kind: "npm", package: "bun", range: ">=1.4.3" }, until: "first-fire" });
+    await expect(call(routes.upsert, { ...bun, target: { kind: "conversation", conversationId: "gone" } }, { context })).rejects.toThrow(
         /no conversation gone/,
     );
-    await call(routes.upsert, { ...modelless, target: { kind: "conversation", conversationId: "rapid-ridge" } }, { context });
-    await call(routes.upsert, { ...modelless, id: "bun-notify", target: { kind: "notify" } }, { context });
+    await call(routes.upsert, { ...bun, target: { kind: "conversation", conversationId: "rapid-ridge" }, setup: "high" }, { context });
+    await call(routes.upsert, { ...bun, id: "bun-notify", target: { kind: "notify" } }, { context });
     expect((await services.automations.list()).map((saved) => saved.id).toSorted()).toEqual(["bun", "bun-notify"]);
+    expect((await services.automations.get("bun"))?.setup).toBeUndefined();
+    expect((await services.sandboxSettings.get()).roleSetups).toBeUndefined();
+});
+
+// (2026-12-20) A new agent runs on its job's rung of the model ladder, kept with the Jobs page's placements, never in
+// the automation's own record (automation-rung.ts).
+describe("where a new agent runs", () => {
+    const nightly = automation("nightly", { kind: "schedule", cron: "0 3 * * *" });
+    const listedSetup = async (routes: ReturnType<typeof createAutomationsRoutes>, id = "nightly") =>
+        (await call(routes.list, undefined, { context })).automations.find((entry) => entry.id === id)?.setup;
+
+    test("is Medium for a new one naming no rung, without writing a placement a sandbox that never placed its jobs reads anyway", async () => {
+        const services = catalogServices(mkdtempSync(join(tmpdir(), "routes-")));
+        const routes = createAutomationsRoutes(services);
+        await call(routes.upsert, nightly, { context });
+        expect(await listedSetup(routes)).toBe("medium");
+        expect((await services.sandboxSettings.get()).roleSetups).toBeUndefined();
+    });
+
+    test("is the rung a save names, written beside every other job's place, and the list reads it back", async () => {
+        const services = catalogServices(mkdtempSync(join(tmpdir(), "routes-")));
+        const routes = createAutomationsRoutes(services);
+        await call(routes.upsert, { ...nightly, setup: "high" }, { context });
+        expect(await listedSetup(routes)).toBe("high");
+        const { roleSetups } = await services.sandboxSettings.get();
+        expect(roleSetups?.["automation-nightly"]).toBe("high");
+        // The sandbox's own jobs are written down where they ran, so placing this one moved nothing else.
+        expect(roleSetups?.["commit-message"]).toBe("low");
+        expect((await services.automations.get("nightly"))?.setup).toBeUndefined();
+        // An edit naming none leaves it where the Jobs page has it.
+        await call(routes.upsert, { ...nightly, prompt: "sweep twice" }, { context });
+        expect(await listedSetup(routes)).toBe("high");
+    });
+
+    test("refuses a rung that is not there", async () => {
+        const services = catalogServices(mkdtempSync(join(tmpdir(), "routes-")));
+        const routes = createAutomationsRoutes(services);
+        await expect(call(routes.upsert, { ...nightly, setup: "setup-9" }, { context })).rejects.toThrow(/no rung of the model ladder called "setup-9"/);
+        expect(await services.automations.get("nightly")).toBeUndefined();
+    });
+
+    test("stays on none for one the Jobs page took off every rung, until a save names one", async () => {
+        const services = catalogServices(mkdtempSync(join(tmpdir(), "routes-")), { sandboxSettings: heldSettings({ roleSetups: { "commit-message": "low" } }) });
+        const routes = createAutomationsRoutes(services);
+        await services.automations.upsert(nightly);
+        await call(routes.upsert, { ...nightly, prompt: "sweep twice" }, { context });
+        expect(await listedSetup(routes)).toBeUndefined();
+        await call(routes.upsert, { ...nightly, setup: "low" }, { context });
+        expect(await listedSetup(routes)).toBe("low");
+    });
+
+    test("is the rung already holding a list of models a save sends, or a new one named for the automation, and the record keeps neither list nor account", async () => {
+        const opus = { provider: "claude" as const, model: "claude-opus-5-5", effort: "high" };
+        const devin = { provider: "devin" as const, model: "swe-2-flash-medium" };
+        const services = catalogServices(mkdtempSync(join(tmpdir(), "routes-")), {
+            sandboxSettings: heldSettings({ modelSetups: [{ id: "high", pins: [opus] }], roleSetups: { "commit-message": "low" } }),
+        });
+        const routes = createAutomationsRoutes(services);
+        await call(routes.upsert, { ...nightly, models: [opus] }, { context });
+        expect(await listedSetup(routes)).toBe("high");
+        await call(routes.upsert, { ...automation("x-grow", { kind: "schedule", cron: "0 9 * * *" }), models: [devin], account: "devin-2" }, { context });
+        expect(await listedSetup(routes, "x-grow")).toBe("setup-1");
+        expect((await services.sandboxSettings.get()).modelSetups.at(-1)).toEqual({ id: "setup-1", name: "x-grow", pins: [{ ...devin, account: "devin-2" }] });
+        const stored = await services.automations.get("x-grow");
+        expect(stored?.models).toBeUndefined();
+        expect(stored?.account).toBeUndefined();
+    });
+
+    test("is, for a list stored before rungs, the rung the daemon's start moves it onto, once", async () => {
+        const opus = { provider: "claude" as const, model: "claude-opus-5-5", effort: "high" };
+        const devin = { provider: "devin" as const, model: "swe-2-flash-medium" };
+        const services = catalogServices(mkdtempSync(join(tmpdir(), "routes-")), {
+            sandboxSettings: heldSettings({ modelSetups: [{ id: "high", pins: [opus] }] }),
+            logger: unstubbed<Services["logger"]>("logger", { warn: () => {}, info: () => {} }),
+        });
+        await services.automations.upsert({ ...nightly, models: [opus] });
+        await services.automations.upsert({ ...automation("x-grow", { kind: "schedule", cron: "0 9 * * *" }), models: [devin, opus] });
+        await services.automations.upsert({ ...automation("ping", { kind: "schedule", cron: "0 9 * * *" }), target: { kind: "notify" }, models: [devin] });
+        await moveOwnListsOntoRungs(services);
+        const routes = createAutomationsRoutes(services);
+        expect(await listedSetup(routes)).toBe("high");
+        expect(await listedSetup(routes, "x-grow")).toBe("setup-1");
+        const settings = await services.sandboxSettings.get();
+        expect(settings.modelSetups.at(-1)).toEqual({ id: "setup-1", name: "x-grow", pins: [devin, opus] });
+        // Placing them wrote every other job down where it ran.
+        expect(settings.roleSetups?.["commit-message"]).toBe("low");
+        expect((await services.automations.get("x-grow"))?.models).toBeUndefined();
+        // One that starts no agent spends no models of its own, and is left as it was.
+        expect((await services.automations.get("ping"))?.models).toEqual([devin]);
+        await moveOwnListsOntoRungs(services);
+        expect((await services.sandboxSettings.get()).modelSetups).toHaveLength(2);
+    });
+
+    test("is, while the ladder has no room, the list it already runs on: an edit of something else keeps it, a new list is refused", async () => {
+        const opus = { provider: "claude" as const, model: "claude-opus-5-5", effort: "high" };
+        const devin = { provider: "devin" as const, model: "swe-2-flash-medium" };
+        const full = Array.from({ length: 20 }, (_, index) => ({ id: `setup-${String(index + 1)}`, pins: [{ ...opus, effort: `e${String(index)}` }] }));
+        const services = catalogServices(mkdtempSync(join(tmpdir(), "routes-")), {
+            sandboxSettings: heldSettings({ modelSetups: full, roleSetups: {} }),
+            logger: unstubbed<Services["logger"]>("logger", { warn: () => {}, info: () => {} }),
+        });
+        await services.automations.upsert({ ...nightly, models: [devin], account: "devin-2" });
+        await moveOwnListsOntoRungs(services);
+        expect((await services.automations.get("nightly"))?.models).toEqual([devin]);
+        const routes = createAutomationsRoutes(services);
+        await call(routes.upsert, { ...nightly, prompt: "sweep twice", models: [devin], account: "devin-2" }, { context });
+        const kept = await services.automations.get("nightly");
+        expect([kept?.prompt, kept?.models, kept?.account]).toEqual(["sweep twice", [devin], "devin-2"]);
+        expect(await listedSetup(routes)).toBeUndefined();
+        await expect(call(routes.upsert, { ...nightly, models: [devin, opus] }, { context })).rejects.toThrow(/already has 20 rungs/);
+        // Naming a rung moves it there, and the list goes.
+        await call(routes.upsert, { ...nightly, setup: "setup-3" }, { context });
+        expect(await listedSetup(routes)).toBe("setup-3");
+        expect((await services.automations.get("nightly"))?.models).toBeUndefined();
+        expect((await services.sandboxSettings.get()).modelSetups).toHaveLength(20);
+    });
+
+    test("is forgotten with the automation", async () => {
+        const services = catalogServices(mkdtempSync(join(tmpdir(), "routes-")), { sandboxSettings: heldSettings({ roleSetups: {} }) });
+        const routes = createAutomationsRoutes(services);
+        await call(routes.upsert, { ...nightly, setup: "high" }, { context });
+        expect((await services.sandboxSettings.get()).roleSetups).toEqual({ "automation-nightly": "high" });
+        await call(routes.remove, { id: "nightly" }, { context });
+        expect((await services.sandboxSettings.get()).roleSetups).toEqual({});
+    });
 });
 
 test("an automation that listens for messages only ever starts an agent", async () => {

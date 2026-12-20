@@ -1,7 +1,5 @@
 <script setup lang="ts">
 import type { SenderSeen } from "@intentic/sandbox-contract/schemas/automations";
-import type { ModelPin } from "@intentic/sandbox-contract/schemas/agent";
-import { canonicalHarness, loopLabel } from "@intentic/sandbox-contract/models/agent-catalog";
 import {
     Button,
     Icon,
@@ -27,6 +25,7 @@ import { type AutomationFormState, type SenderRuleDraft, splitIds, type TargetKi
 import { t } from "./i18n.js";
 import ServicePicker from "./service/ServicePicker.vue";
 import { useRoleOptions } from "./role/roleOptions";
+import { modelsLine, rungChoices } from "./properties/rungWords";
 
 // Shared create/edit fields use useAutomationForm, with content-sized When, Then and Runs as steps in a label rail.
 
@@ -49,14 +48,13 @@ const {
     markTouched,
     nameError,
     promptError,
-    modelsError,
     sendersOffered,
     addSenderRule,
     removeSenderRule,
     sendersError,
     targetsOffered,
     effectiveTarget,
-    needsModels,
+    startsAgent,
     retireOffered,
     expiresAt,
     expiresError,
@@ -112,118 +110,20 @@ const promptField = ref<InstanceType<typeof ProseField>>();
 const promptInput = computed(() => promptField.value?.field);
 defineExpose({ nameInput, promptInput });
 
-// An ordered ladder of picks, walked at fire time; row 1 is preferred, the rest catch it when that account has nothing
-// left. No longer defaultable: `modelsError` requires at least one.
-const rungs = computed(() =>
-    form.models.map((pin) => {
-        const described = host().models.describe({
-            provider: pin.provider,
-            model: pin.model,
-            // Shown only while the account is unambiguous (`accountPinnable`).
-            ...(accountPinnable.value && form.account !== `` ? { account: form.account } : {}),
-            ...(pin.harness !== undefined ? { harness: pin.harness } : {}),
-            ...(pin.effort !== undefined ? { effort: pin.effort } : {}),
-        });
-        return [described.label, loopWord(pin), described.accountLabel].filter((part) => part !== undefined && part !== ``).join(` · `);
-    }),
-);
-
-// A rung's loop is chosen in the shell's picker with the rest of the pick; the row names it only where it isn't the
-// provider's default, since the same model through another loop is another run.
-const loopWord = (pin: ModelPin): string | undefined => {
-    const harness = canonicalHarness(pin.provider, pin.harness);
-    return harness === `native` ? undefined : loopLabel(pin.provider, harness);
-};
-
-// An account id only means something beside its own provider, so it can only be pinned while every rung agrees on one;
-// crossing providers clears it, falling back to the sandbox's own pick among the connected accounts, same as the scheduler.
-const accountPinnable = computed(() => new Set(form.models.map((pin) => pin.provider)).size <= 1);
-
-// A function ref, not one shared element, since the picker anchors to whichever row opened it (popover or sheet; the
-// host decides). Slot `form.models.length` anchors the add button.
-const rungEls = new Map<number, HTMLElement>();
-const bindRung = (index: number, el: unknown): void => {
-    if (el instanceof HTMLElement) {
-        rungEls.set(index, el);
-    } else {
-        rungEls.delete(index);
-    }
-};
-
-/* WHERE THE PICKER OPENS FROM: the rung being edited, or an empty selection for the slot past the end. */
-const pickerOptions = (anchor: HTMLElement, current: ModelPin | undefined) => {
-    // Blank provider and model are what "nothing chosen yet" looks like to the picker, which is the state the
-    // add button opens in; an existing rung opens on itself.
-    const { provider = ``, model = ``, harness, effort, thinking, fast } = current ?? {};
-    return {
-        anchor,
-        provider,
-        model,
-        ...(accountPinnable.value && form.account !== `` ? { account: form.account } : {}),
-        ...(harness !== undefined ? { harness } : {}),
-        ...(effort !== undefined ? { effort } : {}),
-        ...(thinking !== undefined ? { thinking } : {}),
-        ...(fast !== undefined ? { fast } : {}),
-        chooseRun: true,
-    };
-};
-
-// A pick as a stored rung. Absent stays absent, never an invented default: a knob the owner did not touch is one
-// the model answers for itself, which is the contract every other reader of a pin keeps.
-const pinOf = (picked: {
-    provider: string;
-    model: string;
-    effort?: string | undefined;
-    harness?: string | undefined;
-    thinking?: boolean | undefined;
-    fast?: boolean | undefined;
-}): ModelPin => ({
-    provider: picked.provider,
-    model: picked.model,
-    ...(picked.effort !== undefined && picked.effort !== `` ? { effort: picked.effort } : {}),
-    ...(picked.harness !== undefined && picked.harness !== `` ? { harness: picked.harness as ModelPin["harness"] } : {}),
-    ...(picked.thinking !== undefined ? { thinking: picked.thinking } : {}),
-    ...(picked.fast !== undefined ? { fast: picked.fast } : {}),
+// Where its new agents run: a rung of the model ladder (Sandbox ▸ Agent ▸ Jobs), by its name and the models it tries in
+// order. One loaded on no rung, or on a list of its own from before rungs, says so until a rung is picked.
+const rungs = computed(() => rungChoices(host().models.rungs?.() ?? []));
+// A rung the host does not list (its settings not read yet, or a host without the ladder) is still the one it is on, by id.
+const rungOptions = computed<readonly PickerOption[]>(() => {
+    const listed = rungs.value.map((rung) => ({ value: rung.value, label: rung.title }));
+    return form.setup === `` || listed.some((option) => option.value === form.setup) ? listed : [...listed, { value: form.setup, label: form.setup }];
 });
-
-// Open the picker over one rung and write back whatever it settles on.
-const editRung = async (index: number): Promise<void> => {
-    const anchor = rungEls.get(index);
-    if (anchor === undefined) {
-        return;
-    }
-    const next = await host().models.pick(pickerOptions(anchor, form.models[index]));
-    if (next === undefined) {
-        return;
-    }
-    const pin = pinOf(next);
-    form.models = index < form.models.length ? form.models.map((old, at) => (at === index ? pin : old)) : [...form.models, pin];
-    // The account is the automation's, not the rung's, kept only while one provider owns the whole ladder.
-    form.account = accountPinnable.value ? (next.account ?? ``) : ``;
-};
-
-// Opens the picker on the slot past the end; nothing is appended until it actually settles on a model.
-const addRung = (): Promise<void> => editRung(form.models.length);
-
-const removeRung = (index: number): void => {
-    form.models = form.models.filter((_, at) => at !== index);
-    // Marks touched here, so the required-model message appears now, not only when a save is refused.
-    markTouched(`models`);
-    if (!accountPinnable.value) {
-        form.account = ``;
-    }
-};
-
-// Edited by one step per press, not drag, since order is what the daemon walks and a press works the same on a phone.
-const moveRung = (index: number, by: number): void => {
-    const to = index + by;
-    const moving = form.models[index];
-    const displaced = form.models[to];
-    if (moving === undefined || displaced === undefined) {
-        return;
-    }
-    form.models = form.models.map((pin, at) => (at === index ? displaced : at === to ? moving : pin));
-};
+// The picked rung's models under it, as the service picker beside it says what its pick reaches.
+const rungModels = computed(() => rungs.value.find((rung) => rung.value === form.setup)?.note);
+const notOnRung = computed(() => {
+    const own = modelsLine(props.state.ownModels.value.map((pin) => host().models.describe(pin).label));
+    return own === undefined ? t(`rungProperty.none`) : t(`rungProperty.ownListOf`, { models: own });
+});
 
 /* ---- the check ---- */
 
@@ -275,7 +175,7 @@ const conversationOptions = computed<readonly PickerOption[]>(() => [
 
 // The role decides what a new agent may reach, and what credentials a guard command runs with; a conversation runs
 // as itself and a notification runs nothing, so with neither there is nobody to pick.
-const roleShown = computed(() => needsModels.value || form.condition === `guard`);
+const roleShown = computed(() => startsAgent.value || form.condition === `guard`);
 
 </script>
 
@@ -410,64 +310,13 @@ const roleShown = computed(() => needsModels.value || form.condition === `guard`
                 <span class="text-2xs text-subtle">{{ t(`automationFields.whoRunsWhatPays`) }}</span>
             </div>
             <div class="flex min-w-0 flex-1 flex-col gap-3">
-                <!-- Keep the same-shaped behavior and runtime pickers side by side. Only a new agent spends a model of
-                     its own; a conversation continues on its own, and a notification runs none. -->
+                <!-- Keep the same-shaped behavior and runtime pickers side by side. Only a new agent runs on a rung; a
+                     conversation continues on its own model, and a notification runs none. -->
                 <div v-if="roleShown" class="grid gap-3 @xl:grid-cols-2">
-                    <!-- Preserve the daemon's preference order so fallback remains predictable. -->
-                    <div v-if="needsModels" class="ui-field min-w-0">
+                    <div v-if="startsAgent" class="ui-field min-w-0">
                         <span class="ui-field-label">{{ t(`automationFields.runsOn`) }}</span>
-                        <div class="flex min-w-0 flex-col gap-1.5">
-                            <div v-for="(label, index) in rungs" :key="index" class="flex min-w-0 items-center gap-1.5">
-                                <!-- The number is the row's whole meaning: order matters here, so it has to be shown. -->
-                                <span class="w-3 shrink-0 text-right text-2xs text-subtle tabular-nums">{{ index + 1 }}</span>
-                                <button
-                                    :ref="(el) => bindRung(index, el)"
-                                    type="button"
-                                    class="flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md border border-line bg-canvas px-3 py-2 text-left text-sm text-content transition-colors hover:border-line-strong"
-                                    :aria-label="t(`automationFields.modelAutomationChange`, { index: index + 1, label })"
-                                    @click="editRung(index)"
-                                >
-                                    <Icon name="sparkles" class="shrink-0 text-subtle" />
-                                    <span class="min-w-0 flex-1 truncate">{{ label }}</span>
-                                    <Icon name="chevron-down" class="shrink-0 text-2xs text-subtle" />
-                                </button>
-                                <!-- Keep the first-row spacer so its chip aligns with later rows. -->
-                                <button
-                                    type="button"
-                                    v-tooltip.top="t(`automationFields.moveUp`)"
-                                    :class="ui.iconButton(index === 0 ? `invisible` : ``)"
-                                    :disabled="index === 0"
-                                    :aria-hidden="index === 0"
-                                    :tabindex="index === 0 ? -1 : undefined"
-                                    :aria-label="t(`automationFields.moveModelUp`, { index: index + 1 })"
-                                    @click="moveRung(index, -1)"
-                                >
-                                    <Icon name="chevron-up" />
-                                </button>
-                                <button
-                                    type="button"
-                                    v-tooltip.top="t(`automationFields.removeModel`)"
-                                    :class="ui.iconButton()"
-                                    :aria-label="t(`automationFields.removeModel2`, { index: index + 1 })"
-                                    @click="removeRung(index)"
-                                >
-                                    <Icon name="times" />
-                                </button>
-                            </div>
-                            <!-- Adding a rung is a filled button, as every list in the app adds one; the picker anchors to its box. -->
-                            <span :ref="(el) => bindRung(form.models.length, el)" class="flex self-start">
-                                <Button
-                                    size="small"
-                                    tier="boring"
-                                    :label="form.models.length === 0 ? t(`automationFields.pickModel`) : t(`automationFields.addFallback`)"
-                                    @click="addRung"
-                                >
-                                    <template #icon><Icon name="plus" /></template>
-                                </Button>
-                            </span>
-                        </div>
-                        <!-- Its error is about spending, not syntax, so it's shown here, not only on the disabled save button. -->
-                        <p v-if="modelsError !== undefined && touched.has(`models`)" class="text-2xs text-danger">{{ modelsError }}</p>
+                        <Picker v-model="form.setup" :options="rungOptions" :placeholder="notOnRung" :aria-label="t(`automationFields.runsOn`)" class="w-full" />
+                        <p v-if="rungModels" class="text-2xs text-subtle">{{ rungModels }}</p>
                     </div>
                     <ServicePicker v-model="form.runAs" />
                     <div class="ui-field min-w-0">

@@ -23,7 +23,7 @@ const USAGE = `automations — what this sandbox runs on its own, and how to ask
                                   ask the owner, on a card in this chat, to switch on a watch; nothing runs until they
                                   approve it, and the card shows what its check sees today (under the owner's Comfort
                                   guardrails, \`guardrails\`, it is switched on at once, without a card)
-  automations propose <id> --on <provider> --model <provider>/<model> --prompt "…" --why "…" [options]
+  automations propose <id> --on <provider> [--rung <rung>] --prompt "…" --why "…" [options]
                                   ask the owner to switch on an automation that starts an agent whenever its source
                                   delivers something (new Gmail, a Slack message): no script and no schedule of yours,
                                   and the agent gets what arrived. As fast as the source: chat at once, Gmail within a
@@ -39,7 +39,7 @@ Sources (no shell, no model, no token needed):
                                   Test it in your shell first; it is never run before approval. $AUTOMATION_STATE names a
                                   file it may keep between runs, $AUTOMATION_LAST holds what it printed last time.
 
-Listening instead of checking (--on): no schedule, always starts a new agent, so it needs --model
+Listening instead of checking (--on): no schedule, always starts a new agent, on its --rung
   --on <provider>                 the listener to wake on, as \`automations sources\` names it: google, microsoft365, slack…
   --event <type>                  only this kind of event (google: mail or event); absent means every kind
   --channel <id>                  only this channel, label, folder or calendar; absent means all of them
@@ -61,8 +61,12 @@ Options for propose:
   --target here|notify|new|<conversation id>
                                   here (default): continue THIS conversation when it fires, on its own model
                                   notify: only tell the owner, no model at all
-                                  new: a new agent with the prompt; needs --model
-  --model <provider>/<model>[:<effort>]   for --target new; repeat for a fallback ladder, best first
+                                  new: a new agent with the prompt, on its --rung
+  --rung <low|medium|high|id>     for a new agent: the rung of the model ladder it runs on (default medium), whose
+                                  models are tried in order; the owner's own rungs and what each holds are on
+                                  Sandbox ▸ Agent ▸ Jobs, where its job can be moved later
+  --model <provider>/<model>[:<effort>]   instead of --rung, only when it needs exactly these models: repeat, best first;
+                                  approving puts them on a rung of their own (or the rung already holding exactly them)
   --as <role>                  the role its wakes act as: a card's id from .intentic/config/roles.json, or
                                   full-access (every connected account) or no-accounts (connector credentials, such as
                                   a connected Gmail, but no signed-in site account). Absent means no-accounts.
@@ -235,6 +239,7 @@ const show = async (id) => {
         `goes to: ${targetText(automation.target)}`,
         ...(automation.actsAs === undefined ? [] : [`acts as: ${automation.actsAs}`]),
         ...(automation.senders === undefined ? [] : [`senders: ${sendersText(automation.senders)}`]),
+        ...(automation.setup === undefined ? [] : [`rung: ${automation.setup} (Sandbox ▸ Agent ▸ Jobs)`]),
         ...(automation.models === undefined ? [] : [`models: ${automation.models.map((pin) => `${pin.provider}/${pin.model}`).join(", ")}`]),
         ...(automation.watch === undefined ? [] : [`last check: ${watchText(automation.watch)}`]),
         "prompt:",
@@ -508,6 +513,7 @@ const propose = async (args) => {
             "why",
             "wait",
             "signed",
+            "rung",
         ],
         switches: ["mentioned", "webhook"],
         repeated: ["model", "from", "with"],
@@ -557,13 +563,14 @@ const propose = async (args) => {
     }
     const target = targetOf(listens ? "new" : flags.target);
     const models = (flags.model ?? []).map(modelOf);
-    if (target.kind === "agent" && models.length === 0) {
-        return die(
-            COMMAND,
-            listens
-                ? "--on starts a new agent for each arrival, which needs at least one --model <provider>/<model>"
-                : "--target new starts a new agent, which needs at least one --model <provider>/<model>",
-        );
+    if (target.kind !== "agent" && flags.rung !== undefined) {
+        return die(COMMAND, "--rung is for a new agent (--target new, or --on): a conversation runs on its own model, and a notification on none");
+    }
+    if (flags.rung !== undefined && models.length > 0) {
+        return die(COMMAND, "give --rung or --model, not both");
+    }
+    if (flags.rung !== undefined && !/^[a-z0-9][a-z0-9-]{0,39}$/.test(flags.rung)) {
+        return die(COMMAND, "--rung takes low, medium, high, or the id of a rung the owner made (like setup-1)");
     }
     const { trigger, senders } = listens
         ? listenerOf(flags)
@@ -579,6 +586,7 @@ const propose = async (args) => {
         ...(flags.until === undefined ? {} : { until: flags.until }),
         ...(flags.expires === undefined ? {} : { expiresAt: expiresOf(flags.expires) }),
         target,
+        ...(flags.rung === undefined ? {} : { setup: flags.rung }),
         ...(models.length === 0 ? {} : { models }),
         ...(flags.as === undefined ? {} : { actsAs: flags.as }),
         ...(senders === undefined ? {} : { senders }),

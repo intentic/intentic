@@ -106,6 +106,10 @@ flowchart LR
   reads "starts agent runs on your models and subscriptions" with each declared job under it on the setup it will run
   on, which the owner can change there; with no job declared, it says its runs open on the sandbox's default models
   (2026-12-14).
+- `api.models.rungs()` (2.86.0) reads the model ladder those jobs are placed on: each rung's id, the reader's name for it
+  and its models in try order, a preset's as worked out from what is connected. It is read only, and optional on
+  `IntenticApi`, since an older host has none ([model-rungs.ts](src/model-rungs.ts)). A job moves on the Jobs page; an
+  automation's job moves through the automation's own save (`setup`).
 - Three doors the core kept to its own features (2026-11-26, 2.53.0). A request through `/x/<id>` carries who is
   calling: `api.caller(request)` answers a person signed in (their tier, area ids, and the workspace `folders` those
   come to, with `reaches(path)`), a panel, a program's control token, another extension, or nobody on a sandbox without

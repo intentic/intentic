@@ -14,7 +14,6 @@
     },
     "automationFields": {
         "aboutSecondEachVisitors": "Alrededor de un segundo del tiempo de navegador de cada visitante. Sin claves.",
-        "addFallback": "Añadir un recurso de reserva",
         "addMorePeople": "Añadir más personas",
         "afterEveryIsolatedAgent": "Después de cada turno de agente aislado, incluidos los que dieron error o entraron en conflicto.",
         "allowedSites": "Sitios permitidos",
@@ -40,7 +39,6 @@
         "everyoneElse": "Todos los demás",
         "firesIn": "Se dispara {when}.",
         "fri": "Vie",
-        "moveUp": "Subir",
         "visitorChat": "Recepción",
         "googleClientId": "ID de cliente de Google",
         "googleSignIn": "Inicio de sesión con Google",
@@ -60,10 +58,8 @@
         "live": "En vivo",
         "minutes": "minutos",
         "minutes2": "Minutos",
-        "modelAutomationChange": "Modelo {index} de esta automatización: {label}. Cambiarlo",
         "mon": "Lun",
         "monthly": "Mensual",
-        "moveModelUp": "Subir el modelo {index}",
         "n0FiresOnEvery": "0 dispara en cada ocurrencia. Por debajo del listón, una ejecución debida se registra como omitida y dice por cuánto se quedó corta.",
         "n0x4aaa": "0x4AAA…",
         "name": "Nombre",
@@ -85,10 +81,7 @@
         "roleAutomationRuns": "Habla como",
         "roleRuleAnswers": "La regla de rol {index} responde como",
         "pickAtLeastOne": "Elige al menos un día.",
-        "pickModel": "Elige un modelo",
         "readGrepGlob": "Read, Grep, Glob",
-        "removeModel": "Quitar modelo",
-        "removeModel2": "Quitar el modelo {index}",
         "removeRule": "Quitar la regla {index}",
         "removeRule2": "Quitar regla",
         "repeats": "Se repite",
@@ -355,7 +348,6 @@
         "neverFires": "Este horario nunca se ejecuta.",
         "notAnOrigin": "«{origin}» no es un origen; usa solo esquema + host, por ejemplo https://example.com",
         "pickDateTime": "Elige la fecha y hora de activación.",
-        "pickModel": "Elige al menos un modelo: una automatización se ejecuta sin supervisión, así que no se elige ninguno por ella.",
         "promptRequired": "La instrucción es obligatoria.",
         "guardRequired": "Escribe el comando o elige otra condición.",
         "pageUrl": "Indica la dirección completa de la página, empezando por http:// o https://.",
@@ -499,12 +491,16 @@
     "roleProperty": {
         "runsAs": "Habla como"
     },
-    "modelProperty": {
-        "cannotRunOn": "Una automatización no puede ejecutarse en {model}.",
-        "change": "Cambiar modelo: {now}",
-        "model": "Modelo",
-        "none": "Ningún modelo elegido",
-        "use": "Usar este modelo"
+    "rungProperty": {
+        "label": "Se ejecuta en",
+        "change": "Cambiar dónde se ejecuta: {now}",
+        "none": "En ningún peldaño",
+        "noneNote": "Sus ejecuciones fallan hasta que esté en uno",
+        "ownList": "Su propia lista",
+        "ownListOf": "Su propia lista: {models}",
+        "more": "{model} +{count}",
+        "noModels": "Aún sin modelos",
+        "editRungs": "Editar peldaños en Tareas"
     },
     "gateProperty": {
         "afterCheck": "Cuando su comprobación pasa",

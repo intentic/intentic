@@ -65,11 +65,11 @@ describe("automation need", () => {
 
     it("refuses what the Automations page would refuse, before any card goes up", async () => {
         const { kind, state } = harness();
-        state.problem = "a new agent needs a model to run on: pick at least one";
+        state.problem = 'there is no rung of the model ladder called "fast"';
         expect(await kind.resolve({ kind: "automation", automation: PROPOSAL }, context)).toEqual({
             kind: "refused",
             code: "invalid_automation",
-            message: "Nothing was proposed: a new agent needs a model to run on: pick at least one. Fix that and propose it again.",
+            message: 'Nothing was proposed: there is no rung of the model ladder called "fast". Fix that and propose it again.',
         });
     });
 

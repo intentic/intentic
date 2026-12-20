@@ -26,7 +26,7 @@ passes does anything wake.
 **Something arriving (mail, chat, CI)**: a listener, not a guard that polls the same service:
 
 ```
-automations propose <id> --on google --event mail --from someone@example.com --model claude/claude-opus-5-5 \
+automations propose <id> --on google --event mail --from someone@example.com --rung high \
   --as <role> --note "…" --prompt "…" --why "…"
 ```
 
@@ -34,8 +34,12 @@ automations propose <id> --on google --event mail --from someone@example.com --m
 `google`, `microsoft365`, `slack`, `discord`, `telegram`, `whatsapp-agent`, `whatsapp`, `imap`, `ci`…) with their
 `--event` values and whether they take `--from`. `--channel <id>` narrows to one channel, label or folder.
 `--mentioned` to what is addressed to the agent. `--from <sender>` (repeatable) admits only those senders. A listener
-starts a new agent per arrival, so it needs `--model`, and hands it what arrived. Chat arrives at once, Gmail within
-about a minute.
+starts a new agent per arrival and hands it what arrived. Chat arrives at once, Gmail within about a minute.
+
+An automation that starts a new agent is a job on Agent ▸ **Jobs** (`automation-<id>`), and runs on the rung of the
+model ladder the owner puts it on, stepping down the rung's models as the Jobs page does. `--rung <low|medium|high|id>`
+puts it on one (a new one starts on `medium`). `--model provider/model` (repeatable) is only for an automation that
+needs exactly those models: it goes on the rung that holds just them, made and named after it when none does.
 
 **Another service's webhook**: `automations propose <id> --webhook --prompt "…" --why "…"` fires on a POST to
 `/automations/<id>/fire` with its token (shown on the Automations view once approved). `--signed <scheme>:<SECRET_NAME>`
@@ -52,8 +56,8 @@ automations propose <id> --watch npm --with package=bun --with 'range=>=1.4.3' -
 (or `--watch github-release --with repo=owner/repo`, `--url … [--select <regex>]`, `--guard '<cmd>'`). `automations
 kinds` lists the watch kinds installed extensions check and the `--with` parameters each takes. The check runs every
 few hours (`--every`, 6h by default, or `--cron`), and when it passes it wakes this conversation (`--target here`, the
-default), only notifies (`--target notify`) or starts a new agent (`--target new --model …`). `--fire-on change` fires
-only when what it sees moves. `--expires 30d` gives up and says so. `--as <role>` names the role its wakes wear (a
+default), only notifies (`--target notify`) or starts a new agent (`--target new`, with `--rung …`). `--fire-on change`
+fires only when what it sees moves. `--expires 30d` gives up and says so. `--as <role>` names the role its wakes wear (a
 card's id, `full-access`, or `no-accounts`, the default). `automations check --watch … --with …` (or `--url …`) shows
 what a source sees today. `automations` lists what runs, `automations show <id>` one with its recent runs.
 

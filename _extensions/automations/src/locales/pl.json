@@ -14,7 +14,6 @@
     },
     "automationFields": {
         "aboutSecondEachVisitors": "Około sekundy czasu przeglądarki każdego odwiedzającego. Żadnych kluczy.",
-        "addFallback": "Dodaj rezerwę",
         "addMorePeople": "Dodaj więcej osób",
         "afterEveryIsolatedAgent": "Po każdej odizolowanej turze agenta, także tych, które zakończyły się błędem albo konfliktem.",
         "allowedSites": "Dozwolone witryny",
@@ -67,11 +66,8 @@
         "live": "Na żywo",
         "minutes": "minut",
         "minutes2": "Minuty",
-        "modelAutomationChange": "Model {index} dla tej automatyzacji: {label}. Zmień go",
         "mon": "pon",
         "monthly": "Co miesiąc",
-        "moveModelUp": "Przesuń model {index} w górę",
-        "moveUp": "W górę",
         "n0FiresOnEvery": "0 odpala przy każdym wystąpieniu. Poniżej progu należny przebieg zapisuje się jako pominięty i mówi, o ile zabrakło.",
         "n0x4aaa": "0x4AAA…",
         "name": "Nazwa",
@@ -98,10 +94,7 @@
         "roleAutomationRuns": "Mówi jako",
         "roleRuleAnswers": "Reguła roli {index} odpowiada jako",
         "pickAtLeastOne": "Wybierz przynajmniej jeden dzień.",
-        "pickModel": "Wybierz model",
         "readGrepGlob": "Read, Grep, Glob",
-        "removeModel": "Usuń model",
-        "removeModel2": "Usuń model {index}",
         "removeRule": "Usuń regułę {index}",
         "removeRule2": "Usuń regułę",
         "repeats": "Powtarza się",
@@ -355,7 +348,6 @@
         "neverFires": "Ten harmonogram nigdy się nie uruchomi.",
         "notAnOrigin": "„{origin}” to nie jest źródło (origin); podaj tylko schemat i host, np. https://example.com",
         "pickDateTime": "Wybierz datę i godzinę, o której ma się uruchomić.",
-        "pickModel": "Wybierz przynajmniej jeden model: automatyzacja działa, gdy nikt nie patrzy, więc nic nie zostanie wybrane za nią.",
         "promptRequired": "Prompt jest wymagany.",
         "guardRequired": "Wpisz polecenie albo wybierz inny warunek.",
         "pageUrl": "Podaj pełny adres strony, zaczynający się od http:// lub https://.",
@@ -499,12 +491,16 @@
     "roleProperty": {
         "runsAs": "Mówi jako"
     },
-    "modelProperty": {
-        "cannotRunOn": "Automatyzacja nie może działać na {model}.",
-        "change": "Zmień model: {now}",
-        "model": "Model",
-        "none": "Nie wybrano modelu",
-        "use": "Użyj tego modelu"
+    "rungProperty": {
+        "label": "Działa na",
+        "change": "Zmień, na czym działa: {now}",
+        "none": "Na żadnym szczeblu",
+        "noneNote": "Jej uruchomienia kończą się błędem, dopóki nie trafi na szczebel",
+        "ownList": "Własna lista",
+        "ownListOf": "Własna lista: {models}",
+        "more": "{model} +{count}",
+        "noModels": "Jeszcze bez modeli",
+        "editRungs": "Edytuj szczeble w Zadaniach"
     },
     "gateProperty": {
         "afterCheck": "Gdy jej sprawdzenie przejdzie",

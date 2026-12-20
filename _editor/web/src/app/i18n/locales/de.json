@@ -7144,6 +7144,9 @@
             "ends": "Endet",
             "then": "Dann",
             "runsOn": "Läuft auf",
+            "rungFirst": "{rung} · zuerst {model}",
+            "rungKept": "Die Stufe, auf der es jetzt steht",
+            "ownRung": "{models}, als eigene Stufe",
             "runsAs": "Läuft als",
             "approval": "Genehmigung",
             "trigger": {

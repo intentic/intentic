@@ -1,10 +1,10 @@
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { waitFor } from "@intentic/testing/bun";
-import { createExtensionRuntime } from "./runtime.js";
-import type { SleepNotice } from "./server.js";
-import { FAKE_PUBLIC_URL, FAKE_WAKE_SECRET } from "./sleep-fake.js";
-import { type FakeExtension, fakeExtensionApi } from "./testing.js";
+import { createExtensionRuntime } from "../runtime.js";
+import type { SleepNotice } from "../server.js";
+import { FAKE_PUBLIC_URL, FAKE_WAKE_SECRET } from "../sleep-fake.js";
+import { type FakeExtension, fakeExtensionApi } from "../testing.js";
 
 // `api.sleep` (sleep-reach.ts) through the SDK's own fake daemon (testing.ts, sleep-fake.ts): a wake URL only for a route
 // the manifest says wakes, before-sleep handlers told at once and answered ready, and what a boot follows.
