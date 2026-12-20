@@ -11,8 +11,9 @@ import { createIgnoreScope, type IgnoreScope, isPublicPath, walkMatchers } from 
 // system prefix, since it's computed per conversation.
 
 export const WORKSPACE_MAP_NOTE_HEADER = "## Map of this project";
-// The chat-row title paired with WORKSPACE_MAP_NOTE_HEADER (turn-preamble.ts).
-export const WORKSPACE_MAP_NOTE_TITLE = "Map of this project";
+// The chat-row title paired with WORKSPACE_MAP_NOTE_HEADER (turn-preamble.ts): the setting's name on screen, while the
+// note's text still reaches the model under its header.
+export const WORKSPACE_MAP_NOTE_TITLE = "Project outline";
 
 // Hard ceiling in characters (~4/token); detail sheds to hold it — purpose lines first, then whole areas, never a
 // mid-structure truncation. Half what it was until 2026-11-10: against no map at all, the 2,800-character map's one
