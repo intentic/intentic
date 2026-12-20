@@ -6041,6 +6041,7 @@
             "harness": {
                 "setUp": "Set up {harness} on this computer",
                 "signIn": "Sign in to {harness}",
+                "signOut": "Sign out of {harness}",
                 "notSetUp": "{harness} is not set up on this computer yet.",
                 "signedOut": "{harness} is not signed in on this computer.",
                 "expired": "{harness}'s sign-in on this computer no longer works. Sign in again to carry on.",
@@ -6055,6 +6056,7 @@
                 "openPage": "Open sign-in page",
                 "failedSetUp": "Couldn't set up {harness}: {reason}",
                 "failedSignIn": "Couldn't sign in to {harness}: {reason}",
+                "failedSignOut": "Couldn't sign out of {harness}: {reason}",
                 "timedOut": "timed out",
                 "terminal": "Sign in to {harness} in a terminal on this computer, then send again.",
                 "noneHere": "No coding agent on this computer. Install Claude Code or Codex to run one here."
@@ -6065,6 +6067,7 @@
                 "signedOut": "Signed out",
                 "setUp": "Set up",
                 "signIn": "Sign in",
+                "signOut": "Sign out",
                 "setUpToList": "Set it up on this computer to list its models.",
                 "signInToList": "Sign in to list its models.",
                 "nothingRuns": "No coding agent can run on this computer yet. Set one up below.",

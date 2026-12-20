@@ -6,14 +6,15 @@ import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import type { LoginStart } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
 import { t } from "@intentic/ui/i18n";
 import { useSandboxScope } from "../../../client/sandbox/scope/useSandboxScope";
-import { computerHarnesses, noteHarnessAccountsRead, noteHarnessRefused } from "../../providers/computer/computerHarnesses";
+import { computerHarness, computerHarnesses, noteHarnessAccountsRead, noteHarnessRefused } from "../../providers/computer/computerHarnesses";
 import { defaultModelFor } from "../../providers/providerCatalog";
 import { conversations } from "../tabs/useChat-tabs";
 
 /* SETTING UP AND SIGNING IN A CODING AGENT OF THIS COMPUTER (2026-11-24). One press does both: `accounts.start` fetches
    the harness first where this computer has none (minutes, on a slow line), then runs the harness's own sign-in, which
    opens the browser on this computer and finishes by itself. Nothing here holds a credential or sees one: the window
-   only watches the attempt (`accounts.status`) and reads the computer's harnesses again once it has landed. */
+   only watches the attempt (`accounts.status`) and reads the computer's harnesses again once it has landed. Signing out
+   (`accounts.disconnect`) is the harness's own too, so another account can be signed in where one has run out. */
 
 /**
  * Where one harness's press stands: asked and not yet answered, waiting on the browser, or refused with the words why.
@@ -158,5 +159,41 @@ export const cancelHarness = (id: AgentProvider): void => {
     put(id, undefined);
     if (attempt?.phase === `waiting`) {
         void rpc().accounts.cancel({ provider: routed(id), handshake: attempt.handshake }).catch(cancelFailed);
+    }
+};
+
+/** A harness's sign-out on its way, or refused with the words why. */
+export type HarnessSignOut = { readonly phase: `busy` } | { readonly phase: `failed`; readonly error: string };
+
+export const harnessSignOuts = sandboxRef<Readonly<Record<string, HarnessSignOut>>>(() => ({}));
+
+const putSignOut = (id: string, signOut: HarnessSignOut | undefined): void => {
+    const rest = Object.entries(harnessSignOuts.value).filter(([key]) => key !== id);
+    harnessSignOuts.value = Object.fromEntries(signOut === undefined ? rest : [...rest, [id, signOut]]);
+};
+
+/**
+ * Signs the harness out of its stored account, for this computer's terminal as much as for here, and reads it again:
+ * signed out, its lane offers its sign-in, which may be another account. Only this harness is read, so the conversation
+ * stays on it rather than moving to another agent that can run.
+ */
+export const signOutHarness = async (id: AgentProvider): Promise<void> => {
+    const account = computerHarness(id)?.account;
+    if (account === undefined || harnessSignOuts.value[id]?.phase === `busy`) {
+        return;
+    }
+    const current = sandboxScopeGuard();
+    putSignOut(id, { phase: `busy` });
+    try {
+        await rpc().accounts.disconnect({ provider: routed(id), id: account.id });
+    } catch (error) {
+        if (current()) {
+            putSignOut(id, { phase: `failed`, error: errorMessage(error) });
+        }
+        return;
+    }
+    await readHarness(id);
+    if (current()) {
+        putSignOut(id, undefined);
     }
 };

@@ -6041,6 +6041,7 @@
             "harness": {
                 "setUp": "{harness} auf diesem Computer einrichten",
                 "signIn": "Bei {harness} anmelden",
+                "signOut": "Von {harness} abmelden",
                 "notSetUp": "{harness} ist auf diesem Computer noch nicht eingerichtet.",
                 "signedOut": "{harness} ist auf diesem Computer nicht angemeldet.",
                 "expired": "Die Anmeldung von {harness} auf diesem Computer funktioniert nicht mehr. Melde dich erneut an, um fortzufahren.",
@@ -6055,6 +6056,7 @@
                 "openPage": "Anmeldeseite öffnen",
                 "failedSetUp": "{harness} konnte nicht eingerichtet werden: {reason}",
                 "failedSignIn": "{harness} konnte nicht angemeldet werden: {reason}",
+                "failedSignOut": "{harness} konnte nicht abgemeldet werden: {reason}",
                 "timedOut": "Zeitüberschreitung",
                 "terminal": "Melde dich in einem Terminal auf diesem Computer bei {harness} an und sende dann erneut.",
                 "noneHere": "Auf diesem Computer ist kein Coding-Agent. Installiere Claude Code oder Codex, um hier einen auszuführen."
@@ -6065,6 +6067,7 @@
                 "signedOut": "Abgemeldet",
                 "setUp": "Einrichten",
                 "signIn": "Anmelden",
+                "signOut": "Abmelden",
                 "setUpToList": "Richte ihn auf diesem Computer ein, um seine Modelle zu sehen.",
                 "signInToList": "Melde dich an, um seine Modelle zu sehen.",
                 "nothingRuns": "Auf diesem Computer kann noch kein Coding-Agent laufen. Richte unten einen ein.",

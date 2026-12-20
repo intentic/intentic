@@ -6041,6 +6041,7 @@
             "harness": {
                 "setUp": "Configurar {harness} en este equipo",
                 "signIn": "Iniciar sesión en {harness}",
+                "signOut": "Cerrar sesión en {harness}",
                 "notSetUp": "{harness} aún no está configurado en este equipo.",
                 "signedOut": "{harness} no ha iniciado sesión en este equipo.",
                 "expired": "El inicio de sesión de {harness} en este equipo ya no funciona. Vuelve a iniciar sesión para continuar.",
@@ -6055,6 +6056,7 @@
                 "openPage": "Abrir página de inicio de sesión",
                 "failedSetUp": "No se pudo configurar {harness}: {reason}",
                 "failedSignIn": "No se pudo iniciar sesión en {harness}: {reason}",
+                "failedSignOut": "No se pudo cerrar sesión en {harness}: {reason}",
                 "timedOut": "se agotó el tiempo",
                 "terminal": "Inicia sesión en {harness} desde un terminal en este equipo y vuelve a enviar.",
                 "noneHere": "No hay ningún agente de programación en este equipo. Instala Claude Code o Codex para ejecutar uno aquí."
@@ -6065,6 +6067,7 @@
                 "signedOut": "Sin sesión",
                 "setUp": "Configurar",
                 "signIn": "Iniciar sesión",
+                "signOut": "Cerrar sesión",
                 "setUpToList": "Configúralo en este equipo para ver sus modelos.",
                 "signInToList": "Inicia sesión para ver sus modelos.",
                 "nothingRuns": "Todavía no puede ejecutarse ningún agente de programación en este equipo. Configura uno abajo.",

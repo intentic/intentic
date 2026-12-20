@@ -6041,6 +6041,7 @@
             "harness": {
                 "setUp": "Skonfiguruj {harness} na tym komputerze",
                 "signIn": "Zaloguj się do {harness}",
+                "signOut": "Wyloguj się z {harness}",
                 "notSetUp": "{harness} nie jest jeszcze skonfigurowany na tym komputerze.",
                 "signedOut": "{harness} nie jest zalogowany na tym komputerze.",
                 "expired": "Logowanie {harness} na tym komputerze już nie działa. Zaloguj się ponownie, aby kontynuować.",
@@ -6055,6 +6056,7 @@
                 "openPage": "Otwórz stronę logowania",
                 "failedSetUp": "Nie udało się skonfigurować {harness}: {reason}",
                 "failedSignIn": "Nie udało się zalogować do {harness}: {reason}",
+                "failedSignOut": "Nie udało się wylogować z {harness}: {reason}",
                 "timedOut": "upłynął limit czasu",
                 "terminal": "Zaloguj się do {harness} w terminalu na tym komputerze, a potem wyślij ponownie.",
                 "noneHere": "Na tym komputerze nie ma agenta programistycznego. Zainstaluj Claude Code lub Codex, aby uruchomić go tutaj."
@@ -6065,6 +6067,7 @@
                 "signedOut": "Wylogowany",
                 "setUp": "Skonfiguruj",
                 "signIn": "Zaloguj się",
+                "signOut": "Wyloguj się",
                 "setUpToList": "Skonfiguruj go na tym komputerze, aby zobaczyć jego modele.",
                 "signInToList": "Zaloguj się, aby zobaczyć jego modele.",
                 "nothingRuns": "Na tym komputerze nie może jeszcze działać żaden agent programistyczny. Skonfiguruj jednego poniżej.",

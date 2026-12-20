@@ -1,7 +1,7 @@
 import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import { t } from "@intentic/ui/i18n";
 import { computed, type ComputedRef, inject, type InjectionKey } from "vue";
-import { cancelHarness, type HarnessAttempt, harnessAttempts, startHarness } from "../../../../models/conversations/accounts/computerSignIn";
+import { cancelHarness, type HarnessAttempt, harnessAttempts, signOutHarness, startHarness } from "../../../../models/conversations/accounts/computerSignIn";
 import type { ComputerHarness } from "../../../../models/providers/computer/computerHarnesses";
 
 /* WHERE ONE CODING AGENT'S SET UP OR SIGN IN STANDS, IN WORDS (computerSignIn.ts runs it). One attempt per harness,
@@ -13,15 +13,16 @@ import type { ComputerHarness } from "../../../../models/providers/computer/comp
    read off what the press was for and how far it has got: still unanswered on a program not here yet is installing,
    still unanswered on one that is here is starting its sign-in, answered is waiting on the browser. */
 
-/** What the card's presses do to an attempt: start an agent's set up and sign in, or stop waiting on it. */
+/** What the presses do: start an agent's set up and sign in, stop waiting on it, or sign it out of its account. */
 export interface HarnessPresses {
     readonly start: (id: AgentProvider) => Promise<void>;
     readonly cancel: (id: AgentProvider) => void;
+    readonly signOut: (id: AgentProvider) => Promise<void>;
 }
 
 /** The presses, as computerSignIn.ts runs them unless a suite hands its own. */
 export const HARNESS_PRESSES: InjectionKey<HarnessPresses> = Symbol(`intentic.harness-presses`);
-export const useHarnessPresses = (): HarnessPresses => inject(HARNESS_PRESSES, { start: startHarness, cancel: cancelHarness });
+export const useHarnessPresses = (): HarnessPresses => inject(HARNESS_PRESSES, { start: startHarness, cancel: cancelHarness, signOut: signOutHarness });
 
 /** The two steps a press runs, in order. A program already on this computer starts at the second. */
 export type HarnessStep = `install` | `signIn`;

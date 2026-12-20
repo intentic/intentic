@@ -247,6 +247,48 @@ describe(`a harness that is not signed in`, () => {
     });
 });
 
+describe(`a harness that is signed in`, () => {
+    // Asked for 2026-12-20: a reader whose one Claude account had run out of allowance could not leave it for another.
+    it(`signs out the harness's own way, so the next sign-in is really run and may be another account`, async () => {
+        const at = await world(fakeHarness(`--signed-out=${join(tmpdir(), `fake-harness-${crypto.randomUUID()}`)}`));
+        try {
+            const procedures = at.agents.proceduresFor(at.folder);
+            const accounts = async () => (await procedures.accounts.accounts?.({ provider: `claude`, force: false }, CALL))?.accounts ?? [];
+            const signIn = async () => {
+                const handshake = (await procedures.accounts.start?.({ provider: `claude` }, CALL))?.handshake ?? ``;
+                await waitFor(async () => expect(await procedures.accounts.status?.({ provider: `claude`, handshake }, CALL)).toEqual({ status: `ok` }));
+            };
+            await signIn();
+            const [account] = await accounts();
+            expect(account).toBeDefined();
+
+            expect(await procedures.accounts.disconnect?.({ provider: `claude`, id: account?.id ?? `` }, CALL)).toEqual({ ok: true });
+            expect(await accounts()).toEqual([]);
+            await procedures.agent.run?.({ conversationId: `otter-k7mq`, prompt: `Hello` }, CALL);
+            expect((await watch(at.agents, at.folder, `otter-k7mq`)).facts).toContainEqual(expect.objectContaining({ kind: `error`, code: `acp-auth-required` }));
+
+            await signIn();
+            expect(await accounts()).toHaveLength(1);
+        } finally {
+            await at.dispose();
+        }
+    });
+
+    it(`says where to sign out of a harness that offers no sign-out over the protocol`, async () => {
+        const at = await world(fakeHarness(`--gemini-sign-in`));
+        try {
+            const procedures = at.agents.proceduresFor(at.folder);
+            const refused = await Promise.resolve()
+                .then(() => procedures.accounts.disconnect?.({ provider: `claude`, id: `this-computer` }, CALL))
+                .catch((error: Error) => error.message);
+            expect(refused).toBe(`Fake Code offers no sign-out from here. Sign out of it in a terminal, then sign in again here.`);
+            expect(await procedures.accounts.accounts?.({ provider: `claude`, force: false }, CALL)).toMatchObject({ accounts: [{ id: `this-computer` }] });
+        } finally {
+            await at.dispose();
+        }
+    });
+});
+
 describe(`a harness that is not on this computer`, () => {
     it(`is not listed as runnable, and a turn says so instead of starting`, async () => {
         const at = await world(fakeHarness(), false);

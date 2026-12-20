@@ -60,6 +60,9 @@ flowchart LR
   browser opens on the computer the reader is at and the attempt finishes by itself (the contract's `device` flow).
   A harness that names an account and still refuses a turn (a stored login past its time limit) is treated as needing
   one: its account is listed with `needsReauth`, and the sign-in is really run again.
+  Signing out is the harness's own too: the protocol's `logout`, which Claude Code's and Codex's adapters offer, clears
+  the stored sign-in (the terminal's as well), so the next sign-in may be another account. A harness that offers no
+  `logout` (Gemini CLI 0.72.1) is refused with words saying to sign out in a terminal.
 - **Kept small on purpose** (`store.ts`). One JSON file per conversation, holding the card's facts and every settled
   row, written behind each change with only the newest write landing. A sandbox's daemon keeps a compressed record log,
   a conversations database and a run journal because many agents and many readers share it; here one reader's

@@ -42,6 +42,7 @@ const mountStrip = (chat: Conversation, options: { pitched?: boolean } = {}) => 
         cancel: (id: AgentProvider) => {
             cancels.push(id);
         },
+        signOut: () => Promise.resolve(),
     });
     if (options.pitched === true) {
         app.provide(SANDBOX_PITCH, pitch);

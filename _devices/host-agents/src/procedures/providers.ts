@@ -1,3 +1,4 @@
+import { methods } from "@agentclientprotocol/sdk/unstable";
 import { type FixtureRouter, refuse } from "@intentic/contract-serve";
 import { errorMessage } from "@intentic/base/errors";
 import type { OauthAccount } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
@@ -9,7 +10,8 @@ import type { HostFolder, HostState } from "../state.js";
 // THE CONTRACT'S `providers` AND `accounts` GROUPS ON THIS COMPUTER. A provider here is a harness the reader has, or
 // could have, on the side of the computer the folder is on; its one account is that harness's own stored sign-in, which
 // this side neither holds nor reads. Connecting an account sets the harness up where it has to be fetched first, then
-// runs the harness's own sign-in (sign-in.ts).
+// runs the harness's own sign-in (sign-in.ts); disconnecting it asks the harness to sign itself out, so another account
+// can be signed in (one whose plan has run out is otherwise all this computer has).
 
 // The one account a signed-in harness has: its own.
 const ACCOUNT_ID = `this-computer`;
@@ -101,6 +103,25 @@ export const accountsProcedures = (state: HostState, folder: HostFolder) =>
                 state.forgetFacts(key);
                 state.noteSignIn(key, false);
             });
+        },
+        // The protocol's own `logout`, where the harness offers it (Claude Code's and Codex's adapters do; Gemini CLI 0.72.1
+        // does not): the harness clears its own stored sign-in, for this computer's terminal as much as for here.
+        disconnect: async ({ provider }) => {
+            const harness = state.harnessNamed(provider) ?? refuse(`This computer runs no harness for that provider.`, 404);
+            const host = state.hostFor(folder.place);
+            const standing = await harnessState(host, harness);
+            if (standing.state !== `ready`) {
+                return { ok: true as const };
+            }
+            const key = state.keyOf(host, harness);
+            const connection = await state.connections.acquire(key, host, standing.launch, state.cwdOf(folder)).catch((error: Error) => refuse(errorMessage(error), 502));
+            if (connection.capabilities.auth?.logout == null) {
+                refuse(`${harness.label} offers no sign-out from here. Sign out of it in a terminal, then sign in again here.`, 409);
+            }
+            await connection.agent.request(methods.agent.logout, {}).catch((error: Error) => refuse(errorMessage(error), 502));
+            state.forgetFacts(key);
+            state.noteSignIn(key, false);
+            return { ok: true as const };
         },
         status: ({ handshake }) => state.signIns.status(handshake),
         cancel: ({ handshake }) => {

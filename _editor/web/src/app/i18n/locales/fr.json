@@ -6041,6 +6041,7 @@
             "harness": {
                 "setUp": "Installer {harness} sur cet ordinateur",
                 "signIn": "Se connecter à {harness}",
+                "signOut": "Se déconnecter de {harness}",
                 "notSetUp": "{harness} n'est pas encore installé sur cet ordinateur.",
                 "signedOut": "{harness} n'est pas connecté sur cet ordinateur.",
                 "expired": "La connexion de {harness} sur cet ordinateur ne fonctionne plus. Reconnectez-vous pour continuer.",
@@ -6055,6 +6056,7 @@
                 "openPage": "Ouvrir la page de connexion",
                 "failedSetUp": "Impossible d'installer {harness} : {reason}",
                 "failedSignIn": "Impossible de connecter {harness} : {reason}",
+                "failedSignOut": "Impossible de déconnecter {harness} : {reason}",
                 "timedOut": "délai dépassé",
                 "terminal": "Connectez-vous à {harness} dans un terminal sur cet ordinateur, puis renvoyez.",
                 "noneHere": "Aucun agent de code sur cet ordinateur. Installez Claude Code ou Codex pour en exécuter un ici."
@@ -6065,6 +6067,7 @@
                 "signedOut": "Déconnecté",
                 "setUp": "Configurer",
                 "signIn": "Se connecter",
+                "signOut": "Se déconnecter",
                 "setUpToList": "Configurez-le sur cet ordinateur pour voir ses modèles.",
                 "signInToList": "Connectez-vous pour voir ses modèles.",
                 "nothingRuns": "Aucun agent de code ne peut encore fonctionner sur cet ordinateur. Configurez-en un ci-dessous.",

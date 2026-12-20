@@ -1,4 +1,4 @@
-import { existsSync, writeFileSync } from "node:fs";
+import { existsSync, rmSync, writeFileSync } from "node:fs";
 import { Readable, Writable } from "node:stream";
 import {
     agent,
@@ -17,7 +17,8 @@ import { z } from "zod";
 // the connection, the turn and the sign-in are exercised through a spawn. What it does is keyed by a word in the
 // prompt. Started with `--signed-out=<file>` it refuses every session until that file is there, which is its stored
 // sign-in as a real harness keeps one on disk: `authenticate` writes it, and so does the sign-in command it plays when
-// `auth login` follows its own arguments (a page's address printed, then an exit).
+// `auth login` follows its own arguments (a page's address printed, then an exit). `logout` removes it, as Claude Code's
+// and Codex's adapters clear theirs; played as Gemini CLI, which offers no sign-out over the protocol, it offers none.
 
 const args = new Set(process.argv.slice(2));
 // `--expired=<file>` is the same stored sign-in gone stale: sessions still open and nothing says it is signed out, and
@@ -139,7 +140,11 @@ const serve = (): void => {
     agent({ name: `fake-harness` })
         .onRequest(methods.agent.initialize, () => ({
             protocolVersion: 1,
-            agentCapabilities: { loadSession: true, sessionCapabilities: { resume: {}, close: {} } },
+            agentCapabilities: {
+                loadSession: true,
+                sessionCapabilities: { resume: {}, close: {} },
+                ...(args.has(`--gemini-sign-in`) ? {} : { auth: { logout: {} } }),
+            },
             authMethods: authMethods(),
         }))
         .onRequest(methods.agent.authenticate, ({ params }) => {
@@ -147,6 +152,12 @@ const serve = (): void => {
                 throw new RequestError(-32_000, `${params.methodId} needs what it was not given`);
             }
             signIn();
+            return {};
+        })
+        .onRequest(methods.agent.logout, () => {
+            if (signInFile !== undefined) {
+                rmSync(signInFile, { force: true });
+            }
             return {};
         })
         .onRequest(methods.agent.session.new, () => {
