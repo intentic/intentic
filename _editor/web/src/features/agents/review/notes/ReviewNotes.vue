@@ -119,7 +119,8 @@ const mainBranch = computed(() => changes.conflicts.value?.find((conflict) => co
         <!-- What landing this work takes on: a quiet line per manifest, folded into one past a few. -->
         <ReviewDependencyNotes :repos="changes.repos.value" />
 
-        <!-- What landing this work turns on: a land is the yes to the workspace extensions it carries. -->
+        <!-- What landing this work turns on: the owner's or a maintainer's press of Land is the yes to the workspace
+             extensions it carries (a landing rule's land turns nothing on, _sandbox/sandbox/src/extensions/landed-extensions.ts). -->
         <ReviewExtensionNotes :extensions="changes.review.value?.extensions ?? []" />
     </div>
 </template>

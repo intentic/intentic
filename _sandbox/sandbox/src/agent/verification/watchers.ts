@@ -15,7 +15,7 @@ import { deliverWake, type WakeDoors } from "../../seams/wake-delivery.js";
 import { defineInFlight } from "../../seams/restart/in-flight.js";
 import { isCiWatchCommand, onCiDeliveries } from "./ci-rechecks.js";
 import { type CheckOptions, type CheckResult, type RunCheck, watchCheck, type WatchPlacement } from "./watch-check.js";
-import { sealJailWanted } from "../../conversations/seal/seal-jail.js";
+import { jailReasonOf } from "../run/placement/jail-placement.js";
 import { gitsRoot } from "../../workspace/layout/git-dir-owners.js";
 import type { JournalledWatch, WatchJournal } from "../../store/journals/watch-journal.js";
 
@@ -579,7 +579,7 @@ export const startWatchers = (services: Services, disarmed: (conversationId: str
     startWatcherRuntime({
         logger: services.logger,
         runCheck: watchCheck(services.turnIsolation, {
-            wanted: () => sealJailWanted(services),
+            wanted: async (conversationId) => (await jailReasonOf(services, conversationId)) !== undefined,
             root: services.workspace.root,
             gits: gitsRoot(services.config.historyRoot),
         }),

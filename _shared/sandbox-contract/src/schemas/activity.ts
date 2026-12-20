@@ -22,7 +22,7 @@ export const ActivityEventSchema = z.object({
     // request through the credential gateway no declaration covers
     // system: gateway.login_failed, dispatch.failed, voice.session_started, voice.session_ended, automation.run,
     // turn.started, turn.plan, turn.error, turn.completed, rule.held_work, land.unhidden, extension.landed_on,
-    // deps.verify_green, deps.verify_red, deps.breakage_routed, deps.breakage_fixup, deps.breakage_waiting,
+    // extension.landed_waiting, deps.verify_green, deps.verify_red, deps.breakage_routed, deps.breakage_fixup, deps.breakage_waiting,
     // deps.breakage_held, deps.breakage_resolved, deps.breakage_spent; rule.blocked_push and rule.continued_turn are
     // retired and only appear in older logs
     type: z

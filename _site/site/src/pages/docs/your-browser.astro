@@ -41,15 +41,19 @@ const switches = [
 >
     <h2>Why this exists next to the sandbox's own browser</h2>
     <p>
-        Your sandbox already has a Chromium with logged-in profiles, and for most work it is the better tool: it runs while nobody is at the
+        Your sandbox already has a Chromium with logged-in profiles stored in that sandbox's <code>/work</code> volume, and for most work it is the better tool: it runs while nobody is at the
         keyboard. What it can never be is <em>you</em> — your passkey, your employer's SSO, your bank's device check, the sites that refuse a
         datacentre address. Those are not a matter of having the right cookie; they are a matter of being the browser the account was enrolled on.
     </p>
     <p>
-        So this borrows that browser rather than imroleting it, without copying its profile or sign-ins as part of normal use. Content from a
+        This feature borrows your browser without copying its profile or sign-ins during normal use. Content from a
         site you allow is sent to the sandbox so the agent can understand and operate that page. A site's session cookies leave only through the
         separate hand-over action, behind an off-by-default switch and an in-page confirmation, and you are sitting in front of the thing while it
         happens.
+    </p>
+    <p>
+        An agent using a connected browser account uses that sandbox's saved profile and acts as the signed-in account. The profile stays in
+        the sandbox; it is separate from the profile in your own browser.
     </p>
 
     <h2>Connecting one</h2>

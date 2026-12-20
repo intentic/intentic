@@ -88,7 +88,7 @@ tr '\\n' '\\0' < sandbox.env | docker run -i --rm --entrypoint intentic \\
 
     <h2>What gets created</h2>
     <p>
-        Two containers, three named volumes, one network: all derived from your sandbox's <strong>slug</strong>, which is the first label of
+        One container, three named volumes, one network: all derived from your sandbox's <strong>slug</strong>, which is the first label of
         its public hostname (<code>my-box</code> in <code>my-box.intentic.dev</code>). Every install path derives these identically, which is
         what lets several sandboxes share a machine and lets one move between paths later.
     </p>
@@ -145,9 +145,9 @@ tr '\\n' '\\0' < sandbox.env | docker run -i --rm --entrypoint intentic \\
 
     <h2>Ports: none inbound, one on loopback</h2>
     <p>
-        Nothing is published to the network. The sandbox is reached over a private tunnel that its own agent dials{" "}
-        <em>outward</em>, so there is no port to forward and nothing to expose. Inside the container the daemon serves the tunnel on{" "}
-        <code>8787</code> and preview servers on <code>5173</code>; neither is bound on your machine.
+        Nothing is published to the network. The sandbox is reached over a private tunnel that netd inside the container dials{" "}
+        <em>outward</em>, so there is no port to forward and nothing to expose. Inside the container netd owns the ingress listener on{" "}
+        <code>8787</code> and the preview listeners such as <code>5173</code>; none is bound on your machine.
     </p>
     <p>
         The one exception is a shortcut, not an opening. A browser on the <em>same machine</em> shouldn't have to travel out to the tunnel
@@ -156,7 +156,7 @@ tr '\\n' '\\0' < sandbox.env | docker run -i --rm --entrypoint intentic \\
 
     <h2>What the container may do</h2>
     <p>
-        The sandbox runs <strong>unprivileged</strong>, with two Linux capabilities and no others. Both are scoped to the container; neither
+        The sandbox runs <strong>unprivileged</strong>, with two Linux capabilities by default. Both are scoped to the container; neither
         is host access.
     </p>
     <ul>
@@ -166,6 +166,11 @@ tr '\\n' '\\0' < sandbox.env | docker run -i --rm --entrypoint intentic \\
         <li><strong><code>SYS_PTRACE</code></strong>: lets the daemon be diagnosed in the one place it ever misbehaves: production. When
         PID 1 stalls, the question is what it's blocked in, and answering it needs a stack.</li>
     </ul>
+    <p>
+        Only when an owner enables a VPN connection that requests it does the sandbox get the extra <code>NET_ADMIN</code> capability and
+        the single <code>TUNNEL_SYSCTLS</code> setting <code>net.ipv4.tcp_mtu_probing=1</code>. This is a separate opt-in, not part of the
+        sandbox isolation boundary. The egress fence runs on the host. Container <code>NET_ADMIN</code> does not lift it.
+    </p>
     <p>
         The <strong>host's Docker socket is never mounted.</strong> That single fact is what bounds everything an agent can do: whatever it
         runs, it runs inside this container, and it has no handle on the machine outside it.
@@ -234,7 +239,7 @@ tr '\\n' '\\0' < sandbox.env | docker run -i --rm --entrypoint intentic \\
         <li><strong>Update</strong> pulls the latest <code>:stable</code> image and recreates the container in place, preserving{" "}
         <code>/work</code> and <code>/history</code>.</li>
         <li><strong>Rebuild</strong> applies an owner-approved environment overlay, with its hash as the trust anchor.</li>
-        <li><strong>Cleanup</strong> removes a sandbox's containers, named volumes, and networks, which <em>does</em> delete its data, so it
+        <li><strong>Cleanup</strong> removes a sandbox's container, named volumes and network, which <em>does</em> delete its data, so it
         confirms first and never wipes everything unless you ask.</li>
     </ul>
     <p>
@@ -246,7 +251,7 @@ tr '\\n' '\\0' < sandbox.env | docker run -i --rm --entrypoint intentic \\
 
     <h2>Moving between install paths</h2>
     <p>
-        Because the names are derived rather than invented, a sandbox is not locked to how it was created. Bring one up with the setup command and later manage it with Compose, or the reverse: the containers are recreated, the three volumes reused, your workspace untouched. Stop the old container first (<code>docker rm -f intentic-sandbox-&lt;slug&gt;</code>) so the two managers aren't holding
+        Because the names are derived rather than invented, a sandbox is not locked to how it was created. Bring one up with the setup command and later manage it with Compose, or the reverse: the container is recreated, the three volumes reused, your workspace untouched. Stop the old container first (<code>docker rm -f intentic-sandbox-&lt;slug&gt;</code>) so the two managers aren't holding
         the same name.
     </p>
 </DocsLayout>

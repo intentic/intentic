@@ -401,6 +401,10 @@
     {
       "type": "{ automationId: string; event: { agentId: string; branch: string; deps?: { attempt: number; command: string; exitCode: number; logTail: string; project: string }; event: \"turn.settled\" | \"agent.landed\" | \"deps.broken\" | \"deps.fixed\"; outcome: \"landed\" | \"conflict\" | \"ready\" | \"idle\" | \"error\"; repos: { dir: string; from: string; repo: string }[]; title?: string }; id: string }",
       "since": "v1.346.0"
+    },
+    {
+      "type": "{ automationId: string; event: { agentId: string; branch: string; deps?: { attempt: number; command: string; exitCode: number; logTail: string; project: string }; event: \"turn.settled\" | \"agent.landed\" | \"deps.broken\" | \"deps.fixed\"; outcome: \"landed\" | \"conflict\" | \"ready\" | \"idle\" | \"error\"; pressed?: true; repos: { dir: string; from: string; repo: string }[]; title?: string }; id: string }",
+      "since": "unreleased"
     }
   ],
   "history:backup-handovers.json": [

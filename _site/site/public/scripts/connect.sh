@@ -605,9 +605,9 @@ confirm_install_docker() {
     kit_confirm "$1" "$2" "INSTALL_DOCKER=1 set, or install Docker yourself from https://docs.docker.com/get-docker/"
 }
 
-# Docker Engine via Docker's official convenience script. Enabling dockerd on boot is also what brings the sandbox and
-# tunnel containers (--restart unless-stopped) back after a reboot. A person who is not root is added to the docker
-# group, so the engine answers them without sudo from then on.
+# Docker Engine via Docker's official convenience script. Enabling dockerd on boot is also what brings the sandbox's
+# container (--restart unless-stopped) back after a reboot. A person who is not root is added to the docker group, so
+# the engine answers them without sudo from then on.
 install_docker_linux() {
     confirm_install_docker "Install Docker Engine?" "Docker is not installed. It comes from get.docker.com and runs the sandbox on this device."
     kit_step installing-docker "installing Docker Engine (get.docker.com)…" "Install Docker"

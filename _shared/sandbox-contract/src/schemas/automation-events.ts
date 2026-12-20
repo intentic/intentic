@@ -19,6 +19,10 @@ export const WorkspaceEventSchema = z.object({
     // `ready` is a clean turn held on the branch (auto-land off): the moment right before a deliberate Land, when a
     // pre-land review wants to run.
     outcome: z.enum(["landed", "conflict", "ready", "idle", "error"]),
+    // `agent.landed` only: true when the owner or a maintainer pressed Land. Absent for a land a landing rule made by
+    // itself, a member's own home, or one a program (a control token, a panel) asked for. Turning on the workspace
+    // extensions a land carries reads it (extensions/landed-extensions.ts): only those people's yes does that.
+    pressed: z.literal(true).optional(),
     repos: z.array(z.object({ repo: z.string(), from: z.string(), dir: z.string() })),
     // Present only for `deps.*` events: which project broke, the command and exit code, a bounded log tail, and
     // `attempt` counting consecutive failures since the last pass.

@@ -45,8 +45,8 @@ const syncedComposition = async (services: LandByHandDeps, entry: IsolatedAgent,
 };
 
 // What a land that reached the tree sets in motion: the commit-box chip's draft (not awaited), the user-write
-// attribution (same convention as git.discard), and the workspace event.
-const announceLanded = (services: LandByHandDeps, entry: IsolatedAgent, span: readonly { repo: string; from: string; dir: string }[]): void => {
+// attribution (same convention as git.discard), and the workspace event, which says whether a person pressed.
+const announceLanded = (services: LandByHandDeps, entry: IsolatedAgent, span: readonly { repo: string; from: string; dir: string }[], press: LandPress): void => {
     settleLandingInBackground(services, entry.id);
     services.history.notifyUserWrite();
     services.events.publish("workspace", {
@@ -55,13 +55,21 @@ const announceLanded = (services: LandByHandDeps, entry: IsolatedAgent, span: re
         ...opt("title", sharedTitleOf(entry)),
         branch: entry.placement.branch,
         outcome: "landed",
+        ...(press === "approver" ? { pressed: true as const } : {}),
         repos: [...span],
     });
 };
 
-// Who pressed, as the settle after the land reads it: a person's press files the card as done; a parent's `merge` takes
-// a child's work into its own checkout and says nothing of how the child's last turn ended, so its ending stays.
-export type LandPress = "person" | "parent-merge";
+// Who pressed. The settle after the land reads it: a press files the card as done; a parent's `merge` takes a child's
+// work into its own checkout and says nothing of how the child's last turn ended, so its ending stays. The workspace
+// event reads it too: only the owner's or a maintainer's press (`approver`) is a yes to the workspace extensions the
+// land carries (extensions/landed-extensions.ts), the same people who may press Approve. `other` is anyone or anything
+// else: a member landing their own home, a control token, a panel.
+export type LandPress = "approver" | "other" | "parent-merge";
+
+/** Who pressed Land on the route: the owner or a maintainer is an approver; anyone else, and any program, is not. */
+export const landPressOf = (identity: { readonly tier: string } | undefined): LandPress =>
+    identity?.tier === "owner" || identity?.tier === "maintainer" ? "approver" : "other";
 
 export const landByHand = async (
     services: LandByHandDeps,
@@ -69,7 +77,7 @@ export const landByHand = async (
     mode: LandMode,
     rung: AgentSpan,
     target: LandTarget,
-    press: LandPress = "person",
+    press: LandPress = "other",
 ): Promise<LandResult> => {
     const time = landTimings(services.perf, entry.id);
     const into = intoOf(target);
@@ -123,7 +131,7 @@ export const landByHand = async (
     if (into === undefined && result.landed && result.changed) {
         // Wider where the land put the whole branch back (patch/whole-branch.ts): the reconcile below must see all it wrote.
         const wrote = widenedSpan(span, result);
-        await time("finish", "announce", async () => announceLanded(services, entry, wrote));
+        await time("finish", "announce", async () => announceLanded(services, entry, wrote, press));
         // The install a moved manifest owes, the same one an auto-land reconciles.
         void services.dependencies
             .reconcileLand({
@@ -155,7 +163,7 @@ export const landByHandLeased = async (
     mode: LandMode,
     rung: AgentSpan,
     includeDocuments = false,
-    press: LandPress = "person",
+    press: LandPress = "other",
 ): Promise<LandResult> => {
     const target = await landTargetOf(services, entry);
     const into = intoOf(target);

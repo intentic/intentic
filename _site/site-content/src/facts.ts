@@ -137,7 +137,7 @@ const runtimeRows: FactRow[] = [
     {
         id: "isolation",
         fact: "Isolation",
-        answer: "A sandbox is one container, running unprivileged and shared by many agents; separate roles or credentials get separate sandboxes. Each new agent conversation gets its own git worktree of every repository, on its own branch; its work reaches your working tree when it is landed, by you or automatically if you turn that on.",
+        answer: "A sandbox is one shared container; separate sandboxes have separate containers and volumes. A conversation's git worktree tracks its changes but is not a security boundary. Folder-restricted turns run in per-turn fences with only their folders and no git history. Turns acting for someone below Full access, with no folder restriction, run in a whole-workspace jail: the workspace and git remain visible, while /history, workspace secrets and identity files, and other runtimes' stores are masked. Only Claude Code runs in the jail; other runtimes are refused. Unfenced owner and Full access turns otherwise run as root in the container; private-conversation rules can put those turns in the jail too.",
         links: [{ label: "Parallel agents", href: docsHref("parallel-agents") }],
     },
 ];
@@ -152,7 +152,7 @@ const dataRows: FactRow[] = [
     {
         id: "platform-stores",
         fact: "What the platform stores",
-        answer: "Your account, plus each sandbox's address and the token needed to reach it. Never what is inside: code, files, credentials and everything the agents produce are stored on your machine, or on the disk of a hosted sandbox.",
+        answer: "Your account, each sandbox's address and the token needed to reach it. Code, files and agent work are stored on your machine or on a hosted sandbox's disk. A Google Workspace refresh token passes through for an access-token exchange but is not stored. On a hosted sandbox, an eligible Discord credential may be stored encrypted for an enabled sleep watch until the sandbox wakes.",
         links: [{ label: "Privacy policy", href: "/privacy/" }],
     },
     {

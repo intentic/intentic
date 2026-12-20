@@ -178,6 +178,9 @@ export const services = (overrides: ServiceOverrides = {}): Services => {
         // The house rule as every existing sandbox holds it, unset and so `everyone`: no turn and no shell is jailed for
         // private conversations (conversations/seal/seal-jail.ts). First, so a slice fake or a suite naming its own wins.
         sealHouse: unstubbed("sealHouse", { read: async () => ({ defaults: {} }) }),
+        // No owner bound, so nobody is an invitee and no turn is jailed for whom it acts for (access/invitee-turns.ts).
+        // First too, for the same reason.
+        ownerEmail: async () => undefined,
         ...authSliceFake({ auth }, rest.passkeys),
         ...appStateSliceFake(),
         ...automationsSliceFake((conversationId) => conversationsFake.agents.entry(conversationId)?.archivedAt !== undefined),

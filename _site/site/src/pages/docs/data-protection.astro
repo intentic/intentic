@@ -58,8 +58,11 @@ import DocsLayout from "../../components/docs/DocsLayout.astro";
         listed apart, because one switch would open it.
     </p>
     <p>
-        Some things the sandbox cannot see, such as which data centre region Intentic's access point runs in, or whether your office reaches
-        the sandbox through its own reverse proxy. Those come first in the step, as the questions only your office can answer.
+        The public sandbox address uses Intentic's ingress on Fly in IAD and FRA. TLS ends at ingress, which reads request contents in memory
+        to route them and stores no traffic. Fly routes the browser to the nearest edge, while a sandbox tunnel stays attached to one edge,
+        so requests may cross regions. The platform API does not relay ordinary agent turns. A browser on the sandbox's own machine can use
+        <code>https://local-&lt;id&gt;.&lt;zone&gt;</code>, which resolves to loopback and skips ingress; the{" "}
+        <a href="/api/calls/#where-it-is">API address reference</a> describes that route.
     </p>
 
     <h2>3. Documents</h2>

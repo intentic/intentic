@@ -9,12 +9,13 @@ const env = `# Two Postgres connections, added as "analytics" and "billing".
 POSTGRES_URL_ANALYTICS=postgres://…
 POSTGRES_URL_BILLING=postgres://…
 
-# The agent never guesses these: each connection's own skill file names its exact variables.`;
+# Direct database credentials enter the turn's environment.
+# Each connection's skill file names its exact variables.`;
 
 const skills = `.claude/skills/
 ├── analytics/SKILL.md     # how to query THIS database, with its variable names
-├── github/SKILL.md        # the gh CLI, scoped to the token you gave it
-└── ssh/SKILL.md           # every connected machine, in one cheatsheet`;
+├── github/SKILL.md        # gh uses the daemon's credential gateway
+└── ssh/SKILL.md           # machines accessed through the daemon's SSH agent`;
 
 const categories = [
     { name: `Code & issues`, hint: `Repos, issues and pipelines as agent tools: GitHub, GitLab, Redmine.` },
@@ -32,7 +33,7 @@ const categories = [
 const shapes = [
     {
         name: `A command-line tool`,
-        detail: `The agent gets the CLI on its PATH and your credential in its environment. This is most connectors: GitHub, a database, Sentry.`,
+        detail: `The CLI is on the agent's PATH. HTTP connectors such as GitHub and Sentry use a daemon gateway: the turn gets an inert placeholder and a gateway address, and the daemon adds the credential to each request. Postgres and MySQL credentials go into the turn's environment because their protocols are not HTTP.`,
     },
     {
         name: `An MCP server`,
@@ -44,7 +45,7 @@ const shapes = [
     },
     {
         name: `A machine`,
-        detail: `A server over SSH, a private network over VPN, or one of your own computers dialling in. One connection is one machine, and its id is the name the agent addresses it by.`,
+        detail: `A server over SSH, a private network over VPN, or one of your own computers dialling in. SSH keys normally stay in the daemon and sign through its SSH agent; the turn receives a socket, not the key. Passphrase-protected keys and password-auth .pass files can be readable by the turn.`,
     },
 ];
 ---
@@ -127,17 +128,21 @@ const shapes = [
     <DocsCodeBlock code={skills} lang="bash" title="In the workspace" />
     <p>
         Each connection also writes a skill file the agent loads automatically: what the tool is, how to drive it, and the exact variable
-        names <em>this</em> connection uses. So the agent doesn't guess at credentials or invent flags: the thing that otherwise turns a
-        connected tool into three wasted turns.
+        names <em>this</em> connection uses. For a brokered HTTP connection those variables include a placeholder and a gateway address;
+        for a database they include the real connection string. A Claude Code turn also receives its allowed AI account's current access
+        token in <code>CLAUDE_CODE_OAUTH_TOKEN</code>. Claude requests go through the daemon gateway, which replaces that token with the
+        account's current token. The sandbox has no <code>~/.claude/.credentials.json</code>; the daemon stores AI accounts.
     </p>
 
     <h2>Where the credentials live</h2>
     <p>
-        In your sandbox, in a file the agent is not allowed to read. The manifest of active connections sits in the workspace's control-plane directory and is on the daemon's secret denylist, so the file routes answer "not found". Neither an agent nor an extension can read its own credential store out through the file API.
+        Credentials are stored in the sandbox's vault; the file API and workspace search deny those files. Fenced and jailed turns cannot reach the vault or <code>/history</code>. Within its allowed connections, a turn can read direct database credentials and the current Claude account token in its environment. The daemon keeps brokered HTTP credentials and keys used by its SSH agent; the HTTP gateway adds credentials to requests, and the SSH agent signs for the turn. Passphrase-protected keys and password-auth <code>.pass</code> files can be readable by the turn. An unfenced owner or Full access turn runs as root in the container and can read daemon files, including the vault.
     </p>
     <p>
-        Nothing goes to the intentic platform. The platform holds your identity and your sandbox's address; every credential here is one your
-        sandbox stores and your sandbox uses.
+        For Google Workspace sign-in through the platform's OAuth client, the daemon sends the stored refresh token to the platform when
+        it needs an access token; the platform returns a one-hour token and stores neither token. On hosted sandboxes, an eligible Discord
+        credential can be sent encrypted to the platform for a sleep watch when its consent switch is on and an enabled automation listens
+        on Discord; it is deleted when the sandbox wakes. The platform also holds your identity and your sandbox's address.
     </p>
     <p>
         Plain environment secrets, such as an API key your own code needs, go on <strong>Sandbox → Secrets</strong>{" "}

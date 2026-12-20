@@ -2,6 +2,7 @@ import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { capabilitiesOf } from "@intentic/sandbox-contract/models/agent-catalog";
+import { actsForInvitee } from "../../../access/invitee-turns.js";
 import type { Services } from "../../../composition.js";
 import { sealJailWanted } from "../../../conversations/seal/seal-jail.js";
 import { startAnchor, type TurnPlacement,type AnchorOptions } from "../../../conversations/worktrees/isolation.js";
@@ -18,38 +19,71 @@ import { opt } from "../../../opt.js";
    fenced to the whole workspace: every folder as before and git whole, but the history volume, the workspace's secrets
    and every other conversation's runtime files out of its reach. Asked as each turn is placed, so a change applies from
    the next turn; while it is not wanted, a turn is placed exactly as it always was. A fenced conversation is already
-   in a sandbox of its own and never comes here. */
+   in a sandbox of its own and never comes here.
 
-export type JailDecision = { readonly jailed: false } | { readonly jailed: true } | { readonly refused: string };
+   THE SAME JAIL FOR A CONVERSATION ACTING FOR AN INVITEE (2026-12-20, access/invitee-turns.ts). A conversation acting for
+   anyone but the owner and Full access members is jailed whatever the house rule, so a person held to no connections
+   cannot have their agent read the vault, or anyone's transcript, off the disk as root. Only its own turns: the people's
+   shells stay as the house rule puts them. */
+
+// Why a turn is jailed: conversations here can be private, or this one acts for someone below Full access.
+export type JailReason = "private" | "invitee";
+
+export type JailDecision = { readonly jailed: false } | { readonly jailed: true; readonly reason: JailReason } | { readonly refused: string };
 
 export interface JailAsks {
-    readonly wanted: () => Promise<boolean>;
+    readonly wanted: () => Promise<JailReason | undefined>;
     readonly sandboxAvailable: () => Promise<boolean>;
 }
+
+const BECAUSE: Record<JailReason, string> = {
+    private: "Conversations in this sandbox can be private, so every turn runs in an isolated environment",
+    invitee: "This conversation acts for someone without Full access here, so its turns run in an isolated environment",
+};
 
 // Only a runtime whose own state the sandbox can carry runs in it, as for a fenced turn (stream-agent.ts fencedRefusal):
 // Codex and Cursor keep one sandbox-wide home holding every conversation's sessions, and a runtime that never enters a
 // namespace would read the whole volume. Refused, never run open.
 export const jailDecision = async (asks: JailAsks, input: Pick<RoutedTurn, "agent" | "harness">): Promise<JailDecision> => {
-    if (!(await asks.wanted())) {
+    const reason = await asks.wanted();
+    if (reason === undefined) {
         return { jailed: false };
     }
     const capabilities = capabilitiesOf(input.agent, input.harness);
     if (capabilities.isolation !== "namespace" || capabilities.runtime !== "claude-code") {
-        return {
-            refused: "Conversations in this sandbox can be private, so every turn runs in an isolated environment, and only Claude Code can run in one so far. Switch this conversation to a Claude model to continue.",
-        };
+        return { refused: `${BECAUSE[reason]}, and only Claude Code can run in one so far. Switch this conversation to a Claude model to continue.` };
     }
     if (!(await asks.sandboxAvailable())) {
-        return {
-            refused: "Conversations in this sandbox can be private, so every turn runs in an isolated environment, and this sandbox cannot build one (bubblewrap with user namespaces). Ask a maintainer to recreate the sandbox.",
-        };
+        return { refused: `${BECAUSE[reason]}, and this sandbox cannot build one (bubblewrap with user namespaces). Ask a maintainer to recreate the sandbox.` };
     }
-    return { jailed: true };
+    return { jailed: true, reason };
+};
+
+type ReasonServices = Pick<Services, "sealHouse" | "orgPolicy" | "agents" | "ownerEmail" | "members" | "services" | "logger">;
+
+/**
+ * Why a conversation's turns, and the checks it arms, run in the jail, or undefined when they run as before: private
+ * conversations first, since that jails every turn, then who this one acts for, with `also` naming whom a turn starting
+ * now adds before the conversation latches them. A roster that cannot be read jails rather than runs open.
+ */
+export const jailReasonOf = async (
+    services: ReasonServices,
+    conversationId: string | undefined,
+    also: { readonly people?: readonly string[]; readonly services?: readonly string[] } = {},
+): Promise<JailReason | undefined> => {
+    if (await sealJailWanted(services)) {
+        return "private";
+    }
+    const deps = { ownerEmail: services.ownerEmail, members: services.members, services: services.services, entry: (id: string) => services.agents.entry(id) };
+    const invitee = await actsForInvitee(deps, conversationId, also).catch((error: Error) => {
+        services.logger.warn({ err: error, conversationId }, "jail: who the conversation acts for could not be read, so its turn runs in the jail");
+        return true;
+    });
+    return invitee ? "invitee" : undefined;
 };
 
 type ShellServices = Pick<Services, "sealHouse" | "orgPolicy" | "agents" | "workspace" | "config" | "sshAgent">;
-type JailServices = ShellServices & Pick<Services, "turnIsolation" | "logger">;
+type JailServices = ShellServices & ReasonServices & Pick<Services, "turnIsolation">;
 
 /**
  * People's shells follow the same rule (terminal/shell-jail.ts): every new one in the jail while it is wanted, with the
@@ -88,7 +122,11 @@ export const jailedPlacementOf = async (
     sshSocket: string | undefined,
     notes: AnchorOptions,
 ): Promise<TurnPlacement | { readonly refused: string } | undefined> => {
-    const decision = await jailDecision({ wanted: () => sealJailWanted(services), sandboxAvailable: () => services.turnIsolation.sandboxAvailable() }, input);
+    const also = { people: input.owner === undefined ? [] : [input.owner.email], services: input.runAs === undefined ? [] : [input.runAs] };
+    const decision = await jailDecision(
+        { wanted: () => jailReasonOf(services, input.conversationId, also), sandboxAvailable: () => services.turnIsolation.sandboxAvailable() },
+        input,
+    );
     if ("refused" in decision) {
         return decision;
     }
@@ -100,7 +138,9 @@ export const jailedPlacementOf = async (
         }
         return undefined;
     }
-    void placePeopleShells(services, true).catch((error) => services.logger.warn({ err: error }, "jail: people's shells could not be placed in it"));
+    if (decision.reason === "private") {
+        void placePeopleShells(services, true).catch((error) => services.logger.warn({ err: error }, "jail: people's shells could not be placed in it"));
+    }
     const sessions = await jailStoreOf(services, input);
     const base = await services.turnIsolation.planFor(localCwd, undefined);
     const plan = jailPlanOf(base, sessions, { gits: gitsRoot(services.config.historyRoot), ...opt("sshSocket", sshSocket) });

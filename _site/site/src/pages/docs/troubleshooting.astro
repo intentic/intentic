@@ -6,8 +6,8 @@ import DocsRelated from "../../components/docs/DocsRelated.astro";
 
 /* An audit searched this site for "troubleshoot" and for "not working" and got nothing back, on a product whose hard parts are Docker. */
 
-const twoContainers = `# Both should be "Up". Two per sandbox, always.
-docker ps -a --filter name=intentic-sandbox
+const dockerChecks = `# The sandbox runs in one container.
+docker ps -a --filter name=intentic-sandbox-<SLUG>
 
 # The sandbox's own answer, from any machine. No credential needed.
 curl https://sandbox-<id>.intentic.dev/health
@@ -22,8 +22,7 @@ const fixWin = `$env:FIX_CODE='<CODE>'; irm https://intentic.dev/fix.ps1 | iex`;
 const logs = `# What the daemon said while it came up.
 docker logs --tail 200 intentic-sandbox-<SLUG>
 
-# And the connector, if /health never answers from outside the machine.
-docker logs --tail 50 intentic-sandbox-tunnel-<SLUG>`;
+# netd and the daemon both log from inside this container.`;
 ---
 
 <DocsLayout
@@ -33,12 +32,12 @@ docker logs --tail 50 intentic-sandbox-tunnel-<SLUG>`;
 >
     <h2>The two checks worth making first</h2>
     <p>
-        If something is not working and you cannot tell which half broke, start here. A sandbox is two containers and one outbound tunnel, and almost everything below is one of those three not being where you think. Ask them directly rather than reading the app.
+        If something is not working, start here. A sandbox is one container; netd inside it owns the ports and dials the outbound tunnel. Check the container, then ask its health endpoint.
     </p>
-    <DocsCodeBlock code={twoContainers} lang="bash" title="On the machine hosting the sandbox" />
+    <DocsCodeBlock code={dockerChecks} lang="bash" title="On the machine hosting the sandbox" />
     <p>
         Your sandbox's exact address is on <strong>Sandbox → Overview</strong>. If <code>/health</code> answers with{" "}
-        <code>"ok": true</code>, the daemon is alive and the tunnel is up, so the problem is above that line: a session, an account, a permission. If it does not answer, the problem is below it and the logs are next.
+        <code>"ok": true</code>, the daemon and tunnel are reachable, so the problem is above that line: a session, an account, a permission. If it does not answer, check the container logs.
     </p>
     <DocsCodeBlock code={logs} lang="bash" title="When /health says nothing" />
     <p>
@@ -166,9 +165,11 @@ docker logs --tail 50 intentic-sandbox-tunnel-<SLUG>`;
     </p>
     <p>
         Nothing on the PC itself gets past it, and Intentic does not add exclusions for itself. Ask whoever manages the
-        antivirus (at work, your IT) to restore <code>intentic-machine.exe</code> from its quarantine and to allow the
-        folder <code>%USERPROFILE%\.intentic\machine\bin</code>. Allow it by folder rather than by file hash: the agent
-        updates itself with each release. Then press <strong>Try again</strong>.
+        antivirus (at work, your IT) to restore <code>intentic-machine.exe</code> from quarantine and allow it by the
+        publisher signature shown in the file's <strong>Properties → Digital Signatures</strong>. The signature keeps working
+        across self-updates. If the antivirus cannot allow a publisher, allow only
+        <code>%USERPROFILE%\.intentic\machine\bin\intentic-machine.exe</code>. Do not exclude the whole folder: files written
+        into a user-writable excluded folder would also be skipped. Then press <strong>Try again</strong>.
     </p>
 
     <h3>The setup code no longer works</h3>
@@ -186,9 +187,8 @@ docker logs --tail 50 intentic-sandbox-tunnel-<SLUG>`;
 
     <h3>The workspace never opens</h3>
     <p>
-        The daemon announces its URL to the platform on boot, and your browser then probes the sandbox directly until it reports healthy. So a
-        workspace that never opens means one of those two halves is missing. Run the checks above: if both containers are up but{" "}
-        <code>/health</code> answers only on the host, the connector is the piece that has not come up, and its log says why.
+        The daemon announces its URL to the platform on boot, and netd inside the container handles the tunnel. If <code>/health</code> answers
+        from the machine but not elsewhere, inspect the sandbox container's logs; netd and the daemon both log there.
     </p>
 
     <h3>A capability the image was supposed to carry isn't there</h3>
@@ -212,8 +212,9 @@ docker logs --tail 50 intentic-sandbox-tunnel-<SLUG>`;
 
     <h3>A notice says a settings file cannot be read</h3>
     <p>
-        Usually that is an older version looking at a file a newer one wrote, and the notice will say so rather than asking you to repair a
-        file that isn't broken. Update again and it reads fine.
+        After a rollback, an older release may not read a file written by a newer one. The notice says <code>it was written by intentic X,
+        newer than this sandbox</code>. The daemon leaves unreadable files untouched and preserves fields it does not know when it writes.
+        Update again to read the file with the newer release. A field whose meaning changed may stay unreadable on rollback until then.
     </p>
 
     <h3>The app offers no update or rebuild button</h3>

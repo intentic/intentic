@@ -70,7 +70,7 @@ const agentPoints = [
 
     <h2>It extends the agent, not just the editor</h2>
     <p>
-        This has no equivalent in an editor's plugin model, and it is the reason to build one. A sandbox is a whole machine: an agent, its tools, its credentials, its image. An extension can reach all of it.
+        This has no equivalent in an editor's plugin model, and it is the reason to build one. A sandbox is a whole machine: an agent, its tools, its credentials, its image. An enabled extension's UI runs in the editor's origin in members' browsers, and its backend runs beside the daemon in the sandbox. That code is not isolated; approving or landing it means trusting it in those environments.
     </p>
 
     <h3>The UI half</h3>

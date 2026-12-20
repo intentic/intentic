@@ -8,11 +8,17 @@ import type { Services } from "../composition.js";
 import { stateRelPath } from "../state-paths.js";
 import { approveAndConverge } from "./extension-approve.js";
 
-/* A land is the owner's yes to the workspace extensions it carries. An extension an agent writes in its own copy reaches
- * the workspace only by a land, which the owner presses or set to happen by itself, so making them approve it again in
- * Extensions asked twice for one decision (2026-11-21). What a land turns on is exactly what it carried: a folder under
- * workspace-extensions/ its delta touched, whose manifest in the workspace declares the powers the landed commit's does.
- * An extension written straight into the workspace, or edited there since, still waits for the Approve press. */
+/* A land the owner or a maintainer pressed is their yes to the workspace extensions it carries. An extension an agent
+ * writes in its own copy reaches the workspace only by a land, so making them approve it again in Extensions asked twice
+ * for one decision (2026-11-21). What a land turns on is exactly what it carried: a folder under workspace-extensions/ its
+ * delta touched, whose manifest in the workspace declares the powers the landed commit's does. An extension written
+ * straight into the workspace, or edited there since, still waits for the Approve press.
+ *
+ * Only a press counts (2026-12-20). A land a landing rule made by itself, a member's own home landing, or a control
+ * token's or panel's land is nobody's look at the review that says what it turns on, and an extension, once on, runs
+ * unisolated in every member's browser and in the sandbox. Treating such a land as the yes let an agent's own branch,
+ * steered by anything it read, switch its own code on with no person seeing it. Those lands leave what they carried
+ * waiting for Approve, and the conversation's Activity says so. */
 
 // Repo-relative, as git names the root repository's paths: the root repo IS the workspace.
 const WORKSPACE_EXTENSIONS = stateRelPath(".intentic/config/workspace-extensions/");
@@ -71,7 +77,16 @@ const turnedOnLine = (extension: PendingExtension, title: string | undefined): s
         : `${by} turned on the extension ${extension.id}, which can: ${added.join("; ")}.`;
 };
 
-/** On a land that reached the workspace, approves what it carried and lets it run; says so on the conversation's Activity. */
+// What the Activity row says when a land carried an extension nobody approved by pressing Land.
+const waitingLine = (extension: PendingExtension, title: string | undefined): string => {
+    const by = title === undefined ? "This work" : `"${title}"`;
+    return `${by} landed without the owner or a maintainer pressing Land, so the extension ${extension.id} it carried is not on: it waits for Approve under Sandbox ▸ Extensions.`;
+};
+
+/**
+ * On a land that reached the workspace, approves what it carried and lets it run when the owner or a maintainer pressed
+ * Land; otherwise leaves it waiting for Approve. Says which on the conversation's Activity, and answers what it turned on.
+ */
 export const approveLandedExtensions = async (services: Services, event: WorkspaceEvent, git: GitRunner = defaultGit): Promise<PendingExtension[]> => {
     if (event.event !== "agent.landed" || event.outcome !== "landed") {
         return [];
@@ -86,13 +101,17 @@ export const approveLandedExtensions = async (services: Services, event: Workspa
         return [];
     }
     const carried = await carriedExtensions(services, { from, tip }, git);
-    await approveAndConverge(services, carried);
+    const approved = event.pressed === true;
+    if (approved) {
+        await approveAndConverge(services, carried);
+    }
     for (const extension of carried) {
+        const content = approved ? turnedOnLine(extension, event.title) : waitingLine(extension, event.title);
         await services.activity
-            .append({ direction: "system", type: "extension.landed_on", content: turnedOnLine(extension, event.title), conversationId: event.agentId })
+            .append({ direction: "system", type: approved ? "extension.landed_on" : "extension.landed_waiting", content, conversationId: event.agentId })
             .catch((error: Error) => services.logger.warn({ err: error, id: extension.id }, "landed extensions: the activity row could not be written"));
     }
-    return carried;
+    return approved ? carried : [];
 };
 
 /** Watches lands for the extensions they carry; answers the unsubscribe. */

@@ -18,7 +18,7 @@ const lifecycle = [
     },
     {
         title: "Bind on first use",
-        body: "Your browser presents a fresh proof of who you are directly to the daemon: a Google ID token, or the platform's signed word for an address it confirmed by email. The daemon verifies it, binds the first owner, and mints its own renewable session.",
+        body: "Your browser sends a fresh sign-in proof that the daemon verifies: a Google ID token, or the platform's signed assertion for an address it confirmed by email. The daemon binds the first owner and mints its own renewable session.",
     },
     {
         title: "Start a detached turn",
@@ -59,7 +59,7 @@ const state = [
 <DocsLayout
     pageId="architecture"
     heading="Architecture"
-    lead="intentic separates account discovery from agent control. A thin platform tells your browser where the sandbox is; the browser then drives the sandbox daemon directly. The daemon on that machine owns the code, credentials, conversations and work."
+    lead="The platform API tells your browser where a sandbox is, and the daemon on that machine owns its code, credentials, conversations and work. Public browser traffic reaches the daemon through intentic's ingress; a local address on the sandbox host skips it."
 >
     <h2>The two product tiers</h2>
     <div class="docs-embed my-8">
@@ -68,15 +68,16 @@ const state = [
 
     <h3>The platform</h3>
     <p>
-        The platform is an account and discovery plane: the web shell, sign-in, subscription state, invitations, and the public address a
-        sandbox announces when it boots. It does not proxy ordinary agent turns, inspect a workspace, or hold a credential that can drive a
-        self-hosted sandbox.
+        The platform API handles accounts, sign-in, subscriptions, invitations and the public address a sandbox announces. It does not relay
+        ordinary agent turns or open connections to daemons. Public sandbox addresses pass through intentic's ingress, where TLS ends. The
+        ingress can read the browser traffic it routes in memory, including code, commands, prompts and credentials sent in requests, and it
+        stores none of that traffic. Fly routes a browser to the nearest ingress region; each sandbox tunnel is held by one ingress, so a
+        request may cross regions.
     </p>
     <p>
-        There are explicit custody exceptions, not hidden ones. A <strong>hosted</strong> sandbox still takes commands directly from your
-        browser, but intentic controls the machine lifecycle because it rents that machine. The optional free trial sends its trial turns
-        through platform-owned model accounts, and the iOS notification relay forwards pointer-only notifications to Apple. Neither is the
-        ordinary command path.
+        A <strong>hosted</strong> sandbox uses the same browser-to-ingress-to-daemon path, and intentic controls its machine lifecycle because
+        it rents that machine. The platform's Fly token can reach every hosted machine. The optional free trial sends trial turns through
+        platform-owned model accounts, and the iOS notification relay forwards pointer-only notifications to Apple.
     </p>
 
     <h3>The sandbox</h3>
@@ -101,20 +102,22 @@ const state = [
         </tbody>
     </table>
 
-    <h2>The direct command path</h2>
+    <h2>The browser-to-sandbox path</h2>
     <p>
-        Every sandbox connection starts outbound. Its tunnel process dials the reachability hub, and the browser uses the resulting address;
-        nothing needs to dial into your laptop or server. The platform may revoke the grant or forget the address, but it cannot use the
-        grant to act as you.
+        Every sandbox connection starts with an outbound tunnel from the sandbox to an ingress. The browser sends HTTPS requests to the
+        sandbox's public address, and the ingress carries each request down that tunnel. Nothing needs to dial into your laptop or server.
+        On the machine running the sandbox, the local address resolves to <code>127.0.0.1</code> and skips ingress; see{" "}
+        <a href="/api/calls/#where-it-is">the API address reference</a>.
     </p>
     <p>
-        The first proof is not the credential carried forever. The daemon verifies a Google ID token against Google's keys, or the
-        platform's identity assertion against the platform's key, which it accepts only for people the owner allowed to sign in by email
-        (and for anyone on the roster of a machine we host). It binds the owner on first use, then exchanges the proof for a
-        sandbox-signed session whose signing secret never leaves the box. A passkey registered with the sandbox works with no platform at
-        all. Membership and role are
-        checked again on each request, so removing a member also ends the authority of an already-open session. Programs use separately
-        scoped, revocable control tokens instead of pretending to be a browser.
+        The daemon verifies Google ID tokens against Google's keys and platform identity assertions against the platform's key. On a
+        self-hosted sandbox, it accepts an assertion for an owner who first bound by email, or for a roster member whose owner enabled email
+        sign-in. On a hosted sandbox, it accepts assertions for the owner and anyone on the roster. <strong>Require a passkey</strong> is off
+        by default; when enabled, a passkey is required even if the platform issues an assertion. Passkeys belong to the daemon and can
+        authenticate without the platform. Membership and role are checked again on each request. The editor, in a browser and in the desktop app's workspace
+        window, is served from <code>app.intentic.dev</code>, so a platform compromise could serve a modified editor and read what it
+        handles, whatever the transport. Encrypting the traffic end to end would not change that while the platform serves the code
+        doing the decrypting.
     </p>
 
     <h2>The execution model</h2>

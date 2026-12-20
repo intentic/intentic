@@ -143,7 +143,7 @@ export const faqGroups: FaqGroup[] = [
                 id: "can-intentic-read-my-secrets",
                 question: "Can intentic read my secrets?",
                 answer: [
-                    "We never store them. Your credentials stay inside the sandbox; the platform keeps only the encrypted tokens that connect your browser to it.",
+                    "The platform does not store ordinary connection credentials. For Google Workspace sign-in through its OAuth client, the daemon sends the refresh token to the platform for an access-token exchange; the platform returns a one-hour access token and stores neither token. On hosted sandboxes, an eligible Discord credential is stored encrypted for a sleep watch when its consent switch is on and an enabled automation listens on Discord; the platform deletes it when the sandbox wakes. The platform also keeps the encrypted tokens that connect your browser to the sandbox.",
                     "Two limits, stated plainly. Whatever you view or type in the workspace, a secret included, passes through our relay in readable form while it is routed, when you open the sandbox at its intentic address. And a hosted sandbox keeps your credentials on a disk at our infrastructure provider.",
                 ],
                 more: {

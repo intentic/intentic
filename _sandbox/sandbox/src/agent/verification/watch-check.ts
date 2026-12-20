@@ -148,19 +148,21 @@ const sandboxedCheck = async (command: string, options: CheckOptions, plan: Isol
     }
 };
 
-// What a watch check needs to run in the jail private conversations put every turn in (agent/run/placement/jail-placement.ts).
+// What a watch check needs to run in the jail its conversation's turns run in (agent/run/placement/jail-placement.ts):
+// every conversation's while conversations can be private, and one acting for someone below Full access always.
 export interface WatchJail {
-    readonly wanted: () => Promise<boolean>;
+    // Asked of the conversation that armed the check.
+    readonly wanted: (conversationId: string | undefined) => Promise<boolean>;
     readonly root: string;
     readonly gits: string;
 }
 
-// While conversations can be private a check runs where its conversation's turns do: in the jail over its worktree, or
+// While its conversation's turns run in the jail a check runs where they do: in the jail over its worktree, or
 // over the main checkout for a main-tree conversation, in the directory it was armed in. Its runtime session store is a
 // throwaway of its own, since a check resumes nothing. Never run open: no jail is a broken check, not a waiting one.
 const jailedCheck = async (command: string, options: CheckOptions, isolation: TurnIsolation, jail: WatchJail): Promise<CheckResult> => {
     if (!(await isolation.sandboxAvailable())) {
-        return { exitCode: undefined, output: "", broken: "conversations here can be private, and this sandbox cannot build the isolated environment its checks then run in" };
+        return { exitCode: undefined, output: "", broken: "its conversation's turns run in an isolated environment, and this sandbox cannot build the one its checks then run in" };
     }
     const worktree = options.placement?.worktree ?? jail.root;
     const cwd = options.placement === undefined ? options.cwd : undefined;
@@ -179,7 +181,7 @@ export const watchCheck =
     (isolation: TurnIsolation, jail?: WatchJail): RunCheck =>
     async (command, options) => {
         const placement = options.placement;
-        if (jail !== undefined && placement?.fenced !== true && (await jail.wanted())) {
+        if (jail !== undefined && placement?.fenced !== true && (await jail.wanted(options.owner))) {
             return jailedCheck(command, options, isolation, jail);
         }
         if (placement === undefined) {

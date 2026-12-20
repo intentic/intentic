@@ -70,12 +70,14 @@ const contentsOf = (label: string): string[] => {
     <div class="docs-embed my-8">
         <ArchitectureFigure />
     </div>
-    <p>intentic has two parts. Only the sandbox holds your code:</p>
+    <p>The sandbox stores your work. The platform API and ingress have different jobs:</p>
     <ul>
-        <li><strong>The platform</strong> stores your identity and the sandbox's URL. It does not receive your commands, code or credentials.</li>
+        <li><strong>The platform API</strong> handles your account and the sandbox's URL. It does not relay ordinary agent turns or connect to the daemon.</li>
         <li>
-            <strong>Your sandbox</strong> runs the agent and stores its repositories, credentials and tools. Your browser reaches it through a
-            private connection.
+            <strong>The ingress</strong> carries browser requests to the sandbox. TLS ends there, so it can read request contents in memory while routing them; it stores no traffic.
+        </li>
+        <li>
+            <strong>Your sandbox</strong> runs the agent and stores its repositories, credentials and tools. A browser on the same machine can use its local address to skip ingress.
         </li>
     </ul>
     <p>
@@ -87,7 +89,7 @@ const contentsOf = (label: string): string[] => {
     <h2>Get one running</h2>
     <p>
         First, <a href="/docs/quickstart/#setup-code">sign in to get a setup command with your code already included</a>. Every setup method
-        creates the same two Docker containers. The only difference is whether the desktop app, Docker Compose or you run the commands.
+        creates the same Docker container and volumes. The only difference is whether the desktop app, Docker Compose or you run the commands.
     </p>
     <table>
         <thead>
@@ -118,7 +120,7 @@ const contentsOf = (label: string): string[] => {
     </p>
 
     <h2>What's in a sandbox</h2>
-    <p>Everything an agent needs to do real work, and nothing the platform can see:</p>
+    <p>Everything an agent needs to do real work lives in the sandbox:</p>
     <ul>
         <li><strong>An agent</strong>: Claude Code, Codex, or Grok, on your own subscription, chosen per conversation.</li>
         <li><strong>A workspace</strong>: your repos, a file tree, editors, and terminals that survive reconnects.</li>

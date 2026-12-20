@@ -80,18 +80,18 @@ export const sandboxingScene: SandboxingScene = {
         {
             id: "area",
             tab: "Area",
-            title: "Each person holds an area",
-            body: "An area is a named set of folders. Access gives each person a tier and the areas they hold; holding no area means the whole workspace. The daemon checks every file listing, read, write and search a person makes against it. The roles a person may pick are the ones homed inside their area, each with its own accounts and powers; a guest talks only through those.",
-            holds: ["Named folders", "Roles homed there", "A tier: what they may do"],
+            title: "An area narrows a person's folders",
+            body: "An area is a set of folders chosen in a person's access answers; the tier label summarizes those answers. Holding no area means the whole workspace. The daemon checks every file listing, read, write and search a person makes against their folders. The roles a person may pick are the ones homed inside their area, each with its own accounts and powers; a guest talks only through those.",
+            holds: ["Chosen folders", "Roles homed there", "Access answers: what they may do"],
             keptBy: "the daemon, on every request",
         },
         {
             id: "agent",
             tab: "Agent",
             title: "An agent works with its person's access",
-            body: "A conversation takes the areas of whoever started it and keeps them from its first turn. A role can narrow that further, never widen it. Each turn then runs in a box of its own inside the sandbox: an unprivileged user, its own processes, and a filesystem built from the folders it holds and the tools it needs, with no git history. The daemon commits its work to the conversation's own branch, where it waits until someone allowed to land it does.",
-            holds: ["Its starter's areas", "Narrowed by its role", "Its own branch"],
-            keptBy: "a per-turn sandbox: its own user, its own processes, only its folders on disk",
+            body: "A conversation keeps the areas of the people who ask it for turns; a role can narrow those folders further. A turn with narrowed folders runs fenced as uid 1000, with its own PID namespace, only those folders on disk and no git history. A turn acting for someone other than the owner or a Full access member runs in a whole-workspace jail when it has no area fence: every workspace folder and the repositories' git are visible, while /history, workspace secrets and identity files, and other runtimes' stores are masked. The owner and Full access members' unfenced turns run as root in the container unless private-conversation rules require the jail. The daemon commits work to the conversation's branch; a worktree tracks changes but is not a security boundary.",
+            holds: ["Its allowed folders or the whole workspace", "No history or identity files when fenced or jailed", "Its own branch"],
+            keptBy: "bubblewrap for fenced or jailed turns; container access otherwise",
         },
     ],
     sample: {
@@ -113,13 +113,13 @@ export const sandboxingScene: SandboxingScene = {
         ],
         rest: ["finance/"],
         settings: { path: `${STATE_DIR}/`, note: "in no area" },
-        agent: { title: "Agent", detail: "started by Ada", branch: "its own branch", lands: "landed after review" },
+        agent: { title: "Agent", detail: "Ada · fenced to support/", branch: "its own branch", lands: "landed after review" },
         neighbours: { names: ["billing-ops", "research"], detail: "own container, own volumes", wall: "Nothing crosses" },
     },
     lanes: [
         {
             heading: "The sandbox is the wall. An area is a lane.",
-            body: "Two sandboxes are separate containers with separate files, and nothing in one can reach the other. Areas divide one sandbox between people who work together. A person's requests are refused outside their area, and their agent's turn runs with nothing else of the tree on disk, so even a command the agent writes itself finds nothing of the rest there. What an area doesn't split yet is the network: a fenced turn shares the sandbox's, including services other conversations run on it, such as a dev server or a database. If someone must never see the rest of a workspace, give them a sandbox of their own that holds only what they may see.",
+            body: "Two sandboxes are separate containers with separate files, and nothing in one can reach the other. Areas divide one sandbox between people who work together. When access narrows a person's folders, requests outside them are refused and the turn runs fenced with nothing else of the tree on disk, so even a command the agent writes itself finds nothing of the rest there. No box splits the network: fenced and jailed turns share the sandbox's network and loopback, including services other conversations run there, such as a dev server or database. The optional `internet-only` egress fence blocks the LAN, host and private ranges, but not the internet. If someone must never see the rest of a workspace, give them a sandbox of their own that holds only what they may see.",
         },
         {
             heading: "The sandbox's own configuration is never in an area",
@@ -127,14 +127,18 @@ export const sandboxingScene: SandboxingScene = {
         },
         {
             heading: "Maintainers and the owner are not fenced",
-            body: "A maintainer holds the owner's operating authority: they read every credential and can drive every conversation. A folder fence on that tier would only be a line on a screen, so the daemon refuses to set one.",
+            body: "An unfenced turn for the owner or a Full access maintainer runs as root in the container. It can read the daemon's files, including the vault and /history. Limits on a maintainer's agent access are rules for a trusted operator, not a boundary. A house rule that allows private conversations, or an existing private conversation, puts root-mode turns in the whole-workspace jail too.",
+        },
+        {
+            heading: "Turns for people below Full access run in the whole-workspace jail",
+            body: "When a turn acts for someone other than the owner or a Full access member, and no area fence applies, bubblewrap runs it as uid 1000 in its own PID namespace. It can see every workspace folder and the repositories' git, but not /history, workspace secrets or identity files, or other runtimes' stores. The same jail also applies to root-mode turns when private-conversation rules require it. Only Claude Code runs in this jail; other runtimes are refused. The jail is not yet a hard boundary: the daemon still runs some work an agent can steer as root, such as its own git over the agent's checkout. Someone who must never reach this sandbox's credentials needs a sandbox of their own.",
         },
     ],
     label:
         "Four nested boxes. The machine runs Docker and holds several sandboxes, each with its own container and volumes, and nothing crosses between them. " +
         "A sandbox is one project's container: its repositories, the tools its image provides, its accounts and roles, shared by the people and agents working in it. A tool the image lacks is added once the owner approves it. " +
-        "Inside it each person holds an area, a named set of folders plus the roles homed in them, enforced by the daemon on every request. The owner holds none and reaches every folder; the sandbox's own settings are in no area. " +
-        "An agent works with the access of the person who started its conversation: each turn runs in its own box holding only that person's folders, and its work waits on its own branch until it is reviewed and landed.",
+        "Inside it a person's access chooses folders and the roles homed in them; no area means the whole workspace. The daemon checks every request. The owner holds no area and reaches every folder; the sandbox's own settings are in no area. " +
+        "An agent works with the access of the people who asked for turns in its conversation. A narrowed area gives a turn only those folders; a turn for someone below Full access without an area fence runs in the whole-workspace jail, with the vault and history masked. Unfenced owner and Full access turns otherwise run as root in the container. The conversation's work stays on its own branch until it is reviewed and landed.",
 };
 
 /** What a sandbox holds, one row each in the Architecture figure. */
@@ -144,12 +148,13 @@ export interface ArchitectureScene {
     /** The figure's short name; `label` is its complete equivalent. */
     name: string;
     browser: { title: string; detail: string };
-    /** The direct command path, from the browser into the sandbox. */
+    /** Browser-to-sandbox traffic: through ingress on the public address, or loopback on the sandbox host. */
     tunnel: { title: string; note: string };
     /** Browser to platform: where the sandbox is. */
     signIn: string;
     /** Sandbox to platform: the address it dialled out for. */
     announce: string;
+    /** The account API and ingress have separate roles; ingress can read routed traffic in memory. */
     platform: { title: string; holds: string; never: string };
     machine: { title: string; detail: string };
     sandbox: { title: string; detail: string };
@@ -161,10 +166,10 @@ export interface ArchitectureScene {
 export const architectureScene: ArchitectureScene = {
     name: "Where intentic runs",
     browser: { title: "Your browser", detail: "chat, files, editor, terminals" },
-    tunnel: { title: "private tunnel", note: "no open ports" },
+    tunnel: { title: "private tunnel", note: "TLS ends at ingress" },
     signIn: "sign in",
     announce: "announces its URL",
-    platform: { title: "intentic platform", holds: "your identity and your sandbox's URL", never: "No code or commands" },
+    platform: { title: "intentic platform", holds: "account and sandbox directory", never: "API does not relay turns" },
     machine: { title: "Your machine", detail: "your PC, your server, or one we host" },
     sandbox: { title: "Sandbox", detail: "one container, many agents" },
     contents: [
@@ -174,9 +179,9 @@ export const architectureScene: ArchitectureScene = {
         { id: "automations", title: "Automations", detail: "schedules, webhooks, events" },
     ],
     label:
-        "intentic has two parts. Your browser connects directly to your sandbox through a private tunnel, with no ports to open. " +
+        "Your browser reaches a sandbox's public address over TLS through intentic's ingress. TLS ends there; ingress can read request contents in memory to route them and stores none of that traffic. The sandbox dials out over a private tunnel, so no inbound port is needed. " +
         "The sandbox runs on hardware you choose and holds the agent, the workspace, its capabilities and its automations. " +
-        "The sandbox announces its URL to the intentic platform, and your browser signs in there to find it. " +
-        "The platform stores only your identity and the sandbox's URL. It does not receive your code, commands or credentials. " +
+        "The sandbox announces its URL to the platform API, and your browser uses that API for account sign-in and discovery; the API does not relay ordinary agent turns or connect to the daemon. " +
+        "A browser on the sandbox host can use its local address, which resolves to loopback and skips ingress. The editor is served from app.intentic.dev, so a platform compromise could serve a modified editor regardless of the transport. " +
         "If you use a hosted sandbox, its container and files run on a machine intentic rents instead of hardware you provide.",
 };

@@ -260,6 +260,12 @@ const workspace = `.intentic/config/workspace-extensions/
     <p>
         This is the path to hand your <strong>agent</strong>, and the reason it exists. "Build me a rail view that lists our incidents" is something you can ask for and have five minutes later: the agent writes files into the workspace and the sandbox picks them up. No publish, no install, nothing to clone.
     </p>
+    <p>
+        Workspace code still needs approval to run. When the owner or a maintainer presses <strong>Land</strong>, the workspace extensions the
+        work touched turn on, as long as the copy in the workspace still asks for the powers the landed one did. A land that happens by itself
+        under a landing rule, or that anyone else asks for, leaves them waiting for <strong>Approve</strong> in
+        <strong>Sandbox → Extensions</strong>.
+    </p>
 
     <h3>The loop</h3>
     <ul>

@@ -33,7 +33,7 @@ import { endingOf } from "./registry/projection/turn-ending.js";
 import { forgetConversations, purgeArchived } from "./registry/archive.js";
 import { archivableNow, archiveOnPress } from "./registry/archive-press.js";
 import { STOP_WAIT_MS } from "../agent/run/frames/stop-grace.js";
-import { landByHandLeased, settleByHand } from "./land/land-by-hand.js";
+import { landByHandLeased, landPressOf, settleByHand } from "./land/land-by-hand.js";
 import { assignVerdict, fenceVerdict, isMemberAddress } from "./ownership.js";
 import { framedSummary, listedTo, provenanceOf, visibleTo } from "../auth/fleet-scope.js";
 import { agentLookups } from "./agent-lookups.js";
@@ -514,7 +514,7 @@ export const createAgentsRoutes = (services: Services) => {
             if (services.conversations.landing(input.id)) {
                 throw new ORPCError("CONFLICT", { message: "this agent is already landing, wait for it to finish" });
             }
-            return landByHandLeased(services, entry, input.mode ?? "check", input.span ?? "outstanding", input.includeDocuments === true);
+            return landByHandLeased(services, entry, input.mode ?? "check", input.span ?? "outstanding", input.includeDocuments === true, landPressOf(context.identity));
         }),
         discard: i.discard.handler(async ({ input, context }) => {
             // Deleting it deletes what it said, so only someone who may read it may (agent-lookups.ts).

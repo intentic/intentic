@@ -60,6 +60,8 @@ import DocsLayout from "../../components/docs/DocsLayout.astro";
         sandbox. A sandbox we host goes back from its update card or the sandbox switcher, once we have kept the version it ran before.
     </p>
     <p>
-        If a settings file then reads as unreadable, that is usually the older version looking at a newer file, and the notice says so rather than asking you to fix something that is not broken.
+        After a rollback, an older release may not read a file written by a newer one. The daemon reports <code>it was written by intentic X,
+        newer than this sandbox</code>, leaves unreadable files untouched and preserves fields it does not know when it writes. Update again
+        to read the file with the newer release. A field whose meaning changed may stay unreadable on rollback until then.
     </p>
 </DocsLayout>

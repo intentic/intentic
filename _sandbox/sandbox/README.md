@@ -1004,6 +1004,15 @@ flowchart LR
   identity files, and a session store of the conversation's own (`sessions/jail-store.ts` moves its session in and out).
   A shell a person opens from the editor starts in a sandbox of its own then (`terminal/shell-jail.ts`). Otherwise
   nothing about a turn or a shell changes.
+- A conversation acting for anyone but the owner and Full access members (`access/invitee-turns.ts`: a person below
+  maintainer, someone the roster no longer names, a bot whose steward is either) runs each turn, and each watch check it
+  arms, in that same whole-workspace jail whatever the house rule (2026-12-20). People's shells are untouched by it. The
+  jail keeps the vault and `/history` off the turn's disk; it is not yet a hard boundary, since the daemon still runs
+  some work an agent can steer as root (its git over the agent's checkout, panels, extension processes), as the agent
+  domain's rollout note lists (`workload/domain/agent-domain-rollout.ts`).
+- Only the owner's or a maintainer's press of Land turns on the workspace extensions a land carries
+  (`extensions/landed-extensions.ts`, the event's `pressed`); a land a landing rule made, a member's own home, or a
+  control token's or panel's leaves them waiting for Approve and says so on the conversation's Activity (2026-12-20).
 - Extension code never runs in the daemon process; it runs in a supervised backend host and in declared processes.
   Both reach the daemon on one token per extension, held to its manifest's `permissions.daemon` (`auth/grants.ts`),
   and never to a route that decides what stops for a person (`extension: false`: the guardrails' writes, the safety

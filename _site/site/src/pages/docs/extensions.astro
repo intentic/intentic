@@ -74,7 +74,9 @@ const policies = [
 
     <h2>What the install dialog is telling you</h2>
     <p>
-        Extension code runs in your browser and on your machine, so the install makes its declared host integrations legible{" "}
+        An enabled extension is not isolated: its UI code runs in the editor's origin in each member's browser, and its backend runs beside
+        the daemon in the sandbox. Approving or landing an extension means trusting its code in those environments. The install makes its
+        declared host integrations legible{" "}
         <em>before</em> approval. The dialog is the extension's manifest rendered as plain English: one line per thing it declared, with the
         exact daemon routes it may call through the extension API spelled out underneath:
     </p>
@@ -93,7 +95,18 @@ const policies = [
         <li>An extension that registers a view its manifest never declared is <strong>refused at runtime</strong>, not warned about.</li>
     </ul>
     <p>
-        The extension API injects transport authorization, and a secret setting reads back as "still set" rather than its value. That reduces routine credential handling; it is not a confinement boundary. A browser bundle shares the app's JavaScript realm and can reach its DOM, storage and network APIs, and process code runs on the sandbox machine.
+        The extension API injects transport authorization, and a secret setting reads back as "still set" rather than its value. Those controls describe declared access; they do not confine extension code. A browser bundle shares the app's JavaScript realm and can reach its DOM, storage and network APIs, and process code runs on the sandbox machine.
+    </p>
+
+    <h2>Workspace extensions and landing</h2>
+    <p>
+        Importing a sandbox definition leaves workspace extensions switched off. When the owner or a maintainer presses
+        <strong>Land</strong>, the extensions under <code>.intentic/config/workspace-extensions/</code> that the work touched turn on, as long
+        as the copy in the workspace still asks for the powers the landed one did. The review lists what landing will turn on, and the
+        conversation's Activity records what turned on and which powers it gained. Work that lands by itself under a landing rule, a
+        member landing their own home conversation, and a land asked for by a control token or a panel turn nothing on: the extensions
+        they carry wait for <strong>Approve</strong> under <strong>Sandbox → Extensions</strong>, and the Activity says so. An extension
+        written directly into the workspace, or edited there since to ask for more, waits for approval too.
     </p>
 
     <h3>You approve a commit, not a project</h3>

@@ -2,37 +2,37 @@
 import DocsLayout from "../../components/docs/DocsLayout.astro";
 import DocsRelated from "../../components/docs/DocsRelated.astro";
 
-/* Roles were taught in exactly one place: the invite form's blurbs, and nowhere a person deciding whether. */
+/* Tier names summarize access answers; they do not prescribe a fixed set of permissions. */
 
 const roles = [
     {
         name: `Guest`,
-        can: `Talk to the role cards the owner picked for them, and only through those. See no files, no other conversations, nothing of the box.`,
-        why: `The tier for someone who needs answers from the workspace, not the workspace: what they reach is exactly what their cards carry.`,
+        can: `Chat through the roles available in their folders, or use only their home conversation.`,
+        why: `The label means agents are set to chat or home; access answers still set folders, connections, secrets and AI accounts.`,
     },
     {
         name: `Viewer`,
-        can: `Watch everything: agents, chats, files, the workspace. Change nothing.`,
-        why: `Safe to be generous with: every read is attributed and nothing it can do alters the sandbox.`,
+        can: `View the folders and conversations their access allows. They cannot start agent turns or hand-edit files.`,
+        why: `The label means agents are off and hand editing is off; their access can cover the whole workspace or selected folders.`,
     },
     {
         name: `Collaborator`,
-        can: `Drive agents and review their work: start turns, answer questions, steer, stop, rename, archive.`,
-        why: `Agent work stays on isolated branches, so driving one changes nothing in your tree. Landing and publishing become requests instead.`,
+        can: `Start and steer agent turns. Their folders, connections, secrets and AI accounts come from their access answers.`,
+        why: `The label means agents can run and hand editing is off.`,
     },
     {
         name: `Writer`,
-        can: `Everything a collaborator can, plus changing files themselves, inside the areas they hold. Nothing they change leaves the sandbox on their say.`,
-        why: `The tier for someone who works on one part of the project. It always comes with at least one area.`,
+        can: `Hand-edit the files their access allows. They may also have agents turned off or allowed to run.`,
+        why: `The label means hand editing is on; it does not determine their folders or what their agents may spend.`,
     },
     {
         name: `Maintainer`,
-        can: `Ship and operate: land work, approve drafts, use the terminal, read the logs and the connected services.`,
-        why: `The tier for anything that leaves the sandbox.`,
+        can: `Manage and operate the sandbox, including using its terminal and revealing secrets.`,
+        why: `Limits on a maintainer's agent turns are rules for a trusted operator, not a boundary; a maintainer can reach past them.`,
     },
     {
         name: `Owner`,
-        can: `Everything, plus the things that never delegate: secrets, members, control tokens, approving an image rebuild.`,
+        can: `Everything, including owner-only controls such as identity, control tokens and image rebuild approval.`,
         why: `Exactly one identity, bound at first sign-in. It cannot be granted.`,
     },
 ];
@@ -41,7 +41,7 @@ const roles = [
 <DocsLayout
     pageId="access"
     heading="Access & sharing"
-    lead="A sandbox has one owner and any number of invited people, each on a tier that decides what they can do. The daemon enforces it: the tiers are not a UI convention."
+    lead="A sandbox has one owner and any number of invited people. Each person's access answers control what they may do and reach; the daemon enforces them and derives a tier label from those answers."
 >
     <h2>How the owner is decided</h2>
     <p>
@@ -57,10 +57,11 @@ const roles = [
         A passkey removes the platform from the path. Passkeys belong to the sandbox, keep working while the platform is down, and are suggested right after a first email sign-in. Turn on <strong>Require a passkey to open this sandbox</strong> and the platform's word alone opens nothing.
     </p>
 
-    <h2>The tiers</h2>
+    <h2>Access labels</h2>
+    <p>The editor derives one of five tier labels from access answers. The owner is separate and cannot be granted. These labels are not preset permission bundles: access separately sets agent use, folders, hand editing, connections and secrets, AI accounts, and any management rights.</p>
     <table>
         <thead>
-            <tr><th>Tier</th><th>Can</th></tr>
+            <tr><th>Label</th><th>Can</th></tr>
         </thead>
         <tbody>
             {
@@ -78,30 +79,30 @@ const roles = [
     <p>They draw real fences rather than mirroring the navigation:</p>
     <ul>
         <li><strong>A guest sees only their own conversations.</strong> The fleet, the files and every other transcript are refused to it by the daemon, and each of its turns wears one of its cards.</li>
-        <li><strong>Credentials stay with the owner.</strong> Invitees cannot see secrets, their names or their inventory.</li>
+        <li><strong>Credentials follow access.</strong> A person below Full access can open the Secrets page, view its inventory and reveal values only if given the <strong>Secrets</strong> management right; the owner and Full access can do so. Their agents can spend only the connections and secrets their access allows; a new invite starts with none. Fenced and jailed turns cannot reach the vault or <code>/history</code>; unfenced owner and Full access turns run as root and can. A permitted database credential and a Claude account token do enter the turn, where the agent can read them. The daemon adds brokered HTTP credentials through its gateway. It stores ordinary SSH keys and signs through its SSH agent; passphrase-protected key files and password-auth <code>.pass</code> files can be readable by the turn.</li>
         <li><strong>What leaves the sandbox needs a maintainer.</strong> <a href="/docs/glossary/">Landing</a> into the main tree, publishing, the raw terminal.</li>
         <li><strong>Collaborators can drive agents.</strong> Viewers can watch the <a href="/docs/glossary/">fleet</a> and read files and transcripts.</li>
-        <li><strong>A writer changes files only inside their areas.</strong> Every file route outside them refuses, and so does their agents' checkout.</li>
+        <li><strong>A writer changes only the files their access allows.</strong> The edit answer may cover selected folders or everything they can see; each file request is checked against it.</li>
     </ul>
 
     <h2 id="areas">Areas: giving someone part of the workspace</h2>
     <p>
-        A tier says what someone may <em>do</em>. An <strong>area</strong> says <em>where</em>: a named set of folders, defined once under{" "}
-        <strong>Sandbox → Areas</strong> and picked per person on this tab. Someone holding areas sees only those folders in the file tree,
+        Access answers say what someone may <em>do</em>; the tier label summarizes those answers. An <strong>area</strong> says <em>where</em>: a set of folders chosen on that person's access row. The editor stores the selection as area entries in tracked <code>areas.json</code>. Someone holding areas sees only those folders in the file tree,
         in search and in the conversations they can open, and can use only the roles homed inside them. Their agents inherit exactly that:
         a conversation keeps the areas of the person who started it, and each of its turns runs with nothing else of the tree on disk.
     </p>
     <p>
-        Holding no area means the whole workspace. A writer and a guest must hold at least one; a viewer or collaborator may; a maintainer
-        cannot, because that tier already holds the owner's operating authority. <a href="/docs/sandboxing/">Sandboxing</a> draws how areas
+        Holding no area means the whole workspace. A guest must hold at least one; a viewer, collaborator or writer may be given areas or the whole workspace.
+        A maintainer cannot be narrowed to areas because that tier holds operating authority. <a href="/docs/sandboxing/">Sandboxing</a> draws how areas
         sit inside a sandbox, and when someone needs a sandbox of their own instead.
     </p>
 
     <h2>Inviting someone</h2>
     <p>
-        <strong>Sandbox → Access</strong>, owner only. You give an email address and pick the tier;{" "}
-        <strong>Collaborator</strong> is preselected as the one that is safe to hand out without thinking and useful enough that nobody feels
-        locked out. Re-grading someone later is the same control on their row.
+        <strong>Sandbox → Access</strong>, owner only. Add an email address and the new person starts with agents off, no hand-editing,
+        visibility of the whole workspace, and no connections or secrets they can spend. AI account access starts set to all, subject to
+        any organisation limit, but no turn can start until you enable agents. Change the answers on their row to allow agent use, narrow folders, permit edits, choose what their
+        turns may spend, or grant management rights. The tier label follows those answers.
     </p>
     <p>
         A grant is written to your daemon <em>first</em> and recorded on the platform second, so a grant the enforcer never received is never
@@ -114,7 +115,7 @@ const roles = [
 
     <h2>What people see about each other</h2>
     <p>
-        Everyone sees who is here now: a live roster of connected browsers with the view each is on, the conversation they have active, and whether they have gone idle. Presence is per tab and lasts as long as its connection, so there is nothing to time out. Each person's tier is on the roster too, so everyone can see who may do what and a tab knows its own role without asking a question only the owner may ask.
+        Everyone sees who is here now: a live roster of connected browsers with the view each is on, the conversation they have active, and whether they have gone idle. Presence is per tab and lasts as long as its connection, so there is nothing to time out. Each person's tier label is on the roster; their access answers determine their specific permissions. A tab knows its own role without asking a question only the owner may ask.
     </p>
 
     <h2>When a member is refused</h2>

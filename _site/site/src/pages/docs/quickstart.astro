@@ -5,7 +5,7 @@ import { APP_URL } from "@intentic/site-content/site";
 import DocsCodeBlock from "../../components/docs/DocsCodeBlock.astro";
 import DocsLayout from "../../components/docs/DocsLayout.astro";
 
-/* Every path is the same objects (a sandbox container that dials its own tunnel, three named volumes) and the same short-lived setup code. */
+/* Every path creates the same sandbox container, three named volumes and network, using the same short-lived setup code. */
 
 const connectUnix = `# Linux / macOS. Setup shows this line with your own code filled in.
 curl -fsSL https://intentic.dev/connect | sudo sh -s -- <SETUP_CODE>
@@ -60,8 +60,7 @@ RUN=$(tr '\\n' '\\0' < sandbox.env | docker run -i --rm --entrypoint intentic $I
 echo "$RUN"
 eval "$RUN"
 
-# That is all of it. The sandbox connects itself outward on boot. There is no
-# second container: the daemon dials the tunnel itself.`;
+# That is all of it. netd inside the sandbox owns its ports and dials the tunnel on boot.`;
 ---
 
 <DocsLayout
@@ -76,7 +75,7 @@ eval "$RUN"
         <li>A <strong>Google account</strong> or <strong>any email address</strong> to sign in with. No card, no repo permissions, no code upload.</li>
     </ul>
     <p>
-        No inbound ports, on any path. The sandbox is reached over a private tunnel that dials <em>out</em> from your machine, so nothing is
+        No port is exposed to your network. netd inside the sandbox container dials the private tunnel <em>out</em>, so nothing is
         exposed and nothing is deployed.
     </p>
     {/* Link to the hosting choice before presenting installation routes. */}
@@ -172,7 +171,7 @@ eval "$RUN"
         <li><strong>Linux</strong>: <a href="/desktop/linux">AppImage</a> (<code>chmod +x</code> and run), or <a href="/desktop/deb">.deb</a> / <a href="/desktop/rpm">.rpm</a>. All three need glibc 2.39 or newer: Ubuntu 24.04, Debian 13, Fedora 40, RHEL 10, openSUSE Tumbleweed or Leap 16, or later. On an older release, use the <a href="#setup-command">setup command</a>.</li>
         <li><strong>macOS</strong>: no build yet. Use the <a href="#setup-command">setup command</a>; it does the same thing.</li>
     </ul>
-    <p>Install it, sign in, and click <strong>Run on this computer</strong> on the setup card. There is no code to copy: the click hands the app your setup code, and the app installs Docker if the machine has none, starts the sandbox and its tunnel, and opens your workspace when it answers.</p>
+    <p>Install it, sign in, and click <strong>Run on this computer</strong> on the setup card. There is no code to copy: the click hands the app your setup code, and the app installs Docker if the machine has none, starts the sandbox, and opens your workspace when it answers. netd inside the container owns the ports and dials the tunnel.</p>
     <p>
         Afterwards it stays in your tray to start, stop, update, rebuild and remove the sandbox, and to show its logs. It is not a second
         product: it runs the very same setup script the pasted command runs, and you can still reach the same sandbox from any browser at{" "}
@@ -224,7 +223,7 @@ eval "$RUN"
     </p>
     <p>
         Two things this path leaves out on purpose. The <strong>docker capability</strong>'s nested engine needs{" "}
-        <code>privileged: true</code>, which stays your own edit: the rebuild flow recreates containers with <code>docker run</code> and
+        <code>privileged: true</code>, which stays your own edit: the rebuild flow recreates the sandbox container with <code>docker run</code> and
         would fight a Compose-managed one. And <strong>desktop sync</strong> isn't connected here; turn it on from its card once your workspace
         opens.
     </p>
@@ -252,13 +251,13 @@ eval "$RUN"
     </p>
 
     <h2>3 · Check what came up</h2>
-    <p>Whichever path you took, you now have one container and nothing else:</p>
+    <p>Whichever path you took, you now have one container, three named volumes and one network:</p>
     <ul>
-        <li>the <strong>sandbox</strong>: the daemon, your agent, and your workspace, running unprivileged;</li>
-        <li>inside it, a small <strong>tunnel agent</strong> that dials out to make the daemon reachable.</li>
+        <li>the <strong>sandbox</strong>: the daemon, your agent and your workspace, running unprivileged;</li>
+        <li>inside it, <strong>netd</strong> owns the ports and dials the outbound tunnel.</li>
     </ul>
     <p>
-        Both halves are <strong>outbound-only</strong>: no port is opened on your machine. The daemon announces its URL, your browser probes the sandbox directly until it reports healthy, and the workspace opens on its own. From then you are talking to the daemon over its tunnel and the platform is out of the loop.
+        No port is exposed to your network. The daemon announces its URL, netd dials the tunnel, and your browser probes the sandbox until it reports healthy. From then your browser talks to the daemon through intentic's ingress, where TLS ends, and netd; the platform's API is not in that path. A browser on the same machine can use the sandbox's local address and skip the ingress.
     </p>
 
     {/* Keep setup-code reference material outside the numbered installation path. */}

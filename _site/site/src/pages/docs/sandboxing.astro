@@ -37,7 +37,7 @@ const choose = [
 <DocsLayout
     pageId="sandboxing"
     heading="Sandboxing"
-    lead="Every agent turn runs inside four boxes nested one in another: a machine, a sandbox on it, the area of the person who started the conversation, and the agent's own checkout. Each box is cut from the one around it and can never be wider."
+    lead="Every agent turn runs in a sandbox container and a conversation's own branch. A folder restriction adds a per-turn fence; turns for people below Full access without a folder restriction run in a whole-workspace jail. Unfenced turns for the owner and Full access members otherwise run as root in the container. A worktree tracks changes; it does not separate credentials."
 >
     <div class="docs-embed my-8">
         <SandboxingFigure />
@@ -90,17 +90,15 @@ const choose = [
     <h2 id="area">3. {scene.layers[2]?.title}</h2>
     <p>{scene.layers[2]?.body}</p>
     <p>
-        Areas are defined once under <strong>Sandbox → Areas</strong>, as a name and a list of folders, and handed out per person under{" "}
-        <strong>Sandbox → <a href="/docs/access/">Access</a></strong>. Naming them rather than listing folders on every person means that
-        a new folder is one edit, and two people meant to see the same thing can't drift apart. The definition is a tracked file, so a
-        change to who sees what shows up in review like any other change. Editing an area moves everyone who holds it at once, including
-        conversations already running.
+        Choose folders for a person under <strong>Sandbox → <a href="/docs/access/">Access</a></strong>. The editor stores that selection
+        as area entries in tracked <code>areas.json</code>, reusing an existing area when all its folders stay selected and creating
+        single-folder entries for the other picks. A change to who sees what shows up in review like any other change. Editing an area
+        moves everyone who holds it at once, including conversations already running.
     </p>
-    <p>How areas combine with tiers:</p>
+    <p>How areas combine with access:</p>
     <ul>
-        <li><strong>A writer</strong> needs at least one area: it is where they may change files. They can't land or publish.</li>
-        <li><strong>A guest</strong> needs at least one area too: the roles homed in it are the ones a guest talks through.</li>
-        <li><strong>A viewer or collaborator</strong> may be given areas to narrow what they see, or none for the whole workspace.</li>
+        <li><strong>A guest</strong> needs at least one area: the roles homed in it are the ones a guest talks through.</li>
+        <li><strong>A viewer, collaborator or writer</strong> may be given areas to narrow what they see, or none for the whole workspace. A writer's separate edit answer can cover selected folders or everything they see.</li>
         <li><strong>A maintainer</strong> can't be given areas. See below for why.</li>
     </ul>
 

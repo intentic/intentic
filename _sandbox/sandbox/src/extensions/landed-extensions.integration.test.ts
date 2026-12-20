@@ -15,8 +15,9 @@ import { recordingTurnStores, services } from "../harness/route-services.testing
 import { workspacePaths } from "../workspace/workspace.js";
 import { approveLandedExtensions } from "./landed-extensions.js";
 
-// A land is the owner's yes to the workspace extensions it carried: over a real repository standing in for the workspace,
-// a land from `from` to `tip` turns on what its delta brought, and nothing it did not.
+// A land the owner or a maintainer pressed is their yes to the workspace extensions it carried: over a real repository
+// standing in for the workspace, a land from `from` to `tip` turns on what its delta brought, and nothing it did not. A
+// land nobody of them pressed turns nothing on.
 
 const exec = promisify(execFile);
 const git = (dir: string, ...args: string[]) => exec("git", ["-C", dir, ...args]);
@@ -66,6 +67,7 @@ const landing = async (land: (root: string) => Promise<void>, before: (root: str
         title: "Add a toolbox",
         branch: "agent/conv-1",
         outcome: "landed",
+        pressed: true,
         repos: [{ repo: "root", from, dir: root }],
     };
     return { svc, event, writes, historyRoot, root };
@@ -131,4 +133,20 @@ test("work held on its branch, or a land that left the root repository where it 
     expect(await approveLandedExtensions(svc, { ...event, outcome: "ready" })).toEqual([]);
     expect(await approveLandedExtensions(svc, { ...event, repos: [] })).toEqual([]);
     expect(await approvedFor(historyRoot, MANIFEST)).toBe(false);
+});
+
+test("a land a landing rule made by itself, or anyone but the owner or a maintainer asked for, leaves what it carried waiting", async () => {
+    const { svc, event, writes, historyRoot } = await landing((root) => writeExtension(root, "toolbox", MANIFEST));
+    const { pressed: _pressed, ...unpressed } = event;
+
+    expect(await approveLandedExtensions(svc, unpressed)).toEqual([]);
+    expect(await approvedFor(historyRoot, MANIFEST)).toBe(false);
+    expect(writes.activity).toEqual([
+        expect.objectContaining({
+            direction: "system",
+            type: "extension.landed_waiting",
+            conversationId: "conv-1",
+            content: expect.stringMatching(/^"Add a toolbox" landed without the owner or a maintainer pressing Land, so the extension acme\.toolbox it carried is not on: it waits for Approve/),
+        }),
+    ]);
 });
