@@ -17,10 +17,11 @@ import { readBoundedJson } from "../../http/bounded-body.js";
 import { defineRawRoutes } from "../../http/raw-route-server.js";
 import { opt } from "../../opt.js";
 import { takeTarget } from "../../workspace/take-target.js";
-import { type AskerDeps, askerOf, mayRead, mayUse, type S2sAsker } from "../askers.js";
+import { type AskerDeps, askerOf, mayRead, mayUse, NOBODY_LISTS, type S2sAsker } from "../askers.js";
 import type { ContactRow } from "../contacts/contacts-store.js";
 import type { S2s } from "../s2s-service.js";
 import { askerDepsOf } from "../s2s-wiring.js";
+import { taskOfTurn, type TurnTask } from "../../links/contacts/task-of-turn.js";
 import { firstSettle, watchSettles } from "./first-settle.js";
 import { type SendGuard, sendGuardOf } from "./send-guard.js";
 import { sendMessage } from "./send-message.js";
@@ -91,6 +92,9 @@ export interface MessagesRouteDeps {
     readonly askers: AskerDeps;
     readonly guard: SendGuard;
     readonly take: Pick<Services, "workspace" | "areas" | "files">;
+    // The contact's task a turn's conversation works on (links/contacts/task-of-turn.ts): what a send to that very contact
+    // is bound to. Absent, no send is bound.
+    readonly taskOf?: (conversationId: string) => Promise<TurnTask | undefined>;
 }
 
 export const messagesRoutesOf = (s2s: S2s, deps: MessagesRouteDeps) => {
@@ -124,7 +128,11 @@ export const messagesRoutesOf = (s2s: S2s, deps: MessagesRouteDeps) => {
             return c.json(answer.body, answer.status);
         },
         "GET /s2s/threads": async (c: Context<AppEnv>) => {
-            const [asker, rows, threads] = await Promise.all([askerOf(deps.askers, c), rowsById(), s2s.threads.list()]);
+            const asker = await askerOf(deps.askers, c);
+            if (asker.kind === "nobody") {
+                return c.json({ error: NOBODY_LISTS }, 403);
+            }
+            const [rows, threads] = await Promise.all([rowsById(), s2s.threads.list()]);
             const parties = new Map(threads.map((thread) => [thread.id, partyOf(thread, rows.get(thread.contact))]));
             const shownThreads = threads
                 .filter((thread) => readable(asker, parties.get(thread.id)))
@@ -211,6 +219,13 @@ const withFirstTry = async (s2s: S2s, outcome: S2sMessageSendOutcome): Promise<S
     return settled === undefined ? outcome : { ...outcome, first: { state: settled.state, ...opt("reason", settled.state === "sent" ? undefined : settled.reason.slice(0, 500)) } };
 };
 
+// The task a turn's send is bound to: the one its conversation works on, when it goes to the contact that handed it over,
+// so the files land under that task over there (2026-12-20). It is still the owner's outward action, gated as any other send.
+const boundTask = async (deps: MessagesRouteDeps, conversationId: string, row: ContactRow): Promise<string | undefined> => {
+    const bound = await deps.taskOf?.(conversationId);
+    return bound?.contact === row.id ? bound.requestId : undefined;
+};
+
 const send = async (s2s: S2s, deps: MessagesRouteDeps, c: Context<AppEnv>): Promise<Response> => {
     const asker = await askerOf(deps.askers, c);
     if (asker.kind === "nobody") {
@@ -233,7 +248,8 @@ const send = async (s2s: S2s, deps: MessagesRouteDeps, c: Context<AppEnv>): Prom
         deps.guard.record(turn.asker, turn.row, input.data.text, refused);
         return c.json({ state: "refused", reason: refused });
     }
-    const outcome = await sendMessage({ contacts: s2s.contacts, threads: s2s.threads, outbox: s2s.outbox, now: Date.now }, asker, input.data);
+    const task = turn === undefined ? undefined : await boundTask(deps, turn.asker.conversationId, turn.row);
+    const outcome = await sendMessage({ contacts: s2s.contacts, threads: s2s.threads, outbox: s2s.outbox, now: Date.now }, asker, input.data, task);
     if ("error" in outcome) {
         return c.json({ error: outcome.error }, outcome.status);
     }
@@ -278,6 +294,20 @@ const takeFiles = async (s2s: S2s, deps: MessagesRouteDeps, c: Context<AppEnv>, 
 };
 
 export const s2sMessagesRawRoutes = defineRawRoutes(
-    (services: Pick<Services, "s2s" | "agents" | "ownerEmail" | "members" | "workspace" | "areas" | "files" | "outwardGate" | "activity" | "logger">) =>
-        messagesRoutesOf(services.s2s, { askers: askerDepsOf(services), guard: sendGuardOf(services), take: services }),
+    (
+        services: Pick<
+            Services,
+            "s2s" | "agents" | "ownerEmail" | "members" | "workspace" | "areas" | "files" | "outwardGate" | "activity" | "logger" | "contactTasks" | "personTasks"
+        >,
+    ) =>
+        messagesRoutesOf(services.s2s, {
+            askers: askerDepsOf(services),
+            guard: sendGuardOf(services),
+            take: services,
+            taskOf: (conversationId) =>
+                taskOfTurn(
+                    { contactTasks: services.contactTasks, personTasks: services.personTasks, startedBy: (id) => services.agents.entry(id)?.identity.startedBy },
+                    conversationId,
+                ),
+        }),
 );

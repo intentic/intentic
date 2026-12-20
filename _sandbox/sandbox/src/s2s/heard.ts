@@ -22,6 +22,8 @@ export type S2sHeard =
           readonly subject?: string | undefined;
           readonly text: string;
           readonly attachments: readonly string[];
+          // The task it carries files back for: this sandbox's request id for a task it handed that contact (2026-12-20).
+          readonly task?: string | undefined;
           readonly at: number;
       }
     | {
@@ -76,7 +78,7 @@ type HeardExtra = {
     readonly attachments?: readonly string[];
     readonly subject?: string;
     readonly project?: string;
-    // A task request's id on the asking side, and the conversation it opened here.
+    // A task request's id on the asking side, and the conversation it opened here; for a message, the task it answers.
     readonly requestId?: string;
     readonly conversationId?: string;
 };
@@ -88,7 +90,7 @@ const extraOf = (heard: S2sHeard): HeardExtra => {
     }
     const base = { contact: heard.contact.id, scope: scopeWord(heard.contact.scope), kind: heard.event, envelope: heard.envelope };
     if (heard.event === "message") {
-        return { ...base, thread: heard.thread, attachments: heard.attachments, ...opt("subject", heard.subject) };
+        return { ...base, thread: heard.thread, attachments: heard.attachments, ...opt("subject", heard.subject), ...opt("requestId", heard.task) };
     }
     return heard.event === "report" ? { ...base, project: heard.project } : base;
 };

@@ -6,7 +6,7 @@ import type { ChildActionResult, ChildSpawnResult } from "../agent/subagents/chi
 import { opt } from "../opt.js";
 import { contactServerName } from "../s2s/contacts/contact-mounts.js";
 import type { ContactRow } from "../s2s/contacts/contacts-store.js";
-import { askedOf, type AskedChild, type Live, type StoredChild } from "./linked-children-store.js";
+import { askedOf, type AskedChild, type Live, RETURNED_KEPT, type StoredChild } from "./linked-children-store.js";
 import { type Destination, isLinkCard, type LinkCard } from "./linked-destinations.js";
 
 /* A TASK HANDED TO A CONTACT (2026-11-27): the asking side of `task.*` messages,
@@ -104,6 +104,8 @@ export interface ContactEngine {
     readonly take: (child: Live, status: LinkTaskStatus) => Promise<boolean>;
     readonly settle: (child: Live, status: "failed", report: string, error: string) => Promise<void>;
     readonly note: (childId: string, summary: string) => void;
+    // Words said into the parent's turn as the far side's, apart from a report: files that came after it.
+    readonly tell: (child: Live, words: string) => Promise<void>;
     readonly taint: (conversationId: string) => string | undefined;
     readonly logger: Pick<Logger, "info" | "warn">;
 }
@@ -218,11 +220,7 @@ export const sendToContact = async (engine: ContactEngine, child: Live, message:
     }
     const delivered = await engine.sends.send(row, { kind: "task.message", task: child.stored.id, message: { message, ...opt("tainted", engine.taint(child.stored.parent)) } }, { waitMs: FIRST_ATTEMPT_MS });
     if (delivered.state !== "refused" && child.stored.settledAt !== undefined) {
-        const { settledAt: _settled, report: _report, ...unsettled } = child.stored;
-        child.stored = unsettled;
-        child.report = undefined;
-        await engine.put(child.stored);
-        engine.open(child.stored, "running", true);
+        await reopen(engine, child);
     }
     return answered(row, delivered, "the message", "Sent: it is said into its running turn over there, or opens the next one. Supervise it with wait.");
 };
@@ -252,14 +250,33 @@ export const cancelContact = async (engine: ContactEngine, child: Live): Promise
     return answered(row, delivered, "the stop", `Stop sent: it ends over there and its record here settles when "${child.stored.sandbox}" says so. What it already changed stays there.`);
 };
 
+// A settled task's record made live again, as a follow-up makes it: its ending and report forgotten, its row running.
+const reopen = async (engine: ContactEngine, child: Live): Promise<void> => {
+    const { settledAt: _settled, report: _report, ...unsettled } = child.stored;
+    child.stored = unsettled;
+    child.report = undefined;
+    await engine.put(child.stored);
+    engine.open(child.stored, "running", true);
+};
+
 /**
- * A status a contact pushed: the record moves as a follower's read would move it. A version it already took moves nothing,
- * and a settled task takes none until a follow-up reopens it. The first update names the conversation over there.
+ * A status a contact pushed: the record moves as a follower's read would move it. A version it already took moves nothing.
+ * A settled task takes only a newer one, and is live again: the far side ran it once more by itself (its turn re-run
+ * after a spent allowance, a person there typing in it), and its next ending is the report that counts. (A live task's
+ * version may step back by its parking bit, links/link-tasks.ts statusOf, so only a settled one is held to newer.) Until
+ * 2026-12-20 a settled task took nothing more, so a task failed on a usage limit and finished by its re-run three hours
+ * later stayed failed here and its report never reached the parent (honey-g3q5 and shinobi-society's link-hazel-erv3).
+ * The first update names the conversation over there.
  */
 export const heardUpdate = async (engine: ContactEngine, contactId: string, requestId: string, status: LinkTaskStatus): Promise<void> => {
     const child = contactChild(engine, requestId, contactId);
-    if (child === undefined || child.stored.settledAt !== undefined || child.stored.version === status.version) {
+    const settled = child?.stored.settledAt !== undefined;
+    if (child === undefined || child.stored.version === status.version || (settled && status.version < (child.stored.version ?? -1))) {
         return;
+    }
+    if (settled) {
+        await reopen(engine, child);
+        engine.note(child.stored.id, `"${child.stored.sandbox}" runs it again; its report reaches you when that ends.`);
     }
     const first = child.stored.remote === "";
     child.stored = { ...askedOf(child.stored, status.conversationId), version: status.version };
@@ -283,6 +300,46 @@ const requestOf = (payload: S2sPayload): string | undefined => {
         default:
             return undefined;
     }
+};
+
+// One message a task sent back bound to it: its id here, and its files' names.
+export type ReturnedMessage = NonNullable<StoredChild["returned"]>[number];
+
+const filesLine = (sent: ReturnedMessage): string => `- message ${sent.message}: ${sent.files.length === 0 ? "words only" : sent.files.join(", ")}`;
+
+/**
+ * What a report adds for the messages its task sent back bound to it: each one, its files, and how to take them.
+ * Undefined when it sent none.
+ */
+export const returnedWords = (sandbox: string, returned: readonly ReturnedMessage[] | undefined): string | undefined =>
+    returned === undefined || returned.length === 0
+        ? undefined
+        : [
+              `"${sandbox}" sent these back with this task; they wait in Messages (\`messages show\`), and \`messages take <message> <folder>\` copies one message's files into your checkout:`,
+              ...returned.map(filesLine),
+          ].join("\n");
+
+/**
+ * A message a contact's task sent back bound to it (`task` on the message, 2026-12-20): filed on its record, said on its
+ * row, and named in its report. One that comes after the report is told to the parent on its own. A message naming no
+ * task of this contact's is only in its thread.
+ */
+export const heardFiles = async (engine: ContactEngine, contactId: string, requestId: string, sent: ReturnedMessage): Promise<void> => {
+    const child = contactChild(engine, requestId, contactId);
+    if (child === undefined || child.stored.returned?.some((held) => held.message === sent.message) === true) {
+        return;
+    }
+    child.stored = { ...child.stored, returned: [...(child.stored.returned ?? []), sent].slice(-RETURNED_KEPT) };
+    const words = returnedWords(child.stored.sandbox, [sent]) ?? "";
+    if (child.stored.settledAt === undefined) {
+        await engine.put(child.stored);
+        engine.note(child.stored.id, `"${child.stored.sandbox}" sent back ${sent.files.length === 0 ? "a message" : `${String(sent.files.length)} file(s)`}: \`messages take ${sent.message} <folder>\`.`);
+        return;
+    }
+    child.report = [child.report ?? "", words].filter((part) => part !== "").join("\n\n");
+    child.stored = { ...child.stored, report: child.report };
+    await engine.put(child.stored);
+    await engine.tell(child, `After its report, ${words}`);
 };
 
 /** A message to a contact let go undelivered after its first attempt: a request ends its task, anything else is said on its row. */

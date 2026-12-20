@@ -13,7 +13,7 @@ import { type LiveRun, RUNS } from "../../conversations/actor/conversation-holdi
 import { memoryFleet } from "../../conversations/registry/agents-registry.testing.js";
 import { serveRawRoutes } from "../../http/raw-route-server.js";
 import { onLinkTaskStatusNudge } from "../../links/link-task-status-wait.js";
-import { type LinkTaskDeps, noteLinkTurnAwaiting, noteLinkTurnSettled } from "../../links/link-tasks.js";
+import { type LinkTaskDeps, noteLinkTurnAwaiting, noteLinkTurnSettled, noteLinkTurnStarted } from "../../links/link-tasks.js";
 import { createLinkedChildren, type LinkedChildren } from "../../links/linked-children.js";
 import { linkedChildrenDocument } from "../../links/linked-children-store.js";
 import { notePersonTurnSettled, type PersonTaskDeps } from "../../links/person-tasks.js";
@@ -29,6 +29,8 @@ import { type ContactTasksStore, contactTasksDocument, fileContactTasks } from "
 import { createTaskPusher, type TaskPusher } from "../../links/contacts/task-push.js";
 import { contactStatusOf, contactTaskBook, decideContactTask, registerTakingKinds } from "../../links/contacts/taking.js";
 import { taskCallHandlers } from "../../links/contacts/contact-calls.js";
+import { taskOfTurn } from "../../links/contacts/task-of-turn.js";
+import { turnProof } from "../../seams/workload-stamp.js";
 
 // TASKS BETWEEN TWO SANDBOXES AS MESSAGES, each sandbox its real identity, contacts, admission,
 // inbox and outbox on a port, its real task books on its history volume, the taking side's kinds and status push, and the
@@ -84,7 +86,13 @@ let open: Side[] = [];
 
 const side = async (name: string, owner: string): Promise<Side> => {
     const callers = rosterOf(owner);
-    const made = await s2sDaemon(name, { roster: callers, people: PEOPLE });
+    // The task books are made on the daemon's history below; a send is bound to the task its conversation works on.
+    const books: { contact?: ContactTasksStore; person?: PersonTasksStore } = {};
+    const taskOf = async (conversationId: string) =>
+        books.contact === undefined || books.person === undefined
+            ? undefined
+            : taskOfTurn({ contactTasks: books.contact, personTasks: books.person, startedBy: () => undefined }, conversationId);
+    const made = await s2sDaemon(name, { roster: callers, people: PEOPLE, taskOf });
     const history = join(made.root, "history");
     const { conversations } = memoryFleet();
     const said: Said[] = [];
@@ -107,6 +115,8 @@ const side = async (name: string, owner: string): Promise<Side> => {
     };
     const book = fileContactTasks(join(history, contactTasksDocument.path));
     const personTasks = filePersonTasks(join(history, personTasksDocument.path));
+    books.contact = book;
+    books.person = personTasks;
     const starts = memoryStartWindow();
     const link: LinkTaskDeps = { links: contactTaskBook(book, made.s2s.contacts), turns, conversations, starts, notify: () => undefined, logger: quiet };
     const person: PersonTaskDeps = { tasks: personTasks, turns, conversations, starts, personOf: async (email) => callerOf(callers, email), logger: quiet };
@@ -145,7 +155,7 @@ const side = async (name: string, owner: string): Promise<Side> => {
         historyPath: join(history, linkedChildrenDocument.path),
         contacts: sends,
     });
-    registerAskingKinds(made.s2s.kinds, made.s2s.outbox, sends, linked);
+    registerAskingKinds(made.s2s.kinds, made.s2s.outbox, sends, linked, made.s2s.onHeard);
     // What a contact's `task.watch` call answers here (links/contacts/contact-calls.ts).
     const unserve = made.s2s.calls.door.serve(taskCallHandlers({ link, person }));
     const built: Side = {
@@ -189,13 +199,13 @@ afterEach(async () => {
 
 // The taking side's owner (or `as`, for a person's own route) pairs the asking side in with a task grant; answers each
 // side's contact id for the other.
-const pair = async (asking: Side, taking: Side, task: Partial<S2sTaskGrant>, as?: string) => {
+const pair = async (asking: Side, taking: Side, task: Partial<S2sTaskGrant>, as?: string, askingGrants: object = {}) => {
     const scope = as === undefined ? "sandbox" : "person";
     const document = await asking.made.identity().document();
-    const answered = await taking.made.http(as ?? taking.made.owner, "POST", "/s2s/pairings", { document, scope, grants: { task } });
+    const answered = await taking.made.http(as ?? taking.made.owner, "POST", "/s2s/pairings", { document, scope, grants: { task }, theirGrants: askingGrants });
     expect(answered.status).toBe(200);
     const answer = S2sPairingAnswerSchema.parse(answered.body);
-    const out = S2sContactSchema.parse((await asking.made.http(as ?? asking.made.owner, "POST", "/s2s/contacts/paired", { answer, scope, grants: {} })).body);
+    const out = S2sContactSchema.parse((await asking.made.http(as ?? asking.made.owner, "POST", "/s2s/contacts/paired", { answer, scope, grants: askingGrants })).body);
     return { askingContact: out.id, takingContact: answer.contact };
 };
 
@@ -460,4 +470,74 @@ test("an update for a version already taken moves nothing: a settled child is no
     const status: LinkTaskStatus = { conversationId: b.said[0]?.turn.conversationId ?? "", state: "finished", report: "Seven.", version: 12, updatedAt: Date.now() };
     await a.linked.heard(askingContact, id, status);
     expect(a.wakes).toHaveLength(1);
+});
+
+test("a task failed over there and run again by itself is live here again: its re-run's report reaches the parent", async () => {
+    const a = await side("a", OWNER_A);
+    const b = await side("b", OWNER_B);
+    await pair(a, b, { approve: false });
+    const id = await handed(a, PARENT, "Cut the batch of clips.");
+    await until("b starts the task", () => b.said.length === 1);
+    const remote = b.said[0]?.turn.conversationId ?? "";
+
+    // Its turn stops on a spent allowance, a re-run of it booked: failed here, saying the re-run is coming.
+    const at = Math.floor(Date.now() / 1000) + 3600;
+    await noteLinkTurnSettled({ links: b.link.links, logger: quiet }, { ...settled(remote, "Both 640x360."), failure: "Claude usage limit reached.", rerun: { at } });
+    await until("the child fails", () => a.roster()[0]?.status === "failed", PUSHED_MS);
+    await until("the parent hears the failure", () => a.wakes.length === 1);
+    expect(a.wakes[0]?.turn.prompt).toContain("runs the same turn again by itself");
+
+    // The re-run starts there: live here again. It ends: the parent hears the report it ended on.
+    await noteLinkTurnStarted({ links: b.link.links }, { conversationId: remote, speaker: undefined, prompt: "", resume: "limit", errand: undefined });
+    await until("the child runs again", () => a.roster()[0]?.status === "running", PUSHED_MS);
+    await noteLinkTurnSettled({ links: b.link.links, logger: quiet }, settled(remote, "Six clips delivered."));
+    await until("the child completes", () => a.roster()[0]?.status === "completed", PUSHED_MS);
+    expect(a.linked.report(id)).toBe("Six clips delivered.");
+    await until("the parent hears the report", () => a.wakes.length === 2);
+    expect(a.wakes[1]?.turn.prompt).toContain("Six clips delivered.");
+});
+
+test("a task sends files back by message: bound to the task, named on its report, and one after the report told to the parent", async () => {
+    const a = await side("a", OWNER_A);
+    const b = await side("b", OWNER_B);
+    const { askingContact, takingContact } = await pair(a, b, { approve: false }, undefined, { message: true });
+    expect((await b.made.s2s.contacts.get(takingContact))?.theirGrants?.message).toBe(true);
+    const id = await handed(a, PARENT, "Cut two clips.");
+    await until("b starts the task", () => b.said.length === 1);
+    const remote = b.said[0]?.turn.conversationId ?? "";
+    // Its opening words say how files go back, to the contact that handed it over.
+    expect(b.said[0]?.turn.prompt).toContain(`contacts send ${takingContact} <file>`);
+
+    // The task's own turn sends a clip to that contact: bound to the task on both sides.
+    const turn = { "x-intentic-conversation": remote, "x-intentic-turn-proof": turnProof(remote) };
+    const clip = { name: "clip.mp4", data: Buffer.from("not really a clip").toString("base64") };
+    const sent = await b.made.http(undefined, "POST", "/s2s/messages", { to: takingContact, text: "The dodge clip.", files: [clip] }, turn);
+    expect(sent.body).toMatchObject({ state: "queued", first: { state: "sent" } });
+    const message = (sent.body as { id: string }).id;
+    await until("a files it under the task", () => a.made.heard.some((heard) => heard.event === "message" && heard.task === id));
+    const thread = a.made.heard.find((heard) => heard.event === "message")?.thread ?? "";
+    const shown = (await a.made.http(OWNER_A, "GET", `/s2s/threads/${thread}`)).body as { messages: { id: string; task?: string }[] };
+    expect(shown.messages).toEqual([expect.objectContaining({ id: message, task: id })]);
+
+    // The task ends: its report names the message and its file, and how to take it.
+    await noteLinkTurnSettled({ links: b.link.links, logger: quiet }, settled(remote, "One clip sent."));
+    await until("the child settles", () => a.roster()[0]?.status === "completed", PUSHED_MS);
+    expect(a.linked.report(id)).toContain("One clip sent.");
+    expect(a.linked.report(id)).toContain(`- message ${message}: clip.mp4`);
+    await until("the parent is woken", () => a.wakes.length === 1);
+    expect(a.wakes[0]?.turn.prompt).toContain("messages take <message> <folder>");
+
+    // One sent after the report reaches the parent on its own.
+    const late = await b.made.http(undefined, "POST", "/s2s/messages", { to: takingContact, text: "And the poster.", files: [{ ...clip, name: "poster.png" }] }, turn);
+    const lateId = (late.body as { id: string }).id;
+    await until("the parent hears of the late file", () => a.wakes.length === 2);
+    expect(a.wakes[1]?.turn.prompt).toContain(`- message ${lateId}: poster.png`);
+    expect(a.linked.report(id)).toContain(lateId);
+
+    // A send from any other conversation there is bound to nothing.
+    const other = { "x-intentic-conversation": "conv-other", "x-intentic-turn-proof": turnProof("conv-other") };
+    await b.made.http(undefined, "POST", "/s2s/messages", { to: takingContact, text: "Unrelated." }, other);
+    await until("a hears the unrelated one", () => a.made.heard.filter((heard) => heard.event === "message").length === 3);
+    expect(a.made.heard.findLast((heard) => heard.event === "message")).not.toHaveProperty("task");
+    expect(askingContact).not.toBe("");
 });

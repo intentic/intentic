@@ -15,7 +15,7 @@ import { spokenBy } from "../seams/turn-speaker.js";
 import { fileStartWindow, type StartWindow, turnStartsDocument } from "../store/start-window.js";
 import { opt } from "../opt.js";
 import type { StoredLinkTask } from "./inbound-links.js";
-import { type LinkRefusal, statusOf } from "./link-tasks.js";
+import { type LinkRefusal, statusOf, taskFailureWords } from "./link-tasks.js";
 import { wakeLinkTaskStatus } from "./link-task-status-wait.js";
 import type { PersonRouteKey, PersonTasksStore } from "./person-tasks-store.js";
 
@@ -238,7 +238,7 @@ export const notePersonTurnSettled = async (deps: Pick<PersonTaskDeps, "tasks" |
         return;
     }
     const state = owned.task.state === "stopped" ? "stopped" : settled.failure === undefined ? "finished" : "failed";
-    await deps.tasks.moveTask(settled.conversationId, { state, report: settled.closing, ...opt("error", settled.failure) }, nowOf(deps));
+    await deps.tasks.moveTask(settled.conversationId, { state, report: settled.closing, ...opt("error", taskFailureWords(settled)) }, nowOf(deps));
 };
 
 // The person typing in it themselves, or a re-run: running again.

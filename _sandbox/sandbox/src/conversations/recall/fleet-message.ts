@@ -4,7 +4,7 @@ import type { AgentCapabilities } from "@intentic/sandbox-contract/models/agent-
 import type { AgentHarness, AgentProvider, MessageReceipt } from "@intentic/sandbox-contract/schemas/agent";
 import { capabilitiesOf } from "@intentic/sandbox-contract/models/agent-catalog";
 import { peerMessagePrompt } from "@intentic/sandbox-contract/events/agent-words";
-import { parentOfActor } from "../../auth/principal.js";
+import { familyRootOf } from "../../auth/principal.js";
 import type { Services } from "../../composition.js";
 import { conversationLiveTaint, type LiveTaint, peerTaintSource, relayedTaintSource } from "../../guard/turn-taint.js";
 import { opt } from "../../opt.js";
@@ -35,23 +35,8 @@ const UNSTAMPED = "(unstamped)";
 // The window this door's starts are booked in: the history volume's, unless a caller stands one in.
 const startWindowOf = (services: Services): StartWindow => fileStartWindow(join(services.config.historyRoot, turnStartsDocument.path));
 
-// How far up the `startedBy` links a family is walked. Nesting is capped far below this; it only stops a corrupt
-// registry's loop.
-const FAMILY_WALK = 32;
-
-// The conversation a family of spawned agents grew from: up the `startedBy` links to the one a person, a program or the
-// sandbox opened. A conversation nobody spawned is its own root.
-const rootOf = (entry: (id: string) => PersistedAgent | undefined, id: string): string => {
-    let at = id;
-    for (let step = 0; step < FAMILY_WALK; step += 1) {
-        const parent = parentOfActor(entry(at)?.identity.startedBy);
-        if (parent === undefined) {
-            return at;
-        }
-        at = parent;
-    }
-    return at;
-};
+// The conversation a family of spawned agents grew from (principal.ts familyRootOf).
+const rootOf = (entry: (id: string) => PersistedAgent | undefined, id: string): string => familyRootOf((at) => entry(at)?.identity.startedBy, id);
 
 export interface MessageTaintDeps {
     readonly entry: (id: string) => PersistedAgent | undefined;

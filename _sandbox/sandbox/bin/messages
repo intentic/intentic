@@ -84,6 +84,9 @@ const describeMessage = (message, contactName) => {
     if (message.replyTo !== undefined) {
         out(`    in reply to ${message.replyTo}`);
     }
+    if (message.task !== undefined) {
+        out(`    for the task ${oneLine(message.task)}${message.direction === "in" ? " this sandbox handed over" : " that sandbox handed here"}`);
+    }
     if (message.subject !== undefined) {
         out(`    subject: ${oneLine(message.subject)}`);
     }

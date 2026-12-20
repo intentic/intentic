@@ -39,7 +39,7 @@ export const startContactTasks = (services: ContactTaskServices): (() => void) =
     const book = { links: code.link.links, logger };
     const stops = [
         registerTakingKinds(services.s2s.kinds, deps),
-        registerAskingKinds(services.s2s.kinds, services.s2s.outbox, services.contactSends, services.linkedChildren),
+        registerAskingKinds(services.s2s.kinds, services.s2s.outbox, services.contactSends, services.linkedChildren, services.s2s.onHeard),
         onLinkTaskStatusNudge(pusher.nudge),
         // A run parking on a card is nudged by links' own subscription (noteLinkTurnAwaiting reads no book).
         services.events.subscribe("run.settled", (settled) => noteLinkTurnSettled(book, settled)),

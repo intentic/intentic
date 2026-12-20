@@ -194,7 +194,7 @@ const asker = async (): Promise<Asker> => {
                 card,
             ),
     };
-    registerAskingKinds(made.s2s.kinds, made.s2s.outbox, sends, side.linked);
+    registerAskingKinds(made.s2s.kinds, made.s2s.outbox, sends, side.linked, made.s2s.onHeard);
     return side;
 };
 

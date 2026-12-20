@@ -122,6 +122,27 @@ a contact this conversation may use, an older sandbox's link card, and a sandbox
 
 Both are followed by the same follower on the same roster, and both count toward `LINK_MAX_HOPS`.
 
+## What comes back from a task
+
+A task's closing message is its report, pushed back as `task.update` with every move of its status. Everything else
+comes back as the task's own messages (2026-12-20):
+
+- **Files go by message, bound to the task.** The opening words of a contact's task name the command (`contacts send
+  <contact> <file>…`) while the asking sandbox takes messages from this one. A message the task's conversation, or a
+  subagent of it, sends to the contact that handed the task over carries the task's request id (`task` on the
+  `message` payload, [`task-of-turn.ts`](../../_sandbox/sandbox/src/links/contacts/task-of-turn.ts)). The asking side
+  files it in the contact's thread as any message, and also under the task: the row says it arrived, the report lists
+  each message and its files with the `messages take` that copies them out, and one that arrives after the report is
+  said to the parent on its own ([`contact-children.ts`](../../_sandbox/sandbox/src/links/contact-children.ts)
+  `heardFiles`). The send is still the taking owner's outward action, held to their guardrails as any agent's send. A
+  build from before reads such a message without its task.
+- **A failed task can come back to life.** A task's turn that stops on a wall its sandbox re-runs past by itself (a
+  spent allowance, an outage) still settles as failed, its error saying that the same turn runs again and when
+  (`taskFailureWords`). The asking side takes a newer status after a settled one, so the re-run's start makes the record
+  live again and its ending is the report the parent hears.
+- **An operated shell is not a turn.** `run_command` runs as a person's terminal, naming no conversation, so the contact
+  and thread lists answer it 403 with why rather than an empty list. Sending from that sandbox is a task's.
+
 ## What a task costs
 
 A task opens a conversation, and its first turn carries the taking sandbox's whole turn context: the project map, the instructions, the skills and the tools. The spike on 2026-10-13 drove this sandbox from outside, through its public address, with a control token: authenticate 0.43 s, start 0.30 s, the whole turn about 7 s. Its one-word answer (`pong`) ran on a 98,747-token context, nearly all of it written to the prompt cache on that first turn. So a link is for work worth a turn of its own, not for one-line lookups: batch small questions into one task, and a role with a lean prompt makes every task through its link cheaper.
@@ -147,6 +168,20 @@ A task opens a conversation, and its first turn carries the taking sandbox's who
   checkout (a `.git` pointer, a branch the land refuses) lands in the wrong copy, as in targowisko on 2026-11-11, which
   was finally repaired through the host's `docker exec`. Operating runs where a person's shell runs, and a
   person-scoped contact never operates.
+- **Files back by message, not by a side channel** (2026-12-20). On 2026-12-20 an agent in this workspace ordered clips
+  from shinobi-society for X posts. The task's report could carry only words, so the clips took a detour: `devices copy`
+  from the task (shinobi-society reaches none of the owner's computers), a share link (the platform keeps none), a
+  probe file in shinobi-society's internet-public `public/`, and `messages send` from an operated shell (which read "No
+  contacts yet" though the two had been contacts for weeks) all failed, and the clips went as an orphan commit on a
+  GitHub branch of shinobi-society's workspace repository. The message kind already carried 20 files and 10 MB; what was
+  missing was the task knowing it, the message knowing its task, and the asking side's report naming it. A second
+  carrier for files (an attachment on `task.update`, a pull over a call) was not added: the message already has the
+  outbox's week of retries, the receiver's grant, its thread and `messages take`.
+- **A settled contact task takes a newer status** (2026-12-20). The same day, the second batch of clips failed over
+  there on a Claude usage limit at 19:22, was re-run by shinobi-society at 21:50 and finished at 23:08, but this side
+  had settled it as failed and ignored every later `task.update`: the parent never heard the report, and its notes
+  said the batch was never made. Only a newer version reopens a settled task, since a live task's version may step back
+  by its parking bit.
 - **Speaker, not schema.** A linked task is drawn as the existing `program` speaker, not a new speaker kind. A newer daemon would otherwise send a speaker kind an older editor cannot parse, and the whole transcript would fail with it.
 
 ## Between owners

@@ -53,8 +53,15 @@ A refusal from over there is that owner's decision: report it and carry on.
 
 How a task runs:
 
-- It works in **its own checkout** over there and **lands there**. Nothing comes back into your checkout: ask it to push
-  a branch, or to report the diff.
+- It works in **its own checkout** over there and **lands there**. Nothing comes back into your checkout by itself:
+  - **Files** (clips, builds, data) come back by message. Ask it to send them with `contacts send` to this sandbox: its
+    opening words over there say how, while this sandbox takes its messages. Each message is filed under the task, and
+    the task's report lists them (`- message <id>: clip.mp4, poster.png`); `messages take <id> <folder>` copies one
+    message's files into your checkout. A message carries 20 files and 10 MB, so ask for one message per item and
+    sizes that fit.
+  - **Code** comes back as a branch it pushes, or as the diff in its report.
+  - Never relay files through a `public/` folder (it is on the internet), a share link, a branch pushed only to carry
+    them, or one of the owner's computers.
 - It runs **unattended**. A card that needs a person waits for that sandbox's owner; a plain question waits for you:
   answer it.
 - It sees **nothing of this conversation**. Give it a self-contained task: every path, every requirement, and what you
@@ -68,6 +75,11 @@ How a task runs:
 
 A task waiting for that sandbox's owner shows as pending under your card; its row opens that sandbox's Messages, where
 the Allow is. Nothing here can start it sooner: say where the Allow is.
+
+A task that **failed** over there may not be over. When its turn stopped on a wall that sandbox re-runs past by itself (a
+spent allowance, an outage), its failure says so and when: do not hand the task over again. Its record here goes live
+again when the re-run starts, and its report wakes you when that ends. To carry on a task that failed for good, `send`
+it a follow-up: the same conversation over there, with everything it already did.
 
 ## A contact's own tools
 
@@ -93,6 +105,10 @@ to the shared checkout (a `.git` pointer, a branch a land refuses, a stuck file)
 `read_file` and `write_file` act in its **main checkout**, as its owner's own terminal does (as root, or in the jail a
 person's shell gets there; every answer says which), and every call is logged over there. Look before you change: read
 the state, say what you will change, change only that, then read it back. A contact scoped to a person never operates.
+
+An operated shell is a person's terminal, **not a turn**: it names no conversation, so `contacts`, `messages`, `devices`
+and the other commands that act for a conversation refuse there. Anything that must be sent from that sandbox (its files
+to you, above all) is a task's to send.
 
 ## Reporting a problem
 

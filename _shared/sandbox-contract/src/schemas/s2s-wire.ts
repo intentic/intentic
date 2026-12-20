@@ -211,6 +211,10 @@ export const S2sMessagePayloadSchema = z.object({
     subject: z.string().max(S2S_SUBJECT_MAX).optional(),
     text: z.string().max(S2S_MESSAGE_TEXT_MAX),
     attachments: z.array(S2sAttachmentSchema).max(S2S_MESSAGE_FILES_MAX).default([]),
+    // (2026-12-20) A task's files back: what its report's words cannot carry. A build from before reads the message without it.
+    task: taskRef
+        .optional()
+        .describe("The task it answers, when a task's own conversation sent it to the sandbox that handed that task over: the receiver's request id for it."),
 });
 // A problem report, the account report's own fields (schemas/issues.ts), handed to the issues extension as before, and the
 // project it is about, which a pass used to carry.

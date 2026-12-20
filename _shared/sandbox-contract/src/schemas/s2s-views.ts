@@ -237,6 +237,7 @@ export const S2sThreadMessageSchema = z.object({
     attachments: z.array(S2sAttachmentMetaSchema),
     as: S2sPersonSchema.optional().describe("The person a person-scoped contact carried it for."),
     replyTo: S2sEnvelopeIdSchema.optional(),
+    task: S2sRefSchema.optional().describe("The task a message's files answer: the asking side's request id (`linked-…`) for a task handed over to that contact."),
     claims: S2sClaimsSchema.optional().describe("An attestation.request's claims: what it asks to be vouched for."),
     attestation: S2sAttestationSchema.optional().describe("An attestation.issued's attestation, whole."),
     sentAt: z.number().int(),

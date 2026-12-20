@@ -131,7 +131,9 @@ export interface ResolvedLink {
 // contact (links/contacts/), whose tasks are held to the terms its `task` grant carries under the same names. `contact` changes
 // only the words the task is drawn with and the key its hourly allowance is booked under.
 export interface TaskOrigin extends ResolvedLink {
-    readonly contact?: { readonly address: string } | undefined;
+    // A contact's: its address, and its id here while it takes messages from this sandbox, which is where the task's own
+    // conversation sends files back (links/contacts/task-of-turn.ts binds them to the task).
+    readonly contact?: { readonly address: string; readonly replyTo?: string | undefined } | undefined;
 }
 
 // New terms as a request carries them: any field left out (or undefined) keeps what the link has.

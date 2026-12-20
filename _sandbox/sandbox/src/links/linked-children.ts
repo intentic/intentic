@@ -8,7 +8,7 @@ import { LINKED_PREFIX, newConversationId, ROUTE_CONVERSATION_PREFIX } from "@in
 import type { TurnProfile } from "@intentic/sandbox-contract/schemas/agent";
 import type { Logger } from "pino";
 import { type LinkListing, listLinkCards } from "./link-listing.js";
-import { parentOfActor } from "../auth/principal.js";
+import { familyRootOf } from "../auth/principal.js";
 import type { ChildActionResult, ChildParent, ChildSpawnResult, PendingChildCard } from "../agent/subagents/children.js";
 import { noteQueuedReport } from "../agent/subagents/waiting/queued-reports.js";
 import {
@@ -34,11 +34,14 @@ import {
     contactDestination,
     type ContactSends,
     delegateToContact,
+    heardFiles,
     heardRefusal,
     heardUpdate,
     moveCardToContact,
     type MoveToContact,
     resumeContact,
+    type ReturnedMessage,
+    returnedWords,
     sendToContact,
     withContact,
 } from "./contact-children.js";
@@ -63,8 +66,6 @@ const RETRY_FIRST_MS = 5_000;
 const RETRY_MAX_MS = 60_000;
 // Characters of a report a wake says inline; the rest stays over there, and a wait hands it whole.
 const REPORT_CHARS = 4_000;
-// How far up a family `hopsOf` walks; nesting stops far below this, it only bounds a corrupt registry's loop.
-const FAMILY_WALK = 32;
 
 export interface DelegateAsk {
     // The link card's id: the agent's name for the other sandbox; with `via: "person"`, a sandbox's name or id that the
@@ -124,6 +125,8 @@ export interface LinkedChildren {
     // A status a contact pushed for one of its tasks (`task.update`), and a `task.*` message to a contact let go undelivered.
     readonly heard: (contactId: string, requestId: string, status: LinkTaskStatus) => Promise<void>;
     readonly refused: (contactId: string, payload: S2sPayload, reason: string) => Promise<void>;
+    // A message a contact's task sent back bound to it (`task` on the message): its files, named in the task's report.
+    readonly files: (contactId: string, requestId: string, sent: ReturnedMessage) => Promise<void>;
     readonly moveToContact: MoveToContact;
     // Picks the following back up for every task still out at boot.
     readonly resume: () => Promise<void>;
@@ -192,9 +195,11 @@ const sayToParent = async (engine: Engine, stored: StoredChild, prompt: string, 
 };
 
 // The task settled over there: filed before the record ends (a restart finds the report), which reaches the parent unless a wait took it.
-const settle = async (engine: Engine, child: Live, status: "completed" | "failed" | "killed", report: string, error?: string): Promise<void> => {
+const settle = async (engine: Engine, child: Live, status: "completed" | "failed" | "killed", closing: string, error?: string): Promise<void> => {
     const { stored } = child;
     const { conversations, logger } = engine.deps;
+    // A contact's task names the files it sent back bound to it (contact-children.ts heardFiles) under its own words.
+    const report = [closing, returnedWords(stored.sandbox, stored.returned) ?? ""].filter((part) => part !== "").join("\n\n");
     child.report = report;
     // The far side's words reach the parent's live turn whichever door hands them over.
     markConversationTaint(stored.parent, outsideFrom(stored));
@@ -339,14 +344,7 @@ const follow = (engine: Engine, child: Live): void => {
 
 // How many links the parent's own work already crossed: the root of its family, opened by a link here or not.
 const hopsOf = async (deps: LinkedChildrenDeps, conversationId: string): Promise<number> => {
-    let at = conversationId;
-    for (let step = 0; step < FAMILY_WALK; step += 1) {
-        const parent = parentOfActor(deps.entryOf(at)?.startedBy);
-        if (parent === undefined) {
-            break;
-        }
-        at = parent;
-    }
+    const at = familyRootOf((id) => deps.entryOf(id)?.startedBy, conversationId);
     // A family another sandbox opened here, over a link or routed as a person, counts as one more hop (2026-11-24).
     return at.startsWith(LINK_CONVERSATION_PREFIX) || at.startsWith(ROUTE_CONVERSATION_PREFIX) ? ((await deps.inboundHops(at)) ?? 0) + 1 : 0;
 };
@@ -361,6 +359,7 @@ const contactEngineOf = (engine: Engine, sends: ContactSends): ContactEngine => 
     take: (child, status) => take(engine, child, status),
     settle: (child, status, report, error) => settle(engine, child, status, report, error),
     note: (childId, summary) => noteSpawnedChild(engine.deps.conversations, childId, { summary }),
+    tell: async (child, words) => void (await sayToParent(engine, child.stored, words, `linked-files-${randomUUID()}`)),
     taint: taintOf,
     logger: engine.deps.logger,
 });
@@ -594,6 +593,7 @@ export const createLinkedChildren = (deps: LinkedChildrenDeps): LinkedChildren =
         },
         heard: async (contactId, requestId, status) => void (await withContact(contacts(), (reach) => heardUpdate(reach, contactId, requestId, status))),
         refused: async (contactId, payload, reason) => void (await withContact(contacts(), (reach) => heardRefusal(reach, contactId, payload, reason))),
+        files: async (contactId, requestId, sent) => void (await withContact(contacts(), (reach) => heardFiles(reach, contactId, requestId, sent))),
         moveToContact: async (card, upgrade) => moveCardToContact(contacts(), engine.read, card, upgrade, (child) => follow(engine, child)),
         resume: () => resume(engine),
         close: () => {

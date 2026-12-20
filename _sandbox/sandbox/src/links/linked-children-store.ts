@@ -12,6 +12,8 @@ import { REPORT_KEPT } from "./inbound-links.js";
 const KEPT_SETTLED = 200;
 // How many of those keep their report on file, newest first, so a wait after a restart still hands it whole.
 const REPORTS_KEPT = 50;
+// How many messages a task sent back one record names, the newest kept.
+export const RETURNED_KEPT = 50;
 
 const StoredChildSchema = z.object({
     id: z.string(),
@@ -43,6 +45,12 @@ const StoredChildSchema = z.object({
     report: z.string().optional(),
     // The last status version a contact pushed for it, so an update heard again after a restart moves nothing.
     version: z.number().int().nonnegative().optional(),
+    // (2026-12-20) The messages a contact's task sent back bound to it (its files), each by its id here and its files'
+    // names: what its report then names, so the parent takes them with `messages take`.
+    returned: z
+        .array(z.object({ message: z.string(), files: z.array(z.string()) }))
+        .max(RETURNED_KEPT)
+        .optional(),
 });
 export type StoredChild = z.infer<typeof StoredChildSchema>;
 // A task the far side took: everything about following it reads its conversation there.

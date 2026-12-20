@@ -30,7 +30,12 @@ const contactOrigin = (row: ContactRow): TaskOrigin | undefined => {
     if (grant === undefined || row.scope.kind !== "sandbox") {
         return undefined;
     }
-    return { id: row.id, label: row.name ?? row.document.name, contact: { address: row.address }, terms: LinkTermsSchema.parse({ ...grant, tasks: true }) };
+    return {
+        id: row.id,
+        label: row.name ?? row.document.name,
+        contact: { address: row.address, ...opt("replyTo", row.theirGrants?.message === true ? row.id : undefined) },
+        terms: LinkTermsSchema.parse({ ...grant, tasks: true }),
+    };
 };
 
 /** A person-scoped contact's tasks as the person tasks' book keys them. */

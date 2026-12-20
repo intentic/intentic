@@ -5,6 +5,7 @@ import type { LinkedChildren } from "../../links/linked-children.js";
 import { opt } from "../../opt.js";
 import { type AskerDeps, turnAskerOf } from "../askers.js";
 import type { ContactRow, ContactsStore } from "../contacts/contacts-store.js";
+import type { S2sHearing } from "../heard.js";
 import type { S2sKinds } from "../messages/kinds.js";
 import type { OutboxEntry, S2sOutbox, Settled } from "../messages/outbox.js";
 
@@ -85,25 +86,36 @@ export const contactSendsOf = (deps: ContactSendsDeps): ContactSendsHub => {
 
 /**
  * The asking side's ears: `task.update` moves the record of the task it names, taken before the far side is answered so
- * a stop in between cannot lose it (the far side's outbox would read the answer as delivered); and every `task.*` message
- * let go undelivered once nobody waits on its first attempt is said on its task.
+ * a stop in between cannot lose it (the far side's outbox would read the answer as delivered); every `task.*` message
+ * let go undelivered once nobody waits on its first attempt is said on its task; and a message bound to a task (its
+ * files back, 2026-12-20) is filed on that task once its thread holds it.
  */
 export const registerAskingKinds = (
     kinds: Pick<S2sKinds, "register">,
     outbox: Pick<S2sOutbox, "onSettled">,
     hub: Pick<ContactSendsHub, "settled">,
-    children: Pick<LinkedChildren, "heard" | "refused">,
+    children: Pick<LinkedChildren, "heard" | "refused" | "files">,
+    onHeard: (listener: S2sHearing) => () => void,
 ): (() => void) => {
     outbox.onSettled(async (entry, settled) => {
         if (!hub.settled(entry, settled) && settled.state === "undelivered" && SENT_KINDS.has(entry.payload.kind)) {
             await children.refused(entry.contact, entry.payload, settled.reason);
         }
     });
-    return kinds.register("task.update", async (received) => {
+    const unhear = onHeard(async (heard) => {
+        if (heard.event === "message" && heard.task !== undefined) {
+            await children.files(heard.contact.id, heard.task, { message: heard.envelope, files: [...heard.attachments] });
+        }
+    });
+    const unregister = kinds.register("task.update", async (received) => {
         if (received.contact === undefined) {
             return { refused: "not_contact", error: "only a contact sends a task's status" };
         }
         await children.heard(received.contact.id, received.payload.task, received.payload.status);
         return { stored: true };
     });
+    return () => {
+        unhear();
+        unregister();
+    };
 };

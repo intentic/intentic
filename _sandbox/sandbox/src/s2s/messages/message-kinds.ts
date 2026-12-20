@@ -38,6 +38,7 @@ const message = async (threads: ThreadsStore, row: ContactRow, received: S2sRece
             attachments: attachmentsOf(files.files),
             ...opt("as", header.as),
             ...opt("replyTo", header.replyTo),
+            ...opt("task", payload.task),
             sentAt: header.sentAt,
             receivedAt,
             read: false,
@@ -56,6 +57,7 @@ const message = async (threads: ThreadsStore, row: ContactRow, received: S2sRece
         subject: payload.subject,
         text: payload.text,
         attachments: files.files.map((file) => file.name),
+        ...opt("task", payload.task),
         at: receivedAt,
     } as const;
     return { stored: true, after: async () => heard(event) };

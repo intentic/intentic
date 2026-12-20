@@ -42,6 +42,24 @@ export const childActor = (parentConversationId: string): string => `${CHILD_PRE
 export const parentOfActor = (actor: string | undefined): string | undefined =>
     actor !== undefined && actor.startsWith(CHILD_PREFIX) && actor.length > CHILD_PREFIX.length ? actor.slice(CHILD_PREFIX.length) : undefined;
 
+// How far up the `startedBy` links a family is walked. Nesting is capped far below this; it only stops a corrupt
+// registry's loop.
+const FAMILY_WALK = 32;
+
+// The conversation a family of spawned agents grew from: up the `startedBy` links (a conversation's starter, by id) to
+// the one a person, a program, a link or the sandbox opened. A conversation nobody spawned is its own root.
+export const familyRootOf = (startedBy: (conversationId: string) => string | undefined, conversationId: string): string => {
+    let at = conversationId;
+    for (let step = 0; step < FAMILY_WALK; step += 1) {
+        const parent = parentOfActor(startedBy(at));
+        if (parent === undefined) {
+            return at;
+        }
+        at = parent;
+    }
+    return at;
+};
+
 // Who supervises a conversation another one started: the parent that spawned it, or for a review or test an agent opened
 // on its own subagent's work (FreshSession.by), that agent, which the session reports to while it hangs under the work it
 // judges. Undefined for a conversation of its own, and for a session a person opened.

@@ -38,8 +38,11 @@ const filesOf = (input: S2sMessageSend): readonly StoredFile[] | SendRefusal => 
 const sentBy = (asker: S2sAsker): S2sSentBy | undefined =>
     asker.kind === "turn" ? { kind: "conversation", id: asker.conversationId } : asker.kind === "person" ? { kind: "person", email: asker.email } : undefined;
 
-/** Files one message in its thread and the outbox, or answers why not. */
-export const sendMessage = async (deps: SendDeps, asker: S2sAsker, input: S2sMessageSend): Promise<S2sMessageSendOutcome | SendRefusal> => {
+/**
+ * Files one message in its thread and the outbox, or answers why not. `task` binds it to a task the contact handed this
+ * sandbox (its request id there): a task's own conversation sending it files back (messages.routes.ts taskOfTurn).
+ */
+export const sendMessage = async (deps: SendDeps, asker: S2sAsker, input: S2sMessageSend, task?: string): Promise<S2sMessageSendOutcome | SendRefusal> => {
     const row = await deps.contacts.get(input.to);
     if (row === undefined || !mayUse(asker, row.scope)) {
         return { error: `no contact ${input.to} you may send to here: \`contacts\` lists them`, status: 404 };
@@ -68,6 +71,7 @@ export const sendMessage = async (deps: SendDeps, asker: S2sAsker, input: S2sMes
             attachments: attachmentsOf(files),
             ...opt("as", personOf(row)),
             ...opt("replyTo", input.replyTo),
+            ...opt("task", task),
             sentAt,
             read: true,
             delivery: { state: "queued", attempts: 0 },
@@ -81,7 +85,7 @@ export const sendMessage = async (deps: SendDeps, asker: S2sAsker, input: S2sMes
     const queued = await deps.outbox.enqueue({
         id,
         contact: row,
-        payload: { kind: "message", ...opt("subject", input.subject), text: input.text, attachments: [] },
+        payload: { kind: "message", ...opt("subject", input.subject), text: input.text, attachments: [], ...opt("task", task) },
         thread: filed.wire,
         replyTo: input.replyTo,
         files,

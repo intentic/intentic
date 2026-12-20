@@ -51,6 +51,15 @@ export const turnAskerOf = async (deps: AskerDeps, conversationId: string): Prom
 const speaksFor = (asker: S2sAsker, person: string): boolean =>
     (asker.kind === "person" && asker.email === person.toLowerCase()) || (asker.kind === "turn" && asker.people.includes(person.toLowerCase()));
 
+/**
+ * What a list answers a shell naming no conversation (403), rather than an empty list: on 2026-12-20 an agent operating
+ * shinobi-society read "No contacts yet" there, though that sandbox had held this one as a contact for weeks, and gave
+ * up on sending files back by message.
+ */
+export const NOBODY_LISTS =
+    "This shell names no conversation (INTENTIC_TURN_OWNER is unset), so no contact or thread is its to see: they are listed and used from an agent's own turn, " +
+    "or by a person in the editor. A shell another sandbox operates (its run_command) is a person's terminal, not a turn: hand that sandbox a task to send from there.";
+
 /** Whether the asker may list, send over and change a contact of this scope. */
 export const mayUse = (asker: S2sAsker, scope: S2sContactScope): boolean =>
     asker.kind !== "nobody" && (scope.kind === "sandbox" ? asker.maintainer : speaksFor(asker, scope.person));
