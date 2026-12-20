@@ -2,7 +2,7 @@ import { isModelPlaced, type ModelPlacedProvider, providerTraits } from "@intent
 import { AgentHarnessSchema, type AgentHarness, type AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import { accountServesLoop, loopDoor, loopDoors, loopOf, reportsPlanLimits } from "@intentic/sandbox-contract/models/agent-catalog";
 import { moveDestination } from "@intentic/sandbox-contract/models/account-moves";
-import { bestWithRoom, type ModelRef, preferredAccount } from "@intentic/sandbox-contract/models/plan-pools";
+import { bestWithRoom, type ModelRef, preferredAccount, reopensAtOf } from "@intentic/sandbox-contract/models/plan-pools";
 import { NATIVE_PROVIDERS } from "@intentic/sandbox-contract/models/provider-specs";
 import { type KeyedProvider, KeyedProviderSchema } from "@intentic/sandbox-contract/schemas/providers/provider-subscriptions";
 import type { Services } from "../../../composition.js";
@@ -310,10 +310,26 @@ export const coldTarget = async <R extends JudgedAccount>(services: PlaceDeps, p
    revoked sign-in or a lost seat is never asked: no window reopening lifts those. */
 const SPENT_PROBES = 2;
 
-/** A routed request's pin order in its two parts: the accounts that can serve, best first, and the spent ones probed after them. */
+/* AN ACCOUNT WHOSE PLAN HAS THE MODEL IS ASKED BEFORE A REQUEST ENDS ON ANOTHER'S PLAN LACKING IT. The translator's table
+   of what each plan includes is its own (translator-models.ts), so an account it lists a model for can still be refused
+   it by the provider. On 2026-12-20 GPT-6 Chat Thinking was on the Team sign-in's plan alone, the Team one was spent and
+   benched until 13:07, and the translator listed the model for both Free sign-ins too: both read ready, both were asked,
+   ChatGPT refused both as off their plan, and the loop was handed that refusal. The turn failed as "The
+   'gpt-6-chat-thinking' model is not supported", a model the picker had just offered, where it should have been held
+   until the Team allowance came back at 13:07. So an account that has the model and is only waiting for it (spent past
+   the probes, or benched until an instant) is held back, and asked only when every account asked before it said its plan
+   lacks the model (translator-gateway.ts placed): its own refusal, a spent allowance or the translator's bench, is what
+   the loop gets, and the turn waits for its reopening. At most HELD_ASKS of them, the one back soonest first. */
+const HELD_ASKS = 1;
+
+/**
+ * A routed request's pin order in its three parts: the accounts that can serve, best first; the spent ones probed after
+ * them; and those that have the model but wait for it, asked only once every other said its plan lacks it.
+ */
 export interface PinGroups {
     readonly serving: readonly string[];
     readonly probes: readonly string[];
+    readonly held: readonly string[];
 }
 
 /**
@@ -354,7 +370,8 @@ export const ownerWaitsOnAll = async (services: ServiceabilityDeps, provider: Ag
 
 /**
  * The same order as its two parts (pinOrder), for the gateway, which reorders within each part (an account resting from
- * a throttle goes behind the others there) and never moves a spent probe ahead of an account that can serve.
+ * a throttle goes behind the others there) and never moves a spent probe ahead of an account that can serve; with the
+ * accounts held back for a round every other account's plan refused (HELD_ASKS), which pinOrder leaves out.
  */
 export const pinGroups = async (
     services: ServiceabilityDeps,
@@ -375,6 +392,13 @@ export const pinGroups = async (
     const probes = rows
         .filter((row) => row.state.kind === "spent" && pinnable(row.id))
         .toSorted((one, other) => refusedAt(one.id) - refusedAt(other.id))
+        .map((row) => row.id)
+        .slice(0, SPENT_PROBES);
+    // Back soonest first; one that names no instant after every one that does.
+    const backAt = (state: (typeof rows)[number]["state"]): number => reopensAtOf(state) ?? Number.POSITIVE_INFINITY;
+    const held = rows
+        .filter((row) => (row.state.kind === "spent" || (row.state.kind === "blocked" && row.state.fix === "wait")) && !probes.includes(row.id) && pinnable(row.id))
+        .toSorted((one, other) => backAt(one.state) - backAt(other.state))
         .map((row) => row.id);
-    return { serving: ranked, probes: probes.slice(0, SPENT_PROBES) };
+    return { serving: ranked, probes, held: held.slice(0, HELD_ASKS) };
 };

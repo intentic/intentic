@@ -43,7 +43,8 @@ import { type TranslatorGatewaySessions, translatorGatewaySessions } from "./tra
    daemon's HTTP server, which the sandbox's public address reaches, and the bearer is a constant every image bakes in,
    so an unsigned address is answered as no address at all, before the bearer is even read. One whose JSON body names a
    model is placed by the sandbox's one placement (accounts/placement.ts pinGroups): the provider's accounts that can
-   serve that model, best first, then a spent one or two as probes, each asked for by its own prefix (`<prefix>/<model>`,
+   serve that model, best first, then a spent one or two as probes, then, once every other said its plan lacks the
+   model, one that has it and waits for it (placement.ts HELD_ASKS), each asked for by its own prefix (`<prefix>/<model>`,
    translator-prefixes.ts), which the translator serves on that credential alone. A spent allowance comes back from a
    known account: it is filed under that account with the provider's own words and reset, the account is re-read, and
    the next one is tried, each at most once per request. An answer streams through untouched and, once it has come
@@ -62,12 +63,14 @@ const PIN_MAX_AGE_MS = 10 * 60_000;
 // Where the gateway's signing key is kept, under the auth root beside the privacy gateway's (privacy-gateway.key).
 const SESSION_KEY_FILE = "translator-gateway.key";
 
-/** One account a request may be pinned to: its auth file's name, the prefix the translator knows it by, and whether it is
- * a spent account asked only as a probe, after every account that can serve (placement.ts pinGroups). */
+/** One account a request may be pinned to: its auth file's name, the prefix the translator knows it by, whether it is
+ * a spent account asked only as a probe, after every account that can serve, and whether it is held back for a round in
+ * which every account asked before it said its plan lacks the model (placement.ts pinGroups). */
 export interface PinCandidate {
     readonly account: string;
     readonly prefix: string;
     readonly probe?: boolean;
+    readonly held?: boolean;
 }
 
 export interface TranslatorGateway {
@@ -131,12 +134,19 @@ export interface TranslatorGatewayDeps {
  * knows it by; one it knows by none is left out.
  */
 export const pinnedCandidates = async (deps: ServiceabilityDeps, provider: KeyedProvider, model: string): Promise<readonly PinCandidate[]> => {
-    const { serving, probes } = await pinGroups(deps, provider, model, (account) => deps.cliProxy.accountPrefix(account) !== undefined);
-    const candidate = (account: string, probe: boolean): PinCandidate[] => {
+    const { serving, probes, held } = await pinGroups(deps, provider, model, (account) => deps.cliProxy.accountPrefix(account) !== undefined);
+    const candidate = (account: string, part: "serving" | "probe" | "held"): PinCandidate[] => {
         const prefix = deps.cliProxy.accountPrefix(account);
-        return prefix === undefined ? [] : [probe ? { account, prefix, probe } : { account, prefix }];
+        if (prefix === undefined) {
+            return [];
+        }
+        return [part === "probe" ? { account, prefix, probe: true } : part === "held" ? { account, prefix, held: true } : { account, prefix }];
     };
-    return [...serving.flatMap((account) => candidate(account, false)), ...probes.flatMap((account) => candidate(account, true))];
+    return [
+        ...serving.flatMap((account) => candidate(account, "serving")),
+        ...probes.flatMap((account) => candidate(account, "probe")),
+        ...held.flatMap((account) => candidate(account, "held")),
+    ];
 };
 
 // The token a request presents, in any of the places the translator itself reads one from.
@@ -342,7 +352,9 @@ const restedOrder = (g: Gateway, asked: Pinnable, candidates: readonly PinCandid
         const resting = since.flatMap(({ candidate, at }) => (at === undefined ? [] : [{ candidate, at }])).toSorted((one, other) => one.at - other.at);
         return [...since.flatMap(({ candidate, at }) => (at === undefined ? [candidate] : [])), ...resting.map(({ candidate }) => candidate)];
     };
-    return [...rested(candidates.filter((candidate) => candidate.probe !== true)), ...rested(candidates.filter((candidate) => candidate.probe === true))];
+    const held = candidates.filter((candidate) => candidate.held === true);
+    const first = candidates.filter((candidate) => candidate.held !== true);
+    return [...rested(first.filter((candidate) => candidate.probe !== true)), ...rested(first.filter((candidate) => candidate.probe === true)), ...held];
 };
 
 // The line a filed refusal leaves in the log.
@@ -412,6 +424,10 @@ type PassedOver = Exclude<Outcome, "final">;
 type Round = Map<PassedOver, { readonly accounts: string[]; last: ReadRefusal }>;
 
 const met = (round: Round, outcome: PassedOver): readonly string[] => round.get(outcome)?.accounts ?? [];
+
+// Whether every account asked so far said its plan lacks the model, or is one the translator does not route it to: the
+// round the accounts held back for it are asked in (placement.ts HELD_ASKS). Any other refusal is the loop's to have.
+const onlyOffPlan = (round: Round): boolean => [...round.keys()].every((outcome) => outcome === "offPlan" || outcome === "unrouted");
 
 // What an account's refusal does besides passing it over: each outcome's own record (outcomeOf).
 const recorded = async (g: Gateway, asked: Pinnable, candidate: PinCandidate, outcome: PassedOver, refusal: ReadRefusal): Promise<void> => {
@@ -510,6 +526,9 @@ const roundEnd = (g: Gateway, asked: Pinnable, round: Round): Response | undefin
 const placed = async (g: Gateway, outgoing: Outgoing, asked: Pinnable, candidates: readonly PinCandidate[]): Promise<Response | undefined> => {
     const round: Round = new Map();
     for (const candidate of candidates) {
+        if (candidate.held === true && !onlyOffPlan(round)) {
+            break;
+        }
         const askedAt = g.clock();
         const { url, method, headers, signal } = outgoing;
         const response = await g.send(url, { method, headers, body: pinnedBody(asked, candidate.prefix), signal });

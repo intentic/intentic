@@ -66,6 +66,8 @@ interface HarnessOptions {
     readonly now?: () => number;
     // The accounts whose owner the provider is waiting on, as their rows read (translator-verification.ts).
     readonly unverified?: readonly string[];
+    // The accounts the translator is resting, each until an instant in epoch seconds, as their rows read.
+    readonly resting?: Readonly<Record<string, number>>;
 }
 
 const harness = (answer: (model: string | undefined) => Response, options: HarnessOptions = {}) => {
@@ -94,6 +96,10 @@ const harness = (answer: (model: string | undefined) => Response, options: Harne
                     const row: TranslatorAccount = { name, label: `${name}@example.com` };
                     if (options.unverified?.includes(name) === true) {
                         row.cooling = { reason: "Verify your account to continue.", verify: "https://accounts.google.com/v3/signin/continue?plt=x" };
+                    }
+                    const until = options.resting?.[name];
+                    if (until !== undefined) {
+                        row.cooling = { reason: "The usage limit has been reached", until };
                     }
                     const models = options.models?.[name];
                     if (models !== undefined) {
@@ -436,6 +442,49 @@ test("every account's plan lacks the model: the loop gets the provider's own wor
         [B, MODEL],
     ]);
     expect(said.filter((line) => line.startsWith("translator gateway: no account would take the request"))).toHaveLength(1);
+});
+
+/* THE ACCOUNT THAT HAS THE MODEL SPEAKS LAST, NOT ONE WHOSE PLAN LACKS IT. On 2026-12-20 GPT-6 Chat Thinking was on the
+   Team sign-in's plan alone, the Team one was benched until its allowance came back, and both Free sign-ins, which the
+   translator listed the model for, were asked and refused it as off their plan: the loop got that refusal and the turn
+   failed as a model ChatGPT does not support, where it should have waited for the Team allowance. */
+test("every account asked lacks the model on its plan: the one held back that has it is asked, and its bench is what the loop gets", async () => {
+    const C = "c.json";
+    const until = Math.floor(Date.now() / 1000) + 1_800;
+    const { gateway, upstream, send, offPlan } = harness(
+        (model) => (model === `${accountPrefix(C)}/${MODEL}` ? benchFor(1_800) : notOnPlan(model)),
+        { accounts: [A, B, C], resting: { [C]: until } },
+    );
+
+    const response = await send("/v1/chat/completions", { body: chat });
+
+    expect(response.status).toBe(429);
+    expect(await response.text()).toContain("model_cooldown");
+    expect(upstream.seen.map(({ model }) => model)).toStrictEqual([
+        `${accountPrefix(A)}/${MODEL}`,
+        `${accountPrefix(B)}/${MODEL}`,
+        `${accountPrefix(C)}/${MODEL}`,
+    ]);
+    expect(offPlan).toStrictEqual([
+        [A, MODEL],
+        [B, MODEL],
+    ]);
+    expect(gateway.benchedAt("gemini", MODEL)).toBeTypeOf("number");
+});
+
+test("an account held back is never asked once the round met anything but a plan lacking the model", async () => {
+    const C = "c.json";
+    const until = Math.floor(Date.now() / 1000) + 1_800;
+    const { upstream, send } = harness((model) => (model === `${accountPrefix(A)}/${MODEL}` ? notOnPlan(model) : model === `${accountPrefix(B)}/${MODEL}` ? quota() : benchFor(1_800)), {
+        accounts: [A, B, C],
+        resting: { [C]: until },
+    });
+
+    const response = await send("/v1/chat/completions", { body: chat });
+
+    expect(response.status).toBe(429);
+    expect(await response.json()).toStrictEqual(QUOTA);
+    expect(upstream.seen.map(({ model }) => model)).toStrictEqual([`${accountPrefix(A)}/${MODEL}`, `${accountPrefix(B)}/${MODEL}`]);
 });
 
 // Kimi words a plan that lacks a model its own way, and the translator relays it in its envelope once it has rested the
