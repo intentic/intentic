@@ -9792,7 +9792,8 @@
             "seeLog": "See the log",
             "youreRunningNewImage": "You're running the new image.",
             "builtWaiting": "Your checkout's image is built",
-            "builtWaitingDetail": "It's waiting to restart your sandbox onto it. Nothing has restarted yet.",
+            "builtWaitingDetail": "Restarting takes about 30 seconds.",
+            "builtWaitingDetailTurns": "Restarting takes about 30 seconds and interrupts {count} agent mid-turn. | Restarting takes about 30 seconds and interrupts {count} agents mid-turn.",
             "open": "Open"
         },
         "runtimeInstalls": {
@@ -10760,7 +10761,8 @@
         "useDevRebuild": {
             "couldntReachDevice": "Couldn't reach that device to rebuild this sandbox.",
             "rebuildingFromCheckout": "Rebuilding from your checkout",
-            "restartingOntoImageBuilt": "Restarting onto your new build"
+            "restartingOntoImageBuilt": "Restarting onto your new build",
+            "restartNotLetThrough": "Couldn't restart onto your new build"
         },
         "useEngines": {
             "couldNotChangeSource": "Could not change {label} version source.",

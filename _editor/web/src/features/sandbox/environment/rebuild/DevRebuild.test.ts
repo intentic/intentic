@@ -58,6 +58,7 @@ jest.mock(`./useDevSwapWhenIdle`, () => ({
 const { default: DevRebuild } = await import("./DevRebuild.vue");
 // The same module instance the card uses, so a test can put a run in flight without driving the confirm dialog first.
 const { OUT_OF_CONTACT_MS, useDevRebuild: followRebuild } = await import("./useDevRebuild");
+const { forgetRestarts, restartExpected } = await import("../../../../models/sandbox/live/sandboxRestart");
 // Each test's own followers inside its own scope, stopped with the test, as a mounted card's are: the clock a follower
 // counts by is the window's one shared clock, and one left running would tick on the timers of a test long over.
 let scope = effectScope();
@@ -671,9 +672,16 @@ it(`holds the restart when the owner picks "When I say", and lets it through fro
     expect(el.textContent).toContain(`Built, waiting to restart`);
 
     runDeviceCommand.mockClear();
+    // The machine answers slowly: what the card says before it does is the press's own doing.
+    runDeviceCommand.mockImplementation(() => new Promise(() => undefined));
     buttonSaying(`Restart now`)?.click();
-    await settleUi();
+    await nextTick();
     expect(runDeviceCommand).toHaveBeenCalledWith(`host-1`, `dev-rebuild-release`);
+    expect(buttonSaying(`Restart now`)).toBeUndefined();
+    expect(el.textContent).toContain(`Restarting onto the new image`);
+    // Every surface says the sandbox is restarting from the press, not from when it goes quiet seconds later.
+    expect(restartExpected(`sbx-1`)).toMatchObject({ fromPress: true, quiet: { title: `Restarting onto your new build` } });
+    forgetRestarts();
 });
 
 it(`hands an idle-wait to the sandbox, and counts who it is waiting on, naming them on hover`, async () => {

@@ -15,7 +15,7 @@ import { analyticsAvailable, analyticsChoice, chooseAnalytics } from "../../app/
 import { hold, type NotificationInput, type NotificationTone } from "../../workbench/notifications/notifications";
 import { onScreen } from "../../workbench/window/onScreen";
 import { type SandboxAvailability, sandboxRequiresGate } from "../../features/sandbox/overview/availability";
-import { RESTART_PATIENCE_MS, restartExpected, type RestartWork } from "../../models/sandbox/live/sandboxRestart";
+import { RESTART_PATIENCE_MS, RESTART_STORY, restartExpected, type RestartWork } from "../../models/sandbox/live/sandboxRestart";
 import { useLocalShortcut } from "../../client/endpoint/localShortcut";
 import { useEndpoint } from "../../client/endpoint/useEndpoint";
 import { useSandbox } from "../../client/sandbox/useSandbox";
@@ -175,7 +175,8 @@ export const restartCard = (restart: RestartWork | undefined, availability: Sand
     if (restart === undefined || outageMs >= RESTART_PATIENCE_MS) {
         return undefined;
     }
-    const card: NotificationInput = { kind: `condition`, tone: `info`, icon: `refresh`, spin: true, title: restart.quiet.title, detail: restart.quiet.detail };
+    const { title, detail } = restart.quiet;
+    const card: NotificationInput = { kind: `condition`, tone: `info`, icon: `refresh`, spin: true, title, detail, story: RESTART_STORY };
     if (QUIET.has(availability)) {
         return { ...card, body: OutageWait };
     }

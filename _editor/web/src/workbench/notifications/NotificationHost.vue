@@ -92,17 +92,44 @@ const widthOf = (entry: Notification): string =>
 // the same row rather than reading as a new item.
 const compact = (entry: Notification): boolean => entry.detail === undefined && entry.body === undefined;
 
+// THE CARDS, each with the key its frame is kept by. A story's moments share one frame (`story`), so the card a press was
+// made on is the card that answers it; its words fade in anew on each later moment, while the first moment arrives with
+// the lane's own entrance. Two of one story on screen at once (never meant, but a source cannot see the others) keep
+// their own keys rather than collide.
+const firstMoment = new Map<string, string>();
+const cards = computed(() => {
+    const told = new Set<string>();
+    const drawn = notifications.value.map((entry) => {
+        const story = entry.story !== undefined && !told.has(entry.story) ? entry.story : undefined;
+        if (story === undefined) {
+            return { entry, key: entry.id, later: false };
+        }
+        told.add(story);
+        const key = `story:${story}`;
+        const first = firstMoment.get(key) ?? entry.id;
+        firstMoment.set(key, first);
+        return { entry, key, later: first !== entry.id };
+    });
+    for (const key of firstMoment.keys()) {
+        if (!drawn.some((card) => card.key === key)) {
+            firstMoment.delete(key);
+        }
+    }
+    return drawn;
+});
+
 // A question interrupts (`alert`); a condition is announced politely (`status`); a receipt gets no role since the
 // live region below already reads it, avoiding a double announcement.
 const roleOf = (entry: Notification): string | undefined => (entry.kind === `question` ? `alert` : entry.kind === `condition` ? `status` : undefined);
 
 // An action retires its own receipt: what it reported is no longer true. A held item isn't the host's to remove;
-// its source decides when it stops being true.
-const press = (entry: Notification, action: NotificationAction): void => {
+// its source decides when it stops being true. The action's work is handed back to its Button, which holds itself
+// (spinner, no second press) until it settles: a press that started work and drew nothing was pressed again.
+const press = (entry: Notification, action: NotificationAction): void | Promise<void> => {
     if (entry.kind === `receipt`) {
         dismissReceipt();
     }
-    void action.run();
+    return action.run();
 };
 </script>
 
@@ -121,68 +148,71 @@ const press = (entry: Notification, action: NotificationAction): void => {
     >
         <!-- `appear`, because each card is born inside its own <Transition>, which otherwise plays only a later toggle:
              without it a new card popped in and only a leaving one moved. -->
-        <Transition v-for="entry in notifications" :key="entry.id" name="lane" appear>
-            <!-- Two columns, not an icon beside a stack: the glyph is a grid item in the title's row (`self-center`). -->
+        <Transition v-for="{ entry, key, later } in cards" :key="key" name="lane" appear>
             <div
-                class="pointer-events-auto grid max-w-full grid-cols-[auto_minmax(0,1fr)] gap-x-2 rounded-lg border border-line-strong bg-card p-3 shadow-lg"
+                class="pointer-events-auto max-w-full rounded-lg border border-line-strong bg-card p-3 shadow-lg"
                 :class="widthOf(entry)"
                 :role="roleOf(entry)"
                 @mouseenter="entry.kind === `receipt` && (hoveredId = entry.id)"
                 @mouseleave="entry.kind === `receipt` && hoveredId === entry.id && (hoveredId = undefined)"
             >
-                <Icon
-                    :name="entry.icon ?? GLYPH[entry.tone]"
-                    class="self-center text-xs"
-                    :class="tintOf(entry)"
-                    :spin="entry.spin === true"
-                    aria-hidden="true"
-                />
-                <!-- Every control here is drawn bigger than the sentence and pulled back by the same amount, so the row
-                     stays one line tall and the card can't grow padding it never asked for. -->
-                <div class="flex min-w-0 items-center gap-2">
-                    <!-- Wraps rather than truncating: a problem or condition needs the full reason, not an ellipsis mid-sentence. -->
-                    <p class="min-w-0 flex-1 break-words text-xs font-medium text-content">{{ entry.title }}</p>
-                    <!-- The one-line card keeps its press on the sentence's own row. -->
-                    <Button
-                        v-for="action in compact(entry) ? (entry.actions ?? []) : []"
-                        :key="action.label"
-                        size="small"
-                        :tier="action.tier ?? `boring`"
-                        :tone="action.tone"
-                        :label="action.label"
-                        class="-my-1 shrink-0"
-                        v-tooltip.top="action.hint"
-                        @click="press(entry, action)"
+                <!-- Two columns, not an icon beside a stack: the glyph is a grid item in the title's row (`self-center`).
+                     Keyed by the entry, so a story's next moment draws its words afresh in the frame the last one stood in. -->
+                <div :key="entry.id" class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-2" :class="later && `lane-moment`">
+                    <Icon
+                        :name="entry.icon ?? GLYPH[entry.tone]"
+                        class="self-center text-xs"
+                        :class="tintOf(entry)"
+                        :spin="entry.spin === true"
+                        aria-hidden="true"
                     />
-                    <!-- The paragraph nobody needs but somebody will want, kept off the card until asked for. -->
-                    <InfoHint v-if="entry.hint" class="shrink-0" :label="entry.title">
-                        <span class="block text-xs text-content">{{ entry.hint }}</span>
-                    </InfoHint>
-                    <button
-                        v-if="entry.dismiss"
-                        type="button"
-                        :class="ui.iconButton(`-my-1`)"
-                        :aria-label="t(`ui.action.dismiss`)"
-                        @click="entry.dismiss()"
-                    >
-                        <Icon name="times" class="text-xs" />
-                    </button>
-                </div>
-                <p v-if="entry.detail" class="col-start-2 mt-0.5 break-words text-2xs text-muted">{{ entry.detail }}</p>
-                <!-- Escape hatch for content that isn't two strings (a composed turn, per-folder upload progress); the gap
-                     rides on the body's own root, so a body with nothing to draw must render no element at all. -->
-                <component :is="entry.body" v-if="entry.body" class="col-start-2 mt-2" />
-                <div v-if="!compact(entry) && entry.actions && entry.actions.length > 0" class="col-start-2 mt-2 flex items-center justify-end gap-1">
-                    <Button
-                        v-for="action in entry.actions"
-                        :key="action.label"
-                        size="small"
-                        :tier="action.tier ?? `boring`"
-                        :tone="action.tone"
-                        :label="action.label"
-                        v-tooltip.top="action.hint"
-                        @click="press(entry, action)"
-                    />
+                    <!-- Every control here is drawn bigger than the sentence and pulled back by the same amount, so the row
+                         stays one line tall and the card can't grow padding it never asked for. -->
+                    <div class="flex min-w-0 items-center gap-2">
+                        <!-- Wraps rather than truncating: a problem or condition needs the full reason, not an ellipsis mid-sentence. -->
+                        <p class="min-w-0 flex-1 break-words text-xs font-medium text-content">{{ entry.title }}</p>
+                        <!-- The one-line card keeps its press on the sentence's own row. -->
+                        <Button
+                            v-for="action in compact(entry) ? (entry.actions ?? []) : []"
+                            :key="action.label"
+                            size="small"
+                            :tier="action.tier ?? `boring`"
+                            :tone="action.tone"
+                            :label="action.label"
+                            class="-my-1 shrink-0"
+                            v-tooltip.top="action.hint"
+                            @click="press(entry, action)"
+                        />
+                        <!-- The paragraph nobody needs but somebody will want, kept off the card until asked for. -->
+                        <InfoHint v-if="entry.hint" class="shrink-0" :label="entry.title">
+                            <span class="block text-xs text-content">{{ entry.hint }}</span>
+                        </InfoHint>
+                        <button
+                            v-if="entry.dismiss"
+                            type="button"
+                            :class="ui.iconButton(`-my-1`)"
+                            :aria-label="t(`ui.action.dismiss`)"
+                            @click="entry.dismiss()"
+                        >
+                            <Icon name="times" class="text-xs" />
+                        </button>
+                    </div>
+                    <p v-if="entry.detail" class="col-start-2 mt-0.5 break-words text-2xs text-muted">{{ entry.detail }}</p>
+                    <!-- Escape hatch for content that isn't two strings (a composed turn, per-folder upload progress); the gap
+                         rides on the body's own root, so a body with nothing to draw must render no element at all. -->
+                    <component :is="entry.body" v-if="entry.body" class="col-start-2 mt-2" />
+                    <div v-if="!compact(entry) && entry.actions && entry.actions.length > 0" class="col-start-2 mt-2 flex items-center justify-end gap-1">
+                        <Button
+                            v-for="action in entry.actions"
+                            :key="action.label"
+                            size="small"
+                            :tier="action.tier ?? `boring`"
+                            :tone="action.tone"
+                            :label="action.label"
+                            v-tooltip.top="action.hint"
+                            @click="press(entry, action)"
+                        />
+                    </div>
                 </div>
             </div>
         </Transition>
@@ -211,5 +241,19 @@ const press = (entry: Notification, action: NotificationAction): void => {
 .lane-leave-to {
     opacity: 0;
     transform: translateY(0.5rem);
+}
+/* A story's next moment in the frame its last one stood in: the words rise into place, short of the lane's own
+   entrance, so it reads as the same card answering rather than a new one arriving. */
+.lane-moment {
+    animation: lane-moment 220ms ease-out;
+}
+@keyframes lane-moment {
+    from {
+        opacity: 0;
+        transform: translateY(0.25rem);
+    }
+}
+:root[data-motion="reduced"] .lane-moment {
+    animation: none;
 }
 </style>

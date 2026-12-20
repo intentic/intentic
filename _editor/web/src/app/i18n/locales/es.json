@@ -9792,7 +9792,8 @@
             "seeLog": "Ver el registro",
             "youreRunningNewImage": "Estás usando la imagen nueva.",
             "builtWaiting": "La imagen de tu checkout está construida",
-            "builtWaitingDetail": "Está esperando para reiniciar tu sandbox con ella. Todavía no se ha reiniciado nada.",
+            "builtWaitingDetail": "El reinicio tarda unos 30 segundos.",
+            "builtWaitingDetailTurns": "El reinicio tarda unos 30 segundos e interrumpe a {count} agente en pleno turno. | El reinicio tarda unos 30 segundos e interrumpe a {count} agentes en pleno turno.",
             "open": "Abrir"
         },
         "runtimeInstalls": {
@@ -10760,7 +10761,8 @@
         "useDevRebuild": {
             "couldntReachDevice": "No se ha podido contactar con ese dispositivo para reconstruir este sandbox.",
             "rebuildingFromCheckout": "Reconstruyendo desde tu copia del repositorio",
-            "restartingOntoImageBuilt": "Reiniciando sobre tu nueva compilación"
+            "restartingOntoImageBuilt": "Reiniciando sobre tu nueva compilación",
+            "restartNotLetThrough": "No se pudo reiniciar sobre tu nueva compilación"
         },
         "useEngines": {
             "couldNotChangeSource": "No se ha podido cambiar el origen de la versión de {label}.",

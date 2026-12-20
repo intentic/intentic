@@ -74,6 +74,12 @@ export interface DevRebuildRun {
     waitingSince: number | undefined;
     /** Each hold that has ended, so the next run's measure leaves the owner's wait out of whichever step it fell in. */
     waits: readonly HeldSpan[];
+    /**
+     * When Restart now let a held gate through from this browser, until the gate's own word says so. The gate looks for
+     * its file every two seconds and the log is read every four, so a read in between still finds it holding; the press
+     * is the answer meanwhile, or the button stood unchanged for those seconds and was pressed again and again.
+     */
+    releasedAt: number | undefined;
 }
 
 const LIVE: ReadonlySet<DevRebuildPhase> = new Set(["starting", "building", "restarting"]);
@@ -102,7 +108,46 @@ export const idleRun = (): DevRebuildRun => ({
     tasks: undefined,
     waitingSince: undefined,
     waits: [],
+    releasedAt: undefined,
 });
+
+// THE RUN'S OWN MOVES, shared by the follow (useDevRebuild.ts) and the press that lets a held gate through
+// (devRebuildPress.ts): each only ever moves the run forward, as the machine's log would.
+export const STAGE_ORDER: readonly DevRebuildStage[] = ["compile", "image", "swap"];
+
+// WHERE THE STAGE IS KEPT MONOTONIC, and the reason it is kept on the run rather than computed by the card: the read is
+// a bounded tail, so evidence of a stage scrolls away while that stage is still running.
+export const reach = (run: DevRebuildRun, stage: DevRebuildStage): boolean => {
+    if (STAGE_ORDER.indexOf(stage) < STAGE_ORDER.indexOf(run.stage)) {
+        return false;
+    }
+    if (stage !== run.stage) {
+        run.stage = stage;
+        run.detail = undefined;
+        run.layers = undefined;
+    }
+    run.stageAt[stage] ??= Date.now();
+    return true;
+};
+
+// The bar only ever fills: a tail whose newest layer line belongs to an earlier docker stage would otherwise rewind it.
+export const fill = (run: DevRebuildRun, to: number): void => {
+    run.fraction = Math.max(run.fraction, to);
+};
+
+// THE GATE'S HOLD, timed. It is the owner's wait rather than the build's, so it is kept apart: the image step's clock
+// would otherwise grow by however long somebody left the restart held, and teach the next run that the image takes it.
+export const noteWait = (run: DevRebuildRun, waiting: boolean): void => {
+    const now = Date.now();
+    if (waiting && run.waitingSince === undefined) {
+        run.waitingSince = now;
+    }
+    if (!waiting && run.waitingSince !== undefined) {
+        run.waits = [...run.waits, { from: run.waitingSince, to: now }];
+        run.waitingSince = undefined;
+    }
+    run.waiting = waiting;
+};
 
 // For an older daemon's read: how recently the log must have grown for a rebuild nobody here started to be adopted.
 const ADOPT_WITHIN_S = 120;

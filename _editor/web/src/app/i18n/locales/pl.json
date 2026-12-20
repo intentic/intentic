@@ -8936,7 +8936,8 @@
             "seeLog": "Zobacz dziennik",
             "youreRunningNewImage": "Działasz na nowym obrazie.",
             "builtWaiting": "Obraz z Twojego checkoutu jest zbudowany",
-            "builtWaitingDetail": "Czeka na restart sandboxa na nim. Nic jeszcze nie zostało zrestartowane.",
+            "builtWaitingDetail": "Restart trwa około 30 sekund.",
+            "builtWaitingDetailTurns": "Restart trwa około 30 sekund i przerwie {count} agenta w połowie tury. | Restart trwa około 30 sekund i przerwie {count} agentów w połowie tury. | Restart trwa około 30 sekund i przerwie {count} agentów w połowie tury.",
             "open": "Otwórz"
         },
         "runtimeInstalls": {
@@ -10125,7 +10126,8 @@
         "useDevRebuild": {
             "couldntReachDevice": "Nie udało się połączyć z tym urządzeniem, żeby przebudować ten sandbox.",
             "rebuildingFromCheckout": "Przebudowa z Twojego checkoutu",
-            "restartingOntoImageBuilt": "Restart na Twoim nowym buildzie"
+            "restartingOntoImageBuilt": "Restart na Twoim nowym buildzie",
+            "restartNotLetThrough": "Nie udało się zrestartować na nowym buildzie"
         },
         "useEngines": {
             "couldNotChangeSource": "Nie udało się zmienić źródła wersji {label}.",

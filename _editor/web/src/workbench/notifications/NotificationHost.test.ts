@@ -93,6 +93,62 @@ it(`stands a receipt for as long as it asks, when its action has a deadline of i
     expect(receipt.value).toBeUndefined();
 });
 
+// A press that started work and drew nothing was pressed again and again: the button holds itself until the work settles.
+it(`holds an action's button while the work it started is out, and takes no second press`, async () => {
+    let finish: (() => void) | undefined;
+    const run = jest.fn(() => new Promise<void>((resolve) => (finish = resolve)));
+    release = hold(`press-test`, () => ({ kind: `condition`, title: `Image built`, detail: `Restarting takes about 30 seconds.`, actions: [{ label: `Restart now`, run }] }));
+    const root = await mountHost();
+
+    buttonLabelled(root, `Restart now`).click();
+    await nextTick();
+    buttonLabelled(root, `Restart now`).click();
+    await nextTick();
+
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(buttonLabelled(root, `Restart now`).disabled).toBe(true);
+    finish?.();
+    await nextTick();
+});
+
+// Restart now on a held card is answered by that card turning into the restart under way, in the same frame, rather
+// than by it leaving and another arriving: the reader's eye is already on it.
+it(`turns one story's card into its next moment in place`, async () => {
+    const moment = ref<`held` | `restarting`>(`held`);
+    const stopHeld = hold(`story-held`, () => (moment.value === `held` ? { kind: `condition`, title: `Image built`, story: `restart` } : undefined));
+    const stopUnderWay = hold(`story-under-way`, () =>
+        moment.value === `restarting` ? { kind: `condition`, title: `Restarting onto your new build`, spin: true, story: `restart` } : undefined,
+    );
+    release = (): void => {
+        stopHeld();
+        stopUnderWay();
+    };
+    const root = await mountHost();
+    const frame = cardOf(root);
+
+    moment.value = `restarting`;
+    await nextTick();
+
+    expect(cardOf(root)).toBe(frame);
+    expect(frame.textContent).toContain(`Restarting onto your new build`);
+    expect(frame.textContent).not.toContain(`Image built`);
+    expect(frame.querySelector(`.lane-moment`)).not.toBeNull();
+});
+
+it(`keeps two cards of one story apart when both are up at once`, async () => {
+    const stopOne = hold(`story-one`, () => ({ kind: `condition`, title: `One`, story: `restart` }));
+    const stopTwo = hold(`story-two`, () => ({ kind: `condition`, title: `Two`, story: `restart` }));
+    release = (): void => {
+        stopOne();
+        stopTwo();
+    };
+    const root = await mountHost();
+
+    expect(root.querySelectorAll(`.pointer-events-auto`)).toHaveLength(2);
+    expect(root.textContent).toContain(`One`);
+    expect(root.textContent).toContain(`Two`);
+});
+
 it(`updates a network-backed condition without inserting a probe card`, async () => {
     const message = ref(`Connecting`);
     release = hold(`network-test`, () => ({ kind: `condition`, title: message.value }));

@@ -18,6 +18,7 @@ export type NotificationTone = "done" | "problem" | "info" | "warning" | "danger
 
 export interface NotificationAction {
     readonly label: string;
+    /** Work it starts and answers with a promise holds its button (spinner, no second press) until it settles. */
     readonly run: () => void | Promise<void>;
     /** The button's tier (Button's own vocabulary); a toast's actions default to `boring`, beside the card's own words. */
     readonly tier?: ButtonTier;
@@ -48,6 +49,12 @@ export interface NotificationInput {
     readonly dismiss?: () => void;
     /** How long a receipt stands, in ms, where its action has a deadline of its own (an Undo window); else the host's. */
     readonly lasts?: number;
+    /**
+     * Names the one thing several cards are moments of (a restart held, under way, then done): the next moment takes the
+     * card the last one stood on, so a press is answered by the card it was made on changing, not by one card leaving
+     * and another arriving somewhere else in the lane.
+     */
+    readonly story?: string;
 }
 
 export interface Notification extends NotificationInput {

@@ -9792,7 +9792,8 @@
             "seeLog": "Das Protokoll ansehen",
             "youreRunningNewImage": "Sie laufen auf dem neuen Image.",
             "builtWaiting": "Das Image aus deinem Checkout ist gebaut",
-            "builtWaitingDetail": "Es wartet darauf, deine Sandbox darauf neu zu starten. Noch wurde nichts neu gestartet.",
+            "builtWaitingDetail": "Der Neustart dauert etwa 30 Sekunden.",
+            "builtWaitingDetailTurns": "Der Neustart dauert etwa 30 Sekunden und unterbricht {count} Agenten mitten im Zug. | Der Neustart dauert etwa 30 Sekunden und unterbricht {count} Agenten mitten im Zug.",
             "open": "Öffnen"
         },
         "runtimeInstalls": {
@@ -10760,7 +10761,8 @@
         "useDevRebuild": {
             "couldntReachDevice": "Das Gerät war nicht erreichbar, um diese Sandbox neu zu bauen.",
             "rebuildingFromCheckout": "Neubau aus Ihrem Checkout",
-            "restartingOntoImageBuilt": "Neustart auf Ihrem neuen Build"
+            "restartingOntoImageBuilt": "Neustart auf Ihrem neuen Build",
+            "restartNotLetThrough": "Neustart auf den neuen Build fehlgeschlagen"
         },
         "useEngines": {
             "couldNotChangeSource": "Die Versionsquelle von {label} konnte nicht geändert werden.",

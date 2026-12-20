@@ -9792,7 +9792,8 @@
             "seeLog": "Voir le journal",
             "youreRunningNewImage": "Vous tournez sur la nouvelle image.",
             "builtWaiting": "L'image de votre checkout est construite",
-            "builtWaitingDetail": "Elle attend pour redémarrer votre sandbox dessus. Rien n'a encore redémarré.",
+            "builtWaitingDetail": "Le redémarrage prend environ 30 secondes.",
+            "builtWaitingDetailTurns": "Le redémarrage prend environ 30 secondes et interrompt {count} agent en plein tour. | Le redémarrage prend environ 30 secondes et interrompt {count} agents en plein tour.",
             "open": "Ouvrir"
         },
         "runtimeInstalls": {
@@ -10760,7 +10761,8 @@
         "useDevRebuild": {
             "couldntReachDevice": "Impossible d'atteindre cet appareil pour reconstruire ce sandbox.",
             "rebuildingFromCheckout": "Reconstruction depuis votre copie",
-            "restartingOntoImageBuilt": "Redémarrage sur votre nouveau build"
+            "restartingOntoImageBuilt": "Redémarrage sur votre nouveau build",
+            "restartNotLetThrough": "Impossible de redémarrer sur votre nouveau build"
         },
         "useEngines": {
             "couldNotChangeSource": "Impossible de changer la source de version de {label}.",

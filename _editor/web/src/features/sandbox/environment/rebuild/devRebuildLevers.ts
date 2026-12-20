@@ -47,9 +47,10 @@ const sentenceOf = async <P>(started: Promise<OperationStart<void, NoticeModel, 
 /**
  * Sets when the restart lands. The sandbox's wait owns the hold while it is asked for, so leaving "once no agent is
  * mid-turn" withdraws it first; the machine's hold file is then set to what was picked. A second pick while one is out
- * is refused. Answers the refusal's sentence, or undefined when it took.
+ * is refused. Answers the refusal's sentence, or undefined when it took. `refusal` heads that sentence's receipt where
+ * the press was not a pick of timing (Restart now).
  */
-export const setSwapPolicy = (slug: string, run: DevRebuildRun, hostId: string, next: SwapPolicy): Promise<string | undefined> =>
+export const setSwapPolicy = (slug: string, run: DevRebuildRun, hostId: string, next: SwapPolicy, refusal?: string): Promise<string | undefined> =>
     sentenceOf(
         runOperation(REBUILD_POLICY(slug), {
             what: t(`sandbox.devRebuild.settingRestart`),
@@ -57,7 +58,7 @@ export const setSwapPolicy = (slug: string, run: DevRebuildRun, hostId: string, 
             progress: next,
             // The card draws the timing as picked; only a refusal is worth a receipt.
             quietWhen: () => true,
-            failed: (error) => noticeFrom(error, t(`sandbox.devRebuild.restartNotSet`)),
+            failed: (error) => noticeFrom(error, refusal ?? t(`sandbox.devRebuild.restartNotSet`)),
             task: async () => {
                 // "Once no agent is mid-turn" is the sandbox's to keep: it knows who is mid-turn, and is still there
                 // when this page is closed.

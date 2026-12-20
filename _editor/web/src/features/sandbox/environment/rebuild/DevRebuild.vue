@@ -41,7 +41,7 @@ const hostId = useHostHolding(
     () => props.slug,
     () => props.root,
 );
-const { run, elapsed, start, adopt, dismiss, setPolicy: pickPolicy, cancel } = useDevRebuild(props.slug);
+const { run, elapsed, start, adopt, dismiss, setPolicy: pickPolicy, release, cancel } = useDevRebuild(props.slug);
 // The levers' runs (devRebuildLevers.ts): the timing being set and Cancel are the rebuild's, not this card's, so a pick
 // that lands after the card is gone is still said, and another window holds the same picker while one is out.
 const levers = useRebuildLevers(() => props.slug);
@@ -147,6 +147,15 @@ const setPolicy = (next: SwapPolicy): void => {
     const id = hostId.value;
     if (id !== undefined) {
         void pickPolicy(id, next);
+    }
+};
+
+// Restart now lets the held gate through from the press itself (useDevRebuild.ts releaseGate): the card leaves its held
+// state at once rather than when the machine's log next says so, seconds later.
+const restartNow = (): void => {
+    const id = hostId.value;
+    if (id !== undefined) {
+        void release(id);
     }
 };
 
@@ -271,7 +280,7 @@ const checkout = computed(() => {
                 :cancelling="cancelling"
                 :cancel-trouble="cancelTrouble"
                 @update:policy="setPolicy"
-                @restart-now="setPolicy(`built`)"
+                @restart-now="restartNow"
                 @cancel="onCancel"
                 @dismiss="dismiss"
             >

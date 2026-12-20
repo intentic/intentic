@@ -15,7 +15,9 @@ import {
 import { useSandboxVersion } from "../../../models/sandbox/useSandboxVersion";
 import { SANDBOX_DEFAULT_SECTION } from "../../../models/sandbox/sandboxNav";
 import { useHostedBuild } from "../secrets/useHostedBuild";
-import { restartAwaits, restartFinished } from "../../../models/sandbox/live/sandboxRestart";
+import { RESTART_STORY, restartAwaits, restartFinished } from "../../../models/sandbox/live/sandboxRestart";
+import { useAgents } from "../../../models/fleet/useAgents";
+import { turnInFlight } from "../../../models/agent-status/agentStatus-standing";
 import { t } from "@intentic/ui/i18n";
 import { formatElapsed } from "@intentic/ui/format";
 
@@ -65,6 +67,7 @@ export const rebuildReceipt = (before: DevRebuildPhase | undefined, run: DevRebu
     // The card keeps the durable record — the log, its path, the dismissal. This is only the sentence that finds
     // whoever left, which by the time a rebuild lands is nearly everyone.
     const seeTheLog = [{ label: t(`sandbox.restartWatch.seeLog`), tier: `boring` as const, run: openEnvironment }];
+    // The restart's last moment, drawn on the card that said it was under way (RESTART_STORY).
     if (run.phase === `done`) {
         const seconds = rebuildSeconds(run);
         const took = seconds === undefined ? undefined : formatElapsed(seconds);
@@ -73,15 +76,47 @@ export const rebuildReceipt = (before: DevRebuildPhase | undefined, run: DevRebu
             title: took === undefined ? t(`sandbox.restartWatch.rebuiltInFewMinutes`) : t(`sandbox.restartWatch.rebuiltIn`, { took }),
             detail: t(`sandbox.restartWatch.youreRunningNewImage`),
             actions: seeTheLog,
+            story: RESTART_STORY,
         };
     }
-    return { tone: `problem`, title: failureTitle(run), detail: run.trouble, actions: seeTheLog };
+    return { tone: `problem`, title: failureTitle(run), detail: run.trouble, actions: seeTheLog, story: RESTART_STORY };
+};
+
+/**
+ * BUILT AND HELD AT THE GATE, said wherever the reader is, or nothing while the gate is not holding. Its second line is
+ * what the press costs, counted now. The first moment of the restart's story (RESTART_STORY): Restart now ends the hold
+ * from the press itself (devRebuildPress.ts) and claims the restart, so this same card turns into "Restarting onto your
+ * new build" under the reader's pointer, and into how it ended once the sandbox is back.
+ */
+export const heldCard = (run: DevRebuildRun, release: () => Promise<unknown>, midTurn: number): NotificationInput | undefined => {
+    if (!rebuildRunning(run.phase) || !run.waiting) {
+        return undefined;
+    }
+    return {
+        kind: `condition`,
+        tone: `info`,
+        icon: `refresh`,
+        title: t(`sandbox.restartWatch.builtWaiting`),
+        detail: midTurn === 0 ? t(`sandbox.restartWatch.builtWaitingDetail`) : t(`sandbox.restartWatch.builtWaitingDetailTurns`, { count: midTurn }, midTurn),
+        story: RESTART_STORY,
+        actions: [
+            {
+                label: t(`sandbox.devRebuildProgress.restartNow`),
+                tier: `accent`,
+                run: async () => {
+                    await release();
+                },
+            },
+            { label: t(`sandbox.restartWatch.open`), run: openEnvironment },
+        ],
+    };
 };
 
 export const startRestartWatch = (): void => {
     const { activeSandboxId, active, reachable } = useSandbox();
     const { report, hold } = useNotifications();
     const { slug, localImage } = useSandboxVersion();
+    const { fleet } = useAgents();
 
     // The sandbox answered, so whatever restart this browser was waiting on has happened. Immediate as well as on
     // every change: a tab that opens onto a healthy sandbox is one whose stored expectations are already over.
@@ -157,24 +192,14 @@ export const startRestartWatch = (): void => {
 
     // BUILT AND HELD AT THE GATE, said wherever the reader is: a restart held "until I say" is waiting on them, and the
     // one place it says so is a card they may be nowhere near. True for as long as the gate holds, and nowhere on the
-    // card itself, which says it with its own button.
+    // card itself, which says it with its own button (heldCard).
     hold(`dev-rebuild:held`, () => {
         const run = followed.value;
         const id = hostId.value;
         const release = releaser.value;
-        if (run === undefined || id === undefined || release === undefined || !rebuildRunning(run.phase) || !run.waiting || onTheCard()) {
+        if (run === undefined || id === undefined || release === undefined || onTheCard()) {
             return undefined;
         }
-        return {
-            kind: `condition`,
-            tone: `info`,
-            icon: `refresh`,
-            title: t(`sandbox.restartWatch.builtWaiting`),
-            detail: t(`sandbox.restartWatch.builtWaitingDetail`),
-            actions: [
-                { label: t(`sandbox.devRebuildProgress.restartNow`), tier: `accent`, run: () => void release(id) },
-                { label: t(`sandbox.restartWatch.open`), run: openEnvironment },
-            ],
-        };
+        return heldCard(run, () => release(id), fleet.value.filter(turnInFlight).length);
     });
 };

@@ -5,7 +5,7 @@ import type { DevRebuildRun } from "../environment/rebuild/useDevRebuild";
 
 jest.mock(`../../../router`, () => ({ router: { push: jest.fn(), currentRoute: { value: { name: `chat`, params: {} } } } }));
 
-const { rebuildReceipt } = await import("./restartWatch");
+const { heldCard, rebuildReceipt } = await import("./restartWatch");
 
 // A rebuild takes minutes and interrupts nothing, which is exactly why nobody watches it land: the reader is on
 // another screen by then, and that is where the result has to arrive.
@@ -32,6 +32,7 @@ const run = (over: Partial<DevRebuildRun> = {}): DevRebuildRun => ({
     tasks: undefined,
     waitingSince: undefined,
     waits: [],
+    releasedAt: undefined,
     ...over,
 });
 
@@ -77,5 +78,34 @@ describe(`what a settled rebuild is worth saying`, () => {
     it(`stays quiet for a run that was already over, which nobody was waiting on`, () => {
         expect(rebuildReceipt(`done`, run())).toBeUndefined();
         expect(rebuildReceipt(undefined, run())).toBeUndefined();
+    });
+});
+
+// BUILT AND HELD: the card that finds the reader wherever they are, and the first moment of the restart's story.
+describe(`the card a held restart raises`, () => {
+    const held = (): DevRebuildRun => run({ phase: `building`, endedAt: undefined, exitCode: undefined, waiting: true, waitingSince: 200_000 });
+
+    it(`says nothing while the gate is not holding`, () => {
+        expect(heldCard(run({ phase: `building`, endedAt: undefined, exitCode: undefined }), async () => undefined, 0)).toBeUndefined();
+        expect(heldCard(run(), async () => undefined, 0)).toBeUndefined();
+    });
+
+    it(`says what the press costs, counting the agents it would cut`, () => {
+        expect(heldCard(held(), async () => undefined, 0)?.detail).toBe(`Restarting takes about 30 seconds.`);
+        expect(heldCard(held(), async () => undefined, 2)?.detail).toBe(`Restarting takes about 30 seconds and interrupts 2 agents mid-turn.`);
+    });
+
+    // The same story as the restart card and the receipt, so the lane turns this card into them in place.
+    it(`hands its Restart now the release's own work, so the button holds while it is out`, async () => {
+        let finish: (() => void) | undefined;
+        const release = jest.fn(() => new Promise<void>((resolve) => (finish = resolve)));
+        const card = heldCard(held(), release, 0);
+        expect(card?.story).toBe(rebuildReceipt(`restarting`, run())?.story);
+
+        const pressed = card?.actions?.[0]?.run();
+        expect(release).toHaveBeenCalledTimes(1);
+        expect(pressed).toBeInstanceOf(Promise);
+        finish?.();
+        await pressed;
     });
 });

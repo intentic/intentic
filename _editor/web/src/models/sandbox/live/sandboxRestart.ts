@@ -52,6 +52,12 @@ export interface RestartWork {
 }
 
 /**
+ * The lane's story every restart card tells (notifications.ts `story`): held for the owner, under way, then how it
+ * ended. One card through all three, so the one a press was made on is the one that answers it.
+ */
+export const RESTART_STORY = `sandbox-restart`;
+
+/**
  * How long a restart this browser asked for is what a silence means. Every other threshold in the app is patience
  * for silence NOBODY can account for; this one is accounted for, by a press the reader made and a container that is
  * provably being replaced, so it outranks them while it lasts. Well past the half minute a swap takes, and short

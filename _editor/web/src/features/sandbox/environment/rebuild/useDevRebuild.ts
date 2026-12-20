@@ -3,8 +3,20 @@ import { type DeviceCommandResult, readDevRebuildLog } from "@intentic/sandbox-c
 import { computed, type ComputedRef, reactive } from "vue";
 import { z } from "zod";
 import { compileFraction, type DevRebuildStage, rebuildFraction, readRebuildProgress, stageStart } from "./devRebuildStages";
-import { type DevRebuildPhase, type DevRebuildRun, idleRun, liveOnMachine, rebuildRunning, type SwapPolicy } from "./devRebuildRun";
+import {
+    type DevRebuildPhase,
+    type DevRebuildRun,
+    fill,
+    idleRun,
+    liveOnMachine,
+    noteWait,
+    reach,
+    rebuildRunning,
+    STAGE_ORDER,
+    type SwapPolicy,
+} from "./devRebuildRun";
 import { cancelRebuild, setSwapPolicy } from "./devRebuildLevers";
+import { pressStands, releaseGate, unpress } from "./devRebuildPress";
 import { keepRebuild, pastRebuild } from "./rebuildHistory";
 import { forgetRetirement, retireLater } from "./rebuildRetirement";
 import { runDeviceCommand } from "../../../../models/sandbox/devices/useDevices";
@@ -135,7 +147,8 @@ const quiet = (): RestartQuiet => ({
     title: t(`sandbox.useDevRebuild.restartingOntoImageBuilt`),
     detail: t(`common.restartQuiet.detail`),
 });
-const marks = new Map<string, () => void>();
+// Each mark's end, and the sandbox it was laid for: the one a press of Restart now restarts (devRebuildPress.ts).
+const marks = new Map<string, { readonly sandbox: string | undefined; readonly end: () => void }>();
 
 const mark = (slug: string): void => {
     if (marks.has(slug)) {
@@ -148,15 +161,19 @@ const mark = (slug: string): void => {
         beginHubWork(ENVIRONMENT_ROW, what()),
         ...(sandbox === undefined ? [] : [expectRestart({ sandbox, id: `dev-rebuild`, what: what(), quiet: quiet() })]),
     ];
-    marks.set(slug, () => {
-        for (const end of ends) {
-            end();
-        }
+    marks.set(slug, {
+        sandbox,
+        end: () => {
+            for (const end of ends) {
+                end();
+            }
+        },
     });
 };
 
 const unmark = (slug: string): void => {
-    marks.get(slug)?.();
+    unpress(slug);
+    marks.get(slug)?.end();
     marks.delete(slug);
 };
 
@@ -181,28 +198,6 @@ const stop = (slug: string): void => {
     }
 };
 
-const STAGE_ORDER: readonly DevRebuildStage[] = ["compile", "image", "swap"];
-
-// WHERE THE STAGE IS KEPT MONOTONIC, and the reason it is kept on the run rather than computed by the card: the read is
-// a bounded tail, so evidence of a stage scrolls away while that stage is still running.
-const reach = (run: DevRebuildRun, stage: DevRebuildStage): boolean => {
-    if (STAGE_ORDER.indexOf(stage) < STAGE_ORDER.indexOf(run.stage)) {
-        return false;
-    }
-    if (stage !== run.stage) {
-        run.stage = stage;
-        run.detail = undefined;
-        run.layers = undefined;
-    }
-    run.stageAt[stage] ??= Date.now();
-    return true;
-};
-
-// The bar only ever fills: a tail whose newest layer line belongs to an earlier docker stage would otherwise rewind it.
-const fill = (run: DevRebuildRun, to: number): void => {
-    run.fraction = Math.max(run.fraction, to);
-};
-
 // One read's worth of stage movement, applied only where it is forward.
 const noteProgress = (run: DevRebuildRun, lines: readonly string[]): void => {
     const progress = readRebuildProgress(lines);
@@ -212,20 +207,6 @@ const noteProgress = (run: DevRebuildRun, lines: readonly string[]): void => {
     run.detail = progress.detail ?? run.detail;
     run.layers = progress.layers ?? run.layers;
     fill(run, rebuildFraction(progress));
-};
-
-// THE GATE'S HOLD, timed. It is the owner's wait rather than the build's, so it is kept apart: the image step's clock
-// would otherwise grow by however long somebody left the restart held, and teach the next run that the image takes it.
-const noteWait = (run: DevRebuildRun, waiting: boolean): void => {
-    const now = Date.now();
-    if (waiting && run.waitingSince === undefined) {
-        run.waitingSince = now;
-    }
-    if (!waiting && run.waitingSince !== undefined) {
-        run.waits = [...run.waits, { from: run.waitingSince, to: now }];
-        run.waitingSince = undefined;
-    }
-    run.waiting = waiting;
 };
 
 // Turbo's own count fills the compile's share: the one stage with nothing else to count, which only pulsed before.
@@ -242,6 +223,7 @@ const settle = (run: DevRebuildRun, slug: string, phase: DevRebuildPhase, troubl
     run.phase = phase;
     run.endedAt = Date.now();
     run.trouble = trouble;
+    run.releasedAt = undefined;
     noteWait(run, false);
     if (phase === "done") {
         reach(run, "swap");
@@ -319,7 +301,9 @@ const absorb = (run: DevRebuildRun, slug: string, text: string): void => {
     if (log.swapping && reach(run, `swap`)) {
         fill(run, stageStart(`swap`));
     }
-    noteWait(run, log.waiting);
+    // Asked on every read, holding or not: the gate's own word is what ends a press's standing.
+    const pressed = pressStands(run, slug, log.waiting);
+    noteWait(run, log.waiting && !pressed);
     run.phase = "building";
     run.trouble = undefined;
 };
@@ -456,7 +440,10 @@ export interface DevRebuildFollower {
     dismiss: () => void;
     /** Sets when the restart lands (devRebuildLevers.ts `setSwapPolicy`). Answers the refusal's sentence, if any. */
     setPolicy: (hostId: string, next: SwapPolicy) => Promise<string | undefined>;
-    /** Lets the restart through, as "Restart now" does wherever it is offered: `setPolicy(hostId, "built")`. */
+    /**
+     * Lets the restart through, as "Restart now" does wherever it is offered: `setPolicy(hostId, "built")`, drawn from
+     * the press when the gate is holding (the restart under way, claimed at once) and put back if the machine refuses.
+     */
     release: (hostId: string) => Promise<string | undefined>;
     /** Stops the build, before the swap only. Answers the machine's sentence when it refused (the swap had begun). */
     cancel: (hostId: string) => Promise<string | undefined>;
@@ -494,6 +481,7 @@ export function useDevRebuild(slug: string): DevRebuildFollower {
 
     const fire = async (hostId: string): Promise<void> => {
         stop(slug);
+        unpress(slug);
         // A build this browser started has a first stage it watched begin, which is the one thing an adopted run lacks.
         Object.assign(run, idleRun(), { phase: "starting", startedAt: Date.now(), heardAt: Date.now(), stageAt: { compile: Date.now() } });
         mark(slug);
@@ -569,7 +557,7 @@ export function useDevRebuild(slug: string): DevRebuildFollower {
         start,
         adopt,
         setPolicy: (hostId, next) => setSwapPolicy(slug, run, hostId, next),
-        release: (hostId) => setSwapPolicy(slug, run, hostId, `built`),
+        release: (hostId) => releaseGate(slug, run, hostId, { sandbox: marks.get(slug)?.sandbox, quiet: quiet() }),
         cancel: (hostId) => cancelRebuild(slug, run, hostId, () => follow(slug, hostId)),
         dismiss: () => {
             if (!rebuildRunning(run.phase)) {

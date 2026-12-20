@@ -807,6 +807,90 @@ it(`draws a hold at once and puts it back when the machine refuses it`, async ()
     expect(follower.run.hold).toBe(true);
 });
 
+// RESTART NOW IS ANSWERED BY THE PRESS. The gate looks for its file every two seconds and the log is read every four, so
+// a run that waited for the log to say the swap began stood unchanged for seconds after the press: the toast's button
+// looked dead and was pressed again and again. The press now ends the hold on this page at once.
+const heldAtGate = (): ReturnType<typeof log> => log(`1`, `${DEV_REBUILD_HOLD_MARK} 1`, `#27 naming to intentic-sandbox:dev`, DEV_REBUILD_WAITING_MARK);
+
+it(`leaves the held gate the moment Restart now is pressed, before the machine has answered`, async () => {
+    const slug = nextSlug();
+    runDeviceCommand.mockResolvedValueOnce(started).mockResolvedValue(heldAtGate());
+    const follower = useDevRebuild(slug);
+    await follower.start(HOST);
+    await nextPoll(1);
+    expect(follower.run.waiting).toBe(true);
+
+    let answer: ((result: { ok: true; refused: false; message: string }) => void) | undefined;
+    runDeviceCommand.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+    const released = follower.release(HOST);
+
+    expect(follower.run.waiting).toBe(false);
+    expect(follower.run.stage).toBe(`swap`);
+    expect(follower.run.releasedAt).toBeDefined();
+    answer?.({ ok: true, refused: false, message: `Released.` });
+    expect(await released).toBeUndefined();
+    expect(runDeviceCommand).toHaveBeenCalledWith(HOST, `dev-rebuild-release`);
+});
+
+it(`keeps the press through a read that finds the gate not yet looked, and lets the gate's own word take over`, async () => {
+    const slug = nextSlug();
+    runDeviceCommand.mockResolvedValueOnce(started).mockResolvedValue(heldAtGate());
+    const follower = useDevRebuild(slug);
+    await follower.start(HOST);
+    await nextPoll(1);
+
+    runDeviceCommand.mockResolvedValueOnce({ ok: true, refused: false, message: `Released.` });
+    await follower.release(HOST);
+    // The read lands before the gate's next look: the hold file is gone, the gate's word is still "waiting".
+    runDeviceCommand.mockResolvedValue(log(`1`, `${DEV_REBUILD_HOLD_MARK} 0`, DEV_REBUILD_WAITING_MARK));
+    await nextPoll(1);
+    expect(follower.run.waiting).toBe(false);
+
+    runDeviceCommand.mockResolvedValue(log(`1`, `${DEV_REBUILD_HOLD_MARK} 0`, DEV_REBUILD_WAITING_MARK, DEV_REBUILD_SWAP_MARK, `intentic: [recreate] starting`));
+    await nextPoll(1);
+    expect(follower.run.waiting).toBe(false);
+    expect(follower.run.swapping).toBe(true);
+    expect(follower.run.releasedAt).toBeUndefined();
+});
+
+it(`puts the held gate and its button back when the machine refuses Restart now`, async () => {
+    const slug = nextSlug();
+    runDeviceCommand.mockResolvedValueOnce(started).mockResolvedValue(heldAtGate());
+    const follower = useDevRebuild(slug);
+    await follower.start(HOST);
+    await nextPoll(1);
+    const { stage, waitingSince } = follower.run;
+
+    runDeviceCommand.mockResolvedValueOnce({ ok: false, refused: true, message: `Run commands is off.` });
+    expect(await follower.release(HOST)).toBe(`Run commands is off.`);
+
+    const { run } = follower;
+    expect(run.waiting).toBe(true);
+    expect(run.stage).toBe(stage);
+    // The owner's wait goes on from where it began: the press that never took is no end to it.
+    expect(run.waitingSince).toBe(waitingSince);
+    expect(run.waits).toHaveLength(0);
+    expect(run.releasedAt).toBeUndefined();
+    expect(rebuildRunning(follower.run.phase)).toBe(true);
+});
+
+it(`gives the press up when the gate is still holding long after it, and offers the restart again`, async () => {
+    const slug = nextSlug();
+    runDeviceCommand.mockResolvedValueOnce(started).mockResolvedValue(heldAtGate());
+    const follower = useDevRebuild(slug);
+    await follower.start(HOST);
+    await nextPoll(1);
+
+    runDeviceCommand.mockResolvedValueOnce({ ok: true, refused: false, message: `Released.` });
+    await follower.release(HOST);
+    await nextPoll(1);
+    expect(follower.run.waiting).toBe(false);
+
+    await nextPoll(8);
+    expect(follower.run.waiting).toBe(true);
+    expect(follower.run.releasedAt).toBeUndefined();
+});
+
 // THE RESTART'S TIMING TRAVELS WITH THE START. The card used to lay it itself once the start resolved, so a reader who
 // left Environment in between had it sent from a dead component, and a refusal said to nobody. The start lays it now,
 // as the levers' own run, and a refusal with no card left to say it is a receipt.
