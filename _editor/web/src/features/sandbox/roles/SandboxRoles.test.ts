@@ -1058,8 +1058,8 @@ it(`stores nothing about the prompt for a role that follows the sandbox`, async 
     roles.value = [{ id: `work`, capabilities: [`reddit-work`] }];
     const el = mount();
     await openRole(el, `work`);
-    // Its one account's chip takes the account off: an edit, so a save.
-    buttonLabelled(el, `reddit-work`)!.click();
+    // Its one account's chip takes the account off (the chip's own remove button): an edit, so a save.
+    byAriaLabel(el, `Stop speaking through reddit-work`)!.click();
 
     await waitFor(() => expect(save).toHaveBeenCalledTimes(1), { timeout: 2000 });
     expect(save.mock.calls[0]![0].systemPromptMode).toBeUndefined();
