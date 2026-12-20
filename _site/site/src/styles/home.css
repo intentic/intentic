@@ -178,7 +178,7 @@
 /* HALF OF IT, AND NEVER MORE THAN 4.5REM. */
     --stage-bleed: min(4.5rem, var(--stage-room) / 2);
 }
-/* THE STEP OUT OF THE COLUMN, and everything a stage can carry takes it: the four screenshots, the plate Automate draws its machine on. */
+/* THE STEP OUT OF THE COLUMN, and everything a stage can carry takes it: the four screenshots and Automate's open diagram. */
 .home .stage-frame,
 .home .stage-machine,
 .home .build-plate {
@@ -237,7 +237,7 @@
     }
 }
 
-/* AUTOMATE'S STAGE IS THE ONE WITH NO SCREENSHOT ON IT, so it carries the machine: three stations on a rail, drawn by `AutomateFigure.astro`. */
+/* AUTOMATE'S STAGE IS THE ONE WITH NO SCREENSHOT ON IT, so it carries the open machine diagram: three stations on a rail, drawn by `AutomateFigure.astro`. */
 .home .stage-machine,
 .home .build-plate {
     padding: clamp(1.5rem, 3vw, 2.5rem);
