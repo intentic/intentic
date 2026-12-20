@@ -78,6 +78,7 @@ import type { OwnerHold } from "../../../../models/conversations/review/ownerHol
 import CardOwnerHold from "./CardOwnerHold.vue";
 import { useAgents } from "../../../../models/fleet/useAgents";
 import { canArchive, type FleetAgent } from "../../../../models/fleet/useAgents-fleet";
+import { answerableAsk } from "../../../../models/fleet/presses/boardAnswer";
 import { useT } from "@intentic/ui/i18n";
 
 // One fleet agent: identity tile + title + status chip + its "when" (AgentCardWhen), a model/session line, and a closing
@@ -352,9 +353,21 @@ const cardRoot = useTemplateRef<HTMLElement>(`cardRoot`);
 // strip still mounts below the row (the v-else-if) so the header's picker has it to hang off.
 const marked = computed(() => reactable.value && (props.agent.reactions?.length ?? 0) > 0);
 const summary = computed(() => rowDrill.value || resendable.value || clock.row.value || marked.value);
-// A closing row of nothing but its clock ("in 88m") always shares the facts line, which gives way by its own rank
-// (CardFacts): left to wrap, it took a row of its own beside room to spare. The land presses own the line under the facts.
-const clockBesideFacts = computed(() => clock.row.value && !rowDrill.value && !resendable.value && !marked.value && !landPresses.value);
+// Any block between the facts line and the footer pushes the facts onto its own line above.
+const hasMiddle = computed(
+    () =>
+        props.agent.loop !== undefined ||
+        (canReview.value && answerableAsk(props.agent) !== undefined) ||
+        resolvable.value ||
+        yoursToClear.value ||
+        retryable.value,
+);
+// Without land presses or a middle block, the facts line shares the footer row with the corner and shrinks by rank
+// (CardFacts), so the corner never wraps onto a second row when the card has room.
+const factsInFooter = computed(() => !landPresses.value && !hasMiddle.value);
+// A watch or prompt readout carries a truncating label (AgentCardClock), so it shares width rather than locking shrink-0.
+const watchShown = computed(() => clock.watchingRow.value);
+const hasFooter = computed(() => factsInFooter.value || landPresses.value || summary.value);
 const loopLine = computed(() => (props.agent.loop === undefined ? undefined : loopMeta(props.agent.loop)));
 // What vouches for its work, as stamps in its corner (useCardStamps.ts): its own last check, then each kind of check a
 // fresh session ran on it.
@@ -684,65 +697,82 @@ const grab = (event: PointerEvent): void => {
                 <WorkflowMark :workflow="agent.workflow" />
                 <ParentMark v-if="parent !== undefined" :parent="parent" :sandbox-id="agent.sandboxId" />
 
-                <!-- THE CORNER SHARES SPARE SPACE: with the land presses when present, otherwise the model line. Other blocks and stats (`data-stat`) keep a row of their own. In `dense` the body already is one wrapping line. -->
-                <div :class="dense ? 'contents' : 'flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 [&>:not([data-shares])]:w-full'">
-                    <!-- What it runs on and where (CardFacts); shares its line with the corner's presses when there are none. -->
-                    <CardFacts :agent="agent" :receipt="receipt" :stacked="stack !== undefined" :data-shares="landPresses ? undefined : ''" :class="clockBesideFacts && !dense ? 'grow basis-0' : ''" />
+                <!-- What it runs on and where (CardFacts): on its own line above whenever a middle block or land presses occupy the footer. -->
+                <CardFacts v-if="!factsInFooter" :agent="agent" :receipt="receipt" :stacked="stacked" />
 
-                    <!-- Never replaces the live readout below: this says what the loop is working toward, that says what it's doing right now. -->
-                    <p v-if="agent.loop !== undefined" class="flex min-w-0 items-baseline gap-1.5 text-2xs" :class="loopLine?.class">
-                        <Icon name="repeat" :spin="loopLine?.spin" class="shrink-0 text-2xs" />
-                        <span class="truncate">{{ loopLine?.text }}</span>
-                    </p>
+                <!-- Never replaces the live readout below: this says what the loop is working toward, that says what it's doing right now. -->
+                <p v-if="agent.loop !== undefined" class="flex min-w-0 items-baseline gap-1.5 text-2xs" :class="loopLine?.class">
+                    <Icon name="repeat" :spin="loopLine?.spin" class="shrink-0 text-2xs" />
+                    <span class="truncate">{{ loopLine?.text }}</span>
+                </p>
 
-                    <!-- A permission its turn waits on, answered here: the reply floor is a collaborator's, as in the chat. -->
-                    <CardPermissionAsk v-if="canReview" :agent="agent" :disabled="busy" :card="cardRoot ?? undefined" />
+                <!-- A permission its turn waits on, answered here: the reply floor is a collaborator's, as in the chat. -->
+                <CardPermissionAsk v-if="canReview" :agent="agent" :disabled="busy" :card="cardRoot ?? undefined" />
 
-                    <!-- The one board state that's a decision, not a report: the agent redoes the merge in its own worktree, so a wrong answer costs nothing. -->
-                    <div v-if="resolvable" class="flex min-w-0 flex-col gap-1">
-                        <!-- No in-flight face: the press moves the card to Active at once, taking this block with it. -->
-                        <Button tier="accent" size="small" :disabled="busy" class="self-start whitespace-nowrap" @click.stop="emit('resolve')">
-                            <Icon name="sparkles" />{{ words.resolveConflict }}
-                        </Button>
-                        <span class="text-2xs leading-snug text-subtle">{{ words.resolveConflictHint }}</span>
-                    </div>
-
-                    <!-- Same seat, the refusals only the owner can clear: what of theirs is in the way, named, with both answers
-                         as presses when it is a deletion (CardOwnerHold). The footer's review link names every file. -->
-                    <CardOwnerHold
-                        v-else-if="yoursToClear"
-                        :owner="ownerHold"
-                        :overlap="overlapLine"
-                        :settings-pages="settingsPages"
-                        :local="agent.sandboxId === undefined"
-                        :busy="busy"
-                        @keep-deleted="(owner) => emit('keepDeleted', owner, holdMain)"
-                        @restore-deleted="(owner) => emit('restoreDeleted', owner)"
-                    />
-
-                    <Button v-if="retryable" size="small" tier="accent" :disabled="busy || landing" @click.stop="emit('land')">
-                        {{ t(`ui.action.retry`) }}
+                <!-- The one board state that's a decision, not a report: the agent redoes the merge in its own worktree, so a wrong answer costs nothing. -->
+                <div v-if="resolvable" class="flex min-w-0 flex-col gap-1">
+                    <!-- No in-flight face: the press moves the card to Active at once, taking this block with it. -->
+                    <Button tier="accent" size="small" :disabled="busy" class="self-start whitespace-nowrap" @click.stop="emit('resolve')">
+                        <Icon name="sparkles" />{{ words.resolveConflict }}
                     </Button>
+                    <span class="text-2xs leading-snug text-subtle">{{ words.resolveConflictHint }}</span>
+                </div>
 
-                    <!-- Land now, or a collaborator's Request land; shares spare space with the clock (CardLandPresses). -->
+                <!-- Same seat, the refusals only the owner can clear: what of theirs is in the way, named, with both answers
+                     as presses when it is a deletion (CardOwnerHold). The footer's review link names every file. -->
+                <CardOwnerHold
+                    v-else-if="yoursToClear"
+                    :owner="ownerHold"
+                    :overlap="overlapLine"
+                    :settings-pages="settingsPages"
+                    :local="agent.sandboxId === undefined"
+                    :busy="busy"
+                    @keep-deleted="(owner) => emit('keepDeleted', owner, holdMain)"
+                    @restore-deleted="(owner) => emit('restoreDeleted', owner)"
+                />
+
+                <Button v-if="retryable" size="small" tier="accent" :disabled="busy || landing" :class="dense ? 'self-start' : 'w-full'" @click.stop="emit('land')">
+                    {{ t(`ui.action.retry`) }}
+                </Button>
+
+                <!-- FOOTER: one non-wrapping row pairing the left slot (facts or land presses) with the closing corner (reactions,
+                     drill-in/resend, clock). The left side shrinks by rank (CardFacts) or truncates (CardLandPresses) so the corner
+                     never drops to a second row while room remains. A watch/prompt shares width instead of locking shrink-0. -->
+                <div
+                    v-if="hasFooter"
+                    data-card-footer
+                    class="flex min-w-0 items-center gap-x-3"
+                    :class="dense ? 'grow' : 'w-full'"
+                >
+                    <CardFacts
+                        v-if="factsInFooter"
+                        :agent="agent"
+                        :receipt="receipt"
+                        :stacked="stacked"
+                        :class="watchShown ? 'min-w-0 shrink' : 'min-w-0 flex-1'"
+                    />
                     <CardLandPresses
-                        v-if="landPresses"
+                        v-else-if="landPresses"
                         :agent="agent"
                         :title="displayTitle"
                         :busy="busy"
                         :landing="landing"
+                        :class="watchShown ? 'min-w-0 shrink' : 'min-w-0 flex-1'"
                         @land="emit('land')"
                     />
 
-                    <!-- The closing summary line: reactions, then the drill-in and a reading held to the line's right (see `summary`); with no stats it shares what the land presses or model line leave. A dense row's 8rem is its basis, not its floor: its reading is floored at its whole width (`min-w-max` below), so a floor of 8rem sat it beside the model and hung the reading past the card's edge (from the right-hand lane, a sideways scroll); at `min-width: auto` it wraps onto a line of its own instead. -->
+                    <!-- Closing corner: reactions, then the drill-in/resend and clock held right. `ml-auto` keeps it pinned right
+                         when the left slot is absent or `empty:hidden`. -->
                     <div
-                        v-if="summary" data-shares
-                        class="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-2xs text-muted"
-                        :class="dense ? 'flex-[1_1_8rem]' : clockBesideFacts ? 'shrink-0' : 'min-w-0 grow has-[>[data-stat]]:basis-full'"
+                        v-if="summary"
+                        data-card-summary
+                        class="ml-auto flex min-w-0 items-center justify-end gap-x-3 gap-y-1 text-2xs text-muted"
+                        :class="[
+                            marked ? 'flex-wrap' : '',
+                            watchShown ? 'flex-auto' : 'max-w-full shrink-0',
+                        ]"
                     >
-                        <!-- No hover labels: a stat you can't name from its icon doesn't belong in this row. -->
-
-                        <!-- Marks people left, at the end of the counted stats rather than in a row of their own, and drawn only when there are some: a strip that came and went with the pointer would resize every card it is on and flicker the lane around it. The press that adds one is in the header, with the card's other actions. -->
+                        <!-- Marks people left, drawn only when there are some: a strip that came and went with the pointer would resize every card it is on and flicker the lane around it. The press that adds one is in the header, with the card's other actions. -->
                         <AgentReactions
                             v-if="reactable"
                             ref="reactionsStrip"
@@ -753,8 +783,11 @@ const grab = (event: PointerEvent): void => {
                             :draft="draftMarks"
                         />
 
-                        <!-- Press and reading take the line's leftover width, right-aligned. Sized from zero, floored at their fixed parts: a watch's words are contained (AgentCardClock), so a long label truncates here instead of pushing the corner onto a row of its own. -->
-                        <span class="inline-flex min-w-max flex-[1_1_0] items-center justify-end gap-2 text-subtle">
+                        <span
+                            v-if="resendable || rowDrill || clockRow"
+                            class="inline-flex min-w-0 items-center justify-end gap-2 text-subtle"
+                            :class="watchShown ? 'flex-1' : 'max-w-full shrink-0'"
+                        >
                             <!-- A stranded turn's own press, in the drill-in's seat (see `resendable`). -->
                             <CardResend v-if="resendable" :resending="resending" :at-reset="atReset" :tip="resendTip" :disabled="busy" @resend="resend" />
                             <button
@@ -775,17 +808,17 @@ const grab = (event: PointerEvent): void => {
                             />
                         </span>
                     </div>
-                    <!-- An unmarked card opens no summary row, but its bar's picker still hangs off this: a dense strip with no marks draws no box. -->
-                    <AgentReactions
-                        v-else-if="reactable"
-                        ref="reactionsStrip"
-                        :agent-id="agent.id"
-                        :reactions="agent.reactions"
-                        :sandbox-id="agent.sandboxId"
-                        :dense="true"
-                        :draft="draftMarks"
-                    />
                 </div>
+                <!-- An unmarked card opens no summary row, but its bar's picker still hangs off this: a dense strip with no marks draws no box. -->
+                <AgentReactions
+                    v-if="reactable && !summary"
+                    ref="reactionsStrip"
+                    :agent-id="agent.id"
+                    :reactions="agent.reactions"
+                    :sandbox-id="agent.sandboxId"
+                    :dense="true"
+                    :draft="draftMarks"
+                />
             </div>
         </template>
         <!-- COMPACT: the title takes the card's width and the corner comes down to the line under it, still ending on the card's

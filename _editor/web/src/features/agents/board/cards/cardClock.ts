@@ -81,6 +81,9 @@ export const useCardClock = (agentOf: () => FleetAgent, workingOf: () => boolean
     );
     // Whether the closing row has a reading to draw. The corner's date is the default, so any of these takes its place.
     const row = computed(() => shown.value !== undefined || warm.value !== undefined || cooling.value !== undefined || watch.value !== undefined);
+    // Whether that reading is a watch or prompt (a truncating label rather than a fixed short clock). A boolean, like `row`,
+    // so the card reads it without redrawing on every countdown tick.
+    const watchingRow = computed(() => watch.value !== undefined);
     // What the corner draws: the running elapsed, the archived age, the settled age, or nothing while the row's reading
     // speaks for the card (a card is only ever one of those at a time).
     const corner = computed((): `working` | `archived` | `answered` | undefined => {
@@ -93,7 +96,7 @@ export const useCardClock = (agentOf: () => FleetAgent, workingOf: () => boolean
         }
         return row.value || agent.updatedAt <= 0 ? undefined : `answered`;
     });
-    return { now, shown, goesTip, warm, warmTip, cooling, coolingTip, watch, prompt, stopsCommand, answered, answeredTip, row, corner };
+    return { now, shown, goesTip, warm, warmTip, cooling, coolingTip, watch, prompt, stopsCommand, answered, answeredTip, row, watchingRow, corner };
 };
 
 export type CardClock = ReturnType<typeof useCardClock>;

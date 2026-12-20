@@ -1103,6 +1103,51 @@ it(`draws a stack's diff on its title row, and a person's beside its branch`, ()
     expect(titleRowOf(own)?.textContent?.trim()).not.toBe(`fix the thing`);
 });
 
+// A card with facts and a bottom-right reading (a scheduled send, a drill-in) shares one non-wrapping footer row, so the
+// reading never drops to a row of its own while the facts line can shrink by rank to make room.
+it(`pairs facts and the bottom-right corner in one footer row without a middle block`, () => {
+    const scheduled = mount({
+        ...ready(`idle`),
+        next: { kind: `send`, at: Date.now() + 2 * 60 * 60_000, count: 1 },
+    });
+    const footer = scheduled.querySelector(`[data-card-footer]`);
+    expect(footer).not.toBeNull();
+    expect(footer?.textContent).toContain(`Claude Code`);
+    expect(footer?.textContent).toContain(`sends`);
+    expect(footer?.className).not.toContain(`flex-wrap`);
+
+    const attention = mount({ ...ready(`error`), failureCode: `rate_limit`, limitHeld: false });
+    const attentionFooter = attention.querySelector(`[data-card-footer]`);
+    expect(attentionFooter?.textContent).toContain(`Claude Code`);
+    expect(attentionFooter?.textContent).toContain(`Open chat`);
+    expect(attentionFooter?.className).not.toContain(`flex-wrap`);
+});
+
+// Land presses and middle blocks (loop, conflict, permission ask, retry) own the space above or beside the corner, so
+// CardFacts moves above the footer instead of sharing the row with them.
+it(`moves facts above the footer when land presses or a middle block is shown`, () => {
+    const landCard = mount(ready(`ready`));
+    const landFooter = landCard.querySelector(`[data-card-footer]`);
+    expect(landFooter).not.toBeNull();
+    expect(landFooter?.textContent).toContain(`Land now`);
+    expect(landFooter?.textContent).not.toContain(`Claude Code`);
+    expect(landCard.textContent).toContain(`Claude Code`);
+
+    const conflictCard = mount(conflicted([`diverged`]));
+    const conflictFooter = conflictCard.querySelector(`[data-card-footer]`);
+    expect(conflictFooter).not.toBeNull();
+    expect(conflictFooter?.textContent).not.toContain(`Claude Code`);
+    expect(conflictCard.textContent).toContain(`Claude Code`);
+});
+
+// A watch or prompt readout carries a truncating label, so its footer lets both sides share width instead of locking shrink-0.
+it(`shares footer width with a watch readout instead of locking it non-shrinking`, () => {
+    const watchCard = mount(watching());
+    const summaryEl = watchCard.querySelector(`[data-card-summary]`);
+    expect(summaryEl?.className).toContain(`flex-auto`);
+    expect(summaryEl?.className).not.toContain(`shrink-0`);
+});
+
 it(`leaves a person's own card its title, its branch and its count`, () => {
     const el = mount(ready(`idle`));
     expect(el.querySelector(`[role="group"]`)?.getAttribute(`aria-label`)).toBe(`fix the thing`);

@@ -37,7 +37,7 @@ const landable = computed(() => props.agent.status === `ready`);
 
 <template>
     <!-- Success-styled with the check glyph, matching the review panel's own Land now: the same action on the same work must read as such. -->
-    <div v-if="canShip" data-shares class="flex min-w-0 flex-col gap-1">
+    <div v-if="canShip" class="flex min-w-0 flex-col gap-1">
         <!-- The standing ask leads the button it's about, so a maintainer meets the reason before the press. -->
         <p v-if="landAsk" class="flex min-w-0 items-start gap-1.5 text-2xs leading-snug text-warning">
             <Icon name="clock" class="shrink-0 text-2xs" /><span class="min-w-0">{{ landAsk }}</span>
@@ -51,7 +51,7 @@ const landable = computed(() => props.agent.status === `ready`);
                 tone="success"
                 thumb
                 :disabled="landing || busy"
-                class="min-w-0 max-w-full self-start whitespace-nowrap"
+                class="min-w-0 max-w-full self-start whitespace-nowrap items-baseline"
                 @click.stop="emit('land')"
             >
                 <Icon :name="landing ? 'spinner' : 'check'" :spin="landing" /><span class="min-w-0 truncate"
@@ -64,14 +64,14 @@ const landable = computed(() => props.agent.status === `ready`);
     </div>
 
     <!-- The same Ready card for a collaborator: land is a maintainer's press, so this offers the ask instead, same spot and size but quieter chrome. -->
-    <div v-else-if="landable && canReview" data-shares class="flex min-w-0 flex-col gap-1">
+    <div v-else-if="landable && canReview" class="flex min-w-0 flex-col gap-1">
         <p v-if="landAsk" class="flex min-w-0 items-start gap-1.5 text-2xs leading-snug text-muted">
             <Icon name="clock" class="shrink-0 text-2xs" /><span class="min-w-0">{{
                 t(`agents.agentCard.waitingMaintainer`, { landAsk })
             }}</span>
         </p>
         <template v-else>
-            <Button size="small" tier="boring" :disabled="busy" class="self-start whitespace-nowrap" @click.stop="requestLand">
+            <Button size="small" tier="boring" :disabled="busy" class="self-start whitespace-nowrap items-baseline" @click.stop="requestLand">
                 <Icon :name="requesting ? 'spinner' : 'send'" :spin="requesting" />{{
                     requesting ? t(`agents.agentCard.asking`) : words.requestLand
                 }}

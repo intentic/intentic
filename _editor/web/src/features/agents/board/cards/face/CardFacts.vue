@@ -69,7 +69,6 @@ const account = computed(() =>
 </script>
 
 <template>
-    <!-- The card hands its `data-shares` through: whether this line shares its row with the land presses. -->
     <!-- ONE LINE, NEVER WRAPPED: a second line of metadata cost the card a row for its least-read facts. What does not
          fit collapses by rank instead, each fact keeping its hover: the login first, down to its person glyph, then the
          branch down to its branch glyph, then the machine down to its desktop glyph, and only then are the words

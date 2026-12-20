@@ -32,17 +32,16 @@ const glyph = computed(() => SELF_START_GLYPHS[shown.value?.kind ?? `back`]);
 
 <template>
     <!-- Takes the date's slot: "⟳ in 62m", "sends in 12m", "back in 27m" tell the reader something to plan around, unlike "last active". -->
-    <!-- Capped, since the row floors its reading at its whole width (AgentCard's `min-w-max`): "sends after <a title> lands"
-         ran past the card's edge, and from the right-hand lane that scrolled the whole board sideways. The hover says it whole. -->
-    <span v-if="shown !== undefined" class="inline-flex shrink-0 items-center gap-1" v-tooltip.top="goesTip">
+    <!-- Capped so a long label ("sends after <a title> lands") truncates instead of pushing past the card's edge; the hover says it whole. -->
+    <span v-if="shown !== undefined" class="inline-flex min-w-0 max-w-60 items-baseline gap-1" v-tooltip.top="goesTip">
         <Icon :name="glyph" class="shrink-0 text-2xs" />
-        <span class="max-w-60 truncate tabular-nums">{{ shown.text }}</span>
+        <span class="min-w-0 truncate tabular-nums">{{ shown.text }}</span>
     </span>
     <!-- A hold on the cache, running or stopped early: the corner says until when, or since when it went cold. -->
     <button
         v-else-if="warm !== undefined"
         type="button"
-        class="inline-flex shrink-0 items-center gap-1 hover:underline"
+        class="inline-flex shrink-0 items-baseline gap-1 hover:underline"
         :class="warm.cold ? 'text-warning' : 'text-link'"
         v-tooltip.top="warmTip"
         @click.stop="emit(`warm`, $event)"
@@ -54,7 +53,7 @@ const glyph = computed(() => SELF_START_GLYPHS[shown.value?.kind ?? `back`]);
     <button
         v-else-if="cooling !== undefined"
         type="button"
-        class="inline-flex shrink-0 items-center gap-1 hover:underline"
+        class="inline-flex shrink-0 items-baseline gap-1 hover:underline"
         :class="cooling.near ? 'font-medium text-link' : 'text-muted'"
         v-tooltip.top="coolingTip"
         @click.stop="emit(`warm`, $event)"
