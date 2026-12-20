@@ -37,9 +37,9 @@ import { t } from "./i18n.js";
 // be (the offers below). A rail names the shelves once there are two, so fifty automations are a handful of places to
 // go rather than one long scroll. Creating and editing happen inline, never in a dialog.
 //
-// Two lenses on the one list. The List is home: every trigger kind, its state, its controls. The Calendar answers what
-// the list cannot, across rows: what wakes when this week, what piles onto the same night, what ran and failed. Only
-// clock-driven automations have a place on it, which is why it is a second lens rather than the page.
+// Two lenses on the automations. The Calendar opens by default: what wakes when this week, what piles onto the same
+// night, what ran and failed. The List shows every trigger kind with its state and controls. Only clock-driven
+// automations have a place on the calendar.
 
 const { automations, loaded, save, setEnabled, remove, run } = useAutomations();
 const { standing, stop: stopStanding, ending, open: openStanding } = useStanding();
@@ -79,10 +79,11 @@ type Lens = `list` | `calendar`;
 const LENS_KEY = `intentic.automations.lens`;
 const readLens = (): Lens => {
     try {
-        return localStorage.getItem(LENS_KEY) === `calendar` ? `calendar` : `list`;
+        const saved = localStorage.getItem(LENS_KEY);
+        return saved === `list` || saved === `calendar` ? saved : `calendar`;
     } catch {
-        // allow(silent-catch): storage refused (a locked-down browser) is the list, every time.
-        return `list`;
+        // allow(silent-catch): storage refused (a locked-down browser) is the calendar, every time.
+        return `calendar`;
     }
 };
 const lens = ref<Lens>(readLens());
