@@ -89,6 +89,9 @@ pub struct Swap {
     /// watch has seen it start again since: a daemon that keeps restarting inside a running container is a crash
     /// loop the container's own restart count never shows.
     pub daemon_start: Option<u64>,
+    /// PID 1's start ticks from the same boot marker: distinguishes a daemon restart inside the container from a
+    /// container restart caused by Docker or a host reboot.
+    pub container_start_ticks: Option<u64>,
     pub daemon_restarts: u32,
     /// The last heartbeat of the ic run doing the cutover, in epoch milliseconds: a cutover whose heartbeat is fresh is
     /// in progress somewhere (another terminal, the other side of a Windows/WSL machine) and is left alone.
@@ -281,7 +284,7 @@ pub fn parse(content: &str) -> ChannelRecord {
     let mut desired: [Option<String>; 5] = Default::default();
     // So are a kept target's image, version and environment build, and a swap's keys: a half-written group is no group.
     let mut kept: [[Option<String>; 4]; KEPT_SLOTS] = Default::default();
-    let mut swap: [Option<String>; 12] = Default::default();
+    let mut swap: [Option<String>; 13] = Default::default();
     let mut rest: [Option<String>; 14] = Default::default();
     let mut egress: Option<String> = None;
     for line in content.lines() {
@@ -333,9 +336,10 @@ pub fn parse(content: &str) -> ChannelRecord {
             "swap_reach" => &mut swap[6],
             "probation_strikes" => &mut swap[7],
             "probation_daemon_start" => &mut swap[8],
-            "probation_daemon_restarts" => &mut swap[9],
-            "swap_alive" => &mut swap[10],
-            "swap_live" => &mut swap[11],
+            "probation_container_start_ticks" => &mut swap[9],
+            "probation_daemon_restarts" => &mut swap[10],
+            "swap_alive" => &mut swap[11],
+            "swap_live" => &mut swap[12],
             "egress_policy" => &mut egress,
             // A key written by a NEWER ic than this one. Ignored rather than refused: a user who downgrades
             // their host binary must still be able to update and roll back.
@@ -405,8 +409,8 @@ fn env_of(image: Option<String>, hash: Option<String>) -> (Option<String>, Optio
 }
 
 /// A swap's keys as one value: a phase this build knows and a start time, or no swap at all.
-fn swap_of(keys: [Option<String>; 12]) -> Option<Swap> {
-    let [phase, at, verb, from, to, until, reach, strikes, daemon_start, daemon_restarts, alive, live] =
+fn swap_of(keys: [Option<String>; 13]) -> Option<Swap> {
+    let [phase, at, verb, from, to, until, reach, strikes, daemon_start, container_start_ticks, daemon_restarts, alive, live] =
         keys;
     Some(Swap {
         phase: Phase::parse(phase.as_deref()?)?,
@@ -418,6 +422,7 @@ fn swap_of(keys: [Option<String>; 12]) -> Option<Swap> {
         reach,
         strikes: strikes.and_then(|value| value.parse().ok()).unwrap_or(0),
         daemon_start: daemon_start.and_then(|value| value.parse().ok()),
+        container_start_ticks: container_start_ticks.and_then(|value| value.parse().ok()),
         daemon_restarts: daemon_restarts
             .and_then(|value| value.parse().ok())
             .unwrap_or(0),
@@ -485,6 +490,12 @@ pub fn serialize(record: &ChannelRecord) -> String {
         put(
             "probation_daemon_start",
             swap.daemon_start.map(|start| start.to_string()).as_deref(),
+        );
+        put(
+            "probation_container_start_ticks",
+            swap.container_start_ticks
+                .map(|start| start.to_string())
+                .as_deref(),
         );
         put(
             "probation_daemon_restarts",
@@ -860,6 +871,7 @@ mod tests {
                 reach: Some("reachable".to_string()),
                 strikes: 2,
                 daemon_start: Some(1_500),
+                container_start_ticks: Some(1_400),
                 daemon_restarts: 1,
                 alive: Some(1_200),
                 // An update that went into the running container (live_apply/update.rs).

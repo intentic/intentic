@@ -179,6 +179,8 @@ pub struct Look {
     pub boot_failure: Option<String>,
     /// When the daemon last started, off its boot marker (/history/logs/daemon-exit.json).
     pub daemon_started: Option<u64>,
+    /// PID 1's start ticks from the same boot marker: changes when Docker restarts the container.
+    pub container_start_ticks: Option<u64>,
     /// How many times the probation has seen that daemon start again (restarts_seen).
     pub daemon_restarts: u32,
     /// netd's own word that the daemon keeps crashing (health::crashing): three restarts in ten minutes, and down now.
@@ -348,8 +350,9 @@ pub fn look(container: &str, swap_at: u64) -> std::result::Result<Look, String> 
         }
     }
     found.boot_failure = boot_failure_since(container, swap_at);
-    found.daemon_started =
-        file_json(container, DAEMON_EXIT_FILE).and_then(|marker| daemon_started_of(&marker));
+    let marker = file_json(container, DAEMON_EXIT_FILE);
+    found.daemon_started = marker.as_ref().and_then(daemon_started_of);
+    found.container_start_ticks = marker.as_ref().and_then(container_start_ticks_of);
     Ok(found)
 }
 
@@ -361,6 +364,11 @@ pub fn daemon_started(container: &str) -> Option<u64> {
 /// When the daemon last started, off its boot marker. Pure.
 pub fn daemon_started_of(marker: &Value) -> Option<u64> {
     marker["startedAt"].as_u64()
+}
+
+/// When the marker's container PID 1 started. Pure.
+pub fn container_start_ticks_of(marker: &Value) -> Option<u64> {
+    marker["containerStartTicks"].as_u64()
 }
 
 /// A small JSON file off the sandbox's volume. `docker cp` reads it whether or not the container is running.
@@ -375,17 +383,35 @@ fn file_json(container: &str, path: &str) -> Option<Value> {
 }
 
 /// The daemon start this look saw, folded into what the probation already knew: a start the watch has not seen
-/// before, after one it had, is a restart, unless ic started or restarted the sandbox since the start it had seen
-/// (`by_ic`, the ledger's latest; power.rs notes it BEFORE it acts, so it falls between the two starts it explains and
-/// never explains a later one). A person's restart, or the keeper's, is not a crash. Pure.
-pub fn restarts_seen(swap: &Swap, started: Option<u64>, by_ic: Option<u64>) -> (Option<u64>, u32) {
+/// before, after one it had, is a restart, unless the container identity changed or ic started or restarted the
+/// sandbox since the start it had seen (`by_ic`, the ledger's latest; power.rs notes it BEFORE it acts, so it falls
+/// between the two starts it explains and never explains a later one). A host/container restart, a person's restart,
+/// or the keeper's is not a daemon crash. Pure.
+pub fn restarts_seen(
+    swap: &Swap,
+    started: Option<u64>,
+    container_start_ticks: Option<u64>,
+    by_ic: Option<u64>,
+) -> (Option<u64>, Option<u64>, u32) {
+    let container_restarted = match (swap.container_start_ticks, container_start_ticks) {
+        (Some(before), Some(now)) => before != now,
+        // A probation record written by an older ic has no container identity yet. Learn the current one without
+        // counting its first observed change as a daemon crash.
+        (None, Some(_)) => swap.daemon_start.is_some(),
+        _ => false,
+    };
+    let next_container_start = container_start_ticks.or(swap.container_start_ticks);
     match (swap.daemon_start, started) {
         (Some(before), Some(now)) if now != before && now >= swap.at => {
-            let explained = by_ic.is_some_and(|at| at > before);
-            (Some(now), swap.daemon_restarts + u32::from(!explained))
+            let explained = container_restarted || by_ic.is_some_and(|at| at > before);
+            (
+                Some(now),
+                next_container_start,
+                swap.daemon_restarts + u32::from(!explained),
+            )
         }
-        (None, Some(now)) => (Some(now), swap.daemon_restarts),
-        (known, _) => (known, swap.daemon_restarts),
+        (None, Some(now)) => (Some(now), next_container_start, swap.daemon_restarts),
+        (known, _) => (known, next_container_start, swap.daemon_restarts),
     }
 }
 
@@ -814,14 +840,16 @@ fn judge_probation(
         Err(why) => return Ok(unanswered(slug, &why)),
     };
     seen.held = stopped_on_purpose(record);
-    let (daemon_start, daemon_restarts) = restarts_seen(
+    let (daemon_start, container_start_ticks, daemon_restarts) = restarts_seen(
         swap,
         seen.daemon_started,
+        seen.container_start_ticks,
         ic_started_at(&ledger::read(&container)),
     );
     seen.daemon_restarts = daemon_restarts;
     let tracked = Swap {
         daemon_start,
+        container_start_ticks,
         daemon_restarts,
         ..swap.clone()
     };
@@ -1098,6 +1126,7 @@ mod tests {
             reach: reach.map(str::to_string),
             strikes: 0,
             daemon_start: None,
+            container_start_ticks: None,
             daemon_restarts: 0,
             alive: None,
             live: false,
@@ -1250,29 +1279,61 @@ mod tests {
         let first = swap(at, None);
         // The first start the watch sees is the baseline, not a restart.
         assert_eq!(
-            restarts_seen(&first, Some(at + 10), None),
-            (Some(at + 10), 0)
+            restarts_seen(&first, Some(at + 10), None, None),
+            (Some(at + 10), None, 0)
         );
         let known = Swap {
             daemon_start: Some(at + 10),
             ..first.clone()
         };
         assert_eq!(
-            restarts_seen(&known, Some(at + 10), None),
-            (Some(at + 10), 0)
+            restarts_seen(&known, Some(at + 10), None, None),
+            (Some(at + 10), None, 0)
         );
         assert_eq!(
-            restarts_seen(&known, Some(at + 50), None),
-            (Some(at + 50), 1)
+            restarts_seen(&known, Some(at + 50), None, None),
+            (Some(at + 50), None, 1)
         );
         // A marker that cannot be read changes nothing.
-        assert_eq!(restarts_seen(&known, None, None), (Some(at + 10), 0));
+        assert_eq!(
+            restarts_seen(&known, None, None, None),
+            (Some(at + 10), None, 0)
+        );
         let looping = Look {
             daemon_restarts: 3,
             ..healthy()
         };
         assert!(
             matches!(judge(&looping, &first, 2 * MIN, 10 * MIN), Verdict::Fail(reason) if reason.contains("3 restarts"))
+        );
+    }
+
+    #[test]
+    fn a_container_restart_does_not_count_as_a_daemon_crash() {
+        let at = 1_000;
+        let mut tracked = Swap {
+            daemon_start: Some(at + 10),
+            container_start_ticks: Some(100),
+            ..swap(at, None)
+        };
+        // These are three daemon starts, each in a new container after the host restarted. Probation sees a changed
+        // marker each time, but the PID 1 start ticks show that none was a daemon-only restart.
+        for (started, container_start_ticks) in [(at + 50, 200), (at + 60, 300), (at + 70, 400)] {
+            let (daemon_start, container_start_ticks, daemon_restarts) =
+                restarts_seen(&tracked, Some(started), Some(container_start_ticks), None);
+            tracked = Swap {
+                daemon_start,
+                container_start_ticks,
+                daemon_restarts,
+                ..tracked
+            };
+            assert_eq!(tracked.daemon_restarts, 0);
+        }
+
+        // Once the new container is the baseline, a later daemon-only restart still counts.
+        assert_eq!(
+            restarts_seen(&tracked, Some(at + 90), Some(400), None),
+            (Some(at + 90), Some(400), 1)
         );
     }
 
@@ -1417,9 +1478,11 @@ mod tests {
             (at + 200, at + 203),
             (at + 300, at + 310),
         ] {
-            let (start, restarts) = restarts_seen(&tracked, Some(started), Some(restart));
+            let (start, container_start_ticks, restarts) =
+                restarts_seen(&tracked, Some(started), None, Some(restart));
             tracked = Swap {
                 daemon_start: start,
+                container_start_ticks,
                 daemon_restarts: restarts,
                 ..tracked
             };
@@ -1427,13 +1490,13 @@ mod tests {
         assert_eq!(tracked.daemon_restarts, 0);
         // A start after the last one ic made is the daemon's own, and counts.
         assert_eq!(
-            restarts_seen(&tracked, Some(at + 400), Some(at + 300)),
-            (Some(at + 400), 1)
+            restarts_seen(&tracked, Some(at + 400), None, Some(at + 300)),
+            (Some(at + 400), None, 1)
         );
         // So does one with no ic restart at all.
         assert_eq!(
-            restarts_seen(&tracked, Some(at + 400), None),
-            (Some(at + 400), 1)
+            restarts_seen(&tracked, Some(at + 400), None, None),
+            (Some(at + 400), None, 1)
         );
     }
 
@@ -1495,6 +1558,7 @@ mod tests {
             reach: string_of(&field("reach")),
             boot_failure: string_of(&field("bootFailure")),
             daemon_started: None,
+            container_start_ticks: field("containerStartTicks").as_u64(),
             daemon_restarts: field("daemonRestarts").as_u64().expect("daemonRestarts") as u32,
             crash_loop: string_of(&field("crashLoop")),
             held: field("held").as_bool().expect("held"),

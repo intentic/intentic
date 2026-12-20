@@ -986,6 +986,7 @@ impl Replacing {
             reach: None,
             strikes: 0,
             daemon_start: None,
+            container_start_ticks: None,
             daemon_restarts: 0,
             alive: None,
             live: false,

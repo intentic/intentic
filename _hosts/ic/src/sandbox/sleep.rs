@@ -1407,6 +1407,7 @@ mod tests {
                 reach: None,
                 strikes,
                 daemon_start: None,
+                container_start_ticks: None,
                 daemon_restarts: 0,
                 alive: None,
                 live: false,

@@ -170,6 +170,10 @@ fn what_ic_reads_it_finds_in_the_daemons_example() {
         probation::daemon_started_of(marker),
         Some(number(&marker["startedAt"]))
     );
+    assert_eq!(
+        probation::container_start_ticks_of(marker),
+        Some(number(&marker["containerStartTicks"]))
+    );
 
     let signal = &files["workSignal"]["example"];
     let turns = u32::try_from(number(&signal["liveTurns"])).expect("a count");

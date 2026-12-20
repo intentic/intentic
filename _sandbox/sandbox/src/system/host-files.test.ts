@@ -40,10 +40,10 @@ const files = {
             step: "Reading the configuration",
         }),
     },
-    // Every boot claims it, and ic counts a daemon's starts off `startedAt`.
+    // Every boot claims it; ic counts daemon starts off `startedAt` and distinguishes container restarts with PID 1's start ticks.
     daemonExit: {
         path: join(logsRoot(HISTORY_ROOT), MARKER_FILE),
-        example: { pid: 41, startTimeTicks: 1_208_311, state: "running", startedAt: AT } satisfies ExitMarker,
+        example: { pid: 41, startTimeTicks: 1_208_311, state: "running", startedAt: AT, containerStartTicks: 1_000_000 } satisfies ExitMarker,
     },
     // Whoever is about to stop or restart the sandbox (ic, the device keeper, the desktop app, the daemon) writes it
     // first, and the next boot files it with how the previous run ended (restart-record.ts). The contract's

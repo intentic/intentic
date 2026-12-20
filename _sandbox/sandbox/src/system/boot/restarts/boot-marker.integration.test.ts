@@ -63,7 +63,12 @@ test("a first boot says so in one info line, claims the marker, and an exit outs
     expect(lines).toHaveLength(1);
     expect(lines[0]).toMatchObject({ level: 30, previous: { ended: "unknown", graceful: false }, build: { version: expect.any(String) } });
     expect(messageOf(lines[0])).toMatch(/^daemon .* starting; previous run ended: unknown/u);
-    expect(JSON.parse(await readFile(join(dir, "daemon-exit.json"), "utf8"))).toMatchObject({ state: "running", ...self(), version: expect.any(String) });
+    const running: Record<string, unknown> = JSON.parse(await readFile(join(dir, "daemon-exit.json"), "utf8"));
+    expect(running).toMatchObject({ state: "running", ...self(), version: expect.any(String) });
+    const container = processIdentity(1);
+    if (container !== undefined) {
+        expect(running).toHaveProperty("containerStartTicks", container.startTimeTicks);
+    }
 
     marker.markExited(0);
     expect(JSON.parse(await readFile(join(dir, "daemon-exit.json"), "utf8"))).toMatchObject({ state: "exited", exitCode: 0, graceful: false });
