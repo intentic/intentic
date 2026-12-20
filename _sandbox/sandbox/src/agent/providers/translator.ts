@@ -25,7 +25,7 @@ import type { AnswerWatch } from "../../usage/drift/answer-vocabulary.js";
 import { superviseTranslator, swapOnEngineMoves } from "./translator-supervisor.js";
 import { authFilesOnDisk, cliProxyAuthDir, connectedTranslatorProviders, enabledNames, providerFiles } from "./translator-auth-files.js";
 import { createAccountPinning, logPins, type PinReport } from "./translator-prefixes.js";
-import { createCredentialModels, refusedModelsFile } from "./translator-models.js";
+import { createCredentialModels, knownListsFile, refusedModelsFile } from "./translator-models.js";
 import { type AwaitingVerification, createAccountVerification, verificationLedgerFile } from "./translator-verification.js";
 
 // CLIProxyAPI: a bundled Go proxy holding the user's Codex/Grok/Kimi/Gemini subscriptions and re-serving them keyed by
@@ -368,6 +368,8 @@ export const createCliProxyClient = (params: {
     usageStore: Pick<AccountUsageStore, "read">;
     // Where the provider's refusals of a model on one credential are kept (translator-models.ts).
     refusedPath?: string;
+    // Where each credential's last model list is kept, so a boot judges plans before the proxy answers (translator-models.ts).
+    planModelsPath?: string;
     // Where the accounts waiting on their owner's verification are kept (translator-verification.ts).
     verificationPath?: string;
     answers?: AnswerWatch;
@@ -390,6 +392,7 @@ export const createCliProxyClient = (params: {
     const credentialLists = createCredentialModels({
         read: (name) => credentialModels(fetchFn, managementUrl, auth, name),
         store: params.refusedPath === undefined ? undefined : refusedModelsFile(params.refusedPath),
+        lists: params.planModelsPath === undefined ? undefined : knownListsFile(params.planModelsPath),
     });
 
     // No binary in the image needs a rebuild; a binary that's present but not answering is mid-boot or mid-restart and

@@ -6,8 +6,19 @@
    allowance left read ready for Sol, and a held Sol turn went round every two minutes for two hours (2026-11-19).
 
    A list changes only with the plan or the translator's catalog, while the rows are read on every pick, so each list is
-   kept and handed out as held, and re-read in the background once it is older than MAX_AGE_MS. Only a credential never
-   read waits on the translator. An empty or failed read is no list: it judges nothing, and replaces no list held.
+   kept and handed out as held, and re-read in the background once it is older than MAX_AGE_MS. Only a credential with no
+   list yet waits on the translator. An empty or failed read is no list: it judges nothing, and replaces no list held.
+
+   EACH LIST IS KEPT ON DISK, AND A CREDENTIAL WITH NONE IS ASKED AGAIN WITHIN SECONDS. The translator is the daemon's
+   child, started anew at every boot and slower to answer than the first reads of the rows. On 2026-12-20 the host came
+   back from a sleep with the Team sign-in's allowance spent until 18:22: every list read in the boot's first second came
+   back empty and was held as "no list" for the full ten minutes. With no account listing GPT-6.3-Astra the plan rule
+   judged nobody off its plan (plan-pools.ts offPlan), so both Free sign-ins read as having room for it. The picker
+   offered Astra as available, the held turn was re-run within a second of the boot and again after each refusal, and
+   each turn was placed on a Free sign-in the translator would not route it to. Four boots in that half hour each opened
+   the same ten blind minutes. Now the lists a boot starts from are the last ones the translator gave (UNREAD_RETRY_MS
+   while it cannot answer), and the first answer replaces them. A list the plan has since changed costs one request
+   passed over, which re-reads it (translator-gateway.ts `unrouted`).
 
    THE TRANSLATOR'S LISTS ARE ITS OWN TABLE OF WHAT EACH PLAN INCLUDES, NOT THE PROVIDER'S, and the two disagree. On
    2026-11-20 CLIProxyAPI 8.0.79 listed GPT-6.1-Terra and GPT-6 Chat Thinking for both ChatGPT Free sign-ins, ChatGPT
@@ -26,6 +37,9 @@ import { PINNED_MODEL_ID } from "./translator-prefixes.js";
 // How long a credential's list stands before the next read of the rows asks again, in the background.
 const MAX_AGE_MS = 10 * 60_000;
 
+// How soon a read that found nothing is tried again: the translator answers nothing for the seconds it takes to start.
+export const UNREAD_RETRY_MS = 15_000;
+
 // How long the provider's refusal of a model on one credential takes that model off the credential's list.
 export const REFUSED_FOR_MS = 3 * 24 * 60 * 60_000;
 
@@ -42,6 +56,23 @@ export const refusedModelsFile = (path: string): JsonFile<RefusedModels> =>
         },
         fallback: () => ({}),
     });
+
+// Each credential's list as the translator last gave it: what the file beside the credentials holds.
+const KnownListsSchema = z.record(z.string(), z.array(z.string()).min(1));
+export type KnownLists = Readonly<Record<string, readonly string[]>>;
+
+// Where the last lists are kept: a file the daemon regrows from the next reads when it cannot read one.
+export const knownListsFile = (path: string): JsonFile<KnownLists> =>
+    cacheFile<KnownLists>(path, {
+        parse: (raw) => {
+            const read = KnownListsSchema.safeParse(raw);
+            return read.success ? read.data : undefined;
+        },
+        fallback: () => ({}),
+    });
+
+const sameList = (one: readonly string[] | undefined, other: readonly string[]): boolean =>
+    one !== undefined && one.length === other.length && one.every((id, index) => id === other[index]);
 
 export interface CredentialModels {
     // Each named credential's list, where the translator gave one: held lists at once, unread ones read first. Never
@@ -64,7 +95,9 @@ export interface CredentialModels {
 }
 
 interface Held {
-    readonly at: number;
+    // When the translator is next asked for this list (ms): MAX_AGE_MS after a read that found one, UNREAD_RETRY_MS
+    // after one that found nothing, and at once for one brought back from disk.
+    readonly due: number;
     readonly models: readonly string[] | undefined;
 }
 
@@ -77,16 +110,110 @@ const standingAt = (all: RefusedModels, at: number): RefusedModels =>
         }),
     );
 
+// The translator's lists as held between reads: those on disk brought back under any read already made at the first ask,
+// each handed out as held, and read again once due.
+interface HeldLists {
+    // One credential's list as held; one with none yet waits for the translator, at most once per UNREAD_RETRY_MS.
+    readonly list: (name: string) => Promise<readonly string[] | undefined>;
+    readonly recheck: (name: string) => void;
+    // Every held list is read again on its next ask.
+    readonly stale: () => Promise<void>;
+}
+
+const createHeldLists = (params: {
+    readonly read: (name: string) => Promise<readonly string[]>;
+    readonly lists: JsonFile<KnownLists> | undefined;
+    readonly now: () => number;
+}): HeldLists => {
+    const { now } = params;
+    const held = new Map<string, Held>();
+    const reading = new Map<string, Promise<Held>>();
+
+    // Each list on disk is due at once, so the first ask re-reads it in the background while handing out what the
+    // translator last said.
+    let restored: Promise<void> | undefined;
+    const restore = (): Promise<void> =>
+        (restored ??= (params.lists?.read() ?? Promise.resolve<KnownLists>({}))
+            .then((lists) => {
+                for (const [name, models] of Object.entries(lists)) {
+                    if (!held.has(name)) {
+                        held.set(name, { due: Number.NEGATIVE_INFINITY, models });
+                    }
+                }
+            })
+            // allow(silent-catch): an unreadable file brings back no lists, which is where a boot started before them.
+            .catch(() => undefined));
+    const keep = async (name: string, models: readonly string[]): Promise<void> => {
+        await params.lists
+            ?.update((all) => (sameList(all[name], models) ? all : { ...all, [name]: models }))
+            // allow(silent-catch): a list that cannot be kept on disk is still held; the next change of it writes again.
+            .catch(() => undefined);
+    };
+
+    // The bare ids only: every model is listed a second time under the credential's own prefix, which names nothing new.
+    // A read that finds nothing keeps the list already held: the translator answers nothing while it restarts, and taken
+    // as the list, that dropped every plan's limits until the next read ten minutes on. It is tried again UNREAD_RETRY_MS
+    // on, not MAX_AGE_MS: held as the answer for ten minutes, it left a boot with no lists for ten (2026-12-20).
+    const load = (name: string): Promise<Held> => {
+        const running = reading.get(name);
+        if (running !== undefined) {
+            return running;
+        }
+        const read = params
+            .read(name)
+            // allow(silent-catch): a list that cannot be read is no list, which judges nothing.
+            .catch(() => [])
+            .then(async (ids) => {
+                const bare = ids.filter((id) => !PINNED_MODEL_ID.test(id));
+                if (bare.length === 0) {
+                    const entry: Held = { due: now() + UNREAD_RETRY_MS, models: held.get(name)?.models };
+                    held.set(name, entry);
+                    return entry;
+                }
+                const entry: Held = { due: now() + MAX_AGE_MS, models: bare };
+                held.set(name, entry);
+                await keep(name, bare);
+                return entry;
+            })
+            .finally(() => reading.delete(name));
+        reading.set(name, read);
+        return read;
+    };
+
+    return {
+        list: async (name) => {
+            await restore();
+            const entry = held.get(name);
+            const due = entry === undefined || now() >= entry.due;
+            if (due && entry?.models === undefined) {
+                return (await load(name)).models;
+            }
+            if (due) {
+                void load(name);
+            }
+            return entry?.models;
+        },
+        recheck: (name) => void load(name),
+        stale: async () => {
+            await restore();
+            for (const [name, entry] of held) {
+                held.set(name, { ...entry, due: Number.NEGATIVE_INFINITY });
+            }
+        },
+    };
+};
+
 export const createCredentialModels = (params: {
     // The translator's model ids for one credential; empty when it cannot say.
     readonly read: (name: string) => Promise<readonly string[]>;
     // Where the provider's refusals are kept across restarts; none keeps them in memory alone.
     readonly store?: JsonFile<RefusedModels> | undefined;
+    // Where the last list of each credential is kept across restarts; none starts every boot with no lists.
+    readonly lists?: JsonFile<KnownLists> | undefined;
     readonly now?: () => number;
 }): CredentialModels => {
     const now = params.now ?? Date.now;
-    const held = new Map<string, Held>();
-    const reading = new Map<string, Promise<Held>>();
+    const heldLists = createHeldLists({ read: params.read, lists: params.lists, now });
 
     // Read from the store once, then kept here and written through.
     let refusals: Promise<RefusedModels> | undefined;
@@ -101,43 +228,9 @@ export const createCredentialModels = (params: {
     };
     const pruned = (all: RefusedModels): RefusedModels => standingAt(all, now());
 
-    // The bare ids only: every model is listed a second time under the credential's own prefix, which names nothing new.
-    // A read that finds nothing keeps the list already held: the translator answers nothing while it restarts, and taken
-    // as the list, that dropped every plan's limits until the next read ten minutes on.
-    const load = (name: string): Promise<Held> => {
-        const running = reading.get(name);
-        if (running !== undefined) {
-            return running;
-        }
-        const read = params
-            .read(name)
-            // allow(silent-catch): a list that cannot be read is no list, which judges nothing.
-            .catch(() => [])
-            .then((ids) => {
-                const bare = ids.filter((id) => !PINNED_MODEL_ID.test(id));
-                const entry: Held = { at: now(), models: bare.length === 0 ? held.get(name)?.models : bare };
-                held.set(name, entry);
-                return entry;
-            })
-            .finally(() => reading.delete(name));
-        reading.set(name, read);
-        return read;
-    };
-
     const of = async (names: readonly string[]): Promise<ReadonlyMap<string, readonly string[]>> => {
         const all = await loaded();
-        const lists = await Promise.all(
-            names.map(async (name) => {
-                const entry = held.get(name);
-                if (entry === undefined) {
-                    return [name, (await load(name)).models] as const;
-                }
-                if (now() - entry.at > MAX_AGE_MS) {
-                    void load(name);
-                }
-                return [name, entry.models] as const;
-            }),
-        );
+        const lists = await Promise.all(names.map(async (name) => [name, await heldLists.list(name)] as const));
         return new Map(
             lists.flatMap(([name, listed]) => {
                 const models = withoutRefused(all, name, listed);
@@ -148,7 +241,7 @@ export const createCredentialModels = (params: {
 
     return {
         of,
-        recheck: (name) => void load(name),
+        recheck: heldLists.recheck,
         refused: async (name, model) => {
             // Chained onto the last, so two refusals in flight together both stand.
             const next = loaded().then((all) => pruned({ ...all, [name]: { ...all[name], [model]: now() } }));
@@ -163,11 +256,9 @@ export const createCredentialModels = (params: {
             return [...new Set(names.flatMap((name) => [...standing(all, name)]))].filter((model) => !carried.has(model));
         },
         forgetRefused: async () => {
-            const stood = pruned(await loaded());
+            const [all] = await Promise.all([loaded(), heldLists.stale()]);
+            const stood = pruned(all);
             refusals = Promise.resolve({});
-            for (const [name, entry] of held) {
-                held.set(name, { ...entry, at: Number.NEGATIVE_INFINITY });
-            }
             // allow(silent-catch): the refusals are let go in memory; a file that kept them is rewritten by the next one.
             await params.store?.update(() => ({})).catch(() => undefined);
             return Object.entries(stood).flatMap(([name, models]) => Object.keys(models).map((model) => `${name}:${model}`));

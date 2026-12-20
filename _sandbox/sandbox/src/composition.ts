@@ -274,6 +274,7 @@ const createProviderAreas = (config: Config, logger: Logger, authRoot: string, w
         // The credential store the proxy reads, so the connection list survives a proxy that isn't answering yet.
         authDir: cliProxyAuthDir(authRoot),
         refusedPath: join(authRoot, "translator-refused-models.json"),
+        planModelsPath: join(authRoot, "translator-plan-models.json"),
         // Beside the credentials: each entry carries Google's sign-in continuation page for that account.
         verificationPath: join(authRoot, "translator-verification.json"),
         usageStore: accountUsage,

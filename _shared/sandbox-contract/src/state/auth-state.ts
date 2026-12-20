@@ -126,6 +126,9 @@ export const AUTH_STATE_FILES: readonly StateFile[] = [
     // Models the provider refused on a translator credential as off its plan (agent/providers/translator-models.ts):
     // a cache that expires in days, and the target learns its own from its first refusal.
     { path: "translator-refused-models.json", portability: "derived" },
+    // Each translator credential's last model list (agent/providers/translator-models.ts), so a boot judges plans before
+    // the translator answers: the target reads each list again at its first look at the account rows.
+    { path: "translator-plan-models.json", portability: "derived" },
     // Routed accounts the provider is waiting on their owner to verify, with its page for each
     // (agent/providers/translator-verification.ts): the target asks the provider again at its first read of each account.
     { path: "translator-verification.json", portability: "derived" },

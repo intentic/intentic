@@ -1,5 +1,5 @@
 import type { JsonFile } from "../../../store/json-file.js";
-import { createCredentialModels, REFUSED_FOR_MS, type RefusedModels } from "../translator-models.js";
+import { createCredentialModels, type KnownLists, REFUSED_FOR_MS, type RefusedModels, UNREAD_RETRY_MS } from "../translator-models.js";
 
 // What each credential's plan includes, kept between reads of the account rows: read once, handed out as held, re-read
 // in the background once old, and at once when the translator turned a request away from it.
@@ -74,6 +74,81 @@ test("a re-read that fails keeps the list already held, and the next read tries 
     await settled();
     expect(await models.of(["free"])).toEqual(new Map([["free", ["gpt-6-luna", "gpt-6.2-sol"]]]));
     expect(asked).toEqual(["free", "free", "free"]);
+});
+
+// 2026-12-20: the host woke with the Team sign-in spent, the translator not yet answering, and every list read in the boot's
+// first second held as "no list" for ten minutes. A Free sign-in then read as having room for GPT-6.3-Astra.
+test("a credential whose list could not be read is asked again within seconds, not ten minutes on", async () => {
+    let clock = 0;
+    const lists = new Map<string, readonly string[] | Error>([["team", new Error("translator starting")]]);
+    const { asked, read } = reader(lists);
+    const models = createCredentialModels({ read, now: () => clock });
+    expect(await models.of(["team"])).toEqual(new Map());
+
+    lists.set("team", ["gpt-6.3-astra", "gpt-6-luna"]);
+    clock = UNREAD_RETRY_MS - 1;
+    expect(await models.of(["team"])).toEqual(new Map());
+    clock = UNREAD_RETRY_MS;
+    expect(await models.of(["team"])).toEqual(new Map([["team", ["gpt-6.3-astra", "gpt-6-luna"]]]));
+    expect(asked).toEqual(["team", "team"]);
+});
+
+// A store of the last lists held in memory, written whole on each update as the file is.
+const listsStore = (initial: KnownLists = {}) => {
+    let value = initial;
+    let writes = 0;
+    const store: JsonFile<KnownLists> = {
+        read: async () => value,
+        state: async () => ({ value, unreadable: false }),
+        update: async (change) => {
+            const next = change(value);
+            if (next !== value) {
+                writes += 1;
+            }
+            value = next;
+            return value;
+        },
+    };
+    return { store, written: () => value, writes: () => writes };
+};
+
+test("a boot hands out the lists the translator last gave while it cannot answer, and its first answer replaces them", async () => {
+    const lists = new Map<string, readonly string[] | Error>([
+        ["team", new Error("translator starting")],
+        ["free", new Error("translator starting")],
+    ]);
+    const { read } = reader(lists);
+    const { store, written } = listsStore({ team: ["gpt-6.3-astra", "gpt-6-luna"], free: ["gpt-6-luna"] });
+    const models = createCredentialModels({ read, lists: store, now: () => 0 });
+
+    expect(await models.of(["team", "free"])).toEqual(
+        new Map([
+            ["team", ["gpt-6.3-astra", "gpt-6-luna"]],
+            ["free", ["gpt-6-luna"]],
+        ]),
+    );
+    await settled();
+    expect(await models.of(["team"])).toEqual(new Map([["team", ["gpt-6.3-astra", "gpt-6-luna"]]]));
+
+    lists.set("team", ["gpt-6.3-astra", "gpt-6.2-sol", "gpt-6-luna"]);
+    models.recheck("team");
+    await settled();
+    expect(await models.of(["team"])).toEqual(new Map([["team", ["gpt-6.3-astra", "gpt-6.2-sol", "gpt-6-luna"]]]));
+    expect(written()).toEqual({ team: ["gpt-6.3-astra", "gpt-6.2-sol", "gpt-6-luna"], free: ["gpt-6-luna"] });
+});
+
+test("each list read is kept on disk, and a read that changes nothing writes nothing", async () => {
+    let clock = 0;
+    const { read } = reader(new Map([["team", ["gpt-6.3-astra"]]]));
+    const { store, written, writes } = listsStore();
+    const models = createCredentialModels({ read, lists: store, now: () => clock });
+
+    await models.of(["team"]);
+    expect(written()).toEqual({ team: ["gpt-6.3-astra"] });
+    clock = 11 * MINUTE;
+    await models.of(["team"]);
+    await settled();
+    expect(writes()).toBe(1);
 });
 
 test("a recheck reads the credential again at once", async () => {
