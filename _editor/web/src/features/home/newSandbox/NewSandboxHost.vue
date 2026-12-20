@@ -41,6 +41,7 @@ import {
     newSandboxGeneration,
     newSandboxShownBy,
     type NewSandboxRun,
+    paidAskedBy,
     readNewSandbox,
     seenReady,
     setupToTakeUp,
@@ -117,6 +118,7 @@ const readyUnseen = (sandboxId: string): void => {
 const here = useAddSandboxHere({
     appStays: true,
     tier: tierAskedBy(route),
+    paid: paidAskedBy(route),
     // Only a reader looking at it is moved onto it; one back in another sandbox's chat stays there.
     selects: () => watching.value,
     reportedIn: (sandboxId) => {

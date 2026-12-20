@@ -15,6 +15,11 @@ export interface AddPlans {
     readonly reserve: (tier: string) => Promise<void>;
     /** A first purchase at `tier` on Stripe's page: true once it landed (the app waits for it), false where the browser left. */
     readonly checkout: (tier: string) => Promise<boolean>;
+    /**
+     * Stripe just sent the browser back from a sale (`plan=welcome`) and the plan does not read as bought yet: the account's
+     * plans are being read again until it does, and the press waits rather than offering the payment a second time.
+     */
+    readonly confirming?: () => boolean;
 }
 
 /** Whether the account can buy a paid plan for a new machine of ours: the platform sells one, and its plans are read. */
@@ -63,7 +68,11 @@ export const useAddPlan = (
     });
     const sold = computed(() => plansSold(plans));
     // What the press does on that plan: its words, its sentence about money, and whether it pays.
-    const offer = computed(() => (sold.value ? newSandboxPlan(plans?.state(), rungOf(ladder.value, tier.value), Date.now()) : undefined));
+    const offer = computed(() =>
+        sold.value ? newSandboxPlan(plans?.state(), rungOf(ladder.value, tier.value), Date.now(), plans?.confirming?.() === true) : undefined,
+    );
+    // The payment just made is still being confirmed: nothing to press until the plan reads as bought (or the wait ends).
+    const confirming = computed(() => laneTier() !== undefined && offer.value?.act === `confirming`);
     // The plan the machine is asked for: none on Free, so it is made exactly as it was before plans.
     const laneTier = (): HostedTierId | undefined => (rungOf(ladder.value, tier.value).free ? undefined : tier.value);
 
@@ -75,6 +84,9 @@ export const useAddPlan = (
         const press = offer.value;
         if (paid === undefined || press === undefined || plans === undefined) {
             return true;
+        }
+        if (press.act === `confirming`) {
+            return false;
         }
         try {
             if (press.act === `checkout` && !(await plans.checkout(paid))) {
@@ -88,7 +100,7 @@ export const useAddPlan = (
         }
     };
 
-    return { tier, rungs, refused, sold, offer, laneTier, payFirst };
+    return { tier, rungs, refused, sold, offer, confirming, laneTier, payFirst };
 };
 
 export type AddPlan = ReturnType<typeof useAddPlan>;

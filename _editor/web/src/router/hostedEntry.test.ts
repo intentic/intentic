@@ -55,7 +55,7 @@ describe(`the cloud entry's decision`, () => {
         expect(hostedArrival([cloud({ id: `free-one` })], query)).toEqual({ kind: `create` });
         expect(hostedArrivalPath({ kind: `create` }, { path: `/start/hosted`, query })).toEqual({
             path: `/home`,
-            query: { add: `sandbox`, machine: `hosted`, tier: `standard` },
+            query: { add: `sandbox`, machine: `hosted`, tier: `standard`, plan: `welcome` },
         });
     });
 

@@ -16,6 +16,7 @@ import {
     newSandboxPhase,
     newSandboxShownBy,
     newSandboxTileShown,
+    paidAskedBy,
     readySandboxes,
     seenReady,
     setupToTakeUp,
@@ -118,6 +119,8 @@ describe(`finishing a setup left unfinished on Home`, () => {
         expect(machineAskedBy({ name: `home`, query: { add: `sandbox`, machine: `mine` } })).toBeUndefined();
         expect(tierAskedBy({ name: `home`, query: { tier: `standard` } })).toBe(`standard`);
         expect(tierAskedBy({ name: `home`, query: { tier: `gold` } })).toBeUndefined();
+        expect(paidAskedBy({ name: `home`, query: { tier: `standard`, plan: `welcome` } })).toBe(true);
+        expect(paidAskedBy({ name: `home`, query: { tier: `standard` } })).toBe(false);
     });
 
     it(`shows its page and never the dialog, before its code is minted and after it was refused`, () => {

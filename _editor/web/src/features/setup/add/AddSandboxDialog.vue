@@ -34,10 +34,11 @@ const opening = ref(false);
 const route = useRoute();
 const router = useRouter();
 const { sandboxes } = useSandbox();
-const asked = { finish: route.query[`finish`], machine: route.query[`machine`], tier: route.query[`tier`] };
+const asked = { finish: route.query[`finish`], machine: route.query[`machine`], tier: route.query[`tier`], plan: route.query[`plan`] };
 const here = useAddSandboxHere({
     appStays: false,
     tier: isHostedTierId(asked.tier) ? asked.tier : undefined,
+    paid: asked.plan === `welcome`,
     selects: () => true,
     reportedIn: () => {
         opening.value = true;

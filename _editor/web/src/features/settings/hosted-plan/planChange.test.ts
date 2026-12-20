@@ -232,4 +232,18 @@ describe(`a new sandbox on a plan`, () => {
             paid: true,
         });
     });
+
+    // Stripe sent the browser back before its webhook landed: the same payment must not be offered a second time.
+    test(`back from Stripe's page, the press waits for the plan just bought instead of selling it again`, () => {
+        const notYet = account([], { onPlan: false, status: undefined, renewsAt: undefined });
+        const confirming = (state: HostedPlanState) => newSandboxPlan(state, rungOf(planLadder(state), `standard`), HALFWAY, true);
+        expect(confirming(notYet)).toEqual({
+            act: `confirming`,
+            label: `Confirming your payment…`,
+            price: `Stripe has your payment; your plan shows up here in a few seconds.`,
+            paid: false,
+        });
+        // Once the webhook landed it is the subscriber's offer, whatever the address still says.
+        expect(confirming(account([], {}, { openSeats: { standard: 1 } }))).toMatchObject({ act: `reserve`, paid: false });
+    });
 });

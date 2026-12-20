@@ -23,6 +23,15 @@ describe(`an old setup address`, () => {
         expect(homeForSetup(`/start/hosted`, { tier: `not-a-tier` })).toEqual({ path: `/home`, query: { add: `sandbox`, machine: `hosted` } });
     });
 
+    // Checkout's way back: the dialog must know a payment was just made, or it offers the same payment again.
+    it(`carries checkout's "plan=welcome" with the tier it sold`, () => {
+        expect(homeForSetup(`/start/hosted`, { tier: `standard`, plan: `welcome` })).toEqual({
+            path: `/home`,
+            query: { add: `sandbox`, machine: `hosted`, tier: `standard`, plan: `welcome` },
+        });
+        expect(homeForSetup(`/start/hosted`, { plan: `welcome` })).toEqual({ path: `/home`, query: { add: `sandbox`, machine: `hosted` } });
+    });
+
     it(`carries what the desktop app found signed in on this computer`, () => {
         expect(homeForSetup(`/setup`, { found: `claude,codex`, machine: `mine` })).toEqual({ path: `/home`, query: { add: `sandbox`, found: `claude,codex` } });
     });

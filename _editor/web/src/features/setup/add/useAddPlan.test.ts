@@ -18,10 +18,11 @@ const paying = (freeLeft: number, extra: Partial<HostedPlanState> = {}): HostedP
     hosted: { ...hostedLane([scratch]), freeLeft },
     ...extra,
 });
-const seams = (state: HostedPlanState | undefined, landed = true) => {
+const seams = (state: HostedPlanState | undefined, landed = true, confirming?: () => boolean) => {
     const calls: string[] = [];
     const plans: AddPlans = {
         state: () => state,
+        confirming,
         reserve: async (tier) => {
             calls.push(`reserve ${tier}`);
         },
@@ -62,6 +63,21 @@ test(`an account paying for nothing buys on Stripe's page first, and stops there
     const back = seams(paying(1, { onPlan: false, status: undefined, renewsAt: undefined }), true);
     await expect(useAddPlan(back.plans, NONE, `max`, () => false).payFirst(() => undefined)).resolves.toBe(true);
     expect(back.calls).toEqual([`checkout max`, `reserve max`]);
+});
+
+test(`back from Stripe's page before the plan reads as bought, nothing is sold again and nothing is made yet`, async () => {
+    const waiting = ref(true);
+    const { plans, calls } = seams(paying(1, { onPlan: false, status: undefined, renewsAt: undefined }), true, () => waiting.value);
+    const plan = useAddPlan(plans, NONE, `standard`, () => false);
+    expect(plan.offer.value).toMatchObject({ act: `confirming`, paid: false });
+    expect(plan.confirming.value).toBe(true);
+    await expect(plan.payFirst(() => undefined)).resolves.toBe(false);
+    expect(calls).toEqual([]);
+
+    // The wait gave up with nothing bought: the payment is offered again rather than left stuck.
+    waiting.value = false;
+    expect(plan.offer.value).toMatchObject({ act: `checkout` });
+    expect(plan.confirming.value).toBe(false);
 });
 
 test(`a platform that sells no plan offers none, and every machine is made as before`, () => {

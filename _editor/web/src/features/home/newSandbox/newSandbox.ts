@@ -82,6 +82,8 @@ export const tierAskedBy = (route: HomeAddress): HostedTierId | undefined => {
     const tier = route.query[`tier`];
     return isHostedTierId(tier) ? tier : undefined;
 };
+/** Whether Stripe sent the browser back from selling that tier (`plan=welcome`), so the plan is waited on, not sold again. */
+export const paidAskedBy = (route: HomeAddress): boolean => route.query[`plan`] === `welcome`;
 
 
 /** The new sandbox as its host publishes it. */

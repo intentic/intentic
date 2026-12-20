@@ -14948,7 +14948,8 @@
                 "first": "${price} a month from today, paid on Stripe's page; you come straight back here.",
                 "seat": "Goes on the {name} plan you already pay for: nothing more is charged.",
                 "monthly": "${price} a month, on your one monthly bill.",
-                "prorated": "About {amount} for the rest of this month on your next bill ({date}), then ${price} a month."
+                "prorated": "About {amount} for the rest of this month on your next bill ({date}), then ${price} a month.",
+                "confirming": "Stripe has your payment; your plan shows up here in a few seconds."
             },
             "step": {
                 "paid": "Paid",
@@ -15040,6 +15041,7 @@
             "newSandbox": {
                 "create": "Create · ${price}/month",
                 "checkout": "Continue to payment · ${price}/month",
+                "confirming": "Confirming your payment…",
                 "label": "Plan",
                 "couldntReserve": "Couldn't set up the plan for this sandbox."
             },

@@ -366,12 +366,14 @@ const useAddPresses = (flows: Flows, offers: AddOffers, form: AddForm, starts: A
     const { name, pick, problem } = form;
     const { started, error, startHosted, startWithCode } = starts;
     const creating = computed(addPressRunning);
-    // Whether the press can go now: a usable name, a pick on offer, and for an address one that could be one.
+    // Whether the press can go now: a usable name, a pick on offer, for an address one that could be one, and for a machine
+    // of ours on a plan just paid for, that payment confirmed.
     const blocked = computed(
         () =>
             problem.value !== undefined ||
             pick.value === undefined ||
-            (pick.value === ATTACH && (attach.normalizedDomain.value === undefined || attach.ownAddress.value !== undefined)),
+            (pick.value === ATTACH && (attach.normalizedDomain.value === undefined || attach.ownAddress.value !== undefined)) ||
+            (pick.value === HOSTED && flows.plan.confirming.value),
     );
     const busy = computed(() => creating.value || attach.attaching.value);
 

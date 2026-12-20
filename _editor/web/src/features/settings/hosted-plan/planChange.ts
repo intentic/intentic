@@ -329,8 +329,11 @@ export const moveSteps = (move: Extract<PlanMove, { kind: `moving` }>, from: str
 
 /** What making a new cloud sandbox on a plan does: the press's words, the one sentence about money, and how it pays. */
 export interface NewSandboxPlan {
-    /** `create` on Free (nothing to pay); `reserve` a plan for it first (a subscriber or comped); `checkout` a first purchase. */
-    readonly act: `create` | `reserve` | `checkout`;
+    /**
+     * `create` on Free (nothing to pay); `reserve` a plan for it first (a subscriber or comped); `checkout` a first purchase;
+     * `confirming` a purchase Stripe just sent the browser back from, before the plan reads as bought: no press then.
+     */
+    readonly act: `create` | `reserve` | `checkout` | `confirming`;
     /** The press's words where they differ from a plain Create ("Create · $20/month", "Continue to payment · $20/month"). */
     readonly label: string | undefined;
     readonly price: string | undefined;
@@ -338,10 +341,15 @@ export interface NewSandboxPlan {
     readonly paid: boolean;
 }
 
-export const newSandboxPlan = (state: HostedPlanState | undefined, target: Rung, now: number): NewSandboxPlan => {
+export const newSandboxPlan = (state: HostedPlanState | undefined, target: Rung, now: number, confirming = false): NewSandboxPlan => {
     const price = target.priceUsd;
     if (target.free) {
         return { act: `create`, label: undefined, price: undefined, paid: false };
+    }
+    // Back from Stripe's page while its webhook is still on the way (or the plan was read before it landed): offering the
+    // payment again here would sell the same plan twice, so the press waits for the plan instead (2026-12-20).
+    if (state?.onPlan !== true && confirming) {
+        return { act: `confirming`, label: t(`settings.plans.newSandbox.confirming`), price: t(`settings.plans.price.confirming`), paid: false };
     }
     if (state?.onPlan !== true) {
         return { act: `checkout`, label: t(`settings.plans.newSandbox.checkout`, { price }), price: t(`settings.plans.price.first`, { price }), paid: true };

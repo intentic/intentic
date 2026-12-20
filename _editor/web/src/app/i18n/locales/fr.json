@@ -14948,7 +14948,8 @@
                 "first": "${price} par mois dès aujourd'hui, payés sur la page de Stripe ; vous revenez ici aussitôt.",
                 "seat": "Va sur le plan {name} que vous payez déjà : rien de plus n'est facturé.",
                 "monthly": "${price} par mois, sur votre facture mensuelle unique.",
-                "prorated": "Environ {amount} pour le reste de ce mois sur votre prochaine facture ({date}), puis ${price} par mois."
+                "prorated": "Environ {amount} pour le reste de ce mois sur votre prochaine facture ({date}), puis ${price} par mois.",
+                "confirming": "Stripe a votre paiement ; votre plan apparaît ici dans quelques secondes."
             },
             "step": {
                 "paid": "Payé",
@@ -15040,6 +15041,7 @@
             "newSandbox": {
                 "create": "Créer · ${price}/mois",
                 "checkout": "Continuer vers le paiement · ${price}/mois",
+                "confirming": "Confirmation de votre paiement…",
                 "label": "Plan",
                 "couldntReserve": "Impossible de préparer le plan de ce sandbox."
             },

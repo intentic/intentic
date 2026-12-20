@@ -1,5 +1,6 @@
 import type { HostedTierId } from "@intentic/constants";
 import { useDevice } from "@intentic/ui";
+import { usePoll } from "@intentic/ui/async";
 import { computed, watch } from "vue";
 import { desktopVersion, openDesktopLink } from "../../../app/environments/desktop";
 import { environment } from "../../../app/environments/environment";
@@ -8,9 +9,11 @@ import { useGoogleIdentity } from "../../../client/auth/useGoogleIdentity";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
 import { apiClient } from "../../../lib/useApi";
 import { useHostedPlan } from "../../../models/hosted-plan/useHostedPlan";
+import { POLL_EVERY_MS, RETURN_WAIT_MS } from "../../settings/hosted-plan/stripeErrand";
 import { useStripeErrand } from "../../settings/hosted-plan/useStripeErrand";
 import { listHereQuietly } from "../../../models/messages/listedOn";
 import { markJustSetUp } from "../../../models/sandbox/live/justSetUp";
+import { onScreen } from "../../../workbench/window/onScreen";
 import { useDesktopSetup } from "../desktopSetup";
 import { platformUrlOf } from "../flow/installCommand";
 import { probeDaemon } from "../setupAttach";
@@ -35,6 +38,8 @@ export interface AddSandboxHereOptions {
     readonly reportedIn: (sandboxId: string) => void;
     /** The tier a machine of ours is asked for, where the address named one (the pricing page's). */
     readonly tier?: HostedTierId | undefined;
+    /** Stripe sent the browser back from selling that tier (`plan=welcome`): the plan is read until it shows as bought. */
+    readonly paid?: boolean;
 }
 
 export const useAddSandboxHere = (options: AddSandboxHereOptions) => {
@@ -46,6 +51,23 @@ export const useAddSandboxHere = (options: AddSandboxHereOptions) => {
     // Stripe's page first by anyone else (the browser comes back to the cloud entry, which opens this dialog on the plan).
     const plan = useHostedPlan();
     const errand = useStripeErrand();
+    // BACK FROM STRIPE'S PAGE WITH THE PLAN BOUGHT (2026-12-20). The plan this window last read, kept across the trip (the
+    // query is persisted, and fresh for a minute), still says nothing is paid for, and the webhook that changes that may
+    // land a few seconds after the browser does: read once, the press offered the same payment again. So the plan is read
+    // at once and every few seconds until it shows as bought, for as long as Billing waits on the same return, and the
+    // press waits with it.
+    // allow(product-polling): Stripe's webhook reaches the platform, which pushes nothing to a page; bounded, and paused out of sight
+    const confirm = usePoll({
+        everyMs: POLL_EVERY_MS,
+        visible: onScreen,
+        check: async () => {
+            await plan.refetch();
+            return plan.onPlan.value;
+        },
+    });
+    if (options.paid === true) {
+        confirm.start(RETURN_WAIT_MS);
+    }
 
     const add = useAddSandbox({
         sandbox: {
@@ -72,6 +94,7 @@ export const useAddSandboxHere = (options: AddSandboxHereOptions) => {
             },
             // allow(route-literal): the contract takes this one return address as a literal, not any path a builder makes.
             checkout: (tier) => errand.open(`checkout`, () => apiClient.hostedPlan.checkout({ tier, returnTo: `/start/hosted` })),
+            confirming: () => confirm.polling.value && !plan.onPlan.value,
         },
         getIdToken: () => getIdToken(),
         probe: probeDaemon,

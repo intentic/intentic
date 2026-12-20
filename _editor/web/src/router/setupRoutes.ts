@@ -13,6 +13,8 @@ import { z } from "zod";
 //   /setup?machine=hosted (elsewhere=1) → /home?add=sandbox&machine=hosted
 //   /start/hosted?tier=<id>             → /home?add=sandbox&machine=hosted&tier=<id>, once the cloud entry
 //                                         (router/hostedEntry.ts) found no cloud sandbox of the reader's own to open
+//   …&plan=welcome (checkout's way back) → the same, with `plan=welcome`: the dialog waits for the plan just bought
+//                                         rather than offering its payment again (useAddSandboxHere.ts)
 // `found=` (what the desktop app found signed in on this computer) rides along every time.
 
 const Single = z.string().min(1);
@@ -28,6 +30,7 @@ type HomeAsk = {
     finish?: string;
     machine?: `hosted`;
     tier?: string;
+    plan?: `welcome`;
     found?: string;
 };
 
@@ -54,6 +57,9 @@ export const homeForSetup = (path: string, query: LocationQuery): HomeForSetup =
         asked.machine = `hosted`;
         if (isHostedTierId(tier)) {
             asked.tier = tier;
+            if (single(query[`plan`]) === `welcome`) {
+                asked.plan = `welcome`;
+            }
         }
     }
     if (found !== undefined) {
