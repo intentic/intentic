@@ -424,7 +424,7 @@ onBeforeUnmount(() => {
                             v-else
                             data-select-title
                             :data-label="segmentLabel(name)"
-                            class="block whitespace-nowrap after:invisible after:block after:h-0 after:font-semibold after:content-[attr(data-label)]"
+                            class="block whitespace-nowrap after:invisible after:block after:h-0 after:overflow-hidden after:font-semibold after:content-[attr(data-label)]"
                             :class="vertical ? 'min-w-0 flex-1 truncate text-left' : undefined"
                             >{{ segmentLabel(name) }}</span
                         >
