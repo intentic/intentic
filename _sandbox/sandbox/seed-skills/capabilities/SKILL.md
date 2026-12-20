@@ -1,6 +1,6 @@
 ---
 name: capabilities
-description: Ask the owner on a card to connect what a task needs (a connector, account, Docker, server, device, another of the owner's sandboxes) or change one. Use when a task hits something not connected, not setup steps.
+description: Ask the owner on a card to connect or change a connector, account, Docker, server, device, or sandbox. Use when a task needs a missing connection or a change to an existing one.
 ---
 
 # Missing capabilities

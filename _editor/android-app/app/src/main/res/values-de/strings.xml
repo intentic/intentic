@@ -68,7 +68,7 @@
     <string name="shared_workspace">Workspace</string>
     <string name="shared_sandbox_hub">Sandbox</string>
     <string name="shared_settings">Einstellungen</string>
-    <string name="shared_capabilities">Fähigkeiten</string>
+    <string name="shared_capabilities">Verbindungen</string>
     <string name="sandbox_words_devices_section">Geräte</string>
     <string name="shared_browsers">Browser</string>
     <string name="shared_changes">Änderungen</string>
@@ -443,9 +443,9 @@
     <string name="chat_words_acts">Handelt als</string>
     <string name="chat_composer_more_one_roles_accounts_only">Nur die Konten einer Rolle.</string>
     <string name="sandbox_built_in_roles_full_access">Alle Konten</string>
-    <string name="sandbox_built_in_roles_full_access_note">Jedes angemeldete Konto, im Rahmen dessen, was die Person oder der Dienst erreichen darf, für die es arbeitet.</string>
+    <string name="sandbox_built_in_roles_full_access_note">Jedes angemeldete Konto, innerhalb dessen, was die Person oder der Bot erreichen darf, für die sie arbeitet.</string>
     <string name="sandbox_built_in_roles_no_accounts">Keine Konten</string>
-    <string name="sandbox_built_in_roles_no_accounts_note">Keines deiner angemeldeten Konten: Sie kann nicht als du posten oder surfen. Alles andere ist, was die Person oder der Dienst erreichen darf, für die sie arbeitet.</string>
+    <string name="sandbox_built_in_roles_no_accounts_note">Keines Ihrer angemeldeten Konten: Sie kann nicht als Sie posten oder surfen. Alles andere ist, was die Person oder der Bot erreichen darf, für die sie arbeitet.</string>
     <string name="chat_words_manage_roles">Rollen verwalten</string>
     <string name="chat_composer_more_land_when_done">Landen, wenn fertig</string>
     <string name="chat_composer_more_land_when_done_note">Die fertige Arbeit landet von selbst.</string>
@@ -542,7 +542,7 @@
     <string name="sandbox_sandbox_attention_gpu_paused">GPU-Arbeit ist pausiert, nachdem dein Computer einen GPU-Reset gemeldet hat</string>
     <string name="sandbox_sandbox_attention_computer_away">%1$s ist abwesend, zuletzt verbunden %2$s</string>
     <string name="workspace_save_panel_not_backed_up">Nicht gesichert</string>
-    <string name="sandbox_sandbox_attention_rebuild_needed_to_finish">Ein Neubau ist nötig, um Ihre neuen Fähigkeiten fertig einzurichten</string>
+    <string name="sandbox_sandbox_attention_rebuild_needed_to_finish">Ein Neubau ist nötig, um Ihre neuen Verbindungen fertig einzurichten</string>
     <string name="sandbox_sandbox_attention_agent_proposed_change_to">Der Agent hat eine Änderung an Ihrer Umgebung vorgeschlagen</string>
     <plurals name="sandbox_sandbox_attention_extensions_waiting">
         <item quantity="one">%1$s Erweiterung wartet auf Ihre Freigabe</item>

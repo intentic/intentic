@@ -102,8 +102,7 @@ const DOOR = new Set([
     "gate",
     "terminal",
     "chatgpt",
-    "forge-inbox",
-    "pipelines",
+    "inbox",
     "product-health",
 ]);
 const own = (request: AgentRequest) => request.tools.remote?.filter((tool) => !DOOR.has(tool.name));
@@ -170,8 +169,7 @@ test("a sandbox with nothing connected still carries the daemon's own servers, n
     expect(own(request)).toEqual([]);
     expect(names).toContain("diagnostics");
     expect(names).toContain("watch");
-    expect(names).toContain("forge-inbox");
-    expect(names).toContain("pipelines");
+    expect(names).toContain("inbox");
     expect(names).not.toContain("product-health");
     expect(names).not.toContain("chatgpt");
     expect(names.filter((name) => ["ui", "code", "subagents"].includes(name))).toEqual([]);

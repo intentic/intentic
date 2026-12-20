@@ -64480,6 +64480,7 @@
                 "exports": [
                     "ACCOUNT_PAGES",
                     "FLOATING_PANELS",
+                    "FORMER_IN_FRAME",
                     "HOME_SEGMENT",
                     "LEGACY_PATTERNS",
                     "LOCAL_PAGES",

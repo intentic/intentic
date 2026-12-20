@@ -68,7 +68,7 @@
     <string name="shared_workspace">Workspace</string>
     <string name="shared_sandbox_hub">Sandbox</string>
     <string name="shared_settings">Settings</string>
-    <string name="shared_capabilities">Capabilities</string>
+    <string name="shared_capabilities">Connections</string>
     <string name="sandbox_words_devices_section">Devices</string>
     <string name="shared_browsers">Browsers</string>
     <string name="shared_changes">Changes</string>
@@ -443,9 +443,9 @@
     <string name="chat_words_acts">Acts as</string>
     <string name="chat_composer_more_one_roles_accounts_only">One role\'s accounts only.</string>
     <string name="sandbox_built_in_roles_full_access">All accounts</string>
-    <string name="sandbox_built_in_roles_full_access_note">Every signed-in account, within what the person or service it works for may reach.</string>
+    <string name="sandbox_built_in_roles_full_access_note">Every signed-in account, within what the person or bot it works for may reach.</string>
     <string name="sandbox_built_in_roles_no_accounts">No accounts</string>
-    <string name="sandbox_built_in_roles_no_accounts_note">None of your signed-in accounts: it can\'t post or browse as you. Everything else is what the person or service it works for may reach.</string>
+    <string name="sandbox_built_in_roles_no_accounts_note">None of your signed-in accounts: it can\'t post or browse as you. Everything else is what the person or bot it works for may reach.</string>
     <string name="chat_words_manage_roles">Manage roles</string>
     <string name="chat_composer_more_land_when_done">Land when done</string>
     <string name="chat_composer_more_land_when_done_note">Its finished work lands by itself.</string>
@@ -542,7 +542,7 @@
     <string name="sandbox_sandbox_attention_gpu_paused">GPU work is paused after your computer reported a GPU reset</string>
     <string name="sandbox_sandbox_attention_computer_away">%1$s has been away, last connected %2$s</string>
     <string name="workspace_save_panel_not_backed_up">Not backed up</string>
-    <string name="sandbox_sandbox_attention_rebuild_needed_to_finish">Rebuild needed to finish setting up your new capabilities</string>
+    <string name="sandbox_sandbox_attention_rebuild_needed_to_finish">Rebuild needed to finish setting up your new connections</string>
     <string name="sandbox_sandbox_attention_agent_proposed_change_to">The agent proposed a change to your environment</string>
     <plurals name="sandbox_sandbox_attention_extensions_waiting">
         <item quantity="one">%1$s extension waiting for your approval</item>

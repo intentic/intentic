@@ -70,7 +70,7 @@
     <string name="shared_workspace">Przestrzeń robocza</string>
     <string name="shared_sandbox_hub">Sandbox</string>
     <string name="shared_settings">Ustawienia</string>
-    <string name="shared_capabilities">Możliwości</string>
+    <string name="shared_capabilities">Połączenia</string>
     <string name="sandbox_words_devices_section">Urządzenia</string>
     <string name="shared_browsers">Przeglądarki</string>
     <string name="shared_changes">Zmiany</string>
@@ -471,9 +471,9 @@
     <string name="chat_words_acts">Działa jako</string>
     <string name="chat_composer_more_one_roles_accounts_only">Tylko konta jednej roli.</string>
     <string name="sandbox_built_in_roles_full_access">Wszystkie konta</string>
-    <string name="sandbox_built_in_roles_full_access_note">Każde zalogowane konto, w granicach tego, do czego ma dostęp osoba lub usługa, dla której pracuje.</string>
+    <string name="sandbox_built_in_roles_full_access_note">Każde zalogowane konto, w granicach tego, do czego sięga osoba lub bot, dla których pracuje.</string>
     <string name="sandbox_built_in_roles_no_accounts">Bez kont</string>
-    <string name="sandbox_built_in_roles_no_accounts_note">Żadne z Twoich zalogowanych kont: nie może publikować ani przeglądać jako Ty. Cała reszta to to, do czego ma dostęp osoba lub usługa, dla której pracuje.</string>
+    <string name="sandbox_built_in_roles_no_accounts_note">Żadne z twoich zalogowanych kont: nie może publikować ani przeglądać jako ty. Wszystko inne to to, do czego sięga osoba lub bot, dla których pracuje.</string>
     <string name="chat_words_manage_roles">Zarządzaj rolami</string>
     <string name="chat_composer_more_land_when_done">Scal po zakończeniu</string>
     <string name="chat_composer_more_land_when_done_note">Gotowa praca scali się sama.</string>
@@ -578,7 +578,7 @@
     <string name="sandbox_sandbox_attention_gpu_paused">Praca na GPU wstrzymana, bo komputer zgłosił reset GPU</string>
     <string name="sandbox_sandbox_attention_computer_away">%1$s jest nieobecny, ostatnio połączony %2$s</string>
     <string name="workspace_save_panel_not_backed_up">Bez kopii</string>
-    <string name="sandbox_sandbox_attention_rebuild_needed_to_finish">Potrzebna przebudowa, żeby dokończyć konfigurację nowych możliwości</string>
+    <string name="sandbox_sandbox_attention_rebuild_needed_to_finish">Potrzebna przebudowa, żeby dokończyć konfigurację nowych połączeń</string>
     <string name="sandbox_sandbox_attention_agent_proposed_change_to">Agent zaproponował zmianę w Twoim środowisku</string>
     <plurals name="sandbox_sandbox_attention_extensions_waiting">
         <item quantity="one">%1$s rozszerzenie czeka na Twoją zgodę</item>

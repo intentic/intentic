@@ -69,7 +69,7 @@
     <string name="shared_workspace">Espacio de trabajo</string>
     <string name="shared_sandbox_hub">Sandbox</string>
     <string name="shared_settings">Ajustes</string>
-    <string name="shared_capabilities">Capacidades</string>
+    <string name="shared_capabilities">Conexiones</string>
     <string name="sandbox_words_devices_section">Dispositivos</string>
     <string name="shared_browsers">Navegadores</string>
     <string name="shared_changes">Cambios</string>
@@ -457,9 +457,9 @@
     <string name="chat_words_acts">Actúa como</string>
     <string name="chat_composer_more_one_roles_accounts_only">Solo las cuentas de un rol.</string>
     <string name="sandbox_built_in_roles_full_access">Todas las cuentas</string>
-    <string name="sandbox_built_in_roles_full_access_note">Todas las cuentas con sesión iniciada, dentro de lo que pueda alcanzar la persona o el servicio para el que trabaja.</string>
+    <string name="sandbox_built_in_roles_full_access_note">Todas las cuentas con sesión, dentro de lo que puede alcanzar la persona o el bot para quien trabaja.</string>
     <string name="sandbox_built_in_roles_no_accounts">Sin cuentas</string>
-    <string name="sandbox_built_in_roles_no_accounts_note">Ninguna de tus cuentas con sesión iniciada: no puede publicar ni navegar como tú. Todo lo demás es lo que pueda alcanzar la persona o el servicio para el que trabaja.</string>
+    <string name="sandbox_built_in_roles_no_accounts_note">Ninguna de tus cuentas con sesión: no puede publicar ni navegar como tú. Todo lo demás es lo que puede alcanzar la persona o el bot para quien trabaja.</string>
     <string name="chat_words_manage_roles">Gestionar roles</string>
     <string name="chat_composer_more_land_when_done">Integrar al terminar</string>
     <string name="chat_composer_more_land_when_done_note">Su trabajo terminado se integra solo.</string>
@@ -560,7 +560,7 @@
     <string name="sandbox_sandbox_attention_gpu_paused">El trabajo con la GPU está en pausa porque tu ordenador informó de un reinicio de la GPU</string>
     <string name="sandbox_sandbox_attention_computer_away">%1$s está ausente, última conexión %2$s</string>
     <string name="workspace_save_panel_not_backed_up">Sin copia</string>
-    <string name="sandbox_sandbox_attention_rebuild_needed_to_finish">Hace falta reconstruir para terminar de preparar tus nuevas capacidades</string>
+    <string name="sandbox_sandbox_attention_rebuild_needed_to_finish">Hace falta reconstruir para terminar de preparar tus nuevas conexiones</string>
     <string name="sandbox_sandbox_attention_agent_proposed_change_to">El agente propuso un cambio en tu entorno</string>
     <plurals name="sandbox_sandbox_attention_extensions_waiting">
         <item quantity="one">%1$s extensión espera tu aprobación</item>

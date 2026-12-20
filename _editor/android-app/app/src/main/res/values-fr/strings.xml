@@ -69,7 +69,7 @@
     <string name="shared_workspace">Espace de travail</string>
     <string name="shared_sandbox_hub">Sandbox</string>
     <string name="shared_settings">Paramètres</string>
-    <string name="shared_capabilities">Capacités</string>
+    <string name="shared_capabilities">Connexions</string>
     <string name="sandbox_words_devices_section">Appareils</string>
     <string name="shared_browsers">Navigateurs</string>
     <string name="shared_changes">Changements</string>
@@ -457,9 +457,9 @@
     <string name="chat_words_acts">Agit en tant que</string>
     <string name="chat_composer_more_one_roles_accounts_only">Les comptes d\'un seul rôle.</string>
     <string name="sandbox_built_in_roles_full_access">Tous les comptes</string>
-    <string name="sandbox_built_in_roles_full_access_note">Tous les comptes connectés, dans la limite de ce que peut atteindre la personne ou le service pour qui il travaille.</string>
+    <string name="sandbox_built_in_roles_full_access_note">Chaque compte connecté, dans les limites de ce que la personne ou le bot pour qui il travaille peut atteindre.</string>
     <string name="sandbox_built_in_roles_no_accounts">Aucun compte</string>
-    <string name="sandbox_built_in_roles_no_accounts_note">Aucun de vos comptes connectés : il ne peut ni publier ni naviguer en votre nom. Le reste correspond à ce que peut atteindre la personne ou le service pour qui il travaille.</string>
+    <string name="sandbox_built_in_roles_no_accounts_note">Aucun de vos comptes connectés : il ne peut ni publier ni naviguer en votre nom. Le reste est ce que la personne ou le bot pour qui il travaille peut atteindre.</string>
     <string name="chat_words_manage_roles">Gérer les rôles</string>
     <string name="chat_composer_more_land_when_done">Intégrer une fois terminé</string>
     <string name="chat_composer_more_land_when_done_note">Son travail terminé s\'intègre automatiquement.</string>
@@ -560,7 +560,7 @@
     <string name="sandbox_sandbox_attention_gpu_paused">Le travail GPU est en pause : ton ordinateur a signalé une réinitialisation du GPU</string>
     <string name="sandbox_sandbox_attention_computer_away">%1$s est absent, dernière connexion %2$s</string>
     <string name="workspace_save_panel_not_backed_up">Non sauvegardées</string>
-    <string name="sandbox_sandbox_attention_rebuild_needed_to_finish">Une reconstruction est nécessaire pour finir d\'installer vos nouvelles capacités</string>
+    <string name="sandbox_sandbox_attention_rebuild_needed_to_finish">Une reconstruction est nécessaire pour finir d\'installer vos nouvelles connexions</string>
     <string name="sandbox_sandbox_attention_agent_proposed_change_to">L\'agent a proposé un changement de votre environnement</string>
     <plurals name="sandbox_sandbox_attention_extensions_waiting">
         <item quantity="one">%1$s extension attend votre approbation</item>

@@ -61,7 +61,7 @@ describe(`settingsOrigin`, () => {
         ]);
 
         expect(pages).toEqual([`roles`, `capabilities`, `agent`]);
-        expect(pages?.map(settingsPageName)).toEqual([`Roles`, `Capabilities`, `Agent`]);
+        expect(pages?.map(settingsPageName)).toEqual([`Roles`, `Connections`, `Agent`]);
     });
 
     it(`names none once any held file is the owner's own, or the same path sits in a nested repo`, () => {

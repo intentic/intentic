@@ -24,7 +24,7 @@ describe(`lockedFile`, () => {
     });
 
     it(`sends a locked file to the screen that owns the thing inside it`, () => {
-        expect(lockedFile(`${STATE_DIR}/config/capabilities.json`).manage).toEqual({ label: `Capabilities`, to: toInside(`sb-1`, page.capabilities()) });
+        expect(lockedFile(`${STATE_DIR}/config/capabilities.json`).manage).toEqual({ label: `Connections`, to: toInside(`sb-1`, page.capabilities()) });
         expect(lockedFile(`${STATE_DIR}/records/sessions/claude/projects/x.jsonl`).manage).toEqual({ label: `Agents`, to: toInside(`sb-1`, page.agents()) });
     });
 

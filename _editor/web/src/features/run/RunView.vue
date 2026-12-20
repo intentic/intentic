@@ -20,10 +20,11 @@ import {
     RowGroup,
     SkeletonRows,
     SplitView,
+    ui,
 } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, provide, ref } from "vue";
-import { useRoute, useRouter } from "vue-router";
+import { RouterLink, useRoute, useRouter } from "vue-router";
 import { projectScope, setProjectScope, withinScope } from "../../app/projectScope";
 import { here, page } from "../../lib/routes/links";
 import { composeAgent } from "../../models/fleet/agentActions";
@@ -130,7 +131,15 @@ const EXAMPLE = `{
                 :hint="pickedFile.path"
                 @click="openFile(pickedFile.path)"
             />
-            <PageAction v-if="portsShown" quiet icon="ports" :label="t(`run.view.portsPage`)" @click="router.push(portsLink)" />
+            <RouterLink
+                v-if="portsShown"
+                :to="portsLink"
+                :class="ui.iconButton({ size: `lg` }, `text-base in-[.view-header]:size-7 in-[.view-header]:text-sm`)"
+                :aria-label="t(`run.view.portsPage`)"
+                v-tooltip.bottom="t(`run.view.portsPage`)"
+            >
+                <Icon name="ports" />
+            </RouterLink>
         </template>
 
         <template #strips>

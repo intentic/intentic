@@ -112,15 +112,16 @@ describe("the fan-out planner", () => {
 
     it("keeps even a lone child back for a near reset that a measured allowance cannot reach", async () => {
         const input = { provider: "claude", model: OPUS, accounts: judged([claude("solo", 84, 34 / 60, 10)]), childId: "solo", childrenRunning: 0 } as const;
-        const planner = deps({ subagentReservePercent: 0 });
+        const planner = deps();
         const burnRates = { ...planner.burnRates, tokensPerPoint: () => 161_810, modelPace: () => ({ tokensPerHour: 5.4 * M, childHours: 1 }) };
         expect(await claimBudget({ ...planner, burnRates }, input, () => NOW)).toMatchObject({ go: false, retryAt: NOW + 35 * 60_000 });
     });
 
     it("keeps the cost of a long Opus assignment when estimating a short Sonnet assignment", async () => {
-        const planner = deps({ subagentReservePercent: 0 });
+        const planner = deps();
         const burnRates = { ...planner.burnRates, modelPace: (_: string, model: string) => ({ tokensPerHour: 9 * M, childHours: model === OPUS ? 1.5 : 0.25 }) };
-        const target = { provider: "claude", accounts: judged([claude("mix", 87, 4, 10)]) } as const;
+        // After the owner reserve, 13 points fit the Opus turn by itself or several Sonnet turns on their own.
+        const target = { provider: "claude", accounts: judged([claude("mix", 77, 4, 10)]) } as const;
         const plan = { ...planner, burnRates };
         expect((await claimBudget(plan, { ...target, model: OPUS, childId: "long", childrenRunning: 0 }, () => NOW)).go).toBe(true);
         const short = { ...target, model: "sonnet" };
@@ -133,7 +134,7 @@ describe("the fan-out planner", () => {
     });
 
     it("limits the recovering account across models for one period after a shared five-hour exhaustion", async () => {
-        const planner = deps({ subagentReservePercent: 0 });
+        const planner = deps();
         const last = { at: NOW - 4 * 3_600_000, account: "hit", reopensAt: S - 240, kind: "plan:5h", models: { opus: 2, sonnet: 1 } };
         const plan = {
             ...planner,

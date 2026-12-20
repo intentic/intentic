@@ -174,7 +174,7 @@ it(`names the Sandbox page behind settings files it holds, and saves them and la
     const saved: (readonly string[])[] = [];
     const el = await mount({ conflicts: settingsHeld, onSaveSettings: (paths) => saved.push(paths) });
 
-    expect(text(el)).toContain(`Settings changed on the Roles, Capabilities page aren't saved yet.`);
+    expect(text(el)).toContain(`Settings changed on the Roles, Connections page aren't saved yet.`);
     expect(text(el)).not.toContain(`uncommitted edits`);
     expect(hasButton(el, `Open Changes`)).toBe(false);
 

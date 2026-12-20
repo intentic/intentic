@@ -422,7 +422,7 @@ test("Codex receives the connected browser granted to its role, and no other acc
     );
     const names = (request.tools.remote ?? []).map((tool) => tool.name);
     const browserIndex = names.indexOf("browser");
-    expect(names.slice(0, browserIndex)).toEqual(expect.arrayContaining(["chatgpt", "pipelines"]));
+    expect(names.slice(0, browserIndex)).toEqual(expect.arrayContaining(["chatgpt", "inbox"]));
     expect(names.slice(browserIndex + 1)).toContain("gate");
     expect(names).not.toContain("product-health");
     expect(request.tools.remote?.filter((tool) => tool.name === "browser")).toEqual([routed]);
@@ -475,8 +475,7 @@ test("Grok receives the connected browser granted to its role, and no other acco
     // Builtin extension tools ride before the browser and the daemon's own servers after it.
     const daemonOwn = new Set([
         "chatgpt",
-        "forge-inbox",
-        "pipelines",
+        "inbox",
         "product-health",
         "ui",
         "accounts",

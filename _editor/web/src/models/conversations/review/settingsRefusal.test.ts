@@ -69,7 +69,7 @@ test(`only a card refusing on the owner's half reads the report, and it stops on
     refusing.value = true;
     await nextTick();
     reported(`b2`, held(`${STATE_DIR}/config/capabilities.json`));
-    expect(card.pages()).toBe(`Capabilities`);
+    expect(card.pages()).toBe(`Connections`);
     expect(diffRead(`b2`)?.getObserversCount()).toBe(1);
 
     refusing.value = false;

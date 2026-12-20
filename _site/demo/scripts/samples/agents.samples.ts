@@ -27,6 +27,7 @@ export const agentsSamples: GroupSamples<`agents`> = ({ fleet }) => ({
     assign: { id: fleet.AWAITING_AGENT_ID, to: `grace@acme.dev` },
     autoLand: { id: fleet.AWAITING_AGENT_ID, autoLand: true },
     autoApprove: { ids: [fleet.AWAITING_AGENT_ID], on: true },
+    proceed: { id: fleet.AWAITING_AGENT_ID, proceed: true },
     breakPolicy: { id: fleet.AWAITING_AGENT_ID, ending: `limit`, policy: null },
     setAsideLeftOpen: { id: fleet.AWAITING_AGENT_ID },
     keepWarm: { id: fleet.AWAITING_AGENT_ID, until: null },

@@ -28,7 +28,7 @@ import { createLogger } from "./logger.js";
 import { createBootTracker } from "./system/boot/boot.js";
 
 import type { AgentRequest } from "./agent/providers/agent-request.js";
-import { ANONYMOUS_BROWSER_SERVER } from "./browser/tools/browser-tools.js";
+import { ROUTED_BROWSER_SERVER } from "./browser/tools/browser-tools.js";
 
 import { testConfig } from "./env.config.testing.js";
 
@@ -680,10 +680,9 @@ test("agent.run streams the agent events, fenced by a user snapshot before and a
     );
     // The repo-sync note this suite's unstubbed git.sync adds lands on the user's row instead, not as a fact.
     const { facts, rows } = await runAgentTurn(client, { prompt: "do it" });
-    // The session frame carries the account the daemon resolved (here, "default"), since a session resumes only under
-    // the credential that minted it.
+    // The session frame carries the resolved provider and account so resume can use the credential that minted it.
     // Everything else arrives exactly as the adapter streamed it.
-    expect(facts).toEqual(events.filter(isTurnFact).map((event) => (event.kind === "session" ? { ...event, account: "default" } : event)));
+    expect(facts).toEqual(events.filter(isTurnFact).map((event) => (event.kind === "session" ? { ...event, provider: "claude", account: "default" } : event)));
     expect(rows).toMatchObject([
         { role: "user", text: "do it" },
         { role: "assistant", text: "hi" },
@@ -1104,12 +1103,11 @@ test("agent.run merges internal (env) tools with the mcp-kind capabilities for t
     // (browser-tools.integration.test.ts owns that mount). A card is reached on the turn's door with the turn's own
     // bearer, never at its address with its token (capabilities/mcp-oauth/mcp-remote.ts). The built-in extensions whose
     // servers need a card this turn lacks (ChatGPT a browser, Product health a PostHog card) are left out of it.
-    const remote = seen?.tools.remote?.filter((tool) => tool.name !== ANONYMOUS_BROWSER_SERVER);
+    const remote = seen?.tools.remote?.filter((tool) => tool.name !== ROUTED_BROWSER_SERVER);
     expect(remote).toEqual([
         { name: "obs", url: "https://signoz.example.com/mcp", token: "internal" },
         { name: "linear", url: expect.stringMatching(/\/mcp\/linear$/), token: expect.any(String) },
-        { name: "forge-inbox", url: expect.stringMatching(/\/mcp\/forge-inbox$/), token: expect.any(String) },
-        { name: "pipelines", url: expect.stringMatching(/\/mcp\/pipelines$/), token: expect.any(String) },
+        { name: "inbox", url: expect.stringMatching(/\/mcp\/inbox$/), token: expect.any(String), onDemand: expect.any(String) },
     ]);
     expect(remote?.[1]?.token).not.toBe("external");
 });

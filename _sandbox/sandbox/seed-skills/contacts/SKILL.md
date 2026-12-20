@@ -1,6 +1,6 @@
 ---
 name: contacts
-description: Send another sandbox words and files, hand it work, report a problem to it, or offer the person's message on to it. Use when the work needs what only another sandbox has (credentials, repos, devices), or a message landed in the wrong one.
+description: Send messages, files, tasks, or problem reports to another sandbox. Use when it has credentials, repos, or devices the work needs, or when a message reached the wrong sandbox.
 ---
 
 # Contacts: every other sandbox
