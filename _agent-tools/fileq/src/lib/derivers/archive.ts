@@ -116,7 +116,7 @@ const gzipDoc = (absPath: string, bytes: Uint8Array): DerivedDoc => {
     return looksLikeTar(unpacked) ? listingDoc("gzip", tarEntries(unpacked), ["gzip-compressed tar"]) : memberDoc(name, unpacked);
 };
 
-// Codecs the image carries as binaries but node_modules cannot decompress; GNU tar reads all three on the way in.
+// Codecs the image carries as binaries but node_modules cannot decompress; GNU tar and bsdtar read all three on the way in.
 const externalDoc = async (container: Container, absPath: string): Promise<DerivedDoc> => {
     if (!tarOnPath()) {
         return { markdown: `- Archive: ${container}`, notes: [`no listing: reading a ${container} archive needs tar, which is not on PATH here`] };
@@ -142,7 +142,8 @@ export const archiveDeriver: Deriver = {
     get name(): string {
         return tarOnPath() ? "archive+tar" : "archive";
     },
-    version: 1,
+    // v2: bsdtar's rows are read too, so a listing macOS's tar printed and v1 cached as holding nothing is redone.
+    version: 2,
     derive: async (absPath): Promise<DerivedDoc> => {
         const bytes = new Uint8Array(await readFile(absPath));
         const container = containerOf(bytes);

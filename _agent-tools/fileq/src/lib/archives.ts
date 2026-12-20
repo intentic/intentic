@@ -5,7 +5,7 @@ import { onPath } from "./tools.js";
 // Reading an archive's SHAPE without unpacking it: which members are inside and how big each is, never their bytes.
 // Three containers are read in process — zip's central directory, tar's header blocks, gzip's trailer — because those
 // are the ones whose index is readable without a decompressor this package carries.
-// Everything else (xz, bzip2, zstd) is listed by GNU tar when the image carries it, since the codecs are on the image
+// Everything else (xz, bzip2, zstd) is listed by tar (GNU or bsdtar) when it is on PATH, since the codecs are on the image
 // but not in node_modules; a container nothing here can open is named as unlistable rather than guessed at.
 
 export interface ArchiveEntry {
@@ -172,18 +172,21 @@ export const gzipHead = (bytes: Uint8Array): GzipHead | undefined => {
     return { name: gzipName(bytes, bytes[3] ?? 0), unpackedBytes: view.getUint32(0, true) };
 };
 
-/** Whether GNU tar is on PATH, which is what lets this tier list the codecs node_modules cannot decompress. */
+/** Whether tar is on PATH, which is what lets this tier list the codecs node_modules cannot decompress. */
 export const tarOnPath = (): boolean => onPath("tar");
 
-// `tar -tvf` prints `<mode> <owner/group> <size> <date> <time> <path>`; the path is the rest of the line, so a name
+// GNU `tar -tvf` prints `<mode> <owner/group> <size> <date> <time> <path>`; the path is the rest of the line, so a name
 // with spaces in it survives.
-const LISTING_LINE = /^(\S+)\s+\S+\s+(\d+)\s+\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}(?::\d{2})?\s+(.+)$/;
+const GNU_LINE = /^(\S+)\s+\S+\s+(\d+)\s+\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}(?::\d{2})?\s+(.+)$/;
+// bsdtar, the tar Windows ships, prints `<mode> <links> <owner> <group> <size> <month> <day> <time or year> <path>`;
+// a Windows group name can hold spaces (`Domain Users`).
+const BSD_LINE = /^(\S+)\s+\d+\s+.+?\s+(\d+)\s+\S+\s+\S+\s+(?:\d{2}:\d{2}|\d{4})\s+(.+)$/;
 
 /** Parses `tar -tvf` output; split out from the spawn so the shape of a listing is testable without a tar on PATH. */
 export const parseTarListing = (stdout: string): ArchiveEntry[] => {
     const entries: ArchiveEntry[] = [];
-    for (const line of stdout.split("\n")) {
-        const match = LISTING_LINE.exec(line);
+    for (const line of stdout.split(/\r?\n/)) {
+        const match = GNU_LINE.exec(line) ?? BSD_LINE.exec(line);
         if (match === null) {
             continue;
         }
@@ -200,7 +203,7 @@ const TAR_TIMEOUT_MS = 60_000;
 // The listing is parsed whole, so the cap is set past any index meant to be read: beyond it the middle is cut.
 const TAR_MAX_OUTPUT = 16 * 1024 * 1024;
 
-/** Lists an archive through GNU tar, which auto-detects gzip, bzip2, xz and zstd on read. */
+/** Lists an archive through tar, which auto-detects gzip, bzip2, xz and zstd on read. */
 export const listWithTar = async (absPath: string): Promise<ArchiveEntry[]> => {
     const { stdout } = await execBounded("tar", ["-tvf", absPath], { timeoutMs: TAR_TIMEOUT_MS, maxOutput: TAR_MAX_OUTPUT });
     return parseTarListing(stdout);
