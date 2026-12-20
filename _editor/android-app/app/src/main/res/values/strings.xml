@@ -152,13 +152,13 @@
     <string name="agents_agent_reactions_add_reaction">Add reaction</string>
     <string name="agents_agents_view_copy_session_name">Copy session name</string>
     <string name="agents_card_menu_stop_all">Stop everything</string>
-    <string name="agents_card_menu_stop_all_hint">Its turn, its workflows and every agent below it</string>
+    <string name="agents_card_menu_stop_all_hint">Its turn, its fan-outs and every agent below it</string>
     <string name="agents_words_stop_watching">Stop watching</string>
     <string name="agents_auto_approve_mark">Auto-approve everything</string>
     <string name="agents_auto_approve_unmark">Stop auto-approving</string>
     <string name="agents_auto_approve_mark_hint">Never ask you for permission here or in its subagents, your hard rules included</string>
     <string name="agents_auto_approve_unmark_hint">Its permission cards wait for you again</string>
-    <string name="agents_auto_approve_inherited_hint">Already auto-approved through the session that started it</string>
+    <string name="agents_auto_approve_inherited_hint">Already auto-approved through the conversation that started it</string>
     <string name="agents_auto_approve_failed">Couldn\'t change auto-approve</string>
     <string name="agents_agents_view_archive">Archive</string>
     <string name="ui_action_restore">Restore</string>
@@ -179,8 +179,8 @@
         <item quantity="other">%1$s agents</item>
     </plurals>
     <plurals name="agents_family_stop_runs">
-        <item quantity="one">%1$s workflow</item>
-        <item quantity="other">%1$s workflows</item>
+        <item quantity="one">%1$s fan-out</item>
+        <item quantity="other">%1$s fan-outs</item>
     </plurals>
     <string name="agents_family_stop_nothing">Nothing was still running</string>
     <string name="agents_family_stop_stopped">Stopped %1$s</string>
@@ -207,7 +207,7 @@
     <string name="ui_action_clear">Clear</string>
     <string name="agents_agents_view_everyone">Everyone</string>
     <string name="agents_agents_view_mine">Mine</string>
-    <string name="agents_agents_view_whose_sessions">Whose sessions</string>
+    <string name="agents_agents_view_whose_sessions">Whose conversations</string>
     <string name="agents_agents_view_open_archive">Open the archive (%1$s)</string>
     <string name="shared_archived">Archived</string>
     <string name="agents_agents_view_archive_every_finished_agent">Archive every finished agent</string>
@@ -313,7 +313,7 @@
     <string name="chat_chat_question_card_keep_answer">Keep my answer</string>
     <string name="chat_chat_message_view_allow_once_hint">Only this call</string>
     <string name="chat_chat_message_view_allow_everything">Allow everything in this conversation</string>
-    <string name="chat_chat_message_view_allow_everything_hint">Undo in Needs you → Allowed · hard rules still ask</string>
+    <string name="chat_chat_message_view_allow_everything_hint">Undo in Access ▸ Allowed · hard rules still ask</string>
     <string name="chat_chat_message_view_allow_more">More ways to allow</string>
     <string name="chat_chat_pane_notices_archived">Archived</string>
     <string name="chat_chat_pane_notices_archived_detail">Off the board. Sending a message restores it.</string>

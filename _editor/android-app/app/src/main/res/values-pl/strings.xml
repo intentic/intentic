@@ -158,13 +158,13 @@
     <string name="agents_agent_reactions_add_reaction">Dodaj reakcję</string>
     <string name="agents_agents_view_copy_session_name">Kopiuj nazwę sesji</string>
     <string name="agents_card_menu_stop_all">Zatrzymaj wszystko</string>
-    <string name="agents_card_menu_stop_all_hint">Jego turę, jego workflowy i każdego agenta pod nim</string>
+    <string name="agents_card_menu_stop_all_hint">Jego turę, jego fan-outy i każdego agenta pod nim</string>
     <string name="agents_words_stop_watching">Przestań obserwować</string>
     <string name="agents_auto_approve_mark">Zatwierdzaj wszystko automatycznie</string>
     <string name="agents_auto_approve_unmark">Przestań zatwierdzać automatycznie</string>
     <string name="agents_auto_approve_mark_hint">Nigdy więcej nie pytaj cię o zgodę tutaj ani w jej subagentach, także przy twoich twardych regułach</string>
     <string name="agents_auto_approve_unmark_hint">Jej prośby o zgodę znów czekają na ciebie</string>
-    <string name="agents_auto_approve_inherited_hint">Już zatwierdzana automatycznie przez sesję, która ją uruchomiła</string>
+    <string name="agents_auto_approve_inherited_hint">Już zatwierdzana automatycznie przez rozmowę, która ją uruchomiła</string>
     <string name="agents_auto_approve_failed">Nie udało się zmienić automatycznego zatwierdzania</string>
     <string name="agents_agents_view_archive">Archiwum</string>
     <string name="ui_action_restore">Przywróć</string>
@@ -189,10 +189,10 @@
         <item quantity="other">%1$s agentów</item>
     </plurals>
     <plurals name="agents_family_stop_runs">
-        <item quantity="one">%1$s workflow</item>
-        <item quantity="few">%1$s workflowy</item>
-        <item quantity="many">%1$s workflowów</item>
-        <item quantity="other">%1$s workflowów</item>
+        <item quantity="one">%1$s fan-out</item>
+        <item quantity="few">%1$s fan-outy</item>
+        <item quantity="many">%1$s fan-outów</item>
+        <item quantity="other">%1$s fan-outów</item>
     </plurals>
     <string name="agents_family_stop_nothing">Nic już nie działało</string>
     <string name="agents_family_stop_stopped">Zatrzymano: %1$s</string>
@@ -223,7 +223,7 @@
     <string name="ui_action_clear">Wyczyść</string>
     <string name="agents_agents_view_everyone">Wszyscy</string>
     <string name="agents_agents_view_mine">Moje</string>
-    <string name="agents_agents_view_whose_sessions">Czyje sesje</string>
+    <string name="agents_agents_view_whose_sessions">Czyje rozmowy</string>
     <string name="agents_agents_view_open_archive">Otwórz archiwum (%1$s)</string>
     <string name="shared_archived">Zarchiwizowane</string>
     <string name="agents_agents_view_archive_every_finished_agent">Zarchiwizuj każdego skończonego agenta</string>
@@ -333,7 +333,7 @@
     <string name="chat_chat_question_card_keep_answer">Zostaw odpowiedź</string>
     <string name="chat_chat_message_view_allow_once_hint">Tylko to wywołanie</string>
     <string name="chat_chat_message_view_allow_everything">Zezwól na wszystko w tej rozmowie</string>
-    <string name="chat_chat_message_view_allow_everything_hint">Cofniesz w Potrzebuje Cię → Dozwolone · twarde reguły nadal pytają</string>
+    <string name="chat_chat_message_view_allow_everything_hint">Cofniesz w Dostęp ▸ Dozwolone · twarde reguły nadal pytają</string>
     <string name="chat_chat_message_view_allow_more">Więcej sposobów zezwolenia</string>
     <string name="chat_chat_pane_notices_archived">Zarchiwizowane</string>
     <string name="chat_chat_pane_notices_archived_detail">Zdjęte z tablicy. Wysłanie wiadomości je przywraca.</string>

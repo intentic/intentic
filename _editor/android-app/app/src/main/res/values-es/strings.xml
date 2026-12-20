@@ -155,13 +155,13 @@
     <string name="agents_agent_reactions_add_reaction">Añadir reacción</string>
     <string name="agents_agents_view_copy_session_name">Copiar el nombre de la sesión</string>
     <string name="agents_card_menu_stop_all">Detener todo</string>
-    <string name="agents_card_menu_stop_all_hint">Su turno, sus workflows y cada agente por debajo</string>
+    <string name="agents_card_menu_stop_all_hint">Su turno, sus fan-outs y cada agente por debajo</string>
     <string name="agents_words_stop_watching">Dejar de mirar</string>
     <string name="agents_auto_approve_mark">Aprobar todo automáticamente</string>
     <string name="agents_auto_approve_unmark">Dejar de aprobar automáticamente</string>
     <string name="agents_auto_approve_mark_hint">No volver a pedirte permiso aquí ni en sus subagentes, incluidas tus reglas estrictas</string>
     <string name="agents_auto_approve_unmark_hint">Sus solicitudes de permiso vuelven a esperarte</string>
-    <string name="agents_auto_approve_inherited_hint">Ya se aprueba automáticamente por la sesión que la inició</string>
+    <string name="agents_auto_approve_inherited_hint">Ya se aprueba automáticamente por la conversación que la inició</string>
     <string name="agents_auto_approve_failed">No se pudo cambiar la aprobación automática</string>
     <string name="agents_agents_view_archive">Archivo</string>
     <string name="ui_action_restore">Restaurar</string>
@@ -184,9 +184,9 @@
         <item quantity="other">%1$s agentes</item>
     </plurals>
     <plurals name="agents_family_stop_runs">
-        <item quantity="one">%1$s workflow</item>
-        <item quantity="many">%1$s workflows</item>
-        <item quantity="other">%1$s workflows</item>
+        <item quantity="one">%1$s fan-out</item>
+        <item quantity="many">%1$s fan-outs</item>
+        <item quantity="other">%1$s fan-outs</item>
     </plurals>
     <string name="agents_family_stop_nothing">Ya no quedaba nada en marcha</string>
     <string name="agents_family_stop_stopped">Detenido: %1$s</string>
@@ -215,7 +215,7 @@
     <string name="ui_action_clear">Vaciar</string>
     <string name="agents_agents_view_everyone">Todos</string>
     <string name="agents_agents_view_mine">Mías</string>
-    <string name="agents_agents_view_whose_sessions">De quién son las sesiones</string>
+    <string name="agents_agents_view_whose_sessions">De quién son las conversaciones</string>
     <string name="agents_agents_view_open_archive">Abrir el archivo (%1$s)</string>
     <string name="shared_archived">Archivados</string>
     <string name="agents_agents_view_archive_every_finished_agent">Archivar todos los agentes terminados</string>
@@ -323,7 +323,7 @@
     <string name="chat_chat_question_card_keep_answer">Mantener mi respuesta</string>
     <string name="chat_chat_message_view_allow_once_hint">Solo esta llamada</string>
     <string name="chat_chat_message_view_allow_everything">Permitir todo en esta conversación</string>
-    <string name="chat_chat_message_view_allow_everything_hint">Se deshace en Needs you → Permitido · las reglas estrictas siguen preguntando</string>
+    <string name="chat_chat_message_view_allow_everything_hint">Se deshace en Acceso ▸ Permitido · las reglas estrictas siguen preguntando</string>
     <string name="chat_chat_message_view_allow_more">Más formas de permitir</string>
     <string name="chat_chat_pane_notices_archived">Archivado</string>
     <string name="chat_chat_pane_notices_archived_detail">Fuera del tablero. Enviar un mensaje lo restaura.</string>
