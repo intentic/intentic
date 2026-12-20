@@ -679,12 +679,12 @@ export const CAPABILITY_CATALOG: readonly CapabilityCatalogEntry[] = [
             { key: "name", label: "What it is called", advanced: true },
         ],
         guide: {
-            scopes: "Starts, follows up on and stops the tasks it hands over, and reads what they report. When that sandbox's owner shares its records on the link, also reads its conversations, logs and diagnostics, read-only. Never its files or its settings",
+            scopes: "Starts, follows up on and stops the tasks it hands over, and reads what they report. When that sandbox's owner shares its records with this one, also reads its conversations, logs and diagnostics, read-only. Never its files or its settings",
             steps: [
                 "Pick the other sandbox above, what its tasks wear (a role), whether each one waits for you there, and how many turns an hour it may start.",
-                "`Link` makes the link over there under your own sign-in and adds it here: nothing to copy.",
+                "`Add contact` sets it up over there under your own sign-in and adds it here: nothing to copy.",
                 "Offered for a sandbox you own or maintain. Someone else's sandbox is added by its address on `Messages` → `Add contact`; for an older one, its owner makes a link token there, and its address and token go under Advanced.",
-                "Revoke the link over there; tasks stop reaching it the moment you do.",
+                "Remove the contact over there; tasks stop reaching it the moment you do.",
             ],
         },
         hint: "The agent hands a task over with that sandbox's own `delegate` tool and waits on it like a subagent. It runs and lands in the other sandbox, under that sandbox's own role, approvals and limits, which only its owner sets.",
