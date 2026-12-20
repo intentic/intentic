@@ -75,6 +75,8 @@ const largeCheckout = (repo: string): number | undefined => {
 // What a chip adds beyond the account's own id: the site only when the id doesn't already say it (avoids "reddit" over
 // "Reddit"), and "not signed in" always, since that's never redundant.
 const compact = (value: string): string => value.toLowerCase().replace(/[^a-z0-9]/g, ``);
+const namesSite = (id: string, account: BrowserAccount): boolean =>
+    compact(id) === compact(account.platform) || compact(id) === compact(account.site);
 const detailOf = (account: BrowserAccount): string | undefined => {
     const id = compact(account.id);
     const saysSite = compact(account.site).startsWith(id) || id.startsWith(compact(account.platform));
@@ -177,13 +179,10 @@ const configure = (pin: ModelPin): void => {
                 <template v-else>
                     <!-- Picked accounts are removable chips; choosing happens in the adjacent control. -->
                     <div class="flex flex-wrap items-center gap-1.5">
-                        <button
+                        <span
                             v-for="mark in pickedMarks"
                             :key="mark.id"
-                            type="button"
-                            :class="ui.chip({ on: true, lead: true }, `group hover:border-danger`)"
-                            :aria-label="t(`sandbox.roleForm.stopSpeakingThrough`, { id: mark.id })"
-                            @click="toggleAccount(mark.id)"
+                            :class="ui.chip({ on: true, lead: true, trail: true }, `group hover:border-danger`)"
                         >
                             <BrandMark
                                 :size="16"
@@ -192,9 +191,20 @@ const configure = (pin: ModelPin): void => {
                                 :icon="mark.account?.icon ?? `globe`"
                                 :idle="!connected.includes(mark.id)"
                             />
-                            <span class="truncate font-medium text-content">{{ mark.id }}</span>
-                            <Icon name="times" class="shrink-0 text-2xs text-subtle group-hover:text-danger" />
-                        </button>
+                            <span
+                                v-if="mark.account === undefined || !namesSite(mark.id, mark.account)"
+                                class="truncate font-medium text-content"
+                                >{{ mark.id }}</span
+                            >
+                            <button
+                                type="button"
+                                :class="ui.iconButton({ size: `xs`, round: true })"
+                                :aria-label="t(`sandbox.roleForm.stopSpeakingThrough`, { id: mark.id })"
+                                @click="toggleAccount(mark.id)"
+                            >
+                                <Icon name="times" class="text-2xs group-hover:text-danger" />
+                            </button>
+                        </span>
                         <!-- A role that speaks nowhere is a fine role; the button is the whole state, nothing picked yet. -->
                         <button type="button" :class="ui.textButton({ tone: `quiet` })" :aria-expanded="open" @click="open = !open">
                             <!-- "Add another", not "Change": removing is the chip's own job, this control only adds. -->
