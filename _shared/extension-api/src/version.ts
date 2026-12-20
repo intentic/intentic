@@ -310,4 +310,9 @@
 // `workflow`), and the `modelRoles` point puts a job on a rung of the model ladder on Sandbox ▸ Agent ▸ Jobs. No name, field
 // or type moved. The recorded surface re-records the manifest schema and the agents wire schemas, whose descriptions the
 // same pass reworded (conversation for session, rung for setup, Connections for Capabilities).
-export const extensionApiVersion = "2.83.0";
+// 2.84.0 (2026-12-20) puts the three axes every automation is read on into the wire: the subpath
+// `@intentic/sandbox-contract/schemas/automation-axes` holds `automationAxes` (a saved automation's When / Runs / Lasts),
+// `conditionWatchAxes` (a watch an agent armed on its own conversation) and `LOOP_AXES` (a loop), with their types,
+// computed from what each kind stores. The automations extension computed them itself until now. Additive: a new
+// subpath with no schema of its own, so the recorded surface grows `wireExports` by that one entry.
+export const extensionApiVersion = "2.84.0";

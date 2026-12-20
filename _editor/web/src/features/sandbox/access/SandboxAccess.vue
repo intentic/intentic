@@ -31,6 +31,7 @@ import { useRoute, useRouter } from "vue-router";
 import { useTier } from "../../../client/sandbox/useTier";
 import { here, page } from "../../../lib/routes/links";
 import {
+    ACCESS_ADVANCED_CARDS,
     ACCESS_PARTS,
     type AccessPart,
     FORMER_ACCESS_PARTS,
@@ -41,6 +42,8 @@ import {
 import { useAccess } from "../../../client/sandbox/access/useAccess";
 import { supportsRoute } from "../../../client/sandbox/useDaemonRoutes";
 import { useStandingGrants } from "./useStandingGrants";
+import DetailSwitch from "../../../parts/sandbox/DetailSwitch.vue";
+import { usePageDetail } from "../../../parts/sandbox/pageDetail";
 
 // ACCESS: everything about getting into this sandbox, in parts drawn as tabs, underlined as Agent's and Activity's are:
 // who may come in (People), who work runs as when nobody is watching (Bots), the access people, bots and roles can share
@@ -54,6 +57,13 @@ import { useStandingGrants } from "./useStandingGrants";
 // the first, writes no param. A member below maintainer is drawn their own card and their own passkeys, the two parts the
 // daemon answers them; one given People & access is drawn the shared access people can be handed as well.
 // Each part mounts only while it is open, so the door counts are read only by whoever asks for them.
+//
+// The page's one Simple | Advanced switch (parts/sandbox/pageDetail.ts) shapes its two editors: a person's panel on
+// People and the shared access form. Simple asks what most owners decide (Full access or not, a shared access, what their
+// agents do and which folders they reach) and sums up what they may spend in one line; Advanced adds editing by hand,
+// the AI accounts, connections and tools themselves, the rights and how they sign in. Bots, Sign-in, Programs and
+// Allowed are drawn the same either way, so the switch is offered on People, to whoever manages people, and on Shared
+// access only. A request's review that names a card only Advanced draws opens Advanced for that visit.
 
 const { open = undefined } = defineProps<{
     // A person a link names (`?open=<email>`), handed down by the hub so a reload lands on them.
@@ -117,6 +127,11 @@ const part = computed<AccessPart>({
     set: (value) => void router.push({ query: { ...route.query, section: value === first.value ? undefined : value }, hash: `` }),
 });
 
+const detail = usePageDetail(`access`, () => t(`sandbox.words.access`), ACCESS_ADVANCED_CARDS, {
+    shown: () => part.value === `shared` || (part.value === `people` && holds(`people`)),
+});
+const { level } = detail;
+
 // The other parts this reader is offered, warmed at idle once the open one has drawn, so moving between tabs draws at once.
 useSectionWarmup(() => parts.value.map((entry) => PARTS[entry]));
 </script>
@@ -124,6 +139,10 @@ useSectionWarmup(() => parts.value.map((entry) => PARTS[entry]));
 <template>
     <!-- `@container`: every part thins against this pane, which the docked chat can leave a third of the window's width. -->
     <div class="@container flex flex-col gap-6">
+        <!-- The page's switch, where no hub draws it beside the title. -->
+        <div v-if="!detail.hosted && detail.offered.value" class="flex justify-end">
+            <DetailSwitch v-model="level" page :label="t(`sandbox.words.access`)" />
+        </div>
         <SegmentedControl v-model="part" :options="options" variant="underline" :aria-label="t(`sandbox.sandboxAccess.parts`)" />
 
         <AccessPeople v-if="part === `people`" :open="open" />

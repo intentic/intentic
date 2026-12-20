@@ -647,6 +647,15 @@
           "to": "07:00"
         },
         "since": "2026-12-03"
+      },
+      {
+        "value": {
+          "daily": true,
+          "from": "23:00",
+          "questions": "decide",
+          "to": "07:00"
+        },
+        "since": "unreleased"
       }
     ],
     "offload": [
@@ -720,6 +729,16 @@
           "transcriptDays": 0
         },
         "since": "v1.463.0"
+      },
+      {
+        "value": {
+          "cacheKeepDays": 30,
+          "privacyVaultDays": 0,
+          "rawOutputKeepDays": 14,
+          "restorePointKeepDays": 30,
+          "transcriptDays": 0
+        },
+        "since": "unreleased"
       }
     ],
     "roleRouting": [

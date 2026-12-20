@@ -33,8 +33,9 @@ export const staleDistSymptom = (output: string): { readonly target: string | un
 };
 
 export const staleDistNotice = (target: string | undefined): string =>
-    `This error can occur when a package's dist is older than its source. Its build state is available through ` +
-    `\`${STALENESS} --for ${target ?? "<pkg dir>"}\` and declarations are rebuilt by \`${REBUILD}\`.`;
+    `This error can occur when a package's dist, or the copy of it pnpm installed for its dependents, is older than its ` +
+    `source. Its build state is available through \`${STALENESS} --for ${target ?? "<pkg dir>"}\`, and \`${REBUILD}\` ` +
+    `rebuilds the declarations and refreshes the copies.`;
 
 // `$GITHUB_TOKEN_<CONN>` or `${GITHUB_TOKEN_<CONN>}`: the connection's name, as the gateway variables spell it.
 const TOKEN_VARIABLE = /\$\{?GITHUB_TOKEN_([A-Z0-9_]+)\}?/u;

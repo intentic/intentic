@@ -15,26 +15,23 @@ import { useRoles } from "../../../../models/sandbox/roles/useRoles";
 import { useExtensions } from "../../../../models/extensions/useExtensions";
 import AccessSpends from "./AccessSpends.vue";
 import ToolCeilingPicker from "./ToolCeilingPicker.vue";
+import { usePageAdvanced } from "../../../../parts/sandbox/pageDetail";
 
 // ONE ACCESS'S ANSWERS (schemas/access-profiles.ts), for whoever holds it: people, bots and roles alike. Simple asks
 // the two things most owners decide, what its people do and which folders it reaches, and says under them what it may
-// spend, each a press that opens Advanced on it. Advanced asks every limit. A role holds an access for its limits only,
+// spend, each a press that opens Advanced on it. Advanced, the Access page's switch (SandboxAccess.vue), asks every limit. A role holds an access for its limits only,
 // so `holder="role"` asks only those (folders, connections, AI accounts, tools), all at once: what a person does, edits
 // by hand, or talks to means nothing for a card.
 
-const {
-    profile,
-    disabled = false,
-    holder = `any`,
-    advanced = false,
-} = defineProps<{ profile: AccessProfile; disabled?: boolean; holder?: `any` | `role`; advanced?: boolean }>();
-const emit = defineEmits<{ change: [profile: AccessProfile]; advance: [] }>();
+const { profile, disabled = false, holder = `any` } = defineProps<{ profile: AccessProfile; disabled?: boolean; holder?: `any` | `role` }>();
+const emit = defineEmits<{ change: [profile: AccessProfile] }>();
 const t = useT();
+const advanced = usePageAdvanced();
 const { reach } = useRoleReach();
 const { extensions } = useExtensions();
 const set = (change: Partial<AccessProfile>): void => emit(`change`, { ...profile, ...change });
 const forPeople = computed(() => holder === `any`);
-const every = computed(() => advanced || holder === `role`);
+const every = computed(() => advanced.value || holder === `role`);
 const agents = computed(() =>
     ([`off`, `chat`, `run`, `home`] as const).map((value) => ({ value, label: t(`sandbox.accessProfiles.agents_${value}`) })),
 );
@@ -90,7 +87,6 @@ const drives = computed(() => !forPeople.value || profile.agents !== `off`);
             :credentials="profile.credentials"
             :ai-accounts="profile.aiAccounts"
             :tools="profile.tools"
-            @advance="emit(`advance`)"
         />
 
         <template v-if="every">

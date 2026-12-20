@@ -549,7 +549,9 @@ impl SettingsRead {
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NightHoursRead {
-    /// The night comes by itself every day at these hours.
+    /// The night comes by itself every day at these hours, and when nobody has been at the editor for 30 minutes.
+    /// `daily` since 2026-12-20; a daemon from before says `on`.
+    #[serde(rename = "daily", alias = "on")]
     pub on: bool,
     /// `HH:MM` on the sandbox's clock.
     pub from: String,

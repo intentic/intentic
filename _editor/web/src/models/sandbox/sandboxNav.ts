@@ -1,7 +1,8 @@
-import type { ManageRight } from "@intentic/sandbox-contract/schemas/members";
+import type { AccessWant, ManageRight } from "@intentic/sandbox-contract/schemas/members";
 import type { IconName } from "@intentic/ui";
 import { t } from "@intentic/ui/i18n";
 import { here, page, type PageLink, toInside } from "../../lib/routes/links";
+import { settingHash } from "../../workbench/hub/hubSearch";
 
 // The sandbox hub's index, as a table rather than markup: the hub draws these rows with their live badges, and the
 // command palette turns the same rows into "Sandbox: …" destinations. One source, so a section added here cannot be
@@ -248,6 +249,26 @@ export const contactsHrefIn = (sandboxId: string): string => toInside(sandboxId,
 /** One part of Access by address; People, the first, writes no param. */
 export const accessPath = (part: AccessPart = `people`): string =>
     here(page.sandboxSettings(`access`, { query: { section: part === `people` ? undefined : part } }));
+
+/**
+ * The cards of a person's panel that answer an access request where only Advanced draws them, by what was asked for:
+ * editing by hand (a writer's tier) and AI accounts. An address naming one opens the Access page Advanced for the visit.
+ */
+const ACCESS_WANT_CARDS = new Map<AccessWant, string>([
+    [`writer`, `access-person-edit`],
+    [`aiAccounts`, `access-person-ai-accounts`],
+]);
+export const ACCESS_ADVANCED_CARDS = [...ACCESS_WANT_CARDS.values()];
+
+/** The hash that lands an access request's review on the card answering it, or none where Simple draws that card. */
+export const accessWantHash = (want: AccessWant): string => {
+    const card = ACCESS_WANT_CARDS.get(want);
+    return card === undefined ? `` : settingHash(card);
+};
+
+/** A person's panel on Access ▸ People, opened to review what they asked for. */
+export const accessReviewPath = (email: string, want: AccessWant): string =>
+    here(page.sandboxSettings(`access`, { query: { open: email }, hash: accessWantHash(want) }));
 
 // Where Access ▸ Programs held Linked sandboxes until 2026-12-19, as a task waiting for its owner's yes linked to it: the
 // Access page sends a reader who comes by it on to Messages, where Older sandboxes answer that task now.

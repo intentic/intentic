@@ -16,7 +16,7 @@ test(`by day it offers a night until the next morning`, () => {
 });
 
 test(`a night begun by hand lasts until the morning, with the switch off, and is day again after it`, () => {
-    const begun = settingsWith({ on: false, asleepSince: at(`2026-11-04T21:40:00Z`) });
+    const begun = settingsWith({ daily: false, asleepSince: at(`2026-11-04T21:40:00Z`) });
     expect(boardNight(begun, at(`2026-11-05T02:00:00Z`))).toEqual({ kind: `hand`, until: at(`2026-11-05T07:00:00Z`), since: at(`2026-11-04T21:40:00Z`) });
     expect(boardNight(begun, at(`2026-11-05T07:00:00Z`)).kind).toBe(`day`);
 });
@@ -27,7 +27,7 @@ test(`read off a minute clock that has not ticked since the press, the night has
 });
 
 test(`inside the owner's hours it is their night, even one begun by hand before them`, () => {
-    const hours = settingsWith({ on: true, from: `23:00`, to: `07:00`, asleepSince: at(`2026-11-04T21:40:00Z`) });
+    const hours = settingsWith({ daily: true, from: `23:00`, to: `07:00`, asleepSince: at(`2026-11-04T21:40:00Z`) });
     expect(boardNight(hours, at(`2026-11-04T23:30:00Z`))).toEqual({ kind: `hours`, until: at(`2026-11-05T07:00:00Z`) });
     // Before they begin, the night begun by hand is the one in force.
     expect(boardNight(hours, at(`2026-11-04T22:00:00Z`)).kind).toBe(`hand`);
@@ -39,7 +39,7 @@ test(`the morning is the sandbox clock's, drawn as an instant`, () => {
 });
 
 test(`beginning and ending a night move only the stamp, since settings are written whole`, () => {
-    const hours = NightHoursSchema.parse({ on: true, from: `22:30`, questions: `defer` });
+    const hours = NightHoursSchema.parse({ daily: true, from: `22:30`, questions: `defer` });
     const begun = beginNight(hours, 1234);
     expect(begun).toEqual({ ...hours, asleepSince: 1234 });
     expect(endNight(begun)).toEqual(hours);
@@ -54,13 +54,13 @@ describe(`the hover card`, () => {
     const labels = (tip: ReturnType<typeof nightTip>): string[] => tip.rows?.map((row) => row.label) ?? [];
 
     test(`by day it names the nightly hours, or says they are off`, () => {
-        const off = settingsWith({ on: false });
+        const off = settingsWith({ daily: false });
         expect(nightTip(boardNight(off, evening), off, reader)).toEqual({
             title: `Good night`,
             rows: [{ label: `Every night`, value: `Off` }],
             note: `Agents stop waiting on you`,
         });
-        const on = settingsWith({ on: true, from: `22:30`, to: `06:45` });
+        const on = settingsWith({ daily: true, from: `22:30`, to: `06:45` });
         expect(nightTip(boardNight(on, evening), on, reader).rows).toEqual([{ label: `Every night`, value: `22:30–06:45` }]);
     });
 
@@ -72,12 +72,12 @@ describe(`the hover card`, () => {
     });
 
     test(`inside the nightly hours there is no night begun here to date`, () => {
-        const hours = settingsWith({ on: true });
+        const hours = settingsWith({ daily: true });
         expect(labels(nightTip(boardNight(hours, at(`2026-11-04T23:30:00Z`)), hours, reader))).toEqual([`Every night`]);
     });
 
     test(`hours on a sandbox clock other than the reader's name it`, () => {
-        const warsaw = settingsWith({ on: true }, `Europe/Warsaw`);
+        const warsaw = settingsWith({ daily: true }, `Europe/Warsaw`);
         expect(nightTip(boardNight(warsaw, evening), warsaw, reader).rows?.[0]?.value).toBe(`23:00–07:00 · Europe/Warsaw`);
         const atHome = asZone(`Europe/Warsaw`) ?? UTC;
         expect(nightTip(boardNight(warsaw, evening), warsaw, atHome).rows?.[0]?.value).toBe(`23:00–07:00`);

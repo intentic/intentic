@@ -1,8 +1,9 @@
 // NIGHT HOURS: the hours the owner sleeps, during which an agent that would stop to ask them something carries on
 // instead. A turn left running for the night used to park on its first question until morning, and the owner woke to a
 // question rather than to work. On by default (2026-12-19), 23:00 to 07:00: a sandbox that waits for a person who is
-// asleep is the costlier mistake, every pick is listed for the owner in the agent's last message, and a sandbox made
-// before then keeps what its file says (settings-store.ts).
+// asleep is the costlier mistake, and every pick is listed for the owner in the agent's last message. Every sandbox has
+// them on since 2026-12-20, whatever its file said: the switch was `on`, which every save wrote as `false` while that was
+// the default, so it is `daily` now and a stored `on` takes the new default, its hours kept (settings-history.ts).
 //
 // Read on the sandbox's own clock (`timezone`, the zone every wall-clock rule here is meant in), and only in force while
 // nobody is at the editor: someone up past their night's start and at a screen is asked as on any other evening.
@@ -33,10 +34,12 @@ export const NightQuestionsSchema = z.enum(["decide", "defer"]);
 export type NightQuestions = z.infer<typeof NightQuestionsSchema>;
 
 export const NightHoursSchema = z.object({
-    on: z
+    daily: z
         .boolean()
         .default(true)
-        .describe("Whether the night comes by itself, every day at these hours. Off, every question waits for an answer, whatever the hour, except on a night you begin by hand (`asleepSince`)."),
+        .describe(
+            "Whether the night comes by itself: every day at these hours, and whenever nobody has been at the editor for 30 minutes. Off, every question waits for an answer, whatever the hour, except on a night you begin by hand (`asleepSince`).",
+        ),
     from: ClockTimeSchema.default("23:00").describe("When the night begins, as HH:MM on the sandbox's clock."),
     to: ClockTimeSchema.default("07:00").describe(
         "When it ends, as HH:MM on the sandbox's clock: also the morning that ends a night begun by hand. Earlier than `from` runs past midnight; equal to it is no night at all.",
@@ -107,7 +110,7 @@ export const nightByHandUntil = (hours: Pick<NightHours, "to" | "asleepSince">, 
  * yet come, or night hours on and the instant inside their window.
  */
 export const nightAt = (hours: NightHours, zone: Zone, at: number): boolean =>
-    nightByHandUntil(hours, zone, at) !== undefined || (hours.on && withinNight(hours, zone, at));
+    nightByHandUntil(hours, zone, at) !== undefined || (hours.daily && withinNight(hours, zone, at));
 
 /**
  * What a night question gets: the guardrails' answer for `agents.nightQuestions` (allow decides; queue, or anything

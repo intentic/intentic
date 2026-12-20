@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import { STATE_DIR } from "@intentic/constants";
 import { SandboxSettingsSchema, type SandboxSettings } from "@intentic/sandbox-contract/schemas/settings";
 import { ManifestUnreadableError } from "../store/json-file.js";
-import { fileSandboxSettingsStore, NIGHT_HOURS_BEFORE_ON } from "./settings-store.js";
+import { fileSandboxSettingsStore } from "./settings-store.js";
 
 // A store over a fresh temp path (the .intentic dir doesn't exist yet: the store must create it on write).
 const tempStore = () => {
@@ -67,34 +67,59 @@ test("load says when the defaults stand in for a file this build could not read"
 
 // A manifest written before a flag existed is missing that key, which the schema fills with the flag's own
 // default, so the owner's OTHER picks survive the upgrade instead of the whole object being discarded. The flag whose
-// default turned on (2026-11-04), and night hours (2026-12-19), are the exceptions: a file that names one keeps it, one
-// that does not keeps the old default.
+// default turned on (2026-11-04) is the exception: a file that names it keeps it, one that does not keeps the old default.
 test("an older manifest missing a flag keeps its picks and defaults the new one", async () => {
     const { store, path } = tempStore();
     await mkdir(dirname(path), { recursive: true });
     await writeFile(path, JSON.stringify({ chatPages: false }));
-    expect(await store.get()).toEqual({ ...DEFAULTS, chatPages: false, workspaceMap: false, nightHours: NIGHT_HOURS_BEFORE_ON });
+    expect(await store.get()).toEqual({ ...DEFAULTS, chatPages: false, workspaceMap: false });
 });
 
 test("a manifest from before the project map turned on keeps it off", async () => {
     const { store, path } = tempStore();
     await mkdir(dirname(path), { recursive: true });
     await writeFile(path, JSON.stringify({ agentRetentionDays: 7 }));
-    expect(await store.get()).toEqual({ ...DEFAULTS, agentRetentionDays: 7, workspaceMap: false, nightHours: NIGHT_HOURS_BEFORE_ON });
+    expect(await store.get()).toEqual({ ...DEFAULTS, agentRetentionDays: 7, workspaceMap: false });
 });
 
-// Night hours are on for a new sandbox (2026-12-19). A file from before that does not name them keeps them off, and one
-// that does keeps its own, off included, since the settings page saves the whole object.
-test("night hours: on for a sandbox with no file, off where an older file never named them, and as written where it did", async () => {
+// Night hours are on in every sandbox (2026-12-20). The off every save wrote under the old switch, `on`, turns on with the
+// file's own hours; an off under today's switch, `daily`, is the owner's own and stays, through a save and a read again.
+test("night hours: on with no file, with a file that never named them, and where the old switch said off", async () => {
     const { store, path } = tempStore();
-    expect((await store.get()).nightHours).toEqual({ on: true, from: "23:00", to: "07:00", questions: "decide" });
+    expect((await store.get()).nightHours).toEqual({ daily: true, from: "23:00", to: "07:00", questions: "decide" });
     await mkdir(dirname(path), { recursive: true });
     await writeFile(path, JSON.stringify({ workspaceMap: true }));
-    expect((await store.get()).nightHours).toEqual(NIGHT_HOURS_BEFORE_ON);
-    await writeFile(path, JSON.stringify({ workspaceMap: true, nightHours: { on: false, from: "22:00" } }));
-    expect((await store.get()).nightHours).toEqual({ on: false, from: "22:00", to: "07:00", questions: "decide" });
-    await writeFile(path, JSON.stringify({ workspaceMap: true, nightHours: { from: "22:00" } }));
-    expect((await store.get()).nightHours).toEqual({ on: true, from: "22:00", to: "07:00", questions: "decide" });
+    expect((await store.get()).nightHours).toEqual({ daily: true, from: "23:00", to: "07:00", questions: "decide" });
+    await writeFile(path, JSON.stringify({ workspaceMap: true, nightHours: { on: false, from: "22:00", to: "07:00", questions: "decide" } }));
+    expect((await store.get()).nightHours).toEqual({ daily: true, from: "22:00", to: "07:00", questions: "decide" });
+    await store.set({ ...(await store.get()), nightHours: { daily: false, from: "22:00", to: "07:00", questions: "decide" } });
+    expect(JSON.parse(await readFile(path, "utf8")).nightHours).toEqual({ daily: false, from: "22:00", to: "07:00", questions: "decide" });
+    expect((await store.get()).nightHours.daily).toBe(false);
+});
+
+// Converted documents and raw command output are kept 30 and 14 days in every sandbox (2026-12-20): the zero every save
+// wrote under the old keys takes those, a period of the owner's own carries over, and a zero under the new keys stays.
+test("retention: an old stored zero for converted documents and raw output takes the new defaults", async () => {
+    const { store, path } = tempStore();
+    await mkdir(dirname(path), { recursive: true });
+    await writeFile(
+        path,
+        JSON.stringify({
+            workspaceMap: true,
+            retention: { transcriptDays: 0, restorePointKeepDays: 30, privacyVaultDays: 0, cacheDays: 0, rawOutputDays: 0 },
+        }),
+    );
+    expect((await store.get()).retention).toEqual({
+        transcriptDays: 0,
+        restorePointKeepDays: 30,
+        privacyVaultDays: 0,
+        cacheKeepDays: 30,
+        rawOutputKeepDays: 14,
+    });
+    await writeFile(path, JSON.stringify({ workspaceMap: true, retention: { cacheDays: 60, rawOutputDays: 0 } }));
+    expect((await store.get()).retention).toMatchObject({ cacheKeepDays: 60, rawOutputKeepDays: 14 });
+    await store.set({ ...(await store.get()), retention: { ...DEFAULTS.retention, cacheKeepDays: 0, rawOutputKeepDays: 0 } });
+    expect((await store.get()).retention).toMatchObject({ cacheKeepDays: 0, rawOutputKeepDays: 0 });
 });
 
 // What acts by a setting re-reads on its write rather than on its next beat (the resume pass's answers, 2026-10-20).

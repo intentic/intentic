@@ -30,8 +30,8 @@ export const RECORD_ROWS: readonly KeepingRow[] = [
 export const WORKING_ROWS: readonly KeepingRow[] = [
     { key: `heldCheckoutDays`, icon: `folder`, title: `sandbox.retention.heldCheckouts`, note: `sandbox.retention.heldCheckoutsNote` },
     { key: `privacyVaultDays`, icon: `eye-slash`, title: `sandbox.retention.privacyVault`, note: `sandbox.retention.privacyVaultNote` },
-    { key: `cacheDays`, icon: `image`, title: `sandbox.retention.caches`, note: `sandbox.retention.cachesNote` },
-    { key: `rawOutputDays`, icon: `align-left`, title: `sandbox.retention.rawOutput`, note: `sandbox.retention.rawOutputNote` },
+    { key: `cacheKeepDays`, icon: `image`, title: `sandbox.retention.caches`, note: `sandbox.retention.cachesNote` },
+    { key: `rawOutputKeepDays`, icon: `align-left`, title: `sandbox.retention.rawOutput`, note: `sandbox.retention.rawOutputNote` },
 ];
 
 // The audit trail's period, first in how the audit trail is kept (AuditKeeping.vue). Never forever: a trail that could be

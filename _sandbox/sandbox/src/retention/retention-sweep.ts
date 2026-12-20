@@ -40,8 +40,8 @@ const SETTING = {
     transcripts: "transcriptDays",
     restorePoints: "restorePointKeepDays",
     privacyVault: "privacyVaultDays",
-    caches: "cacheDays",
-    rawOutput: "rawOutputDays",
+    caches: "cacheKeepDays",
+    rawOutput: "rawOutputKeepDays",
     listening: "transcriptDays",
 } as const satisfies Record<Exclude<RetentionKind, "recordings" | "cameraFrames">, keyof RetentionSettings>;
 
@@ -66,7 +66,7 @@ export interface RetentionDeps {
     readonly history: Pick<WorkspaceHistory, "prune">;
     readonly vault: Pick<PrivacyVault, "expire">;
     readonly images: Pick<PrivacyImageArchive, "expire">;
-    // The folders `cacheDays` and `rawOutputDays` empty by age; read at each run, since overlays come and go.
+    // The folders `cacheKeepDays` and `rawOutputKeepDays` empty by age; read at each run, since overlays come and go.
     readonly cacheDirs: () => Promise<readonly string[]>;
     readonly rawOutputDirs: () => Promise<readonly string[]>;
     // Stopped listening sessions from before an instant: whole folders, or only their recordings; answers their ids.
@@ -144,7 +144,7 @@ export const runRetentionSweep = async (deps: RetentionDeps, kinds: readonly Ret
     return passes;
 };
 
-// The caches `cacheDays` ages: what fileq made of documents (text read out of PDFs and office files, OCR of scans,
+// The caches `cacheKeepDays` ages: what fileq made of documents (text read out of PDFs and office files, OCR of scans,
 // page renders) and the daemon's own renderings of conversation blobs and pictures. Models and indexes stay.
 export const cacheDirsOf = (workspaceRoot: string): string[] =>
     ["derived", "derived-blobs", "rendered", "thumbnails"].map((name) => statePath(workspaceRoot, ".intentic/local/cache/", name));

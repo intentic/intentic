@@ -51,7 +51,7 @@ afterEach(() => {
     patch.mockClear();
 });
 
-const NIGHT_ON = { ...NightHoursSchema.parse({}), on: true };
+const NIGHT_ON = { ...NightHoursSchema.parse({}), daily: true };
 const fromBox = (host: HTMLElement): HTMLInputElement | null => host.querySelector<HTMLInputElement>(`input[aria-label="Night starts at"]`);
 const toBox = (host: HTMLElement): HTMLInputElement => host.querySelector<HTMLInputElement>(`input[aria-label="Night ends at"]`)!;
 
@@ -72,7 +72,7 @@ test("on by default: the switch is on and the hours and the choice are there to 
 });
 
 test("switched off: one switch, and no hours to read", async () => {
-    settings.value = { ...settings.value, nightHours: { ...NightHoursSchema.parse({}), on: false } };
+    settings.value = { ...settings.value, nightHours: { ...NightHoursSchema.parse({}), daily: false } };
     const host = mount();
     await nextTick();
 
@@ -81,7 +81,7 @@ test("switched off: one switch, and no hours to read", async () => {
 });
 
 test("a night begun from the board is its own row, switch off or on, and ending it writes back only the stamp", async () => {
-    const begun = { ...NightHoursSchema.parse({}), on: false, asleepSince: Date.now() - 1000 };
+    const begun = { ...NightHoursSchema.parse({}), daily: false, asleepSince: Date.now() - 1000 };
     settings.value = { ...settings.value, nightHours: begun };
     const host = mount();
     await nextTick();
@@ -92,7 +92,7 @@ test("a night begun from the board is its own row, switch off or on, and ending 
     [...row!.querySelectorAll(`button`)].find((button) => button.textContent?.includes(`End night`))?.click();
     await nextTick();
 
-    expect(patch).toHaveBeenCalledWith({ nightHours: { ...NightHoursSchema.parse({}), on: false } });
+    expect(patch).toHaveBeenCalledWith({ nightHours: { ...NightHoursSchema.parse({}), daily: false } });
     expect(host.querySelector(`[data-night-by-hand]`)).toBeNull();
 });
 

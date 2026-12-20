@@ -75,45 +75,19 @@ What needs more than a new turn:
 A restart stops running turns. They are resumed by themselves while **Resume turns after a restart** is on (Agent ▸
 Finishing, on by default).
 
-## What the engine does on its own
-
-None of these has a setting. To measure most of them, the engine holds some conversations out, drawn by the
-conversation's id, and stamps the arm on each turn's usage row. The shares are in the sandbox source's
-`agent/run/decide/experiments.ts`, and a developer overrides them with `INTENTIC_EXPERIMENT_HOLDOUTS` (`*=0` runs every
-conversation with all of them).
-
-- **Tool search**: connected tools' descriptions (browsers, devices, accounts, phones) stay out of each request until
-  the agent looks one up with `ToolSearch`. Claude models on the Claude Code loop.
-- **Rarely used servers held back**: a Claude Code turn starts without the desktop, cameras, sound, the picture model
-  and extension servers marked `onDemand`. `mcp__reach__<server>` loads one for the rest of the turn.
-- **Hot set**: only the Intentic tools an agent reaches for unprompted (subagents, code, the question card) stay
-  loaded. The rest load through `ToolSearch`.
-- **Stable instructions**: the instructions stay identical between turns. What moves (who is watching, which computers
-  and browsers are connected) rides the turn's message under "Connected right now", only when it changed.
-- **Guidance on demand**: what most turns never touch (the browsers, the desktop, the daemon's records, a terminal
-  hand-off, the owner's computers, browser, sound and cameras) is one line each in the instructions, pointing at
-  `sandbox-tools.md` or `diagnostics.md`.
-- **Cold trim**: a Claude Code follow-up above 100,000 context tokens, 30 seconds past the cache's deadline, resumes a
-  copy with older tool output cleared. The chat shows it and the original session stays available.
-- After each tool result, one line: `[harness] context 84.2k / 200k tokens · turn spend $1.23 · 14.2 min elapsed`, and
-  the context prune tool.
-
-A conversation another one spawned is told only what fits a turn nobody reads along with: its questions go to its
-parent, and the lines about a person at the composer are left out.
-
 ## Night hours, proceeding without asking, and broken turns
 
-**Night hours** (Agent ▸ Finishing, settings `nightHours`) run 23:00 to 07:00 on the sandbox's clock. They are on by
-default for a sandbox made since 2026-12-19, and an older one keeps them off until the owner switches them on. While
-they last, and also whenever nobody has been at the editor for 30 minutes, an agent's own question no longer parks its
-turn until morning. The guardrails' `agents.nightQuestions` decides what it gets: allowed (Comfort) is **Go with its
-pick**, the option marked "(Recommended)" or else the first, and the agent lists what it decided under "Decided while
-you slept". Queued (Secure) is **Save for morning**, where the agent finishes what does not depend on the answer and
-ends with the question. A plan the agent chose to make is approved under the first and waits under the second. A plan
-the owner asked for, permissions, held commands and cards for a named person always wait. The frozen card says **Picked
-for you** or **Saved for morning**. Someone at the editor at night is asked as usual. The moon in the Agents board's
-header begins a night now (**Good night**) until the night's end, ends it (**End night**), and switches and moves the
-hours.
+**Night hours** (Agent ▸ Finishing, settings `nightHours`) run 23:00 to 07:00 on the sandbox's clock. They are on in
+every sandbox until switched off (`nightHours.daily: false`). A file that still says `on` (written before 2026-12-20)
+reads as on, with its own hours. While they last, and also whenever nobody has been at the editor for 30 minutes, an
+agent's own question no longer parks its turn until morning. The guardrails' `agents.nightQuestions` decides what it
+gets: allowed (Comfort) is **Go with its pick**, the option marked "(Recommended)" or else the first, and the agent
+lists what it decided under "Decided while you slept". Queued (Secure) is **Save for morning**, where the agent finishes
+what does not depend on the answer and ends with the question. A plan the agent chose to make is approved under the
+first and waits under the second. A plan the owner asked for, permissions, held commands and cards for a named person
+always wait. The frozen card says **Picked for you** or **Saved for morning**. Someone at the editor at night is asked
+as usual. The moon in the Agents board's header begins a night now (**Good night**) until the night's end, ends it
+(**End night**), and switches and moves the hours.
 
 **Proceeding without asking**: the guardrails' `agents.questions` (Comfort proceeds, Secure asks) tells every turn to
 carry on with its own recommendation instead of stopping for a go-ahead, to stop only before something destructive or

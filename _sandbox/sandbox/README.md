@@ -579,9 +579,10 @@ flowchart LR
   (`system/presence.ts` `editorQuietMs`, counted from the daemon's start at the earliest), a plan the agent chose to make
   is approved and a question is answered with the option marked recommended, else the first, or with the agent's own
   judgement when it has no options (`night-answers.ts`). Under `questions: defer` a question is kept for the morning
-  instead. Permissions, held commands and plans the owner asked to review still wait. A sandbox whose settings file from
-  before 2026-12-19 never named `nightHours` keeps them off (the pin in `settings/settings-store.ts` and
-  `settings/earlier-defaults-step.ts`); one that saved them keeps what it saved.
+  instead. Permissions, held commands and plans the owner asked to review still wait. They are on in every sandbox
+  since 2026-12-20: the switch was `nightHours.on`, which every save wrote as `false` while that was the default, so it
+  became `nightHours.daily` and a stored `on` takes the new default, keeping its own hours (the contract's
+  `settings-history.ts`). An owner who switches them off after that stays off.
 - One turn: `agent/run/turn/turn-admission.ts` admits it, `turn-plan.ts` picks a runtime, it runs in the
   conversation's worktree (or the main tree, or a remote runner), and `conversations/land/land.ts` lands the result as
   uncommitted changes. When an isolated Claude Code turn is about to stop, each repository's own `turn` checks run
@@ -2015,9 +2016,10 @@ flowchart LR
 - Data retention (`retention/retention-sweep.ts`, 2026-10-13) makes `settings.retention` real, on the same clock:
   each positive `*Days` DELETES that kind of copy once it is older (nothing is archived or set aside first). Restore
   points default to 30 days, converted documents (caches) to 30 and raw command output to 14 (2026-12-19), the rest to 0;
-  zero runs nothing. A settings file that already holds a value keeps it, zero included, so a sandbox that saved its
-  retention before then still keeps both forever until its owner sets days. A document's shadow deleted that way is
-  made again when something reads it, or by the keeper's sweep after the next boot.
+  zero runs nothing. Every save wrote each key, so a stored zero from before could not tell a choice from the old
+  default: each of those three keys was renamed once (`restorePointKeepDays` 2026-10-18, `cacheKeepDays` and
+  `rawOutputKeepDays` 2026-12-20), its old zero taking the new default, and a zero saved under the new name stays. A
+  document's shadow deleted that way is made again when something reads it, or by the keeper's sweep after the next boot.
   Transcripts (`conversations/registry/transcript-retention.ts`): a conversation whose last message is past the window goes the way the archive's Empty takes it, its checkout, rows,
   history unit, runtime session files, transcript backup, pages, uploads only it named and phrase-index rows, with no
   tombstone left; one running, queued, held, asking, holding unlanded work, or the parent of a child that stays is
@@ -2531,7 +2533,7 @@ tail are kept with the `retrieve-output` command for the whole. A turn whose pro
 Text above 16,384 characters gets deduplication and a head/tail cap. Snapshots use a higher
 49,152-character trigger, preserve refs at both ends and point to `browser_find` for omitted nodes.
 Each shortened result names its original under `/history/logs/raw-output/` with a `retrieve-output`
-command. The normal raw-output retention applies (`retention.rawOutputDays`, 14 days by default). Images, non-text blocks, Bash and the structural
+command. The normal raw-output retention applies (`retention.rawOutputKeepDays`, 14 days by default). Images, non-text blocks, Bash and the structural
 `ui`, `watch`, `code` and secrets servers bypass this pass. Extension endpoints that forward their
 own HTTP transport are passed through; their stream is not rewritten. Direct external MCP URLs in
 other runtimes also bypass the daemon door. Claude’s callback still covers these tools.

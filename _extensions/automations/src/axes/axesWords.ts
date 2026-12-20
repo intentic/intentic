@@ -1,10 +1,11 @@
-import type { AutomationAxes } from "./automationAxes";
+import type { AutomationAxes } from "@intentic/sandbox-contract/schemas/automation-axes";
 import type { AutomationTarget } from "@intentic/sandbox-contract/schemas/automations";
 import { formatDateTime } from "@intentic/extension-ui/format";
 import { t } from "../i18n.js";
 
 // THE PAGE'S ONE GRAMMAR. Every row here, a saved automation or what a conversation armed on itself, is said on the same
-// three axes (axes/automationAxes.ts): when it acts, what runs when it does, how long it keeps doing so.
+// three axes (the contract's schemas/automation-axes.ts computes them): when it acts, what runs when it does, how long it
+// keeps doing so.
 // When is each kind's own sentence (its schedule, its source, its check); these are the words for the other two.
 
 /**

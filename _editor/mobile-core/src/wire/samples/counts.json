@@ -519,7 +519,7 @@
             "followOrigin": true, "backupDestination": "branch",
             "offload": { "commands": {}, "sessions": "suggest" }, "contextContinues": 0, "continueWhenNeedMet": true,
             "autoResumeOnRestart": true,
-            "nightHours": { "on": false, "from": "23:00", "to": "07:00", "questions": "decide" }, "adoptedChecks": {},
+            "nightHours": { "daily": false, "from": "23:00", "to": "07:00", "questions": "decide" }, "adoptedChecks": {},
             "rules": [], "automationFailureLimit": 0,
             "gpu": {
                 "pausedFor": "The GPU on studio reset at 14:02 (driver timeout); GPU work waits until you resume it.",
@@ -531,8 +531,8 @@
                 "transcriptDays": 0,
                 "restorePointKeepDays": 30,
                 "privacyVaultDays": 0,
-                "cacheDays": 0,
-                "rawOutputDays": 0
+                "cacheKeepDays": 0,
+                "rawOutputKeepDays": 0
             },
             "audit": { "retentionDays": 365, "recordReads": false, "forwardUrl": "", "forwardSecret": "" },
             "productAnalytics": true, "searchEngine": "brave", "recordAgentBrowsing": false,
@@ -555,7 +555,7 @@
             "followOrigin": true, "backupDestination": "branch",
             "offload": { "commands": {}, "sessions": "suggest" }, "contextContinues": 0, "continueWhenNeedMet": true,
             "autoResumeOnRestart": true,
-            "nightHours": { "on": true, "from": "23:00", "to": "07:00", "questions": "defer", "asleepSince": 1765700000000 }, "adoptedChecks": {},
+            "nightHours": { "daily": true, "from": "23:00", "to": "07:00", "questions": "defer", "asleepSince": 1765700000000 }, "adoptedChecks": {},
             "rules": [], "automationFailureLimit": 0,
             "gpu": { "shells": "all" },
             "audio": { "engine": "auto", "diarize": false },
@@ -564,8 +564,8 @@
                 "transcriptDays": 0,
                 "restorePointKeepDays": 30,
                 "privacyVaultDays": 0,
-                "cacheDays": 0,
-                "rawOutputDays": 0
+                "cacheKeepDays": 0,
+                "rawOutputKeepDays": 0
             },
             "audit": { "retentionDays": 365, "recordReads": false, "forwardUrl": "", "forwardSecret": "" },
             "productAnalytics": true, "searchEngine": "brave", "recordAgentBrowsing": false,

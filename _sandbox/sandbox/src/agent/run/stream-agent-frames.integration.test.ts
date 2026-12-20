@@ -45,7 +45,7 @@ const turnServices = (
             logger,
             git: { sync: async () => ({ status: "current" }) },
             // These frames are independent of the test host's workspace layout.
-            sandboxSettings: { get: async () => SandboxSettingsSchema.parse({ workspaceMap: false, nightHours: { on: false } }) },
+            sandboxSettings: { get: async () => SandboxSettingsSchema.parse({ workspaceMap: false, nightHours: { daily: false } }) },
             agent,
             ...notedFleet((conversationId, event) => {
                 if (RESUME_EVENTS.has(event.kind)) {

@@ -14,14 +14,11 @@ import { useAccessProfiles } from "../../../../models/sandbox/access/useAccessPr
 import { useServices } from "../profiles/useServices";
 import ProfileAnswers from "../profiles/ProfileAnswers.vue";
 import { useRoles } from "../../../../models/sandbox/roles/useRoles";
-import DetailSwitch from "../../../../parts/sandbox/DetailSwitch.vue";
-import { useDetailLevel } from "../../../../parts/sandbox/detailLevel";
 
 // ACCESS ▸ SHARED ACCESS: the access several holders share, named once (stored as access profiles,
 // schemas/access-profiles.ts). People, bots and roles hold one; each row says what its people do and who holds it, and
-// opens on its answers, Simple or Advanced as every access editor here is (one choice, `access`).
+// opens on its answers, Simple or Advanced as the Access page's one switch draws it (SandboxAccess.vue).
 const t = useT();
-const level = useDetailLevel(`access`);
 // Whoever runs people and access writes the sandbox's profiles; below Full access, never the one their own access comes
 // from, which the daemon refuses (access-profiles.routes.ts), since that would let them widen it.
 const { holds, tier } = useAccess();
@@ -151,7 +148,7 @@ const destroy = async (id: string): Promise<void> => {
                 <form class="flex flex-col gap-4" @submit.prevent="submit">
                     <div class="flex flex-wrap items-center gap-2">
                         <strong class="mr-auto text-sm">{{ existing ? name || draft.id : t(`sandbox.accessProfiles.add`) }}</strong
-                        ><DetailSwitch v-model="level" :label="t(`sandbox.accessProfiles.title`)" /><Button :label="t(`ui.action.cancel`)" size="small" tier="quiet" :disabled="busy" @click="draft = undefined" /><Button
+                        ><Button :label="t(`ui.action.cancel`)" size="small" tier="quiet" :disabled="busy" @click="draft = undefined" /><Button
                             tier="accent"
                             v-if="!readonly"
                             type="submit"
@@ -176,9 +173,7 @@ const destroy = async (id: string): Promise<void> => {
                     <ProfileAnswers
                         :profile="draft"
                         :disabled="readonly || busy"
-                        :advanced="level === `advanced`"
                         @change="draft = $event"
-                        @advance="level = `advanced`"
                     />
                     <p v-if="!valid && !readonly && !nameTaken && name !== ``" class="text-sm text-warning">{{ t(`sandbox.accessProfiles.incomplete`) }}</p>
                 </form>

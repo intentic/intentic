@@ -9,7 +9,7 @@ import { useAccessRequests } from "../../../../client/sandbox/access/accessReque
 
 const emit = defineEmits<{
     /** Open this person's panel, to grant what they asked for. */
-    review: [email: string];
+    review: [request: AccessRequest];
 }>();
 
 const { requests, dismiss } = useAccessRequests(true);
@@ -45,7 +45,7 @@ const dismissOne = async (email: string): Promise<void> => {
                 <span class="break-all">{{ request.email }}</span>
             </template>
             <template #control>
-                <Button size="small" tier="quiet" :label="t(`sandbox.accessRequests.review`)" @click="emit(`review`, request.email)" />
+                <Button size="small" tier="quiet" :label="t(`sandbox.accessRequests.review`)" @click="emit(`review`, request)" />
                 <Button
                     size="small"
                     tier="quiet"

@@ -38,8 +38,8 @@ export const PUBLIC_OFFICE_RETENTION: RetentionSettings = {
     transcriptDays: 90,
     restorePointKeepDays: 30,
     privacyVaultDays: 90,
-    cacheDays: 30,
-    rawOutputDays: 30,
+    cacheKeepDays: 30,
+    rawOutputKeepDays: 30,
 };
 
 // Every outward action the action rules gate: the ones the enabled extensions declare (capabilities/broker/outward-actions.ts).
@@ -83,7 +83,8 @@ interface PresetEntry {
 }
 
 // The item's id is its measure's name, kept when the setting under it is renamed: an id is what an applied preset, a
-// pin's drift and the page's words are filed under (restore points' is still `retention.restorePointDays`).
+// pin's drift and the page's words are filed under (restore points' is still `retention.restorePointDays`, converted
+// documents' and raw output's `retention.cacheDays` and `retention.rawOutputDays`).
 const retentionEntry = (key: keyof RetentionSettings, id = `retention.${key}`): PresetEntry => ({
     id,
     group: "retention",
@@ -176,8 +177,8 @@ const LEADING: readonly PresetEntry[] = [
     retentionEntry("transcriptDays"),
     retentionEntry("restorePointKeepDays", "retention.restorePointDays"),
     retentionEntry("privacyVaultDays"),
-    retentionEntry("cacheDays"),
-    retentionEntry("rawOutputDays"),
+    retentionEntry("cacheKeepDays", "retention.cacheDays"),
+    retentionEntry("rawOutputKeepDays", "retention.rawOutputDays"),
     {
         id: "audit.retentionDays",
         group: "audit",

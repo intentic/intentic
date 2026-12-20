@@ -19,6 +19,12 @@ packages:
   - "_site/*"
   - "_tools/*"
 
+# EVERY WORKSPACE DEPENDENCY IS INSTALLED AS A COPY under node_modules/.pnpm, not a link to its folder. Deliberately:
+# `pnpm deploy` (without `--legacy`), which builds the image's and the platform's production trees, needs it, and a
+# copy resolves its peers (vue, typescript) from the dependent that installed it, one copy per set. A copy does not
+# follow its source: pnpm refreshes it only after the scripts named below, and _tools/scripts/build/injected-copies.mjs
+# does the rest (after emit-declarations, before `suites` runs a package's tests, after a land). Its README section
+# "Installed copies of the workspace packages" (_tools/scripts/README.md) says why that matters.
 injectWorkspacePackages: true
 
 # EVERY `build` TASK IS ALSO A PNPM LINKING PASS, and turbo runs a dozen of them at once. After a script named

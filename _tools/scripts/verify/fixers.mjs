@@ -149,11 +149,13 @@ export const DERIVED = [
     // after a land did, and half a week's conversations found it stale and rebuilt their own (dist-rebuild.mjs says how
     // many). Writes nothing git tracks (`tracked: false`), so it never shows among what a land's fixers wrote, and the
     // sandbox runs it after the repo lock is released: a rebuild of a shared package takes tens of seconds, and every
-    // Stage and Commit pressed after a land used to queue behind it.
+    // Stage and Commit pressed after a land used to queue behind it. The same run brings pnpm's installed copies of the
+    // packages to the landed source (injected-copies.mjs), so it wants whatever a copy carries that a dependent reads: any
+    // file under `src/`, the manifest, and a file at a package's root (an extension's manifest, the kit's `names.mjs`).
     {
         id: "dist",
         tracked: false,
-        wants: (_root, path) => /^_[\w-]+\/[\w-]+\/src\/.+\.(?:ts|mts|vue)$/u.test(path) && !/\.test\.[mc]?ts$/u.test(path),
+        wants: (_root, path) => /^_[\w-]+\/[\w-]+\/(?:src\/.+|[^/]+\.(?:json|mjs|mts))$/u.test(path) && !/\.test\.[mc]?ts$/u.test(path),
         cwd: ".",
         argv: [process.execPath, "_tools/scripts/build/dist-rebuild.mjs"],
         writes: [],

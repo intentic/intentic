@@ -36,6 +36,10 @@ export const EXTENSION_WIRE = [
     "@intentic/sandbox-contract/schemas/agent",
     "@intentic/sandbox-contract/schemas/agents",
     "@intentic/sandbox-contract/schemas/approvals",
+    // (2026-12-20, 2.84.0) Every kind of work that starts by itself read on three axes, When / Runs / Lasts
+    // (`automationAxes`, `conditionWatchAxes`, `LOOP_AXES`), beside the schemas it reads, so the automations extension
+    // reads them rather than computing its own.
+    "@intentic/sandbox-contract/schemas/automation-axes",
     // (2026-12-16, 2.76.0) A whole-record save checked against the revision it was made from, and what a stale one is
     // refused with, so the automations extension saves a setting onto the copy the daemon holds rather than over it.
     "@intentic/sandbox-contract/schemas/automation-revisions",

@@ -5,9 +5,10 @@ import { type IconName, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { roleBoundsWords } from "../../../../models/sandbox/roles/roleBounds";
+import { useOpenAdvanced } from "../../../../parts/sandbox/pageDetail";
 
 // What an access may spend, said in Simple under its answers: its connections and secrets, its AI accounts and its tools,
-// each by the glyph it has in Advanced and each a press that opens Advanced, where it is changed. `undefined` or `all`
+// each by the glyph it has in Advanced and each a press that turns the page to Advanced, where it is changed. `undefined` or `all`
 // is every one. Tools are left out where an access has no ceiling to say (a person's own answers hold none).
 
 const { credentials, aiAccounts, tools, toolsShown = true } = defineProps<{
@@ -16,8 +17,8 @@ const { credentials, aiAccounts, tools, toolsShown = true } = defineProps<{
     tools?: ToolCeiling | undefined;
     toolsShown?: boolean;
 }>();
-const emit = defineEmits<{ advance: [] }>();
 const t = useT();
+const openAdvanced = useOpenAdvanced();
 
 const limits = computed<{ key: string; icon: IconName; text: string }[]>(() => {
     const reach = credentials === undefined || credentials === `all` ? undefined : credentials.capabilities.length + credentials.secrets.length;
@@ -54,7 +55,7 @@ const limits = computed<{ key: string; icon: IconName; text: string }[]>(() => {
             type="button"
             :class="ui.textButton({ tone: `quiet` }, `h-auto py-0`)"
             :data-spend="limit.key"
-            @click="emit(`advance`)"
+            @click="openAdvanced"
         >
             <Icon :name="limit.icon" class="text-2xs" />{{ limit.text }}
         </button>

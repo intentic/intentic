@@ -29,7 +29,7 @@ export const boardNight = (settings: NightSettings, at: number): BoardNight => {
     const hours = settings.nightHours;
     // An unset zone is UTC, as the daemon reads it.
     const zone = asZone(settings.timezone) ?? UTC;
-    if (hours.on && withinNight(hours, zone, at)) {
+    if (hours.daily && withinNight(hours, zone, at)) {
         return { kind: `hours`, until: morningAfter(hours, zone, at) };
     }
     const byHand = nightByHandUntil(hours, zone, at);
@@ -60,7 +60,7 @@ export const nightTip = (night: BoardNight, settings: NightSettings, reader: Zon
     const hours = settings.nightHours;
     const zone = nightZoneName(settings, reader);
     const span = zone === undefined ? nightSpanLabel(hours) : `${nightSpanLabel(hours)} · ${zone}`;
-    const every = { label: t(`agents.boardNight.everyNight`), value: hours.on ? span : t(`agents.boardNight.off`) };
+    const every = { label: t(`agents.boardNight.everyNight`), value: hours.daily ? span : t(`agents.boardNight.off`) };
     if (night.kind === `day`) {
         return { title: t(`agents.boardNight.tipTitle`), rows: [every], note: t(`agents.boardNight.tipNote`) };
     }

@@ -1,11 +1,11 @@
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
-import { type AutomationAxes, conditionWatchAxes, LOOP_AXES } from "../axes/automationAxes";
+import { type AutomationAxes, conditionWatchAxes, LOOP_AXES } from "@intentic/sandbox-contract/schemas/automation-axes";
 
 // WHAT CONVERSATIONS ARMED ON THEMSELVES, as the Automations page lists it beside the saved automations: the condition
 // watches an agent armed with `mcp__watch__start` and the loops `agents loop` (or a composer's loop badge) drives. Each
-// is an automation of its own conversation (axes/automationAxes.ts), read off the board's own list, since
-// both live on their conversation and nowhere else. Neither is switched on or off: a watch is stopped, and a loop told
-// its round in flight is the last.
+// is an automation of its own conversation (the contract's schemas/automation-axes.ts), read off the board's own list,
+// since both live on their conversation and nowhere else. Neither is switched on or off: a watch is stopped, and a loop
+// told its round in flight is the last.
 
 interface Of {
     // Stable across reads, for the row's key and the search.

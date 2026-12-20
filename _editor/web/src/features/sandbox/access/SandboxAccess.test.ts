@@ -186,8 +186,9 @@ jest.mock(`./useStandingGrants`, () => ({
 const quietGroup = { default: { render: () => null } };
 jest.mock(`../ai-literacy/AiLiteracySettings.vue`, () => quietGroup);
 
-// Most tests here are about a picker Simple keeps folded away, so the page opens on Advanced; one test switches back.
-storeJson(`intentic:agent-tools-detail`, { access: `advanced` });
+// Most tests here are about a picker Simple keeps folded away, so the page opens on Advanced; the page's own tests switch
+// back and leave it Advanced again.
+storeJson(`intentic:agent-tools-detail`, { "page:access": `advanced` });
 
 const { default: SandboxAccess } = await import("./SandboxAccess.vue");
 const { setDaemonRoutes } = await import("../../../client/sandbox/useDaemonRoutes");
@@ -1400,6 +1401,9 @@ it(`keeps a People & access holder's own panel and a Full access person's read-o
 
 /* SIMPLE | ADVANCED: one switch for the page, kept for the next visit. */
 
+// The page's one switch, drawn by the page itself where no hub draws it beside the title.
+const pageSwitch = (): HTMLElement | null => document.body.querySelector(`[data-detail-switch="page"]`);
+
 // Simple keeps who sees which folders and whether they run agents; what their agents spend folds into one line, and a
 // press on it opens Advanced where it is picked. Switching saves nothing: it is how the panel is drawn, not an answer.
 it(`folds what a person's agents spend into a line in Simple, and opens Advanced from it`, async () => {
@@ -1407,7 +1411,8 @@ it(`folds what a person's agents spend into a line in Simple, and opens Advanced
     mount();
     await settle();
     await openPerson(`guest@example.com`);
-    await tab(`Simple`, panel() ?? undefined);
+    expect(panel()?.querySelector(`[data-detail-switch]`)).toBeNull();
+    await tab(`Simple`);
     expect(part(`Folders`)).toBeDefined();
     expect(part(`Can edit by hand`)).toBeUndefined();
     expect(part(`Connections and secrets`)).toBeUndefined();
@@ -1418,6 +1423,46 @@ it(`folds what a person's agents spend into a line in Simple, and opens Advanced
     await settle();
     expect(part(`Connections and secrets`)).toBeDefined();
     expect(part(`Can edit by hand`)).toBeDefined();
+    expect(pageSwitch()?.querySelector(`[aria-selected="true"]`)?.textContent?.trim()).toBe(`Advanced`);
     await autosaved();
     expect(grantsSent()).toEqual([]);
+});
+
+// Only the two editors have an Advanced side: the switch is offered on People and Shared access, not on a part drawn the
+// same either way.
+it(`offers the page's switch only on the parts it changes`, async () => {
+    mount();
+    await settle();
+    expect(pageSwitch()).not.toBeNull();
+    await openPart(`Bots`);
+    expect(pageSwitch()).toBeNull();
+    await openPart(`Sign-in`);
+    expect(pageSwitch()).toBeNull();
+    await openPart(`Shared access`);
+    expect(pageSwitch()).not.toBeNull();
+});
+
+// A request for AI accounts is reviewed on the person's AI accounts, which only Advanced draws: an address naming that
+// card opens the page Advanced for the visit, and leaves Simple stored for the next one.
+it(`opens Advanced for the visit when the address names a card only Advanced draws`, async () => {
+    withMember(`collaborator`);
+    mount();
+    await settle();
+    await tab(`Simple`);
+    app?.unmount();
+    document.body.innerHTML = ``;
+
+    await mountAt(`/?open=guest%40example.com#setting-access-person-ai-accounts`);
+    await openPerson(`guest@example.com`);
+    expect(panel()?.querySelector(`[data-setting="access-person-ai-accounts"]`)).not.toBeNull();
+    expect(panel()?.querySelector(`[data-setting="access-person-edit"]`)).not.toBeNull();
+    app?.unmount();
+    document.body.innerHTML = ``;
+
+    mount();
+    await settle();
+    await openPerson(`guest@example.com`);
+    expect(part(`Can edit by hand`)).toBeUndefined();
+    await tab(`Advanced`);
+    expect(panel()?.querySelector(`[data-setting="access-person-edit"]`)).not.toBeNull();
 });

@@ -55,7 +55,7 @@ const night = computed(() => {
     if (hours === undefined) {
         return undefined;
     }
-    if (!hours.on) {
+    if (!hours.daily) {
         return t(`sandbox.agentFromAnswers.nightOff`);
     }
     const key = nightQuestions.answer.value === `defer` ? `sandbox.agentFromAnswers.nightDefer` : `sandbox.agentFromAnswers.nightDecide`;

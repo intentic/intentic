@@ -16,7 +16,7 @@ import { fileSandboxSettingsStore, settingsDocument } from "./settings-store.js"
 // that way. Adding a pin means adding the release it shipped after here, which the type below makes a compile error to
 // forget.
 type PinnedKey = Extract<(typeof settingsDocument.history)[number], { kind: "pinDefault" }>["key"];
-const SHIPPED_AFTER = { workspaceMap: "1.394.0", nightHours: "1.461.0" } as const satisfies Record<PinnedKey, string>;
+const SHIPPED_AFTER = { workspaceMap: "1.394.0" } as const satisfies Record<PinnedKey, string>;
 
 const pinned = settingsDocument.history.flatMap((conversion) => (conversion.kind === "pinDefault" ? [{ key: conversion.key, old: conversion.value }] : []));
 const current: Record<string, unknown> = SandboxSettingsSchema.parse({});

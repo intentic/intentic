@@ -6,6 +6,7 @@ import { computed } from "vue";
 import { useAccessRequests } from "../../client/sandbox/access/accessRequest";
 import { here, page } from "../../lib/routes/links";
 import { useAgents } from "../../models/fleet/useAgents";
+import { accessReviewPath } from "../../models/sandbox/sandboxNav";
 import { navigation } from "../../workbench/navigation/navigation";
 import { useOperation } from "../../workbench/operations/operations";
 import ChatDockRow from "../chat/panel/dock/ChatDockRow.vue";
@@ -56,7 +57,7 @@ const dismissRequest = (): void => {
 const reviewAt = computed(() => {
     const { item } = props;
     if (item.source === `access`) {
-        return here(page.sandboxSettings(`access`, { query: { section: `people`, open: item.request.email } }));
+        return accessReviewPath(item.request.email, item.request.want);
     }
     return item.source === `install` ? here(page.sandboxSettings(`extensions`, { query: { ext: item.extension.id } })) : undefined;
 });

@@ -353,6 +353,69 @@ describe(`restore points' retention, renamed so a stored zero is the owner's own
     });
 });
 
+describe(`converted documents and raw command output, renamed so a stored zero takes the new defaults (2026-12-20)`, () => {
+    const read = (retention: Record<string, unknown>) => {
+        const converted = convertDocument(SETTINGS_HISTORY, `object`, { retention: { transcriptDays: 7, ...retention } }, true);
+        return { retention: SandboxSettingsSchema.parse(converted.value).retention, stored: converted.value, changes: converted.changes };
+    };
+
+    test(`an earlier release's stored zero, which every save wrote, takes 30 and 14 days`, () => {
+        const { retention, stored, changes } = read({ cacheDays: 0, rawOutputDays: 0 });
+        expect(retention).toMatchObject({ transcriptDays: 7, cacheKeepDays: 30, rawOutputKeepDays: 14 });
+        expect(stored).toEqual({ retention: { transcriptDays: 7, cacheKeepDays: 30, rawOutputKeepDays: 14 } });
+        expect(changes.map((change) => change.conversion)).toEqual([
+            `carries cacheDays into cacheKeepDays, a stored zero taking the 30-day default`,
+            `carries rawOutputDays into rawOutputKeepDays, a stored zero taking the 14-day default`,
+        ]);
+    });
+
+    test(`a positive choice carries over`, () => {
+        expect(read({ cacheDays: 90, rawOutputDays: 3 }).retention).toMatchObject({ cacheKeepDays: 90, rawOutputKeepDays: 3 });
+    });
+
+    test(`a zero stored under the new keys is the owner's own, kept forever, and read again changes nothing`, () => {
+        const { retention, changes } = read({ cacheKeepDays: 0, rawOutputKeepDays: 0 });
+        expect(retention).toMatchObject({ cacheKeepDays: 0, rawOutputKeepDays: 0 });
+        expect(changes).toEqual([]);
+    });
+
+    test(`a file naming both keeps the new one`, () => {
+        expect(read({ cacheDays: 0, cacheKeepDays: 5 }).retention.cacheKeepDays).toBe(5);
+    });
+});
+
+// Night hours on for every sandbox (2026-12-20): every save wrote the switch, so a stored `on` cannot tell the owner's off
+// from the old default. It is retired into `daily`, which takes the new default whatever `on` said, with the hours kept.
+describe(`night hours' switch, renamed so every sandbox takes the new default`, () => {
+    const read = (nightHours: Record<string, unknown>) => {
+        const converted = convertDocument(SETTINGS_HISTORY, `object`, { nightHours }, true);
+        return { hours: SandboxSettingsSchema.parse(converted.value).nightHours, stored: converted.value, changes: converted.changes };
+    };
+
+    test(`the off every save wrote turns on`, () => {
+        const { hours, stored, changes } = read({ on: false, from: `23:00`, to: `07:00`, questions: `decide` });
+        expect(hours).toEqual({ daily: true, from: `23:00`, to: `07:00`, questions: `decide` });
+        expect(stored).toEqual({ nightHours: { daily: true, from: `23:00`, to: `07:00`, questions: `decide` } });
+        expect(changes.map((change) => change.at)).toEqual([`nightHours`]);
+    });
+
+    test(`hours of the owner's own turn on and stay as they were`, () => {
+        const { hours } = read({ on: false, from: `21:30`, to: `06:15`, questions: `defer`, asleepSince: 1_765_700_000_000 });
+        expect(hours).toEqual({ daily: true, from: `21:30`, to: `06:15`, questions: `defer`, asleepSince: 1_765_700_000_000 });
+        expect(read({ on: true, from: `22:00` }).hours).toMatchObject({ daily: true, from: `22:00` });
+    });
+
+    test(`an off stored under the new key is the owner's own, and read again changes nothing`, () => {
+        const { hours, changes } = read({ daily: false, from: `23:00`, to: `07:00`, questions: `decide` });
+        expect(hours.daily).toBe(false);
+        expect(changes).toEqual([]);
+    });
+
+    test(`a value naming both keeps the new one`, () => {
+        expect(read({ on: true, daily: false }).hours.daily).toBe(false);
+    });
+});
+
 describe(`default job setups`, () => {
     const sources = [{ provider: `claude`, ready: true, models: [`claude-haiku-4-5`, `claude-sonnet-5`, `claude-opus-5`] }] as const;
 

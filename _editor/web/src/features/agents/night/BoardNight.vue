@@ -136,8 +136,8 @@ const toHours = (): void => {
                         </span>
                         <ToggleSwitch
                             class="ui-switch-sm"
-                            :model-value="settings.nightHours.on"
-                            @update:model-value="(on: boolean) => patchHours({ on })"
+                            :model-value="settings.nightHours.daily"
+                            @update:model-value="(daily: boolean) => patchHours({ daily })"
                         />
                     </label>
                     <NightRange :hours="settings.nightHours" @change="patchHours" />

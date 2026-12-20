@@ -25,18 +25,18 @@ const ask = (options: readonly string[], multiSelect = false, question = "Which 
 });
 
 test("in force only when switched on, inside the window, and with nobody at the editor", () => {
-    const on = settingsWith({ on: true });
+    const on = settingsWith({ daily: true });
     expect(nightNow(on, [], THREE_AM)).toEqual({ questions: "decide", until: "07:00" });
     // Somebody up at 3 a.m. and at a screen is asked as on any evening.
     expect(nightNow(on, ["owner@corp.com"], THREE_AM)).toBeUndefined();
     expect(nightNow(on, [], NOON)).toBeUndefined();
-    expect(nightNow(settingsWith({ on: false }), [], THREE_AM)).toBeUndefined();
+    expect(nightNow(settingsWith({ daily: false }), [], THREE_AM)).toBeUndefined();
     expect(nightNow(undefined, [], THREE_AM)).toBeUndefined();
 });
 
 test("a night begun by hand is night until the next morning, hours switched on or not, and the editor rule still holds", () => {
     const earlyNight = Date.parse("2026-11-04T21:10:00Z");
-    const byHand = settingsWith({ on: false, questions: "defer", asleepSince: earlyNight });
+    const byHand = settingsWith({ daily: false, questions: "defer", asleepSince: earlyNight });
     expect(nightNow(byHand, [], Date.parse("2026-11-04T21:30:00Z"))).toEqual({ questions: "defer", until: "07:00" });
     expect(nightNow(byHand, [], THREE_AM)).toEqual({ questions: "defer", until: "07:00" });
     // Said good night and lingered at the chat: still asked.
@@ -47,7 +47,7 @@ test("a night begun by hand is night until the next morning, hours switched on o
 });
 
 test("read on the sandbox's clock: 03:00 UTC is 04:00 in Warsaw, still night; 06:30 UTC is morning there", () => {
-    const warsaw = settingsWith({ on: true, questions: "defer" }, "Europe/Warsaw");
+    const warsaw = settingsWith({ daily: true, questions: "defer" }, "Europe/Warsaw");
     expect(nightNow(warsaw, [], THREE_AM)).toEqual({ questions: "defer", until: "07:00" });
     expect(nightNow(warsaw, [], Date.parse("2026-11-05T06:30:00Z"))).toBeUndefined();
 });
@@ -56,7 +56,7 @@ test("read on the sandbox's clock: 03:00 UTC is 04:00 in Warsaw, still night; 06
 const reads = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
 
 test("the clock answers from its last read, and a saved change is the one the next card gets", async () => {
-    let stored = settingsWith({ on: false });
+    let stored = settingsWith({ daily: false });
     const listeners: (() => void)[] = [];
     const clock = nightClock({
         read: () => Promise.resolve(stored),
@@ -70,13 +70,13 @@ test("the clock answers from its last read, and a saved change is the one the ne
     // Nothing read yet: nothing is answered for anyone on a guess.
     expect(clock.now()).toBeUndefined();
     // A save heard while the first read is still on its way is read again after it, never lost behind it.
-    stored = settingsWith({ on: true });
+    stored = settingsWith({ daily: true });
     for (const listener of listeners) {
         listener();
     }
     await reads();
     expect(clock.now()).toEqual(DECIDE);
-    stored = settingsWith({ on: false });
+    stored = settingsWith({ daily: false });
     for (const listener of listeners) {
         listener();
     }
@@ -90,7 +90,7 @@ test("the clock tells its listeners after a saved change is read, when somebody 
         // 22:00 on the sandbox's clock (UTC), an hour before the window opens.
         let at = Date.parse("2026-11-04T22:00:00Z");
         jest.setSystemTime(at);
-        let stored = settingsWith({ on: false });
+        let stored = settingsWith({ daily: false });
         const sets: (() => void)[] = [];
         const presence: (() => void)[] = [];
         let atEditor: string[] = ["Ann"];
@@ -116,7 +116,7 @@ test("the clock tells its listeners after a saved change is read, when somebody 
         // Off: nothing on the clock is armed, however long the evening.
         expect(jest.getTimerCount()).toBe(0);
         const afterRead = told;
-        stored = settingsWith({ on: true });
+        stored = settingsWith({ daily: true });
         for (const listener of sets) {
             listener();
         }
@@ -194,14 +194,14 @@ describe("nobody at the editor for half an hour", () => {
     const AWAY: NightNow = { questions: "decide", until: "07:00", away: true };
 
     test("is night under the same switch, by day as by night, and ends with anybody at the editor", () => {
-        const on = settingsWith({ on: true });
+        const on = settingsWith({ daily: true });
         expect(nightNow(on, [], NOON, HALF_HOUR)).toEqual({ questions: "decide", until: "07:00", away: true });
         expect(nightNow(on, [], NOON, HALF_HOUR - 1)).toBeUndefined();
         expect(nightNow(on, ["owner@corp.com"], NOON, 5 * HALF_HOUR)).toBeUndefined();
-        expect(nightNow(settingsWith({ on: false }), [], NOON, 5 * HALF_HOUR)).toBeUndefined();
+        expect(nightNow(settingsWith({ daily: false }), [], NOON, 5 * HALF_HOUR)).toBeUndefined();
         // Inside the window the hours' own morning is what the night ends at.
         expect(nightNow(on, [], THREE_AM, 5 * HALF_HOUR)).toEqual({ questions: "decide", until: "07:00" });
-        expect(nightNow(settingsWith({ on: true, questions: "defer" }), [], NOON, HALF_HOUR)).toEqual({ questions: "defer", until: "07:00", away: true });
+        expect(nightNow(settingsWith({ daily: true, questions: "defer" }), [], NOON, HALF_HOUR)).toEqual({ questions: "defer", until: "07:00", away: true });
     });
 
     test("is told to the agent in words that say what it is, and wait for the owner's return", () => {
@@ -233,7 +233,7 @@ describe("nobody at the editor for half an hour", () => {
             jest.setSystemTime(at);
             const left = at;
             const clock = nightClock({
-                read: () => Promise.resolve(settingsWith({ on: true })),
+                read: () => Promise.resolve(settingsWith({ daily: true })),
                 onSet: () => () => undefined,
                 atEditor: () => [],
                 quietMs: () => at - left,

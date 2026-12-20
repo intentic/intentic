@@ -116,8 +116,6 @@ test("settings a withdrawn rule once made unreadable read again, the rule gone a
         { document: settingsDocument.path, change: "renames personaRouting to roleRouting" },
         // A file from before the project map turned on for new sandboxes (2026-11-04) keeps it off.
         { document: settingsDocument.path, change: "keeps the earlier default for workspaceMap" },
-        // And from before night hours turned on by default (2026-12-19).
-        { document: settingsDocument.path, change: "keeps the earlier default for nightHours" },
         { document: settingsDocument.path, change: "converts personaRouting from its old values", detail: '"suggest" became true' },
     ]);
     // The boot leaves the bytes to the store, whose next save writes today's shape.
@@ -332,9 +330,9 @@ test("the retired projects host's folder registry is deleted, and nothing else i
     expect((await converge(roots, [], [projectsHostLeftoversStep])).plan?.steps ?? []).toEqual([]);
 });
 
-// New sandboxes start shielded and handed the project map (2026-11-04), and with night hours on (2026-12-19). A workspace
-// a release from before ran and that never saved either file has the old values written down once; a new one, or one
-// that saved its own, is left be.
+// New sandboxes start shielded and handed the project map (2026-11-04). A workspace a release from before ran and that
+// never saved either file has the old values written down once; a new one, or one that saved its own, is left be. Night
+// hours are on in all of them (2026-12-20), the off this step wrote for one release (2026-12-19) included.
 describe("the defaults a sandbox from before 2026-11 ran on", () => {
     const stamped = async (version: string | undefined): Promise<{ roots: StateRoots; settings: string; privacy: string }> => {
         const roots = await volumes();
@@ -346,19 +344,18 @@ describe("the defaults a sandbox from before 2026-11 ran on", () => {
         return { roots, settings, privacy: join(roots.auth, privacyShieldDocument.path) };
     };
 
-    test("an older sandbox that never saved them keeps the shield, the project map and night hours off", async () => {
+    test("an older sandbox that never saved them keeps the shield and the project map off", async () => {
         const { roots, settings, privacy } = await stamped("1.394.0");
 
         const outcome = await converge(roots, [], [earlierDefaultsStep]);
 
         expect(outcome.plan?.steps).toEqual([
             { document: "earlier-defaults-2026-11", change: "keeps the project map off" },
-            { document: "earlier-defaults-2026-11", change: "keeps night hours off" },
             { document: "earlier-defaults-2026-11", change: "keeps the privacy shield off" },
         ]);
         const saved = await fileSandboxSettingsStore(settings).get();
         expect(saved.workspaceMap).toBe(false);
-        expect(saved.nightHours.on).toBe(false);
+        expect(saved.nightHours.daily).toBe(true);
         expect((await filePrivacyPolicy(privacy).get()).mode).toBe("off");
         // Written down, so the stamp moving to this release changes nothing at the next boot.
         await commitState(roots);
@@ -366,16 +363,17 @@ describe("the defaults a sandbox from before 2026-11 ran on", () => {
         expect((await converge(roots, [], [earlierDefaultsStep])).plan?.steps ?? []).toEqual([]);
     });
 
-    test("a sandbox from between the two changes gets the project map and only keeps night hours off", async () => {
-        const { roots, settings, privacy } = await stamped("1.400.0");
+    test("the night hours off this step wrote for one release turn on, the file's hours kept", async () => {
+        const { roots, settings } = await stamped("1.463.0");
+        await put(settings, { workspaceMap: true, nightHours: { on: false, from: "22:30", to: "07:00", questions: "decide" } });
 
-        const outcome = await converge(roots, [], [earlierDefaultsStep]);
+        const outcome = await converge(roots, [settingsDocument], [earlierDefaultsStep]);
 
-        expect(outcome.plan?.steps).toEqual([{ document: "earlier-defaults-2026-11", change: "keeps night hours off" }]);
-        const saved = await fileSandboxSettingsStore(settings).get();
-        expect(saved.workspaceMap).toBe(true);
-        expect(saved.nightHours.on).toBe(false);
-        expect((await filePrivacyPolicy(privacy).get()).mode).toBe("on");
+        expect(outcome.plan?.steps ?? []).toEqual([]);
+        expect(outcome.plan?.converts).toEqual([
+            { document: settingsDocument.path, change: "carries on into daily, a stored value taking the new default (on) and keeping its hours" },
+        ]);
+        expect((await fileSandboxSettingsStore(settings).get()).nightHours).toEqual({ daily: true, from: "22:30", to: "07:00", questions: "decide" });
     });
 
     test("what an older sandbox saved is never written over", async () => {
@@ -393,7 +391,7 @@ describe("the defaults a sandbox from before 2026-11 ran on", () => {
     test.each([
         ["a first boot", undefined],
         ["a sandbox only a dev build ran", "0.0.0"],
-        ["a sandbox made by a release with the new defaults", "1.462.0"],
+        ["a sandbox made by a release with the new defaults", "1.395.0"],
     ])("%s starts shielded, with the project map and night hours", async (_name, version) => {
         const { roots, settings, privacy } = await stamped(version);
 
@@ -402,7 +400,7 @@ describe("the defaults a sandbox from before 2026-11 ran on", () => {
         expect(outcome.plan?.steps ?? []).toEqual([]);
         const saved = await fileSandboxSettingsStore(settings).get();
         expect(saved.workspaceMap).toBe(true);
-        expect(saved.nightHours.on).toBe(true);
+        expect(saved.nightHours.daily).toBe(true);
         expect((await filePrivacyPolicy(privacy).get()).mode).toBe("on");
     });
 });

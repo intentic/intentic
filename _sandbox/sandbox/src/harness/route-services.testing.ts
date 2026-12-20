@@ -236,7 +236,7 @@ export const services = (overrides: ServiceOverrides = {}): Services => {
         runnerParent: {},
         // Schema's own defaults: parsing an empty object is exactly what an unwritten settings file reads as.
         sandboxSettings: unstubbed("sandboxSettings", {
-            get: async () => SandboxSettingsSchema.parse({ nightHours: { on: false } }),
+            get: async () => SandboxSettingsSchema.parse({ nightHours: { daily: false } }),
             set: async () => {},
             ...sandboxSettings,
         }),

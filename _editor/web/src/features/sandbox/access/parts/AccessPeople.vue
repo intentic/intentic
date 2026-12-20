@@ -3,6 +3,7 @@ import PersonCardSkeleton from "./PersonCardSkeleton.vue";
 import AccessRequests from "./AccessRequests.vue";
 import AccessConversations from "./AccessConversations.vue";
 import type { InviteRecord } from "@intentic/api-contract";
+import type { AccessRequest } from "@intentic/sandbox-contract/schemas/members";
 import {
     Avatar,
     Await,
@@ -24,6 +25,7 @@ import { useAccess } from "../../../../client/sandbox/access/useAccess";
 import { useAuth } from "../../../../client/auth/useAuth";
 import { useTier } from "../../../../client/sandbox/useTier";
 import { identityHue } from "../../../../lib/identityHue";
+import { accessWantHash } from "../../../../models/sandbox/sandboxNav";
 import { presenceActivity, presenceOthers } from "../../../../workbench/presence/usePresence";
 import AiLiteracySettings from "../../ai-literacy/AiLiteracySettings.vue";
 import { type AccessDraft, accessWord, draftOf, newPerson } from "../accessGrant";
@@ -133,11 +135,24 @@ watch(
     },
     { immediate: true },
 );
+// A review that lands on a card writes the address itself, the card's anchor with it (`review`).
+let reviewed: string | undefined;
 watch(selected, (email) => {
-    if (email !== open) {
+    if (email !== open && email !== reviewed) {
         void router.replace({ query: { ...route.query, open: email } });
     }
+    reviewed = undefined;
 });
+// A request's Review opens the person who asked. One for what only Advanced draws (editing by hand, AI accounts) lands
+// on that card, which opens the page Advanced for the visit, as Review in Asks does (sandboxNav.ts `accessReviewPath`).
+const review = (request: AccessRequest): void => {
+    const hash = accessWantHash(request.want);
+    if (hash !== ``) {
+        reviewed = request.email;
+        void router.replace({ query: { ...route.query, open: request.email }, hash });
+    }
+    selected.value = request.email;
+};
 
 // Adding an address immediately sends a view-only invite, with no agents or spending authority.
 // Further access is granted through the person's panel.
@@ -222,7 +237,7 @@ watch(
     <div class="flex flex-col gap-6">
         <!-- What people have asked for, above who they are, at the page's own rhythm: Review opens the person, where a
              grant answers it. -->
-        <AccessRequests v-if="managesPeople" @review="(email) => (selected = email)" />
+        <AccessRequests v-if="managesPeople" @review="review" />
         <!-- WHO HAS ACCESS, as Roles and Models lay theirs out: a tile per person, and the open one's panel under the
              tiles. Adding asks for an address alone; everything else is decided in the panel, which saves as it goes. -->
         <div class="flex flex-col gap-2.5">

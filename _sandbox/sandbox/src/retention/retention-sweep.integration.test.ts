@@ -25,7 +25,7 @@ afterEach(async () => {
 
 // Every store a sweep could touch throws if reached; a test provides the ones its settings name.
 const depsWith = (retention: Partial<RetentionSettings>, provided: Partial<RetentionDeps> = {}): RetentionDeps => ({
-    settings: async () => RetentionSettingsSchema.parse({ restorePointKeepDays: 0, cacheDays: 0, rawOutputDays: 0, ...retention }),
+    settings: async () => RetentionSettingsSchema.parse({ restorePointKeepDays: 0, cacheKeepDays: 0, rawOutputKeepDays: 0, ...retention }),
     now: () => NOW,
     logger,
     transcripts: unstubbed<{ run: RetentionDeps["transcripts"] }>("transcripts", {}).run,
@@ -122,7 +122,7 @@ test("caches and raw output lose the files written before the cut, at any depth,
     await aged(join(logs, "agent-1.log"), 40 * DAY);
     await aged(join(logs, "agent-2.log"), 10 * DAY);
     const passes = await runRetentionSweep(
-        depsWith({ cacheDays: 30, rawOutputDays: 5 }, { cacheDirs: async () => [cache, join(dir, "absent")], rawOutputDirs: async () => [logs] }),
+        depsWith({ cacheKeepDays: 30, rawOutputKeepDays: 5 }, { cacheDirs: async () => [cache, join(dir, "absent")], rawOutputDirs: async () => [logs] }),
     );
     expect(passes.map(({ kind, deleted }) => [kind, deleted])).toEqual([
         ["caches", 1],
@@ -204,7 +204,7 @@ test("defaults age restore points at thirty days, converted documents at thirty 
 test("a retention saved with zeros keeps both forever, as before the defaults", async () => {
     const passes = await runRetentionSweep({
         ...depsWith({}),
-        settings: async () => RetentionSettingsSchema.parse({ restorePointKeepDays: 0, cacheDays: 0, rawOutputDays: 0 }),
+        settings: async () => RetentionSettingsSchema.parse({ restorePointKeepDays: 0, cacheKeepDays: 0, rawOutputKeepDays: 0 }),
     });
     expect(passes).toEqual([]);
 });

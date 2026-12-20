@@ -6,9 +6,9 @@ const WARSAW = asZone("Europe/Warsaw")!;
 const at = (iso: string): number => Date.parse(iso);
 
 test("a new sandbox's night is on from 23:00 to 07:00, answering with the agent's own pick, until the owner moves or ends it", () => {
-    expect(NightHoursSchema.parse({})).toEqual({ on: true, from: "23:00", to: "07:00", questions: "decide" });
+    expect(NightHoursSchema.parse({})).toEqual({ daily: true, from: "23:00", to: "07:00", questions: "decide" });
     // An explicit off is the owner's own and stays.
-    expect(NightHoursSchema.parse({ on: false }).on).toBe(false);
+    expect(NightHoursSchema.parse({ daily: false }).daily).toBe(false);
 });
 
 test("a window that crosses midnight holds both sides of it, and not the day between", () => {
@@ -56,7 +56,7 @@ test("the morning after an instant is the next time the clock reads `to`, today'
 });
 
 test("a night begun by hand lasts until that morning, whatever the hours or the switch say", () => {
-    const hours = NightHoursSchema.parse({ on: false, asleepSince: at("2026-11-04T21:40:00Z") });
+    const hours = NightHoursSchema.parse({ daily: false, asleepSince: at("2026-11-04T21:40:00Z") });
     expect(nightByHandUntil(hours, UTC, at("2026-11-04T21:40:00Z"))).toBe(at("2026-11-05T07:00:00Z"));
     expect(nightAt(hours, UTC, at("2026-11-04T22:00:00Z"))).toBe(true);
     expect(nightAt(hours, UTC, at("2026-11-05T06:59:00Z"))).toBe(true);
@@ -69,9 +69,9 @@ test("a night begun by hand lasts until that morning, whatever the hours or the 
 });
 
 test("without a night begun by hand, it is night only inside switched-on hours", () => {
-    expect(nightAt(NightHoursSchema.parse({ on: true }), UTC, at("2026-11-04T23:30:00Z"))).toBe(true);
-    expect(nightAt(NightHoursSchema.parse({ on: false }), UTC, at("2026-11-04T23:30:00Z"))).toBe(false);
-    expect(nightByHandUntil(NightHoursSchema.parse({ on: true }), UTC, at("2026-11-04T23:30:00Z"))).toBeUndefined();
+    expect(nightAt(NightHoursSchema.parse({ daily: true }), UTC, at("2026-11-04T23:30:00Z"))).toBe(true);
+    expect(nightAt(NightHoursSchema.parse({ daily: false }), UTC, at("2026-11-04T23:30:00Z"))).toBe(false);
+    expect(nightByHandUntil(NightHoursSchema.parse({ daily: true }), UTC, at("2026-11-04T23:30:00Z"))).toBeUndefined();
 });
 
 test("its length is said in minutes across midnight", () => {

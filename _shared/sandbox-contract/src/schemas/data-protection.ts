@@ -34,7 +34,7 @@ const retentionDays = () => z.number().int().min(0).max(RETENTION_DAYS_MAX).defa
 // without bound on disk, and thirty days still covers recovering a deleted file.
 export const RESTORE_POINT_KEEP_DAYS_DEFAULT = 30;
 // Converted documents and raw command output (2026-12-19): both grew without bound too, and neither is anybody's work.
-// A file that already holds a value, zero included, keeps it; only a setting nobody saved reads these.
+// Also what an earlier release's stored zero for either becomes (2026-12-20, settings-history.ts), as for restore points.
 export const CACHE_KEEP_DAYS_DEFAULT = 30;
 export const RAW_OUTPUT_KEEP_DAYS_DEFAULT = 14;
 
@@ -43,6 +43,7 @@ export const RAW_OUTPUT_KEEP_DAYS_DEFAULT = 14;
 // once the copy is older than that many days, so a person's data asked to be forgotten is gone from every place it sat.
 // (2026-10-18) `restorePointKeepDays` was `restorePointDays`, whose stored zero meant the old default as often as a
 // choice, since the settings page saves every field: renamed so a zero stored from now on is the owner's own.
+// (2026-12-20) `cacheKeepDays` and `rawOutputKeepDays` were `cacheDays` and `rawOutputDays`, renamed for the same reason.
 export const RetentionSettingsSchema = z.object({
     transcriptDays: retentionDays().describe(
         "How many days a conversation's transcript is kept after its last message, and a listening session's transcript after it stopped. After that the transcript and its backups are deleted for good, not archived. Zero keeps them forever.",
@@ -55,12 +56,12 @@ export const RetentionSettingsSchema = z.object({
     privacyVaultDays: retentionDays().describe(
         "How many days the privacy shield remembers a personal value after it last saw it. After that the value and its token are deleted, and the value is matched as new if it comes back. Zero remembers them forever.",
     ),
-    cacheDays: retentionDays()
+    cacheKeepDays: retentionDays()
         .default(CACHE_KEEP_DAYS_DEFAULT)
         .describe(
             "How many days converted copies of documents are kept: text read out of PDFs and office files, and the results of reading scans and images. They are made again from the document when read next. Zero keeps them until the cache needs the room.",
         ),
-    rawOutputDays: retentionDays()
+    rawOutputKeepDays: retentionDays()
         .default(RAW_OUTPUT_KEEP_DAYS_DEFAULT)
         .describe(
             "How many days the full, untrimmed output of commands is kept beside the trimmed version the agent read. After that only the trimmed version is left. Zero keeps it until the space is needed.",

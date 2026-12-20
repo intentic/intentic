@@ -168,7 +168,7 @@ refs survive. The footer names `retrieve-output` and, for snapshots, `browser_fi
 of errors from the omitted middle remains visible. Images and other content blocks stay untouched.
 
 The daemon keeps originals in the same `logs/raw-output/` directory and uses the same retention helper
-as Bash: the newest 500 files within 200 MB, and none older than `retention.rawOutputDays` (14 days unless the owner sets another). MCP keeps the whole
+as Bash: the newest 500 files within 200 MB, and none older than `retention.rawOutputKeepDays` (14 days unless the owner sets another). MCP keeps the whole
 original at save time; Bash retains its two-million-character per-file ceiling. A save failure leaves the result whole. Savings, including the footer cost, enter `filter-stats.jsonl` under `mcp`, grouped by tool.
 The master `outputCleaners` off switch disables MCP cleaning; the engine's output holdout (`OUTPUT_HOLDOUT` in the daemon, 0 now; `INTENTIC_EXPERIMENT_HOLDOUTS=output=<share>` for a
 developer) leaves a stable share of

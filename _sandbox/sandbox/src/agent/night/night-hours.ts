@@ -51,7 +51,7 @@ export const nightNow = (settings: NightSettings | undefined, atEditor: readonly
     if (nightAt(nightHours, zone, at)) {
         return { questions: nightHours.questions, until: nightHours.to };
     }
-    return nightHours.on && quietMs >= AWAY_MS ? { questions: nightHours.questions, until: nightHours.to, away: true } : undefined;
+    return nightHours.daily && quietMs >= AWAY_MS ? { questions: nightHours.questions, until: nightHours.to, away: true } : undefined;
 };
 
 /**
@@ -86,12 +86,12 @@ export interface NightClockDeps {
 
 // The next instant the night window opens on the sandbox's clock, while night hours are on; undefined when they are off.
 const nextNightStart = (settings: NightSettings | undefined, at: number): number | undefined =>
-    settings?.nightHours.on === true ? morningAfter({ to: settings.nightHours.from }, asZone(settings.timezone) ?? UTC, at) : undefined;
+    settings?.nightHours.daily === true ? morningAfter({ to: settings.nightHours.from }, asZone(settings.timezone) ?? UTC, at) : undefined;
 
 // The instant nobody having been at the editor reaches half an hour, while night hours are on and nobody is there now.
 const awayStart = (settings: NightSettings | undefined, deps: NightClockDeps, at: number): number | undefined => {
     const quiet = deps.quietMs?.();
-    if (quiet === undefined || settings?.nightHours.on !== true || deps.atEditor().length > 0 || quiet >= AWAY_MS) {
+    if (quiet === undefined || settings?.nightHours.daily !== true || deps.atEditor().length > 0 || quiet >= AWAY_MS) {
         return undefined;
     }
     return at + (AWAY_MS - quiet);

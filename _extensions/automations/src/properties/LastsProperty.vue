@@ -1,6 +1,6 @@
 <!-- How long an automation lasts, the page's third axis ("Forever", "Until it fires", "Until Dec 4, 09:00"), changed where it is said. -->
 <script setup lang="ts">
-import { automationAxes } from "../axes/automationAxes";
+import { automationAxes } from "@intentic/sandbox-contract/schemas/automation-axes";
 import type { Automation, AutomationSummary } from "@intentic/sandbox-contract/schemas/automations";
 import { computed, ref } from "vue";
 import { lastsWords } from "../axes/axesWords";

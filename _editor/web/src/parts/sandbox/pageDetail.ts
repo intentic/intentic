@@ -61,3 +61,17 @@ export const usePageAdvanced = (): ComputedRef<boolean> => {
     const page = inject(PAGE_DETAIL, undefined);
     return computed(() => page === undefined || page.level.value === `advanced`);
 };
+
+/**
+ * Turns the page this part stands on to Advanced, kept as its switch keeps it: for a press on a Simple summary of what
+ * only Advanced lists (an access's "3 connections · 1 AI account"). With no such page around the part, everything is
+ * drawn already and the press changes nothing.
+ */
+export const useOpenAdvanced = (): (() => void) => {
+    const page = inject(PAGE_DETAIL, undefined);
+    return () => {
+        if (page !== undefined) {
+            page.level.value = `advanced`;
+        }
+    };
+};

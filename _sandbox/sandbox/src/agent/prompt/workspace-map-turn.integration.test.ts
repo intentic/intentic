@@ -101,7 +101,7 @@ const servicesIn = (root: string, settings: Partial<Record<string, unknown>>, ov
         conversationGrants: unstubbed<Services["conversationGrants"]>("conversationGrants", { of: async () => undefined }),
         sandboxSettings: unstubbed<Services["sandboxSettings"]>("sandboxSettings", {
             // Night hours off: whether the suite runs inside the owner's night must not decide what a prompt says.
-            get: async () => SandboxSettingsSchema.parse({ nightHours: { on: false }, ...settings }),
+            get: async () => SandboxSettingsSchema.parse({ nightHours: { daily: false }, ...settings }),
         }),
         roles: unstubbed<Services["roles"]>("roles", { list: async () => [] }),
         // No areas: the unfenced workspace, which is what a turn an owner started carries.

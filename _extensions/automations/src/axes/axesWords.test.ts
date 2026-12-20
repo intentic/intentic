@@ -1,4 +1,4 @@
-import { automationAxes, conditionWatchAxes, LOOP_AXES } from "./automationAxes";
+import { automationAxes, conditionWatchAxes, LOOP_AXES } from "@intentic/sandbox-contract/schemas/automation-axes";
 import type { Automation } from "@intentic/sandbox-contract/schemas/automations";
 import { extensionIdOf } from "@intentic/extension-manifest";
 import { registerExtensionMessages } from "@intentic/extension-ui/i18n";

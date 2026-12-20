@@ -14,7 +14,7 @@ flowchart LR
 - **What runs.** *A new agent*: a fresh conversation with the automation's prompt. *This conversation*: an existing conversation, woken with what the check saw. *A chain of steps*: a designed workflow, each step a loop in a conversation of its own. *A notification*: no model runs, and your devices are told.
 - **How long.** *Once*: a one-time wake, or a loop that ends when it is done. *Until it fires*: a watch that disarms itself the first time its condition holds. *Forever*: until someone switches it off. A saved automation can also end on a date, and a condition watch always has a deadline, when it wakes its conversation anyway.
 
-`automationAxes` ([`automationAxes.ts`](../../_extensions/automations/src/axes/automationAxes.ts) in the Automations extension) works out the three from a saved automation, and `conditionWatchAxes` and `LOOP_AXES` do the same for a conversation's watch and loop. Nothing stores them: they are a reading of each kind's own record, so no stored format changed when the grammar arrived. They live in the extension rather than the contract because the view is their only reader, and a contract module an extension reads has to join the extension API's wire (`EXTENSION_WIRE`) with a version of its own.
+`automationAxes` ([`automation-axes.ts`](../../_shared/sandbox-contract/src/schemas/automation-axes.ts) in the contract, beside the `automations.ts` schema it reads) works out the three from a saved automation, and `conditionWatchAxes` and `LOOP_AXES` do the same for a conversation's watch and loop. Nothing stores them: they are a reading of each kind's own record, so no stored format changed when the grammar arrived. Extensions read the module as `@intentic/sandbox-contract/schemas/automation-axes`, on the extension API's wire (`EXTENSION_WIRE`) since 2.84.0. Turning the axes into words stays with whoever shows them: the Automations extension's [`axesWords.ts`](../../_extensions/automations/src/axes/axesWords.ts). (2026-12-20: moved from the extension, where it sat for a day only because the extension API version needed to put it on the wire could not be recorded yet.)
 
 ## The kinds, read in that grammar
 
@@ -38,5 +38,6 @@ An agent's orchestration script, which coordinates subagents so that many of the
 ## Where to change things
 
 - What an automation can do: [automations/](../../_sandbox/sandbox/src/automations) in the daemon, and the contract's `automations.ts` schema.
+- How a kind reads on the three axes: the contract's [`automation-axes.ts`](../../_shared/sandbox-contract/src/schemas/automation-axes.ts). A new value on an axis, or a new export, is a change to the extension wire: record a new extension API minor (`_shared/extension-api/src/version.ts` and `surface.json`).
 - How it reads on screen: the Automations extension ([_extensions/automations](../../_extensions/automations)), whose rows, drawer and draft all say When, Runs and Lasts.
 - What an agent is told about them: the seed skill's [automations-and-extensions.md](../../_sandbox/sandbox/seed-skills/intentic/references/automations-and-extensions.md).

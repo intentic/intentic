@@ -474,7 +474,7 @@ export const SandboxSettingsSchema = z.object({
     autoResumeOnRestart: autoResumeOnRestartSetting,
     // The owner's night (night-hours.ts): with nobody at the editor inside it, an agent's own question is answered by the
     // sandbox rather than parking the turn until morning. On from 23:00 to 07:00 until the owner moves or switches it
-    // off; a sandbox whose file from before 2026-12-19 does not name it keeps it off (settings-store.ts).
+    // off, in every sandbox since 2026-12-20, whatever its file said before (settings-history.ts).
     nightHours: NightHoursSchema.prefault({}).describe(
         "The hours you sleep, on this sandbox's clock, and a night you begin early by hand, which lasts until the next morning. While it is night and nobody is at the editor, a question an agent asks no longer stops its turn until morning: it is answered with the agent's own recommendation, or kept for the morning while the agent finishes everything else, as `questions` says. A plan an agent chose to make is approved the same way under `decide`; permissions, held commands and anything asked of a named person still wait for you.",
     ),

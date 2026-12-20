@@ -16,8 +16,8 @@ flowchart LR
   `node _tools/scripts/verify/fixers.mjs --worktree <dir> --paths a,b` (or `--paths-file <file>`, or `--since <rev>`)
   runs rustfmt on the touched crates, tightens the baselines the change beat, and writes again every derived file
   whose sources the change reached (its `DERIVED` table: the contract lock, the daemon's indexes, the stored shapes,
-  the layer tables, main's dist). Each is idempotent. It prints `{"ran":[…],"wrote":[…]}` and exits 0. What `DERIVED`
-  writes is `merge=derived` in `.gitattributes`, so no land carries it and no rebase stops on it. After a land the
+  the layer tables, main's dist and its installed copies of the packages). Each is idempotent. It prints
+  `{"ran":[…],"wrote":[…]}` and exits 0. What `DERIVED` writes is `merge=derived` in `.gitattributes`, so no land carries it and no rebase stops on it. After a land the
   sandbox runs `--only derived:tracked` under the repo lock and then `--only derived:untracked` (the writers marked
   `tracked: false`, the dist) once the lock is released, so a Stage or Commit waits only for files it will carry.
   Writers of disjoint files run at once (`after` names the one whose output a writer reads), and the stored shapes skip
@@ -84,6 +84,40 @@ flowchart LR
 - Every verify script runs each independent step and prints all failures in one digest at the end of its output (`lib/steps.mjs`).
 - A release is semantic-release on `main`: `release-prepare.sh` checks the artifacts CI built and has `release-checksums.mjs` write `SHA256SUMS` over every asset with the updater key's signature beside it (`SHA256SUMS.sig`, what the machine agent checks before it replaces itself or `ic`) and `release-pq-sign.mjs` a second, post-quantum one after it (`SHA256SUMS.slh.sig`, and `pqSignature` on each installer in `latest.json`; the runbook below), then `publish-github.sh`, `release-images.sh` and `ship-stable.sh`, which moves `stable` last. `rollback-stable.sh`, run from the manual `rollback.yml` workflow, moves it back and marks the release it left withdrawn (a pre-release whose notes open with `Withdrawn: <reason>`, which sandboxes running it are told).
 - Versions are stamped in CI only (`release/set-versions.sh`); the repository keeps `0.0.0`. `lib/packages.sh` is the one list of published npm packages.
+
+## Installed copies of the workspace packages
+
+pnpm installs every workspace dependency as a copy, not a link (`injectWorkspacePackages: true` in
+`pnpm-workspace.yaml`): each lives under `node_modules/.pnpm/<name>@file+<folder>…/node_modules/<name>`, one per set of
+peers it resolved (extension-api has one for each TypeScript major). The copies are there on purpose. `pnpm deploy`
+(without `--legacy`), which builds the image's and the platform's production trees, needs them, and a copy resolves
+vue and typescript from the dependent that installed it.
+
+Every dependent reads the copy, never the folder. A test reads its `src` through the exports' `@intentic/src`
+condition, and a type checker reads `types`, which is the copy's `dist`, or its `src` for a package with no dist (the
+extensions, the UI kit). pnpm fills a copy at install and refreshes it only after a `build` script
+(`syncInjectedDepsAfterScripts`). An edit to the source, a land, a checkout and `tsc -b` leave it as it was. A
+worktree's `node_modules` also overlays main's, so a conversation read main's copies as of their last install: on
+2026-12-20 extension-api's copy said 2.80.0 while its source said 2.83.0, surface-guard failed on it, and scoped
+typechecks counted dozens of errors outside the change.
+
+`build/injected-copies.mjs` brings each copy to what pnpm would pack from the source today: the `files` list with its
+negations, or everything for a package without one. Changed and new files are written and files the source dropped
+are removed. The copy's own `node_modules` and its build caches are left alone. A file is linked where the copy
+shares the source's filesystem and copied where it does not, always under a temporary name renamed into place, so a
+test reading the copy meanwhile never finds a file missing. An unchanged file costs one `stat` a side: once the copies
+are current, the command over all 37 takes under a tenth of a second (2026-12-20, rog). It runs at three points:
+
+- after every declaration build: `build/emit-declarations.mjs` (and so `pnpm test`, `pnpm typecheck`, `verify`, and
+  the rebuild `suites` does of a stale dist) syncs every copy once `tsc -b` is done;
+- before a package's tests: `suites` syncs the copies of what that package reads, and says so when it changed one;
+- after a land: `build/dist-rebuild.mjs`, the fixers' untracked `dist` writer, syncs every copy in main, so a new
+  worktree starts on current copies. It now runs for any landed file under a package's `src/` and for the files at a
+  package's root (its manifest, an extension's manifest).
+
+By hand: `node _tools/scripts/build/injected-copies.mjs [--for <package>]` syncs, and `--check` only reports, exiting 1
+when a copy is stale. `lsp diag` has no step of its own. After editing a shared package, run the dependent's tests or
+`emit-declarations.mjs` before trusting a scoped typecheck of a dependent.
 
 ## The post-quantum release key
 
@@ -159,7 +193,7 @@ either side of that time. `node --test _tools/scripts/ledger/ledger.test.mjs` ru
 | --- | --- |
 | [verify/](verify) | `verify`, `verify:push` and the turn check, the fixers, affected packages, failure units, re-runs of flaky and failing tests, test worker sizing |
 | [release/](release) | semantic-release hooks, npm, GitHub, Microsoft Store and Chrome Web Store publishing, stable promotion and rollback |
-| [build/](build) | cross-compiled binaries (`ic`, machine agents, Windows launcher), signing, declaration emit, output cleaning, `move-files.mjs` |
+| [build/](build) | cross-compiled binaries (`ic`, machine agents, Windows launcher), signing, declaration emit, the dist and installed-copy refresh, output cleaning, `move-files.mjs` |
 | [image/](image) | sandbox image trees and Dockerfile composition, image publish, smoke tests, multi-arch manifests, tag promotion |
 | [platform/](platform) | api and web image release, the platform and ingress deploys |
 | [db/](db) | the check `db:up` and `db:reset` run before migrating (`verify-target.mjs`): that `DATABASE_URL` reaches the compose service's own Postgres |

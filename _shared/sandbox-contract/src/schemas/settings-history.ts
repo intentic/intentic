@@ -3,7 +3,7 @@ import { at, drop, dropAll, fold, isJsonObject, type JsonObject, mapValue, renam
 import { type ModelRole, ROLES_BEFORE_CONTRIBUTIONS } from "../models/model-roles.js";
 import { setupsFromRoleLists } from "../models/model-setups.js";
 import { ModelPinSchema, type ModelPin } from "./agent.js";
-import { RESTORE_POINT_KEEP_DAYS_DEFAULT } from "./data-protection.js";
+import { CACHE_KEEP_DAYS_DEFAULT, RAW_OUTPUT_KEEP_DAYS_DEFAULT, RESTORE_POINT_KEEP_DAYS_DEFAULT } from "./data-protection.js";
 import type { RuleSchema } from "./settings.js";
 import { LimitPolicySchema, RetryPolicySchema } from "./turn-break.js";
 
@@ -171,6 +171,38 @@ const turnBreaksFolded = fold("folds limitPolicy, outagePolicy and stopPolicy in
     },
 });
 
+// Night hours on for every sandbox (2026-12-20). Their switch, `on`, held false both where the owner turned night hours off
+// and where a save wrote what was the default until 2026-12-19, which no reading can tell apart: it is retired into
+// `daily`, a stored value takes the new default and keeps its own hours, and an owner who wants no nights switches it off.
+const nightHoursDaily = fold("carries on into daily, a stored value taking the new default (on) and keeping its hours", {
+    from: ["on"],
+    into: "daily",
+    applies: (hours) => Object.hasOwn(hours, "on"),
+    convert: (_fields, hours) => {
+        // A value that already names the new key (a definition written for both) keeps it.
+        const kept = FlatSwitch.safeParse(hours["daily"]);
+        return kept.success ? kept.data : true;
+    },
+});
+
+// Converted documents and raw command output kept 30 and 14 days by every sandbox (2026-12-20), as restore points were
+// on 2026-10-18: `cacheDays` and `rawOutputDays` held zero both where the owner chose to keep every copy and where a
+// save wrote the old default, so each is retired, a positive choice carries over, and a stored zero takes the default.
+const daysKept = <const From extends string, const Into extends string>(from: From, into: Into, fallback: number) =>
+    fold(`carries ${from} into ${into}, a stored zero taking the ${fallback}-day default`, {
+        from: [from],
+        into,
+        applies: (retention) => Object.hasOwn(retention, from),
+        convert: (fields, retention) => {
+            const kept = FlatNumber.safeParse(retention[into]);
+            if (kept.success) {
+                return kept.data;
+            }
+            const chosen = FlatNumber.safeParse(fields[from]);
+            return chosen.success && chosen.data > 0 ? chosen.data : fallback;
+        },
+    });
+
 export const SETTINGS_HISTORY = [
     // Every setting a release since 2026-08-10 had and this one does not (read off the contract lock's history):
     // retired, so passthrough stops carrying them, a definition naming one still applies, and no later setting may
@@ -305,4 +337,8 @@ export const SETTINGS_HISTORY = [
     at("audio", drop("maxListenMinutes")),
     at("audio", drop("keepRecordingsDays")),
     turnBreaksFolded,
+    // Night hours on, converted documents kept 30 days and raw command output 14, for every sandbox (2026-12-20).
+    at("nightHours", nightHoursDaily),
+    at("retention", daysKept("cacheDays", "cacheKeepDays", CACHE_KEEP_DAYS_DEFAULT)),
+    at("retention", daysKept("rawOutputDays", "rawOutputKeepDays", RAW_OUTPUT_KEEP_DAYS_DEFAULT)),
 ] as const;

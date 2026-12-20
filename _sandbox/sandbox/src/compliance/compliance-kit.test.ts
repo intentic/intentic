@@ -89,7 +89,7 @@ const statusOf = (measures: readonly Measure[], id: Measure["id"]): Measure["sta
 describe("defaults", () => {
     it("keep earlier policies except the copies that only grow: restore points, converted documents and raw output", () => {
         const settings = defaults();
-        expect(settings.retention).toEqual({ transcriptDays: 0, restorePointKeepDays: 30, privacyVaultDays: 0, cacheDays: 30, rawOutputDays: 14 });
+        expect(settings.retention).toEqual({ transcriptDays: 0, restorePointKeepDays: 30, privacyVaultDays: 0, cacheKeepDays: 30, rawOutputKeepDays: 14 });
         expect(settings.audit.recordReads).toBe(false);
         expect(settings.productAnalytics).toBe(true);
         expect(settings.aiNotice.show).toBe(false);

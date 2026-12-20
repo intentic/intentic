@@ -57,7 +57,7 @@ beforeEach(() => {
 // Every prompt experiment measuring, each holding half the conversations out, as the engine does.
 const SETTINGS = SandboxSettingsSchema.parse({
     // Whether the suite runs inside the owner's night must not decide what a prompt says.
-    nightHours: { on: false },
+    nightHours: { daily: false },
 });
 
 const LEAD = "lead-c";

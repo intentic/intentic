@@ -38,7 +38,7 @@ const t = useT();
 
 const { settings, patch, refusal } = useSandboxSettings();
 
-const night = computed((): NightHours => settings.value?.nightHours ?? { ...NightHoursSchema.parse({}), on: false });
+const night = computed((): NightHours => settings.value?.nightHours ?? { ...NightHoursSchema.parse({}), daily: false });
 // The four fields travel as one object, so every row writes the whole of it back.
 const patchNight = (change: Partial<NightHours>): void => patch({ nightHours: { ...night.value, ...change } });
 
@@ -90,7 +90,7 @@ const questionsWord = computed(() => (questions.value === `decide` ? t(`sandbox.
     <RowGroup data-setting="agent-night-hours" :label="t(`sandbox.agentNightHours.group`)">
         <Row icon="moon" :title="t(`sandbox.agentNightHours.keep`)" :description="t(`sandbox.agentNightHours.keepNote`, { minutes: NIGHT_AWAY_MINUTES })">
             <template #control>
-                <ToggleSwitch :model-value="night.on" :disabled="settings === undefined" @update:model-value="(on: boolean) => patchNight({ on })" />
+                <ToggleSwitch :model-value="night.daily" :disabled="settings === undefined" @update:model-value="(daily: boolean) => patchNight({ daily })" />
             </template>
         </Row>
         <Row
@@ -104,7 +104,7 @@ const questionsWord = computed(() => (questions.value === `decide` ? t(`sandbox.
                 <Button size="small" tier="boring" @click="endByHand">{{ t(`sandbox.agentNightHours.endByHand`) }}</Button>
             </template>
         </Row>
-        <template v-if="night.on">
+        <template v-if="night.daily">
             <Row icon="clock" :title="t(`sandbox.agentNightHours.hours`)" :description="lengthLine">
                 <template #control>
                     <NightRange :hours="night" :disabled="settings === undefined" @change="patchNight" />
