@@ -142,7 +142,8 @@ export const archiveDeriver: Deriver = {
     get name(): string {
         return tarOnPath() ? "archive+tar" : "archive";
     },
-    // v2: bsdtar's rows are read too, so a listing macOS's tar printed and v1 cached as holding nothing is redone.
+    // v2: bsdtar's rows are read too (v1 cached macOS's listings as holding nothing), a hard link is named without its
+    // target, and an owner or group with a space no longer drops GNU tar's row.
     version: 2,
     derive: async (absPath): Promise<DerivedDoc> => {
         const bytes = new Uint8Array(await readFile(absPath));

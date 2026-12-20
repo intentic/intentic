@@ -78,6 +78,33 @@ describe("the external listing parser", () => {
         ]);
     });
 
+    test("an owner or group with a space in its name still reads as a GNU row", () => {
+        const stdout = [
+            "drwxr-xr-x Ala Kowalska/Domain Users     0 2024-03-01 09:15 site/",
+            "-rw-r--r-- Ala Kowalska/Domain Users  2048 2024-03-01 09:15 site/my notes.txt",
+            "",
+        ].join("\n");
+        expect(parseTarListing(stdout)).toEqual([
+            { path: "site/", size: undefined, packed: undefined, directory: true },
+            { path: "site/my notes.txt", size: 2048, packed: undefined, directory: false },
+        ]);
+    });
+
+    test("a hard link is listed under its own name in both tars, and only a link's row loses what follows an arrow", () => {
+        const stdout = [
+            "hrw-r--r-- root/root         0 2024-03-01 09:15 site/copy link to site/a.txt",
+            "hrw-r--r--  0 root   root        0 Mar  1  2019 site/twin link to site/a.txt",
+            "-rw-r--r-- root/root         5 2024-03-01 09:15 site/a -> b.txt",
+            "",
+        ].join("\n");
+        expect(parseTarListing(stdout).map((entry) => entry.path)).toEqual(["site/copy", "site/twin", "site/a -> b.txt"]);
+    });
+
+    test("a bsdtar name that looks like the end of a GNU row stays whole", () => {
+        const row = "-rw-r--r--  0 root   root        1 Mar  1  2019 notes 12 2024-01-01 10:00 x";
+        expect(parseTarListing(row)).toEqual([{ path: "notes 12 2024-01-01 10:00 x", size: 1, packed: undefined, directory: false }]);
+    });
+
     test("anything that is not a listing row is skipped, so a warning on stderr's twin cannot become a member", () => {
         expect(parseTarListing("tar: Removing leading `/' from member names\n")).toEqual([]);
     });

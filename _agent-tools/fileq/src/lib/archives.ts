@@ -175,25 +175,34 @@ export const gzipHead = (bytes: Uint8Array): GzipHead | undefined => {
 /** Whether tar is on PATH, which is what lets this tier list the codecs node_modules cannot decompress. */
 export const tarOnPath = (): boolean => onPath("tar");
 
-// GNU `tar -tvf` prints `<mode> <owner/group> <size> <date> <time> <path>`; the path is the rest of the line, so a name
-// with spaces in it survives.
-const GNU_LINE = /^(\S+)\s+\S+\s+(\d+)\s+\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}(?::\d{2})?\s+(.+)$/;
-// bsdtar, the tar Windows ships, prints `<mode> <links> <owner> <group> <size> <month> <day> <time or year> <path>`;
-// a Windows group name can hold spaces (`Domain Users`).
+// GNU `tar -tvf` prints `<mode> <owner>/<group> <size> <date> <time> <path>`; the path is the rest of the line, so a
+// name with spaces in it survives. Owner and group names can hold spaces too (`Domain Users`).
+const GNU_LINE = /^(\S+)\s+.+?\s+(\d+)\s+\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}(?::\d{2})?\s+(.+)$/;
+// bsdtar, the tar Windows and macOS ship, prints `<mode> <links> <owner> <group> <size> <month> <day> <time or year>
+// <path>`.
 const BSD_LINE = /^(\S+)\s+\d+\s+.+?\s+(\d+)\s+\S+\s+\S+\s+(?:\d{2}:\d{2}|\d{4})\s+(.+)$/;
+
+// After the member, a link's row names its target: `name -> target` for a symbolic link, `name link to target` for a
+// hard one. Only those rows are cut, so a plain file whose name holds an arrow keeps it.
+const memberName = (mode: string, rest: string): string => {
+    const separator = mode.startsWith("l") ? " -> " : mode.startsWith("h") ? " link to " : undefined;
+    const at = separator === undefined ? -1 : rest.indexOf(separator);
+    return at === -1 ? rest : rest.slice(0, at);
+};
 
 /** Parses `tar -tvf` output; split out from the spawn so the shape of a listing is testable without a tar on PATH. */
 export const parseTarListing = (stdout: string): ArchiveEntry[] => {
     const entries: ArchiveEntry[] = [];
     for (const line of stdout.split(/\r?\n/)) {
-        const match = GNU_LINE.exec(line) ?? BSD_LINE.exec(line);
+        // bsdtar's row is tried first. Its second field is a link count, which a GNU row's `owner/group` never is, while
+        // GNU's looser owner would read a bsdtar name such as `notes 12 2024-01-01 10:00 x` as fields of its own.
+        const match = BSD_LINE.exec(line) ?? GNU_LINE.exec(line);
         if (match === null) {
             continue;
         }
-        const [, mode = "", size = "0", path = ""] = match;
-        // A link prints as `target -> source`; the member is the name on the left of the arrow.
+        const [, mode = "", size = "0", rest = ""] = match;
         const directory = mode.startsWith("d");
-        entries.push({ path: path.split(" -> ")[0] ?? path, size: directory ? undefined : Number(size), packed: undefined, directory });
+        entries.push({ path: memberName(mode, rest), size: directory ? undefined : Number(size), packed: undefined, directory });
     }
     return entries;
 };
