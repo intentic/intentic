@@ -12,7 +12,7 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
 ENV PNPM_HOME=/usr/local/share/pnpm
 ENV PATH=$PNPM_HOME/bin:$PATH
 RUN curl -fsSL --retry 5 --retry-all-errors https://get.pnpm.io/install.sh -o /tmp/pnpm-install.sh \
-    && env PNPM_VERSION=12.29.0 SHELL=/bin/sh ENV=/tmp/pnpm-env.sh sh /tmp/pnpm-install.sh \
+    && env PNPM_VERSION=12.30.1 SHELL=/bin/sh ENV=/tmp/pnpm-env.sh sh /tmp/pnpm-install.sh \
     && rm -f /tmp/pnpm-install.sh /tmp/pnpm-env.sh \
     && pnpm --version
 # The normalizer's one dependency: msgpackr reads and writes pnpm's store index. Pure JS (its native accelerator is
