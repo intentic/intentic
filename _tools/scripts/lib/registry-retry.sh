@@ -18,7 +18,9 @@ REGISTRY_RETRY_DELAY="${REGISTRY_RETRY_DELAY:-60}"
 # The blob-upload pair are the registry losing its own side of an upload it had accepted (unknown = the
 # session is gone, invalid = it no longer matches what we are sending). Both are state ON THE REGISTRY, never
 # anything this repo can get wrong, so neither can mask a mistake of ours the way a broader status match
-# would.
+# would. GHCR also drops a long upload's session at its closing PUT with GitHub's HTML "Bad request" page, not a
+# registry error (a digest of ours that did not match answers DIGEST_INVALID in JSON on the same line), so that 400 is
+# matched only on the blob-upload URL with nothing after the status on its line (killed 1.463.0's core image).
 registry_retry_transient() {
     grep -Eqi \
         -e 'exceeded a secondary rate limit' \
@@ -27,6 +29,7 @@ registry_retry_transient() {
         -e '429 too many requests' \
         -e 'blob upload (unknown|invalid)' \
         -e 'blob_upload_(unknown|invalid)' \
+        -e 'unexpected status from PUT request to https://ghcr\.io/v2/[^ ]+/blobs/upload/[^ ]+: 400 Bad Request: *$' \
         -e 'unexpected status: 50[0-9]' \
         -e '(502 bad gateway|503 service unavailable|504 gateway time)' \
         -e 'connection reset by peer' \

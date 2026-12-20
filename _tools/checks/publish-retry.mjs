@@ -97,6 +97,10 @@ run timed-out buildkit_retry timed_out
             ],
             ["blob upload invalid", "error: failed to push: blob upload invalid"],
             [
+                "an upload session GHCR lost at its closing PUT, the HTML page following on its own line (killed 1.463.0)",
+                "[core] #96 ERROR: failed to push ghcr.io/intentic/sandbox:core-1.463.0-amd64: unexpected status from PUT request to https://ghcr.io/v2/intentic/sandbox/blobs/upload/16.65b74476-8ea0-4f87-bcd0-8b117f76e0c5?digest=sha256%3A31091514903e014b2a595d52448cf10532b96c904184584a90601aa6e33e4bf3: 400 Bad Request: ",
+            ],
+            [
                 "secondary rate limit (killed 1.197.0)",
                 'failed to push ghcr.io/intentic/sandbox:core-1.197.0-arm64: denied: permission_denied: 403 "Forbidden" You have exceeded a secondary rate limit. Please wait a few minutes before you try again.',
             ],
@@ -134,6 +138,10 @@ run timed-out buildkit_retry timed_out
             ["a missing build context", 'ERROR: failed to solve: failed to compute cache key: "/opt/nothing": not found'],
             ["no login", "ERROR: failed to push: unauthorized: authentication required"],
             ["a rejected manifest write", "unexpected status from PUT request to https://ghcr.io/v2/intentic/web/manifests/latest: 401 Unauthorized"],
+            [
+                "a blob whose bytes did not match the digest it was committed under",
+                'unexpected status from PUT request to https://ghcr.io/v2/intentic/sandbox/blobs/upload/1.abc?digest=sha256%3A00: 400 Bad Request: {"errors":[{"code":"DIGEST_INVALID"}]}',
+            ],
             // Verbatim from a real `docker pull` of a tag nobody pushed: the wrapper is word for word the one a
             // dropped dial arrives in, which is why the dial patterns are anchored on the transport line inside it.
             [
