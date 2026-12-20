@@ -217,8 +217,9 @@ const onKeydown = (event: KeyboardEvent): void => {
                         <Icon :name="iconForEntry(basename(painted.row.group.path), 'file', false)" class="shrink-0 text-2xs text-muted" />
                         <span class="min-w-0 truncate text-content/90">{{ basename(painted.row.group.path) }}</span>
                         <span class="min-w-0 flex-1 truncate text-2xs text-subtle">{{ parentDir(painted.row.group.path) }}</span>
-                        <!-- `+` marks a file where the engine stopped counting its matches, same as the summary's `+`. -->
-                        <span class="ui-status-pill shrink-0 bg-overlay text-muted"
+                        <!-- `+` marks a file where the engine stopped counting its matches, same as the summary's `+`. A count,
+                             not a tag: the number alone, in the type of the folder beside it. -->
+                        <span class="shrink-0 text-2xs tabular-nums text-muted"
                             >{{ painted.row.group.hits.length }}{{ painted.row.group.capped ? `+` : `` }}</span
                         >
                     </button>

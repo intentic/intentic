@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Button, CopyButton, Icon, type Tone, toneInk, toneRim, toneTint, toneWash, ui } from "@intentic/ui";
+import { Button, CopyButton, Icon, StatusBadge, type Tone, toneInk, toneRim, toneTint, toneWash, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
 import type { LocalRepairTool } from "../../app/environments/localHost";
@@ -52,7 +52,7 @@ const stateLine = computed((): string => {
     return t(`local.repair.tool.done`);
 });
 
-// How a doctor's run ended, as a pill; an outcome this page does not know draws none.
+// How a doctor's run ended, as a tag; an outcome this page does not know draws none.
 const outcomePill = (outcome: string | undefined): { readonly tone: Tone; readonly label: string } | undefined => {
     switch (outcome) {
         case `healthy`:
@@ -144,16 +144,15 @@ const engineState = (engine: EngineReport): string => {
                 <div v-if="report.slug !== `` || outcomePill(report.outcome) !== undefined" class="flex items-center gap-2">
                     <Icon name="box" class="text-xs text-subtle" aria-hidden="true" />
                     <span class="min-w-0 truncate font-mono text-xs text-content">{{ report.slug || t(`local.repair.thisPc`) }}</span>
-                    <span v-if="report.asleep" class="rounded-full px-2 py-0.5 text-2xs" :class="toneWash(`neutral`)">{{
-                        t(`local.repair.asleep`)
-                    }}</span>
-                    <span
+                    <StatusBadge v-if="report.asleep" variant="neutral" icon="moon" :label="t(`local.repair.asleep`)" />
+                    <!-- Loud only where the reader is the one left to act. -->
+                    <StatusBadge
                         v-if="outcomePill(report.outcome)"
-                        class="ml-auto rounded-full px-2 py-0.5 text-2xs font-medium"
-                        :class="toneWash(outcomePill(report.outcome)?.tone ?? `neutral`)"
-                    >
-                        {{ outcomePill(report.outcome)?.label }}
-                    </span>
+                        class="ml-auto"
+                        :variant="outcomePill(report.outcome)?.tone ?? `neutral`"
+                        :label="outcomePill(report.outcome)?.label"
+                        :loud="report.outcome === `needs-you`"
+                    />
                 </div>
                 <ul v-if="problemsOf(report).length > 0" class="flex flex-col gap-1.5">
                     <li
@@ -183,20 +182,21 @@ const engineState = (engine: EngineReport): string => {
                         </div>
                     </li>
                 </ul>
-                <ul v-if="restOf(report).length > 0" class="flex flex-wrap gap-1.5" :aria-label="t(`local.repair.passedChecks`)">
-                    <li
-                        v-for="check in restOf(report)"
-                        :key="check.id"
-                        class="inline-flex items-center gap-1 rounded-full border border-line-subtle px-2 py-0.5 text-2xs"
-                        :class="check.state === `skip` ? `text-subtle` : `text-muted`"
-                        v-tooltip.top="
-                            check.state === `skip`
-                                ? { title: t(`local.repair.skipped.title`), note: t(`local.repair.skipped.note`) }
-                                : t(`local.repair.passed`)
-                        "
-                    >
-                        <Icon :name="checkLook(check.state).icon" :class="toneInk(checkLook(check.state).tone)" aria-hidden="true" />
-                        {{ check.label }}
+                <!-- What passed, as quiet tags: each check's own glyph and name, no box. -->
+                <ul v-if="restOf(report).length > 0" class="flex flex-wrap gap-x-4 gap-y-1.5" :aria-label="t(`local.repair.passedChecks`)">
+                    <li v-for="check in restOf(report)" :key="check.id" class="flex">
+                        <StatusBadge
+                            :variant="checkLook(check.state).tone"
+                            :icon="checkLook(check.state).icon"
+                            size="xs"
+                            :label="check.label"
+                            verbatim
+                            v-tooltip.top="
+                                check.state === `skip`
+                                    ? { title: t(`local.repair.skipped.title`), note: t(`local.repair.skipped.note`) }
+                                    : t(`local.repair.passed`)
+                            "
+                        />
                     </li>
                 </ul>
             </section>

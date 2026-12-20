@@ -9,7 +9,7 @@ const developer = vocabularyFor(`developer`);
 const maker = vocabularyFor(`maker`);
 
 test("the reserved top-level folders are marked, and a repo's own folders of the same name are not", () => {
-    expect(specialChip(REFERENCE_DIR, developer)).toMatchObject({ label: `reference`, tone: `subtle` });
+    expect(specialChip(REFERENCE_DIR, developer)).toMatchObject({ label: `reference`, tone: `neutral` });
     // The outbox is the one warning: what lands there is on the open internet.
     expect(specialChip(PUBLIC_DIR, developer)).toMatchObject({ label: `public`, tone: `warning` });
 

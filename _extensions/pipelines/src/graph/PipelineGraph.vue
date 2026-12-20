@@ -73,7 +73,13 @@ const stageTooltip = (stage: PipelineStage, index: number): string => {
                 <div class="flex w-64 flex-col gap-2 p-1">
                     <div class="flex items-center gap-2">
                         <span class="min-w-0 flex-1 truncate text-sm font-semibold text-content">{{ stageLabel(stage, index) }}</span>
-                        <StatusBadge :variant="STATUS_TONE[stage.status].variant" :label="STATUS_TONE[stage.status].label" size="xs" />
+                        <StatusBadge
+                            :variant="STATUS_TONE[stage.status].variant"
+                            :icon="STATUS_TONE[stage.status].spin ? STATUS_TONE[stage.status].icon : undefined"
+                            :spin="STATUS_TONE[stage.status].spin"
+                            :label="STATUS_TONE[stage.status].label"
+                            class="shrink-0"
+                        />
                     </div>
                     <div class="flex flex-col divide-y divide-line-subtle">
                         <div v-for="job in stage.jobs" :key="job.name" class="flex items-center gap-2 py-1.5">
@@ -102,16 +108,19 @@ const stageTooltip = (stage: PipelineStage, index: number): string => {
                             >
                                 {{ job.name }}
                             </span>
-                            <span
+                            <StatusBadge
                                 v-if="recurring.get(job.name)"
-                                :class="toneWash(`danger`, `shrink-0 rounded px-1 text-2xs font-semibold`)"
+                                variant="danger"
+                                icon="repeat"
+                                size="xs"
+                                :label="`×${recurring.get(job.name)}`"
+                                class="shrink-0"
                                 v-tooltip.top="{
                                     title: t(`tip.failingStreak`),
                                     tone: `danger`,
                                     rows: [{ label: t(`tip.runs`), value: recurring.get(job.name) ?? `` }],
                                 }"
-                                >×{{ recurring.get(job.name) }}</span
-                            >
+                            />
                             <span v-if="runDuration(job.durationSeconds)" class="shrink-0 text-2xs text-subtle">
                                 {{ runDuration(job.durationSeconds) }}
                             </span>

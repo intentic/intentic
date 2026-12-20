@@ -194,7 +194,8 @@ const stats = computed<ProfileStat[]>(() => {
         @back="emit(`back`)"
     >
         <template v-if="entry.state.badge" #badge>
-            <StatusBadge size="xs" :dot="true" :variant="entry.state.variant" :label="entry.state.label" />
+            <!-- Loud for a state that pins the extension to "Needs attention": the one thing on its page that asks for a hand. -->
+            <StatusBadge :variant="entry.state.variant" :label="entry.state.label" :loud="entry.state.attention" />
         </template>
         <template v-if="manage" #actions>
             <ExtensionUpdateButton v-if="installed" :extension="entry.extension" />

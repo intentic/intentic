@@ -97,7 +97,14 @@ const clear = async (): Promise<void> => {
                 <h3 class="text-sm font-semibold text-content">{{ t(`sandbox.messages.chat.info`) }}</h3>
                 <p v-if="contact" class="break-all text-xs text-muted">{{ contact.address }}</p>
                 <p v-if="scopeWord" class="text-xs text-muted">{{ scopeWord }}</p>
-                <StatusBadge v-if="state" class="mt-1 self-start" :variant="state.variant" :label="state.label()" size="xs" />
+                <StatusBadge
+                    v-if="state"
+                    class="mt-1 self-start"
+                    :variant="state.variant"
+                    :loud="state.variant === `danger`"
+                    :label="state.label()"
+                    size="xs"
+                />
             </div>
             <button type="button" :class="ui.iconButton({ size: `sm` }, `shrink-0`)" :aria-label="t(`ui.action.close`)" @click="emit(`close`)">
                 <Icon name="times" />

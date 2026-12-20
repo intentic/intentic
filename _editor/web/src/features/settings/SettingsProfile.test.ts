@@ -119,23 +119,22 @@ it(`sends the avatar without the name`, async () => {
     expect(updateProfile.mock.calls[0]?.[0]).not.toHaveProperty(`name`);
 });
 
-// The plan renders as a chip beside the name, never a link: Billing already has its own tab.
-// Selected by the pill's shape, not its text, so the word assertion isn't circular.
-// `ui-status-pill` is the badge's own geometry (utilities.css); `lowercase` is what tells it from any other pill.
-const chip = (el: HTMLElement): HTMLElement | undefined =>
-    [...el.querySelectorAll<HTMLElement>(`span.ui-status-pill`)].find((s) => s.className.includes(`lowercase`));
+// The plan renders as a tag beside the name, never a link: Billing already has its own tab.
+// Selected by the tag's own class (`ui-tag`, utilities.css), not its text, so the word assertion isn't circular.
+const chip = (el: HTMLElement): HTMLElement | undefined => el.querySelector<HTMLElement>(`span.ui-tag`) ?? undefined;
 
-it(`states the plan beside the name, as a chip rather than a link`, () => {
+it(`states the plan beside the name, as a tag rather than a link`, () => {
     const el = mount();
     const badge = chip(el);
-    expect(badge?.textContent?.trim()).toBe(`hosted`);
+    // Sentence case is the tag's own: the plan's word arrives lowercase.
+    expect(badge?.textContent?.trim()).toBe(`Hosted`);
     expect(badge?.closest(`a`)).toBeNull();
     expect(badge?.closest(`button`)).toBeNull();
 });
 
 it(`shows the chip only while the platform sells a plan`, async () => {
     const el = mount();
-    expect(chip(el)?.textContent?.trim()).toBe(`hosted`);
+    expect(chip(el)?.textContent?.trim()).toBe(`Hosted`);
 
     // No plan sold answers `enabled: false`; there's no lane to name (hostedHours.ts).
     planBadge.value = undefined;

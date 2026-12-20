@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { formatAge, formatMoney, Icon, toneWash, ui, useDevice } from "@intentic/ui";
+import { formatAge, formatMoney, Icon, StatusBadge, toneWash, ui, useDevice } from "@intentic/ui";
 import type { WorkflowRun } from "@intentic/sandbox-contract/schemas/workflows";
 import { computed } from "vue";
 import { laneOfRun, runningTitles, spentOn } from "../../../../models/fleet/useWorkflowRuns";
@@ -133,13 +133,15 @@ const TONE: Record<WorkflowRun["state"], string> = {
                 {{ run.workflow.name }}
             </button>
             <!-- Waiting runs use the agent card's attention chip. -->
-            <span
+            <StatusBadge
                 v-if="needsYou"
                 v-tooltip.top="{ title: t(`agents.workflowRunCard.stepWaiting`), note: t(`agents.workflowRunCard.openToAnswer`) }"
-                class="ui-status-pill shrink-0 font-semibold"
-                :class="toneWash(`warning`)"
-                >{{ t(`agents.workflowRunCard.needs`) }}</span
-            >
+                variant="warning"
+                loud
+                size="xs"
+                :label="t(`agents.workflowRunCard.needs`)"
+                class="shrink-0"
+            />
             <button
                 type="button"
                 :aria-label="t(`agents.workflowRunCard.openRunsGraph`)"

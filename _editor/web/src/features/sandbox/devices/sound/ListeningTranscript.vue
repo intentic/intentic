@@ -62,8 +62,8 @@ const { stopping, failure, stop } = useSessionStop();
                 <template #meta>
                     <StatusBadge
                         :variant="running(session) ? `danger` : `neutral`"
+                        icon="circle-fill"
                         size="xs"
-                        :dot="true"
                         :label="running(session) ? t(`sandbox.deviceSound.live`) : t(`sandbox.listeningTranscript.stopped`)"
                         class="shrink-0"
                     />

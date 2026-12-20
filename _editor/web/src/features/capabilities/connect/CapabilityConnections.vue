@@ -62,7 +62,7 @@ const emit = defineEmits<{ open: [entryId: string, connectionId: string] }>();
                     </span>
                 </template>
                 <template #meta>
-                    <StatusBadge :variant="row.tone" size="xs" dot :label="row.state" />
+                    <StatusBadge :variant="row.tone" size="xs" :label="row.state" />
                 </template>
             </Row>
         </RowGroup>

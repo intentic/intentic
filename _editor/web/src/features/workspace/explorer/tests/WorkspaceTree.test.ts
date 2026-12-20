@@ -1032,16 +1032,16 @@ describe(`rows with a special role`, () => {
         const el = await mount({ tree: SPECIAL_TREE });
 
         const chipped = [...el.querySelectorAll(`[role="treeitem"]`)]
-            .filter((row) => row.querySelector(`span.ui-status-pill`) !== null)
+            .filter((row) => row.querySelector(`span.ui-tag`) !== null)
             .map((row) => row.textContent?.trim() ?? ``);
-        expect(chipped).toEqual([`refsreference`, `publicpublic`, `AGENTS.mdmemory`]);
+        expect(chipped).toEqual([`refsReference`, `publicPublic`, `AGENTS.mdMemory`]);
     });
 
     it(`says what the role is on hover, so the chip is a rule rather than a label`, async () => {
         const el = await mount({ tree: SPECIAL_TREE });
 
-        const memory = [...el.querySelectorAll(`[role="treeitem"]`)].find((row) => row.textContent?.trim() === `AGENTS.mdmemory`);
-        expect(tipOf(memory?.querySelector(`span.ui-status-pill`))).toEqual({ title: `Standing instructions`, note: `Every turn from here` });
+        const memory = [...el.querySelectorAll(`[role="treeitem"]`)].find((row) => row.textContent?.trim() === `AGENTS.mdMemory`);
+        expect(tipOf(memory?.querySelector(`span.ui-tag`))).toEqual({ title: `Standing instructions`, note: `Every turn from here` });
     });
 });
 

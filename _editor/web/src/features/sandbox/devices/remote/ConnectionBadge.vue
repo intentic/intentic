@@ -1,7 +1,7 @@
 <!-- Whether the remote picture comes straight from the computer or through the sandbox, and how well (screenBadge.ts).
      Asks the decode worker for the stream's numbers only while it is on screen. -->
 <script setup lang="ts">
-import { toneWash } from "@intentic/ui";
+import { StatusBadge } from "@intentic/ui";
 import { computed, onBeforeUnmount, onMounted } from "vue";
 import type { MediaPicture } from "../../../../models/browsers/media/mediaPicture";
 import { screenBadge } from "./screenBadge";
@@ -12,11 +12,13 @@ const { picture, status, compact = false, bare = false } = defineProps<{
     status: ScreenStatus;
     // A phone's toolbar: the word alone, the numbers in its tip.
     compact?: boolean;
-    // The slimmest bar (a narrow tab of the side panel): the dot alone, its colour the state, the word in its tip.
+    // The slimmest bar (a narrow tab of the side panel): the glyph alone, its colour the state, the word in its tip.
     bare?: boolean;
 }>();
 
 const badge = computed(() => screenBadge(status, picture.carrier.value, picture.stats.value));
+// On its way: the spinner, rather than the tone's mark.
+const underway = computed(() => status.kind === `opening` || status.kind === `connecting` || status.kind === `reconnecting`);
 const tip = computed(() =>
     bare
         ? { ...badge.value.tip, rows: [{ label: badge.value.label, value: badge.value.detail ?? `` }] }
@@ -30,13 +32,19 @@ onBeforeUnmount(() => picture.showStats(false));
 </script>
 
 <template>
-    <span
-        :class="toneWash(badge.tone, `inline-flex min-w-0 shrink items-center gap-1.5 whitespace-nowrap rounded-md px-1.5 py-0.5 text-2xs font-medium`)"
+    <!-- A row of its own (`flex`), so the numbers give way with an ellipsis before the word does. -->
+    <StatusBadge
+        :variant="badge.tone"
+        :icon="underway ? `spinner` : undefined"
+        :spin="underway"
+        size="xs"
+        class="flex min-w-0 shrink items-baseline"
         role="status"
         v-tooltip.bottom="tip"
     >
-        <span class="size-1.5 shrink-0 rounded-full bg-current" aria-hidden="true"></span>
-        <span :class="bare ? `sr-only` : `truncate`">{{ badge.label }}</span>
-        <span v-if="!compact && !bare && badge.detail" class="truncate font-normal tabular-nums opacity-80">{{ badge.detail }}</span>
-    </span>
+        <span class="flex min-w-0 items-baseline gap-1.5">
+            <span :class="bare ? `sr-only` : `truncate`">{{ badge.label }}</span>
+            <span v-if="!compact && !bare && badge.detail" class="truncate tabular-nums text-subtle">{{ badge.detail }}</span>
+        </span>
+    </StatusBadge>
 </template>

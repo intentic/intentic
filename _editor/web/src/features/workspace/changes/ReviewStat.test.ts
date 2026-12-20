@@ -81,7 +81,7 @@ describe(`<ReviewStat>`, () => {
         const host = render({ code: { additions: 0, deletions: 0 }, additions: 26, deletions: 4 });
 
         // +0 −0 reads as a rename, as if the file were untouched.
-        expect(host.textContent).toMatch(/comments|\+0|−0/);
+        expect(host.textContent).toMatch(/comments|\+0|−0/i);
         const tip = host.querySelector<HTMLElement>(`[data-tip]`)?.dataset[`tip`] ?? ``;
         expect(tip).toContain(`+26`);
         expect(tip).toContain(`−4`);

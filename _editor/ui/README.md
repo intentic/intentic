@@ -58,15 +58,24 @@ flowchart LR
   is the page's first row and scrolls with it. `SplitView` with an index names the screen at the index's head instead,
   a page's padding below the top, and puts its description and `#actions` over the body on that same line, so the
   controls keep the top-right corner either way.
-- **Chips and pills.** Their sizes are decided once, in `utilities.css`. A chip presses: `ui.chip({ size })` is `sm`
+- **Chips and tags.** A chip presses; its sizes are decided once, in `utilities.css`: `ui.chip({ size })` is `sm`
   20px (a list header's fold, a viewer toolbar's toggle, a token in a field), `md` 26px by default (the dense control's
   height, as `<Button size="small">` and the `sm` field are, so the three share a toolbar's line) or `lg` 32px (a phone
   bar's filter, a chip floating over content). `lead` is a chip that opens on a mark (an avatar, a face) and `trail`
-  one that ends in its own ×. A pill only says: `ui-status-pill` is 20px, a step under the chip beside it, so size
-  alone tells which one answers a press; `ui-status-pill-md` is 24px in the badge's larger type and
-  `ui-status-pill-inline` 16px inside a line of text. A call site states no padding, height, gap, type size or radius
-  on either (the `recipes` check). _2026-10-20: about sixty call sites each re-spelled a chip's box, from `px-2 py-px`
-  at a lane's tail to a 36px quick-bar pill, and a pill's `text-2xs` was written at every one of them._
+  one that ends in its own ×. A call site states no padding, height, gap, type size or radius on it (the `recipes`
+  check). _2026-10-20: about sixty call sites each re-spelled a chip's box, from `px-2 py-px` at a lane's tail to a
+  36px quick-bar pill._
+- **A tag only says, and has no box.** `<StatusBadge>` is the one tag: a state, a verdict or a source beside the thing
+  it describes, drawn as the tone's glyph and quiet words in the type of its line (`xs` in a row, `sm` beside a
+  section's header). The glyph is the tone's mark (a dot; a sign for a warning or a failure) or, with `icon`, the
+  thing's own (`download` for "Installed", `pause` for "Paused"); the words wear the tone only for what went wrong and
+  what is new; it reads in sentence case, `verbatim` keeping an identifier's. `loud` draws the plate the counts wear,
+  for the one state on an item that asks the reader to act. A tag beside a row's name goes in the row's description
+  line, so the name stands alone (`EnginesCard.vue`). The `recipes` check refuses a tag drawn by hand: the retired
+  `ui-status-pill`, or a tone's wash on a padded box. _2026-12-20: the pill was a full-round 10% wash, spelled by the
+  badge, ~25 hand-written spans, `toneWash` word boxes and a corner chip's class string, in three radii, three weights
+  and two cases; it looked like the filter chip beside it, browned on the dark skins and outweighed the name it
+  qualified._
 - **Primitives, never their copies.** The section label's look (sentence case, semibold, muted, with the
   `ui-section-label` hook a skin can target) is `SectionHeader`'s alone: a
   menu's group heading, a drawer's sub-label and a card's eyebrow are `<SectionHeader density="dense">` (or a
@@ -87,12 +96,12 @@ flowchart LR
   settings row needs no name of its own; a dialog offers its actions only while it is open. A new kit control with a
   value or a popup registers the same way.
 - **Tones.** `src/lib/tone.ts` is the one tone vocabulary (`success`, `warning`, `danger`, `info`, `neutral`,
-  `primary`) and the only file that spells a tone at a strength: `toneInk`, `toneDot`, `toneWash` (a pill),
+  `primary`) and the only file that spells a tone at a strength: `toneInk`, `toneDot`, `toneWash` (a glyph's disc),
   `toneTint(tone, "strong" | "soft")` (a tinted box's rim and fill), `tonePlate` (a count), `toneHover`, and
   `diffMark` for a diff's added, removed and changed marks. `<Notice>`, `<StatusBadge>`, the count badge and row tones
   draw from it; the `tones` check refuses a `bg-danger/10` written anywhere else. A tone writes in its ink
-  (`text-danger`) but paints in its area roles (`semantic-colors.css`): `bg-danger-tint` under a pill, a tinted box
-  or a hover, and `bg-danger-plate` with `text-plate-content` for a count. Light makes tints pastels and plates
+  (`text-danger`) but paints in its area roles (`semantic-colors.css`): `bg-danger-tint` under a glyph's disc, a tinted box
+  or a hover, and `bg-danger-plate` with `text-plate-content` for a count or a loud tag. Light makes tints pastels and plates
   white-on-fill, because its inks sit near 50% lightness for reading and turn muddy as a wash. Dark answers both from
   its inks. `text-accent` is the accent as an ink (a tick, a selected glyph, a filling ring). It stays legible on
   paper, where the `primary-500` it replaced was 2.4:1. `<Button>` takes `tier` (`loud`,

@@ -4,6 +4,7 @@
 import "@intentic/testing/dom";
 import { type App, createApp, defineComponent, h, nextTick, ref } from "vue";
 import { ui as recipes } from "@intentic/ui/recipes";
+import StatusBadge from "../../../../../ui/src/components/feedback/StatusBadge.vue";
 import { IconStub } from "@intentic/ui/testing";
 import { installI18n } from "@intentic/ui/i18n";
 import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
@@ -57,6 +58,8 @@ jest.mock(`@intentic/ui`, () => ({
     }),
     CopyButton: defineComponent({ render: () => h(`button`) }),
     SectionHeader: defineComponent({ props: { label: String }, setup: (props) => () => h(`span`, props.label) }),
+    // The kit's own tag: the signs the provider's pages will show are drawn with it.
+    StatusBadge,
 }));
 jest.mock(`../../../parts/providers/ProviderLogo.vue`, () => ({ default: defineComponent({ render: () => h(`svg`) }) }));
 

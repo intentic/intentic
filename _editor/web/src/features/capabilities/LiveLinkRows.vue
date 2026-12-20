@@ -88,7 +88,7 @@ const SPECS: { readonly [P in LinkKind]: KindSpec<LinkOf[P]> } = {
         auto: (link) => link.autoConnect,
         drifted: () => false,
         variant: (link) =>
-            link.state === `connected` ? `success` : link.state === `failed` ? `danger` : link.state === `connecting` ? `warning` : `neutral`,
+            link.state === `connected` ? `success` : link.state === `failed` ? `danger` : link.state === `connecting` ? `info` : `neutral`,
         icon: (link) => (link?.state === `connected` ? `shield` : `globe`),
         facts: (instance, link) => {
             const provider = link?.provider ?? text(instance, `provider`);
@@ -259,24 +259,23 @@ const wantsCode = (id: string): boolean => spec.value.otp && /one-time code|2FA|
         <slot name="draft" />
         <div v-for="row in rows" :key="row.id">
             <DisclosureRow body="drawer" :icon="spec.icon(row.link)" :open="openId === row.id" @update:open="emit(`toggle`, row.id, $event)">
-                <!-- Status rides the name, as elsewhere in the app, not beside the controls, which have the least space to spare. -->
                 <template #title>
-                    <span class="flex min-w-0 items-center gap-2">
-                        <span class="min-w-0 truncate">{{ row.id }}</span>
+                    <span class="block min-w-0 truncate">{{ row.id }}</span>
+                </template>
+                <!-- Status rides the row's line after its facts, as elsewhere in the app, not beside the controls, which have the
+                     least space to spare. The facts ellipsise rather than wrap, or three routes would push it under the row's button. -->
+                <template v-if="row.facts || row.link" #description>
+                    <span class="flex min-w-0 items-center gap-x-3">
+                        <span v-if="row.facts" class="truncate font-mono" v-tooltip.top.overflow="row.facts">{{ row.facts }}</span>
                         <StatusBadge
                             v-if="row.link"
                             size="xs"
-                            dot
                             class="shrink-0"
                             :variant="spec.variant(row.link)"
                             :label="row.link.state"
                             v-tooltip.top="row.link.detail"
                         />
                     </span>
-                </template>
-                <template v-if="row.facts" #description>
-                    <!-- `block truncate`: an inline span can't ellipsise, so three routes would wrap under the row's button instead. -->
-                    <span class="block truncate font-mono" v-tooltip.top.overflow="row.facts">{{ row.facts }}</span>
                 </template>
                 <!-- No button until the link arrives; guessing open vs close from stored config risks the wrong link. -->
                 <template v-if="row.link" #control>

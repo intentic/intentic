@@ -3,6 +3,7 @@
      it is. Any other hit is the line it was found in, its speaker named (MatchLine). -->
 <script setup lang="ts">
 import type { MatchSnippet } from "@intentic/sandbox-contract/schemas/agent-search";
+import { StatusBadge } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import MatchLine from "../../../../../components/MatchLine.vue";
@@ -32,12 +33,15 @@ const idRuns = computed(() => (props.idMatch === undefined ? [] : markSegments(p
         <span class="min-w-0 truncate font-mono">
             <span v-for="(run, at) in idRuns" :key="at" :class="run.hit ? 'rounded-sm bg-primary-600/30 text-content' : ''">{{ run.text }}</span>
         </span>
-        <span
+        <!-- In the mark's ink: the whole id is the hit, and Enter opens it. -->
+        <StatusBadge
             v-if="idMatch.exact"
             v-tooltip.top="{ title: t(`ui.action.open`), keys: enterKey }"
-            class="ui-status-pill ui-status-pill-inline shrink-0 bg-primary-600/20 font-semibold text-link"
-            >{{ t(`agents.agentCard.exactId`) }}</span
-        >
+            variant="primary"
+            size="xs"
+            :label="t(`agents.agentCard.exactId`)"
+            class="shrink-0"
+        />
     </p>
     <p v-else-if="match !== undefined" class="flex min-w-0 items-start gap-2 text-2xs text-muted" :class="dense ? 'w-full' : ''">
         <Icon name="search" class="shrink-0 text-2xs text-subtle" />

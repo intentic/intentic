@@ -187,18 +187,16 @@ const leadOf = (finding: ActivityFinding): { icon: `eye-slash` | `eye` | `times`
                             <code class="shrink-0 rounded bg-primary-500/10 px-1.5 py-0.5 font-mono text-2xs font-normal text-accent">{{
                                 row.finding.replacement.token
                             }}</code>
-                            <span class="shrink-0 rounded bg-content/5 px-1.5 py-0.5 text-3xs font-normal text-subtle">{{
-                                KINDS[row.finding.replacement.class]
-                            }}</span>
+                            <StatusBadge variant="neutral" :label="KINDS[row.finding.replacement.class]" size="xs" class="shrink-0 font-normal" />
                         </span>
                     </template>
                     <template #meta>
                         <StatusBadge
                             v-if="row.finding.action === `watched`"
                             variant="info"
+                            icon="eye"
                             :label="t(`sandbox.agentPrivacyShield.watched`)"
                             size="xs"
-                            dot
                         />
                         <span v-if="severalProviders" class="inline-flex items-center gap-1">
                             <PrivacyProviderMark :provider="row.finding.provider" :local="row.local" />
@@ -282,20 +280,16 @@ const leadOf = (finding: ActivityFinding): { icon: `eye-slash` | `eye` | `times`
                         <span v-if="row.finding.action === `refused`" class="text-danger">{{
                             row.finding.detail ?? t(`sandbox.agentPrivacyShield.refusedNote`)
                         }}</span>
-                        <span v-else class="flex flex-wrap items-center gap-1.5">
+                        <span v-else class="flex min-w-0 flex-wrap items-center gap-x-3">
                             <span>{{
                                 row.finding.action === `watched`
                                     ? t(`sandbox.agentPrivacyShield.wouldMask`)
                                     : t(`sandbox.agentPrivacyShield.maskedBeforeSent`)
                             }}</span>
                             <!-- Each kind with its count, for an entry from before tokens were kept. -->
-                            <span
-                                v-for="part in row.finding.found.parts"
-                                :key="part.kind"
-                                class="rounded bg-content/5 px-1.5 py-0.5 text-3xs text-subtle"
+                            <StatusBadge v-for="part in row.finding.found.parts" :key="part.kind" variant="neutral" size="xs"
+                                >{{ KINDS[part.kind] }} <span class="tabular-nums text-content">{{ part.count }}</span></StatusBadge
                             >
-                                {{ KINDS[part.kind] }} <span class="tabular-nums text-content">{{ part.count }}</span>
-                            </span>
                         </span>
                     </template>
                     <template #meta>

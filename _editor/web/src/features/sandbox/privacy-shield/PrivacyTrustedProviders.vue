@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { endpointProvider, TRIAL_ENDPOINT_ID } from "@intentic/sandbox-contract/models/agent-catalog";
 import type { PrivacyProvider, PrivacyShieldPolicy } from "@intentic/sandbox-contract/schemas/privacy";
-import { Button, Notice, type NoticeModel, Row, RowGroup, RowNote, StatusBadge, type StatusVariant } from "@intentic/ui";
+import { Button, type IconName, Notice, type NoticeModel, Row, RowGroup, RowNote, StatusBadge, type StatusVariant } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import ToggleSwitch from "primevue/toggleswitch";
 import { computed } from "vue";
@@ -25,17 +25,14 @@ const { providers, policy, ready, notice } = defineProps<{
 
 const emit = defineEmits<{ write: [change: (current: PrivacyShieldPolicy) => PrivacyShieldPolicy] }>();
 
-// The pill beside each switch: what the provider is sent right now, in the tone of how much of it leaves.
-const RECEIVES = computed(
-    () =>
-        ({
-            tokens: { label: t(`sandbox.agentPrivacyShield.receives.tokens`), variant: `success` },
-            watched: { label: t(`sandbox.agentPrivacyShield.receives.watched`), variant: `info` },
-            values: { label: t(`sandbox.agentPrivacyShield.receives.values`), variant: `warning` },
-            refused: { label: t(`sandbox.agentPrivacyShield.receives.refused`), variant: `danger` },
-            local: { label: t(`sandbox.agentPrivacyShield.receives.local`), variant: `neutral` },
-        }) satisfies Record<ProviderReceives, { label: string; variant: StatusVariant }>,
-);
+// The tag beside each switch: what the provider is sent right now, in the tone of how much of it leaves; watched, an eye.
+const RECEIVES = computed<Record<ProviderReceives, { label: string; variant: StatusVariant; icon?: IconName }>>(() => ({
+    tokens: { label: t(`sandbox.agentPrivacyShield.receives.tokens`), variant: `success` },
+    watched: { label: t(`sandbox.agentPrivacyShield.receives.watched`), variant: `info`, icon: `eye` },
+    values: { label: t(`sandbox.agentPrivacyShield.receives.values`), variant: `warning` },
+    refused: { label: t(`sandbox.agentPrivacyShield.receives.refused`), variant: `danger` },
+    local: { label: t(`sandbox.agentPrivacyShield.receives.local`), variant: `neutral` },
+}));
 
 // The free trial is reached through a tunnel on this machine, but every request goes on to Intentic's platform and the
 // vendor behind it: never trusted by itself, so its row says where the data would go before anyone switches it on.
@@ -77,7 +74,7 @@ const conversationGrants = computed(() => policy?.conversations.length ?? 0);
                 <PrivacyProviderMark :provider="row.provider.id" :local="row.provider.local" :size="mark" />
             </template>
             <template #meta>
-                <StatusBadge :variant="RECEIVES[row.receives].variant" :label="RECEIVES[row.receives].label" size="xs" dot />
+                <StatusBadge :variant="RECEIVES[row.receives].variant" :icon="RECEIVES[row.receives].icon" :label="RECEIVES[row.receives].label" size="xs" />
             </template>
             <template #control>
                 <!-- A local model is trusted whatever the list says, so its switch is shown on and cannot be moved. -->

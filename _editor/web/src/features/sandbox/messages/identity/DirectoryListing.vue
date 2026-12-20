@@ -31,7 +31,14 @@ const wordless = computed(() => view.value?.listing.listed === true && view.valu
 
         <Row as="label" :title="t(`sandbox.messages.listing.listed`)" :description="state.line" :data-listing-state="view.directory.state" data-listing-switch>
             <template v-if="listingStateShown(view.directory.state)" #meta>
-                <StatusBadge :variant="state.tone" :label="state.badge" size="xs" dot data-listing-badge />
+                <StatusBadge
+                    :variant="state.tone"
+                    :icon="view.directory.state === `announcing` ? `spinner` : undefined"
+                    :spin="view.directory.state === `announcing`"
+                    :label="state.badge"
+                    size="xs"
+                    data-listing-badge
+                />
             </template>
             <template #control>
                 <ToggleSwitch :model-value="listed" :disabled="busy !== undefined" :aria-label="t(`sandbox.messages.listing.listed`)" @update:model-value="setListed" />

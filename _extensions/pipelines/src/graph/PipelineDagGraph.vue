@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { PipelineJob } from "@intentic/sandbox-contract/schemas/ci";
-import { DagGraph, Icon, SegmentedControl, toneTint, toneWash, ui, type DagNode } from "@intentic/extension-ui";
+import { DagGraph, Icon, SegmentedControl, StatusBadge, toneTint, ui, type DagNode } from "@intentic/extension-ui";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { jobName, pipelineDag, type PipelineJobCluster, type PipelineStage, stageOfNode } from "./pipelineDag";
 import {
@@ -452,16 +452,19 @@ const focusedCard = computed(() => dag.value.nodes.find((node) => node.data.jobs
                                     >
                                         {{ jobName(member.job.name).title }}
                                     </span>
-                                    <span
+                                    <StatusBadge
                                         v-if="jobStatusLine(member.job, recurring).streak"
-                                        :class="toneWash(`danger`, `shrink-0 rounded px-1 text-3xs font-semibold`)"
+                                        variant="danger"
+                                        icon="repeat"
+                                        size="xs"
+                                        :label="`×${jobStatusLine(member.job, recurring).streak}`"
+                                        class="shrink-0"
                                         v-tooltip.top="{
                                             title: t(`tip.failingStreak`),
                                             tone: `danger`,
                                             rows: [{ label: t(`tip.runs`), value: jobStatusLine(member.job, recurring).streak ?? `` }],
                                         }"
-                                        >×{{ jobStatusLine(member.job, recurring).streak }}</span
-                                    >
+                                    />
                                     <span class="ml-auto shrink-0 pl-2 text-3xs tabular-nums text-subtle">{{ jobStatusLine(member.job, recurring).text }}</span>
                                 </span>
                             </template>
@@ -516,16 +519,19 @@ const focusedCard = computed(() => dag.value.nodes.find((node) => node.data.jobs
                                         :class="toneOf(member.job).text"
                                         v-tooltip.top="toneOf(member.job).label"
                                     />
-                                    <span
+                                    <StatusBadge
                                         v-if="jobStatusLine(member.job, recurring).streak"
-                                        :class="toneWash(`danger`, `shrink-0 rounded px-1 text-3xs font-semibold`)"
+                                        variant="danger"
+                                        icon="repeat"
+                                        size="xs"
+                                        :label="`×${jobStatusLine(member.job, recurring).streak}`"
+                                        class="shrink-0"
                                         v-tooltip.top="{
                                             title: t(`tip.failingStreak`),
                                             tone: `danger`,
                                             rows: [{ label: t(`tip.runs`), value: jobStatusLine(member.job, recurring).streak ?? `` }],
                                         }"
-                                        >×{{ jobStatusLine(member.job, recurring).streak }}</span
-                                    >
+                                    />
                                     <span class="min-w-0 truncate text-3xs tabular-nums text-subtle" v-tooltip.top="jobStatusLine(member.job, recurring).text">{{
                                         jobStatusLine(member.job, recurring).text
                                     }}</span>

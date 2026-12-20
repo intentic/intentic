@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { type Tip, toneWash } from "@intentic/ui";
+import { type IconName, StatusBadge, type StatusVariant, type Tip } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import type { Outcome, ResultRow, ResultTable } from "./experimentReadings";
 import { formatCompact, formatCount, formatDayMonth, formatFixed, formatPercent } from "@intentic/ui/format";
@@ -35,11 +35,13 @@ const average = (value: number | undefined, row: ResultRow): string => {
     return row.tokens === true ? formatCompact(value) : formatFixed(value, 1);
 };
 
-// The cleaners' one row is an amount of text, not a count of calls: "less", not "fewer".
+// The cleaners' one row is an amount of text, not a count of calls: "less", not "fewer". The arrow is the tag's glyph.
 const change = (row: ResultRow, outcome: Outcome & { kind: `lower` | `higher` }): string =>
     outcome.kind === `higher`
-        ? `↑ ${t(`sandbox.measurementPanel.more`, { pct: outcome.pct })}`
-        : `↓ ${row.key === `outputReached` ? t(`sandbox.measurementPanel.less`, { pct: outcome.pct }) : t(`sandbox.measurementPanel.fewer`, { pct: outcome.pct })}`;
+        ? t(`sandbox.measurementPanel.more`, { pct: outcome.pct })
+        : row.key === `outputReached`
+          ? t(`sandbox.measurementPanel.less`, { pct: outcome.pct })
+          : t(`sandbox.measurementPanel.fewer`, { pct: outcome.pct });
 
 interface Line {
     readonly key: string;
@@ -51,22 +53,22 @@ interface Line {
     readonly settled: boolean;
     /** No answer of any kind yet, so its averages are withheld. */
     readonly early: boolean;
-    readonly mark: string;
+    /** A measured change, said as a tag; an open row's words are plain grey. */
+    readonly tag: { readonly variant: StatusVariant; readonly icon: IconName } | undefined;
     readonly tip: Tip | undefined;
 }
 
 /** The table's body: the current rows, then the earlier comparison's under a heading of its own. */
 type Entry = { readonly kind: `line`; readonly line: Line } | { readonly kind: `heading`; readonly key: string; readonly text: string };
 
-// A measured change is a tinted chip, the one filled thing in the table, so a win is found by colour AND shape in the
-// same column on every row; an open row is plain grey words. The chip's padding is pulled back into the gutter so its
-// text still lines up with the column head.
-const MARKS = {
-    lower: toneWash(`success`, `-ml-1.5 rounded-sm px-1.5 py-px font-medium`),
-    higher: toneWash(`warning`, `-ml-1.5 rounded-sm px-1.5 py-px font-medium`),
-    unclear: `text-subtle`,
-    early: `text-subtle`,
-} as const satisfies Record<Outcome["kind"], string>;
+// A measured change is a tag, its arrow in the tone, so a win is found by colour AND shape in the same column on every
+// row; an open row is plain grey words.
+const TAGS = {
+    lower: { variant: `success`, icon: `arrow-down` },
+    higher: { variant: `warning`, icon: `arrow-up` },
+    unclear: undefined,
+    early: undefined,
+} as const satisfies Record<Outcome["kind"], Line["tag"]>;
 
 // Each group's own samples behind the row, as figures on its card: a row can stand on fewer than the table's count.
 const samplesOf = (row: ResultRow): Tip["rows"] =>
@@ -135,7 +137,7 @@ const lineOf = (row: ResultRow, unit: ResultTable["unit"]): Line => {
         settled: outcome.kind === `lower` || outcome.kind === `higher`,
         early,
         // Only a measured drop earns green; a measured rise is a finding to act on, so it is not left grey either.
-        mark: MARKS[outcome.kind],
+        tag: TAGS[outcome.kind],
         tip: tipOf(row, unit),
     };
 };
@@ -216,17 +218,21 @@ const anyEarly = computed<boolean>(() => lines.value.some((line) => line.early))
                             <td class="whitespace-nowrap py-1.5 pl-6 text-left">
                                 <!-- The statistics behind the words (the likely range, the samples the row stands on) are a hover
                                  away for whoever asks, not printed for everyone; a dotted underline on an open row says so. -->
-                                <span
+                                <StatusBadge
+                                    v-if="entry.line.tag"
                                     v-tooltip.top="entry.line.tip"
                                     :tabindex="entry.line.tip === undefined ? undefined : 0"
-                                    class="inline-block"
-                                    :class="[
-                                        entry.line.mark,
-                                        entry.line.tip === undefined ? `` : `cursor-help`,
-                                        entry.line.tip !== undefined && !entry.line.settled
-                                            ? `underline decoration-line-strong decoration-dotted underline-offset-3`
-                                            : ``,
-                                    ]"
+                                    :variant="entry.line.tag.variant"
+                                    :icon="entry.line.tag.icon"
+                                    :label="entry.line.result"
+                                    :class="entry.line.tip === undefined ? `` : `cursor-help`"
+                                />
+                                <span
+                                    v-else
+                                    v-tooltip.top="entry.line.tip"
+                                    :tabindex="entry.line.tip === undefined ? undefined : 0"
+                                    class="inline-block text-subtle"
+                                    :class="entry.line.tip === undefined ? `` : `cursor-help underline decoration-line-strong decoration-dotted underline-offset-3`"
                                     >{{ entry.line.result }}</span
                                 >
                             </td>

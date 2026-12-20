@@ -75,7 +75,7 @@ const facts = computed(() =>
 
         <!-- How it ran: trailing and tabular, so times and costs line up down the list. -->
         <template #meta>
-            <StatusBadge v-if="episode.failed" variant="danger" :label="t(`episodeRow.failed`)" size="xs" dot />
+            <StatusBadge v-if="episode.failed" variant="danger" :label="t(`episodeRow.failed`)" size="xs" />
             <span v-if="duration">{{ duration }}</span>
             <span v-if="cost">{{ cost }}</span>
             <span v-tooltip.top="formatTimestamp(episode.at)">{{ timeAgo(episode.at) }}</span>

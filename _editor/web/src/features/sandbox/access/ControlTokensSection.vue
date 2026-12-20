@@ -316,7 +316,7 @@ const describe = (token: ControlTokenSummary): string =>
         </RowNote>
 
         <Row v-for="token in tokens" :key="token.id" icon="key" :title="token.label" :description="describe(token)">
-            <!-- Same pill the member roster uses for the same word, so "expired" doesn't get two spellings. -->
+            <!-- Same tag the member roster uses for the same word, so "expired" doesn't get two spellings. -->
             <template v-if="expired(token)" #meta>
                 <StatusBadge variant="danger" :label="t(`sandbox.controlTokensSection.expired`)" size="xs" />
             </template>

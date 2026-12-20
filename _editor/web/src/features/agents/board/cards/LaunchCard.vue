@@ -3,7 +3,7 @@
      so it never passes for an agent you can open; what the start waits on and for how long is its one line. Refused, it
      goes solid and says why, in the sandbox's words, with the way back to where the press was made. -->
 <script setup lang="ts">
-import { Button, formatElapsed, Icon, toneRim, toneWash, ui } from "@intentic/ui";
+import { Button, formatElapsed, Icon, StatusBadge, toneRim, toneWash, ui } from "@intentic/ui";
 import { useNow } from "@intentic/ui/async";
 import { useT } from "@intentic/ui/i18n";
 import { computed, onMounted, ref } from "vue";
@@ -91,7 +91,8 @@ const back = computed(() => {
                 :class="[fit !== `full` ? 'line-clamp-3 basis-[calc(100%-2rem)] break-words text-xs leading-snug' : dense ? 'truncate text-xs' : 'line-clamp-2 break-words text-xs leading-snug', refused ? 'text-content' : 'text-muted']"
                 >{{ launch.title }}</span
             >
-            <span v-if="refused && fit !== `tile`" class="ui-status-pill shrink-0 font-semibold" :class="toneWash(`danger`)">{{ t(`agents.launchCard.notStarted`) }}</span>
+            <!-- Loud, as a failed agent card's corner is: nothing goes on until the reader goes back or dismisses it. -->
+            <StatusBadge v-if="refused && fit !== `tile`" variant="danger" loud size="xs" :label="t(`agents.launchCard.notStarted`)" class="shrink-0" />
         </div>
         <!-- THE AGENT CARD'S OWN BODY, BLANKED: the model line as skeleton bars and the wait in the clock's seat at the right of
              the summary line, laid out with AgentCard's own classes, so the card that replaces this one lands at the height,

@@ -199,7 +199,7 @@ describe(`ChatToolCard`, () => {
                 name: row.querySelector(`span.font-medium`)?.textContent,
                 title: row.querySelector(`span.min-w-0.truncate`)?.textContent,
                 icons: [...row.querySelectorAll(`[data-icon]`)].map((icon) => icon.getAttribute(`data-icon`)),
-                pills: [...row.querySelectorAll(`.ui-status-pill`)].map((pill) => pill.textContent?.trim()),
+                pills: [...row.querySelectorAll(`.ui-tag`)].map((pill) => pill.textContent?.trim()),
                 facts: [...row.querySelectorAll(`.tabular-nums > span`)].map((fact) => fact.textContent),
                 door: [row.querySelector(`a`)?.getAttribute(`href`), row.querySelector(`a`)?.getAttribute(`aria-label`)],
             };
@@ -215,7 +215,7 @@ describe(`ChatToolCard`, () => {
                 name: `Subagent`,
                 title: `Explore · Map the UI`,
                 icons: [`chevron-right`, `users`],
-                pills: [`background`],
+                pills: [`Background`],
                 facts: [`Grep`, `4 tools`],
                 door: [undefined, undefined],
             });
@@ -223,7 +223,7 @@ describe(`ChatToolCard`, () => {
                 name: `Subagent`,
                 title: `Codex · Port the parser`,
                 icons: [`chevron-right`, `users`, `users`],
-                pills: [`background`],
+                pills: [`Background`],
                 facts: [`Edit`, `4 tools`],
                 door: [`/agents/sub-x`, `Open chat`],
             });
@@ -240,7 +240,7 @@ describe(`ChatToolCard`, () => {
                 startedAt: 1,
                 activityAt: 2,
             };
-            expect(header(spawned, false, surfaceWith(blocked))).toMatchObject({ pills: [`background`, `needs input`], door: [`/agents/sub-x`, `Open chat`] });
+            expect(header(spawned, false, surfaceWith(blocked))).toMatchObject({ pills: [`Background`, `Needs input`], door: [`/agents/sub-x`, `Open chat`] });
         });
 
         // Where the chat can show a subagent, both kinds get the door: an in-process one's transcript, a spawned one's chat,

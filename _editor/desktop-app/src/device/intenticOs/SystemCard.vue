@@ -132,7 +132,7 @@ const pickChannel = (value: string): void => {
                 <h2 class="text-sm leading-tight font-semibold">{{ t(`desktop.os.title`) }}</h2>
                 <p class="mt-1 text-xs text-muted">{{ summary }}</p>
             </div>
-            <StatusBadge class="shrink-0" size="xs" dot :variant="health.tone" :label="t(`desktop.os.health.${health.verdict}`)" />
+            <StatusBadge class="shrink-0" size="xs" :variant="health.tone" :label="t(`desktop.os.health.${health.verdict}`)" />
         </header>
 
         <!-- The boot's checks that failed, in ic's words: greenboot restarts a boot that keeps failing them, and goes back

@@ -125,6 +125,7 @@ const linkGoogle = async (): Promise<void> => {
                                 v-if="planBadge"
                                 :variant="planBadge.variant"
                                 :label="planBadge.label"
+                                :loud="planBadge.variant === `danger`"
                                 class="shrink-0"
                                 v-tooltip.bottom="planBadge.detail"
                             />

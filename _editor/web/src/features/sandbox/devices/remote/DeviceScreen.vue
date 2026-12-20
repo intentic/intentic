@@ -7,7 +7,7 @@
      wherever it is drawn. On a phone or tablet a finger is its mouse or its trackpad, and its on-screen keyboard types
      over there. -->
 <script setup lang="ts">
-import { Button, Icon, Picker, SegmentedControl, toneWash, ui, useDevice } from "@intentic/ui";
+import { Button, Icon, Picker, SegmentedControl, StatusBadge, ui, useDevice } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { onScreen } from "../../../../workbench/window/onScreen";
 import { isApplePlatform } from "@intentic/ui/keys";
@@ -282,14 +282,16 @@ const moreActions = computed(() => [
                 <!-- One monitor is no choice; beside its tab, which names the computer, its name is one word too many. -->
                 <span v-else-if="shown && !hoisted" class="min-w-0 truncate text-xs text-muted">{{ shown.name }}</span>
                 <ConnectionBadge :picture="picture" :status="status" :compact="narrow" :bare="bare" />
-                <span
+                <StatusBadge
                     v-if="screen.readOnly.value"
-                    :class="toneWash(`neutral`, `inline-flex shrink-0 items-center whitespace-nowrap rounded-md px-1.5 py-0.5 text-2xs font-medium`)"
+                    variant="neutral"
+                    icon="eye"
+                    size="xs"
+                    class="shrink-0"
                     v-tooltip.bottom="{ title: t(`sandbox.deviceScreen.watchingTitle`), note: t(`sandbox.deviceScreen.watchingNote`) }"
                 >
-                    <Icon v-if="bare" name="eye" class="text-2xs" aria-hidden="true" />
                     <span :class="bare ? `sr-only` : ``">{{ t(`sandbox.deviceScreen.watching`) }}</span>
-                </span>
+                </StatusBadge>
 
                 <div class="ml-auto flex shrink-0 items-center gap-1">
                     <SegmentedControl v-if="scaled" v-model="scale" :options="scales" size="xs" />

@@ -184,10 +184,10 @@ watch(
                     <div class="min-w-0 flex-1">
                         <p class="flex items-center gap-2 text-xs font-medium text-content">
                             <span class="min-w-0 truncate">{{ nameOf(drive) }}</span>
-                            <StatusBadge v-if="fresh.includes(drive.device)" class="shrink-0" size="xs" variant="primary" :label="t(`desktop.os.drives.new`)" />
                         </p>
-                        <p class="mt-0.5 text-2xs text-subtle">
-                            {{ driveNameOf(drive) === undefined ? formatBytes(drive.size) : `${kindWord(drive)} · ${formatBytes(drive.size)}` }}
+                        <p class="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-3 text-2xs text-subtle">
+                            <span>{{ driveNameOf(drive) === undefined ? formatBytes(drive.size) : `${kindWord(drive)} · ${formatBytes(drive.size)}` }}</span>
+                            <StatusBadge v-if="fresh.includes(drive.device)" size="xs" variant="primary" :label="t(`desktop.os.drives.new`)" />
                         </p>
                     </div>
                     <Button

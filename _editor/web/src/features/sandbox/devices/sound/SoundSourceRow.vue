@@ -65,7 +65,8 @@ const anchor = computed(() => (listenButton.value?.$el instanceof HTMLElement ? 
         </template>
         <template v-if="heard || source.isDefault" #meta>
             <StatusBadge v-if="source.isDefault" variant="neutral" size="xs" :label="t(`sandbox.deviceSound.isDefault`)" class="shrink-0" />
-            <StatusBadge v-if="heard" variant="danger" size="xs" :dot="true" :label="t(`sandbox.deviceSound.live`)" class="shrink-0" />
+            <!-- The on-air light: danger's own mark is a cross, which would read as a failure. -->
+            <StatusBadge v-if="heard" variant="danger" icon="circle-fill" size="xs" :label="t(`sandbox.deviceSound.live`)" class="shrink-0" />
         </template>
         <template #control>
             <div class="flex shrink-0 items-center gap-1">

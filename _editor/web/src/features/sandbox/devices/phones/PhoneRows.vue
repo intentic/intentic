@@ -1,11 +1,11 @@
 <!-- The owner's phones on the Devices board: whether the agent can reach each now, and the way to its card. -->
 <script setup lang="ts">
-import { BrandMark, Notice, Row, RowGroup, StatusBadge } from "@intentic/ui";
+import { BrandMark, type IconName, Notice, Row, RowGroup, StatusBadge } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { capabilityRoute } from "../../../../models/sandbox/devices/deviceLinks";
 import { PHONE_DOOR, usePeerConnect } from "../../../../models/sandbox/devices/usePeerConnect";
-import { phoneRowOf, phoneStateWord } from "./phoneRows";
+import { type PhoneRow, phoneRowOf, phoneStateWord } from "./phoneRows";
 
 const t = useT();
 
@@ -13,6 +13,8 @@ const t = useT();
 const { peers, rosterNotice } = usePeerConnect(PHONE_DOOR);
 
 const rows = computed(() => peers.value.map(phoneRowOf));
+// The states with a glyph of their own; the rest wear their tone's mark.
+const STATE_GLYPH: Partial<Record<PhoneRow[`state`], IconName>> = { paused: `pause`, asleep: `moon` };
 </script>
 
 <template>
@@ -31,11 +33,13 @@ const rows = computed(() => peers.value.map(phoneRowOf));
                         :idle="row.tone === `neutral`"
                     />
                     <span class="min-w-0 truncate font-mono">{{ row.id }}</span>
-                    <StatusBadge size="xs" :dot="true" :variant="row.tone" :label="phoneStateWord(row.state)" class="shrink-0" />
                 </span>
             </template>
-            <template v-if="row.detail" #description>
-                <span class="block truncate">{{ row.detail }}</span>
+            <template #description>
+                <span class="flex min-w-0 flex-wrap items-center gap-x-3">
+                    <span v-if="row.detail" class="min-w-0 truncate">{{ row.detail }}</span>
+                    <StatusBadge size="xs" :variant="row.tone" :icon="STATE_GLYPH[row.state]" :label="phoneStateWord(row.state)" />
+                </span>
             </template>
             <template #control>
                 <RouterLink :to="capabilityRoute(row.platform, { edit: row.id })" class="text-sm text-link hover:underline">

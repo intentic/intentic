@@ -1252,7 +1252,9 @@ describe("a conversation with messages booked for later", () => {
         const titleOf = (id: string): string | undefined => (id === `brave-otter` ? `Fix the login bug` : undefined);
         expect(standingChip({ ...timed, unread: true }, titleOf)).toEqual({
             label: `Scheduled`,
-            tone: `bg-content/10 text-muted`,
+            variant: `neutral`,
+            loud: false,
+            icon: `clock`,
             hint: { title: `Scheduled`, rows: [{ label: `Sends`, value: formatWhen(at) }] },
         });
         expect(standingChip({ ...waiting, unread: false }, titleOf)?.hint).toEqual({

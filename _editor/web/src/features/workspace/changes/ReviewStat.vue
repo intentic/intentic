@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { DiffStat, type Tip } from "@intentic/ui";
+import { DiffStat, StatusBadge, type Tip } from "@intentic/ui";
 import { computed } from "vue";
 import { useLayout } from "../../../workbench/window/useLayout";
 import type { LineStat } from "@intentic/code-read";
@@ -8,7 +8,7 @@ import { useT } from "@intentic/ui/i18n";
 
 // The +/- badge for a changed file; every surface (rows, headings, diff bar) renders through this so their
 // numbers agree. Code-only by default, git's raw number is one hover away; a file with no such reading falls
-// back to git's, and an all-comments change shows a 'comments' pill, not +0 −0. `of` scales the rail to this reading.
+// back to git's, and an all-comments change shows a 'comments' tag, not +0 −0. `of` scales the rail to this reading.
 
 const t = useT();
 
@@ -65,9 +65,15 @@ const fill = computed<number | undefined>(() => {
 </script>
 
 <template>
-    <span v-if="commentsOnly" class="ui-status-pill shrink-0 bg-overlay text-subtle" v-tooltip.top="hint">
-        <Icon name="eye-slash" class="text-2xs" />{{ t(`common.reviewStat.comments`) }}
-    </span>
+    <StatusBadge
+        v-if="commentsOnly"
+        variant="neutral"
+        icon="eye-slash"
+        size="xs"
+        :label="t(`common.reviewStat.comments`)"
+        class="shrink-0"
+        v-tooltip.top="hint"
+    />
     <!-- The hover is the only place both readings appear; the badge itself only ever shows one number. -->
     <span v-else-if="hint !== undefined" class="inline-flex shrink-0" v-tooltip.top="hint">
         <DiffStat :additions="shown.additions" :deletions="shown.deletions" />

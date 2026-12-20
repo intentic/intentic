@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { githubRepoOf } from "@intentic/registry";
-import { Button, formatCount, Notice, type NoticeModel, Row, RowGroup, StatusBadge, type StatusVariant } from "@intentic/ui";
+import { Button, formatCount, type IconName, Notice, type NoticeModel, Row, RowGroup, StatusBadge, type StatusVariant } from "@intentic/ui";
 import { computed, ref } from "vue";
 import { type DiscoverListing, type InstallOutcome, splitListingName } from "../../../models/sandbox/discoverListing";
 import DiscoverTrust from "./detail/DiscoverTrust.vue";
@@ -74,15 +74,16 @@ const notStarted = computed<NoticeModel | undefined>(() =>
 const revealable = computed(() => outcome !== undefined || listing.state.kind === `installed`);
 // The way on only where there is nothing to install; beside an install, it steps back.
 const revealLeads = computed(() => !actionable.value);
-// Where it stands here, as the heading's badge: the one state that describes the whole page.
-const badge = computed<{ variant: StatusVariant; label: string } | undefined>(() => {
+// Where it stands here, as the heading's tag: the one state that describes the whole page. Installed is a fact, not a
+// verdict, so it wears its own glyph rather than a tone; an update is news.
+const badge = computed<{ variant: StatusVariant; label: string; icon?: IconName } | undefined>(() => {
     switch (listing.state.kind) {
         case `installed`:
-            return { variant: `success`, label: t(`sandbox.discoverCard.installed`) };
+            return { variant: `neutral`, label: t(`sandbox.discoverCard.installed`), icon: `download` };
         case `update`:
             return listing.state.unaudited
                 ? { variant: `warning`, label: t(`sandbox.discoverCard.unauditedUpdate`) }
-                : { variant: `info`, label: t(`sandbox.discoverCard.update`) };
+                : { variant: `primary`, label: t(`sandbox.discoverCard.update`), icon: `arrow-up` };
         case `blocked`:
             return { variant: `danger`, label: t(`shared.blocked`) };
         default:
@@ -172,7 +173,7 @@ const stats = computed<ProfileStat[]>(() => [
         @back="emit(`back`)"
     >
         <template v-if="badge" #badge>
-            <StatusBadge size="xs" :dot="true" :variant="badge.variant" :label="badge.label" />
+            <StatusBadge :variant="badge.variant" :icon="badge.icon" :label="badge.label" />
         </template>
 
         <template #actions>

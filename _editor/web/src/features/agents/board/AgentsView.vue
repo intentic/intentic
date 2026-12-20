@@ -667,6 +667,7 @@ const { settled: boardDrawn } = useRowReveal(boardEl, { key: boardRows });
             @open-session="openSession"
         />
         <!-- Discard is destructive and has no lane of its own, so it only exists while a card is actually being dragged. -->
+        <!-- allow(recipes): a drop target floating over the board, lit in the danger tone while a card hovers it: a region, not a tag. -->
         <div
             v-if="dragging"
             data-drop="discard"

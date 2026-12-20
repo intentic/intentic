@@ -170,7 +170,7 @@ const processesLine = computed(() => {
                                 <li v-for="connection in plan.connections" :key="connection.id" class="py-2 first:pt-0 last:pb-0">
                                     <div class="flex flex-wrap items-baseline gap-x-2">
                                         <span class="font-mono text-xs font-medium text-content">{{ connection.id }}</span>
-                                        <StatusBadge variant="neutral" :label="connection.kind" size="xs" />
+                                        <StatusBadge variant="neutral" :label="connection.kind" size="xs" verbatim />
                                         <span class="text-2xs text-subtle">{{
                                             t(`sandbox.extensionRemoveDialog.added`, { entry: connection.entry })
                                         }}</span>

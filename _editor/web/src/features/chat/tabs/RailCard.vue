@@ -2,7 +2,7 @@
 <script setup lang="ts">
 import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import type { MatchSnippet } from "@intentic/sandbox-contract/schemas/agent-search";
-import { formatElapsed, type IconName, SegmentRing, timeAgo, type Tip } from "@intentic/ui";
+import { formatElapsed, type IconName, SegmentRing, StatusBadge, timeAgo, type Tip } from "@intentic/ui";
 import { useNow } from "@intentic/ui/async";
 import { computed } from "vue";
 import { type RouteLocationRaw, RouterLink } from "vue-router";
@@ -138,9 +138,16 @@ const chipHint = computed((): Tip | undefined =>
             <!-- THE CORNER SAYS IT IN WORDS WHEN THERE ARE WORDS, exactly as the board's card does: a glyph in this seat can say
                  "something ended" but never "Usage limit", and the two surfaces drawing the same standing differently was the
                  whole complaint. The resting glyph gets the seat back the moment there is nothing to say. -->
-            <span v-if="chip !== undefined" v-tooltip.top="chipHint" class="ui-status-pill shrink-0 font-semibold" :class="chip.tone">{{
-                chip.label
-            }}</span>
+            <StatusBadge
+                v-if="chip !== undefined"
+                v-tooltip.top="chipHint"
+                :variant="chip.variant"
+                :loud="chip.loud"
+                :icon="chip.icon"
+                size="xs"
+                :label="chip.label"
+                class="shrink-0"
+            />
             <!-- THE ROW ENDS ON ITS TIME, as a child's row under it does (ChildRow): while it works, its turn's clock in the
                  working ink and nothing else, since a spinner beside a running clock says the same thing twice; settled, its
                  glyph beside its age. Both hold one width, so the times of a lane end on one edge. -->

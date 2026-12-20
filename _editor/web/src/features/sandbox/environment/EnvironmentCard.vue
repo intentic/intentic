@@ -226,11 +226,12 @@ const { route, hosted } = useRebuildRoute();
 // card's words say so rather than "rebuild".
 const { applies, wait: liveWait } = useLiveApply(() => slug.value);
 const liveStep = computed(() => route.value === `device` && applies.value);
+const applying = computed(() => liveStep.value && liveWait.value?.phase === `rebuilding`);
 const pendingLabel = computed(() => {
     if (!liveStep.value) {
         return t(`sandbox.environmentCard.pendingRebuild`);
     }
-    return liveWait.value?.phase === `rebuilding` ? t(`sandbox.environmentCard.applyingBadge`) : t(`sandbox.environmentCard.readyToApply`);
+    return applying.value ? t(`sandbox.environmentCard.applyingBadge`) : t(`sandbox.environmentCard.readyToApply`);
 });
 
 // The way from the image's hand-written steps to the Nix profile (NixMigrationOffer.vue): for whoever may decide on the
@@ -276,14 +277,16 @@ watch(
         <template #actions>
             <div class="flex flex-wrap items-center justify-end gap-2">
                 <SegmentedControl v-if="advanced" v-model="view" :options="VIEWS" />
-                <StatusBadge v-if="(applied || (nixProfile && !awaiting.length)) && !proposal && !pending" variant="success" :label="t(`sandbox.environmentCard.applied`)" dot />
+                <StatusBadge v-if="(applied || (nixProfile && !awaiting.length)) && !proposal && !pending" variant="success" :label="t(`sandbox.environmentCard.applied`)" />
                 <StatusBadge
                     v-else-if="pending && !proposal"
-                    variant="warning"
+                    :variant="applying ? `info` : `warning`"
+                    :icon="applying ? `spinner` : undefined"
+                    :spin="applying"
                     :label="pendingLabel"
-                    dot
                 />
-                <StatusBadge v-else variant="warning" :label="t(`sandbox.environmentCard.awaitingReview`)" dot />
+                <!-- A decision waiting on whoever may take it: the one state of this card that asks for a hand. -->
+                <StatusBadge v-else variant="warning" :label="t(`sandbox.environmentCard.awaitingReview`)" :loud="canOperate" />
                 <button
                     type="button"
                     :class="ui.iconButton()"

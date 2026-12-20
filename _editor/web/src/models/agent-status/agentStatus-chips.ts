@@ -1,8 +1,7 @@
-import type { IconName, Tip } from "@intentic/ui";
+import type { IconName, StatusVariant, Tip } from "@intentic/ui";
 import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import { formatWhen } from "@intentic/ui/format";
 import { t } from "@intentic/ui/i18n";
-import { toneWash } from "@intentic/ui/tone";
 import { useVocabulary } from "../../workbench/views/vocabulary";
 import { attentionReason, endingReason, landFailure } from "./agentStatus-attention";
 import { failureKind, failureTone, failureWord } from "./agentStatus-failure";
@@ -67,13 +66,15 @@ const unreadBadge = (agent: { unread: boolean; seenAt?: number }): { label: stri
 
 // A CARD'S CORNER IS A WORD, NOT A GLYPH, AND THE SAME WORD EVERYWHERE. "Usage limit" and "Stopped" are what the
 // reader needs; a triangle in the corner names neither, and the rail and the board each used to decide the word, the
-// tint and the seat for themselves. This decides all three once: what it says, how it is tinted, and (by returning
+// tint and the seat for themselves. This decides all three once: what it says, how its tag says it, and (by returning
 // nothing) when the resting status glyph may have the corner back.
 export interface StandingChip {
     readonly label: string;
-    // Tailwind fill + ink for `ui-status-pill`. An ink tint, not a surface token: a surface token collides with the
-    // selected card's lifted fill and, in the light scheme, with the card fill itself.
-    readonly tone: string;
+    // How its tag (StatusBadge) says it. `loud` is the plate, for what waits on the reader, and a card wears one at most;
+    // `icon` is a glyph of the thing itself (a pause for a spent allowance), else the tone's own mark.
+    readonly variant: StatusVariant;
+    readonly loud: boolean;
+    readonly icon?: IconName;
     // When the reader last opened it, raw, for a host with a clock to phrase; absent on every reason chip.
     readonly seenAt?: number;
     // What the one word stands for, where it stands for more than itself: when a scheduled card's messages go, or the
@@ -81,10 +82,12 @@ export interface StandingChip {
     readonly hint?: Tip;
 }
 
-// Muted for a spent allowance: it needs a person, but nothing is wrong and nothing is lost.
-const LIMIT_TONE = `bg-content/10 text-muted`;
-const REASON_TONE = toneWash(`warning`);
-const UNREAD_TONE = `bg-primary-600/15 text-link`;
+// Quiet for a spent allowance, and for messages booked to go: each waits on a clock rather than on the reader, and
+// nothing is wrong and nothing is lost. A reason that needs the reader is the card's one plate; news is said quietly.
+const LIMIT_TAG = { variant: `neutral`, loud: false, icon: `pause` } as const;
+const SCHEDULED_TAG = { variant: `neutral`, loud: false, icon: `clock` } as const;
+const REASON_TAG = { variant: `warning`, loud: true } as const;
+const UNREAD_TAG = { variant: `primary`, loud: false } as const;
 
 export const standingChip = (
     agent: AgentStanding & { readonly unread: boolean; readonly seenAt?: number },
@@ -94,7 +97,7 @@ export const standingChip = (
     if (reason !== undefined) {
         // A word naming the failure the card ended on opens what it came with, the same card the body's line raises.
         const failure = cardFailure(agent);
-        const chip = { label: reason, tone: limited(agent) ? LIMIT_TONE : REASON_TONE };
+        const chip = { label: reason, ...(limited(agent) ? LIMIT_TAG : REASON_TAG) };
         return failure?.title === reason ? { ...chip, hint: failure.tip } : chip;
     }
     // When it goes by itself outranks news: it is what a card that looks idle is waiting for. One word in the corner,
@@ -103,7 +106,7 @@ export const standingChip = (
     if (scheduled !== undefined) {
         return {
             label: t(`chat.chatHeld.scheduled`),
-            tone: LIMIT_TONE,
+            ...SCHEDULED_TAG,
             hint: { title: t(`chat.chatHeld.scheduled`), rows: [{ label: t(`chat.composerIntent.sendsAt`), value: scheduled }] },
         };
     }
@@ -112,7 +115,7 @@ export const standingChip = (
     if (badge === undefined) {
         return undefined;
     }
-    return { label: badge.label, tone: UNREAD_TONE, ...(badge.seenAt === undefined ? {} : { seenAt: badge.seenAt }) };
+    return { label: badge.label, ...UNREAD_TAG, ...(badge.seenAt === undefined ? {} : { seenAt: badge.seenAt }) };
 };
 
 // When a conversation's booked messages go, as its card's corner says on hover: "Tue 09:00", or "After <agent> lands"
@@ -131,7 +134,7 @@ const scheduledWhen = (agent: Pick<AgentStanding, "next">, titleOf?: (conversati
 const CALLS_NAMED = 3;
 
 // The corner a card wears for the children calling the reader through it (callsOwner): the one child's own word, or how
-// many call, tinted as an ask (a spent allowance's muted tint when that is all they stopped on); its hover names them,
+// many call, said as an ask (a spent allowance's quiet tag when that is all they stopped on); its hover names them,
 // one row each: what stopped it, and which child it is.
 // The card's own reason outranks it, since that is the ask the card's own presses answer (AgentCard), and it outranks
 // the card's unread mark, as any reason does.
@@ -145,7 +148,7 @@ export const familyChip = (calls: readonly (AgentStanding & { readonly title?: s
     const rest = calls.length - CALLS_NAMED;
     return {
         label: calls.length === 1 ? why(first) : t(`agents.childRows.needYou`, { count: calls.length }, calls.length),
-        tone: calls.every(limited) ? LIMIT_TONE : REASON_TONE,
+        ...(calls.every(limited) ? LIMIT_TAG : REASON_TAG),
         hint: {
             title: t(`agents.words.childAgents`),
             rows: calls.slice(0, CALLS_NAMED).map((child) => ({ label: why(child), value: agentDisplayTitle(child) })),

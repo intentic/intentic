@@ -17,6 +17,8 @@ jest.mock("@intentic/ui", async () => {
             props: { label: String, heading: Number },
             setup: (props) => () => vue.h(`div`, [vue.h(props.heading === undefined ? `span` : `h${props.heading}`, props.label)]),
         }),
+        // The verdict is the kit's own tag.
+        StatusBadge: (await import("../../../../../ui/src/components/feedback/StatusBadge.vue")).default,
         ui: (await import("@intentic/ui/recipes")).ui,
     };
 });

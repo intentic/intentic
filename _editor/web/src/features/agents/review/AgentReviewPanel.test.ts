@@ -334,8 +334,10 @@ it(`counts the conflicts on the repo heading under the Conflicts filter`, async 
     groupHeading(el, `root`).click();
     await nextTick();
     expect(rowNames(el)).toEqual([]);
-    expect(groupHeading(el, `root`).querySelector(`[data-icon="exclamation-triangle"]`)).not.toBeNull();
-    expect(groupHeading(el, `root`).textContent).toContain(`2`);
+    // A warning tag, its glyph in the tone, saying how many.
+    const tag = groupHeading(el, `root`).querySelector(`.ui-tag`);
+    expect(tag?.textContent?.trim()).toBe(`2`);
+    expect(tag?.querySelector(`.ui-icon`)?.classList.contains(`text-warning`)).toBe(true);
 });
 
 // The regression: the control used to hide entirely unless the unlanded set was a proper subset, so the one
@@ -355,7 +357,7 @@ it(`points at what is still unlanded only once part of the review has landed`, a
 
     const whole = await mount();
     expect(dots(whole)).toHaveLength(0);
-    expect(whole.textContent).not.toContain(`not landed`);
+    expect(whole.textContent).not.toContain(`Not landed`);
 
     app?.unmount();
     app = undefined;
@@ -375,7 +377,7 @@ it(`points at what is still unlanded only once part of the review has landed`, a
     // Opened, one of them carries the same mark onto the diff's own bar.
     rowFor(mixed, `src/auth/session.ts`).querySelector(`button`)!.click();
     await nextTick();
-    expect(diffBar(mixed)).toContain(`not landed`);
+    expect(diffBar(mixed)).toContain(`Not landed`);
     expect(filters(mixed)).toContain(`Not landed 4`);
 });
 

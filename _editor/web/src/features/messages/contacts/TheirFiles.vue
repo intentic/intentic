@@ -66,7 +66,8 @@ const reverted = computed(() => props.mirror?.reverted ?? 0);
                 <span class="break-all">{{ folder }}</span>
             </span>
             <StatusBadge
-                :variant="files.write ? `info` : `neutral`"
+                variant="neutral"
+                :icon="files.write ? `pencil` : `lock`"
                 :label="files.write ? t(`sandbox.messages.mirror.mayChange`) : t(`sandbox.messages.mirror.readOnly`)"
                 size="xs"
                 data-their-files-write
@@ -74,7 +75,13 @@ const reverted = computed(() => props.mirror?.reverted ?? 0);
         </div>
         <div v-if="mirror && state" class="flex flex-col gap-0.5 text-xs" :data-mirror="mirror.state">
             <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
-                <StatusBadge :variant="state.variant" :label="state.label()" size="xs" dot />
+                <StatusBadge
+                    :variant="state.variant"
+                    :icon="mirror.state === `syncing` ? `spinner` : undefined"
+                    :spin="mirror.state === `syncing`"
+                    :label="state.label()"
+                    size="xs"
+                />
                 <span v-if="mirror.dir" class="break-all font-mono text-content">{{ mirror.dir }}</span>
             </div>
             <span v-if="facts" class="text-muted">{{ facts }}</span>

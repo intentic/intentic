@@ -268,7 +268,7 @@ const TONE_HOME = `_editor/ui/src/lib/tone.ts`;
 // gate's business.
 //
 // The fix is a name, not a number: `toneTint(tone, "strong" | "soft")` for a tinted box's colours, `toneWash(tone)`
-// for a pill, `toneHover(tone)` for a control that turns the tone under the pointer, `diffMark(mark)` for a diff, or
+// for a glyph's disc, `toneHover(tone)` for a control that turns the tone under the pointer, `diffMark(mark)` for a diff, or
 // <Notice>/<StatusBadge>, which already wear them. A strength that is the component's own rather than a tone's says
 // why at the site with `allow(tones): <reason>`.
 const tones = {
@@ -280,7 +280,7 @@ const tones = {
         {
             reach: TINT,
             why: ([token]) =>
-                `\`${token}\` writes a tone at a strength by hand: name it instead — \`toneTint(tone, "strong" | "soft")\` for a tinted box, \`toneWash(tone)\` for a pill, \`toneHover(tone)\` for a control that turns the tone under the pointer, \`diffMark(mark)\` for a diff, or <Notice>/<StatusBadge>, which wear them already (_editor/ui/src/lib/tone.ts)`,
+                `\`${token}\` writes a tone at a strength by hand: name it instead — \`toneTint(tone, "strong" | "soft")\` for a tinted box, \`toneWash(tone)\` for a glyph's disc, <StatusBadge> for a tag, \`toneHover(tone)\` for a control that turns the tone under the pointer, \`diffMark(mark)\` for a diff, or <Notice>/<StatusBadge>, which wear them already (_editor/ui/src/lib/tone.ts)`,
         },
     ],
     report: {

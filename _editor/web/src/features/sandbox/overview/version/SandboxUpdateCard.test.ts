@@ -472,7 +472,7 @@ it(`says a withdrawn release up front with the way back, and never calls it up t
     };
     const el = mount();
     expect(el.textContent).toContain(`Version 1.54.0 was withdrawn: It loses chat history on Windows.`);
-    expect(el.textContent).not.toContain(`up to date`);
+    expect(el.textContent).not.toContain(`Up to date`);
     await press(el, `Roll back`);
     expect(recreates(el)).toEqual([`Roll back`]);
 });
@@ -532,7 +532,7 @@ describe(`the sandbox disagreeing with this page`, () => {
         info.value = { version: `0.0.0`, latest: `0.0.0`, updateAvailable: false, channel: `stable`, previousImage: `intentic-sandbox:rollback-demo` };
         localImage.value = { base: `intentic-sandbox:dev`, root: `/home/ada/intentic` };
         const level = mount();
-        expect(level.textContent).toContain(`up to date`);
+        expect(level.textContent).toContain(`Up to date`);
         expect(level.querySelector(`[data-version-drift]`)).toBeNull();
         expect(level.querySelector(`[data-drift-scope]`)).toBeNull();
         app?.unmount();
@@ -540,7 +540,7 @@ describe(`the sandbox disagreeing with this page`, () => {
         setDaemonRoutes([...contract.SANDBOX_ROUTE_NAMES], vpnDisagreeing());
         const el = mount();
         expect(el.textContent).toContain(`Built from your checkout`);
-        expect(el.textContent).not.toContain(`up to date`);
+        expect(el.textContent).not.toContain(`Up to date`);
         // Before the rebuild: the problem leads the card, its tools follow.
         const drift = el.querySelector(`[data-version-drift]`)!;
         const rebuild = el.querySelector(`[data-executor="checkout"]`)!;

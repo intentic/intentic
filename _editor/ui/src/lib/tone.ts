@@ -56,7 +56,8 @@ const dotRecipe = tv({
     },
 });
 
-/** A borderless wash with the tone's ink: a status pill, a badge, a highlighted word. One strength, for every tone. */
+/** A borderless wash with the tone's ink: a glyph's disc, a highlighted word. One strength, for every tone. A tag is
+ *  <StatusBadge>, never a padded word in a wash (the `recipes` check). */
 // A wash, a tint's fill and a hover all lay down the tone's TINT, never its ink at an alpha: the ink is tuned to be
 // read, and in daylight a tenth of it is mud. The tint is an area role (semantic-colors.css) each scheme answers.
 const washRecipe = tv({
@@ -112,7 +113,7 @@ const fillRecipe = tv({
     ],
 });
 
-// A PLATE IS THE TONE PAINTED rather than written: an opaque chip with its label knocked out of it. Opaque, because a
+// A PLATE IS THE TONE PAINTED rather than written: an opaque chip with its label knocked out of it (a count, a loud tag). Opaque, because a
 // wash reads as part of whatever it sits on instead of as something laid on it. Its colours are area roles
 // (semantic-colors.css): in the dark the tone's own ink inverted, which keeps a skin's accent (Sanctum's gold count);
 // in daylight the tone's fill with a white label, since the inks there are tuned for type and inverted they made the

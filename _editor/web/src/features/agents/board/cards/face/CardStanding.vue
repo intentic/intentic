@@ -1,8 +1,8 @@
 <!-- An agent card's standing in its corner: the word when there is one (why it needs you, that it has news), else the
-     resting glyph, which carries its label as a word in its hover. Same pill, same tones, same precedence as a rail row's
+     resting glyph, which carries its label as a word in its hover. Same tag, same tones, same precedence as a rail row's
      corner (RailCard): one standing, one reading. -->
 <script setup lang="ts">
-import { type IconName, type Tip, timeAgo } from "@intentic/ui";
+import { type IconName, StatusBadge, type Tip, timeAgo } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import type { StandingChip } from "../../../../../models/agent-status/agentStatus-chips";
@@ -25,10 +25,18 @@ const chipHint = computed(
 </script>
 
 <template>
-    <!-- The word gives way inside its pill (a mini card's pill is held to the card's width), never past the card's edge. -->
-    <span v-if="chip !== undefined" v-tooltip.bottom="chipHint" class="ui-status-pill shrink-0 font-semibold" :class="chip.tone"
-        ><Icon v-if="chip.family" name="subagents" class="shrink-0 text-2xs" /><span class="truncate">{{ chip.label }}</span></span
-    >
+    <!-- The word gives way inside its tag (a mini card's is held to the card's width), never past the card's edge. The
+         children's ask wears their glyph, so it never reads as the card's own. -->
+    <StatusBadge
+        v-if="chip !== undefined"
+        v-tooltip.bottom="chipHint"
+        :variant="chip.variant"
+        :loud="chip.loud"
+        :icon="chip.family ? `subagents` : chip.icon"
+        size="xs"
+        :label="chip.label"
+        class="shrink-0 truncate"
+    />
     <!-- What the last turn left open is the tile rim's to say (tileRim): the checklist it drew here twice was one fact with two marks. -->
     <Icon
         v-else-if="status !== undefined"

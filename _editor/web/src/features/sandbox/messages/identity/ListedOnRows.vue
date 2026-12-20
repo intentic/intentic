@@ -88,6 +88,8 @@ const listOnHere = (): void => {
         t(`sandbox.messages.listing.platforms.listHere`),
     );
 };
+// A card on its way to a directory or out of it is a wait, and its tag spins.
+const moving = (shown: Shown): boolean => shown.entry?.state === `announcing` || shown.entry?.state === `withdrawing`;
 const remove = (shown: Shown): Promise<boolean> =>
     run(`remove:${shown.platform}`, () => api.removeListingPlatform(platformHost(shown.platform)), t(`sandbox.messages.listing.platforms.removeFailed`, { platform: shown.name }), S2S_LISTED_ON);
 </script>
@@ -103,7 +105,14 @@ const remove = (shown: Shown): Promise<boolean> =>
         :data-listed-on-state="shown.entry?.state"
     >
         <template v-if="shown.badge" #meta>
-            <StatusBadge :variant="shown.badge.tone" :label="shown.badge.label" size="xs" dot data-listed-on-badge />
+            <StatusBadge
+                :variant="shown.badge.tone"
+                :icon="moving(shown) ? `spinner` : undefined"
+                :spin="moving(shown)"
+                :label="shown.badge.label"
+                size="xs"
+                data-listed-on-badge
+            />
         </template>
         <template #control>
             <Button
@@ -128,7 +137,14 @@ const remove = (shown: Shown): Promise<boolean> =>
         data-list-here
     >
         <template v-if="hereRow.badge" #meta>
-            <StatusBadge :variant="hereRow.badge.tone" :label="hereRow.badge.label" size="xs" dot data-listed-on-badge />
+            <StatusBadge
+                :variant="hereRow.badge.tone"
+                :icon="moving(hereRow) ? `spinner` : undefined"
+                :spin="moving(hereRow)"
+                :label="hereRow.badge.label"
+                size="xs"
+                data-listed-on-badge
+            />
         </template>
         <template #control>
             <Button

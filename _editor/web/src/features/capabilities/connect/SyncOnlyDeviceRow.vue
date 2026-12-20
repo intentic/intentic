@@ -13,19 +13,19 @@ const emit = defineEmits<{ connect: []; disconnect: [] }>();
 <template>
     <Row>
         <template #title>
-            <span class="flex min-w-0 items-center gap-2">
-                <!-- Mono, and the machine's own name: the string its tools and skills are named after. -->
-                <span class="min-w-0 truncate font-mono">{{ device.title }}</span>
-                <!-- The same word and colour the Devices board gives this machine; one list, read twice. -->
-                <StatusBadge size="xs" :dot="true" :variant="device.tone" :label="device.state" class="shrink-0" />
-            </span>
+            <!-- Mono, and the machine's own name: the string its tools and skills are named after. -->
+            <span class="block min-w-0 truncate font-mono">{{ device.title }}</span>
         </template>
         <template #description>
-            <!-- One line that gives way in a deliberate order. -->
-            <span class="flex min-w-0 items-baseline gap-1">
-                <span v-if="device.detail" class="min-w-0 truncate font-mono text-subtle" v-tooltip.top.overflow="device.detail">{{ device.detail }}</span>
-                <span v-if="device.detail" class="shrink-0 text-subtle">·</span>
-                <span class="shrink-0 text-warning">{{ device.note }}</span>
+            <span class="flex min-w-0 items-center gap-x-3">
+                <!-- One line that gives way in a deliberate order. -->
+                <span class="flex min-w-0 items-baseline gap-1">
+                    <span v-if="device.detail" class="min-w-0 truncate font-mono text-subtle" v-tooltip.top.overflow="device.detail">{{ device.detail }}</span>
+                    <span v-if="device.detail" class="shrink-0 text-subtle">·</span>
+                    <span class="shrink-0 text-warning">{{ device.note }}</span>
+                </span>
+                <!-- The same word and colour the Devices board gives this machine; one list, read twice. -->
+                <StatusBadge size="xs" :variant="device.tone" :label="device.state" class="shrink-0" />
             </span>
         </template>
         <template #control>

@@ -673,13 +673,7 @@ const NOTE = `mt-1.5 line-clamp-2 max-w-read text-2xs leading-relaxed text-subtl
                             <template #description><ApprovalMeta :name="nameOf(item)" :target="targetOf(item)" :acts-as="item.actsAs" /></template>
                             <template #meta>
                                 <!-- A running approval has no cancel action after dispatch. -->
-                                <StatusBadge
-                                    v-if="item.status === `running`"
-                                    variant="info"
-                                    :label="t(`approvalsView.inProgress`)"
-                                    size="xs"
-                                    :dot="true"
-                                />
+                                <StatusBadge v-if="item.status === `running`" variant="info" :label="t(`approvalsView.inProgress`)" size="xs" />
                                 <span v-else class="tabular-nums text-warning">{{ countdownWords((item.scheduledAt ?? 0) - now) }}</span>
                             </template>
                             <template v-if="item.status === `approved` && canShip" #control>

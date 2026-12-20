@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { SandboxKeyring } from "@intentic/sandbox-contract/schemas/secrets";
-import { BrandMark, Button, Notice, type NoticeModel, Row, RowGroup, RowNote, StatusBadge, type StatusVariant, ui, vAction } from "@intentic/ui";
+import { BrandMark, Button, type IconName, Notice, type NoticeModel, Row, RowGroup, RowNote, StatusBadge, type StatusVariant, ui, vAction } from "@intentic/ui";
 import { noticeFrom } from "@intentic/ui/async";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
@@ -19,14 +19,15 @@ const { keyrings, online, pair } = useKeyrings();
 interface Standing {
     readonly label: string;
     readonly tone: StatusVariant;
+    readonly icon?: IconName;
 }
 const standingOf = (keyring: SandboxKeyring): Standing => {
     if (!keyring.online) {
         return { label: t(`sandbox.keyrings.offline`), tone: `neutral` };
     }
     return keyring.locked === true
-        ? { label: t(`sandbox.keyrings.locked`), tone: `neutral` }
-        : { label: t(`sandbox.keyrings.unlocked`), tone: `success` };
+        ? { label: t(`sandbox.keyrings.locked`), tone: `neutral`, icon: `lock` }
+        : { label: t(`sandbox.keyrings.unlocked`), tone: `success`, icon: `unlock` };
 };
 
 const factsOf = (keyring: SandboxKeyring): string =>
@@ -102,7 +103,7 @@ const doPair = async (): Promise<void> => {
 
         <Row v-for="keyring of keyrings" :key="keyring.machine" :title="keyring.machine" :description="factsOf(keyring)">
             <template #lead="{ mark }"><BrandMark plain :size="mark" :name="keyring.machine" icon="desktop" /></template>
-            <template #control><StatusBadge :variant="standingOf(keyring).tone" :label="standingOf(keyring).label" size="xs" /></template>
+            <template #control><StatusBadge :variant="standingOf(keyring).tone" :icon="standingOf(keyring).icon" :label="standingOf(keyring).label" size="xs" /></template>
         </Row>
 
         <RowNote v-if="pairing" variant="block">

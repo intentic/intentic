@@ -150,7 +150,7 @@ it(`marks a rail row's unsent words with the board card's pencil, beside its sta
         expect(mark.closest(`[data-corner]`)).not.toBeNull();
         expect(mark.querySelector(`[data-icon="pencil"]`)).not.toBeNull();
         expect(mark.textContent?.trim()).toBe(``);
-        expect(row.querySelector(`.ui-status-pill`)).toBeNull();
+        expect(row.querySelector(`.ui-tag`)).toBeNull();
     }
     // The standing keeps its glyph beside the pencil once there is one; a chat that never started has none to draw.
     expect(rowOf(el, `proven`).querySelector(`[data-icon="check-circle"]`)).not.toBeNull();
@@ -199,7 +199,7 @@ it(`stamps nothing on a card that landed without proving anything`, async () => 
 // "Updated" is the corner's word for a card whose turn just ended, which is exactly when its stamps are news.
 it(`keeps the stamps beside an unread card's chip rather than under it`, async () => {
     const el = await mountCard({ ...cardOf(`proven`), unread: true, seenAt: 1_000 });
-    expect(el.querySelector(`span.ui-status-pill`)).not.toBeNull();
+    expect(el.querySelector(`span.ui-tag`)).not.toBeNull();
     expect(drawn(stampsIn(el)!)).toEqual([`self:passed`]);
 });
 

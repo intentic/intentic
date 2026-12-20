@@ -1,37 +1,74 @@
-<!-- Status pill: shared chrome for active, error, and pending states. -->
+<!-- The app's one tag: a state, a verdict or a source said beside the thing it describes. -->
 <script lang="ts">
 import { tv } from "tailwind-variants";
-import { toneDot, toneWash } from "../../lib/tone.js";
-import type { StatusVariant } from "./statusBadge.js";
+import { type StatusVariant, sentenceCase, TAG_GLYPH, TAG_SPEAKS } from "./statusBadge.js";
 
 export type { StatusVariant };
 
-// The pill and its dot as one recipe: the tone is the kit's (tone.ts), so a badge saying "danger" is the same red as
-// a notice saying it, and the size is the pill's own.
-const badge = tv({
-    slots: { root: `ui-status-pill font-medium lowercase`, dot: `h-1.5 w-1.5 rounded-full` },
-    variants: { size: { sm: { root: `ui-status-pill-md` }, xs: { root: `` } } },
-    defaultVariants: { size: `sm` },
+// A TAG SAYS; IT DOES NOT PRESS (2026-12-20). It was a pill: a full-round 10% wash, lowercased, that looked like the
+// filter chip beside it, browned on the dark skins, and outweighed the name it qualified. Now it has no box: a glyph in
+// the tone and quiet words, set among the words of its line (inline, so `.ui-icon` puts the glyph on their capitals at
+// any size). The words wear the tone only for what went wrong and what is new. `loud` is for what asks the reader to
+// act, at most one per item: the opaque plate the counts wear (tone.ts), with the words knocked out of it. The sizes
+// are the type of the line it sits in: `sm` a section's header, `xs` a row's.
+const tag = tv({
+    slots: { root: `ui-tag`, glyph: `ui-tag-glyph` },
+    variants: {
+        size: { sm: { root: `text-xs` }, xs: { root: `text-2xs` } },
+        loud: { true: { root: `ui-tag-plate font-medium` }, false: {} },
+        // The tone's dot, drawn a step under a glyph of the thing itself.
+        mark: { true: { glyph: `ui-tag-mark` }, false: {} },
+    },
+    compoundVariants: [{ size: `sm`, loud: true, class: { root: `ui-tag-plate-md` } }],
+    defaultVariants: { size: `sm`, loud: false, mark: false },
 });
 </script>
 
 <script setup lang="ts">
+import { computed } from "vue";
+import type { IconName } from "../../icons/iconSets.js";
+import { toneInk, tonePlate } from "../../lib/tone.js";
+import Icon from "../primitives/Icon.vue";
+
 const {
     variant,
     label = ``,
-    dot = false,
     size = `sm`,
+    icon,
+    spin = false,
+    loud = false,
+    verbatim = false,
 } = defineProps<{
     variant: StatusVariant;
     label?: string;
+    /** Deprecated (2026-12-20): every tag leads with its glyph now. Kept so installed extensions still compile. */
     dot?: boolean;
     size?: `sm` | `xs`;
+    /** The thing's own glyph (`download` for "Installed", `pause` for "Paused"); the tone's mark when left out. */
+    icon?: IconName;
+    spin?: boolean;
+    /** It asks the reader to act: drawn as a plate. One per item at most. */
+    loud?: boolean;
+    /** An identifier (a version, a domain, a ref) keeps its case; every other label reads in sentence case. */
+    verbatim?: boolean;
 }>();
+
+// A plate is the tone already, so it carries a glyph only when the caller names one.
+const glyph = computed<IconName | undefined>(() => icon ?? (loud ? undefined : TAG_GLYPH[variant]));
+const words = computed(() => (verbatim ? label : sentenceCase(label)));
+const look = computed(() => tag({ size, loud, mark: glyph.value === `circle-fill` }));
+const ink = computed(() => (loud ? tonePlate(variant) : TAG_SPEAKS.has(variant) ? toneInk(variant) : `text-muted`));
 </script>
 
 <template>
-    <span :class="badge({ size }).root({ class: toneWash(variant) })">
-        <span v-if="dot" :class="badge().dot({ class: toneDot(variant) })"></span>
-        <slot>{{ label }}</slot>
+    <!-- Its words give way with an ellipsis when the plate is held narrower than they are (a mini card's corner). -->
+    <span v-if="loud" :class="look.root({ class: ink })">
+        <span class="flex min-w-0 items-baseline">
+            <Icon v-if="glyph" :name="glyph" :spin="spin" :class="look.glyph()" />
+            <span class="truncate"><slot>{{ words }}</slot></span>
+        </span>
     </span>
+    <span v-else :class="look.root({ class: ink })"
+        ><Icon v-if="glyph" :name="glyph" :spin="spin" :class="look.glyph({ class: toneInk(variant) })" /><slot>{{ words }}</slot></span
+    >
 </template>

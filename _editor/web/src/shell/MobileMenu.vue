@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { SandboxSummary } from "@intentic/api-contract";
-import { Avatar, PageHeader, Row, RowGroup, SandboxLogo, SurfaceGround } from "@intentic/ui";
+import { Avatar, PageHeader, Row, RowGroup, SandboxLogo, StatusBadge, SurfaceGround } from "@intentic/ui";
 import { computed, onMounted } from "vue";
 import { useSandboxAttention } from "../features/sandbox/overview/sandboxAttention";
 import { useRebuildOffer } from "../features/sandbox/environment/rebuild/useRebuildOffer";
@@ -145,7 +145,7 @@ const resumeSetup = (id: string) => finishOnHome(id);
                     <template #title>{{ option.name }}</template>
                     <template #meta>
                         <!-- Same mark, same meaning as the desktop rail's tile: which machine this box is on, inked on the
-                             active row by whether that machine answers. Drawn there even under a "Shared" pill, which says
+                             active row by whether that machine answers. Drawn there even under a "Shared" tag, which says
                              whose the box is and not whether it is up. No tooltip on a phone, so the sentence is the icon's
                              own label and the row reads it out in full. -->
                         <Icon
@@ -157,9 +157,7 @@ const resumeSetup = (id: string) => finishOnHome(id);
                                 isActive(option) ? `${placementFor(option).detail} · ${availabilityVisual.label}` : placementFor(option).detail
                             "
                         />
-                        <span v-if="option.tier !== 'owner'" class="ui-status-pill shrink-0 bg-content/10 font-medium text-subtle">{{
-                            t(`shared.shared`)
-                        }}</span>
+                        <StatusBadge v-if="option.tier !== 'owner'" variant="neutral" size="xs" :label="t(`shared.shared`)" class="shrink-0" />
                     </template>
                 </MenuRow>
                 <!-- The first and every later sandbox use the same dialog over this place. -->

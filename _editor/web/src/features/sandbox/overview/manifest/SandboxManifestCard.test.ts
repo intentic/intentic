@@ -68,7 +68,7 @@ it(`is a name and a tag until somebody asks for more`, () => {
     const text = mount(SKEW).textContent ?? ``;
 
     expect(text).toContain(`settings.json`);
-    expect(text).toContain(`using defaults`);
+    expect(text).toContain(`Using defaults`);
     expect(text).not.toContain(`${STATE_DIR}/config/settings.json`);
     expect(text).not.toContain(`1.233.0`);
     expect(text).not.toContain(`Update the sandbox`);

@@ -121,8 +121,8 @@ const codesText = computed(() => (codes.value ?? []).join(`\n`));
         <Row v-for="passkey in list.passkeys" :key="passkey.id" icon="key" :title="passkey.label" :description="describe(passkey)">
             <template #meta>
                 <!-- Another member's passkey, in the list of whoever runs people: named so a reset removes the right one. -->
-                <StatusBadge v-if="!mine(passkey)" variant="neutral" :label="passkey.email" size="xs" />
-                <StatusBadge v-if="passkey.backedUp" variant="info" :label="t(`sandbox.passkeysSection.synced`)" size="xs" />
+                <StatusBadge v-if="!mine(passkey)" variant="neutral" icon="user" :label="passkey.email" size="xs" verbatim />
+                <StatusBadge v-if="passkey.backedUp" variant="neutral" icon="cloud" :label="t(`sandbox.passkeysSection.synced`)" size="xs" />
             </template>
             <template #control>
                 <Button v-if="removable(passkey)" :label="t(`ui.action.remove`)" size="small" tier="quiet" tone="danger" @click="remove(passkey.id)" />

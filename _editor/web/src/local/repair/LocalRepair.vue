@@ -233,6 +233,7 @@ const modes = computed(() => [
                 <ol v-if="mode === `summary` && shown.length > 0" class="flex flex-col gap-3">
                     <li v-for="message in shown" :id="`repair-${message.id}`" :key="message.id" class="flex scroll-mt-4 flex-col">
                         <RepairToolCard v-if="message.tool" :tool="message.tool" :answer="(allow) => answer(message.tool?.approvalId, allow)" />
+                        <!-- allow(recipes): the reader's own message, a chat bubble washed in the accent: a region of words, not a tag. -->
                         <p
                             v-else-if="message.role === `user`"
                             class="max-w-[85%] self-end whitespace-pre-wrap rounded-2xl rounded-br-md px-3.5 py-2 text-sm text-content"

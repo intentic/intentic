@@ -46,7 +46,14 @@ const forgeName = computed(() => (repo.value?.host === `gitlab` ? `GitLab` : `Gi
     <div class="flex min-h-0 flex-1 flex-col bg-canvas">
         <!-- One line leaves the graph room; the tab already names the workflow. -->
         <div v-if="run !== undefined && tone !== undefined" class="@container flex min-w-0 shrink-0 items-center gap-2 border-b border-line bg-card px-3 py-1.5">
-            <StatusBadge :variant="tone.variant" :label="tone.label" size="xs" class="shrink-0" />
+            <StatusBadge
+                :variant="tone.variant"
+                :icon="tone.spin ? tone.icon : undefined"
+                :spin="tone.spin"
+                :label="tone.label"
+                size="xs"
+                class="shrink-0"
+            />
             <span class="min-w-0 flex-1 truncate text-xs font-medium text-content" v-tooltip.bottom.overflow="run.title ?? `#${run.runId}`">
                 {{ run.title ?? `#${run.runId}` }}
             </span>

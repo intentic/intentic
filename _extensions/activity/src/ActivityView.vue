@@ -84,7 +84,7 @@ const voiceSpeakers = computed(() => {
             class="rounded-lg bg-card shadow-sm px-3 py-2"
         >
             <template #description>{{ t(`activityView.voiceMinutes`, { minutes: voiceMinutes, speakers: voiceSpeakers }) }}</template>
-            <template #control><StatusBadge variant="info" :label="t(`activityView.transcribing`)" size="xs" dot /></template>
+            <template #control><StatusBadge variant="info" :label="t(`activityView.transcribing`)" size="xs" /></template>
         </Row>
 
         <!-- All three filters narrow the feed, so all three live in the instrument, ordered who, when, what. -->

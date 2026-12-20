@@ -146,7 +146,7 @@ const verbs = computed<Verb[]>(() => {
 <template>
     <div>
         <DisclosureRow body="drawer" :open="open" @update:open="emit(`update:open`, $event)">
-            <!-- The state as a dot, where every list in the app puts one; its word joins the name only when it is not fine. -->
+            <!-- The state as a dot, where every list in the app puts one; its word joins the row's line only when it is not fine. -->
             <template #lead>
                 <span :class="toneDot(state.tone, `h-1.5 w-1.5 shrink-0 rounded-full`)" role="img" :aria-label="state.label" v-tooltip.top="state.label" />
             </template>
@@ -154,7 +154,6 @@ const verbs = computed<Verb[]>(() => {
                 <span class="flex min-w-0 items-center gap-2">
                     <!-- Mono: an identifier the agent's skill/tools/env vars are named after, compared character by character. -->
                     <span class="min-w-0 truncate font-mono">{{ instance.id }}</span>
-                    <StatusBadge v-if="!healthy" size="xs" :variant="state.tone" :label="state.label" class="shrink-0" />
                     <!-- Where the hub keeps it, quietly: saved to a computer, waiting for a yes there, or taken from one. The
                          name keeps its room; this is the one cut short. -->
                     <span v-if="hub?.note" class="flex min-w-0 flex-1 items-center gap-1 text-2xs font-normal text-subtle">
@@ -163,11 +162,14 @@ const verbs = computed<Verb[]>(() => {
                 </span>
             </template>
             <!-- What tells this connection apart, and for a computer what the agent may do there, on its own line. -->
-            <template v-if="facts || access" #description>
-                <!-- `block`: an inline span can't ellipsise, so a long value would run under the row's button; the full value is one hover away. -->
-                <span class="block truncate" v-tooltip.top.overflow="facts"
-                    ><span class="font-mono">{{ facts }}</span><template v-if="facts && access"> · </template>{{ access }}</span
-                >
+            <template v-if="facts || access || !healthy" #description>
+                <span class="flex min-w-0 items-center gap-x-3">
+                    <!-- Ellipsised, so a long value doesn't run under the row's button; the full value is one hover away. -->
+                    <span v-if="facts || access" class="truncate" v-tooltip.top.overflow="facts"
+                        ><span class="font-mono">{{ facts }}</span><template v-if="facts && access"> · </template>{{ access }}</span
+                    >
+                    <StatusBadge v-if="!healthy" size="xs" :variant="state.tone" :label="state.label" class="shrink-0" />
+                </span>
             </template>
             <template v-if="links.length > 0 || primary" #control>
                 <div class="flex shrink-0 items-center gap-1">

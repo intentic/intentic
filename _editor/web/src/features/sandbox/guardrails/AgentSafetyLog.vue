@@ -41,17 +41,16 @@ const judgeIsOff = computed(() => judgeOff(guardrails.served.value, guardrails.d
 interface DecisionStatus {
     label: string;
     variant: StatusVariant;
-    dot: boolean;
     icon: IconName;
     iconTone: string;
 }
 
 const statusOf = (entry: SafetyLogEntry): DecisionStatus => {
     if (entry.answer === `allowed`) {
-        return { label: t(`sandbox.agentSafetyLog.allowed`), variant: `success`, dot: true, icon: `check`, iconTone: `text-success` };
+        return { label: t(`sandbox.agentSafetyLog.allowed`), variant: `success`, icon: `check`, iconTone: `text-success` };
     }
     if (entry.answer === `declined`) {
-        return { label: t(`sandbox.agentSafetyLog.declined`), variant: `danger`, dot: true, icon: `times`, iconTone: `text-danger` };
+        return { label: t(`sandbox.agentSafetyLog.declined`), variant: `danger`, icon: `times`, iconTone: `text-danger` };
     }
     // Outcome allowed with decision not allow means watch mode: the judge would have stopped it and couldn't, so the
     // label must say both halves, not just "Ran".
@@ -59,18 +58,17 @@ const statusOf = (entry: SafetyLogEntry): DecisionStatus => {
         return {
             label: entry.decision === `refuse` ? t(`sandbox.agentSafetyLog.ranWouldRefuse`) : t(`sandbox.agentSafetyLog.ranWouldAsk`),
             variant: `warning`,
-            dot: true,
             icon: `exclamation-triangle`,
             iconTone: `text-warning`,
         };
     }
     if (entry.outcome === `refused`) {
-        return { label: t(`sandbox.agentSafetyLog.refused`), variant: `danger`, dot: true, icon: `times`, iconTone: `text-danger` };
+        return { label: t(`sandbox.agentSafetyLog.refused`), variant: `danger`, icon: `times`, iconTone: `text-danger` };
     }
     if (entry.outcome === `asked`) {
-        return { label: t(`sandbox.agentSafetyLog.asked`), variant: `warning`, dot: true, icon: `question-circle`, iconTone: `text-warning` };
+        return { label: t(`sandbox.agentSafetyLog.asked`), variant: `warning`, icon: `question-circle`, iconTone: `text-warning` };
     }
-    return { label: t(`sandbox.agentSafetyLog.ran`), variant: `neutral`, dot: false, icon: `check`, iconTone: `text-subtle` };
+    return { label: t(`sandbox.agentSafetyLog.ran`), variant: `neutral`, icon: `check`, iconTone: `text-subtle` };
 };
 
 const counts = computed(() => {
@@ -232,7 +230,7 @@ const commandSummary = (program: string): string => {
                                 <Icon name="desktop" class="text-3xs" />
                                 {{ entry.machine }}
                             </span>
-                            <StatusBadge :variant="statusOf(entry).variant" :label="statusOf(entry).label" size="xs" :dot="statusOf(entry).dot" />
+                            <StatusBadge :variant="statusOf(entry).variant" :label="statusOf(entry).label" size="xs" />
                             <span class="shrink-0 text-2xs text-subtle" v-tooltip.top="formatDateTime(entry.at)">
                                 {{ timeAgo(entry.at) }}
                             </span>

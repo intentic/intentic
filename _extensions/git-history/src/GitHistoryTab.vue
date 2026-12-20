@@ -13,8 +13,8 @@ import {
     SearchBar,
     SectionHeader,
     SegmentedControl,
+    StatusBadge,
     timeAgo,
-    toneWash,
     vAction,
 } from "@intentic/extension-ui";
 import type { GitActionResult, GitCommit } from "@intentic/sandbox-contract/schemas/git/git-history";
@@ -524,8 +524,8 @@ const runPending = (): Promise<void> => {
             <!-- The workspace's branch, with the popover that views, starts from, creates and deletes the others; never a switch. -->
             <BranchSwitcher :repo="repoRef" />
             <!-- Rows drawn, and while searching, out of how many are loaded; scoped to fetched pages, not the whole history. -->
-            <!-- Unread, the count is a bar in its pill: a "0" read as an empty history until the log answered. -->
-            <span class="ui-status-pill shrink-0 bg-overlay text-muted">
+            <!-- Unread, the count is a bar: a "0" read as an empty history until the log answered. A count, so no tag. -->
+            <span class="shrink-0 text-2xs tabular-nums text-muted">
                 <span v-if="loaded.state === `waiting`" class="skeleton inline-block h-2 w-3 align-middle" aria-hidden="true" />
                 <template v-else>{{
                     searching ? t(`gitHistoryTab.of`, { count: matched.length, count2: commits.length }) : commits.length
@@ -653,26 +653,32 @@ const runPending = (): Promise<void> => {
                                     stroke-width="1.5"
                                 />
                             </svg>
-                            <!-- A stash wears its ref as a pill, like a branch or tag; the name is also the handle its verbs take. -->
-                            <span
+                            <!-- A stash wears its ref as a tag, like a branch or a git tag; the name is also the handle its verbs take. -->
+                            <StatusBadge
                                 v-if="stashBySha.get(commit.sha)"
-                                :class="toneWash(`info`, `shrink-0 rounded px-1 font-mono text-3xs`)"
+                                variant="neutral"
+                                size="xs"
+                                :label="stashBySha.get(commit.sha)!.ref"
+                                verbatim
+                                class="shrink-0"
                                 v-tooltip.top="t(`gitHistoryTab.stashedWork`)"
-                                >{{ stashBySha.get(commit.sha)!.ref }}</span
-                            >
-                            <span v-if="commit.head" class="shrink-0 rounded bg-primary-600/20 px-1 text-3xs font-semibold text-link">{{
-                                t(`gitHistoryTab.head`)
-                            }}</span>
-                            <!-- Right-clickable, so acting on a ref doesn't mean hunting for it in the commit's own menu. -->
-                            <span
+                            />
+                            <!-- Where the repository stands: the one ref in the accent. -->
+                            <StatusBadge v-if="commit.head" variant="primary" size="xs" :label="t(`gitHistoryTab.head`)" verbatim class="shrink-0" />
+                            <!-- Right-clickable, so acting on a ref doesn't mean hunting for it in the commit's own menu. A branch wears
+                                 its glyph; the icon set has none for a git tag, which keeps the plain mark. -->
+                            <StatusBadge
                                 v-for="ref in commit.refs.slice(0, 3)"
                                 :key="ref"
-                                class="shrink-0 cursor-context-menu rounded px-1 text-3xs"
-                                :class="refBadge(ref).tag ? toneWash(`warning`) : `bg-overlay text-muted`"
+                                variant="neutral"
+                                size="xs"
+                                :icon="refBadge(ref).tag ? undefined : `git-branch`"
+                                :label="refBadge(ref).label"
+                                verbatim
+                                class="shrink-0 cursor-context-menu"
                                 v-tooltip.top="{ title: t(`gitHistoryTab.actions`), keys: t(`gitHistoryTab.rightClick`) }"
                                 @contextmenu.prevent.stop="openRefMenu($event, ref, commit)"
-                                >{{ refBadge(ref).label }}</span
-                            >
+                            />
                             <span class="min-w-0 flex-1 truncate text-xs" :class="commit.sha === openSha ? 'text-content' : 'text-content/90'">{{
                                 commit.subject
                             }}</span>

@@ -92,7 +92,7 @@ it(`shows the last comparison that answered under a restarted one, its shares as
     const host = mount(RESTARTED);
     const rows = rowText(host);
     expect(rows).toContain(`Last result, Sep 13 – Oct 6`);
-    expect(rows).toContain(`First turns that listed directories | 17% | 31% | ↓ 45% fewer`);
+    expect(rows).toContain(`First turns that listed directories | 17% | 31% | 45% fewer`);
     expect(host.textContent).toContain(`A result shows once both groups have at least 30.`);
 });
 
@@ -103,7 +103,7 @@ it(`says a prompt's size compactly in thousands of tokens`, () => {
             minTurns: 30,
         }),
     );
-    expect(rows).toContain(`Prompt tokens per request | 31.3K | 83.3K | ↓ 63% fewer`);
+    expect(rows).toContain(`Prompt tokens per request | 31.3K | 83.3K | 63% fewer`);
 });
 
 // The map after its 10-13 restart: 58 first turns against 59 said "no clear difference" and hid a 45% drop on 766.
@@ -115,7 +115,7 @@ it(`keeps the earlier comparison under a thinner "no clear difference"`, () => {
     const rows = rowText(mount(unclear));
     expect(rows).toContain(`First turns that listed directories | 21% | 32% | No clear difference`);
     expect(rows).toContain(`Last result, Sep 13 – Oct 6`);
-    expect(rows).toContain(`First turns that listed directories | 17% | 31% | ↓ 45% fewer`);
+    expect(rows).toContain(`First turns that listed directories | 17% | 31% | 45% fewer`);
 });
 
 it(`drops the earlier comparison once the current one stands on as many samples`, () => {

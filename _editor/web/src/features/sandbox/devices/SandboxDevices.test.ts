@@ -1353,7 +1353,7 @@ it(`marks a runner whose build has drifted from this sandbox, and offers the upd
     const el = mount([managed(true)]);
     await openPart(`runners`);
     const line = runnerRow(el, `rig`);
-    expect(line.textContent ?? ``).toContain(`outdated`);
+    expect(line.textContent ?? ``).toContain(`Outdated`);
     expect(labels(line)).toContain(`Update`);
 });
 
@@ -1441,7 +1441,7 @@ it(`says nothing about the build of a runner that matches`, async () => {
     const el = mount([managed(true)]);
     await openPart(`runners`);
     const line = runnerRow(el, `rig`);
-    expect(line.textContent ?? ``).not.toContain(`outdated`);
+    expect(line.textContent ?? ``).not.toContain(`Outdated`);
     expect(labels(line)).not.toContain(`Update`);
 });
 

@@ -239,12 +239,12 @@ const pickFolder = async (): Promise<void> => {
                                 v-if="project.holder === `other`"
                                 variant="warning"
                                 size="xs"
-                                class="-my-1 shrink-0"
+                                class="shrink-0"
                                 data-test="other-account"
                                 :label="t(`local.foundProjects.otherAccount`)"
                             />
-                            <StatusBadge v-else-if="project.holder === `signedOut`" variant="neutral" size="xs" class="-my-1 shrink-0" :label="t(`local.foundProjects.hasSandbox`)" />
-                            <StatusBadge v-else-if="project.sandbox" variant="success" size="xs" class="-my-1 shrink-0" :label="t(`local.foundProjects.hasSandbox`)" />
+                            <StatusBadge v-else-if="project.holder === `signedOut`" variant="neutral" size="xs" class="shrink-0" :label="t(`local.foundProjects.hasSandbox`)" />
+                            <StatusBadge v-else-if="project.sandbox" variant="success" size="xs" class="shrink-0" :label="t(`local.foundProjects.hasSandbox`)" />
                             <span v-if="project.at !== undefined" class="shrink-0 text-2xs tabular-nums text-subtle">{{ when(project.at) }}</span>
                             <Icon v-if="opening === project.path" name="spinner" spin class="shrink-0 text-xs text-muted" />
                             <Icon

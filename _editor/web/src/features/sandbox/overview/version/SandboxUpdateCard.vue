@@ -566,19 +566,19 @@ const finePrint = computed(
                     >
                         {{ t(`sandbox.sandboxUpdateCard.havingTrouble`) }}
                     </button>
-                    <StatusBadge v-if="plan.withdrawn" variant="warning" :label="t(`sandbox.sandboxUpdateCard.withdrawnBadge`)" dot />
+                    <StatusBadge v-if="plan.withdrawn" variant="warning" :label="t(`sandbox.sandboxUpdateCard.withdrawnBadge`)" />
                     <!-- Neutral on a checkout-built sandbox: the two versions still differ and the badge still says so, but an
                          amber "take this" on a card telling you not to would be the card arguing with itself. -->
                     <StatusBadge
                         v-if="updateAvailable"
                         :variant="localImage ? `neutral` : `warning`"
                         :label="`${installed ?? '?'} → ${latest}`"
-                        dot
+                        verbatim
                     />
-                    <StatusBadge v-else-if="rebuilding" variant="info" :label="t(`sandbox.sandboxUpdateCard.rebuildingBadge`)" dot />
+                    <StatusBadge v-else-if="rebuilding" variant="info" icon="spinner" spin :label="t(`sandbox.sandboxUpdateCard.rebuildingBadge`)" />
                     <StatusBadge v-else-if="plan.skipped" variant="neutral" :label="t(`sandbox.sandboxUpdateCard.skippedBadge`)" />
                     <!-- Never "up to date" over a first row saying the sandbox has not caught up (VersionDrift). -->
-                    <StatusBadge v-else-if="channel === `stable` && !plan.withdrawn && !drifting" variant="success" :label="t(`shared.upToDate`)" dot />
+                    <StatusBadge v-else-if="channel === `stable` && !plan.withdrawn && !drifting" variant="success" :label="t(`shared.upToDate`)" />
                     <StatusBadge v-else-if="channel && !plan.withdrawn && !drifting" variant="neutral" :label="channel" />
                 </div>
             </template>

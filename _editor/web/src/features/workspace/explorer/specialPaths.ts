@@ -1,6 +1,6 @@
 import { MEMORY_FILE } from "@intentic/constants";
 import { PUBLIC_DIR, REFERENCE_DIR } from "@intentic/workspace-ignore/constants";
-import type { Tip } from "@intentic/ui";
+import type { IconName, Tip } from "@intentic/ui";
 import type { Vocabulary } from "../../../workbench/views/vocabulary";
 import { t } from "@intentic/ui/i18n";
 
@@ -12,7 +12,9 @@ import { t } from "@intentic/ui/i18n";
 export interface SpecialChip {
     readonly label: string;
     // "warning" is for a role that can surprise; what lands in that folder leaves the sandbox.
-    readonly tone: "subtle" | "warning";
+    readonly tone: "neutral" | "warning";
+    // The role's own glyph where the icon set has one; the tone's mark otherwise.
+    readonly icon?: IconName;
     readonly tooltip: Tip;
 }
 
@@ -23,7 +25,7 @@ const RULES: readonly { readonly matches: (path: string) => boolean; readonly ch
         matches: (path) => path === REFERENCE_DIR,
         chip: (words) => ({
             label: words.referenceChip,
-            tone: `subtle`,
+            tone: `neutral`,
             tooltip: { title: t(`workspace.specialPaths.referenceOnly`), note: t(`workspace.specialPaths.noSearchSetupSync`) },
         }),
     },
@@ -32,6 +34,7 @@ const RULES: readonly { readonly matches: (path: string) => boolean; readonly ch
         chip: (words) => ({
             label: words.publicChip,
             tone: `warning`,
+            icon: `globe`,
             tooltip: { title: words.publicTooltip, tone: `warning`, note: t(`workspace.specialPaths.noSignIn`) },
         }),
     },
@@ -40,7 +43,7 @@ const RULES: readonly { readonly matches: (path: string) => boolean; readonly ch
         matches: (path) => path.split(`/`).at(-1) === MEMORY_FILE,
         chip: (words) => ({
             label: words.memoryChip,
-            tone: `subtle`,
+            tone: `neutral`,
             tooltip: { title: t(`workspace.specialPaths.standingInstructions`), note: words.memoryTooltip },
         }),
     },

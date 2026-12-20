@@ -2,6 +2,7 @@
 // Recipes own size/tone/state; callers pass named variants and layout classes only. Reject variant overrides and retired recipe names.
 // Use ui.chip({ on }) and one selection mark (ui-row-select-on/Row selected), without extra rings, fills or hand-written ui-chip-on.
 // SectionHeader owns headers; chip/pill recipes own box and type geometry. Legacy recipes remain only for installed extensions.
+// A tag is <StatusBadge>: no hand-written `ui-status-pill`, and no tone wash on a padded word box.
 // Exceptions require allow(recipes): <reason> explaining why the geometry belongs to that location.
 import { readFileSync } from "node:fs";
 import { boxOverrides } from "../../_shared/extension-ui/check/kit-decisions.mjs";
@@ -80,8 +81,16 @@ const ternaryPicks = (text) => {
 };
 
 const CHIP_SAYS = `the chip's box is its size variant: \`ui.chip({ size: "sm" | "md" | "lg" })\` (20, 26, 32px), with \`{ lead: true }\` when it opens on a mark and \`{ trail: true }\` when it ends in its own ×`;
-const PILL_SAYS = `the pill's box is the kit's: \`ui-status-pill\` (20px), \`ui-status-pill-md\` (24px), \`ui-status-pill-inline\` (16px, inside a line of text)`;
+const PILL_SAYS = `the pill's box is the kit's, and the pill itself is retired: a tag is <StatusBadge>`;
 OWNS.chip = [{ test: (t) => boxOverrides(`ui-chip ${t}`).words.length > 0, say: CHIP_SAYS }];
+
+// Rule 7: A TAG IS <StatusBadge> (2026-12-20). The pill was spelled four ways (the badge, ~25 hand-written
+// `ui-status-pill` spans, `toneWash` word boxes at 16 to 24px, a corner chip's class string), in three radii, three
+// weights and two cases, and every one of them looked like the filter chip a reader presses. The tag has no box now:
+// the tone's glyph and quiet words, and a plate only for what asks the reader to act. A glyph's disc (`size-*`, no
+// padding) and a tinted region keep their wash; a padded word in one is a tag drawn by hand.
+const TAG_SAYS = `a tag is <StatusBadge :variant :label> (\`icon\` for the thing's own glyph, \`loud\` for the one that asks the reader to act): no box, the tone's glyph and quiet words`;
+const PADDED = /^p[xse]?-/u;
 
 const RETIRED = {
     linkButton: `\`ui.textButton()\` (tone \`link\`, the default)`,
@@ -199,6 +208,33 @@ for (const path of tracked) {
         for (const { attrs, index } of tags(scan)) {
             // A `ui.chip(…)` call's own arguments are rule 1's; here, the words beside it on the same tag.
             boxFinding(index, classWordsOf(attrs));
+        }
+    }
+
+    // Rule 7: a tag drawn by hand, as the pill's class or as a tone's wash on a padded box (a call's own class
+    // arguments, or a tag's static padding beside a bound wash).
+    const tagged = new Set();
+    const tagFinding = (index, why) => {
+        const where = lineOf(index);
+        if (!tagged.has(where) && !excused(index)) {
+            tagged.add(where);
+            findings.push({ at: where, why });
+        }
+    };
+    for (const pill of code.matchAll(/(?<![\w-])ui-status-pill(?:-md|-inline)?(?![\w-])/gu)) {
+        tagFinding(pill.index, `\`${pill[0]}\` draws a tag by hand: ${TAG_SAYS}`);
+    }
+    for (const call of code.matchAll(/\btoneWash\s*\(/gu)) {
+        if (classWords(argsAt(code, call.index + call[0].length - 1)).some((word) => PADDED.test(bare(word)))) {
+            tagFinding(call.index, `a tone's wash on a padded box is a tag drawn by hand: ${TAG_SAYS}; a glyph's disc (\`size-*\`, no padding) or a region keeps its wash`);
+        }
+    }
+    if (scan !== undefined) {
+        for (const { attrs, index } of tags(scan)) {
+            const fixed = /(?:^|\s)class="([^"]*)"/u.exec(attrs)?.[1] ?? ``;
+            if (/\btoneWash\s*\(/u.test(attrs) && fixed.split(/\s+/u).some((word) => PADDED.test(bare(word)))) {
+                tagFinding(index, `a tone's wash on a padded box is a tag drawn by hand: ${TAG_SAYS}; a glyph's disc (\`size-*\`, no padding) or a region keeps its wash`);
+            }
         }
     }
 

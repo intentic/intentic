@@ -66,13 +66,7 @@ const pickConnection = (event: Event): void => {
     <label v-else-if="inline" class="flex items-center justify-between gap-4">
         <span class="min-w-0">
             <span class="ui-field-label">{{ field.label }}</span>
-            <StatusBadge
-                v-if="field.rebuild"
-                variant="neutral"
-                size="xs"
-                :label="t(`capabilities.capabilityFieldRow.needsRebuild`)"
-                class="ml-1.5 align-middle"
-            />
+            <StatusBadge v-if="field.rebuild" variant="neutral" size="xs" :label="t(`capabilities.capabilityFieldRow.needsRebuild`)" class="ml-1.5" />
             <FieldHint v-if="field.hint" :label="field.label" :text="field.hint" />
         </span>
         <ToggleSwitch
@@ -93,13 +87,7 @@ const pickConnection = (event: Event): void => {
     <label v-else class="ui-field">
         <span class="ui-field-label">
             {{ field.label }}{{ field.optional ? t(`capabilities.capabilityFieldRow.optional`) : "" }}
-            <StatusBadge
-                v-if="field.rebuild"
-                variant="neutral"
-                size="xs"
-                :label="t(`capabilities.capabilityFieldRow.needsRebuild`)"
-                class="ml-1.5 align-middle"
-            />
+            <StatusBadge v-if="field.rebuild" variant="neutral" size="xs" :label="t(`capabilities.capabilityFieldRow.needsRebuild`)" class="ml-1.5" />
             <!-- The check marks a value that passed the field's validation rule. -->
             <Icon v-if="checked" name="check-circle" class="ml-1 text-2xs text-success" />
             <FieldHint v-if="field.hint" :label="field.label" :text="field.hint" />

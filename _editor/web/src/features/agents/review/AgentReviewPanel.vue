@@ -10,8 +10,8 @@ import {
     iconForEntry,
     ResizeSeam,
     SegmentedControl,
+    StatusBadge,
     type Tip,
-    toneWash,
     ui,
     useDevice,
     useNarrow,
@@ -691,14 +691,16 @@ const seamWidth = computed<number>({
                                         :class="group.conflicts ? `text-warning` : `text-muted`"
                                         >{{ group.title }}</span
                                     >
-                                    <span class="shrink-0 ui-status-pill bg-overlay text-muted">{{ groupLabel(group.files) }}</span>
-                                    <span
+                                    <!-- A count, as the package's heading under it says one: words, not a tag. -->
+                                    <span class="shrink-0 text-2xs text-subtle">{{ groupLabel(group.files) }}</span>
+                                    <StatusBadge
                                         v-if="group.blocked > 0 && !group.conflicts"
-                                        class="inline-flex shrink-0 items-center ui-status-pill font-medium"
-                                        :class="toneWash(`warning`)"
-                                    >
-                                        <Icon name="exclamation-triangle" class="text-2xs" />{{ group.blocked }}
-                                    </span>
+                                        variant="warning"
+                                        :icon="CONFLICT_ICON"
+                                        size="xs"
+                                        :label="`${group.blocked}`"
+                                        class="shrink-0"
+                                    />
                                     <span class="flex-1"></span>
                                     <ReviewStat :code="group.code" :additions="group.additions" :deletions="group.deletions" />
                                 </button>
@@ -727,13 +729,14 @@ const seamWidth = computed<number>({
                                             <ModuleLabel :name="bucket.name" :packaged="bucket.packaged" />
                                             <span class="shrink-0 text-2xs text-subtle">{{ groupLabel(bucket.rows) }}</span>
                                             <!-- A folded package can't hide a refusal either: same badge, same glyph, one scope down. -->
-                                            <span
+                                            <StatusBadge
                                                 v-if="bucket.blocked > 0"
-                                                class="inline-flex shrink-0 items-center ui-status-pill font-medium"
-                                                :class="toneWash(`warning`)"
-                                            >
-                                                <Icon name="exclamation-triangle" class="text-2xs" />{{ bucket.blocked }}
-                                            </span>
+                                                variant="warning"
+                                                :icon="CONFLICT_ICON"
+                                                size="xs"
+                                                :label="`${bucket.blocked}`"
+                                                class="shrink-0"
+                                            />
                                             <span class="flex-1"></span>
                                             <!-- Its size, always: the only place a folded package's +/- survives, and what marks it worth folding. -->
                                             <ReviewStat :code="bucket.code" :additions="bucket.additions" :deletions="bucket.deletions" />
@@ -783,12 +786,15 @@ const seamWidth = computed<number>({
                                                     <Icon :name="CONFLICT_ICON" class="text-2xs" />
                                                 </span>
                                                 <!-- Which commit took this file; silent with only one, already named by the summary above (`manyCommits`). -->
-                                                <span
+                                                <StatusBadge
                                                     v-else-if="file.carriedBy !== undefined && manyCommits"
-                                                    class="shrink-0 rounded bg-overlay px-1 py-px font-mono text-2xs text-subtle"
                                                     v-tooltip.right="t(`agents.agentReviewPanel.yourCommit`)"
-                                                    >{{ file.carriedBy.short }}</span
-                                                >
+                                                    variant="neutral"
+                                                    size="xs"
+                                                    :label="file.carriedBy.short"
+                                                    verbatim
+                                                    class="shrink-0 font-mono"
+                                                />
                                                 <span
                                                     v-else-if="mixedLanding && file.carriedBy === undefined && !file.change.landed"
                                                     class="h-1.5 w-1.5 shrink-0 rounded-full bg-warning"
@@ -883,14 +889,17 @@ const seamWidth = computed<number>({
                             </template>
                             <!-- The row's mark, carried onto the opened file: a diff without it would read as an ordinary change. -->
                             <template #badges>
-                                <span
+                                <!-- Loud: the land waits on the reader for this file, and nothing else on the bar asks that. -->
+                                <StatusBadge
                                     v-if="selected.blocked !== undefined"
-                                    class="inline-flex shrink-0 items-center ui-status-pill font-medium"
-                                    :class="toneWash(`warning`)"
                                     v-tooltip.bottom="reasonCopy()[selected.blocked].row"
-                                >
-                                    <Icon :name="CONFLICT_ICON" class="text-2xs" />{{ t(`agents.agentReviewPanel.conflict`) }}
-                                </span>
+                                    variant="warning"
+                                    loud
+                                    :icon="CONFLICT_ICON"
+                                    size="xs"
+                                    :label="t(`agents.agentReviewPanel.conflict`)"
+                                    class="shrink-0"
+                                />
                                 <!-- What this diff is on an already-committed file: the agent's own change, measured the same as every other row, not the commit's own patch. The review's one statement of where committed work went; the rest opens under it on hover. -->
                                 <AgentHistoryChip
                                     v-else-if="selected.carriedBy !== undefined"
@@ -901,18 +910,22 @@ const seamWidth = computed<number>({
                                     :graphs="graphs"
                                     @open-graph="openGitHistory"
                                 />
-                                <span
+                                <StatusBadge
                                     v-else-if="mixedLanding && !selected.change.landed"
-                                    class="shrink-0 ui-status-pill font-medium"
-                                    :class="toneWash(`warning`)"
                                     v-tooltip.bottom="t(`agents.agentReviewPanel.awaitingLand`)"
-                                >
-                                    {{ t(`agents.agentReviewPanel.notLanded`) }}
-                                </span>
+                                    variant="warning"
+                                    size="xs"
+                                    :label="t(`agents.agentReviewPanel.notLanded`)"
+                                    class="shrink-0"
+                                />
                                 <!-- Beside whichever of those it has: the agent changed this file after the reader marked it reviewed. -->
-                                <span v-if="isChanged(selected)" class="shrink-0 ui-status-pill font-medium" :class="toneWash(`warning`)">
-                                    {{ t(`agents.agentReviewPanel.changedSinceReviewed`) }}
-                                </span>
+                                <StatusBadge
+                                    v-if="isChanged(selected)"
+                                    variant="warning"
+                                    size="xs"
+                                    :label="t(`agents.agentReviewPanel.changedSinceReviewed`)"
+                                    class="shrink-0"
+                                />
                             </template>
                             <!-- The review pass itself, and nothing else: accept this file, step to the next. Both have one-key peers (v, j/k), so they are here to say the pass exists as much as to be pressed. -->
                             <template #actions>

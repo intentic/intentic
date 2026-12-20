@@ -38,7 +38,7 @@ const profile = computed(() => sandboxSectionPath(`messages`));
             data-listing-invite
         >
             <template v-if="listingStateShown(view.directory.state)" #meta>
-                <StatusBadge :variant="state.tone" :label="state.badge" size="xs" dot />
+                <StatusBadge :variant="state.tone" :label="state.badge" size="xs" />
             </template>
             <template #control>
                 <ToggleSwitch :model-value="listed" :disabled="busy !== undefined" :aria-label="t(`sandbox.messages.listing.listed`)" @update:model-value="press" />

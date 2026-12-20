@@ -38,7 +38,14 @@ const STATES = {
     >
         <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
             <span class="text-2xs font-medium text-muted">{{ t(`sandbox.messages.chat.taskForUs`) }}</span>
-            <StatusBadge :variant="STATES[task.state].variant" :label="STATES[task.state].label()" size="xs" />
+            <StatusBadge
+                :variant="STATES[task.state].variant"
+                :icon="task.state === `running` ? `spinner` : undefined"
+                :spin="task.state === `running`"
+                :loud="held && manages"
+                :label="STATES[task.state].label()"
+                size="xs"
+            />
             <span class="ml-auto text-2xs tabular-nums text-subtle">{{ formatClock(task.askedAt) }}</span>
         </div>
         <p class="text-sm font-semibold text-content">{{ taskName(task) ?? t(`sandbox.messages.tasks.aTask`) }}</p>

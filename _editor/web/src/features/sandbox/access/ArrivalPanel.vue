@@ -321,7 +321,8 @@ const cancel = async (): Promise<void> => {
     <template v-else>
         <RowNote>
             <span class="flex items-center gap-2">
-                <StatusBadge variant="info" :label="plan.name ?? sourceLabel(plan.source)" />
+                <!-- The source by its name, kept as written: a sandbox's name, a file, a product spelt in lower case. -->
+                <StatusBadge variant="neutral" :label="plan.name ?? sourceLabel(plan.source)" :verbatim="plan.name !== undefined || plan.source !== `bundle`" />
                 {{ t(`sandbox.arrivalPanel.whatWouldLand`) }}
             </span>
         </RowNote>
@@ -336,9 +337,9 @@ const cancel = async (): Promise<void> => {
             >
             <template #description>{{ item.applicable ? item.detail : item.reason }}</template>
             <template #meta>
-                <StatusBadge v-if="!item.applicable" variant="info" :label="t(`sandbox.arrivalPanel.alreadyHere`)" />
-                <StatusBadge v-else-if="item.secrets.length > 0" variant="warning" :label="t(`shared.secret`)" />
-                <StatusBadge v-else-if="!item.recommended" variant="info" :label="t(`sandbox.arrivalPanel.checkFirst`)" />
+                <StatusBadge v-if="!item.applicable" variant="neutral" :label="t(`sandbox.arrivalPanel.alreadyHere`)" size="xs" />
+                <StatusBadge v-else-if="item.secrets.length > 0" variant="warning" :label="t(`shared.secret`)" size="xs" />
+                <StatusBadge v-else-if="!item.recommended" variant="info" :label="t(`sandbox.arrivalPanel.checkFirst`)" size="xs" />
             </template>
             <template #control>
                 <Checkbox v-if="item.applicable" v-model="ticked[item.id]" binary />
@@ -396,7 +397,7 @@ const cancel = async (): Promise<void> => {
         <RowNote variant="block">
             <div class="flex flex-col gap-2">
                 <div class="flex items-center gap-2">
-                    <StatusBadge variant="success" :label="t(`sandbox.arrivalPanel.arrived`)" dot />
+                    <StatusBadge variant="success" :label="t(`sandbox.arrivalPanel.arrived`)" size="xs" />
                     <p class="text-2xs text-subtle">
                         {{ t(`sandbox.arrivalPanel.itemsApplied`, { count: report.applied.length }, report.applied.length) }}
                     </p>

@@ -104,7 +104,7 @@ const reasonOf = (item: PresetItem): string => t(`sandbox.dataProtection.unavail
                 <Row v-for="entry in plan.recommended" :key="entry.measure.id" indent>
                     <template #title><HintedTitle :title="nameOf(entry.measure)">{{ whatOf(entry.measure) }}</HintedTitle></template>
                     <template #control>
-                        <StatusBadge :variant="STATUS_TONE[entry.measure.status]" dot :label="statusOf(entry.measure)" />
+                        <StatusBadge :variant="STATUS_TONE[entry.measure.status]" :label="statusOf(entry.measure)" size="xs" />
                     </template>
                     <template #below>
                         <div class="flex flex-col gap-1.5">
@@ -138,7 +138,7 @@ const reasonOf = (item: PresetItem): string => t(`sandbox.dataProtection.unavail
                     <template #title><HintedTitle :title="nameOf(entry.measure)">{{ whatOf(entry.measure) }}</HintedTitle></template>
                     <template #control>
                         <div class="flex items-center gap-2">
-                            <StatusBadge :variant="STATUS_TONE[entry.measure.status]" dot :label="statusOf(entry.measure)" />
+                            <StatusBadge :variant="STATUS_TONE[entry.measure.status]" :label="statusOf(entry.measure)" size="xs" />
                             <Button v-if="measureHref(entry.measure.id) !== undefined" :as="RouterLink" :to="measureHref(entry.measure.id)" size="small" tier="quiet">
                                 {{ t(`sandbox.dataProtection.change`) }}
                             </Button>
@@ -155,7 +155,7 @@ const reasonOf = (item: PresetItem): string => t(`sandbox.dataProtection.unavail
                     <template #title><HintedTitle :title="nameOf(measure)">{{ whatOf(measure) }}</HintedTitle></template>
                     <template #control>
                         <div class="flex items-center gap-2">
-                            <StatusBadge :variant="STATUS_TONE[measure.status]" dot :label="statusOf(measure)" />
+                            <StatusBadge :variant="STATUS_TONE[measure.status]" :label="statusOf(measure)" size="xs" />
                             <Button v-if="measureHref(measure.id) !== undefined" :as="RouterLink" :to="measureHref(measure.id)" size="small" tier="quiet">
                                 {{ t(`sandbox.dataProtection.change`) }}
                             </Button>

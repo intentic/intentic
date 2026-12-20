@@ -344,7 +344,7 @@ const openStartOver = (): void => {
 <template>
     <!-- The vendor headline stays a link; the disclosure controls job details. -->
     <!-- @container: the chip's content is measured against this row, not the window, which the chat panel can halve. -->
-    <!-- No status stripe down the left edge: the lead glyph and the badge beside the headline already carry the status. -->
+    <!-- No status stripe down the left edge: the lead glyph and the status tag in the row's line already carry the status. -->
     <DisclosureRow class="@container" hit="pair" body="drawer" wide-control v-model:open="expanded">
         <template #lead="{ iconClass, mark }">
             <!-- `data-lane-node`: inside a failing-main block, the lane drawn from its header ends on this glyph. -->
@@ -363,15 +363,6 @@ const openStartOver = (): void => {
                 >
                     {{ headline }}
                 </a>
-                <StatusBadge :variant="tone.variant" :label="tone.label" size="xs" class="shrink-0" />
-                <!-- Nothing in the code failed (useRunVerdict): said beside the status, since it changes what the row offers. -->
-                <span
-                    v-if="notCode"
-                    v-tooltip.top="notCodeTip"
-                    :class="toneTint(`warning`, `soft`, `shrink-0 rounded border px-2.5 py-1 text-2xs font-medium text-warning`)"
-                >
-                    {{ t(`pipelineRunRow.notCodeChip`) }}
-                </span>
                 <!-- The later successful run link verifies the failed job's recovery. -->
                 <a
                     v-if="superseded"
@@ -393,15 +384,11 @@ const openStartOver = (): void => {
                     {{ t(`pipelineRunRow.supersededBy`) }}
                     <span class="font-mono">{{ superseded.sha.slice(0, 7) }}</span>
                 </a>
-                <!-- Only unusual origins earn a chip; a plain push is every repo's default. -->
-                <span v-if="trigger" class="shrink-0 rounded border border-line px-2.5 py-1 text-2xs font-medium text-subtle">
-                    {{ trigger }}
-                </span>
             </div>
         </template>
 
         <template #description>
-            <!-- One line: the author and the branch give way first, the short sha and the duration keep their width. -->
+            <!-- One line: the author and the branch give way first, the short sha, the duration and the tags keep their width. -->
             <span class="flex min-w-0 items-center gap-x-2 text-subtle">
                 <span v-if="run.authorName" class="min-w-0 truncate font-medium text-muted">{{ run.authorName }}</span>
                 <span class="inline-flex min-w-0 items-center gap-1">
@@ -413,6 +400,18 @@ const openStartOver = (): void => {
                     <Icon name="clock" class="text-2xs" />
                     {{ duration }}
                 </span>
+                <StatusBadge :variant="tone.variant" :label="tone.label" size="xs" class="shrink-0" />
+                <!-- Nothing in the code failed (useRunVerdict): said beside the status, since it changes what the row offers. -->
+                <StatusBadge
+                    v-if="notCode"
+                    v-tooltip.top="notCodeTip"
+                    variant="warning"
+                    :label="t(`pipelineRunRow.notCodeChip`)"
+                    size="xs"
+                    class="shrink-0"
+                />
+                <!-- Only unusual origins earn a tag; a plain push is every repo's default. -->
+                <StatusBadge v-if="trigger" variant="neutral" :label="trigger" size="xs" class="shrink-0" />
             </span>
         </template>
 

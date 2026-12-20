@@ -10,8 +10,8 @@ import {
     formatCount,
     iconForEntry,
     type IconName,
+    StatusBadge,
     type Tip,
-    toneWash,
     vAction,
 } from "@intentic/ui";
 import { useLoaded } from "@intentic/extension-api";
@@ -444,15 +444,16 @@ defineExpose({ focusTree });
                                     :class="deadLink(row.entry) ? 'text-warning' : 'text-subtle'"
                                     v-tooltip.right="linkTooltip(row.entry.link)"
                                 />
-                                <!-- What the sandbox does with this entry, which its name doesn't say (specialPaths.ts); hover gives the rule.
-                                     The inline pill, so its wash keeps clear of the row's edge and the next row's highlight. -->
-                                <span
+                                <!-- What the sandbox does with this entry, which its name doesn't say (specialPaths.ts); hover gives the rule. -->
+                                <StatusBadge
                                     v-if="specialChip(row.entry.path, words)"
-                                    class="ui-status-pill ui-status-pill-inline shrink-0 font-medium"
-                                    :class="toneWash(specialChip(row.entry.path, words)?.tone === `warning` ? `warning` : `neutral`)"
+                                    :variant="specialChip(row.entry.path, words)!.tone"
+                                    :icon="specialChip(row.entry.path, words)?.icon"
+                                    :label="specialChip(row.entry.path, words)?.label"
+                                    size="xs"
+                                    class="shrink-0"
                                     v-tooltip.right="specialChip(row.entry.path, words)?.tooltip"
-                                    >{{ specialChip(row.entry.path, words)?.label }}</span
-                                >
+                                />
                                 <!-- Under a cover: the file's own glyph on a folder holding it, and on a closed one without it how many
                                      folders below do, which is the reason to open it. -->
                                 <Icon

@@ -385,12 +385,7 @@ onBeforeUnmount(() => {
 
                     <!-- For a singleton tile, its state (which describes the whole screen, not one row) and its removal control. -->
                     <template v-if="soleInstance" #badge>
-                        <StatusBadge
-                            size="xs"
-                            :dot="true"
-                            :variant="rowState(selected, soleInstance).tone"
-                            :label="rowState(selected, soleInstance).label"
-                        />
+                        <StatusBadge size="xs" :variant="rowState(selected, soleInstance).tone" :label="rowState(selected, soleInstance).label" />
                     </template>
                     <template v-if="soleInstance" #actions>
                         <Button :label="t(`ui.action.remove`)" size="small" tier="quiet" tone="danger" @click="confirmRemoveId = soleInstance.id">

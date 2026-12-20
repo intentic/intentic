@@ -180,8 +180,8 @@ it(`is drawn, as applied, for a Nix profile on a sandbox with no overlay, and no
     app?.unmount();
     nixProfile.value = { generation: 3 };
     const el = mount();
-    expect(el.textContent).toContain(`applied`);
-    expect(el.textContent).not.toContain(`awaiting review`);
+    expect(el.textContent).toContain(`Applied`);
+    expect(el.textContent).not.toContain(`Awaiting review`);
 });
 
 it(`hands a pending overlay to the host executor on a sandbox the owner runs`, () => {
@@ -274,7 +274,7 @@ it(`names the waiting step an apply where the change can go in live, and a rebui
     ];
     const before = mount();
     expect(before.querySelector(`[data-executor="host"]`)?.getAttribute(`data-deferred`)).toBe(`false`);
-    expect(before.textContent).toContain(`pending rebuild`);
+    expect(before.textContent).toContain(`Pending rebuild`);
     expect(before.textContent).toContain(`Arrives with the rebuild:`);
     app?.unmount();
     document.body.innerHTML = ``;
@@ -282,14 +282,14 @@ it(`names the waiting step an apply where the change can go in live, and a rebui
     liveOffered.value = true;
     const el = mount();
     expect(el.querySelectorAll(`[data-executor="host"]`)).toHaveLength(1);
-    expect(el.textContent).toContain(`ready to apply`);
-    expect(el.textContent).not.toContain(`pending rebuild`);
+    expect(el.textContent).toContain(`Ready to apply`);
+    expect(el.textContent).not.toContain(`Pending rebuild`);
     expect(el.textContent).toContain(`Arrives when applied:`);
 
     liveWait.value = { phase: `rebuilding` };
     await nextTick();
-    expect(el.textContent).toContain(`applying`);
-    expect(el.textContent).not.toContain(`ready to apply`);
+    expect(el.textContent).toContain(`Applying`);
+    expect(el.textContent).not.toContain(`Ready to apply`);
 });
 
 it(`never offers a live apply to a hosted sandbox, which the platform rebuilds`, () => {
@@ -299,7 +299,7 @@ it(`never offers a live apply to a hosted sandbox, which the platform rebuilds`,
     const el = mount();
     expect(el.querySelector(`[data-executor="host"]`)).toBeNull();
     expect(el.querySelector(`[data-executor="hosted"]`)).not.toBeNull();
-    expect(el.textContent).toContain(`pending rebuild`);
+    expect(el.textContent).toContain(`Pending rebuild`);
 });
 
 // Both waiting at once is the state the banner's reader sat in: the order is said, not only drawn.

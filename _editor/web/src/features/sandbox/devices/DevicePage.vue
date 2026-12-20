@@ -324,7 +324,7 @@ const stripTone = computed(() => (shownErrands.value.some((errand) => errand.ton
                 <template #title>{{ machine.label }}</template>
                 <template v-if="hardware !== ``" #description>{{ hardware }}</template>
                 <template #meta>
-                    <StatusBadge :variant="state.variant" size="xs" :dot="true" :label="state.word" class="shrink-0" />
+                    <StatusBadge :variant="state.variant" size="xs" :label="state.word" class="shrink-0" />
                 </template>
                 <template v-if="(many && shared.door && shared.updateNeeded && !updating) || menuItems.length > 0" #control>
                     <div class="flex shrink-0 items-center gap-1">

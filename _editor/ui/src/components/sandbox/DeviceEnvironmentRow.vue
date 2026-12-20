@@ -165,7 +165,7 @@ const menuItems = computed(() => menu.map(menuRow));
             <span v-if="working" class="inline-flex shrink-0 items-center gap-1.5 text-content tabular-nums" role="status">
                 <Icon name="spinner" spin class="text-2xs text-info" aria-hidden="true" />{{ working }}
             </span>
-            <StatusBadge v-else-if="state" v-tooltip.top="badgeTip" :variant="state.variant" size="xs" :dot="true" :label="state.word" class="shrink-0" />
+            <StatusBadge v-else-if="state" v-tooltip.top="badgeTip" :variant="state.variant" size="xs" :label="state.word" class="shrink-0" />
         </template>
 
         <!-- The agent's verbs through this environment's door. Each runs on that machine, so each spins the whole

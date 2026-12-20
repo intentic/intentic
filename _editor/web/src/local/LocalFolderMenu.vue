@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { errorMessage } from "@intentic/base/errors";
-import { AnchoredOverlay, formatDateTime, freshness, Icon, Notice, SectionHeader, type Tip, ui } from "@intentic/ui";
+import { AnchoredOverlay, formatDateTime, freshness, Icon, Notice, SectionHeader, StatusBadge, type Tip, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref, watch } from "vue";
 import { askLocalApp, localFace } from "../app/environments/local";
@@ -215,12 +215,15 @@ const pickFailure = computed(() => (failure.value?.key === `:folder` ? failure.v
                                     place.exists ? whereOf(place.path) : t(`local.folderMenu.movedOrDeleted`)
                                 }}</span>
                             </span>
-                            <span
+                            <StatusBadge
                                 v-if="place.sandbox"
-                                class="ui-status-pill shrink-0 bg-primary-600/15 font-medium text-link"
+                                variant="neutral"
+                                icon="box"
+                                size="xs"
+                                :label="t(`local.folderMenu.sandbox`)"
+                                class="shrink-0"
                                 v-tooltip.top="{ title: t(`local.folderMenu.sandbox`), note: t(`local.folderMenu.hasSandbox`) }"
-                                >{{ t(`local.folderMenu.sandbox`) }}</span
-                            >
+                            />
                             <!-- The age, until the pointer arrives with the one verb a row has of its own. -->
                             <span class="shrink-0 text-2xs text-subtle group-hover:hidden group-focus-within:hidden" :title="exactly(place)">{{
                                 whenOf(place)

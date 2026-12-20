@@ -14,8 +14,8 @@ import {
     PullToRefresh,
     SearchBar,
     SegmentedControl,
+    StatusBadge,
     toneHover,
-    toneWash,
     ui,
     usePageBack,
 } from "@intentic/ui";
@@ -586,12 +586,14 @@ const onPick = (event: Event): void => {
                                 :class="node.link.state === undefined ? 'text-subtle' : 'text-warning'"
                             />
                             <!-- What the sandbox does with this entry (specialPaths.ts). No hover on touch, so the chip alone names it. -->
-                            <span
+                            <StatusBadge
                                 v-if="specialChip(node.path, words)"
-                                class="ui-status-pill shrink-0 font-medium"
-                                :class="toneWash(specialChip(node.path, words)?.tone === `warning` ? `warning` : `neutral`)"
-                                >{{ specialChip(node.path, words)?.label }}</span
-                            >
+                                :variant="specialChip(node.path, words)!.tone"
+                                :icon="specialChip(node.path, words)?.icon"
+                                :label="specialChip(node.path, words)?.label"
+                                size="xs"
+                                class="shrink-0"
+                            />
                             <Icon
                                 v-if="node.type === 'dir' && !isLockedWorkspacePath(node.path) && !deadLink(node)"
                                 name="chevron-right"

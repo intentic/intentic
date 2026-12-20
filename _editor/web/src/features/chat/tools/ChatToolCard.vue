@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { linkedConversationHref, openLinkedSubagent } from "../../../models/fleet/linkedSubagent";
-import { type IconName, formatElapsed } from "@intentic/ui";
+import { type IconName, formatElapsed, StatusBadge } from "@intentic/ui";
 import { computed, inject, ref, watch } from "vue";
 import type { TranscriptTool } from "@intentic/sandbox-contract/events/transcript";
 import { useChatSurface } from "../../../models/conversations/tools/chatToolSurface";
@@ -317,13 +317,22 @@ const openSubagent = (event: MouseEvent): void => {
             </button>
             <span v-else-if="location || target" class="min-w-0 truncate font-mono">{{ target ?? location?.path }}</span>
             <!-- Working in the background while the parent moved on: why this card can sit unfinished for minutes. -->
-            <span v-if="subagent?.background === true && subagentLive" class="ui-status-pill shrink-0 bg-overlay text-subtle">{{
-                t(`chat.chatToolCard.background`)
-            }}</span>
+            <StatusBadge
+                v-if="subagent?.background === true && subagentLive"
+                variant="neutral"
+                size="xs"
+                :label="t(`chat.chatToolCard.background`)"
+                class="shrink-0"
+            />
             <!-- The delegate itself reports being stuck on a permission or question; the one live state worth shouting. -->
-            <span v-if="subagentLive && subagent?.status === `blocked`" class="ui-status-pill shrink-0 bg-overlay text-warning">{{
-                t(`chat.chatToolCard.needsInput`)
-            }}</span>
+            <StatusBadge
+                v-if="subagentLive && subagent?.status === `blocked`"
+                variant="warning"
+                loud
+                size="xs"
+                :label="t(`chat.chatToolCard.needsInput`)"
+                class="shrink-0"
+            />
             <!-- Collapsed calls keep their result or pending clock visible. -->
             <!-- What the child is doing and has spent, since its own result summary can't report the thing it's still waiting on. -->
             <span v-if="subagentFacts.length > 0 && subagentLive" class="ml-auto flex shrink-0 items-center gap-2 tabular-nums text-subtle">

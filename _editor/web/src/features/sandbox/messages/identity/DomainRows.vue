@@ -72,9 +72,9 @@ const lineOf = (claim: S2sDomainClaim): string => {
             <template #meta>
                 <StatusBadge
                     :variant="claim.verified ? `success` : `warning`"
+                    :icon="claim.verified ? undefined : `clock`"
                     :label="claim.verified ? t(`sandbox.messages.domains.verified`) : t(`sandbox.messages.domains.waiting`)"
                     size="xs"
-                    dot
                 />
             </template>
             <template #control>

@@ -78,7 +78,7 @@ it(`keeps the whole title on a compact card, clamped to three lines rather than 
 it(`keeps the standing's word and the land press on a compact card, and drops the facts line`, () => {
     const full = mount(asking(), `full`);
     const compact = mount(asking(), `compact`);
-    expect(compact.textContent).toContain(full.querySelector(`.ui-status-pill`)?.textContent?.trim() ?? `missing`);
+    expect(compact.textContent).toContain(full.querySelector(`.ui-tag`)?.textContent?.trim() ?? `missing`);
     expect(full.textContent).toContain(providerLabel(`claude`));
     expect(compact.textContent).not.toContain(providerLabel(`claude`));
     expect(landButton(mount(ready(), `compact`))).not.toBeUndefined();
@@ -87,7 +87,7 @@ it(`keeps the standing's word and the land press on a compact card, and drops th
 it(`keeps the title and the standing's word on a mini card, and leaves its presses to its menu`, () => {
     const card = mount(asking(), `mini`);
     expect(titleButton(card)).not.toBeUndefined();
-    expect(card.querySelector(`.ui-status-pill`)).not.toBeNull();
+    expect(card.querySelector(`.ui-tag`)).not.toBeNull();
     expect(landButton(mount(ready(), `mini`))).toBeUndefined();
 });
 

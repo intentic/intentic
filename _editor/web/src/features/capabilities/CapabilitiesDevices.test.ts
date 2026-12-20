@@ -150,7 +150,7 @@ it(`lists a machine that only syncs, on the tile that would give it commands`, a
     const group = connectionsGroup(el);
     expect(group?.textContent).toContain(`radarsu-rog`);
     // The same word the Devices board gives it: the two screens are reading one list now.
-    expect(group?.textContent).toContain(`live`);
+    expect(group?.textContent).toContain(`Live`);
     // And what it still cannot do, which is the reason it is on this tile rather than absent from it.
     expect(group?.textContent).toContain(`no command access`);
 });

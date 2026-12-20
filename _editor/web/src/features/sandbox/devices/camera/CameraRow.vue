@@ -76,7 +76,8 @@ const anchor = computed(() => (watchButton.value?.$el instanceof HTMLElement ? w
         <template v-if="description" #description>{{ description }}</template>
         <template v-if="readers > 0 || previewing > 0 || camera.kind === `infrared`" #meta>
             <StatusBadge v-if="camera.kind === `infrared`" variant="neutral" size="xs" :label="t(`sandbox.deviceCamera.infrared`)" class="shrink-0" />
-            <StatusBadge v-if="readers > 0 || previewing > 0" variant="danger" size="xs" :dot="true" :label="t(`sandbox.watching.live`)" class="shrink-0" />
+            <!-- The on-air light: danger's own mark is a cross, which would read as a failure. -->
+            <StatusBadge v-if="readers > 0 || previewing > 0" variant="danger" icon="circle-fill" size="xs" :label="t(`sandbox.watching.live`)" class="shrink-0" />
         </template>
         <template v-if="(!camera.granted && card) || openable" #control>
             <div class="flex shrink-0 items-center gap-1">

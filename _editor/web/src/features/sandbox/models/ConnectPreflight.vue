@@ -1,9 +1,8 @@
 <script setup lang="ts">
 import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import { providerSpec } from "@intentic/sandbox-contract/models/provider-specs";
-import type { IconName } from "@intentic/ui";
+import { type IconName, StatusBadge } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import { toneWash } from "@intentic/ui/tone";
 import { computed } from "vue";
 import { requirementWords, runsWords } from "../../../models/providers/providerWords";
 import { connectTripNote } from "../secrets/connectFlowNotes";
@@ -32,7 +31,7 @@ interface Fact {
     readonly text: string;
     // The page's own words, set apart so they are recognised there.
     readonly quote?: string;
-    readonly tag?: { readonly text: string; readonly tone: `success` | `warning` | `neutral` };
+    readonly tag?: { readonly text: string; readonly tone: `success` | `warning` | `neutral`; readonly icon?: IconName };
 }
 
 const facts = computed<readonly Fact[]>(() => {
@@ -53,7 +52,7 @@ const facts = computed<readonly Fact[]>(() => {
     list.push(
         found
             ? { key: `go`, icon: `desktop`, text: t(`connect.preflight.found`), tag: { text: t(`connect.preflight.oneClick`), tone: `success` } }
-            : { key: `go`, icon: `external-link`, text: t(`connect.preflight.opens`, { destination: destination.value }), tag: { text: t(`connect.preflight.aMinute`), tone: `neutral` } },
+            : { key: `go`, icon: `external-link`, text: t(`connect.preflight.opens`, { destination: destination.value }), tag: { text: t(`connect.preflight.aMinute`), tone: `neutral`, icon: `clock` } },
     );
     // Whichever way its sign-in ends, these are on the way: the signs a pasted landing alone would add are said live.
     for (const sign of connectTripNote(provider, { redirect: true })?.signs ?? []) {
@@ -80,9 +79,7 @@ const facts = computed<readonly Fact[]>(() => {
                     {{ fact.text }}
                     <span v-if="fact.quote" class="font-semibold">{{ fact.quote }}</span>
                 </span>
-                <span v-if="fact.tag" :class="toneWash(fact.tag.tone, `rounded px-1.5 py-px text-2xs leading-4`, fact.tag.tone === `neutral` && `text-muted`)">{{
-                    fact.tag.text
-                }}</span>
+                <StatusBadge v-if="fact.tag" :variant="fact.tag.tone" :icon="fact.tag.icon" :label="fact.tag.text" />
             </li>
         </ul>
     </div>

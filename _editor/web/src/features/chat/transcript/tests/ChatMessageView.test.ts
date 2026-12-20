@@ -146,6 +146,8 @@ jest.mock("@intentic/ui", async () => {
         }),
         // Use the kit's button so the notice checks PrimeVue's label and icon slots.
         Button: (await import("../../../../../../ui/src/components/primitives/Button.vue")).default,
+        // The kit's own tag, which a subagent's call wears for "Background" and "Needs input".
+        StatusBadge: (await import("../../../../../../ui/src/components/feedback/StatusBadge.vue")).default,
         // The kit's real parts loop, from the subpath this mock does not replace: the bubble's prose runs and figures are
         // what it draws.
         MarkdownParts: (await import("@intentic/ui/markdown-parts")).default,
@@ -1583,7 +1585,7 @@ describe(`another agent's words`, () => {
         expect(headOf(unproven)).not.toContain(`Not verified`);
         await openLine(unproven);
         expect(spaced(unproven.querySelector(`[data-notice-arrival-foot]`))).toContain(`Not verified`);
-        expect(unproven.querySelector(`.ui-status-pill`)).toBeNull();
+        expect(unproven.querySelector(`.ui-tag`)).toBeNull();
     });
 
     // A plain finish is the green tick; the word stays for a screen reader, and a failure still says it out loud.

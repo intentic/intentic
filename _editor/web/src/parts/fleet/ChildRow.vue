@@ -6,7 +6,7 @@ import AgentCardDate from "./AgentCardDate.vue";
 import { markSegments } from "../../lib/markSegments";
 import { inProcess, type TrayChild } from "../../models/fleet/board/childFold";
 import { childLook } from "../../models/fleet/board/childLook";
-import { formatElapsed, toneWash } from "@intentic/ui";
+import { formatElapsed, StatusBadge } from "@intentic/ui";
 import RunFacts from "./RunFacts.vue";
 import { useT } from "@intentic/ui/i18n";
 import { useAudience } from "../../app/useAudience";
@@ -15,7 +15,7 @@ import { sandboxNow } from "../../models/agent-status/sandboxClock";
 
 // One child riding under its parent's card (childFold), on one line: its title, what it runs on (RunFacts), and at its
 // end how it stands, as a session's card says it there: its clock in the working ink while it works, its ask in the
-// card's own pill when it asks what only the reader can give (its one press opens its chat, where the ask is answered),
+// card's own tag when it asks what only the reader can give (its one press opens its chat, where the ask is answered),
 // else its glyph beside when it settled. What it runs on is the model and tier a reader otherwise could not tell from
 // its parent's (its kind or provider is only the title's hover, childLook), always named, so a tray of children stays a
 // line apiece without hiding which model each runs. Everything else — the branch, the cost, the diff — is its own chat's
@@ -64,6 +64,11 @@ const goesTip = computed(() => (goes.value === undefined || spawned.value === un
 // Where it runs, when that is another machine: the board card's own fact, hidden from a maker as there.
 const runner = computed(() => (maker.value ? undefined : look.value.runner));
 const titleRuns = computed(() => markSegments(look.value.title, props.matchCase ? props.needle : props.needle.toLowerCase(), props.matchCase));
+// A fresh session's word: the reader's own ask, what its review found, or both.
+const freshWords = computed(() => {
+    const fresh = look.value.fresh;
+    return fresh === undefined ? `` : [fresh.label, fresh.result].filter((words) => words !== undefined).join(` · `);
+});
 // A conversation's own presses; an in-process subagent's row leaves the browser's menu alone, having none of its own.
 const review = (): void => {
     if (!inProcess(props.child)) {
@@ -106,15 +111,16 @@ const menu = (event: MouseEvent): void => {
         </span>
         <!-- A fresh session on the parent's work: what its review found, or that it is the reader's own ask (its kind titles a
              review's or a test's row already), told apart from a child the parent spawned. -->
-        <span
-            v-if="look.fresh !== undefined && (look.fresh.label !== undefined || look.fresh.result !== undefined)"
-            class="ui-status-pill shrink-0"
-            :class="look.fresh.tone === `warning` ? toneWash(`warning`) : `bg-content/7 text-muted`"
+        <StatusBadge
+            v-if="look.fresh !== undefined && freshWords !== ``"
+            :variant="look.fresh.tone"
+            :icon="look.fresh.icon"
+            size="xs"
+            :label="freshWords"
+            class="shrink-0"
             v-tooltip.top="{ title: t(`agents.childRows.freshTitle`), note: t(`agents.childRows.kindTip`) }"
             data-fresh-kind
-            ><Icon :name="look.fresh.icon" class="shrink-0 text-3xs" />{{ look.fresh.label ?? look.fresh.result
-            }}<template v-if="look.fresh.label !== undefined && look.fresh.result !== undefined"> · {{ look.fresh.result }}</template></span
-        >
+        />
         <!-- Right of the title; the title gives way first. The ladder and the clock keep fixed widths, so the model names,
              ladders and clocks of a tray's rows end on one edge rather than each hugging its own title. Under a compact board
              card's 13rem the row keeps its title and standing, which the model and ladder had squeezed to nothing. -->
@@ -129,10 +135,8 @@ const menu = (event: MouseEvent): void => {
             <Icon name="desktop" class="shrink-0" />
             <span class="hidden min-w-0 truncate @md:inline">{{ runner }}</span>
         </span>
-        <!-- The card's own pill and tone for an ask, so the reader meets the same word here as on any card that asks. -->
-        <span v-if="look.ask !== undefined" class="ui-status-pill shrink-0 font-semibold" :class="toneWash(`warning`)">{{
-            look.ask
-        }}</span>
+        <!-- The card's own tag for an ask, so the reader meets the same word here as on any card that asks. -->
+        <StatusBadge v-if="look.ask !== undefined" variant="warning" loud size="xs" :label="look.ask" class="shrink-0" />
         <!-- Its standing, at the row's end as on a session's card: a working child's clock in the working ink, else its glyph
              beside when it settled, so no column of glyphs takes the title's room on the left. -->
         <span

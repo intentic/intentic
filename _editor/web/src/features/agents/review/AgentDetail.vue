@@ -10,6 +10,7 @@ import {
     Modal,
     Notice,
     ResponsiveOverlay,
+    StatusBadge,
     type Tip,
     useDevice,
 } from "@intentic/ui";
@@ -497,20 +498,23 @@ const confirmHandOver = async (): Promise<void> => {
                 <span v-else class="min-w-0 flex-1 truncate text-xs font-medium text-content">{{ title }}</span>
             </template>
             <!-- Which sandbox this agent is in, not decoration: every number below (diff, file count, what Land applies) is about a workspace on another machine. -->
-            <span
+            <!-- A fact, so neutral, at the status words' size beside it; a sandbox's name is spelled as it was given. -->
+            <StatusBadge
                 v-if="remoteName !== undefined"
-                class="ui-status-pill inline-flex shrink-0 items-center bg-overlay text-muted"
                 v-tooltip.bottom="{ title: t(`agents.words.otherSandbox`), rows: [{ label: t(`agents.words.sandbox`), value: remoteName }] }"
-            >
-                <Icon name="server" class="text-2xs" />
-                <span class="max-w-[10rem] truncate">{{ remoteName }}</span>
-            </span>
+                variant="neutral"
+                icon="server"
+                size="xs"
+                :label="remoteName"
+                verbatim
+                class="max-w-[11rem] shrink-0 truncate"
+            />
             <!-- Session name, pasteable: replaces a truncated, unclickable chip that forced retyping the id by eye. -->
             <!-- Not in plain words: a branch is git's name for the copy, and the plain review says what it holds instead. -->
             <span
                 v-if="fleetAgent?.branch !== undefined && !maker"
                 ref="identityAnchor"
-                class="ui-status-pill hidden max-w-[16rem] shrink-0 items-center bg-overlay @2xl:inline-flex"
+                class="hidden max-w-[16rem] shrink-0 items-center @2xl:inline-flex"
             >
                 <SessionChip :branch="fleetAgent.branch" :from="fleetAgent.branches" reveal @reveal="identityOpen = !identityOpen" />
             </span>

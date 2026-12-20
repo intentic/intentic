@@ -515,7 +515,7 @@ it(`says why a session died, on the card that reports it died`, () => {
 it(`names a classified failure in the corner and keeps one line of it on the card`, () => {
     const failure = `Your organization has disabled Claude subscription access for Claude Code · Use an Anthropic API key instead, or ask your admin to enable access`;
     const card = mount({ ...ready(`error`), failureCode: `claude-not-entitled`, failure });
-    expect(card.querySelector(`.ui-status-pill`)?.textContent?.trim()).toBe(`No access`);
+    expect(card.querySelector(`.ui-tag`)?.textContent?.trim()).toBe(`No access`);
     const line = card.querySelector<HTMLElement>(`[data-failure]`)!;
     expect(line.textContent?.trim()).toBe(`The provider refused this account: its plan or organization does not allow it`);
     expect(card.textContent).not.toContain(`Use an Anthropic API key`);
@@ -537,13 +537,13 @@ it(`says where a refused conversation went once it runs on an account that can s
     const line = moved.querySelector<HTMLElement>(`[data-failure]`)!;
     expect([line.textContent?.trim(), line.hasAttribute(`data-moved`)]).toEqual([`Moved to radarsu@gmail.com`, true]);
     expect(line.querySelector(`[data-icon="arrow-right"]`)?.classList.contains(`text-subtle`)).toBe(true);
-    expect(moved.querySelector(`.ui-status-pill`)?.textContent?.trim()).not.toBe(`No access`);
+    expect(moved.querySelector(`.ui-tag`)?.textContent?.trim()).not.toBe(`No access`);
     // The corner rests as an idle card's does, rather than wearing the error glyph the line contradicts.
     expect(moved.querySelector(`[role="img"][aria-label="Error"]`)).toBeNull();
 
     const standing = mount({ ...noAccess, account: `acct-work` });
     expect(standing.querySelector(`[data-failure]`)?.textContent?.trim()).toBe(`The provider refused this account: its plan or organization does not allow it`);
-    expect(standing.querySelector(`.ui-status-pill`)?.textContent?.trim()).toBe(`No access`);
+    expect(standing.querySelector(`.ui-tag`)?.textContent?.trim()).toBe(`No access`);
     providerAccounts.value = NO_ACCOUNTS;
 });
 
@@ -648,7 +648,7 @@ it(`says what a land did in the owner's own folder, and what it kept out`, () =>
 // Kept by the sandbox until a land goes through, after the next turn cleared the turn's own failure.
 it(`says a land broke on a card whose turn since ended cleanly`, () => {
     const card = mount({ ...ready(), landFailure: { reason: `This agent's copy of the workspace lost its link`, code: `unlinked`, at: 1 } });
-    expect(card.querySelector(`.ui-status-pill`)?.textContent?.trim()).toBe(`Couldn't land`);
+    expect(card.querySelector(`.ui-tag`)?.textContent?.trim()).toBe(`Couldn't land`);
     // The corner says it couldn't land, so the line is the reason alone, not the corner's words again.
     expect(card.querySelector(`[data-failure]`)?.textContent?.trim()).toBe(`This agent's copy lost its link to your workspace's history`);
 });
@@ -962,7 +962,7 @@ it(`says a broken land in plain words, never git's own command`, () => {
     const el = mount({ ...ready(`error`), failure: BAD_OBJECT });
     expect(el.querySelector(`[data-failure]`)?.textContent?.trim()).toBe(`This agent's copy lost its link to your workspace's history`);
     expect(el.textContent).not.toContain(`Command failed`);
-    expect(el.querySelector(`.ui-status-pill`)?.textContent?.trim()).toBe(`Couldn't land`);
+    expect(el.querySelector(`.ui-tag`)?.textContent?.trim()).toBe(`Couldn't land`);
 });
 
 // A TURN A SPENT ALLOWANCE STRANDED. The card's one press sends it again, offered only while that is the reader's to make,

@@ -81,7 +81,7 @@ const end = (): void => {
                 <h2 class="truncate text-sm font-semibold text-content">{{ older.name }}</h2>
                 <p class="truncate text-xs text-muted">{{ line }}</p>
             </div>
-            <StatusBadge v-if="state" size="xs" :dot="true" :variant="state.variant" :label="state.label()" class="shrink-0" />
+            <StatusBadge v-if="state" size="xs" :variant="state.variant" :label="state.label()" class="shrink-0" />
             <button
                 v-if="!compact"
                 type="button"

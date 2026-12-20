@@ -92,8 +92,8 @@ const { stopping, failure, stop } = useWatchingStop();
                 <template #meta>
                     <StatusBadge
                         :variant="running ? `danger` : `neutral`"
+                        icon="circle-fill"
                         size="xs"
-                        :dot="true"
                         :label="running ? t(`sandbox.watching.live`) : t(`sandbox.listeningTranscript.stopped`)"
                         class="shrink-0"
                     />

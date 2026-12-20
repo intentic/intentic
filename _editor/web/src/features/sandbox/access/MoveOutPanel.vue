@@ -288,9 +288,9 @@ const notices = computed(() => [startError.value, deriveError.value, diffError.v
             <template v-else>{{ formatBytes(entry.bytes) }} · {{ formatDateTime(entry.createdAt) }}</template>
         </template>
         <template #meta>
-            <StatusBadge v-if="entry.secrets && entry.status === 'ready'" variant="warning" :label="t(`sandbox.moveOutPanel.secrets`)" />
-            <StatusBadge v-if="entry.status === 'packing'" variant="info" :label="t(`sandbox.moveOutPanel.packing`)" dot />
-            <StatusBadge v-else-if="entry.status === 'failed'" variant="danger" :label="t(`sandbox.moveOutPanel.failed`)" dot />
+            <StatusBadge v-if="entry.secrets && entry.status === 'ready'" variant="warning" :label="t(`sandbox.moveOutPanel.secrets`)" size="xs" />
+            <StatusBadge v-if="entry.status === 'packing'" variant="info" icon="spinner" spin :label="t(`sandbox.moveOutPanel.packing`)" size="xs" />
+            <StatusBadge v-else-if="entry.status === 'failed'" variant="danger" :label="t(`sandbox.moveOutPanel.failed`)" size="xs" />
         </template>
         <template #control>
             <button
@@ -353,7 +353,7 @@ const notices = computed(() => [startError.value, deriveError.value, diffError.v
     <!-- Agreement gets a sentence, not an empty box: "no differences" is itself the answer this check exists to give. -->
     <template v-if="diff !== undefined">
         <RowNote v-if="diff.differences.length === 0" variant="block">
-            <StatusBadge variant="success" :label="t(`sandbox.moveOutPanel.inAgreement`)" dot />
+            <StatusBadge variant="success" :label="t(`sandbox.moveOutPanel.inAgreement`)" />
         </RowNote>
         <template v-else>
             <RowNote icon="diff">{{ t(`sandbox.moveOutPanel.differences`) }}</RowNote>

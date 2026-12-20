@@ -16,7 +16,6 @@ import {
     StatusBadge,
     type Tip,
     toneInk,
-    toneWash,
     ui,
 } from "@intentic/ui";
 import { noticeFrom } from "@intentic/ui/async";
@@ -68,17 +67,19 @@ const { verdict, error: verifyError, isChecking, recheck } = useAuditVerify();
 const verdictText = computed(() => (verdict.value === undefined ? undefined : verdictLine(verdict.value)));
 const status = useAuditStatus();
 
-// The pill's one word; the sentence, how the seals work and what they cannot do are in the card behind it.
-const integrity = computed<{ readonly tone: ChipTone; readonly icon: IconName; readonly label: string }>(() => {
+// The tag's one word; the sentence, how the seals work and what they cannot do are in the card behind it.
+// A problem wears its tone's own mark (the tag's default), so it reads as one by shape as well as hue; a trail being
+// read or found whole wears the shield.
+const integrity = computed<{ readonly tone: ChipTone; readonly icon?: IconName; readonly label: string }>(() => {
     if (verifyError.value !== undefined) {
-        return { tone: `warning`, icon: `exclamation-triangle`, label: t(`sandbox.sandboxAudit.integrityUnknown`) };
+        return { tone: `warning`, label: t(`sandbox.sandboxAudit.integrityUnknown`) };
     }
     if (verdict.value === undefined) {
         return { tone: `neutral`, icon: `shield`, label: t(`sandbox.sandboxAudit.integrityChecking`) };
     }
     return verdict.value.broken === undefined
         ? { tone: `success`, icon: `shield`, label: t(`sandbox.sandboxAudit.integrityIntact`) }
-        : { tone: `danger`, icon: `exclamation-triangle`, label: t(`sandbox.sandboxAudit.integrityBroken`) };
+        : { tone: `danger`, label: t(`sandbox.sandboxAudit.integrityBroken`) };
 });
 
 /* ---- Whether a copy leaves ---- */
@@ -91,7 +92,7 @@ const retentionPage = (): string => here(page.sandboxSettings(`retention`, { has
 // Whether a copy leaves the sandbox at all: the one copy nobody inside can change, so the records say when there is none.
 const forwarded = computed(() => settings.value !== undefined && settings.value.audit.forwardUrl !== ``);
 
-// The outside copy as a chip beside the integrity pill: pressing it opens the settings it is made of, on Keeping. Why
+// The outside copy as a chip beside the integrity tag: pressing it opens the settings it is made of, on Keeping. Why
 // it matters is the integrity card's last line; the chip's own card says only how the sending goes. Absent until the
 // settings are read, and for a forwarded trail until the daemon has said how the sending goes.
 const outsideCopy = computed<{ readonly tone: ChipTone; readonly label: string; readonly tip: Tip } | undefined>(() => {
@@ -202,9 +203,7 @@ const rowTone = (entry: AuditEntry): `default` | `warning` | `danger` => {
             <span class="inline-flex items-center gap-0.5">
                 <InfoHint :label="t(`sandbox.sandboxAudit.integrityTitle`)">
                     <template #trigger>
-                        <span class="ui-status-pill font-medium" :class="toneWash(integrity.tone)">
-                            <Icon :name="integrity.icon" class="text-xs" />{{ integrity.label }}
-                        </span>
+                        <StatusBadge :variant="integrity.tone" :icon="integrity.icon" size="xs" :label="integrity.label" />
                     </template>
                     <span class="flex flex-col gap-2 text-2xs text-muted">
                         <span class="text-xs font-medium text-content">{{ t(`sandbox.sandboxAudit.integrityTitle`) }}</span>
@@ -278,7 +277,7 @@ const rowTone = (entry: AuditEntry): `default` | `warning` | `danger` => {
             </AnchoredOverlay>
         </div>
 
-        <!-- Said whole, not behind the pill: an altered record is the one state on this page nobody may miss. -->
+        <!-- Said whole, not behind the tag: an altered record is the one state on this page nobody may miss. -->
         <Notice v-if="verdictText?.tone === `danger`" tone="danger">{{ verdictText.text }}</Notice>
 
         <FilterBar

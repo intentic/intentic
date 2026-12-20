@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { providerSpec } from "@intentic/sandbox-contract/models/provider-specs";
-import { Icon, toneWash } from "@intentic/ui";
+import { Icon, StatusBadge } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref, watch } from "vue";
 import ProviderLogo from "../../../parts/providers/ProviderLogo.vue";
@@ -110,13 +110,11 @@ watch(
                 aria-hidden="true"
             />
         </span>
-        <span class="flex w-full min-w-0 flex-wrap items-center justify-center gap-x-0.5 gap-y-0.5 text-center">
+        <span class="flex w-full min-w-0 flex-wrap items-center justify-center gap-x-1 gap-y-0.5 text-center">
             <span class="line-clamp-2 min-w-0 break-words text-xs font-medium leading-tight text-muted" data-select-title>{{
                 name
             }}</span>
-            <span v-if="free" :class="toneWash(`success`, `shrink-0 rounded px-0.5 text-[0.6rem] font-medium leading-4`)">{{
-                t(`connect.connect.free`)
-            }}</span>
+            <StatusBadge v-if="free" variant="success" size="xs" :label="t(`connect.connect.free`)" class="shrink-0" />
         </span>
         <!-- The line sits on the square's bottom edge, out of the flow: a sign-in starting must not grow the tile and shove the
              whole grid and the panel under it down, then up again when it landed. Its words fade in where they will stand. -->

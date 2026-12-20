@@ -95,9 +95,9 @@ const CHANNELS = computed((): readonly PickerOption<`blessed` | `latest` | `pinn
                     />
                     <StatusBadge
                         v-if="updatable.length"
-                        variant="warning"
+                        variant="primary"
+                        icon="arrow-up"
                         :label="t(`sandbox.enginesCard.updates`, { count: updatable.length }, updatable.length)"
-                        dot
                     />
                     <button
                         type="button"
@@ -116,27 +116,28 @@ const CHANNELS = computed((): readonly PickerOption<`blessed` | `latest` | `pinn
                     <BrandMark plain :size="mark" :name="engine.label" :logo="engineVisual(engine.id).logo" :icon="engineVisual(engine.id).icon" />
                 </template>
                 <template #title>
-                    <span class="flex min-w-0 items-center gap-x-2">
-                        <span class="min-w-0 truncate text-xs">{{ engine.label }}</span>
+                    <span class="min-w-0 truncate text-xs">{{ engine.label }}</span>
+                </template>
+                <!-- The version, then where it came from and whether it is the one we recommend: tags in the row's own
+                     line, so the name stands alone. -->
+                <template #description>
+                    <span v-if="engine.running.version" class="flex min-w-0 flex-wrap items-center gap-x-3">
+                        <span class="font-mono">{{ engine.running.version }}</span>
                         <StatusBadge
                             v-if="engine.running.source === `store`"
-                            variant="info"
+                            variant="neutral"
+                            icon="download"
                             size="xs"
-                            class="shrink-0"
                             :label="t(`sandbox.enginesCard.installed`)"
                         />
-                        <StatusBadge v-else-if="engine.running.version" variant="neutral" size="xs" class="shrink-0" :label="t(`sandbox.enginesCard.image`)" />
+                        <StatusBadge v-else variant="neutral" icon="box" size="xs" :label="t(`sandbox.enginesCard.image`)" />
                         <StatusBadge
-                            v-if="engine.running.version && engine.blessed && engine.running.version !== engine.blessed"
+                            v-if="engine.blessed && engine.running.version !== engine.blessed"
                             variant="warning"
                             size="xs"
-                            class="shrink-0"
                             :label="t(`sandbox.enginesCard.notRecommended`)"
                         />
                     </span>
-                </template>
-                <template #description>
-                    <span v-if="engine.running.version" class="font-mono">{{ engine.running.version }}</span>
                     <span v-else>{{ t(`sandbox.enginesCard.notInstalledHere`) }}</span>
                 </template>
                 <template #control>

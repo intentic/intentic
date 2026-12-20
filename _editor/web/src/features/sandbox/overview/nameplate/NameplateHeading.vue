@@ -85,13 +85,7 @@ const imageTip = computed<Tip>(() => ({
                         failure="Couldn't save the sandbox's name."
                     />
                 </h2>
-                <StatusBadge
-                    v-if="badge"
-                    class="shrink-0"
-                    :variant="badge.variant"
-                    :label="badge.label"
-                    dot
-                />
+                <StatusBadge v-if="badge" class="shrink-0" :variant="badge.variant" :label="badge.label" />
             </div>
             <!-- `w-0 min-w-full`: as wide as the name, never wider, so a long standing never widens the
                  name's share of the line. -->

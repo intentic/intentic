@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import { formatDayMonth, toneTint, toneWash } from "@intentic/ui";
+import { formatDayMonth, StatusBadge, toneTint } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, onBeforeUnmount, ref } from "vue";
 import type { AgentHistoryEntry } from "../fleet/useAgentHistory";
 
-// The commit that carries the open file, as a small pill in the diff toolbar: the one place the review names where
+// The commit that carries the open file, as a small tag in the diff toolbar: the one place the review names where
 // committed work went. The explanation, every commit this conversation's work is in (this file's marked) and the way
-// into the graph wait in a card that opens under the pill on hover, focus or tap. The card is teleported to escape the panel's clipping, and is
+// into the graph wait in a card that opens under the tag on hover, focus or tap. The card is teleported to escape the panel's clipping, and is
 // interactive (unlike a tooltip) so a commit in it can be clicked.
 
 const {
@@ -28,7 +28,7 @@ const emit = defineEmits<{ openGraph: [repo: string] }>();
 const t = useT();
 
 const whose = computed(() => (remoteName === undefined ? `your` : `${remoteName}'s`));
-// The pill carries only the SHA, so the card says what it is.
+// The tag carries only the SHA, so the card says what it is.
 const heading = computed(() => `${t(`agents.agentReviewPanel.in`)} ${whose.value} ${t(`agents.agentReviewPanel.history`)}`);
 
 const WIDTH = 384;
@@ -37,8 +37,8 @@ const trigger = ref<HTMLElement | null>(null);
 const card = ref<HTMLElement | null>(null);
 const placement = ref<{ left: number; top: number; width: number; maxHeight: number }>();
 
-// Under the pill, its right edge on the pill's: the toolbar sits at the diff's top right, so the card hangs into the
-// diff rather than over the file list, clamped to the window when the pill is further left.
+// Under the tag, its right edge on the tag's: the toolbar sits at the diff's top right, so the card hangs into the
+// diff rather than over the file list, clamped to the window when the tag is further left.
 const place = (): void => {
     const el = trigger.value;
     if (el === null) {
@@ -56,7 +56,7 @@ const place = (): void => {
     };
 };
 
-// Short delays either way: opening on a pointer merely crossing the pill would flash the card, and closing the instant
+// Short delays either way: opening on a pointer merely crossing the tag would flash the card, and closing the instant
 // the pointer leaves gives it time to reach the card.
 const OPEN_DELAY = 150;
 const CLOSE_DELAY = 200;
@@ -74,7 +74,7 @@ const settle = (next: boolean, delay: number): void => {
     timer = setTimeout(next ? show : close, delay);
 };
 const toggle = (): void => (placement.value === undefined ? show() : close());
-// Keyboard reach: tabbing onto the pill opens the card, tabbing out of both the line and the card closes it.
+// Keyboard reach: tabbing onto the tag opens the card, tabbing out of both the line and the card closes it.
 const onFocusOut = (event: FocusEvent): void => {
     const into = event.relatedTarget as Node | null;
     if (into === null || !(trigger.value?.contains(into) || card.value?.contains(into))) {
@@ -89,8 +89,7 @@ onBeforeUnmount(close);
         <button
             ref="trigger"
             type="button"
-            class="ui-status-pill shrink-0 font-mono font-medium"
-            :class="toneWash(`success`)"
+            class="shrink-0 rounded-sm font-mono text-2xs"
             :aria-expanded="placement !== undefined"
             :aria-label="heading"
             @mouseenter="settle(true, OPEN_DELAY)"
@@ -100,7 +99,7 @@ onBeforeUnmount(close);
             @keydown.esc="close"
             @click="toggle"
         >
-            <Icon name="check" class="text-2xs" />{{ current.short }}
+            <StatusBadge variant="success" icon="check" size="xs" :label="current.short" verbatim />
         </button>
 
         <Teleport to="body">

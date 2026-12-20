@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Button, Icon, timeAgo, toneWash, ui } from "@intentic/ui";
+import { Button, Icon, StatusBadge, timeAgo, toneWash, ui } from "@intentic/ui";
 import { useNow } from "@intentic/ui/async";
 import type { AutomationApproval } from "@intentic/sandbox-contract/schemas/automations";
 import { computed } from "vue";
@@ -97,7 +97,8 @@ const autoRunLabel = computed(() => {
                 :class="slim ? 'line-clamp-3 basis-[calc(100%-2.375rem)] break-words text-xs leading-snug' : dense ? 'truncate text-xs' : 'line-clamp-2 break-words text-xs leading-snug'"
                 >{{ title }}</span
             >
-            <span class="ui-status-pill shrink-0 font-semibold" :class="toneWash(`warning`)">{{ t(`agents.heldWakeCard.held`) }}</span>
+            <!-- Loud: it waits on the reader's approve or reject. -->
+            <StatusBadge variant="warning" loud size="xs" :label="t(`agents.heldWakeCard.held`)" class="shrink-0" />
         </div>
         <div v-if="snippet !== undefined && fit !== `tile` && fit !== `mini`" class="truncate text-2xs text-muted">{{ snippet }}</div>
         <div v-if="fit !== `tile`" class="flex items-center gap-2.5" :class="slim ? 'flex-wrap gap-y-2' : ''">

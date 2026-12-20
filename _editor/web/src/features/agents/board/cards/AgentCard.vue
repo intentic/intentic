@@ -7,6 +7,7 @@ import {
     ResponsiveOverlay,
     type Tip,
     type TooltipValue,
+    toneWash,
     ui,
     useDevice,
 } from "@intentic/ui";
@@ -898,8 +899,8 @@ const grab = (event: PointerEvent): void => {
             @dblclick.stop="openPage"
         >
             <CardRing :agent="agent" :rim="rim" :family="family" :stacked="stack !== undefined" :title="displayTitle" large>
-                <!-- The chip's own wash and ink, as a dot: the word it stands for is the hover's. -->
-                <span v-if="chip !== undefined" class="absolute -right-1 -top-1 flex size-3 items-center justify-center rounded-full" :class="chip.tone" data-tile-ask>
+                <!-- The chip's own tone, washed, as a dot: the word it stands for is the hover's. -->
+                <span v-if="chip !== undefined" class="absolute -right-1 -top-1 flex size-3 items-center justify-center rounded-full" :class="toneWash(chip.variant)" data-tile-ask>
                     <span class="block size-1.5 rounded-full bg-current" />
                 </span>
             </CardRing>

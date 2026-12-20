@@ -45,7 +45,7 @@ const hidden = computed(() => stopped.value.length - KEPT_SHOWN);
             <template #title>{{ session.label }}</template>
             <template #description><WatchingLine :session="session" :keeps="true" /></template>
             <template v-if="watchingRunning(session)" #meta>
-                <StatusBadge variant="danger" size="xs" :dot="true" :label="t(`sandbox.watching.live`)" class="shrink-0" />
+                <StatusBadge variant="danger" icon="circle-fill" size="xs" :label="t(`sandbox.watching.live`)" class="shrink-0" />
             </template>
             <template #control>
                 <div class="flex shrink-0 items-center gap-1">

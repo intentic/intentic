@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Icon, SandboxLogo, toneWash, ui } from "@intentic/ui";
+import { Icon, SandboxLogo, StatusBadge, ui } from "@intentic/ui";
 import { formatBinaryBytes } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { computed, useTemplateRef } from "vue";
@@ -87,8 +87,8 @@ const moveTo = (event: MouseEvent): void => {
         <div class="flex min-w-0 items-center gap-2">
             <SandboxLogo :image="image" :name="sandbox.name" :size="20" />
             <span class="min-w-0 flex-1 truncate text-sm font-medium" :class="ghost ? `text-muted` : `text-content`">{{ sandbox.name }}</span>
-            <span v-if="sandbox.self" :class="toneWash(`info`, `shrink-0 rounded px-1.5 text-2xs font-medium leading-5`)">{{ t(`sandbox.placement.here`) }}</span>
-            <span v-if="sandbox.gpu" class="shrink-0 rounded bg-content/5 px-1.5 text-2xs font-medium leading-5 text-muted">{{ t(`sandbox.placement.gpu`) }}</span>
+            <StatusBadge v-if="sandbox.self" variant="neutral" size="xs" :label="t(`sandbox.placement.here`)" class="shrink-0" />
+            <StatusBadge v-if="sandbox.gpu" variant="neutral" size="xs" :label="t(`sandbox.placement.gpu`)" class="shrink-0" />
             <button
                 v-if="movable"
                 v-tooltip.top="t(`sandbox.placement.moveTo`)"

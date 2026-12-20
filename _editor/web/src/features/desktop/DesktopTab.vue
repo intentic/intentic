@@ -3,7 +3,7 @@
      it moves. No address bar or tabs of its own inside the picture, so every key and click the owner makes while driving
      is the desktop's; who has the wheel is said in the Browsers toolbar while this tab is in front. -->
 <script setup lang="ts">
-import { CopyButton, Icon, toneWash, ui } from "@intentic/ui";
+import { CopyButton, Icon, StatusBadge, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, nextTick, ref, toRef, watch } from "vue";
 import { type DesktopStatus, useDesktopView } from "./useDesktopView";
@@ -137,13 +137,17 @@ defineExpose({ driving: view.driving, toggle, focus: () => stageEl.value?.focus(
 <template>
     <!-- Who has the desktop, and the one press that changes it, in the toolbar while this tab is in front. -->
     <Teleport v-if="active && toolsTo && !gone" :to="toolsTo">
-        <!-- The daemon refuses the agent's desktop tools while the owner holds it; this says so, and lapses when the hold does. -->
-        <span
+        <!-- The daemon refuses the agent's desktop tools while the owner holds it; this says so, and lapses when the hold does.
+             Loud: the agent is held until the hand goes back. -->
+        <StatusBadge
             v-if="view.held.value"
-            :class="toneWash(`warning`, `shrink-0 whitespace-nowrap rounded-md px-1.5 py-0.5 text-2xs font-medium`)"
+            variant="warning"
+            size="xs"
+            loud
+            :label="view.driving.value ? t(`desktop.desktop.agentWaits`) : t(`desktop.desktop.heldElsewhere`)"
+            class="shrink-0"
             v-tooltip.bottom="{ title: t(`desktop.desktop.heldTitle`), note: t(`desktop.desktop.heldNote`) }"
-            >{{ view.driving.value ? t(`desktop.desktop.agentWaits`) : t(`desktop.desktop.heldElsewhere`) }}</span
-        >
+        />
         <button
             type="button"
             :class="ui.chip({ on: view.driving.value }, `shrink-0 font-medium`, !view.driving.value && `text-content`)"

@@ -113,7 +113,7 @@ it(`lists every passkey the daemon returned, naming another member's, and remove
 
     expect(shown()).toContain(`work laptop`);
     expect(shown()).toContain(`added Sep 1, 2026 · never used · app.test`);
-    expect(shown()).toContain(`synced`);
+    expect(shown()).toContain(`Synced`);
     expect(shown()).toContain(`member@example.com`);
 
     const removes = [...document.body.querySelectorAll(`button`)].filter((button) => button.textContent?.trim() === `Remove`);

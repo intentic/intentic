@@ -353,7 +353,7 @@ const pickedTier = ref(`collaborator`);
                                 <td class="font-medium text-content">{{ tone }}</td>
                                 <td><span :class="toneInk(tone)">a status word</span></td>
                                 <td><span :class="toneDot(tone, `block size-2 rounded-full`)"></span></td>
-                                <td><span :class="toneWash(tone, `ui-status-pill`)">a pill</span></td>
+                                <td><span :class="toneWash(tone, `grid size-6 place-items-center rounded-full`)"><Icon name="check" /></span></td>
                                 <td><span :class="toneTint(tone, `strong`, `block rounded-md border px-2 py-1 text-content`)">to be read</span></td>
                                 <td><span :class="toneTint(tone, `soft`, `block rounded-md border px-2 py-1 text-content`)">belongs to it</span></td>
                                 <td><span :class="tonePlate(tone, `inline-block min-w-4 rounded-full px-1 text-center text-2xs`)">3</span></td>
@@ -599,11 +599,14 @@ const pickedTier = ref(`collaborator`);
 
             <section class="flex flex-col gap-4">
                 <SectionHeader label="Badges and marks" :heading="2" />
-                <div class="flex flex-wrap items-center gap-2">
-                    <StatusBadge v-for="variant in STATUS_VARIANTS" :key="variant" :variant="variant" :label="variant" />
+                <!-- A tag: no box, the tone's glyph and quiet words; the thing's own glyph where there is one; loud, the plate. -->
+                <div v-for="loud in [false, true]" :key="`${loud}`" class="flex flex-wrap items-center gap-x-4 gap-y-2" data-kit="tags">
+                    <StatusBadge v-for="variant in STATUS_VARIANTS" :key="variant" :variant="variant" :label="variant" size="xs" :loud="loud" />
                 </div>
-                <div class="flex flex-wrap items-center gap-2">
-                    <StatusBadge v-for="variant in STATUS_VARIANTS" :key="variant" :variant="variant" :label="variant" dot size="sm" />
+                <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
+                    <StatusBadge variant="neutral" icon="download" label="installed" size="xs" />
+                    <StatusBadge variant="neutral" icon="git-branch" label="main" size="xs" verbatim />
+                    <StatusBadge variant="warning" icon="question-circle" label="question" size="xs" loud />
                 </div>
                 <div class="flex flex-wrap items-center gap-4">
                     <span class="flex items-center gap-2"
@@ -741,7 +744,7 @@ const pickedTier = ref(`collaborator`);
                     <button type="button" :class="ui.addTile(`px-3 py-1.5`)">ui.addTile</button>
                     <button type="button" :class="ui.overlayChip()"><Icon name="copy" class="text-2xs" />ui.overlayChip</button>
                 </div>
-                <!-- The chip's and the pill's sizes, decided once in utilities.css: a call site names one and passes layout only. -->
+                <!-- The chip's sizes, decided once in utilities.css: a call site names one and passes layout only. -->
                 <div class="flex flex-wrap items-center gap-3" data-kit="chip-sizes">
                     <button type="button" :class="ui.chip({ size: `sm` })"><Icon name="chevron-up" />size: "sm" · 20px</button>
                     <button type="button" :class="ui.chip()"><Icon name="filter" />md · 26px</button>
@@ -753,9 +756,6 @@ const pickedTier = ref(`collaborator`);
                             <Icon name="times" class="text-3xs" />
                         </button>
                     </span>
-                    <span class="ui-status-pill" :class="toneWash(`neutral`)">pill · 20px</span>
-                    <span class="ui-status-pill ui-status-pill-md" :class="toneWash(`success`)">-md · 24px</span>
-                    <span class="text-sm text-content">in a line <span class="ui-status-pill ui-status-pill-inline" :class="toneWash(`warning`)">-inline · 16px</span></span>
                 </div>
                 <!-- A group's heading: the size follows the tier, the tone only when the group IS a state; no count, caption or fill. -->
                 <div class="flex flex-wrap items-baseline gap-x-6 gap-y-2">

@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import type { SandboxMetrics } from "@intentic/sandbox-contract/schemas/metrics";
-import { Meter } from "@intentic/ui";
-import { toneWash } from "@intentic/ui/tone";
+import { Meter, StatusBadge } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { GAUGE_GLYPH, useSandboxReadout } from "./sandboxFigures";
@@ -35,14 +34,17 @@ const others = computed(() => readout.value.strains.length - 1);
             <span class="sr-only tabular-nums">{{ gauge.value }}</span>
         </span>
     </span>
-    <!-- The figure keeps its place and the notes give way, so a narrow line still says what and how much. -->
-    <span v-else data-verdict :class="toneWash(`warning`, `flex h-6 min-w-0 items-center gap-1.5 overflow-hidden rounded-md px-2 whitespace-nowrap`)">
-        <span class="shrink-0 font-medium">{{ worst.label }}</span>
-        <span v-if="worst.value !== ``" class="shrink-0 tabular-nums">{{ worst.value }}</span>
-        <span v-if="worst.notes.length > 0" class="min-w-0 truncate">· {{ worst.notes.join(` · `) }}</span>
-        <span v-if="others > 0" class="shrink-0 tabular-nums opacity-70">
-            <span aria-hidden="true">+{{ others }}</span>
-            <span class="sr-only">{{ t(`agents.liveMetrics.moreStrained`, { count: others }, others) }}</span>
+    <!-- A warning tag, its words a row of their own: the figure keeps its place and the notes give way, so a narrow line
+         still says what and how much. -->
+    <StatusBadge v-else data-verdict variant="warning" size="xs" class="flex min-w-0 items-baseline overflow-hidden">
+        <span class="flex min-w-0 items-baseline gap-1.5">
+            <span class="shrink-0 font-medium">{{ worst.label }}</span>
+            <span v-if="worst.value !== ``" class="shrink-0 tabular-nums">{{ worst.value }}</span>
+            <span v-if="worst.notes.length > 0" class="min-w-0 truncate">· {{ worst.notes.join(` · `) }}</span>
+            <span v-if="others > 0" class="shrink-0 tabular-nums opacity-70">
+                <span aria-hidden="true">+{{ others }}</span>
+                <span class="sr-only">{{ t(`agents.liveMetrics.moreStrained`, { count: others }, others) }}</span>
+            </span>
         </span>
-    </span>
+    </StatusBadge>
 </template>

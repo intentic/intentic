@@ -117,7 +117,7 @@ watch(readyEndpoint, (provider) => {
     }
 });
 
-// A taken rung's state as a short word in a pill; the daemon's own sentence, where it has one worth reading, goes under
+// A taken rung's state as a short word in a tag; the daemon's own sentence, where it has one worth reading, goes under
 // the facts (rungDetail).
 const rungStatus = (entry: CapabilitySummary): { variant: StatusVariant; label: string; icon?: IconName } => {
     const { state } = entry.status;
@@ -127,7 +127,7 @@ const rungStatus = (entry: CapabilitySummary): { variant: StatusVariant; label: 
     // `inactive` cannot reach this lane (nothing here switches a model off), so it reads as the wait it most resembles.
     return state === `error`
         ? { variant: `danger`, label: t(`connect.localModelLane.statusFailed`) }
-        : { variant: `neutral`, label: t(`ui.status.starting`), icon: `spinner` };
+        : { variant: `info`, label: t(`ui.status.starting`), icon: `spinner` };
 };
 
 // A serving row's sentence ("<weights> · <window>") is already said by the rung's name and facts, so it gets no line.
@@ -395,14 +395,11 @@ const rungs = computed(() => {
                         <!-- Name and jobs start where a connection row's do (past its rename box's border and padding), so a model added
                              from the capability card, listed under these, lines up with them. -->
                         <template #title>
-                            <span class="flex min-w-0 items-center gap-2 px-[calc(0.25rem+1px)]">
-                                <span class="min-w-0 truncate">{{ rung.label }}</span>
-                                <StatusBadge v-if="rung.best" variant="primary" :label="t(`connect.localModelLane.bestHere`)" size="xs" class="shrink-0" />
-                            </span>
+                            <span class="block min-w-0 truncate px-[calc(0.25rem+1px)]">{{ rung.label }}</span>
                         </template>
-                        <!-- What it can do, a tick or a cross each, in the same order on every rung so the two compare at a glance. -->
+                        <!-- What it can do, a tick or a cross each, in the same order on every rung so the two compare at a glance; then the best fit's tag. -->
                         <template #description>
-                            <span class="flex min-w-0 items-center gap-3 px-[calc(0.25rem+1px)]">
+                            <span class="flex min-w-0 flex-wrap items-center gap-x-3 px-[calc(0.25rem+1px)]">
                                 <span
                                     v-for="job in rung.jobs"
                                     :key="job.key"
@@ -413,6 +410,7 @@ const rungs = computed(() => {
                                 >
                                     <Icon :name="job.can ? `check` : `times`" :class="job.can ? `text-success` : ``" />{{ job.label }}
                                 </span>
+                                <StatusBadge v-if="rung.best" variant="primary" :label="t(`connect.localModelLane.bestHere`)" size="xs" />
                             </span>
                         </template>
                         <!-- Its costs in fixed columns, so the two rungs' memory and download stand under each other. Its window is not one of
@@ -438,9 +436,14 @@ const rungs = computed(() => {
                             <!-- One width whether it offers or reports it is ready, so a taken rung's costs stay in the columns of the
                                  rest. The wait between the two is wider for the moment it lasts. -->
                             <div class="flex min-w-[6.5rem] items-center justify-end gap-1">
-                                <StatusBadge v-if="rung.status" :variant="rung.status.variant" dot>
-                                    <Icon v-if="rung.status.icon" :name="rung.status.icon" spin class="text-2xs" />{{ rung.status.label }}
-                                </StatusBadge>
+                                <StatusBadge
+                                    v-if="rung.status"
+                                    :variant="rung.status.variant"
+                                    :icon="rung.status.icon"
+                                    :spin="rung.status.icon === `spinner`"
+                                    :label="rung.status.label"
+                                    size="xs"
+                                />
                                 <Button
                                     tier="boring"
                                     v-else

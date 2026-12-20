@@ -367,6 +367,8 @@ export { default as SplitView } from "./components/layout/SplitView.vue";
 export { useCompact } from "./components/layout/splitView.js";
 export { default as Meter, type MeterTone } from "./components/charts/Meter.vue";
 export { default as StatStrip } from "./components/charts/StatStrip.vue";
+// The one tag (a state, a verdict, a source): no box, the tone's glyph and quiet words; `loud` is a plate, for what asks
+// the reader to act. It replaced the pill, its hand-written `ui-status-pill` copies and the `toneWash` word boxes.
 export { default as StatusBadge, type StatusVariant } from "./components/feedback/StatusBadge.vue";
 export { default as StepSection } from "./components/layout/StepSection.vue";
 // A measured figure (value, unit, qualifier, sample) drawn at one of three ranks (card, settings row, inline).

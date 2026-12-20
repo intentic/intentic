@@ -78,12 +78,13 @@ const clock = computed(() =>
                 <Icon name="arrow-left" class="shrink-0 text-2xs" />
                 <span class="truncate">{{ props.parentTitle }}</span>
             </button>
-            <!-- Which it is, and how it stands: the title leads, its standing and clock close the line in one pill. -->
+            <!-- Which it is, and how it stands: the title leads, its standing's glyph and its clock close the line, with no box,
+                 as a conversation's header says its status. -->
             <div class="flex min-w-0 items-center gap-2">
                 <span class="min-w-0 flex-1 truncate text-sm font-medium text-content" v-tooltip.top="look.titleHint">{{ look.title }}</span>
                 <span
-                    class="ui-status-pill flex shrink-0 items-center tabular-nums"
-                    :class="look.working ? 'bg-link/10 font-medium text-link' : 'bg-content/5 text-subtle'"
+                    class="flex shrink-0 items-baseline gap-1 text-2xs tabular-nums"
+                    :class="look.working ? 'font-medium text-link' : 'text-subtle'"
                     v-tooltip.top="look.working ? look.doing : undefined"
                 >
                     <Icon

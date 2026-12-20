@@ -112,19 +112,19 @@ afterEach(() => {
 
 const rowOf = (el: HTMLElement, key: Standing): HTMLElement => el.querySelector<HTMLElement>(`[data-chat-tab="${SEEDS[key].id}"]`)!;
 
-// What the corner says in words, and how it's tinted. Geometry (`ui-status-pill`, the type scale) is each surface's
-// own business; the word and the ink are not.
+// What the corner says in words, and how its tag says it: the words' ink or plate, and its glyph's ink. Geometry (the
+// type scale) is each surface's own business; the word and the ink are not.
+const SIZES = new Set([`text-2xs`, `text-xs`]);
+const inksOf = (node: Element | null): string[] =>
+    [...(node?.classList ?? [])].filter((name) => name.startsWith(`bg-`) || (name.startsWith(`text-`) && !SIZES.has(name)));
 const wordOf = (el: HTMLElement): { label: string; tone: string } | undefined => {
-    const found = el.querySelector<HTMLElement>(`span.ui-status-pill`);
+    const found = el.querySelector<HTMLElement>(`span.ui-tag`);
     if (found === null) {
         return undefined;
     }
     return {
         label: found.textContent?.trim() ?? ``,
-        tone: [...found.classList]
-            .filter((name) => name.startsWith(`bg-`) || name.startsWith(`text-`))
-            .toSorted()
-            .join(` `),
+        tone: [...inksOf(found), ...inksOf(found.querySelector(`.ui-icon`)).map((name) => `glyph:${name}`)].toSorted().join(` `),
     };
 };
 
@@ -168,8 +168,9 @@ it(`reads every standing exactly as the board's own card reads it, word and tone
 
     expect(rail).toEqual(board);
     // Stated, not merely matched: a spent allowance is the quiet one (it needs a person, but nothing is wrong and
-    // nothing is lost), and the two surfaces used to disagree about exactly that.
-    expect(rail.halted).toEqual({ label: `Stopped`, tone: expect.stringContaining(`text-warning`) });
+    // nothing is lost), and the two surfaces used to disagree about exactly that. Only the ask wears the plate.
+    expect(rail.halted).toEqual({ label: `Stopped`, tone: expect.stringContaining(`bg-warning-plate`) });
     expect(rail.spent).toEqual({ label: `Limit`, tone: expect.stringContaining(`text-muted`) });
-    expect(rail.worked).toEqual({ label: `Updated`, tone: expect.stringContaining(`text-link`) });
+    expect(rail.spent?.tone).not.toContain(`-plate`);
+    expect(rail.worked).toEqual({ label: `Updated`, tone: expect.stringContaining(`text-accent`) });
 });
