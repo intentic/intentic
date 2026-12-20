@@ -134,8 +134,5 @@ export const turnBreaksOf = (settings: Pick<SandboxSettings, "mode" | "turnBreak
 /** The sandbox-wide answer to one ending the mode answers. */
 export const turnBreakOf = (settings: Pick<SandboxSettings, "mode" | "turnBreaks">, ending: ModeBreak): TurnBreakPolicy => turnBreaksOf(settings)[ending];
 
-/** The words a sandbox speaks to everyone who has not chosen for themselves. */
+/** The words a sandbox's editor speaks to everyone on it: plain while it runs hands-off, git's own while hands-on. */
 export const audienceOfMode = (mode: SandboxMode): Audience => (mode === "hands-off" ? "maker" : "developer");
-
-/** The words one person reads: their own choice when they made one here, otherwise the sandbox's. */
-export const effectiveAudience = (mode: SandboxMode, override: Audience | undefined): Audience => override ?? audienceOfMode(mode);

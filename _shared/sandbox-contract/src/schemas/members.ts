@@ -189,13 +189,13 @@ const workingRefusal = (access: MemberAccess): string | undefined => {
         return "landing their own work by itself is a home-only answer; anyone else's work lands when somebody who manages the sandbox lands it";
     }
     if ((access.manages?.length ?? 0) > 0 && (access.agents === "chat" || access.agents === "home")) {
-        return "running part of the sandbox needs someone who sees it: a person who only chats, or works through their home conversation, holds no rights";
+        return "running part of the sandbox needs someone who sees it: a person who only chats, or works through their assistant, holds no rights";
     }
     if (access.agents === "chat" && (access.see?.length ?? 0) === 0) {
         return "chatting with assistants needs at least one area: the assistants that work there are the ones they talk to";
     }
     if (access.agents === "home" && access.edit !== "none") {
-        return "a home-only person changes nothing by hand: their home conversation does the work";
+        return "an assistant-only person changes nothing by hand: their assistant does the work";
     }
     return undefined;
 };

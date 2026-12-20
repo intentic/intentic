@@ -169,7 +169,7 @@ test("the page tools ride the ui server only where the owner leaves them on", as
 // Nobody watches a spawned child and its parent reads its report, so it is offered nothing only a watcher reads: no page
 // tools with the owner's pages on, no watch. It keeps `ask` (a question waits for its parent's answer) and the wait tools
 // for its own commands. With room under the delegation depth it may still spawn and steer helpers, but a scripted fan-out
-// (the workflow tools) and a hand-off to another sandbox (`delegate`) stay with a conversation nobody spawned. A child at
+// (the fan-out tools) and a hand-off to another sandbox (`delegate`) stay with a conversation nobody spawned. A child at
 // the delegation depth gets no children door at all (stream-agent.ts maySpawn).
 test("a spawned child is offered what it needs to ask and report, and nothing a watcher reads", async () => {
     const children = unstubbed<ChildSupervisor>("children", {});
@@ -186,14 +186,14 @@ test("a spawned child is offered what it needs to ask and report, and nothing a 
     expect(await deepest.toolsOf("subagents")).toEqual(["wait", "keep", "stop"]);
     deepest.lease.release();
 
-    // A depth-1 child under the default depth of 3: both doors handed down, yet no workflow tool and no delegate.
+    // A depth-1 child under the default depth of 3: both doors handed down, yet no fan-out tool and no delegate.
     const roomy = doorFor({ input, context: withDoors(1, { children, workflows }), role: OPEN, granted: [], settings: pagesOn });
     expect(await roomy.toolsOf("subagents")).toEqual(["providers", "spawn", "send", "cancel", "answer", "merge", "settle", "wait", "keep", "stop"]);
     roomy.lease.release();
 
     // The same doors on a conversation nobody spawned hand it all of them.
     const lead = doorFor({ input, context: withDoors(undefined, { children, workflows }), role: OPEN, granted: [], settings: pagesOn });
-    expect(await lead.toolsOf("subagents")).toEqual(expect.arrayContaining(["delegate", "workflow", "workflow_status", "workflow_stop", "spawn"]));
+    expect(await lead.toolsOf("subagents")).toEqual(expect.arrayContaining(["delegate", "fanout", "fanout_status", "fanout_stop", "spawn"]));
     lead.lease.release();
 
     // The Claude loop's in-process servers withhold the same watch.

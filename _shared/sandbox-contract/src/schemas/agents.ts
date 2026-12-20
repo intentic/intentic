@@ -723,8 +723,8 @@ export const AgentSummarySchema = z.object({
         })
         .optional()
         .describe("The loop driving this conversation, if one is. Absent for an ordinary conversation, which is nearly all of them."),
-    // Which workflow run and step this conversation is; projected so a multi-step run reads as one job, not unrelated
-    // cards started minutes apart.
+    // Which chain of steps (a designed workflow's run) and step this conversation is; projected so a multi-step run reads
+    // as one job, not unrelated cards started minutes apart.
     workflow: z
         .object({
             runId: z.string().describe("The run this belongs to, which is how a board groups its steps together."),
@@ -754,7 +754,7 @@ export const AgentSummarySchema = z.object({
         .describe(
             "What it is waiting on people for and has not got yet, oldest first. Absent means nothing: an open need is why an idle-looking agent still needs you.",
         ),
-    // Background commands and workflow runs (agent-background.ts): what keeps going beside its turn.
+    // Background commands and fan-outs (agent-background.ts): what keeps going beside its turn.
     jobs: AgentJobsSchema,
     scriptRuns: AgentScriptRunsSchema,
     // Epoch ms it was archived; nothing is lost (branch, transcript, counters stay), and unarchiving re-attaches a

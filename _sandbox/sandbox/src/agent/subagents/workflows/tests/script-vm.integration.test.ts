@@ -3,7 +3,7 @@ import type { ResultValue } from "../../child-result.js";
 import { readLiteral, runScript, type ScriptHost } from "../script-vm.js";
 import { splitScript } from "../script-source.js";
 
-// A workflow script in its sandbox: what it can call, what it cannot reach, and how it ends.
+// A fan-out script in its sandbox: what it can call, what it cannot reach, and how it ends.
 
 interface Recorded {
     readonly calls: { readonly prompt: string; readonly options: ResultValue }[];
@@ -37,7 +37,7 @@ describe("a script's own source", () => {
 
     it("is refused without a meta literal, or with an import past it", () => {
         expect(splitScript("return 1;")).toEqual({
-            fault: 'A workflow script opens with `export const meta = { name: "…", description: "…" }`, a plain object literal.',
+            fault: 'A fan-out script opens with `export const meta = { name: "…", description: "…" }`, a plain object literal.',
         });
         expect(splitScript('export const meta = { name: "x" };\nimport fs from "node:fs";')).toMatchObject({ fault: expect.stringContaining("no imports or exports") });
     });
@@ -133,6 +133,6 @@ describe("a script's run", () => {
         const ending = run(`await agent("forever"); return 1;`, never, null, stop.signal);
         await new Promise((resolve) => setTimeout(resolve, 20));
         stop.abort();
-        expect(await ending).toEqual({ error: "The workflow was stopped." });
+        expect(await ending).toEqual({ error: "The fan-out was stopped." });
     });
 });

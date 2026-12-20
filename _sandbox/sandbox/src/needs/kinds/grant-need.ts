@@ -172,7 +172,7 @@ const folderGrant = (asked: string, standing: AskContext["standing"], from: Cand
         return { kind: "met", message: `This conversation already reaches ${folder}.` };
     }
     if (standing.accessFence !== undefined && !within(folder, standing.accessFence)) {
-        return { kind: "refused", code: "out_of_reach", message: `${folder} is outside the areas of the people this conversation works for, ${OUT_OF_REACH}` };
+        return { kind: "refused", code: "out_of_reach", message: `${folder} is outside the folders of the people this conversation works for, ${OUT_OF_REACH}` };
     }
     const subject = { subject: "folder" as const, what: folder, label: `the folder ${folder}` };
     return offer(subject, `Switch this conversation to a role that reaches ${folder}`, rolesWith({ kind: "folder", folder }, standing, from), standing);

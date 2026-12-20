@@ -4,9 +4,9 @@ import { z } from "zod";
 import type { ConversationActors } from "../../../../conversations/actor/conversation-actors.js";
 import type { ChildSupervisor } from "../../children.js";
 import { subagentWaitServer } from "../../waiting/subagent-wait.js";
-import { workflowTools } from "../script-run-tools.js";
+import { fanoutTools } from "../script-run-tools.js";
 
-// The workflow tools as a delegating turn's `subagents` server lists and answers them: one schema the SDK cannot convert
+// The fan-out tools as a delegating turn's `subagents` server lists and answers them: one schema the SDK cannot convert
 // would empty the whole listing.
 
 // The server's live instance and the transport its connect takes, read off the SDK's own types.
@@ -49,7 +49,7 @@ const connect = async (server: McpSdkServerConfigWithInstance): Promise<(method:
         });
 };
 
-test("a delegating turn with workflow runs lists the workflow tools, and passes a run's defaults and args on", async () => {
+test("a delegating turn with fan-outs lists the fan-out tools, and passes a run's defaults and args on", async () => {
     const asked: unknown[] = [];
     const call = await connect(
         subagentWaitServer({
@@ -57,7 +57,7 @@ test("a delegating turn with workflow runs lists the workflow tools, and passes 
             conversations: unstubbed<ConversationActors>("conversations", {}),
             signal: new AbortController().signal,
             children: unstubbed<ChildSupervisor>("children", {}),
-            extraTools: workflowTools(
+            extraTools: fanoutTools(
                 {
                     start: async (request) => {
                         asked.push(request);
@@ -81,20 +81,20 @@ test("a delegating turn with workflow runs lists the workflow tools, and passes 
         "merge",
         "settle",
         "wait",
-        "workflow",
-        "workflow_status",
-        "workflow_stop",
+        "fanout",
+        "fanout_status",
+        "fanout_stop",
         "keep",
         "stop",
     ]);
     const started = await call("tools/call", {
-        name: "workflow",
+        name: "fanout",
         arguments: { script: 'export const meta = { name: "x" };', provider: "claude", model: "claude-sonnet-4-6", args: { files: ["a.ts"] } },
     });
     // SAFETY: the tool answers one JSON text block; `unknown` only narrows JSON.parse's `any` for toEqual to compare.
     expect(started.result?.content?.map((block) => JSON.parse(block.text) as unknown)).toEqual([{ ok: true, run: "wfr-1", note: "Running." }]);
     expect(asked).toEqual([{ script: 'export const meta = { name: "x" };', args: { files: ["a.ts"] }, defaults: { provider: "claude", model: "claude-sonnet-4-6" } }]);
-    const half = await call("tools/call", { name: "workflow", arguments: { script: "x", provider: "claude" } });
+    const half = await call("tools/call", { name: "fanout", arguments: { script: "x", provider: "claude" } });
     // SAFETY: as above.
     expect(half.result?.content?.map((block) => JSON.parse(block.text) as unknown)).toEqual([
         { ok: false, message: "Name the run's `provider` and `model` together, or neither." },

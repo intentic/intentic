@@ -146,7 +146,7 @@ describe(`the addresses from before frames`, () => {
         [`/ext/e-urzad/office-ed`, `inside`, `/s/${SB}/ext/e-urzad/office-ed`],
         [`/sandbox`, `inside`, `/s/${SB}/settings`],
         [`/sandbox/models`, `inside`, `/s/${SB}/settings/models`],
-        [`/sandbox/audit`, `inside`, `/s/${SB}/settings/activity?section=audit`],
+        [`/sandbox/audit`, `inside`, `/s/${SB}/settings/audit`],
         [`/sandbox/audit?section=keeping`, `inside`, `/s/${SB}/settings/retention`],
         [`/sandbox/areas`, `inside`, `/s/${SB}/settings/access?section=shared`],
         [`/terminal`, `inside`, `/s/${SB}/terminal`],

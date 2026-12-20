@@ -8,6 +8,7 @@ import DocumentsExplainer from "./DocumentsExplainer.vue";
 import HintedTitle from "./HintedTitle.vue";
 import { documentLanguageFor } from "./dataProtection";
 import { downloadDocument, usePreset } from "./useCompliance";
+import { usePageAdvanced } from "../../../parts/sandbox/pageDetail";
 
 // Step 3: the three documents a data protection officer files, drafted from the settings at the moment of download.
 // Last because of that: until the recommended protections are applied, a document describes the sandbox without them,
@@ -18,6 +19,8 @@ import { downloadDocument, usePreset } from "./useCompliance";
 const emit = defineEmits<{ back: [] }>();
 
 const t = useT();
+// The language and the format are the page's Advanced side: Simple leaves them as they start, the reader's language and Word.
+const advanced = usePageAdvanced();
 const { items } = usePreset();
 const pending = computed(() => (items.value ?? []).filter((item) => item.changes && item.available).length);
 
@@ -59,7 +62,7 @@ const download = async (kind: ComplianceDocumentKind): Promise<void> => {
             </button>
         </Notice>
 
-        <div class="flex flex-wrap items-center gap-x-6 gap-y-3">
+        <div v-if="advanced" class="flex flex-wrap items-center gap-x-6 gap-y-3">
             <div class="flex items-center gap-2">
                 <span class="text-xs text-muted">{{ t(`sandbox.dataProtection.language`) }}</span>
                 <SegmentedControl v-model="language" size="xs" :options="LANGUAGES" :aria-label="t(`sandbox.dataProtection.language`)" />

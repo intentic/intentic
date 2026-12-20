@@ -41,8 +41,12 @@ export const CONTEXT_NOTE_HEADER = "## Context of this session";
 export const CONTEXT_NOTE_TITLE = "Context of this session";
 export const FRESH_NOTE_TITLE = "The work this session started from";
 export const FRESH_NOTE_HEADER = `## ${FRESH_NOTE_TITLE}`;
-export const HOME_NOTE_TITLE = "How this home conversation works";
+export const HOME_NOTE_TITLE = "How Your assistant works";
 export const HOME_NOTE_HEADER = `## ${HOME_NOTE_TITLE}`;
+// What the home note was titled before the home conversation was called "Your assistant" (2026-12-20): still parsed
+// out of the prompts records hold, never sent.
+const LEGACY_HOME_NOTE_TITLE = "How this home conversation works";
+const LEGACY_HOME_NOTE_HEADER = `## ${LEGACY_HOME_NOTE_TITLE}`;
 // Who else is changing the files a conversation changed and has not landed (conversations/files-in-flight.ts).
 export const IN_FLIGHT_NOTE_TITLE = "Files other conversations are changing";
 export const IN_FLIGHT_NOTE_HEADER = `## ${IN_FLIGHT_NOTE_TITLE}`;
@@ -83,6 +87,7 @@ export const INJECTED: readonly { readonly header: string; readonly title: strin
     { header: FRESH_NOTE_HEADER, title: FRESH_NOTE_TITLE },
     // What a home conversation works by: how it delegates, judges, merges and lands (conversations/home/home-policy.ts).
     { header: HOME_NOTE_HEADER, title: HOME_NOTE_TITLE },
+    { header: LEGACY_HOME_NOTE_HEADER, title: LEGACY_HOME_NOTE_TITLE },
     { header: SKILL_CATALOG_NOTE_HEADER, title: SKILL_CATALOG_NOTE_TITLE },
     { header: LEGACY_TURN_CONTEXT_NOTE_HEADER, title: LEGACY_TURN_CONTEXT_NOTE_TITLE },
     { header: LITERAL_SLASH_NOTE_HEADER, title: "How to read this message" },

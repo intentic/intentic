@@ -73,7 +73,7 @@
         "wontGoAhead": "No se ejecuta",
         "action": "Acción",
         "actions": "Acciones",
-        "allApprovals": "Todas las aprobaciones",
+        "allApprovals": "Todas las publicaciones y acciones",
         "starting": "iniciando…",
         "startsInUnlessCancel": "empieza en {seconds} s salvo que canceles",
         "couldntStartAutomation": "No se ha podido iniciar la automatización.",

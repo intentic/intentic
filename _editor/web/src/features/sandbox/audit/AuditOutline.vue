@@ -1,4 +1,4 @@
-<!-- The audit log before its code has come (SandboxActivity.vue): the trail's line (its state, a recheck and the download)
+<!-- The audit log before its code has come (SandboxHub.vue): the trail's line (its state, a recheck and the download)
      and the filter bar as blocks of their size, over the records as their own wait draws them. -->
 <script setup lang="ts">
 import { useT } from "@intentic/ui/i18n";

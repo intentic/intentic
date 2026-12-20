@@ -23,14 +23,20 @@ import PrivacyShieldRowOutline from "./PrivacyShieldRowOutline.vue";
 import PrivacyTrustedProviders from "./PrivacyTrustedProviders.vue";
 import PrivacyTryShield from "./PrivacyTryShield.vue";
 import { shieldRefusal, usePrivacyShield, usePrivacySources } from "../../../models/sandbox/usePrivacyShield";
+import { usePageAdvanced } from "../../../parts/sandbox/pageDetail";
 
 // The privacy shield: whether personal data is kept from model providers the owner does not trust, and what the
-// gateway in front of them looks for. Off by default, so off draws the switch alone; the rest appears once the shield
-// runs, or while it still has datasets to show. What it did is Activity's (Personal data), with every other record of
+// gateway in front of them looks for. Off by default. What it did is Activity's (Personal data), with every other record of
 // what agents did. The policy is changed by the owner, Full access, or someone given the Privacy shield, the only people
 // the page opens to; a write anybody else sends comes back 403, and the refusal is said beside the control that sent it.
+//
+// SIMPLE IS OFF, WATCH OR ON (2026-12-19). The page's one switch (SandboxPrivacyShield.vue): Simple is that answer with
+// what the shield has done so far; Advanced is everything it is told (the kinds, images, names, the lists, the trusted
+// providers), drawn whether it runs or not so it can be set before it is turned on, then the leaks and the datasets
+// while there is anything of them.
 
 const t = useT();
+const advanced = usePageAdvanced();
 
 const { status, setPolicy, saveError, loaded } = usePrivacyShield();
 const { sources: taught, forget, forgetError, loaded: listed } = usePrivacySources();
@@ -178,7 +184,7 @@ const LEARN_COMMAND = `privacy learn <file> --column …`;
                         </template>
                     </Row>
 
-                    <template v-if="running">
+                    <template v-if="advanced">
                         <Row
                             icon="search"
                             :title="t(`sandbox.agentPrivacyShield.lookFor`)"
@@ -266,7 +272,7 @@ const LEARN_COMMAND = `privacy learn <file> --column …`;
         </Await>
 
         <PrivacyTrustedProviders
-            v-if="running && status !== undefined"
+            v-if="advanced && status !== undefined"
             :providers="providers"
             :policy="policy"
             :ready="ready"
@@ -275,10 +281,10 @@ const LEARN_COMMAND = `privacy learn <file> --column …`;
         />
 
         <!-- What went out unmasked anyway, and the session that teaches the shield to catch more like it. -->
-        <PrivacyLeaks v-if="running && status !== undefined" :status="status" :kinds="KINDS" />
+        <PrivacyLeaks v-if="advanced && running && status !== undefined" :status="status" :kinds="KINDS" />
 
         <!-- The note on how a dataset arrives is drawn under the outline too, as it is under the list. -->
-        <Await v-if="showSources" :of="listed" imprint="sandbox.agent.privacy-datasets">
+        <Await v-if="advanced && showSources" :of="listed" imprint="sandbox.agent.privacy-datasets">
             <template #fallback>
                 <RowGroup :label="t(`sandbox.agentPrivacyShield.datasets`)">
                     <SkeletonRows :rows="2" description />

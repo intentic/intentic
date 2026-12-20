@@ -2,11 +2,12 @@
 <script lang="ts">
 import type { ShelfKind } from "./grouping";
 
-// What the rail draws for a shelf, counted; the `all` row is one of these with the key ``.
+// What the rail draws for a shelf, counted; the `all` row is one of these with the key ``, and `conversation` is what
+// conversations armed on themselves (standing/).
 export interface RailShelf {
     readonly key: string;
     readonly label: string;
-    readonly kind: ShelfKind | `all`;
+    readonly kind: ShelfKind | `all` | `conversation`;
     readonly total: number;
     readonly on: number;
     readonly failing: number;
@@ -28,13 +29,15 @@ const { all, shelves, reading = false } = defineProps<{
 
 const selected = defineModel<string>({ required: true });
 
-// What a shelf is filed by, as its glyph: a group somebody named, the code chores, a role, or the remainder.
+// What a shelf is filed by, as its glyph: a group somebody named, the code chores, a role, the remainder, or the
+// conversations that armed something on themselves.
 const SHELF_ICON = {
     all: `automations`,
     group: `folder`,
     chores: `maintenance`,
     role: `user`,
     other: `boxes`,
+    conversation: `comments`,
 } as const satisfies Record<RailShelf[`kind`], IconName>;
 
 // Last shelf worked, kept across visits, checked against the shelves there are now so an emptied one won't reopen blank.

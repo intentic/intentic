@@ -22,7 +22,9 @@
             "POST /automations/*/enabled",
             "DELETE /automations/*",
             "POST /automations/*/run",
-            "POST /automations/*/rotate-token"
+            "POST /automations/*/rotate-token",
+            "POST /agents/*/stop-watching",
+            "POST /loops/*/stop"
         ]
     },
     "contributes": {

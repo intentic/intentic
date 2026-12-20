@@ -101,7 +101,7 @@ below).
 
 **For a picture, use `make_image` on the `images` server** (`mcp__images__make_image`, listed whenever a model of the
 sandbox can draw), not this browser: one call per image, with the `prompt`, and `references` (workspace paths of
-images to edit or to follow) and a `name` when you need them. It answers within a second with a job id and draws in the sandbox, on the model set in Sandbox ▸ Agent ▸ Models
+images to edit or to follow) and a `name` when you need them. It answers within a second with a job id and draws in the sandbox, on the model set in Sandbox ▸ Agent ▸ Jobs
 ▸ Images, spending nothing of theirs. Collect it with the `wait` tool on the `subagents` server, target the job id
 (`targets` for a set): it answers with the saved path. Or end your turn: each job's end wakes the conversation.
 

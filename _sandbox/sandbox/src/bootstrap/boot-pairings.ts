@@ -18,7 +18,7 @@ export const armSetupPairings = ({ config, logger, services }: BootPhase): void 
                 if (offered) {
                     logger.info(
                         { host: id },
-                        "setup device connected: it may manage this machine's sandboxes; widen or revoke on its capability card",
+                        "setup device connected: it may manage this machine's sandboxes; widen or revoke it on the Connections page",
                     );
                 }
             })

@@ -13,7 +13,7 @@ export const providersDoors = {
     // The recording is a box with Claude connected, which is what its chats are addressed to; `native` is how a
     // reader who cannot open /accounts learns that.
     // Every loop the catalog offers, as a daemon of this build would advertise them.
-    // The endpoints connected on the Capabilities page or by a key pasted beside a sign-in follow, as the daemon lists them.
+    // The endpoints connected on the Connections page or by a key pasted beside a sign-in follow, as the daemon lists them.
     list: () => {
         const endpoints = runnableEndpoints();
         return {

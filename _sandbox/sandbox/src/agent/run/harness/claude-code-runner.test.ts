@@ -25,6 +25,7 @@ import { memoryFleet } from "../../../conversations/registry/agents-registry.tes
 import { ONE_SHOT_OWNER, workloadStamp } from "../../../seams/workload-stamp.js";
 import type { FleetCapacity } from "@intentic/sandbox-contract/models/plan-pools";
 import { THROTTLE_WORDS } from "../frames/limits/limit-cause.testing.js";
+import { FANOUT_TOOL_ALIASES } from "../../subagents/workflows/fanout-tool-names.js";
 
 // Stands in for the installed CLI's preset, so a turn here never spawns one to read it.
 jest.mock("../../prompt/preset-prompt.js", () => ({
@@ -600,8 +601,9 @@ test("every turn wires the ui ask server, the AskUserQuestion alias, and the per
 
     await collect(request, capture);
     expect(Object.keys(captured.at(-1)?.mcpServers ?? {})).toContain("ui");
-    // Two aliases: the ask card's AskUserQuestion and the JS execution backend's Code (execution/js-tool.ts).
-    expect(captured.at(-1)?.toolAliases).toEqual({ AskUserQuestion: "mcp__ui__ask", Code: "mcp__code__run" });
+    // The ask card's AskUserQuestion, the JS execution backend's Code (execution/js-tool.ts), and the fan-out tools' names
+    // from before they were renamed (subagents/workflows/fanout-tool-names.ts), which a resumed session may still call.
+    expect(captured.at(-1)?.toolAliases).toEqual({ AskUserQuestion: "mcp__ui__ask", Code: "mcp__code__run", ...FANOUT_TOOL_ALIASES });
     expect(captured.at(-1)?.canUseTool).toBeTypeOf("function");
     expect(captured.at(-1)?.permissionMode).toBe("bypassPermissions");
     expect(captured.at(-1)?.allowDangerouslySkipPermissions).toBe(true);

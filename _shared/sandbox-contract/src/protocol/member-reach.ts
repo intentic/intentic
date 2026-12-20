@@ -90,7 +90,7 @@ const taskRefusal = (caller: ReachCaller): MemberRefusal | undefined => {
         return { error: "not open to a guest member", floor: "collaborator", reason: "guest" };
     }
     if (caller.agents === "home") {
-        return { error: "running agents here is limited to your own home conversation", floor: "collaborator", reason: "agents-off" };
+        return { error: "running agents here is limited to your own assistant", floor: "collaborator", reason: "agents-off" };
     }
     return memberRefusal(caller, "POST", "/agent");
 };

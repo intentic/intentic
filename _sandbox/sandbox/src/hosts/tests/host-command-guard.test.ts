@@ -292,7 +292,7 @@ describe("the device would refuse it anyway", () => {
         expect(await judgeHostCommand(services, guards, { ...ASKED, command: "find ~/old-builds -depth -delete" })).toEqual({
             refusal:
                 'Refused: this command would delete files recursively on "rog", and its "Run destructive commands" switch is off, so the device ' +
-                'would refuse it even if the owner approved. Only the owner can turn it on, in rog\'s capability card. ' +
+                'would refuse it even if the owner approved. Only the owner can turn it on, on rog\'s card on the Connections page. ' +
                 "Do not look for another spelling that gets past it.",
         });
         expect(turnRunOf(fleet.conversations, CONVERSATION)?.rows.filter((row) => row.permission !== undefined)).toEqual([]);

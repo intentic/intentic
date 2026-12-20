@@ -107,7 +107,7 @@ const randomValue = (bytes: number, format: keyof typeof ALPHABETS): string => {
     return [...random].map((byte) => alphabet[byte % alphabet.length]).join(``);
 };
 
-// Connections added on the Capabilities page this page load: their credentials join the inventory as the vault's.
+// Connections added on the Connections page this page load: their credentials join the inventory as the vault's.
 const addedConnections = new Set<string>();
 
 /** A connection's credential, stored or replaced (an add with a key, the Secrets page's edit of a connection). */

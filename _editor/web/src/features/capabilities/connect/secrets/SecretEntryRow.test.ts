@@ -24,7 +24,7 @@ const namesEveryone = ref(true);
 const stored = ref<CredentialGate | undefined>(undefined);
 const regenerate = { mutateAsync: jest.fn(async (key: string) => ({ key, length: 43, stored: `sandbox` })) };
 
-jest.mock(`vue-router`, () => ({ RouterLink: { template: `<a><slot /></a>` } }));
+jest.mock(`vue-router`, () => ({ RouterLink: { template: `<a><slot /></a>` }, routeLocationKey: Symbol(`route`) }));
 jest.mock(`../../../../models/capabilities/useSecrets`, () => ({
     reveal: jest.fn(),
     useSecrets: () => ({ remove: { mutateAsync: jest.fn() }, regenerate }),

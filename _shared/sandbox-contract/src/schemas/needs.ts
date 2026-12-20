@@ -298,7 +298,7 @@ export const NeedAskSchema = z.discriminatedUnion("kind", [
         remove: z
             .boolean()
             .optional()
-            .describe("Take a connection away: the person removes it in one press on the card, as the Capabilities page's Remove does."),
+            .describe("Take a connection away: the person removes it in one press on the card, as the Connections page's Remove does."),
     }),
     SecretNeedSchema,
     z.object({

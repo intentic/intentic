@@ -44,21 +44,21 @@ const shapes = [
     },
     {
         name: `A machine`,
-        detail: `A server over SSH, a private network over VPN, or one of your own computers dialling in. One capability is one machine, and its id is the name the agent addresses it by.`,
+        detail: `A server over SSH, a private network over VPN, or one of your own computers dialling in. One connection is one machine, and its id is the name the agent addresses it by.`,
     },
 ];
 ---
 
 <DocsLayout
     pageId="capabilities"
-    heading="Capabilities"
+    heading="Connections"
     lead="Give an agent tools it can run, systems it can query and machines it can operate. Each connection takes one click, and its credential stays in your sandbox instead of your repo."
 >
     <h2>What a fresh sandbox can't do yet</h2>
     <p>
         A fresh sandbox can read and write your code. It cannot yet look at your error tracker, query your database, open a pull request, or
-        deploy anything. Capabilities are how you close that gap, one connection at a time, on the{" "}
-        <strong>Capabilities</strong> page.
+        deploy anything. Connections are how you close that gap, one at a time, on the{" "}
+        <strong>Connections</strong> page.
     </p>
 
     <h2>What you're actually adding</h2>
@@ -112,7 +112,7 @@ const shapes = [
         worked once.
     </p>
     <p>
-        Some capabilities need something installed in the sandbox image: the browser one needs Chromium. Those bake a fragment into your
+        Some connections need something installed in the sandbox image: the browser one needs Chromium. Those bake a fragment into your
         environment overlay and sit <strong>pending</strong> until you approve the rebuild, because changing what the container contains is
         your call, not the extension's.
     </p>
@@ -133,7 +133,7 @@ const shapes = [
 
     <h2>Where the credentials live</h2>
     <p>
-        In your sandbox, in a file the agent is not allowed to read. The manifest of active capabilities sits in the workspace's control-plane directory and is on the daemon's secret denylist, so the file routes answer "not found". Neither an agent nor an extension can read its own credential store out through the file API.
+        In your sandbox, in a file the agent is not allowed to read. The manifest of active connections sits in the workspace's control-plane directory and is on the daemon's secret denylist, so the file routes answer "not found". Neither an agent nor an extension can read its own credential store out through the file API.
     </p>
     <p>
         Nothing goes to the intentic platform. The platform holds your identity and your sandbox's address; every credential here is one your
@@ -148,7 +148,7 @@ const shapes = [
     <ul>
         <li><strong>Re-adding edits.</strong> Adding a connection under an id that already exists updates it in place rather than making a second one.</li>
         <li><strong>Removing tears down.</strong> The credential, the environment variables and the skill file all go.</li>
-        <li><strong>One bad entry costs only itself.</strong> An unreadable stored connection is skipped and reported by name, whether it came from a hand edit or an old format. It is never rewritten, and every other capability keeps working.</li>
+        <li><strong>One bad entry costs only itself.</strong> An unreadable stored connection is skipped and reported by name, whether it came from a hand edit or an old format. It is never rewritten, and every other connection keeps working.</li>
     </ul>
 
     <DocsRelated

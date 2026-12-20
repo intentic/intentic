@@ -11,12 +11,20 @@ import { askDesktopNoticeSetting, desktopNotices, desktopNoticeSetting } from ".
 import { readerHere } from "../../workbench/browser-tab/readerHere";
 import { pushUnsupportedReason } from "./pushAdvice";
 import { useT } from "@intentic/ui/i18n";
+import DetailSwitch from "../../parts/sandbox/DetailSwitch.vue";
+import { usePageDetail } from "../../parts/sandbox/pageDetail";
 
 // Whether this sandbox may reach you when you're not looking at it. Per-device: enabling here does not affect other
 // devices, and the daemon suppresses sends while any tab on this sandbox is open and active. Shown as a footnote under
 // the group, not as rows, since a control-less Row reads as broken.
 
 const t = useT();
+
+// One Simple | Advanced switch for the page (parts/sandbox/pageDetail.ts): Simple is whether this device is told, and
+// with which sounds, with the test a newly switched-on push offers; Advanced adds the mark on the tab or the app's icon
+// and the desktop app's own test notice.
+const detail = usePageDetail(`notifications`, () => t(`settings.section.notifications`), [`status-badge`]);
+const { advanced, level } = detail;
 
 const { state, busy, error, delivered, canToggle, enable, disable, sendTest } = usePushNotifications();
 
@@ -126,6 +134,10 @@ const status = computed(() => {
 
 <template>
     <div class="flex flex-col gap-6">
+        <!-- The page's switch, where no hub draws it beside the title. -->
+        <div v-if="!detail.hosted" class="flex justify-end">
+            <DetailSwitch v-model="level" page :label="t(`settings.section.notifications`)" />
+        </div>
         <div v-if="inApp" class="flex flex-col gap-2">
             <RowGroup data-setting="desktop-notifications" :label="t(`settings.settingsNotifications.desktopNotices`)">
                 <Row
@@ -144,7 +156,7 @@ const status = computed(() => {
                 >
                     <template #control><ToggleSwitch v-model="noticeFinished" /></template>
                 </Row>
-                <Row icon="send" :title="t(`settings.settingsNotifications.sendTest`)">
+                <Row v-if="advanced" icon="send" :title="t(`settings.settingsNotifications.sendTest`)">
                     <template #control>
                         <Button size="small" tier="boring" @click="sendDesktopTest">
                             {{ t(`settings.settingsNotifications.sendTest2`) }}
@@ -177,6 +189,7 @@ const status = computed(() => {
 
         <!-- One switch for one mark: the tab's in a browser, the app's icon in the app, whose window has no tab. -->
         <RowGroup
+            v-if="advanced"
             data-setting="status-badge"
             :label="inApp ? t(`settings.settingsNotifications.appIcon`) : t(`settings.settingsNotifications.browserTab`)"
         >

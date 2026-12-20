@@ -1,6 +1,6 @@
 # automations
 
-The Automations rail view, where the owner creates, edits and watches the agent's wake-ups: a trigger, an optional guard and the prompt the agent wakes with.
+The Automations rail view, where the owner creates, edits and watches every automation in the sandbox: the saved ones it fires, and the condition watches and loops a conversation armed on itself, each said by when it acts, what runs and how long it lasts.
 
 ```mermaid
 flowchart LR
@@ -24,11 +24,14 @@ flowchart LR
 - Two lenses on one list, remembered per browser, both narrowed by the shelf the rail stands on. **List** is home: every trigger kind with its state and controls. **Calendar** is one week on the reader's own clock, for the questions that span rows: what wakes when, what piles onto the same night, what ran and failed. Only `schedule` and `once` automations are placed on it, and the rest are named under the grid. The past comes from the run ledger, the future from the cron read in the zone the daemon fires it in, and a rule firing more than six times a day becomes one bar in a lane above the grid. Clicking a slot opens its run, edit and switch controls; clicking free time starts a one-time wake there. A narrow pane gets the same week as an agenda.
 - Runs as defaults to the owner and round-trips service ids, including per-sender overrides. The service picker is hidden when services cannot be listed; a role is held to the access profiles that list it, inside the service's authority.
 - An automation counts as failing ([grouping.ts](src/shelves/grouping.ts) `isFailing`, the Errors filter and a shelf's red point) when its last run failed while it is switched on, or when the sandbox switched it off itself after a streak of failures (`quarantined`, `automationFailureLimit`); one switched off by hand never does. The sandbox's switch-off also badges the tile ([attention.ts](src/attention.ts)), its row keeps the failing hue and its opened page says so, until somebody switches it back on, which ends the mark. A failing automation still switched on is not badged: it keeps trying. (2026-12-04: before this the sandbox's switch-off dropped out of Errors too, and nobody was told.)
-- Held wakes (`requireApproval`, `holdForSeconds`) belong to [approvals](../approvals), so the tile's badge never counts them.
+- One grammar for all of them, the three axes of [docs/architecture/automations.md](../../docs/architecture/automations.md) (computed by `automationAxes` in [automationAxes.ts](src/axes/automationAxes.ts) from what each kind already stores): **When** (a schedule, an event, an arrival, a condition, until done), **Runs** (a new agent, this conversation, a chain of steps, a notification) and **Lasts** (once, until it fires, forever, or until a date). An opened automation's settings start with those three rows, the draft asks them in that order, and a row's second line says when and, unless it is a new agent, what runs ([axesWords.ts](src/axes/axesWords.ts)). (2026-12-19: replaced a "Then" row and a separate "Ends" row, so a saved watch, a conversation's watch and a loop read the same way.)
+- A conversation's own condition watches (`mcp__watch__start`) and loops (`agents loop`) are listed on a **Conversations** shelf after every automation's shelf, and under All ([standing/](src/standing)). They are read from the agents list (`GET /agents`, each card's `watches` and `loop`), not from `automations.json`: they live with their conversation and end with it. A row opens its conversation and stops it there: a watch with `stop-watching`, a loop by making the round under way its last (`POST /loops/{id}/stop`). They have no switch, no drawer and no place on the calendar.
+- Held wakes (`requireApproval`, `holdForSeconds`) are answered on the editor's Asks page (`/ext/asks`), beside every other wait, so the tile's badge never counts them.
 
 ## Key files
 
-- [src/AutomationsView.vue](src/AutomationsView.vue) — the page: the shelf rail, standing rows, offers and inline editing.
+- [src/AutomationsView.vue](src/AutomationsView.vue) — the page: the shelf rail, the rows, offers and inline editing.
+- [src/standing/standing.ts](src/standing/standing.ts) — a conversation's watches and loops read off the agents list, as rows of the same grammar.
 - [src/shelves/grouping.ts](src/shelves/grouping.ts) — which shelf an automation is filed on, and what its row says it does.
 - [src/useAutomations.ts](src/useAutomations.ts) — queries and mutations over the daemon's automation routes.
 - [src/catalog.ts](src/catalog.ts) — the trigger and template catalogue, with connected-state per capability.

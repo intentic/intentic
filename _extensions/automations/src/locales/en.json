@@ -155,7 +155,6 @@
         "notePlaceholder": "Bun 1.4.3 is published",
         "noteHint": "One line on what it is for. Its notifications lead with it.",
         "stopAfterFirstFire": "Stop after the first fire",
-        "endsOn": "Ends",
         "endsCaption": "It switches itself off {when} and tells you.",
         "if": "If",
         "whatHasToBeTrue": "What has to be true first. No model runs to check it.",
@@ -278,9 +277,8 @@
         "named": "{who} named",
         "nobodyNamed": "nobody named",
         "watches": "Watches",
-        "continues": "Continues {conversation}",
+        "continues": "Continues “{conversation}”",
         "notifiesYou": "Notifies you",
-        "then": "Then",
         "lastSaw": "What it saw last",
         "lastSawSince": "What it saw last, unchanged since {when}",
         "checkedAt": "Checked {at}",
@@ -496,8 +494,7 @@
         "next": "Next {when} · {in}",
         "offNotScheduled": "Not scheduled while it's off",
         "onceAt": "Once, {at}",
-        "schedule": "Schedule",
-        "trigger": "Starts on"
+        "schedule": "Schedule"
     },
     "roleProperty": {
         "runsAs": "Speaks as"
@@ -596,15 +593,7 @@
         "webhook": "When its webhook is called",
         "urlAfter": "Its URL is shown once it is created"
     },
-    "endsProperty": {
-        "never": "Never",
-        "first": "After its first fire",
-        "on": "On {at}",
-        "firstOrDate": "After its first fire, or on {at}",
-        "change": "Change when it ends: {now}"
-    },
     "thenProperty": {
-        "agent": "Starts a new agent",
         "conversation": "Continues a conversation",
         "pickConversation": "Pick a conversation to continue",
         "change": "Change what it sets off: {now}"
@@ -633,5 +622,30 @@
         "cron": "Cron",
         "clock": "Clock",
         "onlyAfter": "Only after"
+    },
+    "axes": {
+        "when": "When",
+        "runs": "Runs",
+        "lasts": "Lasts",
+        "agent": "A new agent",
+        "once": "Once",
+        "forever": "Forever",
+        "untilFires": "Until it fires",
+        "untilFiresOr": "Until it fires, or {at}",
+        "until": "Until {at}",
+        "untilDone": "Until done",
+        "change": "Change how long it lasts: {now}"
+    },
+    "standing": {
+        "shelf": "Conversations",
+        "checksEvery": "Checks every {every}",
+        "round": "Round {n} of {max}",
+        "deadline": "Deadline {at}",
+        "open": "Open conversation",
+        "openNamed": "Open {conversation}",
+        "stopWatch": "Stop watching",
+        "stopLoop": "Make this round the last",
+        "lastRound": "Last round",
+        "couldntStop": "Could not stop it."
     }
 }

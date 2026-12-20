@@ -90,7 +90,7 @@ const resumeSetup = (id: string) => finishOnHome(id);
                 <SurfaceGround><GettingStartedList fill /></SurfaceGround>
             </div>
             <!-- First on the page: the rail's sandbox badge is what brought the reader here, one row per pending item. -->
-            <RowGroup v-if="sandboxAttention.length > 0" :label="t(`shared.needs`)">
+            <RowGroup v-if="sandboxAttention.length > 0" :label="t(`shared.needsALook`)">
                 <template v-for="item in sandboxAttention" :key="item.message">
                     <MenuRow :to="item.to" :icon="item.icon" :tone="item.tone" :title="item.message" />
                     <MenuRow

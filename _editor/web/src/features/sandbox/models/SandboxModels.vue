@@ -49,6 +49,8 @@ import { useLocalModelFit } from "./useLocalModelFit";
 import { FOUND_KEYS, useFoundKeys } from "./useFoundKeys";
 import { useModelSources } from "./useModelSources";
 import { here, page } from "../../../lib/routes/links";
+import DetailSwitch from "../../../parts/sandbox/DetailSwitch.vue";
+import { usePageDetail } from "../../../parts/sandbox/pageDetail";
 
 // Stable peer tiles for each provider and Local models open the sole accounts/sign-in or local/server panel below the grid.
 // All sign-in links use modelsPath.ts to land here and open the relevant tile; never expose competing sign-in doors.
@@ -106,6 +108,12 @@ const stopFetching = (): void => {
 // named by the provider itself, so a chat's "Connect Claude" opens Claude's tile (opened, not signed in: `?provider=` is that).
 // Local models only for a reader who may add to them: every press under that tile writes a connection.
 const localOpen = computed(() => canShip.value || can(`capabilities.add`));
+
+// ONE SIMPLE | ADVANCED SWITCH FOR THE PAGE (parts/sandbox/pageDetail.ts). Simple is the grid and each provider's
+// accounts, and the models this sandbox runs itself; Advanced adds reading the owner's computers for API keys and the
+// servers a model can run on (LocalModelsPanel.vue). Offered to whoever may use either.
+const detail = usePageDetail(`models`, () => t(`shared.models`), [], { shown: () => localOpen.value });
+const { advanced, level } = detail;
 const tiles = computed(() => shownTiles(localOpen.value));
 const tileNamed = (value: unknown): TileKey | undefined => MODEL_TILES.find((tile) => tile === value);
 const remembered = tileNamed(route.query[`open`]);
@@ -457,6 +465,10 @@ watch([accessKnown, () => route.query[`provider`]], settleArrival);
 <template>
     <!-- `@container`: the docked chat can leave this pane a third of the window, and the grid reflows against it. -->
     <div class="@container flex flex-col gap-6">
+        <!-- The page's switch, where no hub draws it beside the title. -->
+        <div v-if="!detail.hosted && detail.offered.value" class="flex justify-end">
+            <DetailSwitch v-model="level" page :label="t(`shared.models`)" />
+        </div>
         <Notice
             v-if="!accessKnown && offline"
             :of="{
@@ -480,7 +492,7 @@ watch([accessKnown, () => route.query[`provider`]], settleArrival);
             </template>
             <!-- The owner's own press: credential files on their computers are read for it, never because the page opened.
                  A tool used when the reader chooses, so boring; what it finds is badged on the tiles below. -->
-            <template v-if="canShip" #actions>
+            <template v-if="canShip && advanced" #actions>
                 <span v-if="keysFoundLine" class="text-xs text-muted" role="status">{{ keysFoundLine }}</span>
                 <Button
                     tier="boring"

@@ -1,7 +1,7 @@
 import { connectVpn, dropLink, importForticlient, vpnLinks } from "./liveLinks";
 import type { Doors } from "../doors";
 
-// The sandbox's tunnels, one per VPN connection on the Capabilities page (daemon/liveLinks.ts): dialled with the
+// The sandbox's tunnels, one per VPN connection on the Connections page (daemon/liveLinks.ts): dialled with the
 // client's progress streamed, dropped, and an exported FortiClient file read into connections to add.
 export const vpnDoors = {
     list: () => ({ links: vpnLinks() }),

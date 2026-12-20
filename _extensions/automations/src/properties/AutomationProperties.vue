@@ -5,6 +5,7 @@ import { computed } from "vue";
 import { answersPhrase } from "../senderSummary";
 import GateProperty from "./GateProperty.vue";
 import GroupProperty from "./GroupProperty.vue";
+import LastsProperty from "./LastsProperty.vue";
 import ModelProperty from "./ModelProperty.vue";
 import ServiceProperty from "./ServiceProperty.vue";
 import RoleProperty from "./RoleProperty.vue";
@@ -26,17 +27,19 @@ const answers = computed(() => answersPhrase(props.automation.senders));
 </script>
 
 <template>
+    <!-- The page's grammar first, as every row on it reads (axes/axesWords.ts): when it acts, what runs, how long. -->
     <dl class="flex flex-col gap-2">
         <ScheduleProperty :automation="automation" :trigger-label="triggerLabel" :spent="spent" />
+        <PropertyRow :label="t(`axes.runs`)">
+            <span :class="FIXED_VALUE" class="text-sm text-content">{{ targetPhrase ?? t(`axes.agent`) }}</span>
+        </PropertyRow>
+        <LastsProperty :automation="automation" />
         <!-- A conversation runs as itself on its own model, and a notification runs nothing: only a new agent has either. -->
         <template v-if="targetPhrase === undefined">
             <ServiceProperty :automation="automation" />
             <RoleProperty :automation="automation" />
             <ModelProperty :automation="automation" />
         </template>
-        <PropertyRow v-else :label="t(`automationRow.then`)">
-            <span :class="FIXED_VALUE" class="text-sm text-content">{{ targetPhrase }}</span>
-        </PropertyRow>
         <GateProperty :automation="automation" />
         <PropertyRow v-if="answers" :label="t(`automationRow.answers`)">
             <span :class="FIXED_VALUE" class="text-sm text-content">{{ answers }}</span>

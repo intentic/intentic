@@ -10,7 +10,7 @@ const CLI_SCHEDULER_TOOLS = ["ScheduleWakeup", "CronCreate", "CronDelete", "Cron
 // request, tool search or not, since that defers MCP tools only: these six were ~26k characters (~9k tokens) of every
 // prompt, and over 164 sessions in the 21 days to 2026-11-17 not one of them was called.
 //   Monitor          run_in_background and mcp__subagents__wait in the turn, mcp__watch__start after it; dies with the CLI
-//   Workflow         mcp__subagents__workflow takes the same script, on any provider, with its children on the board
+//   Workflow         mcp__subagents__fanout takes the same script, on any provider, with its children on the board
 //   ListAgents       the `agents` CLI; SendMessage stays, since resuming an in-process helper goes through it
 //   EnterWorktree,   every conversation already works in a worktree of its own, and the sandbox refuses worktree moves
 //   ExitWorktree

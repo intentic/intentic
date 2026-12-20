@@ -1,4 +1,4 @@
-import { audienceOfMode, effectiveAudience, handsOffChanges, handsOffRules, MANAGED_RULE_IDS, managedRule, turnBreakOf, turnBreaksOf } from "./sandbox-mode.js";
+import { audienceOfMode, handsOffChanges, handsOffRules, MANAGED_RULE_IDS, managedRule, turnBreakOf, turnBreaksOf } from "./sandbox-mode.js";
 import { type Rule, RuleSchema, SandboxSettingsSchema } from "./settings.js";
 
 // A hands-off sandbox owns three rules and leaves every other one alone: the owner's hold still decides first, a managed
@@ -55,12 +55,9 @@ test("a managed rule handed out is a copy", () => {
     expect(managedRule("push").enabled).toBe(true);
 });
 
-test("the words follow the mode unless a person chose their own", () => {
+test("the words follow the mode", () => {
     expect(audienceOfMode("hands-off")).toBe("maker");
     expect(audienceOfMode("hands-on")).toBe("developer");
-    expect(effectiveAudience("hands-off", undefined)).toBe("maker");
-    expect(effectiveAudience("hands-off", "developer")).toBe("developer");
-    expect(effectiveAudience("hands-on", "maker")).toBe("maker");
 });
 
 test("a sandbox that never said runs hands-on", () => {

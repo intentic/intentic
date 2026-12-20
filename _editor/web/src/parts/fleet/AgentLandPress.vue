@@ -1,6 +1,5 @@
 <!-- The review's one primary press, in whichever form this reader gets it: Fix conflicts, Land now, Request land, or the fact that it was asked. -->
 <script setup lang="ts">
-import { useAudience } from "../../app/useAudience";
 import { Button, type Tip } from "@intentic/ui";
 import { useVocabulary } from "../../workbench/views/vocabulary";
 import { useT } from "@intentic/ui/i18n";
@@ -9,7 +8,7 @@ import type { FleetAgent } from "../../models/fleet/useAgents-fleet";
 
 // One body for the desktop header and a phone's Changes screen, so the role split (maintainers land, collaborators
 // ask, the daemon enforcing the floor either way) is decided in one template rather than kept in step across two.
-const { block = false, explain = true, lit = true } = defineProps<{
+const { block = false, lit = true } = defineProps<{
     /** A maintainer, whose press lands. */
     canShip: boolean;
     /** The card: whether a collaborator has already asked (which turns their press into a fact), and where its land goes. */
@@ -22,8 +21,6 @@ const { block = false, explain = true, lit = true } = defineProps<{
     requestHint: Tip;
     /** A phone's full-width, thumb-high press under the review, rather than the header's small one. */
     block?: boolean;
-    /** Whether to show the sentence above the button in maker mode. Defaults to true. */
-    explain?: boolean;
     /** Whether the land is the bright press where it stands; off beside a brighter one (an ask the agent waits on). */
     lit?: boolean;
     /**
@@ -37,14 +34,11 @@ const emit = defineEmits<{ land: []; request: []; fix: [] }>();
 
 const words = useVocabulary();
 const t = useT();
-const { maker } = useAudience();
 </script>
 
 <template>
-    <!-- In plain words the press comes with one sentence above it saying what accepting does; a developer's press is
-         laid out exactly as before (`contents` leaves no box of its own). -->
-    <div :class="maker && explain ? [`flex min-w-0 flex-col gap-2`, block ? `items-stretch` : `items-start`] : `contents`">
-        <p v-if="maker && explain && canShip && fix === undefined" class="max-w-sm text-xs text-muted">{{ t(`workspace.results.acceptExplanation`) }}</p>
+    <!-- One root for whoever places it, with no box of its own (`contents`): the press sits in its holder's row. -->
+    <div class="contents">
         <!-- While it is queued or running the press is a fact, not a second ask; the conflict bar carries its Cancel and Stop. -->
         <Button
             v-if="fix !== undefined"
@@ -74,7 +68,7 @@ const { maker } = useAudience();
             @click="emit(`land`)"
             v-tooltip.bottom="landHint"
         >
-            <Icon name="check" />{{ landWord(agent?.branches, words.land) }}
+            <Icon name="check" />{{ landWord(agent?.branches, words) }}
         </Button>
         <!-- The collaborator's copy of the press above; once asked it becomes a fact instead of a press. -->
         <span v-else-if="agent?.landRequested !== undefined" class="inline-flex shrink-0 items-center gap-1 text-2xs text-muted" :class="block ? `w-full justify-center py-2` : ``">

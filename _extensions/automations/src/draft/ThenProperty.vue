@@ -1,4 +1,4 @@
-<!-- What a draft's passing fire sets off, in a line ("Starts a new agent", "Continues Weekly review", "Notifies you"); pressed, the panel where that is chosen. -->
+<!-- What runs when a draft fires, the page's second axis, in a line ("A new agent", "Continues Weekly review", "Notifies you"); pressed, the panel where that is chosen. -->
 <script setup lang="ts">
 import { Picker, type PickerOption } from "@intentic/extension-ui";
 import { computed, ref } from "vue";
@@ -15,7 +15,7 @@ const props = defineProps<{ state: AutomationFormState }>();
 const { form, conversationError, touched, markTouched } = props.state;
 
 const CHOICES = computed(() => [
-    { value: `agent` as const, title: t(`thenProperty.agent`), note: t(`automationFields.targetCaption.agent`) },
+    { value: `agent` as const, title: t(`axes.agent`), note: t(`automationFields.targetCaption.agent`) },
     { value: `conversation` as const, title: t(`thenProperty.conversation`), note: t(`automationFields.targetCaption.conversation`) },
     { value: `notify` as const, title: t(`automationRow.notifiesYou`), note: t(`automationFields.targetCaption.notify`) },
 ]);
@@ -54,14 +54,14 @@ const done = (): void => {
 </script>
 
 <template>
-    <PropertyRow :label="t(`automationRow.then`)">
+    <PropertyRow :label="t(`axes.runs`)">
         <button ref="anchor" type="button" :class="EDITABLE_VALUE" class="text-sm text-content" :aria-label="t(`thenProperty.change`, { now: said })" @click="begin">
             {{ said }}
             <span v-if="shownError" class="text-xs text-danger">{{ shownError }}</span>
         </button>
 
-        <PropertyPopover v-model="open" :anchor="anchor" :header="t(`automationRow.then`)" :can-save="form.target !== `conversation` || form.conversationId !== ``" @save="done" @cancel="cancel">
-            <ChoiceList v-model="form.target" :choices="CHOICES" :label="t(`automationRow.then`)" />
+        <PropertyPopover v-model="open" :anchor="anchor" :header="t(`axes.runs`)" :can-save="form.target !== `conversation` || form.conversationId !== ``" @save="done" @cancel="cancel">
+            <ChoiceList v-model="form.target" :choices="CHOICES" :label="t(`axes.runs`)" />
             <Picker
                 v-if="form.target === `conversation`"
                 v-model="form.conversationId"

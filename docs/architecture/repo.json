@@ -223,8 +223,8 @@
             "term": "extension"
         },
         {
-            "means": "Something you have connected — a GitHub account, a database, an API key.",
-            "term": "capability"
+            "means": "Something you have connected — a GitHub account, a database, an API key. The editor's Connections page lists them; the code and the API call each one a capability.",
+            "term": "connection (capability)"
         },
         {
             "means": "Something a repository runs: declared in its `.intentic/run.json` (or what Start finds in its files), run in the sandbox or on one of the owner's computers, listed in the editor's Apps. Its window is its preview; its ports and an `operator/` folder are details of it. The daemon's code still calls a repository's own dev server a panel (`src/panels`).",
@@ -241,6 +241,30 @@
         {
             "term": "upkeep pass",
             "means": "The machine agent's standing clean-up of what older releases left on a computer: retired installs, stale sync, old trash."
+        },
+        {
+            "term": "engine",
+            "means": "The program an agent's turns run in: Claude Code, Codex, OpenCode or Intentic's own loop. The code calls it a harness (and in places a loop or runtime); the screen says engine."
+        },
+        {
+            "term": "job and model ladder",
+            "means": "A job is work the sandbox runs a model for on its own: commit messages, conversation titles, the safety judge, extensions' work. Each job sits on a rung of the model ladder (Low, Medium, High, and any rung you add), an ordered list of models. Stored settings keep the old names: a rung is a setup (`modelSetups`), a job a model role (`roleSetups`). A role is only ever the Role card, who an agent is."
+        },
+        {
+            "term": "your assistant",
+            "means": "Each person's own conversation in a sandbox, kept across sessions; the code calls it the home conversation. Not the Home page."
+        },
+        {
+            "term": "history and versions",
+            "means": "On a hands-off sandbox, History is the automatic file snapshots (a developer's restore points). A version is only what a save (a commit) makes."
+        },
+        {
+            "term": "deployment",
+            "means": "An app running outside the sandbox (staging, production), driven by the Deployments extension, whose tools and code still say environment. Sandbox ▸ Environment is the sandbox's own toolchain, not a deployment."
+        },
+        {
+            "term": "access map and project outline",
+            "means": "The access map draws what reaches what (Settings ▸ Access map for an account, Sandbox ▸ Access map for one sandbox). The project outline is the repository layout an agent's first message can carry; the code calls it the map (`map`, the prompt's \"Map of this project\")."
         }
     ],
     "provenance": {

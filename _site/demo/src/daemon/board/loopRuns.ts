@@ -100,8 +100,14 @@ export const startLoop = (loop: Loop): LoopRecord => {
     return structuredClone(record);
 };
 
-// The round under way finishes first on a real sandbox; here none is mid-flight, so it stops at once.
+// The round under way finishes first on a real sandbox; here none is mid-flight, so it stops at once. A loop the fleet
+// fixture opens on (a workflow step's) has no record here, so stopping it ends what its card says.
 export const stopLoop = (conversationId: string): void => {
+    const recorded = roster.agents.find((agent) => agent.id === conversationId)?.loop;
+    if (!running.has(conversationId) && recorded?.state === `running`) {
+        patchAgent(conversationId, { loop: { ...recorded, state: `stopped` }, updatedAt: Date.now() });
+        return;
+    }
     const entry = running.get(conversationId) ?? refuse(`No loop is running on this agent.`, 404);
     clearTimeout(entry.timer);
     entry.record.state = `stopped`;

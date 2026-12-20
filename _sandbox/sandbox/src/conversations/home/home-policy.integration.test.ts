@@ -41,17 +41,17 @@ test("the default delegates, judges before it merges, and asks a person only for
 test("rides a home's opening turn and the one after a compaction, as its own note; nothing else carries it", async () => {
     const deps = { workspace: { root: await workspace() } };
     const note = await homeNoteIfDue(deps, { identity: { home: true } }, 0);
-    expect(note?.title).toBe("How this home conversation works");
-    expect(preambleNotes(`${note?.text}\n\n---\n\nhello`).map((each) => each.title)).toContain("How this home conversation works");
+    expect(note?.title).toBe("How Your assistant works");
+    expect(preambleNotes(`${note?.text}\n\n---\n\nhello`).map((each) => each.title)).toContain("How Your assistant works");
     expect(await homeNoteIfDue(deps, { identity: { home: true } }, 3)).toBeUndefined();
-    expect(await homeNoteIfDue(deps, { identity: { home: true }, compactedTurn: 3 }, 3)).toMatchObject({ title: "How this home conversation works" });
+    expect(await homeNoteIfDue(deps, { identity: { home: true }, compactedTurn: 3 }, 3)).toMatchObject({ title: "How Your assistant works" });
     expect(await homeNoteIfDue(deps, { identity: {} }, 0)).toBeUndefined();
 });
 
 // A home that outgrew its budget goes on in a fresh session (home-rollover.ts), whose history holds none of the note.
 test("rides a home's fresh session too, whatever turn it is", async () => {
     const deps = { workspace: { root: await workspace() } };
-    expect(await homeNoteIfDue(deps, { identity: { home: true } }, 7, true)).toMatchObject({ title: "How this home conversation works" });
+    expect(await homeNoteIfDue(deps, { identity: { home: true } }, 7, true)).toMatchObject({ title: "How Your assistant works" });
     expect(await homeNoteIfDue(deps, { identity: {} }, 7, true)).toBeUndefined();
 });
 

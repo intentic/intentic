@@ -31,7 +31,7 @@ const label = computed(() =>
         tour.visible.value
             ? t(`gettingStarted.ring.label`, { settled: tour.progress.value.settled, total: tour.progress.value.total })
             : errands.needs.value.length > 0 || errands.unfinished.value.length > 0
-              ? t(`shared.needs`)
+              ? t(`shared.needsALook`)
               : t(`shared.worthKnowing`),
         errands.badge.value?.tooltip,
     ]

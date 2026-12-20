@@ -144,7 +144,7 @@ export const accessMapScene: AccessMapScene = {
     heading: "Share the agents, not the keys.",
     sub: "Invite a teammate, a client or a CI job. Each one gets in through its own door and reaches only what its grant allows. The daemon checks every line you see here.",
     cta: { label: "How access works", href: "/docs/access/" },
-    footnote: "The sandbox above is a sample. The app draws the same map of your own sandbox, under Sandbox ▸ Map.",
+    footnote: "The sandbox above is a sample. The app draws the same map of your own sandbox, under Sandbox ▸ Access map.",
     sandbox: "acme-shop",
     box: "This sandbox",
     columns: { in: "Who gets in", out: "What it reaches" },
@@ -213,7 +213,7 @@ export const accessMapScene: AccessMapScene = {
             label: "Network and public",
             items: [
                 { id: "port:3000", label: "Port 3000", detail: "shop preview" },
-                { id: "outbox", label: "Public outbox", detail: "4 files" },
+                { id: "outbox", label: "Shared files", detail: "4 files" },
             ],
         },
         {

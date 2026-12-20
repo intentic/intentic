@@ -283,7 +283,7 @@ const seed = (now: number): AutomationSummary[] => [
                 ? {
                       at: at + 21_000,
                       outcome: `error` as const,
-                      detail: `X refused the post: 403 Forbidden, the app's write access was revoked. Reconnect the x-brand account under Capabilities, then run this again.`,
+                      detail: `X refused the post: 403 Forbidden, the app's write access was revoked. Reconnect the x-brand account under Connections, then run this again.`,
                       conversationId: `cnv_changelog_fail_${index}`,
                   }
                 : index === 3

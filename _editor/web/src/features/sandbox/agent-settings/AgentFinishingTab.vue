@@ -10,7 +10,7 @@ import AgentCommitAuthor from "./commits/AgentCommitAuthor.vue";
 </script>
 
 <template>
-    <!-- Its archive row names Retention, the page that does delete, so nothing stands between it and the next group. -->
+    <!-- How long a finished agent stays and an idle one keeps its files are Privacy & safety ▸ Keeping's periods. -->
     <AgentFinishedWork />
     <!-- After the work that is committed, whose name those commits carry. -->
     <AgentCommitAuthor />

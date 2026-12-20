@@ -78,7 +78,7 @@ export function useLiveLinks<K extends LinkKind>(
                   : false,
     });
 
-    // Both caches, so the Capabilities page and this list never disagree about one link.
+    // Both caches, so the Connections page and this list never disagree about one link.
     const invalidate = async (): Promise<void> => {
         await Promise.all([
             queryClient.invalidateQueries({ queryKey: rpcKey(`${kind}.list`) }),

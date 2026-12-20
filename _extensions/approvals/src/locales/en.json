@@ -73,7 +73,7 @@
         "wontGoAhead": "Won't go ahead",
         "action": "Action",
         "actions": "Actions",
-        "allApprovals": "All approvals",
+        "allApprovals": "All posts & actions",
         "starting": "starting…",
         "startsInUnlessCancel": "starts in {seconds}s unless you cancel",
         "couldntStartAutomation": "Could not start the automation.",

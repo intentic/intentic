@@ -25,10 +25,15 @@ import { availableTemplates, glyph, useCatalog, withAvailability } from "./catal
 import { openVisitorChatInstall, useAutomations } from "./useAutomations";
 import { gistOf, isFailing } from "./shelves/grouping";
 import { useShelves } from "./shelves/useShelves";
+import StandingRow from "./standing/StandingRow.vue";
+import { type Standing, standingMatches } from "./standing/standing";
+import { useStanding } from "./standing/useStanding";
 import { t } from "./i18n.js";
 
 // Automations: trigger, then optional guard, then the prompt the agent wakes with; the daemon fires them and records
-// history. The page lists what's standing, filed on shelves by what the jobs are for (grouping.ts), and what else could
+// history. Beside them, on a shelf of their own, what conversations armed on themselves: their condition watches and
+// their loops (standing/), the same one kind of thing said in the same grammar (when · what runs | how long), though
+// each lives on its conversation rather than in the automations file. The page lists what's standing, filed on shelves by what the jobs are for (grouping.ts), and what else could
 // be (the offers below). A rail names the shelves once there are two, so fifty automations are a handful of places to
 // go rather than one long scroll. Creating and editing happen inline, never in a dialog.
 //
@@ -37,6 +42,7 @@ import { t } from "./i18n.js";
 // clock-driven automations have a place on it, which is why it is a second lens rather than the page.
 
 const { automations, loaded, save, setEnabled, remove, run } = useAutomations();
+const { standing, stop: stopStanding, ending, open: openStanding } = useStanding();
 // A list that never answered says so in its own place; up here, only one whose last answer still stands.
 const listError = computed(() => (loaded.value.state === `ready` ? loaded.value.refreshError : undefined));
 const { sources, templates, error: catalogError } = useCatalog();
@@ -106,29 +112,44 @@ const revealTop = (): void => void nextTick(() => topCard.value?.scrollIntoView(
 const topError = computed(() => actionError.value ?? listError.value ?? catalogError.value);
 
 // The shelves, and the one the page stands on: `?shelf=` in the URL, so a shelf is linkable and Back works. The rail
-// earns its column only once there are two shelves to choose between; with one, the page is that shelf.
+// earns its column only once there are two shelves to choose between; with one, the page is that shelf. What
+// conversations armed on themselves is a shelf of its own, after every automation's, there while anything is armed.
 const { shelves, shelfLabelOf } = useShelves(automations);
-const railed = computed(() => shelves.value.length > 1);
+const CONVERSATIONS_SHELF = `@conversations`;
+const standingShelf = computed<RailShelf | undefined>(() =>
+    standing.value.length === 0
+        ? undefined
+        : { key: CONVERSATIONS_SHELF, label: t(`standing.shelf`), kind: `conversation`, total: standing.value.length, on: standing.value.length, failing: 0 },
+);
+const railed = computed(() => shelves.value.length + (standingShelf.value === undefined ? 0 : 1) > 1);
 const shelfParam = computed<string>({
     get: () => host().route.query()[`shelf`] ?? ``,
     set: (value) => host().route.setQuery({ shelf: value === `` ? undefined : value }),
 });
-// A linked shelf that is gone (its last automation deleted or refiled) falls back to everything.
+// A linked shelf that is gone (its last automation deleted or refiled, the last watch fired) falls back to everything.
 const activeShelf = computed(() => (railed.value ? shelves.value.find((shelf) => shelf.key === shelfParam.value) : undefined));
-const railShelf = computed<string>({ get: () => activeShelf.value?.key ?? ``, set: (value) => (shelfParam.value = value) });
-const railShelves = computed<RailShelf[]>(() =>
-    shelves.value.map((shelf) => ({ key: shelf.key, label: shelf.label, kind: shelf.kind, total: shelf.automations.length, on: shelf.on, failing: shelf.failing })),
-);
+const onStanding = computed(() => railed.value && standingShelf.value !== undefined && shelfParam.value === CONVERSATIONS_SHELF);
+const railShelf = computed<string>({
+    get: () => (onStanding.value ? CONVERSATIONS_SHELF : (activeShelf.value?.key ?? ``)),
+    set: (value) => (shelfParam.value = value),
+});
+const railShelves = computed<RailShelf[]>(() => [
+    ...shelves.value.map((shelf) => ({ key: shelf.key, label: shelf.label, kind: shelf.kind, total: shelf.automations.length, on: shelf.on, failing: shelf.failing })),
+    ...(standingShelf.value === undefined ? [] : [standingShelf.value]),
+]);
 const allShelf = computed<RailShelf>(() => ({
     key: ``,
     label: t(`automationRail.all`),
     kind: `all`,
-    total: automations.value.length,
-    on: automations.value.filter((automation) => automation.enabled).length,
+    total: automations.value.length + standing.value.length,
+    on: automations.value.filter((automation) => automation.enabled).length + standing.value.length,
     failing: automations.value.filter(isFailing).length,
 }));
-// What the page stands on, for the list and the calendar alike: one shelf's automations, or every one.
-const inShelf = computed(() => activeShelf.value?.automations ?? automations.value);
+// What the page stands on, for the list and the calendar alike: one shelf's automations, or every one. The
+// conversations' shelf holds none of them, and nothing of it has a place on the calendar.
+const inShelf = computed(() => (onStanding.value ? [] : (activeShelf.value?.automations ?? automations.value)));
+// What conversations armed on themselves, where the page shows them: on their own shelf and on everything's.
+const standingInShelf = computed<readonly Standing[]>(() => (activeShelf.value === undefined ? standing.value : []));
 
 const matchesSearch = (automation: AutomationSummary): boolean => {
     const needle = search.value.trim().toLowerCase();
@@ -138,9 +159,11 @@ const matchesSearch = (automation: AutomationSummary): boolean => {
     );
 };
 const searched = computed(() => inShelf.value.filter(matchesSearch));
+// Armed is on: neither kind is switched off, and a failure of either is said in its conversation.
+const searchedStanding = computed(() => standingInShelf.value.filter((each) => standingMatches(each, search.value)));
 const counts = computed(() => ({
-    all: searched.value.length,
-    on: searched.value.filter((automation) => automation.enabled).length,
+    all: searched.value.length + searchedStanding.value.length,
+    on: searched.value.filter((automation) => automation.enabled).length + searchedStanding.value.length,
     off: searched.value.filter((automation) => !automation.enabled).length,
     failing: searched.value.filter(isFailing).length,
 }));
@@ -165,12 +188,15 @@ const shown = computed(() =>
         .toSorted((a, b) => Number(b.enabled) - Number(a.enabled) || a.id.localeCompare(b.id)),
 );
 
+// Its own shelf has no on and off to filter by, so it hides the state filter and shows every one it holds.
+const shownStanding = computed(() => (onStanding.value || view.value === `all` || view.value === `on` ? searchedStanding.value : []));
+
 // The rows as the page lays them out: one group per shelf, in the shelves' own order, each keeping the fixed row order
 // above. A heading only where there is more than one shelf on the page; a picked shelf is named by the rail beside it.
 const groups = computed(() => {
     const picked = activeShelf.value;
     return shelves.value
-        .filter((shelf) => picked === undefined || shelf.key === picked.key)
+        .filter((shelf) => !onStanding.value && (picked === undefined || shelf.key === picked.key))
         .map((shelf) => {
             const ids = new Set(shelf.automations.map((automation) => automation.id));
             return { key: shelf.key, label: picked === undefined && railed.value ? shelf.label : undefined, rows: shown.value.filter((automation) => ids.has(automation.id)) };
@@ -267,6 +293,16 @@ const removeAutomation = async (): Promise<void> => {
         confirmRemoveId.value = undefined;
     } catch (err) {
         actionError.value = err instanceof Error ? err.message : t(`automationsView.couldntRemove`);
+    }
+};
+
+// A watch stopped or a loop's last round set, from its row: the board's own presses.
+const stopArmed = async (armed: Standing): Promise<void> => {
+    actionError.value = undefined;
+    try {
+        await stopStanding.mutateAsync(armed);
+    } catch (err) {
+        actionError.value = err instanceof Error ? err.message : t(`standing.couldntStop`);
     }
 };
 
@@ -370,7 +406,7 @@ const toggleDetail = (id: string): void => {
                     <!-- The header names both navigation destinations without adding another button. The second sentence points at the
                          offers section below, which is itself conditional: with nothing on offer here (a workspace whose capabilities
                          match no template) it sent the reader to look for a list that is not on the page. -->
-                    <div v-else-if="automations.length === 0" :class="ui.emptyState('flex flex-col items-center gap-1 py-6')">
+                    <div v-else-if="automations.length === 0 && standing.length === 0" :class="ui.emptyState('flex flex-col items-center gap-1 py-6')">
                         <span class="text-sm text-content">{{ t(`automationsView.nothingRunsOnOwn`) }}</span>
                         <span v-if="availableChores.length > 0 || availableSuggestions.length > 0">
                             {{ t(`automationsView.takeOneOffersBelow`) }} <b class="font-medium text-muted">{{ t(`automationsView.newAutomation`) }}</b
@@ -383,7 +419,7 @@ const toggleDetail = (id: string): void => {
                     </div>
                     <div v-else class="flex flex-col gap-6">
                         <!-- Filter by words and by state, within the shelf the rail stands on. -->
-                        <div v-if="automations.length >= FILTER_FROM" class="flex flex-wrap items-center gap-x-3 gap-y-2">
+                        <div v-if="automations.length + standing.length >= FILTER_FROM" class="flex flex-wrap items-center gap-x-3 gap-y-2">
                             <SearchBar
                                 v-model="search"
                                 variant="field"
@@ -392,10 +428,10 @@ const toggleDetail = (id: string): void => {
                                 :placeholder="t(`automationsView.filterByNamePrompt`)"
                                 class="w-56 min-w-0 max-w-sm grow"
                             />
-                            <SegmentedControl v-model="view" :options="viewOptions" class="ml-auto" />
+                            <SegmentedControl v-if="!onStanding" v-model="view" :options="viewOptions" class="ml-auto" />
                         </div>
 
-                        <div v-if="shown.length === 0" :class="ui.emptyState('py-5')">
+                        <div v-if="shown.length === 0 && shownStanding.length === 0" :class="ui.emptyState('py-5')">
                             {{ t(`automationsView.nothingMatchesFilter`) }}
                             <button
                                 type="button"
@@ -405,7 +441,7 @@ const toggleDetail = (id: string): void => {
                                     view = 'all';
                                 "
                             >
-                                {{ t(`automationsView.showAll`, { count: inShelf.length }) }}
+                                {{ t(`automationsView.showAll`, { count: inShelf.length + standingInShelf.length }) }}
                             </button>
                         </div>
 
@@ -426,12 +462,25 @@ const toggleDetail = (id: string): void => {
                                 @install="openInstall(automation.id)"
                             />
                         </RowGroup>
+
+                        <!-- What conversations armed on themselves, after every automation's shelf, as the rail lists it. -->
+                        <RowGroup v-if="shownStanding.length > 0" :label="railed && !onStanding ? t(`standing.shelf`) : undefined">
+                            <StandingRow
+                                v-for="armed in shownStanding"
+                                :key="armed.key"
+                                :standing="armed"
+                                :busy="stopStanding.isPending.value"
+                                :ending="ending.has(armed.key)"
+                                @open="openStanding(armed)"
+                                @stop="stopArmed(armed)"
+                            />
+                        </RowGroup>
                     </div>
                 </Await>
 
                 <!-- What else could run here, offered on the everything shelf only: a picked shelf is a place to work, not to browse. -->
                 <section
-                    v-if="lens === `list` && activeShelf === undefined && (availableChores.length > 0 || availableSuggestions.length > 0)"
+                    v-if="lens === `list` && activeShelf === undefined && !onStanding && (availableChores.length > 0 || availableSuggestions.length > 0)"
                     class="@container"
                 >
                     <Section class="mb-2.5 px-1" :label="t(`automationsView.addAutomation`)" />

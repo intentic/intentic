@@ -2,7 +2,7 @@
 import DocsLayout from "../../components/docs/DocsLayout.astro";
 import DocsRelated from "../../components/docs/DocsRelated.astro";
 
-/* The provider/harness/account axes, which are three different questions the UI asks in one picker and which nothing outside the code explained. */
+/* The provider/engine/account axes, which are three different questions the UI asks in one picker and which nothing outside the code explained. The code calls the engine a harness. */
 
 const providers = [
     {
@@ -31,7 +31,7 @@ const providers = [
     {
         name: "Cursor",
         connect: "A Cursor Pro subscription",
-        note: "Runs Cursor's own agent runtime and model catalog through the SDK installed into your sandbox after you connect it.",
+        note: "Runs Cursor's own agent engine and model catalog through the SDK installed into your sandbox after you connect it.",
     },
     {
         name: "Devin",
@@ -40,7 +40,7 @@ const providers = [
     },
 ];
 
-// One row per provider, the loops it runs on today, default first: the provider table's `loops` in words.
+// One row per provider, the engines it runs on today, default first: the provider table's `loops` in words.
 const loops: { provider: string; loops: string; note?: string }[] = [
     { provider: `Claude Code`, loops: `Claude Code.` },
     {
@@ -69,15 +69,15 @@ const loops: { provider: string; loops: string; note?: string }[] = [
     {
         provider: `Z.ai`,
         loops: `Claude Code, Codex, OpenCode.`,
-        note: `Each on the plan's own key, aimed at Z.ai's own endpoint for that loop (Anthropic Messages, Responses, Chat Completions), as the GLM Coding Plan documents.`,
+        note: `Each on the plan's own key, aimed at Z.ai's own endpoint for that engine (Anthropic Messages, Responses, Chat Completions), as the GLM Coding Plan documents.`,
     },
     {
         provider: `A model endpoint`,
         loops: `Claude Code, Codex, OpenCode, Muse Code.`,
         note: `OpenCode calls the endpoint itself in its own protocol. Codex and Muse Code speak OpenAI's Responses API, which the translator serves for an OpenAI-compatible endpoint; an Anthropic one can't run on either. The free trial runs on Claude Code only.`,
     },
-    { provider: `Pi`, loops: `Pi's own loop.` },
-    { provider: `An ACP agent`, loops: `The agent's own loop.` },
+    { provider: `Pi`, loops: `Pi's own engine.` },
+    { provider: `An ACP agent`, loops: `The agent's own engine.` },
 ];
 
 const others = [
@@ -96,7 +96,7 @@ const others = [
 <DocsLayout
     pageId="models"
     heading="Models & accounts"
-    lead="Which model serves a turn is four questions, not one: the provider, the account, the agentic loop it runs in, and the model itself. The picker asks all four; this is what each of them changes."
+    lead="Which model serves a turn is four questions, not one: the provider, the account, the engine it runs in, and the model itself. The picker asks all four; this is what each of them changes."
 >
     <h2>Whose credentials these are</h2>
     <p>
@@ -159,22 +159,22 @@ const others = [
         sandbox-wide tier behind an automation and no inheriting whatever your chat happens to be set to this week.
     </p>
     <p>
-        The list is a ladder for the same reason every other model list in this product is one, only more so: a chat refuses in front of
+        The list is tried in order for the same reason every other model list in this product is, only more so: a chat refuses in front of
         somebody who can retry it, while a wake at 3am against a spent allowance simply does not happen and nobody finds out until morning.
-        Each rung carries its own model, reasoning tier, speed and harness; the daemon walks them at fire time and takes the first one this
+        Each entry carries its own model, reasoning tier, speed and engine; the daemon walks them at fire time and takes the first one this
         sandbox can actually start. An automation whose every provider has since been disconnected records the fire as an error saying so,
         rather than quietly spending something else.
     </p>
 
-    <h2>The harness</h2>
+    <h2>The engine</h2>
     <p>
-        The harness is the <strong>agentic loop</strong> that serves the turn, and it is a different axis from the provider: the same model
-        behaves differently under each, which is why the picker asks separately. Each provider runs on the loops below, its default first;
-        where there is more than one, the picker shows one chip per loop.
+        The engine is the <strong>agentic loop</strong> that serves the turn (the code calls it the harness), and it is a different axis
+        from the provider: the same model behaves differently under each, which is why the picker asks separately. Each provider runs on the
+        engines below, its default first; where there is more than one, the picker shows one chip per engine.
     </p>
     <table>
         <thead>
-            <tr><th>Provider</th><th>Loops</th></tr>
+            <tr><th>Provider</th><th>Engines</th></tr>
         </thead>
         <tbody>
             {
@@ -191,18 +191,18 @@ const others = [
         </tbody>
     </table>
     <p>
-        The picker remembers the loop per provider, so choosing Claude Code for Codex says nothing about Grok. A request naming a loop
+        The picker remembers the engine per provider, so choosing Claude Code for Codex says nothing about Grok. A request naming an engine
         the provider doesn't offer runs the provider's own, and is recorded that way: the conversation, its transcript and the usage
-        ledger name the loop that actually served the turn.
+        ledger name the engine that actually served the turn.
     </p>
     <p>
-        The choice matters because the loops support different features, and the app tells you before you find out mid-turn. A runtime lacking mid-turn steering, clarifying questions, per-tool approvals, MCP tools or reasoning-effort control lists those limits, names another loop of the same provider that lifts them where there is one, and the composer hides the controls it would ignore. The composer's model pill names the loop whenever it isn't the provider's default.
+        The choice matters because the engines support different features, and the app tells you before you find out mid-turn. An engine lacking mid-turn steering, clarifying questions, per-tool approvals, MCP tools or reasoning-effort control lists those limits, names another engine of the same provider that lifts them where there is one, and the composer hides the controls it would ignore. The composer's model pill names the engine whenever it isn't the provider's default.
     </p>
 
     <h2>What each vendor allows</h2>
     <p>
         Some routes work but sit outside what the vendor allows. They stay available, and the picker marks them quietly: a small
-        icon beside the provider and on that loop's chip, and a <em>Vendor terms</em> row whose hover card says what the vendor allows.
+        icon beside the provider and on that engine's chip, and a <em>Vendor terms</em> row whose hover card says what the vendor allows.
     </p>
     <ul>
         <li>
@@ -212,7 +212,7 @@ const others = [
         </li>
         <li>
             <strong>Meta</strong>: a Muse Code subscription key is
-            <a href="https://dev.meta.ai/docs/muse-code/subscriptions">for use with Muse Code only</a>. Muse Code is Meta's default loop
+            <a href="https://dev.meta.ai/docs/muse-code/subscriptions">for use with Muse Code only</a>. Muse Code is Meta's default engine
             here; choosing Claude Code instead runs the key outside those terms.
         </li>
         <li>
@@ -225,25 +225,26 @@ const others = [
 
     <h2>Per-turn controls</h2>
     <p>
-        Beyond the model there is reasoning effort, extended thinking, and a fast-speed request: each offered only where the runtime
+        Beyond the model there is reasoning effort, extended thinking, and a fast-speed request: each offered only where the engine
         actually honours it. A conversation remembers what its last turn ran with, so opening it again seeds the composer from{" "}
         <em>that</em> conversation rather than from whatever another tab last picked.
     </p>
     <p>
-        Permission modes are the other half. A runtime that reports the full axis gets per-tool approval cards; one that does not gets propose-then-approve or run, nothing between. There the container is the isolation boundary and every tool call inside it is pre-approved.
+        Permission modes are the other half. An engine that reports the full axis gets per-tool approval cards; one that does not gets propose-then-approve or run, nothing between. There the container is the isolation boundary and every tool call inside it is pre-approved.
     </p>
 
     <h2>Models for work you didn't start</h2>
     <p>
-        <strong>Sandbox → Agent → Models</strong> holds one ordered list <em>per job</em>: commit messages, session titles, the safety
-        judge, loop verdicts, pipeline fixes, deployment fixes, maintenance chores, documentation runs, acceptance runs, automation
-        wakes and the rest. Each list is tried top to bottom, so one spent account doesn't take a job down, and each entry
-        carries how its model runs — effort, thinking, speed, harness — as well as which model it is.
+        <strong>Sandbox → Agent → Jobs</strong> puts each <em>job</em> (commit messages, conversation titles, the safety judge, loop
+        verdicts, pipeline fixes, deployment fixes, maintenance chores, documentation runs, acceptance runs, automation wakes and the rest)
+        on a rung of the <em>model ladder</em>: Low, Medium, High, or one you add. Each rung is an ordered list tried top to bottom, so one
+        spent account doesn't take a job down, and each entry carries how its model runs (effort, thinking, speed, engine) as well as which
+        model it is.
     </p>
     <p>A row you haven't touched falls back to its own default, and the two defaults are genuinely different:</p>
     <ul>
         <li>
-            <strong>One-shot helpers</strong> — a commit message, a session title, a verdict — default to <strong>Auto</strong>: the
+            <strong>One-shot helpers</strong> — a commit message, a conversation title, a verdict — default to <strong>Auto</strong>: the
             cheapest rung of every connected provider, best first, resolved at the moment it's read. So it can never name a provider you
             have no credential for, and it improves by itself when you connect one. Nothing stops you pinning a frontier model to your
             commit subjects instead; that's a preference, and it's yours to have. A model kept for one-shot jobs, one that cannot call
@@ -275,7 +276,7 @@ const others = [
     <DocsRelated
         links={[
             { href: "/docs/automations/", title: "Automations & workflows", why: "where pinning an account and a model actually pays off." },
-            { href: "/docs/parallel-agents/#full-child-agents-the-meta-harness", title: "Full child agents", why: "children that choose a provider and harness independently." },
+            { href: "/docs/parallel-agents/#full-child-agents-the-meta-harness", title: "Full child agents", why: "children that choose a provider and engine independently." },
             { href: "/docs/remote-runners/#credentials-and-capabilities", title: "Remote runners", why: "which model credentials can serve a turn on another machine." },
             { href: "/docs/access/", title: "Access & sharing", why: "who else may spend this sandbox's allowance." },
         ]}

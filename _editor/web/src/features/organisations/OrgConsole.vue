@@ -10,6 +10,8 @@ import { page, toHome } from "../../lib/routes/links";
 import { useOperation } from "../../workbench/operations/operations";
 import OrgDetailPanel from "./OrgDetailPanel.vue";
 import { createOrg, useOrgDetail, useOrgList } from "./orgConsole";
+import DetailSwitch from "../../parts/sandbox/DetailSwitch.vue";
+import { usePageDetail } from "../../parts/sandbox/pageDetail";
 
 // Settings ▸ Organisation (docs/architecture/organisations.md): the organisations this account is in, starting one
 // where the platform allows it, and the one picked. Account-level, so it talks to the platform, never a daemon; what
@@ -27,6 +29,13 @@ const pickedId = ref<string>();
 const detail = useOrgDetail(pickedId);
 // A departing admin's answer is null: their console closes along with the list's refresh.
 const picked = computed(() => (detail.data.value === null ? undefined : detail.data.value));
+
+// One Simple | Advanced switch for the page (parts/sandbox/pageDetail.ts): Simple is the organisations, and for the one
+// picked how each section is held, its people and its sandboxes; Advanced adds the preset groups every sandbox is
+// pinned to, whether only its own people may be given access, and the access profiles with their ceiling
+// (OrgDetailPanel.vue). Offered once an organisation is open, the only time Advanced adds anything.
+const pageDetail = usePageDetail(`organisation`, () => t(`settings.section.organisation`), [], { shown: () => !local && picked.value !== undefined });
+const { level } = pageDetail;
 const name = ref(``);
 
 const creating = useOperation<OrgDetail>(`account/org/new`);
@@ -86,6 +95,10 @@ const openInWorkspace = async (): Promise<void> => {
         </RowGroup>
     </div>
     <div v-else class="flex flex-col gap-6">
+        <!-- The page's switch, where no hub draws it beside the title. -->
+        <div v-if="!pageDetail.hosted && pageDetail.offered.value" class="flex justify-end">
+            <DetailSwitch v-model="level" page :label="t(`settings.section.organisation`)" />
+        </div>
         <Notice v-if="notice" :of="notice" />
         <RowGroup :label="t(`organisations.console.yours`)">
             <Row

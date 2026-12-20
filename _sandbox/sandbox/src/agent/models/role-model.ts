@@ -261,7 +261,7 @@ export const askRoleModel = async <T>(
     const pinned = eligiblePins(ladderPins(ladder, sources), role, options.excludeProviders);
     const chain = readyChain(await withNamedAccounts(services, sources, pinned), pinned);
     if (chain.length === 0) {
-        throw new Error(`Every model set for this job names an account this sandbox no longer has: set one in Sandbox ▸ Agent ▸ Models.`);
+        throw new Error(`Every model set for this job names an account this sandbox no longer has: set one in Sandbox ▸ Agent ▸ Jobs.`);
     }
     // What each rung will accept, read once for both passes of the walk below.
     const windows = await chainWindows(services, chain);

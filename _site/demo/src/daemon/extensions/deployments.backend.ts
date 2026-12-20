@@ -2,7 +2,7 @@ import type { RawContext } from "@intentic/contract-serve";
 import { json } from "../../transport";
 
 // The deployments extension's backend namespace (/x/intentic.deployments), which its view reads through `api.backend`:
-// each paired computer's board, the workspace's managed environments, their history and pipelines, and the inside of a
+// each paired computer's board, the workspace's deployments, their history and pipelines, and the inside of a
 // stack (live figures, compose files, a container's files and what changed in it). The fixture holds the states the
 // view is built to show: build-box runs a shop's staging and production from one repository, staging with one service
 // down beside running siblings (the case the board used to call "running"), production a few commits behind it, a

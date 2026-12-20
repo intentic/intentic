@@ -8,7 +8,6 @@ import { type IconName, ResponsiveOverlay, Row, RowGroup, ui } from "@intentic/u
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { useAudience } from "../../../app/useAudience";
 import { useTier } from "../../../client/sandbox/useTier";
 import { useHeldDoor } from "../../../components/heldPlace";
 import { here, page, routeShows } from "../../../lib/routes/links";
@@ -28,7 +27,6 @@ const route = useRoute();
 const router = useRouter();
 const pins = useRailPins();
 const { canShip, isGuest } = useTier();
-const { maker } = useAudience();
 // Connections is a maintainer's page: below that the row is no door (components/heldPlace.ts).
 const connects = useHeldDoor(`capabilities.list`);
 
@@ -51,10 +49,10 @@ interface BoxRow {
     readonly icon?: IconName;
 }
 // The box rather than the work, as the desktop keeps them by its sandbox switcher: the terminal (ship tier, since a PTY
-// is the whole sandbox, and not in plain words), the sandbox's own pages, and what it can reach. Settings is the
+// is the whole sandbox), the sandbox's own pages, and what it can reach. Settings is the
 // avatar's, as on the desktop.
 const boxRows = computed<readonly BoxRow[]>(() => [
-    ...(canShip.value && !maker.value ? [{ id: `terminal`, to: here(page.terminal()), label: t(`shared.terminal`), icon: `code` as const }] : []),
+    ...(canShip.value ? [{ id: `terminal`, to: here(page.terminal()), label: t(`shared.terminal`), icon: `code` as const }] : []),
     { id: `sandbox`, to: sandboxHubPath(isGuest.value), label: t(`shared.sandboxHub`), icon: `box` },
     ...(connects.value ? [{ id: `capabilities`, to: here(page.capabilities()), label: t(`shell.words.addCapability`) }] : []),
 ]);

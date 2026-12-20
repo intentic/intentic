@@ -9,11 +9,10 @@ import { autoLandRule, autoPushRule, autoVersionRule, NAMED_RULES } from "../../
 import { useRules } from "../../../../models/sandbox/environment/useRules";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
-import { RouterLink } from "vue-router";
-import { here, page } from "../../../../lib/routes/links";
 
-// What happens after an agent stops: whether finished work reaches the user by itself, whether it is committed and kept
-// up with what others pushed, and how long the agent that produced it keeps its card and checkout.
+// What happens after an agent stops: whether finished work reaches the user by itself, and whether it is committed and
+// kept up with what others pushed. How long the agent that produced it keeps its card and its checkout was the group's
+// last two rows until 2026-12-20; they are periods on Privacy & safety ▸ Keeping now, beside every other one.
 
 const t = useT();
 const { maker } = useAudience();
@@ -68,13 +67,6 @@ const setBackUp = (on: boolean): void => {
     upsert(autoPushRule());
 };
 
-// Days; `0` disables the sweep. Values are string spellings since SegmentedControl works in strings.
-const RETENTION_OPTIONS = computed(() => [
-    { label: t(`sandbox.agentFinishedWork.n1Day`), value: `1` },
-    { label: t(`sandbox.agentFinishedWork.n3Days`), value: `3` },
-    { label: t(`sandbox.agentFinishedWork.n1Week`), value: `7` },
-    { label: t(`sandbox.words.never`), value: `0` },
-]);
 // Where what the back-up sends goes (settings `backupDestination`). Not one of the rules a hands-off sandbox keeps, so it
 // stays a choice in both modes; hands-off also switches to a pull request by itself when a branch is protected. A
 // maker reads it as straight in or through a review, never as a branch or a pull request. The row's description says
@@ -111,12 +103,6 @@ const backUpNote = computed(() => {
 });
 const destinationTitle = computed(() => (maker.value ? t(`sandbox.agentFinishedWork.backupDestination`) : t(`sandbox.agentFinishedWork.pushTo`)));
 const setDestination = (value: string): void => patch({ backupDestination: value === `pull-request` ? `pull-request` : `branch` });
-
-const HELD_RETENTION_OPTIONS = computed(() => [
-    ...RETENTION_OPTIONS.value.slice(0, -1),
-    { label: t(`sandbox.agentFinishedWork.held14Days`), value: `14` },
-    ...RETENTION_OPTIONS.value.slice(-1),
-]);
 </script>
 
 <template>
@@ -196,36 +182,6 @@ const HELD_RETENTION_OPTIONS = computed(() => [
             </template>
         </Row>
 
-        <!-- The Finished lane has no other exit, so without a sweep the board and its worktrees grow indefinitely. What a reader
-             fears here is losing the work, so the row says it stays and names the page that does delete, with the way there;
-             it was a line of its own under the group until 2026-12-09, read as one more setting. -->
-        <Row icon="box" :title="t(`sandbox.agentFinishedWork.archiveFinishedAgents`)">
-            <template #description>
-                <i18n-t keypath="sandbox.agentFinishedWork.archiveKeepsHistory" scope="global">
-                    <template #retention>
-                        <RouterLink :to="here(page.sandboxSettings(`retention`))" class="text-link hover:underline" data-retention-link>{{
-                            t(`sandbox.sandboxNav.retention`)
-                        }}</RouterLink>
-                    </template>
-                </i18n-t>
-            </template>
-            <template #control>
-                <SegmentedControl
-                    :model-value="String(settings?.agentRetentionDays ?? 3)"
-                    :options="RETENTION_OPTIONS"
-                    @update:model-value="(days: string) => patch({ agentRetentionDays: Number(days) })"
-                />
-            </template>
-        </Row>
-        <Row icon="box" :title="t(`sandbox.agentFinishedWork.heldCheckout`)" :description="t(`sandbox.agentFinishedWork.heldCheckoutNote`)">
-            <template #control>
-                <SegmentedControl
-                    :model-value="String(settings?.heldCheckoutDays ?? 7)"
-                    :options="HELD_RETENTION_OPTIONS"
-                    @update:model-value="(days: string) => patch({ heldCheckoutDays: Number(days) })"
-                />
-            </template>
-        </Row>
         <RowNote v-if="groupRefusal !== undefined" variant="block"><Notice :of="groupRefusal" /></RowNote>
     </RowGroup>
 </template>

@@ -3,7 +3,7 @@ import { setLocale, useT } from "@intentic/ui/i18n";
 import en from "../../app/i18n/locales/en.json";
 import { vocabularyFor } from "./vocabulary";
 
-// THE PLAIN WORDS STAY PLAIN. A reader who answered "I don't write code" (and a guest) is shown the maker's column of
+// THE PLAIN WORDS STAY PLAIN. A reader on a hands-off sandbox (and a guest) is shown the maker's column of
 // the vocabulary table and every message kept under a `plain` key; none of it may say a word only a developer knows.
 // The list below is the one place those words are named: add a word here and every plain string is held to it.
 
@@ -73,11 +73,13 @@ const say = (key: string): string => {
 };
 
 const offences = (): string[] => {
-    // The one row that is a message per count, read at a count that takes the plural; every other row is its words.
-    const { pendingChanges, ...rows } = vocabularyFor(`maker`);
+    // The two rows that are a message per argument, read at a count that takes the plural and at a branch; every other
+    // row is its words.
+    const { pendingChanges, landOnto, ...rows } = vocabularyFor(`maker`);
     const strings: [string, string][] = [
         ...Object.entries(rows).map(([key, value]): [string, string] => [`vocabulary.maker.${key}`, value]),
         [`vocabulary.maker.pendingChanges`, pendingChanges(2)],
+        [`vocabulary.maker.landOnto`, landOnto(`main`)],
         ...[...plainKeys(en), ...BORROWED].map((key): [string, string] => [key, say(key)]),
     ];
     return strings.flatMap(([key, text]) => developerWordsIn(text).map((word) => `${key}: "${word}" in "${text}"`));

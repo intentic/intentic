@@ -695,7 +695,7 @@ export const CAPABILITY_CATALOG: readonly CapabilityCatalogEntry[] = [
         kind: "identity",
         category: "communication",
         icon: "user",
-        description: "One email, every account grows from it.",
+        description: "One email, with every sign-in made from it grouped under it.",
         fields: [
             { key: "email", label: "Email address", placeholder: "you@gmail.com" },
             {
@@ -724,7 +724,7 @@ export const CAPABILITY_CATALOG: readonly CapabilityCatalogEntry[] = [
             },
             {
                 key: "openAccounts",
-                label: "May open accounts on its own",
+                label: "May sign up on sites on its own",
                 boolean: true,
                 default: "off",
                 hint: "Automated signup is against many platforms' terms: your call to make.",
@@ -738,15 +738,15 @@ export const CAPABILITY_CATALOG: readonly CapabilityCatalogEntry[] = [
                 advanced: true,
                 placeholder: "This sandbox's own address",
                 connection: { kind: "exit" },
-                hint: "A connected Geo exit: every account under this identity browses from that country.",
+                hint: "A connected Geo exit: every sign-in under this identity browses from that country.",
             },
         ],
-        hint: "You do one email login; the agent signs into everything that grows from it.",
+        hint: "You sign in to the email once; the agent signs in to sites from it.",
         guide: {
             steps: [
                 "A dedicated address beats your personal one.",
                 "After adding, open `Log in` and sign into the provider yourself.",
-                "Add platform accounts under it, or let the agent open them.",
+                "Add sites' sign-ins under it, or let the agent sign up for them.",
             ],
         },
     },
@@ -779,7 +779,7 @@ export const CAPABILITY_CATALOG: readonly CapabilityCatalogEntry[] = [
                 optional: true,
                 placeholder: '{"profile": "lean", "models": {"qwen3:32b": "standard"}}',
                 hint:
-                    "Which harness profile its turns run on, as JSON: profile (strong, standard or lean) for every model, and models keyed by exact model id for single ones. " +
+                    "What its turns run as, in JSON: profile (strong, standard or lean) for every model, and models keyed by exact model id for single ones. " +
                     "Empty leaves it to the sandbox: Lean for a server on your own machine or network, Standard otherwise.",
             },
             { key: "headers", label: "Extra headers (Name: value per line)", optional: true, advanced: true, multiline: true },

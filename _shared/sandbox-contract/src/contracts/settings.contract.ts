@@ -141,33 +141,31 @@ export const settingsContract = {
         })
         .input(TimezoneOfferSchema)
         .output(TimezoneStateSchema),
-    // The words follow the sandbox's mode; a person may choose their own, kept per member, so every device they open this
-    // sandbox on reads it and nobody's choice changes another member's screen. Anyone signed in may read and give their
-    // own, a guest included, since it changes nothing but the words they are shown.
+    // The words follow the sandbox's mode alone (2026-12-20). Anyone signed in may read them, a guest included.
     audience: procedure
         .route({
             method: "GET",
             path: "/settings/audience",
-            summary: "Which words the editor uses for you here",
+            summary: "Which words the editor uses here",
             description:
-                "Whether your editor speaks git's own words (developer) or plain ones (maker) on this sandbox, in every browser and on every device: your own choice when you made one, otherwise what the sandbox's mode speaks (plain on a hands-off sandbox). Also says which of the two it is, and the mode.",
+                "Whether the editor speaks git's own words (developer) or plain ones (maker) on this sandbox: plain while it runs hands-off, git's own while hands-on. Also says the mode.",
         })
         .meta({ guest: true })
         .output(MemberAudienceSchema),
-    // A choice replaces the person's own, null forgets it; an `offer` (a browser from before the mode handing over what it
-    // kept) is always declined, and the words come back as the sandbox speaks them.
+    // What an editor from before 2026-12-20 calls when a person picks their words: nothing is kept, and the words come back
+    // as the sandbox speaks them, which that editor then wears.
     setAudience: procedure
         .route({
             method: "POST",
             path: "/settings/audience",
-            summary: "Choose which words the editor uses for you here",
+            summary: "Ask for other words (changes nothing)",
             description:
-                "Sets whether your editor speaks git's own words (developer) or plain ones (maker) on this sandbox, for every browser and device you open it on, or with null follows the sandbox's mode again. Other members keep their own. An `offer` is never taken: the words come back as this sandbox speaks them to you.",
+                "Kept for older editors and changes nothing: this sandbox's mode decides the words for everyone. Answers the words it speaks.",
         })
         .meta({ guest: true, floor: "viewer" })
         .input(AudienceAnswerSchema)
         .output(AudienceStateSchema),
-    // A person's own, like the audience: the name and address commits made for them carry (settings.commitAttribution
+    // A person's own: the name and address commits made for them carry (settings.commitAttribution
     // says whether they appear at all). Never another member's, and never their sign-in address unless they type it.
     commitIdentity: procedure
         .route({

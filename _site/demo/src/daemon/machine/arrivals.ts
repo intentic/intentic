@@ -62,7 +62,7 @@ const bundlePlan = (token: string): ArrivalPlan => ({
         },
         {
             subject: `Reconnect capabilities`,
-            detail: `Each connection arrives listed but unauthenticated. Open these on the Capabilities view and re-enter the credential each one asks for: github (git), linear (mcp).`,
+            detail: `Each connection arrives listed but unauthenticated. Open these on the Connections page and re-enter the credential each one asks for: github (git), linear (mcp).`,
         },
     ],
 });

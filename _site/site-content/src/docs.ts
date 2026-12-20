@@ -259,8 +259,9 @@ export const docsBook: Book = {
             ],
         },
         {
-            // The app's own word for the panel these pages document; "Integrations" is the feature page's.
-            label: "Capabilities",
+            // The app's own word for the page these pages document (Connections since 2026-12-19; the address keeps
+            // `capabilities`); "Integrations" is the feature page's.
+            label: "Connections",
             tagline: "Services, accounts and computers",
             icon: "integrations",
             entry: "capabilities",
@@ -269,10 +270,10 @@ export const docsBook: Book = {
                     items: [
                         {
                             id: "capabilities",
-                            title: "Capabilities",
+                            title: "Connections",
                             blurb: "Give the agent tools, systems and machines",
                             meta: {
-                                title: "Capabilities: tools & credentials for agents · intentic docs",
+                                title: "Connections: tools & credentials for agents · intentic docs",
                                 description:
                                     "Connect GitHub, databases, MCP servers, SSH hosts and more. Where the credentials live, and what the agent actually receives.",
                                 datePublished: "2026-08-07",

@@ -48,7 +48,7 @@ type NamedRow = Pick<JudgedAccount, "id" | "label">;
 const listed = (rows: readonly NamedRow[]): string => rows.map((row) => `"${row.label}"`).join(", ");
 
 const UNREADABLE =
-    "The sandbox's record of who this conversation acts for (its roster, services or access profiles) could not be read, so which AI accounts it may run on is unknown, and no turn is run on a guess. Try again in a moment; if it keeps happening, tell the sandbox owner.";
+    "The sandbox's record of who this conversation acts for (its people, bots or shared access) could not be read, so which AI accounts it may run on is unknown, and no turn is run on a guess. Try again in a moment; if it keeps happening, tell the sandbox owner.";
 
 // What every refusal ends with: who decides, and what to do instead.
 const OWNER_DECIDES =

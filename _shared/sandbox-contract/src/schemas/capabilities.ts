@@ -1,5 +1,5 @@
 // The one `{ id, kind, config }` shape every sandbox connection is written as: the config arm per kind, the union over
-// them, and what the Capabilities page reads (status, probe, connect/rename/sign-in inputs).
+// them, and what the Connections page reads (status, probe, connect/rename/sign-in inputs).
 import { z } from "zod";
 import { ExitConfigSchema } from "./exit.js";
 import { ExtensionConfigSchema, PluginConfigSchema } from "./git-installs.js";

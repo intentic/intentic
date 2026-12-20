@@ -3,7 +3,7 @@ import * as preview from "@intentic/ext-preview";
 import type { PanelSummary } from "@intentic/sandbox-contract/schemas/panels";
 import { ref } from "vue";
 import { setProjectScope } from "../../app/projectScope";
-import { useAudience } from "../../app/useAudience";
+import { adoptSandboxMode } from "../../app/useAudience";
 
 // The reader's tier, switched by the guest tests below; everyone else is read as the owner the app defaults to.
 const guestReader = { isGuest: false, homeOnly: false };
@@ -14,7 +14,6 @@ import {
     railBands,
     railGroups,
     detectActivations,
-    railGroupsFor,
     railRank,
     onRail,
     registerView,
@@ -426,17 +425,18 @@ describe(`what a badge says`, () => {
 });
 
 // The project scope has no tile: it is chosen from the file tree and the palette, and a tile for it at the head of the
-// Work band read as a second place to start. Read through the audience preference too, since both tables are banded.
+// Work band read as a second place to start. Read on a sandbox of each mode too, since the rail is one table for both.
 describe(`the work band`, () => {
-    it(`tiles nothing for the project scope, for a developer and a maker alike`, () => {
-        for (const audience of [`developer`, `maker`] as const) {
-            useAudience().setAudience(audience);
+    it(`tiles nothing for the project scope, on a hands-on and a hands-off sandbox alike`, () => {
+        for (const mode of [`hands-on`, `hands-off`] as const) {
+            adoptSandboxMode(mode);
             try {
-                const ids = railGroupsFor(audience).flatMap((group) => group.items.map((item) => item.id));
+                const ids = railGroups().flatMap((group) => group.items.map((item) => item.id));
                 expect(ids).not.toContain(`projects`);
                 expect(railPolicy(`workspace`)).toBe(`always`);
+                expect(railRank(`asks`)).toBeLessThan(ids.length);
             } finally {
-                useAudience().setAudience(`developer`);
+                adoptSandboxMode(`hands-on`);
             }
         }
     });
@@ -448,14 +448,6 @@ describe(`the work band`, () => {
         } finally {
             setProjectScope(undefined);
         }
-    });
-
-    it(`spends the same permanent tiles in both tables`, () => {
-        const permanent = railGroupsFor(`maker`)
-            .flatMap((group) => group.items)
-            .filter((item) => item.policy === `always`)
-            .map((item) => item.id);
-        expect(permanent).toEqual([`chat`, `agents`, `workspace`]);
     });
 
     // THE RAIL IS WHAT THIS BANDING DRAWS: a band that matches nothing renders an empty column, which is what the

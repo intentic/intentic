@@ -3,7 +3,7 @@
 # landed: the api and the web each serve, at their PUBLIC addresses, the build baked into the image just pushed. Does
 # nothing unless PLATFORM_DEPLOY_STACK names the stack.
 #
-# WHO ROLLS IT. The stack is a managed environment of the Intentic sandbox's Deployments extension, declared in
+# WHO ROLLS IT. The stack is a deployment of the Intentic sandbox's Deployments extension, declared in
 # radarsu/infra (`.intentic/stacks.json`, stack `intentic-platform`). Its `registry` trigger pulls every few minutes and
 # recreates any service whose tag moved, so no deploy credential sits in CI: this job publishes, then WAITS for that.
 # Komodo ran the stack before, and this script called its DeployStack. That call stays for the move, made only while

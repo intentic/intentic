@@ -23,7 +23,7 @@ const stewardRefusal = async (services: ServicesRoutesDeps, steward: string): Pr
     }
     const member = roster.find((row) => lower(row.email) === address);
     if (member === undefined) {
-        return `${address} is neither this sandbox's owner nor on its roster, so a service acting for them would reach nothing`;
+        return `${address} is neither this sandbox's owner nor one of its people, so a bot acting for them would reach nothing`;
     }
     const access = memberAccess(member);
     return access.manage || access.agents === "run" ? undefined : `${address} does not run agents here, so unattended work cannot act for them`;
@@ -48,7 +48,7 @@ export const createServicesRoutes = (services: ServicesRoutesDeps) => {
         save: i.save.handler(async ({ input }) => {
             const refused =
                 (await stewardRefusal(services, input.steward)) ??
-                (input.profile === undefined || (await services.accessProfiles.get(input.profile)) !== undefined ? undefined : `no such access profile: ${input.profile}`);
+                (input.profile === undefined || (await services.accessProfiles.get(input.profile)) !== undefined ? undefined : `no such shared access: ${input.profile}`);
             if (refused !== undefined) {
                 throw new ORPCError("BAD_REQUEST", { message: refused });
             }

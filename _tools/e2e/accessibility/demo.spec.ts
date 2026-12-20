@@ -12,8 +12,8 @@ test.describe(`composer model controls`, () => {
             test.describe(`${profile} profile at ${width}px`, () => {
                 test.beforeEach(async ({ page }) => {
                     await page.setViewportSize({ width, height: 1000 });
-                    // A desk reader's sandbox runs hands-off, which speaks a maker's words. The demo's one reader keeps
-                    // the words this browser last held as their own choice (daemon/account/preferences.ts), so writing
+                    // A desk reader's sandbox runs hands-off, which speaks a maker's words. The demo starts its sandbox
+                    // hands-off when this browser last painted those words (daemon/account/preferences.ts), so writing
                     // them here before Vue loads reads the page in them; these cases verify that those words still come
                     // with working controls on the real Home view.
                     if (profile === `desk`) {
@@ -88,8 +88,8 @@ const SCREEN_PATHS = {
     "sandbox/access?section=areas": demoPage(pages.sandboxSettings(`access`, { query: { section: `areas` } })),
     "sandbox/roles": demoPage(pages.sandboxSettings(`roles`)),
     "sandbox/data-protection": demoPage(pages.sandboxSettings(`data-protection`)),
-    // The audit log is a part of Activity now (legacy.ts says since when).
-    "sandbox/audit": demoPage(pages.sandboxSettings(`activity`, { query: { section: `audit` } })),
+    // The audit log is a part of Records, at its old tab (legacy.ts says since when).
+    "sandbox/audit": demoPage(pages.sandboxSettings(`audit`)),
     capabilities: demoPage(pages.capabilities()),
     "ext/approvals": demoPage(pages.extension(`approvals`)),
     "ext/workflows": demoPage(pages.extension(`workflows`)),

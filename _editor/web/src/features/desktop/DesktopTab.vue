@@ -12,7 +12,6 @@ import { useDesktopQuery } from "./desktopQuery";
 import { desktopStateOf } from "./runnerDesktops";
 import { useSandbox } from "../../client/sandbox/useSandbox";
 import { useTier } from "../../client/sandbox/useTier";
-import { useAudience } from "../../app/useAudience";
 import { useTerminalPanel } from "../../models/terminal/useTerminalPanel";
 import { useBusySince, useLineWithElapsed } from "../../components/progress/useProgress";
 
@@ -93,7 +92,6 @@ const state = computed(() => desktopStateOf(desk.state.value, runner));
 const empty = computed(() => windowId === undefined && view.status.value === undefined && state.value?.running === true && state.value.windows === 0);
 // The do-it-yourself half is a shell's, so it goes to whoever has the rail's terminal (ShellDesktop.vue).
 const { canShip } = useTier();
-const { maker } = useAudience();
 const terminal = useTerminalPanel();
 const exportLine = computed(() => (state.value?.display === undefined ? undefined : `export DISPLAY=${state.value.display}`));
 
@@ -203,7 +201,7 @@ defineExpose({ driving: view.driving, toggle, focus: () => stageEl.value?.focus(
                 <Icon name="screen" class="text-2xl text-subtle" />
                 <p class="text-sm font-medium text-content">{{ t(`desktop.desktop.emptyTitle`) }}</p>
                 <p class="text-xs text-muted">{{ t(`desktop.desktop.emptyNote`) }}</p>
-                <template v-if="canShip && !maker && exportLine !== undefined">
+                <template v-if="canShip && exportLine !== undefined">
                     <p class="mt-1 text-xs text-muted">{{ t(`desktop.desktop.emptyYourself`) }}</p>
                     <div class="flex max-w-full items-center gap-1 rounded-md bg-overlay py-0.5 pl-2 pr-0.5">
                         <code class="truncate font-mono text-xs text-content">{{ exportLine }}</code>

@@ -25,7 +25,7 @@ import { openDirectory } from "../../../../store/open-document.js";
 import { SteeringQueue } from "../../../checkpoints/agent-steering.js";
 import { STEER_HEARD } from "../../../../conversations/actor/conversation-holdings.js";
 
-// A workflow run end to end over the real child engine: its workers are spawned children, its calls are kept, and its
+// A fan-out end to end over the real child engine: its workers are spawned children, its calls are kept, and its
 // ending reaches its parent once.
 
 const actors = memoryFleet().conversations;
@@ -93,7 +93,7 @@ const started = async (services: Services, script: string, over: Partial<Paramet
     return run.run;
 };
 
-describe("a workflow run", () => {
+describe("a fan-out", () => {
     it("fans its calls out as children, returns what its script returns, and wakes its parent once with it", async () => {
         const turns: TurnInput[] = [];
         const { services } = await daemon(echoing(turns));
@@ -118,7 +118,7 @@ describe("a workflow run", () => {
         expect(turns.map((turn) => turn.prompt).toSorted()).toEqual(["review a.ts", "review b.ts"]);
         expect(turns[0]).toMatchObject({ agent: "claude", model: "claude-sonnet-4-6", isolated: true, unattended: true });
         expect(told).toHaveLength(1);
-        expect(told[0]).toMatch(new RegExp(`^Workflow \`review\` \\(run \`${run}\`\\) finished: 2 agent calls\\.`, "u"));
+        expect(told[0]).toMatch(new RegExp(`^Fan-out \`review\` \\(run \`${run}\`\\) finished: 2 agent calls\\.`, "u"));
         expect(told[0]).toContain('"Checked: review a.ts"');
         // Its workers' endings are the run's: a wait of the parent's on "any" has nothing to hand over.
         expect(await waitForSubagent(actors, parent.conversationId, { until: ["finished"], timeoutMs: 100 })).toMatchObject({ outcome: "unknown-target" });
@@ -143,7 +143,7 @@ describe("a workflow run", () => {
 
         expect(status).toMatchObject({ state: "done", result: { verdict: "real" } });
         expect(turns).toHaveLength(2);
-        expect(turns[1]?.prompt).toMatch(/^Your parent's workflow could not use your result: It ended without calling its result tool/u);
+        expect(turns[1]?.prompt).toMatch(/^Your parent's fan-out could not use your result: It ended without calling its result tool/u);
     });
 
     it("ends failed with its script's error when a call fails and nothing catches it", async () => {
@@ -340,7 +340,7 @@ describe("stopping a run", () => {
         expect(stopScriptRun(parent.conversationId, run)).toMatchObject({ ok: true });
         expect(stopScriptRun("conv-other", run)).toEqual({ ok: false, message: `No running run ${run} of this conversation's.` });
 
-        expect(await finished(services, run)).toMatchObject({ state: "stopped", error: "The workflow was stopped." });
+        expect(await finished(services, run)).toMatchObject({ state: "stopped", error: "The fan-out was stopped." });
         expect(told[0]).toContain("was stopped");
     });
 });
@@ -395,7 +395,7 @@ describe("a run its owner stops", () => {
 });
 
 describe("waiting on a run", () => {
-    // workflow_status with waitSeconds parks up to half an hour; words said into the turn meanwhile must not sit unread.
+    // fanout_status with waitSeconds parks up to half an hour; words said into the turn meanwhile must not sit unread.
     it("hands the turn back with waitOutcome `message` when words are said into it, and stops listening with the wait", async () => {
         const turns: TurnInput[] = [];
         const body = async function* (input: TurnInput, ...rest: unknown[]): AsyncGenerator<AgentEvent> {

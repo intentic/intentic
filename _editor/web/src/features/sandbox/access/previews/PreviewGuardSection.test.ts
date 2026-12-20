@@ -83,7 +83,7 @@ afterEach(() => {
 it(`gives the owner the three choices, and keeps what they pick as the daemon answered it`, async () => {
     await mount();
     await waitFor(() => expect(picker()?.textContent).toContain(`Anyone with the address`));
-    expect(shown()).toContain(`The outbox stays public.`);
+    expect(shown()).toContain(`Shared files stay public.`);
 
     await openPicker();
     expect(option(`Members only: app previews and forwarded ports`)).not.toBeUndefined();

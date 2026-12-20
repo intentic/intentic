@@ -15,7 +15,7 @@ import {
 import { type Doors, okAfter } from "../doors";
 import { certificateRequest, deviceSignInStart, deviceSignInWait, mcpAuthCheck, mcpSignInStart, mcpSignInWait } from "./connectionSignIns";
 
-// The connections, over the capability store (daemon/capabilities.ts): every write the Capabilities page sends changes
+// The connections, over the capability store (daemon/capabilities.ts): every write the Connections page sends changes
 // what its next read says, and an add streams its apply.
 export const capabilitiesDoors = {
     list: () => capabilityList(),

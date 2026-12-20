@@ -170,7 +170,7 @@ export const architectureScene: ArchitectureScene = {
     contents: [
         { id: "agent", title: "Agent", detail: "Claude, Codex, Grok" },
         { id: "workspace", title: "Workspace", detail: "repos, editor, terminals" },
-        { id: "capabilities", title: "Capabilities", detail: "GitHub, databases, SSH, MCP" },
+        { id: "capabilities", title: "Connections", detail: "GitHub, databases, SSH, MCP" },
         { id: "automations", title: "Automations", detail: "schedules, webhooks, events" },
     ],
     label:

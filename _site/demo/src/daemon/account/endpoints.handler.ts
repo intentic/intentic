@@ -38,7 +38,7 @@ const demoToolCalls = (id: string): EndpointToolCalls => ({
 
 export const endpointsDoors = {
     trial: () => DEMO_TRIAL,
-    // A connected model server's catalog, asked of the endpoint connection the Capabilities page holds.
+    // A connected model server's catalog, asked of the endpoint connection the Connections page holds.
     models: ({ id }) => endpointModels(id),
     // What a pasted key's vendor says is left on it, where it says anything.
     balance: ({ id }) => endpointBalance(id),

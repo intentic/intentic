@@ -25,7 +25,7 @@ import { shownText } from "../../../../testing/shownText";
 import { agentStatusMeta, CLOCK_FROM_MS } from "../../../../models/agent-status/agentStatus-meta";
 import type { EndingByHand } from "../../../../models/agent-status/agentStatus-standing";
 import { setLocale } from "@intentic/ui/i18n";
-import { useAudience } from "../../../../app/useAudience";
+import { adoptSandboxMode } from "../../../../app/useAudience";
 import { useToolCalls } from "../../../../models/conversations/tools/useToolCalls";
 import { releaseQuestion } from "../../drafts/questionAnswer";
 import { accountsLoaded, providerAccounts } from "../../../../models/providers/providerAccounts";
@@ -1646,7 +1646,7 @@ describe(`background jobs`, () => {
 
     afterEach(() => {
         useToolCalls().showToolCalls.value = false;
-        useAudience().setAudience(`developer`);
+        adoptSandboxMode(`hands-on`);
     });
 
     it(`names the job by the agent's words, not its command, and says it is running and for how long`, () => {
@@ -1735,7 +1735,7 @@ describe(`background jobs`, () => {
 
     // A maker is told what the job does, never the shell line, when the agent gave no words of its own.
     it(`says a bare command as the act it is to a maker, and a failure without its exit code`, () => {
-        useAudience().setAudience(`maker`);
+        adoptSandboxMode(`hands-off`);
         useToolCalls().showToolCalls.value = true;
         roster.jobs = [live({ endedAt: Date.now() - 24_000, exitCode: 143 })];
         const command = `cd /work && pnpm --filter web test`;
@@ -2148,7 +2148,7 @@ describe(`a sandbox notice with a code`, () => {
     };
 
     afterEach(async () => {
-        useAudience().setAudience(`developer`);
+        adoptSandboxMode(`hands-on`);
         await setLocale(`en`);
     });
 
@@ -2160,7 +2160,7 @@ describe(`a sandbox notice with a code`, () => {
         expect(mount(held).textContent).toContain(`Gotowe: do scalenia z przeglądu tego agenta.`);
         app?.unmount();
 
-        useAudience().setAudience(`maker`);
+        adoptSandboxMode(`hands-off`);
         expect(mount(held).textContent).toContain(`Gotowe: szkic czeka na przyjęcie, gdy go obejrzysz.`);
     });
 

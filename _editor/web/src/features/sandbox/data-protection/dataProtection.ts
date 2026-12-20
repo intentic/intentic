@@ -178,37 +178,45 @@ export const STATUS_TONE = { on: `success`, partial: `info`, off: `warning`, una
 
 const tab = (name: string): PageLink => page.sandboxSettings(name);
 const SHIELD = tab(`privacy-shield`);
+// What the shield is told is the Privacy shield page's Advanced side: a link to it lands on the shield's card, which opens
+// Advanced for the visit (parts/sandbox/pageDetail.ts).
+const SHIELD_TOLD = page.sandboxSettings(`privacy-shield`, { hash: `setting-privacy-shield-personal-data` });
+// When a secret asks first is Secrets' Advanced side, opened the same way.
+const SECRET_RULES = page.sandboxSettings(`secrets`, { hash: `setting-secrets-new-host` });
 const GUARDRAILS = tab(`guardrails`);
 const RETENTION = tab(`retention`);
+// How the audit trail is kept, its period first, is Keeping's Advanced side, opened the same way.
+const AUDIT_KEEPING = page.sandboxSettings(`retention`, { hash: `setting-retention-audit` });
 
 // Where each measure is changed in the editor; one with no link here and a preset item points at the panel below on this
 // page instead, and those set outside the editor (the key file, backups) have none. Until 2026-10-16 the shield's and the
 // judge's went to Agent ▸ Safety, retention's to Agent ▸ Finishing, and the two approval floors had no page at all: the
 // box-wide ones are this page's siblings under Privacy & safety now, and a measure about one thing (a member, an area,
-// a secret, a model) still goes to that thing. Every setting of the audit trail is Retention's: its period always was,
-// and whether reads are recorded and where a copy goes were the audit log's own "How it is kept" until 2026-10-17. Running the agent without administrator rights has no control in the
+// a secret, a model) still goes to that thing. Every setting of the audit trail is Keeping's (Retention until 2026-12-20):
+// its period always was, and whether reads are recorded and where a copy goes were the audit log's own "How it is kept"
+// until 2026-10-17. Running the agent without administrator rights has no control in the
 // editor (only its route, Full access's), so it has no link: it went to Agent, which says nothing about it.
 export const MEASURE_LINKS = new Map<MeasureId, PageLink>([
     [`privacy-shield`, SHIELD],
-    [`privacy-images`, SHIELD],
-    [`privacy-names`, SHIELD],
-    [`trusted-providers`, SHIELD],
+    [`privacy-images`, SHIELD_TOLD],
+    [`privacy-names`, SHIELD_TOLD],
+    [`trusted-providers`, SHIELD_TOLD],
     [`product-analytics`, SHIELD],
     [`command-judge`, GUARDRAILS],
     [`action-rules`, GUARDRAILS],
     [`admission`, GUARDRAILS],
     [`retention`, RETENTION],
-    [`audit`, RETENTION],
-    [`audit-reads`, RETENTION],
-    [`audit-forward`, RETENTION],
+    [`audit`, AUDIT_KEEPING],
+    [`audit-reads`, AUDIT_KEEPING],
+    [`audit-forward`, AUDIT_KEEPING],
     [`local-models`, tab(`models`)],
     [`member-roles`, tab(`access`)],
     [`guest-jail`, tab(`access`)],
     [`sign-in`, tab(`access`)],
     [`ai-notice`, tab(`access`)],
     [`areas`, page.sandboxSettings(`access`, { query: { section: `shared` } })],
-    [`credential-gates`, tab(`secrets`)],
-    [`host-guards`, tab(`secrets`)],
+    [`credential-gates`, SECRET_RULES],
+    [`host-guards`, SECRET_RULES],
 ]);
 
 /** Where a measure is changed, in the frame the reader is in (lib/routes/links.ts `here`); none for one set elsewhere. */

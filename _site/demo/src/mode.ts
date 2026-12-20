@@ -119,7 +119,7 @@ const FRESH: DemoMode = {
 const HOME: DemoMode = {
     id: `home`,
     label: `Home`,
-    note: `A home conversation, three sandboxes and connected model plans.`,
+    note: `Your assistant, three sandboxes and connected model plans.`,
     agents: [],
     extensions: [],
     teammate: false,

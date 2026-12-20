@@ -384,7 +384,7 @@ const notServing = (id: string, kind: string, config: EndpointConfig): RouteRefu
     ok: false,
     message:
         kind === "localmodel"
-            ? `${id} isn't serving yet, its model may still be downloading or loading. Check its capability card.`
+            ? `${id} isn't serving yet, its model may still be downloading or loading. Check its card on the Connections page.`
             : `${id} has published no models, check the server is running at ${config.baseUrl} and has a model loaded.`,
 });
 

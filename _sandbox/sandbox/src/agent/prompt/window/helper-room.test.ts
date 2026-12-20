@@ -35,7 +35,7 @@ test("an overflow names both numbers and where to change them", () => {
     const reason = helperOverflow("x".repeat(room + 4_000), room, card(16_384));
 
     expect(reason).toContain("16,384");
-    expect(reason).toContain("Sandbox ▸ Agent ▸ Models");
+    expect(reason).toContain("Sandbox ▸ Agent ▸ Jobs");
     // A model this sandbox runs is fixed on its card; pointing at a server flag would send the owner looking for a
     // command line they never typed.
     expect(reason).toContain("Conversation window");

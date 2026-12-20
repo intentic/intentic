@@ -19,6 +19,8 @@ import { computed, useId } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { stepCounts } from "./dataProtection";
 import { useComplianceReport, usePreset } from "./useCompliance";
+import DetailSwitch from "../../../parts/sandbox/DetailSwitch.vue";
+import { usePageDetail } from "../../../parts/sandbox/pageDetail";
 
 // The data protection page (Ochrona danych): what a sandbox needs before it handles anyone's personal data, as three
 // steps in the order they are done. Protections first, since the documents are written from the settings as they are
@@ -33,8 +35,14 @@ import { useComplianceReport, usePreset } from "./useCompliance";
 // list means in law) sits behind an (i) beside the line it explains, so the page reads as its controls and counts.
 //
 // Maintainer and up see it and apply the preset.
+//
+// One Simple | Advanced switch for the page (parts/sandbox/pageDetail.ts): Simple is each step's errand, the
+// recommended changes, the places in use and the documents; Advanced adds what else could be switched on, what is in
+// place, the places not in use, and the documents' language and format.
 
 const t = useT();
+const detail = usePageDetail(`data-protection`, () => t(`sandbox.sandboxNav.dataProtection`));
+const { level } = detail;
 const { report, error: reportError } = useComplianceReport();
 const { items, error: presetError } = usePreset();
 
@@ -134,6 +142,10 @@ const pageNotice = computed<NoticeModel | undefined>(() =>
 
 <template>
     <div class="@container flex flex-col gap-6">
+        <!-- The page's switch, where no hub draws it beside the title. -->
+        <div v-if="!detail.hosted" class="flex justify-end">
+            <DetailSwitch v-model="level" page :label="t(`sandbox.sandboxNav.dataProtection`)" />
+        </div>
         <Notice v-if="pageNotice" :of="pageNotice" />
 
         <!-- allow(substitutes): a wizard's steps, each a tile of several lines with its done state, which a segment cannot hold -->

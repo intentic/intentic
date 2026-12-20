@@ -913,7 +913,7 @@ it(`wears the auto-approve mark in its corner, saying whose it is`, () => {
     expect(own?.getAttribute(`data-auto-approve`)).toBe(`own`);
     expect(own?.getAttribute(`aria-label`)).toMatch(/^Auto-approves every permission, your hard rules included/);
     expect(mount({ ...ready(`running`), autoApprove: `inherited` }).querySelector(`[data-auto-approve]`)?.getAttribute(`aria-label`)).toMatch(
-        /because the session that started it does/,
+        /because the conversation that started it does/,
     );
     expect(mount(ready(`running`)).querySelector(`[data-auto-approve]`)).toBeNull();
 });

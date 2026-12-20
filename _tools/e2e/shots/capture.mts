@@ -922,8 +922,8 @@ const openContext = async (browser: Browser, shot: Shot): Promise<BrowserContext
         }, shot.storage);
     }
     const mode = modeOf(shot);
-    // The desk is read as a maker, in the words a hands-off sandbox speaks: the one key here that changes what the screen
-    // says rather than how it looks.
+    // The desk is read as a maker, in the words a hands-off sandbox speaks, before its sandbox says so: the one key here
+    // that changes what the screen says rather than how it looks.
     if (mode === "desk") {
         await context.addInitScript(() => window.localStorage.setItem(`ui-audience`, `maker`));
     }

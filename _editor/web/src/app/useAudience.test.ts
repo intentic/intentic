@@ -1,6 +1,5 @@
-// Pins the words preference: the browser's copy only paints until the sandbox answers, the sandbox's answer is taken
-// whole and never sent back, and a choice made here is worn at once and handed to the keeper. jsdom: definePreference
-// writes to localStorage.
+// Pins the words preference: the browser's copy only paints until the sandbox answers, and the sandbox's mode decides the
+// words. jsdom: definePreference writes to localStorage.
 import "@intentic/testing/dom";
 import { freshImport } from "@intentic/testing/bun";
 
@@ -18,7 +17,6 @@ describe(`useAudience`, () => {
         expect(useAudience().audience.value).toBe(`developer`);
         expect(useAudience().maker.value).toBe(false);
         expect(useAudience().mode.value).toBeUndefined();
-        expect(useAudience().override.value).toBeUndefined();
     });
 
     it(`paints the words it was last told before any sandbox answers`, async () => {
@@ -35,43 +33,28 @@ describe(`useAudience`, () => {
         expect(useAudience().audience.value).toBe(`developer`);
     });
 
-    it(`takes the sandbox's answer whole and never sends it back`, async () => {
-        const { adoptSandboxWords, keepAudienceWith, useAudience } = await load();
-        const kept: (string | null)[] = [];
-        keepAudienceWith((value) => kept.push(value));
+    it(`wears the words the sandbox's mode speaks, and keeps them to paint the next load`, async () => {
+        const { adoptSandboxMode, useAudience } = await load();
 
-        adoptSandboxWords({ audience: `maker`, mode: `hands-off` });
+        adoptSandboxMode(`hands-off`);
 
         expect(useAudience().audience.value).toBe(`maker`);
         expect(useAudience().mode.value).toBe(`hands-off`);
-        expect(useAudience().override.value).toBeUndefined();
         expect(localStorage.getItem(`ui-audience`)).toBe(`maker`);
-        expect(kept).toEqual([]);
-    });
 
-    it(`a choice made here is worn at once and reaches the keeper`, async () => {
-        const { adoptSandboxWords, keepAudienceWith, useAudience } = await load();
-        const kept: (string | null)[] = [];
-        keepAudienceWith((value) => kept.push(value));
-        adoptSandboxWords({ audience: `maker`, mode: `hands-off` });
-
-        useAudience().setAudience(`developer`);
+        adoptSandboxMode(`hands-on`);
 
         expect(useAudience().audience.value).toBe(`developer`);
-        expect(useAudience().override.value).toBe(`developer`);
-        expect(kept).toEqual([`developer`]);
+        expect(localStorage.getItem(`ui-audience`)).toBe(`developer`);
     });
 
-    it(`following the sandbox again wears the words its mode speaks`, async () => {
-        const { adoptSandboxWords, keepAudienceWith, useAudience } = await load();
-        const kept: (string | null)[] = [];
-        keepAudienceWith((value) => kept.push(value));
-        adoptSandboxWords({ audience: `developer`, override: `developer`, mode: `hands-off` });
+    it(`reads a sandbox that says no mode as the hands-on one it is`, async () => {
+        localStorage.setItem(`ui-audience`, `maker`);
+        const { adoptSandboxMode, useAudience } = await load();
 
-        useAudience().setAudience(null);
+        adoptSandboxMode(undefined);
 
-        expect(useAudience().audience.value).toBe(`maker`);
-        expect(useAudience().override.value).toBeUndefined();
-        expect(kept).toEqual([null]);
+        expect(useAudience().audience.value).toBe(`developer`);
+        expect(useAudience().mode.value).toBeUndefined();
     });
 });

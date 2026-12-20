@@ -9,11 +9,11 @@ import { useSandboxSettings } from "../useSandboxSettings";
 // HOW THE ACTIVE SANDBOX RUNS (settings `mode`, @intentic/constants sandbox-mode.ts), read and switched over the same
 // settings object every other setting rides. Switching is a settings write, so maintainer and up at the daemon; the
 // daemon's store then keeps the land, version and back-up rules standing while the sandbox runs hands-off, and the words
-// of everyone who follows the sandbox change with it, which is why a switch reads the words again.
+// of everyone on it change with it, which is why a switch reads the words again.
 
 // What a switch would change, said under the pick before it is saved: each rule the sandbox would take over, in the
-// order they act, what it does besides them, and who reads plain words. Going back to hands-on changes nothing at once, which is said as well, so
-// the press never reads as losing something.
+// order they act, what it does besides them, and that everyone reads plain words. Going back to hands-on changes nothing
+// at once but the words, which is said as well, so the press never reads as losing something.
 const TAKES_OVER: Readonly<Record<ManagedRule, () => string>> = {
     land: () => t(`sandbox.mode.preview.land`),
     version: () => t(`sandbox.mode.preview.version`),
@@ -30,7 +30,7 @@ export const modeSwitchLines = (from: SandboxMode, to: SandboxMode, rules: reado
     }
     const breaks = breaksFollow(overrides) ? [t(to === `hands-off` ? `sandbox.mode.preview.breaksOff` : `sandbox.mode.preview.breaksOn`)] : [];
     if (to === `hands-on`) {
-        return [t(`sandbox.mode.preview.handsOn`), ...breaks];
+        return [t(`sandbox.mode.preview.handsOn`), ...breaks, t(`sandbox.mode.preview.wordsOn`)];
     }
     const changes = handsOffChanges(rules);
     const taken = changes.length === 0 ? [t(`sandbox.mode.preview.alreadyOn`)] : changes.map((which) => TAKES_OVER[which]());

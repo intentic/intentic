@@ -220,10 +220,10 @@ describe(`what people type`, () => {
         expect(ask(`   `)).toEqual([]);
     });
 
-    // The audit log is a part of Activity, with no page of its own: an answer for it opens Activity on that part.
-    it(`opens a part of a page on the page it is part of`, () => {
+    // The audit log is a part of Records, a tab of its own beside Activity: an answer for it opens it by its own name.
+    it(`opens a tabbed row's part at its own address`, () => {
         const audit = ask(`audit`).find((result) => result.slug === `audit` && result.setting === undefined);
-        expect(audit?.to).toEqual({ path: sandboxTab(`activity`), query: { section: `audit` }, hash: `` });
+        expect(audit?.to).toEqual({ path: sandboxTab(`audit`), query: {}, hash: `` });
     });
 
     it(`names the default page outright, which a phone's param-less address would not show`, () => {

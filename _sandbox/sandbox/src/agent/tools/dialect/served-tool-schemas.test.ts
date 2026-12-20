@@ -26,7 +26,7 @@ import { uiServer } from "../../pages/ui-server.js";
 import { devicesOnDemand, REACH_SERVER } from "../../run/harness/devices-on-demand.js";
 import { ContextPruneTurn } from "../../run/harness/prune/context-prune.js";
 import { subagentWaitServer } from "../../subagents/waiting/subagent-wait.js";
-import { workflowTools } from "../../subagents/workflows/script-run-tools.js";
+import { fanoutTools } from "../../subagents/workflows/script-run-tools.js";
 import { watchServer } from "../../verification/watch-server.js";
 import { listedTools } from "../loading/sdk-server.testing.js";
 import type { AgentTool } from "../agent-tools.js";
@@ -130,7 +130,7 @@ const BUILT = {
                 signal,
                 loading: "all",
                 children: unread("children"),
-                extraTools: workflowTools(unread("workflows"), signal),
+                extraTools: fanoutTools(unread("workflows"), signal),
             }),
         ),
     "agent/verification/watch-server.ts": () =>

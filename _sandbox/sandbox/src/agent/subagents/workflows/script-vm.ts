@@ -231,7 +231,7 @@ const started = (sandbox: Sandbox, body: string): QuickJSHandle | { readonly err
     const { vm } = sandbox;
     const prelude = sandbox.bounded(() => vm.evalCode(PRELUDE, "prelude.js"));
     if (prelude.error !== undefined) {
-        return { error: `The workflow's sandbox could not start: ${thrownIn(vm, prelude.error)}` };
+        return { error: `The fan-out's sandbox could not start: ${thrownIn(vm, prelude.error)}` };
     }
     prelude.value.dispose();
     const evaluated = sandbox.bounded(() => vm.evalCode(`(async () => {\n${body}\n})()`, "workflow.js"));
@@ -268,7 +268,7 @@ export const runScript = async (
         }
         const raced = await Promise.race([ending.then((result) => ({ kind: "ended" as const, result })), whenStopped(signal)]);
         if (raced.kind === "stopped") {
-            return { error: "The workflow was stopped." };
+            return { error: "The fan-out was stopped." };
         }
         if (raced.result.error !== undefined) {
             const why = thrownIn(vm, raced.result.error);
@@ -276,7 +276,7 @@ export const runScript = async (
         }
         const returned = vm.dump(raced.result.value);
         raced.result.value.dispose();
-        return { value: jsonOf(JSON.stringify(returned ?? null), "What the workflow returned") };
+        return { value: jsonOf(JSON.stringify(returned ?? null), "What the fan-out returned") };
     } catch (error) {
         return { error: errorMessage(error) };
     } finally {

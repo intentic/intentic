@@ -128,7 +128,7 @@ const tip = computed((): TooltipValue => {
                 <!-- Where the reader just asked to see the run: the one press that keeps every run open, in every chat. A
                      tail's own opened run carries it instead, being the last of what the band stood for. -->
                 <button
-                    v-if="folds && open && !jobsOnly && group.tail === undefined && !maker"
+                    v-if="folds && open && !jobsOnly && group.tail === undefined"
                     type="button"
                     class="touch-target self-start text-2xs text-subtle transition-colors hover:text-content"
                     @click="setShowToolCalls"

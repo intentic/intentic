@@ -104,7 +104,7 @@ const SETUP_NAMES = [`w-10`, `w-16`, `w-12`];
         </template>
 
         <template v-else>
-            <RowGroup :label="t(`sandbox.agentFinishedWork.finishedWork`)"><SkeletonRows :rows="6" description control /></RowGroup>
+            <RowGroup :label="t(`sandbox.agentFinishedWork.finishedWork`)"><SkeletonRows :rows="5" description control /></RowGroup>
             <RowGroup :label="t(`sandbox.agentCommitAuthor.group`)"><SkeletonRows :rows="2" description control /></RowGroup>
         </template>
     </div>

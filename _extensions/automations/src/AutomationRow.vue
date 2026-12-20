@@ -26,6 +26,7 @@ import { useRoleReach } from "./role/useRoleReach";
 import { answersCard } from "./senderSummary";
 import { visitorChatOf } from "./detail/visitorChat";
 import { switchedOffForFailing } from "./shelves/grouping";
+import { runsWords } from "./axes/axesWords";
 import { t } from "./i18n.js";
 
 // Two lines only: what it's called, and what it does when; everything else (prompt, URL, wake settings, run ledger,
@@ -151,21 +152,14 @@ const watched = computed<string | undefined>(() => watchLine(props.automation));
 const leadsWithWatch = computed(() => watched.value !== undefined && isWatch(props.automation));
 const checkedAt = computed<number | undefined>(() => props.automation.watch?.checkedAt);
 
-// What a passing check sets off, said only when it is not the default new agent: the conversation it continues, by its
-// title, or the owner's phone. Read only for a row that names a conversation.
+// What a passing check sets off, the page's second axis (axes/axesWords.ts), said on the row only when it is not the
+// default new agent: the conversation it continues, by its title, the owner's phone, an extension's handler. Read only
+// for a row that names a conversation.
 const target = computed(() => props.automation.target);
 const { titleOf } = useConversations(computed(() => target.value?.kind === `conversation`));
-const targetPhrase = computed<string | undefined>(() => {
-    const goes = target.value;
-    if (goes?.kind === `conversation`) {
-        return t(`automationRow.continues`, { conversation: titleOf(goes.conversationId) });
-    }
-    if (goes?.kind === `extension`) {
-        return t(`automationRow.wakesExtension`, { extension: goes.extension, handler: goes.handler });
-    }
-    return goes?.kind === `notify` ? t(`automationRow.notifiesYou`) : undefined;
-});
-const TARGET_ICON = { conversation: `comments`, notify: `mobile`, extension: `plug` } as const;
+const targetPhrase = computed<string | undefined>(() =>
+    target.value === undefined || target.value.kind === `agent` ? undefined : runsWords(target.value, titleOf),
+);
 
 // Every value of an opened automation is changed where it is shown (properties/); the full form is for what has no
 // place there of its own, mounted only while open, so it loads fresh each time.
@@ -238,14 +232,6 @@ const verbs = computed((): ActionItem[] => [
                     v-tooltip.top="{ title: t(`automationRow.watches`), note: sourceLabel(automation.source, watchKinds) }"
                     class="shrink-0 text-2xs text-subtle"
                 />
-                <!-- Where a fire goes when it is not a new agent: unobtrusive, since the drawer says it in words. -->
-                <Icon
-                    v-if="automation.target && automation.target.kind !== `agent` && targetPhrase"
-                    :name="TARGET_ICON[automation.target.kind]"
-                    v-tooltip.top="targetPhrase"
-                    :aria-label="targetPhrase"
-                    class="shrink-0 text-2xs text-subtle"
-                />
                 <Icon
                     v-if="automation.requireApproval"
                     name="lock"
@@ -274,10 +260,12 @@ const verbs = computed((): ActionItem[] => [
             </span>
         </template>
 
-        <!-- This line names when an automation fires and what it does. -->
+        <!-- This line names when an automation fires and what runs then, the page's grammar (axes/axesWords.ts), a new agent
+             left unsaid since nearly every row would say it; then what it does, or where a watch stands. -->
         <template #description>
             <span class="flex min-w-0 items-baseline gap-1.5">
                 <span class="shrink-0">{{ triggerLabel }}</span>
+                <span v-if="targetPhrase" class="min-w-0 truncate">· {{ targetPhrase }}</span>
                 <!-- A hairline, not a middle dot: the trigger phrase is itself dot-separated, so one more dot would just extend that list. -->
                 <!-- A watch's line says where it stands, which is what its row is scanned for; the prompt is in the drawer. -->
                 <span class="hidden min-w-0 flex-1 items-center gap-2 truncate text-subtle @xl:flex" aria-hidden="true">

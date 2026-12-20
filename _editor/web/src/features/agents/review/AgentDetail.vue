@@ -274,8 +274,8 @@ const pendingDocuments = computed(() => maker.value && [...changes.ignored.value
 // Whichever of the three land presses this reader gets, they all answer the same condition: in the header on a desktop,
 // under the review on a phone, where the header's width is the title's and the thumb is at the bottom of the screen.
 const landPending = computed(() => reviewable.value && (changes.pending.value.length > 0 || pendingDocuments.value) && (canShip.value || canDrive.value));
-// In plain words the press is never the header's: it closes the review instead, under the documents it accepts and the
-// sentence saying what accepting does, as on a phone.
+// In plain words the press is never the header's: it closes the review instead, under the documents it accepts, as on a
+// phone.
 const landOffered = computed(() => !mobile.value && !maker.value && landPending.value);
 // A refused land the agent can clear turns the press into the fix: landing again would only be refused again, so the
 // retry moves to the session menu. Local only, since the ask is a turn in this sandbox's conversation.

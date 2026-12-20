@@ -346,7 +346,7 @@
           "diarize": false,
           "engine": "auto"
         },
-        "since": "unreleased"
+        "since": "v1.463.0"
       }
     ],
     "audit": [
@@ -515,7 +515,7 @@
         "value": {
           "shells": "on-request"
         },
-        "since": "unreleased"
+        "since": "v1.463.0"
       }
     ],
     "guidanceLean": [
@@ -719,7 +719,7 @@
           "restorePointKeepDays": 30,
           "transcriptDays": 0
         },
-        "since": "unreleased"
+        "since": "v1.463.0"
       }
     ],
     "roleRouting": [
@@ -860,7 +860,7 @@
     "turnBreaks": [
       {
         "value": {},
-        "since": "unreleased"
+        "since": "v1.463.0"
       }
     ],
     "turnCapMinutes": [

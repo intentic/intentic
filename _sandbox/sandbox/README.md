@@ -643,7 +643,7 @@ flowchart LR
   which keeps them downloadable once the checkout is removed. A land pressed with `includeDocuments` (the editor sends
   it in plain words) first stages each recorded document by force, so one git ignores, or one the land would set aside
   as scratch, goes with it; any other ignored file stays where it was.
-- Session titles describe the requested work and its specific problem or goal, rather than a bare project or filename
+- Conversation titles describe the requested work and its specific problem or goal, rather than a bare project or filename
   (`agent/models/title-namer.ts`). The visible title keeps its action; a separate category supplies the board's tint
   and glyph. The naming pass rejects bare labels and oversized replies through the helper's fallback chain. On a
   later turn it can repair an old bare automatic title from the opening request; useful model and plan titles keep
@@ -910,7 +910,8 @@ flowchart LR
   changed repo, and a bare `/review` on Codex reviews those ranges (`agent/context/fresh-session.ts`). An agent can
   open one too, on the work of a subagent it spawned (spawn with `freshOf`): the session still hangs under that work,
   but it reports to the agent that opened it (`FreshSession.by`, `auth/principal.ts supervisorOf`).
-- Home conversations (2026-10-21): every member has one long-running conversation per sandbox, the one the editor's
+- Home conversations (2026-10-21; "Your assistant" on screen since 2026-12-20, so the word Home names only the page):
+  every member has one long-running conversation per sandbox, the one the editor's
   master view opens (`GET /agents/home`; the id is `homeConversationId(email)`). It is an orchestrator: its subagents'
   work is held on their branches until it merges what it accepts (`conversations/land/land-target.ts holdsChildren`),
   it judges that work with review and test sessions, and it lands and commits by itself when its owner may land,

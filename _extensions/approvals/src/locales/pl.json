@@ -73,7 +73,7 @@
         "wontGoAhead": "Nie ruszy",
         "action": "Działanie",
         "actions": "Działania",
-        "allApprovals": "Wszystkie zatwierdzenia",
+        "allApprovals": "Wszystkie posty i działania",
         "starting": "uruchamianie…",
         "startsInUnlessCancel": "rusza za {seconds} s, chyba że anulujesz",
         "couldntStartAutomation": "Nie udało się uruchomić automatyzacji.",

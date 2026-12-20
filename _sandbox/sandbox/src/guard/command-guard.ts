@@ -191,7 +191,7 @@ const unjudgedVerdict = (error: unknown): SafetyVerdict => (error instanceof Rol
 // its models, not by any line of the policy.
 const remedyFor = (verdict: SafetyVerdict): string =>
     verdict === UNSET_VERDICT || verdict === UNREACHABLE_VERDICT
-        ? `The owner can check the safety judge's models in Sandbox ▸ Agent ▸ Models, or run this on an agent that can ask.`
+        ? `The owner can check the safety judge's models in Sandbox ▸ Agent ▸ Jobs, or run this on an agent that can ask.`
         : `The owner can change their safety policy, or run this on an agent that can ask.`;
 
 // Why a command can't be asked about (or undefined if a card can be raised): a property of the runtime, not of the

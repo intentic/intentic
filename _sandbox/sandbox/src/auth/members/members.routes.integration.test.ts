@@ -162,7 +162,7 @@ test("a maintainer is refused a tool ceiling and a profile", async () => {
     expect(await tools.json()).toEqual({ error: expect.stringContaining("its tools cannot be limited") });
     const profiled = await postJson(app, "/members", { email: "bob@example.com", tier: "maintainer", profile: "interns" });
     expect(profiled.status).toBe(400);
-    expect(await profiled.json()).toEqual({ error: expect.stringContaining("never through a shared access profile") });
+    expect(await profiled.json()).toEqual({ error: expect.stringContaining("never through shared access") });
     expect(await members.list()).toEqual([]);
 });
 

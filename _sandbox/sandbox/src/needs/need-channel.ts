@@ -21,5 +21,5 @@ export const needChannelText = (need: Pick<Need, "title" | "why" | "subject">): 
         need.subject.kind === "secret"
             ? " Please do not paste it here: its card in Intentic has a masked field for it, and anything sent here stays in this channel's history."
             : "";
-    return `Waiting on a person: ${need.title}${why}. Answer it in Intentic, in this conversation or under Needs you; the work that does not need it carries on meanwhile.${paste}`;
+    return `Waiting on a person: ${need.title}${why}. Answer it in Intentic, in this conversation or on Asks; the work that does not need it carries on meanwhile.${paste}`;
 };

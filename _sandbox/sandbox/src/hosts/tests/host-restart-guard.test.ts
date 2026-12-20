@@ -443,7 +443,7 @@ describe("the device would refuse it anyway", () => {
         expect(await judgeHostRestart(services, guards, ASKED)).toEqual({
             refusal:
                 'Refused: this would rebuild the sandbox you run in on "rog", and its "Manage sandboxes on this device" switch is off, so the device would refuse it even if the owner approved. ' +
-                "Only the owner can turn it on, in rog's capability card. Do not look for another spelling that gets past it.",
+                "Only the owner can turn it on, on rog's card on the Connections page. Do not look for another spelling that gets past it.",
         });
         expect(turnRunOf(fleet.conversations, CALLER)?.rows.filter((row) => row.permission !== undefined)).toEqual([]);
     });

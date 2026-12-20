@@ -87,8 +87,8 @@ it(`offers the update and the way inside a sandbox from before home conversation
     setDaemonRoutes([`agents.list`, `system.session`]);
     home.mockRejectedValue(Object.assign(new Error(`Not Found`), { status: 404 }));
     const el = await mount();
-    expect(el.querySelector(`[data-outdated]`)?.textContent).toContain(`Your home conversation needs a newer version.`);
-    expect(el.textContent).not.toContain(`Could not open your home conversation.`);
+    expect(el.querySelector(`[data-outdated]`)?.textContent).toContain(`Your assistant needs a newer version of the sandbox.`);
+    expect(el.textContent).not.toContain(`Could not open your assistant.`);
     expect(home).not.toHaveBeenCalled();
     const open = [...el.querySelectorAll(`button`)].find((button) => button.textContent?.includes(`Open workspace`));
     expect(open).toBeInstanceOf(HTMLButtonElement);
@@ -100,11 +100,11 @@ it(`offers the update and the way inside a sandbox from before home conversation
 it(`turns to the update as soon as the hello says the route is missing, after a call that went out before it`, async () => {
     home.mockRejectedValue(Object.assign(new Error(`Not Found`), { status: 404 }));
     const el = await mount();
-    expect(el.textContent).toContain(`Could not open your home conversation.`);
+    expect(el.textContent).toContain(`Could not open your assistant.`);
     setDaemonRoutes([`agents.list`]);
     await settle();
     expect(el.querySelector(`[data-outdated]`)).not.toBeNull();
-    expect(el.textContent).not.toContain(`Could not open your home conversation.`);
+    expect(el.textContent).not.toContain(`Could not open your assistant.`);
 });
 
 it(`stands the workspace's own too-old page in front of a sandbox below the floor`, async () => {
@@ -117,10 +117,10 @@ it(`stands the workspace's own too-old page in front of a sandbox below the floo
 
 it(`says why any other failure happened, and asks again on Retry`, async () => {
     setDaemonRoutes([HOME_ROUTE]);
-    home.mockRejectedValueOnce(new Error(`A home conversation is a person's: sign in as a member to open yours.`));
+    home.mockRejectedValueOnce(new Error(`Your assistant is a person's own: sign in as a member to open yours.`));
     home.mockResolvedValueOnce({ conversationId: `home-abc`, lands: `itself` });
     const el = await mount();
-    expect(el.textContent).toContain(`Could not open your home conversation.`);
+    expect(el.textContent).toContain(`Could not open your assistant.`);
     expect(el.textContent).toContain(`sign in as a member to open yours`);
     const retry = [...el.querySelectorAll(`button`)].find((button) => button.textContent?.includes(`Try again`));
     retry?.click();

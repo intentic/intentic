@@ -18,6 +18,7 @@ import LocalModelLane from "./LocalModelLane.vue";
 import LocalModelsExplainer from "./LocalModelsExplainer.vue";
 import OwnServerRow from "./windows/OwnServerRow.vue";
 import { here, page } from "../../../lib/routes/links";
+import { usePageAdvanced } from "../../../parts/sandbox/pageDetail";
 
 // LOCAL MODELS, opened from its tile in Sandbox ▸ Models' grid: the models that run on hardware the reader owns, sorted by
 // WHERE they run, since that is what decides everything else about them (speed, size, what it takes to set up):
@@ -33,6 +34,9 @@ import { here, page } from "../../../lib/routes/links";
 // here and nowhere else on the page: somebody running Ollama is somebody who chose to run models themselves.
 
 const t = useT();
+// Adding a model or a server by hand (a custom file, an address) is the Models page's Advanced side: Simple is the lane
+// sized for this machine and what already runs, with the servers the computer hosting the sandbox already serves.
+const advanced = usePageAdvanced();
 
 const { fit, landed, chatLabel } = defineProps<{
     fit: LocalModelFitResponse | undefined;
@@ -115,7 +119,7 @@ const madeCopy = (provider: AgentProvider): void => {
             <template #info>
                 <LocalModelsExplainer :label="t(`sandbox.dataProtection.about`, { name: t(`connect.localModels.here`) })" />
             </template>
-            <template #actions>
+            <template v-if="advanced" #actions>
                 <Button :as="RouterLink" :to="here(page.capabilities(`localmodel`))" tier="boring" size="small" :label="t(`connect.localModels.addModel`)">
                     <template #icon><Icon name="plus" /></template>
                 </Button>
@@ -156,7 +160,7 @@ const madeCopy = (provider: AgentProvider): void => {
                     :facts="serverFacts"
                 />
             </template>
-            <template #actions>
+            <template v-if="advanced" #actions>
                 <Button :as="RouterLink" :to="here(page.capabilities(`endpoint`))" tier="boring" size="small" :label="t(`connect.localModels.addServer`)">
                     <template #icon><Icon name="plus" /></template>
                 </Button>

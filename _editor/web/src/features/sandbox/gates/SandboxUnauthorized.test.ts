@@ -132,7 +132,7 @@ it(`names both addresses when the daemon saw another Google account`, async () =
     const el = await mount();
 
     expect(el.textContent).toContain(
-        `You're signed into Google as someone.else@example.com, but your intentic account is owner@example.com. Sign in with owner@example.com to open this sandbox.`,
+        `You're signed into Google as someone.else@example.com, but your account here is owner@example.com. Sign in with owner@example.com to open this sandbox.`,
     );
 });
 

@@ -23,7 +23,7 @@ import { type SubagentToolsWrap, subagentWaitServer } from "../../subagents/wait
 import { childResultDoor } from "../../subagents/child-records.js";
 import { dispatchedResultDoor } from "../../../runners/held-turns/dispatched-child-notes.js";
 import { ownLaneOf, parentLaneOf } from "../../subagents/child-spec.js";
-import { workflowTools } from "../../subagents/workflows/script-run-tools.js";
+import { fanoutTools } from "../../subagents/workflows/script-run-tools.js";
 import { parentSubagentsWrap } from "../../subagents/waiting/parent-forward.js";
 import type { SecretAccess, SecretLane } from "../../../secrets/secret-access.js";
 import { watchServer } from "../../verification/watch-server.js";
@@ -276,7 +276,7 @@ const orchestrates = (context: Pick<TurnContext, "harnessProfile">): boolean => 
 // A turn of a conversation another one spawned (TurnSpec.spawnDepth). Nobody watches it and its parent waits on its end,
 // so what serves only a watcher is not offered it: pages drawn in the chat, and a watch that wakes it after its turn. Nor
 // is what stays with a conversation nobody spawned, even where the child may still spawn helpers of its own: a scripted
-// fan-out (the workflow tools) and a hand-off to another sandbox (`delegate`), 2026-11-30.
+// fan-out (the fan-out tools) and a hand-off to another sandbox (`delegate`), 2026-11-30.
 const spawnedTurn = (context: Pick<TurnContext, "base">): boolean => (context.base.spec.spawnDepth ?? 0) > 0;
 
 // The `subagents` server's tools without `delegate`, for a spawned child's turn.
@@ -290,7 +290,7 @@ const withoutDelegate =
 
 // `wait` parks until a child of this turn settles, `keep` leaves a background command running for the person, `stop` ends one by either of its ids, and
 // `spawn` (same server) starts a full agent on any connected provider; `wait`, `keep` and `stop` are always offered, the rest
-// withheld without the delegate shelf and full agency, and the workflow tools and `delegate` from a spawned child.
+// withheld without the delegate shelf and full agency, and the fan-out tools and `delegate` from a spawned child.
 // On a runner, the tools that touch children are run by the parent for a conversation it placed here
 // (agent/subagents/waiting/parent-forward.ts); the same tools are offered either way.
 export const subagentsServerFor = (deps: HarnessServersDeps, { input, context, role }: DaemonServerTurn): McpSdkServerConfigWithInstance => {
@@ -305,7 +305,7 @@ export const subagentsServerFor = (deps: HarnessServersDeps, { input, context, r
             conversations: deps.conversations,
             signal: context.base.signal,
             ...opt("children", context.children !== undefined && mayDelegate(role) ? context.children : undefined),
-            ...opt("extraTools", context.workflows !== undefined && mayDelegate(role) && !spawned ? workflowTools(context.workflows, context.base.signal) : undefined),
+            ...opt("extraTools", context.workflows !== undefined && mayDelegate(role) && !spawned ? fanoutTools(context.workflows, context.base.signal) : undefined),
             // A spawned child its parent gave a result schema hands its value back here, whatever its role's shelves. On a
             // runner, the schema came with the turn and the parent takes the value (parent-forward.ts).
             ...opt("result", childResultDoor(deps, conversationId) ?? dispatchedResultDoor(deps.conversations, conversationId)),

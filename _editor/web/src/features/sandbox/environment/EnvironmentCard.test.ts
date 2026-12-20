@@ -45,7 +45,7 @@ const contentsGroups = ref<ContentsGroup[]>([]);
 const slug = ref<string | undefined>(`demo`);
 // Where the reader is; the attention list's link carries the rebuild's anchor.
 const route = reactive({ fullPath: `/sandbox/environment`, hash: `` });
-jest.mock(`vue-router`, () => ({ useRoute: () => route }));
+jest.mock(`vue-router`, () => ({ useRoute: () => route, routeLocationKey: Symbol(`route`) }));
 jest.mock(`../../../models/sandbox/environment/useEnvironment`, () => ({
     ENVIRONMENT_KEY: [`environment`],
     useEnvironment: () => ({

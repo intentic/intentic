@@ -155,7 +155,6 @@
         "notePlaceholder": "Wyszedł Bun 1.4.3",
         "noteHint": "Jedna linijka o tym, po co jest. Od niej zaczynają się jej powiadomienia.",
         "stopAfterFirstFire": "Wyłącz po pierwszym uruchomieniu",
-        "endsOn": "Kończy się",
         "endsCaption": "Wyłączy się sama {when} i da ci znać.",
         "if": "Jeśli",
         "whatHasToBeTrue": "Co musi być prawdą najpierw. Do sprawdzenia nie uruchamia się żaden model.",
@@ -278,9 +277,8 @@
         "named": "wymienieni: {who}",
         "nobodyNamed": "nikt nie jest wymieniony",
         "watches": "Obserwuje",
-        "continues": "Kontynuuje {conversation}",
+        "continues": "Kontynuuje „{conversation}”",
         "notifiesYou": "Powiadamia cię",
-        "then": "Wtedy",
         "lastSaw": "Co ostatnio zobaczyła",
         "lastSawSince": "Co ostatnio zobaczyła, bez zmian od {when}",
         "checkedAt": "Sprawdzono {at}",
@@ -496,8 +494,7 @@
         "next": "Następne {when} · {in}",
         "offNotScheduled": "Nie zaplanowana, dopóki jest wyłączona",
         "onceAt": "Raz, {at}",
-        "schedule": "Harmonogram",
-        "trigger": "Startuje przy"
+        "schedule": "Harmonogram"
     },
     "roleProperty": {
         "runsAs": "Mówi jako"
@@ -596,15 +593,7 @@
         "webhook": "Gdy zostanie wywołany jego webhook",
         "urlAfter": "Jego adres pojawi się po utworzeniu"
     },
-    "endsProperty": {
-        "never": "Nigdy",
-        "first": "Po pierwszym uruchomieniu",
-        "on": "{at}",
-        "firstOrDate": "Po pierwszym uruchomieniu lub {at}",
-        "change": "Zmień, kiedy się kończy: {now}"
-    },
     "thenProperty": {
-        "agent": "Uruchamia nowego agenta",
         "conversation": "Kontynuuje rozmowę",
         "pickConversation": "Wybierz rozmowę do kontynuowania",
         "change": "Zmień, co uruchamia: {now}"
@@ -633,5 +622,30 @@
         "cron": "Cron",
         "clock": "Zegar",
         "onlyAfter": "Dopiero po"
+    },
+    "axes": {
+        "when": "Kiedy",
+        "runs": "Uruchamia",
+        "lasts": "Trwa",
+        "agent": "Nowego agenta",
+        "once": "Raz",
+        "forever": "Zawsze",
+        "untilFires": "Aż się uruchomi",
+        "untilFiresOr": "Aż się uruchomi, najdłużej do {at}",
+        "until": "Do {at}",
+        "untilDone": "Aż będzie gotowe",
+        "change": "Zmień, jak długo trwa: {now}"
+    },
+    "standing": {
+        "shelf": "Rozmowy",
+        "checksEvery": "Sprawdza co {every}",
+        "round": "Runda {n} z {max}",
+        "deadline": "Termin {at}",
+        "open": "Otwórz rozmowę",
+        "openNamed": "Otwórz {conversation}",
+        "stopWatch": "Przestań obserwować",
+        "stopLoop": "Niech ta runda będzie ostatnia",
+        "lastRound": "Ostatnia runda",
+        "couldntStop": "Nie udało się zatrzymać."
     }
 }

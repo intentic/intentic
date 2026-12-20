@@ -235,7 +235,6 @@ export const SANDBOX_CARDS: readonly SettingEntry[] = [
             t(`sandbox.words.landFinishedWorkAutomatically`),
             t(`sandbox.words.saveVersionAcceptedWork`),
             t(`sandbox.agentFinishedWork.followOrigin`),
-            t(`sandbox.agentFinishedWork.archiveFinishedAgents`),
             t(`sandbox.search.agentFinishedWork`),
         ],
     },
@@ -533,8 +532,9 @@ export const SANDBOX_CARDS: readonly SettingEntry[] = [
         terms: () => [useCaseTitle(`payments`), t(`sandbox.guardrails.cap.title`), t(`sandbox.search.guardrailsMoney`)],
     },
 
-    // Privacy & safety ▸ Retention: how long each record is kept, then how the audit trail is kept (AuditKeeping.vue,
-    // drawn on this page).
+    // Privacy & safety ▸ Keeping: the periods its Simple side draws, then on its Advanced side what is kept while agents
+    // work and how the audit trail is kept (AuditKeeping.vue, drawn on this page). Landing on either of the last two opens
+    // Advanced.
     {
         id: `retention-periods`,
         slug: `retention`,
@@ -542,19 +542,33 @@ export const SANDBOX_CARDS: readonly SettingEntry[] = [
         terms: () => [
             t(`sandbox.retention.transcripts`),
             t(`sandbox.retention.restorePoints`),
+            t(`sandbox.retention.finishedAgents`),
+            t(`sandbox.search.retentionPeriods`),
+        ],
+    },
+    {
+        id: `retention-working`,
+        slug: `retention`,
+        title: () => t(`sandbox.retention.working`),
+        terms: () => [
+            t(`sandbox.retention.heldCheckouts`),
             t(`sandbox.retention.privacyVault`),
             t(`sandbox.retention.caches`),
             t(`sandbox.retention.rawOutput`),
-            t(`sandbox.retention.audit`),
-            t(`sandbox.search.retentionPeriods`),
+            t(`sandbox.search.retentionWorking`),
         ],
     },
     {
         id: `retention-audit`,
         slug: `retention`,
         title: () => t(`sandbox.retention.auditKeeping`),
-        terms: () => [t(`sandbox.sandboxAudit.readsTitle`), t(`sandbox.sandboxAudit.forwardTitle`), t(`sandbox.search.retentionAudit`)],
+        terms: () => [
+            t(`sandbox.retention.audit`),
+            t(`sandbox.sandboxAudit.readsTitle`),
+            t(`sandbox.sandboxAudit.forwardTitle`),
+            t(`sandbox.search.retentionAudit`),
+        ],
     },
 
-    // Activity and its Audit log are records, read and never set: found by their pages' names alone.
+    // Records (Activity, the audit log, Usage) are read and never set: found by their pages' names alone.
 ];

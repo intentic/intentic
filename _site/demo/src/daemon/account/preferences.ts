@@ -3,20 +3,24 @@ import type { SandboxHandlerInput, SandboxHandlerOutput } from "@intentic/sandbo
 import { AI_LITERACY_TEXT } from "@intentic/sandbox-contract/schemas/ai-literacy";
 import type { GitPerson, RepoChecksList } from "@intentic/sandbox-contract/schemas/settings";
 import { refuse } from "@intentic/contract-serve";
-import { DEFAULT_SANDBOX_MODE, effectiveAudience } from "@intentic/sandbox-contract/schemas/sandbox-mode";
+import { audienceOfMode, DEFAULT_SANDBOX_MODE } from "@intentic/sandbox-contract/schemas/sandbox-mode";
 import { deskEdition, demoQuiet } from "../../mode";
 import { DEMO_USER } from "../../platform";
 import { DEMO_REPO_CHECKS, DEMO_SAFETY_POLICY, DEMO_SETTINGS, DEMO_SYSTEM_PROMPT } from "./settings";
 import { STARTED_AT } from "../board/roster";
 
 // The sandbox's records a settings control writes, held for this page load the way the daemon holds them on disk: the
-// settings file, its clock, each member's own answers (the words they are shown, the AI notice they confirmed), the
-// repositories' adopted checks and the safety policy. A write is in the next read until a reload.
+// settings file, its clock, each member's own answers (the AI notice they confirmed), the repositories' adopted checks
+// and the safety policy. A write is in the next read until a reload.
 
 type Settings = SandboxHandlerOutput<`settings`, `get`>;
 
 // The desk recording's sandbox runs hands-off, as a desk reader's would: it lands and saves by itself, and speaks plain words.
-let settingsNow: Settings = deskEdition ? { ...DEMO_SETTINGS, mode: `hands-off` } : DEMO_SETTINGS;
+// The code recording's starts hands-off too when plain words wait under the bare key before boot, which is how an
+// accessibility run (e2e accessibility/demo.spec.ts) reads a page in them: the words are the mode's, so the mode is
+// what it asks for. A switch made on the Overview lasts until a reload, like every other write here.
+const handsOffBefore = !deskEdition && window.localStorage.getItem(`ui-audience`) === `maker`;
+let settingsNow: Settings = deskEdition || handsOffBefore ? { ...DEMO_SETTINGS, mode: `hands-off` } : DEMO_SETTINGS;
 export const currentSettings = (): Settings => settingsNow;
 export const writeSettings = (settings: Settings): void => {
     settingsNow = settings;
@@ -32,33 +36,11 @@ export const adoptTimezone = ({ timezone }: SandboxHandlerInput<`settings`, `ado
     return { timezone, adopted: true };
 };
 
-// The demo's one reader: their own choice of words, if they made one, over what the sandbox's mode speaks, as the
-// daemon's settings/audience.routes.ts answers. An offer is never taken, as the daemon declines every one. Plain words
-// this browser holds on the code recording, whose sandbox runs hands-on, can only have been chosen (Appearance, or an
-// accessibility run writing them before boot), so they stand in for a choice kept on an earlier visit; any other copy
-// is only what last painted, and the desk recording's sandbox speaks plain words by itself.
-type Words = SandboxHandlerOutput<`settings`, `audience`>[`override`];
-let override: Words = !deskEdition && window.localStorage.getItem(`ui-audience`) === `maker` ? `maker` : undefined;
-const spoken = (): SandboxHandlerOutput<`settings`, `audience`> => {
-    const mode = settingsNow.mode ?? DEFAULT_SANDBOX_MODE;
-    const words: SandboxHandlerOutput<`settings`, `audience`> = { audience: effectiveAudience(mode, override), mode };
-    if (override !== undefined) {
-        words.override = override;
-    }
-    return words;
-};
-export const readAudience = (): SandboxHandlerOutput<`settings`, `audience`> => spoken();
-export const answerAudience = (answer: SandboxHandlerInput<`settings`, `setAudience`>): SandboxHandlerOutput<`settings`, `setAudience`> => {
-    if (answer.offer !== true) {
-        override = answer.audience ?? undefined;
-    }
-    const { audience, override: kept } = spoken();
-    const state: SandboxHandlerOutput<`settings`, `setAudience`> = { audience: audience ?? `developer`, adopted: answer.offer !== true };
-    if (kept !== undefined) {
-        state.override = kept;
-    }
-    return state;
-};
+// The words the sandbox's mode speaks, as the daemon's settings/audience.routes.ts answers them; a choice an older editor
+// sends is never kept, as there.
+const spokenMode = (): NonNullable<Settings[`mode`]> => settingsNow.mode ?? DEFAULT_SANDBOX_MODE;
+export const readAudience = (): SandboxHandlerOutput<`settings`, `audience`> => ({ audience: audienceOfMode(spokenMode()), mode: spokenMode() });
+export const answerAudience = (): SandboxHandlerOutput<`settings`, `setAudience`> => ({ audience: audienceOfMode(spokenMode()), adopted: false });
 
 // The demo's one reader is the sandbox's owner, so the daemon offers them the connected GitHub account's identity
 // (its noreply address) until they set their own; a press keeps what they chose until a reload.

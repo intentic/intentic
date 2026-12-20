@@ -27,7 +27,7 @@ const refuseUnlessPeople = (context: OrpcContext, id: string): void => {
         throw new ORPCError("FORBIDDEN", { message: "only someone who runs people and access decides who sees which folders" });
     }
     if (identity.tier !== "owner" && identity.tier !== "maintainer" && identity.areas?.includes(id) === true) {
-        throw new ORPCError("FORBIDDEN", { message: `"${id}" is an area you are fenced to: the owner or someone with Full access changes it` });
+        throw new ORPCError("FORBIDDEN", { message: `"${id}" holds the folders you are kept to: the owner or someone with Full access changes it` });
     }
 };
 

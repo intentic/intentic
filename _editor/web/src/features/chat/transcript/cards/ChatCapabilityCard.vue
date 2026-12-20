@@ -21,7 +21,7 @@ const card = computed(() => props.message.capabilityOffer!);
 
 const router = useRouter();
 const setupAt = (entry: string): string => here(page.capabilities(entry));
-// Connect both un-parks the turn and opens the Capabilities page at this card; the press holds for the answer only.
+// Connect both un-parks the turn and opens the Connections page at this card; the press holds for the answer only.
 const connect = async (): Promise<void> => {
     navigateInApp(router, setupAt(card.value.offer.entry));
     await props.reply({ kind: `capability_offer`, connect: true });

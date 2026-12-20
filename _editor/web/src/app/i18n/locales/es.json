@@ -12,7 +12,7 @@
             "off": "Desactivado",
             "chat": "Chat",
             "run": "Ejecutar",
-            "home": "Solo espacio propio",
+            "home": "Solo asistente",
             "files": "Archivos",
             "none": "Ninguno",
             "read": "Leer",
@@ -270,7 +270,7 @@
             "handOverConfirm": "Ceder",
             "handOverConnected": "Conectados ahora",
             "handOverFailed": "No se pudo ceder.",
-            "handOverHeader": "Ceder esta sesión",
+            "handOverHeader": "Ceder esta conversación",
             "handingOver": "Pasando {name} a {to}",
             "needsMaintainer": "Requiere responsable",
             "noBranchToReview": "Este agente no tiene ninguna rama que revisar.",
@@ -406,7 +406,7 @@
             "appliesWhatAgentWritten": "Aplica lo que el agente ha escrito hasta ahora",
             "archive": "Archivar",
             "branchDiffConversationKept": "La rama, el diff y la conversación se conservan",
-            "claim": "Reclamar esta sesión",
+            "claim": "Reclamar esta conversación",
             "dropsAgentsBranchWorktree": "Elimina la rama y el worktree de este agente",
             "finishedTurnsLandInto": "Los turnos terminados se integran solos en tu espacio de trabajo. «Retener» mantiene el trabajo futuro de este agente en su rama hasta que pulses «Integrar ahora».",
             "handOver": "Ceder…",
@@ -414,7 +414,7 @@
             "holdingFinishedWorkWaits": "Reteniendo: el trabajo terminado espera en la rama de este agente. Vuelve a integrar al terminar el turno.",
             "landAutomatically": "Integrar automáticamente",
             "putsBackOnBoard": "Lo devuelve al tablero",
-            "takeOver": "Asumir esta sesión",
+            "takeOver": "Asumir esta conversación",
             "takeOverHint": "Pertenece a {name}; un mantenedor puede hacerla suya",
             "tryLandAgain": "Volver a integrar",
             "landsIfConflictsGone": "Integra si ya no hay conflictos",
@@ -564,7 +564,7 @@
             "loopExhausted": "Sin iteraciones restantes tras {iteration}",
             "loopStalled": "Atascado tras {iteration}, nada cambió",
             "loopOverspent": "Alcanzó el límite de gasto tras {iteration}",
-            "loopUnpriced": "Detenido tras {iteration}: su runtime no informa de ningún coste con el que aplicar el límite",
+            "loopUnpriced": "Detenido tras {iteration}: su motor no informa de ningún coste con el que aplicar el límite",
             "loopStopped": "Bucle detenido tras {iteration}",
             "loopFailed": "El bucle falló tras {iteration}",
             "minutes": "{minutes} min",
@@ -601,8 +601,8 @@
             "ignoreOuterSpaces": "Buscar sin los espacios de los extremos",
             "leaveArchive": "Salir del archivo",
             "mine": "Mías",
-            "mineOff": "Las sesiones de todos",
-            "mineOnly": "Solo las sesiones que te pertenecen, en cada carril",
+            "mineOff": "Las conversaciones de todos",
+            "mineOnly": "Solo las conversaciones que te pertenecen, en cada carril",
             "more": "más",
             "noAgentMentions": "Ningún agente menciona «",
             "noAgentYoursMentions": "Ningún agente tuyo menciona «{trim}». Esto busca en los títulos y en lo que dijo cada parte en el chat.",
@@ -615,7 +615,7 @@
             "nothingArchivedYetFinished": "Todavía no hay nada archivado. Los agentes terminados llegan aquí solos tras unos días tranquilos.",
             "nothingNeedsRightNow": "Ahora mismo no te necesita nada.",
             "nothingWrittenToWorkspace": "No se escribe nada en tu espacio de trabajo si no sale bien. Puedes detener el turno en cualquier momento.",
-            "onlyOwnedBy": "Solo las sesiones de {name}, en todos los carriles",
+            "onlyOwnedBy": "Solo las conversaciones de {name}, en todos los carriles",
             "openArchive": "Abrir el archivo ({archiveSize})",
             "reviewMyChanges": "Revisa mis cambios",
             "reviewMyUncommittedChanges": "Revisa mis cambios sin commit y señala cualquier cosa arriesgada antes de que haga commit.",
@@ -628,7 +628,7 @@
             "relandConfirmBody": "{agent}: los archivos quitados después de que entrara su trabajo se vuelven a poner, tal como están en su rama.",
             "thoseExactCapitals": "» con esas mayúsculas exactas.",
             "undoArchive": "Deshacer archivar",
-            "whoseSessions": "De quién son las sesiones",
+            "whoseSessions": "De quién son las conversaciones",
             "willStartTurn": "{agent} empezará un turno: rebasa su rama sobre tu espacio de trabajo actual, resuelve el conflicto en su propio worktree e integra el resultado cuando termine.",
             "workTheyAlreadyLanded": "El trabajo que ya integraron se queda en tu espacio de trabajo. Solo se pierde lo que nunca salió de sus ramas. Los agentes que siguen en el tablero no se tocan.",
             "archiveFamily": "¿Archivar {title} y su {count} subagente? | ¿Archivar {title} y sus {count} subagentes?",
@@ -693,7 +693,7 @@
             "role": {
                 "languageServer": "servidores de lenguaje",
                 "searchEngine": "búsqueda",
-                "agentRuntime": "entornos de agentes",
+                "agentRuntime": "motores de agente",
                 "browser": "navegadores",
                 "git": "git",
                 "translator": "traductores",
@@ -944,7 +944,7 @@
             "stepWaiting": "Paso en espera",
             "steps": "{done}/{count} pasos",
             "stop": "Detener ejecución",
-            "stopWorkflowRun": "Detener esta ejecución de flujo de trabajo"
+            "stopWorkflowRun": "Detener esta cadena de pasos"
         },
         "keepWarm": {
             "everything": "todo lo que ya ha leído",
@@ -1124,7 +1124,7 @@
             "openIn": "Abrir en {name}",
             "openInItsSandbox": "Abrir en su sandbox",
             "stopAll": "Detener todo",
-            "stopAllHint": "Su turno, sus workflows y cada agente por debajo",
+            "stopAllHint": "Su turno, sus fan-outs y cada agente por debajo",
             "stopWatchingCount": "Dejar de vigilar ({count})"
         },
         "synthesizeSessions": {
@@ -1192,7 +1192,7 @@
             }
         },
         "sessionKind": {
-            "home": "Conversación principal",
+            "home": "Tu asistente",
             "automation": "Automatización · {source}",
             "fixer": "Arreglando las comprobaciones de main",
             "extension": "Ejecución de extensión · {extension}",
@@ -1238,27 +1238,27 @@
         },
         "autoApprove": {
             "mark": "Aprobar todo automáticamente",
-            "markSelected": "Aprobar automáticamente las sesiones seleccionadas ({count})",
+            "markSelected": "Aprobar automáticamente las conversaciones seleccionadas ({count})",
             "markHint": "No volver a pedirte permiso aquí ni en sus subagentes, incluidas tus reglas estrictas",
             "unmark": "Dejar de aprobar automáticamente",
-            "unmarkSelected": "Dejar de aprobar automáticamente las sesiones seleccionadas ({count})",
+            "unmarkSelected": "Dejar de aprobar automáticamente las conversaciones seleccionadas ({count})",
             "unmarkHint": "Sus solicitudes de permiso vuelven a esperarte",
-            "inheritedHint": "Ya se aprueba automáticamente por la sesión que la inició",
-            "ownTip": "Aprueba automáticamente cada permiso, incluidas tus reglas estrictas. Quítalo desde el menú de esta sesión.",
-            "inheritedTip": "Aprueba automáticamente cada permiso, porque la sesión que la inició lo hace.",
+            "inheritedHint": "Ya se aprueba automáticamente por la conversación que la inició",
+            "ownTip": "Aprueba automáticamente cada permiso, incluidas tus reglas estrictas. Quítalo desde el menú de esta conversación.",
+            "inheritedTip": "Aprueba automáticamente cada permiso, porque la conversación que la inició lo hace.",
             "label": "Aprobación automática",
             "failed": "No se pudo cambiar la aprobación automática"
         },
         "familyStop": {
             "workflowCounts": "{working} trabajando · {calls} iniciados",
-            "workflowTip": "Ejecución de workflow",
+            "workflowTip": "Fan-out",
             "workflowNote": "Inicia el siguiente agente solo",
-            "stop": "Detener workflow",
+            "stop": "Detener fan-out",
             "stopNote": "Sus agentes también se detienen",
             "stopping": "Deteniendo todo lo que inició «{title}»",
-            "stoppingRun": "Deteniendo el workflow {name}",
+            "stoppingRun": "Deteniendo el fan-out {name}",
             "agents": "{count} agente | {count} agentes",
-            "runs": "{count} workflow | {count} workflows",
+            "runs": "{count} fan-out | {count} fan-outs",
             "stopped": "Detenido: {what}",
             "nothing": "Ya no quedaba nada en marcha",
             "failed": "No se pudo detener"
@@ -1738,7 +1738,7 @@
             "ownBrowser": "Permite al agente {grants} en tu {browser}, en los sitios que le permitas en la extensión",
             "ownPhone": "Permite al agente {grants} en tu teléfono Android, en las apps que permitas en el teléfono",
             "privileged": "Privilegiado",
-            "provision": "Permite al agente crear sandboxes en tu cuenta de intentic, preguntándote en el chat cada vez. Los que cree sobreviven a esta conexión",
+            "provision": "Permite al agente crear sandboxes en tu cuenta, preguntándote en el chat cada vez. Los que cree sobreviven a esta conexión",
             "delegate": "Permite al agente pasar tareas a otro de tus sandboxes, que las ejecuta con su propio rol, aprobaciones y límites",
             "delegateTo": "Permite al agente pasar tareas al sandbox de {to}, que las ejecuta con su propio rol, aprobaciones y límites",
             "registersMcpServerAgent": "Registra un servidor MCP al que el agente se conecta en el siguiente turno",
@@ -2776,9 +2776,9 @@
                     "scopes": "Inicia, sigue y detiene las tareas que pasa, y lee lo que informan. Nada más de ese sandbox: ni sus archivos, ni sus otras conversaciones, ni sus ajustes",
                     "steps": {
                         "0": "Elige arriba el otro sandbox, con qué rol trabajan sus tareas, si cada una te espera allí y cuántos turnos por hora puede iniciar.",
-                        "1": "`Vincular` crea el vínculo allí con tu propia sesión y lo añade aquí: nada que copiar.",
+                        "1": "`Añadir contacto` lo crea allí con tu propia sesión y lo añade aquí: nada que copiar.",
                         "2": "Se ofrece para un sandbox que posees o mantienes. El sandbox de otra persona se añade por su dirección en `Mensajes` → `Añadir contacto`; para uno anterior, su propietario crea allí un token de vínculo, y su dirección y su token van en Avanzado.",
-                        "3": "Revoca el vínculo allí; las tareas dejan de llegarle en cuanto lo haces."
+                        "3": "Quita el contacto allí; las tareas dejan de llegarle en cuanto lo haces."
                     }
                 },
                 "fields": {
@@ -2797,13 +2797,13 @@
             },
             "identity": {
                 "name": "Identidad",
-                "description": "Un correo del que nacen todas las cuentas.",
-                "hint": "Tú inicias sesión una vez en el correo; el agente inicia sesión en todo lo que nace de él.",
+                "description": "Un correo, con cada inicio de sesión hecho desde él agrupado debajo.",
+                "hint": "Inicias sesión en el correo una vez; el agente inicia sesión en los sitios desde él.",
                 "guide": {
                     "steps": {
                         "0": "Mejor una dirección dedicada que la personal.",
                         "1": "Después de añadirla, abre `Log in` e inicia sesión tú mismo en el proveedor.",
-                        "2": "Añade cuentas de plataformas bajo ella, o deja que el agente las abra."
+                        "2": "Añade debajo los inicios de sesión de los sitios, o deja que el agente se registre en ellos."
                     }
                 },
                 "fields": {
@@ -2811,7 +2811,7 @@
                         "label": "Dirección de correo"
                     },
                     "exit": {
-                        "hint": "Una salida Geo conectada: todas las cuentas de esta identidad navegan desde ese país.",
+                        "hint": "Una salida geográfica conectada: cada inicio de sesión bajo esta identidad navega desde ese país.",
                         "label": "Navegar a través de",
                         "placeholder": "La dirección propia de este sandbox"
                     },
@@ -2826,7 +2826,7 @@
                     },
                     "openAccounts": {
                         "hint": "El registro automatizado va contra las condiciones de muchas plataformas: tú decides.",
-                        "label": "Puede abrir cuentas por su cuenta"
+                        "label": "Puede registrarse en sitios por su cuenta"
                     },
                     "password": {
                         "hint": "La mayoría lo deja vacío e inicia sesión por sí misma.",
@@ -2851,7 +2851,7 @@
                         "label": "Clave de API"
                     },
                     "harness": {
-                        "hint": "En qué perfil de arnés se ejecutan sus turnos, como JSON: profile (strong, standard o lean) para todos los modelos, y models con el id exacto del modelo como clave para uno solo. Vacío lo deja al sandbox: Ligero para un servidor en tu propia máquina o red, Estándar si no.",
+                        "hint": "Cómo se ejecutan sus turnos, como JSON: profile (strong, standard o lean) para todos los modelos, y models con el id exacto del modelo como clave para uno solo. Vacío lo deja al sandbox: Ligero para un servidor en tu propia máquina o red, Estándar si no.",
                         "label": "Se ejecuta como"
                     },
                     "baseUrl": {
@@ -3102,8 +3102,8 @@
         },
         "linkPairing": {
             "title": "Vincular con uno de tus sandboxes",
-            "explain": "Elige el sandbox que recibirá las tareas y decide qué pueden hacer allí. Este editor tiene la sesión iniciada en ambos, así que crea el vínculo en el otro lado y lo añade aquí: nada que copiar, y nada pasa por los servidores de intentic.",
-            "noOthers": "Aún no tienes otro sandbox con el que vincular. Crea uno desde tu cuenta o con la tarjeta Flota de sandboxes.",
+            "explain": "Elige el sandbox que recibirá las tareas y decide qué pueden hacer allí. Este editor tiene la sesión iniciada en ambos, así que crea el contacto en el otro lado y lo añade aquí: nada que copiar, y nada pasa por los servidores de intentic.",
+            "noOthers": "Aún no tienes otro sandbox que añadir como contacto. Crea uno desde tu cuenta o con la tarjeta Flota de sandboxes.",
             "which": "Sandbox",
             "pickOne": "Elige un sandbox",
             "role": "Sus tareas usan",
@@ -3115,12 +3115,12 @@
             "shareRecordsHint": "Deja que este sandbox lea las conversaciones, las transcripciones, los logs y los diagnósticos de aquel sin iniciar allí un turno. Solo lectura; las conversaciones privadas siguen siendo privadas.",
             "operate": "Dejar que este sandbox lo opere",
             "operateHint": "Deja que este sandbox ejecute comandos y lea y escriba archivos allí, como haces tú en el terminal de aquel sandbox: como root, o en la jaula que reciben sus terminales mientras sus conversaciones pueden ser privadas. Cada llamada queda registrada allí.",
-            "pair": "Vincular",
-            "paired": "Vinculado con {name}.",
+            "pair": "Añadir contacto",
+            "paired": "{name} ya es un contacto.",
             "pairedContact": "{name} ya es un contacto de esta sandbox, con estas condiciones como permisos: lo encontrarás en la pestaña Mensajes. No hace falta una tarjeta de vínculo.",
             "thisSandbox": "este sandbox",
-            "tooOld": "{name} ejecuta un sandbox demasiado antiguo para los vínculos. Actualízalo y vuelve a vincular.",
-            "couldntPair": "No se pudo crear el vínculo en {name}.",
+            "tooOld": "{name} ejecuta un sandbox demasiado antiguo para los contactos. Actualízalo y vuelve a añadirlo.",
+            "couldntPair": "No se pudo crear el contacto en {name}.",
             "couldntReadRoles": "No se pudieron leer los roles de ese sandbox.",
             "cloud": "nube de Intentic",
             "awake": "activo",
@@ -4145,7 +4145,7 @@
             "allowOnceHint": "Solo esta llamada",
             "allowMore": "Más formas de permitir",
             "allowEverything": "Permitir todo en esta conversación",
-            "allowEverythingHint": "Se deshace en Needs you → Permitido · las reglas estrictas siguen preguntando",
+            "allowEverythingHint": "Se deshace en Acceso ▸ Permitido · las reglas estrictas siguen preguntando",
             "approversOnly": "Solo aprobadores",
             "collapseMessage": "Plegar el mensaje",
             "connect": "Conectar {name}",
@@ -4188,7 +4188,7 @@
             "fastByDefault": "Se ejecutó en velocidad rápida: esta cuenta tiene el modo rápido activado por defecto.",
             "fastCooldown": "La velocidad rápida está limitada ahora mismo: los turnos van a velocidad estándar hasta que se restablezca.",
             "fastDisabledByEnv": "El entorno de este sandbox desactiva la velocidad rápida.",
-            "fastHarnessDeclined": "El harness rechazó la solicitud de velocidad rápida.",
+            "fastHarnessDeclined": "El motor rechazó la solicitud de velocidad rápida.",
             "fastModelNotAllowed": "Este modelo no ofrece velocidad rápida.",
             "fastNeedsExtraUsage": "La velocidad rápida requiere tener activado el uso adicional en esta cuenta.",
             "fastNeedsPaidPlan": "La velocidad rápida requiere un plan de pago.",
@@ -4464,18 +4464,18 @@
             "branching": "{steps}, con ramificaciones",
             "handToOtherSessions": "Pasarlo a otras sesiones",
             "inLine": "{steps} en línea",
-            "installWorkflows": "Instala Workflows para crear bucles y workflows",
+            "installWorkflows": "Instala Workflows para crear bucles y cadenas de pasos",
             "justChat": "Solo este chat",
             "loop": "bucle",
-            "manageLoopsWorkflows": "Gestionar bucles y flujos de trabajo",
-            "nothingSavedExplained": "Todavía no hay nada guardado. Un {loop} envía tu mensaje una y otra vez: arreglar, comprobar, arreglar, hasta que algo que puedas enunciar sea cierto. Un {workflow} lo pasa a un diseño de varias sesiones en vez de a este chat.",
+            "manageLoopsWorkflows": "Gestionar bucles y cadenas de pasos",
+            "nothingSavedExplained": "Todavía no hay nada guardado. Un {loop} envía tu mensaje una y otra vez: arreglar, comprobar, arreglar, hasta que algo que puedas enunciar sea cierto. Una {workflow} lo pasa a varias sesiones, una tras otra, en vez de a este chat.",
             "onPinned": "en {pinned}",
             "repeatHereUntilDone": "Repetirlo aquí, hasta que esté hecho",
             "sendOnceOrdinaryMessage": "Enviar una vez, como un mensaje normal.",
             "setOneUp": "Crear uno",
             "stepCount": "{count} paso | {count} pasos",
-            "turnOnWorkflows": "Activa Workflows para crear bucles y workflows",
-            "workflow": "flujo de trabajo"
+            "turnOnWorkflows": "Activa Workflows para crear bucles y cadenas de pasos",
+            "workflow": "cadena de pasos"
         },
         "chatShotViewer": {
             "filmstrip": "Todas las imágenes de esta conversación"
@@ -4530,7 +4530,7 @@
             "whenceBase": "El prompt al que se añade todo lo demás, elegido en los ajustes de agente de tu sandbox.",
             "whenceGuidance": "Añadido por Intentic a cada turno que se ejecuta aquí.",
             "whenceMemory": "De los archivos AGENTS.md de tu espacio de trabajo.",
-            "whenceOpaque": "Este runtime conserva su propio prompt y solo acepta añadidos, así que aquí no hay nada que leer.",
+            "whenceOpaque": "Este motor conserva su propio prompt y solo acepta añadidos, así que aquí no hay nada que leer.",
             "whenceTrimmed": "Puesto en lugar del prompt habitual: la ventana de contexto de este modelo es demasiado pequeña para contenerlo.",
             "whenceRole": "Enviado porque este chat actúa como alguien en concreto.",
             "promptHeading": "Prompt del sistema",
@@ -4553,7 +4553,7 @@
             "keepsAttention": "Siguen en el tablero",
             "keepsFinished": "Quedan en chats anteriores",
             "openBeside": "Abrir al lado",
-            "openWorkflowRun": "Abrir la ejecución del flujo de trabajo {name}",
+            "openWorkflowRun": "Abrir la cadena de pasos {name}",
             "otherSandbox": "Otro sandbox",
             "runsIn": "Se ejecuta en {sandbox}",
             "sandbox": "Sandbox",
@@ -4790,7 +4790,7 @@
         "composerMore": {
             "howMuchMayDo": "Cuánto puede hacer antes de preguntar.",
             "landsInTranscriptNo": "Aterriza en la transcripción, sin respuesta.",
-            "loopRunWorkflow": "Ponlo en bucle, o ejecuta un flujo de trabajo.",
+            "loopRunWorkflow": "Ponlo en bucle, o ejecuta una cadena de pasos.",
             "oneRolesAccountsOnly": "Solo las cuentas de un rol.",
             "whereRunsFixedNote": "Fijado por su primer mensaje.",
             "whereRunsNote": "En qué ordenador se ejecuta su agente.",
@@ -4895,7 +4895,7 @@
             "connectToDiscoverModels": "Conecta una cuenta para descubrir modelos disponibles",
             "noModelsMatch": "Ningún modelo coincide.",
             "notConnected": "sin conectar",
-            "runtime": "Entorno",
+            "runtime": "Motor",
             "older": "anterior",
             "olderThan": "versión anterior, {newer} es más reciente",
             "searchAllProviders": "Buscar en todos los proveedores",
@@ -5147,22 +5147,22 @@
             "loopNamed": "Bucle: {name}",
             "loopNotStarted": "No se pudo iniciar el bucle.",
             "loopNotStopped": "No se pudo detener el bucle.",
-            "loopOrWorkflow": "Bucle o flujo",
+            "loopOrWorkflow": "Bucle o cadena de pasos",
             "loopStarted": "Bucle {name} iniciado",
             "loopStopped": "El bucle se detiene tras su ronda actual",
             "messageIsRequest": "El mensaje es la petición",
             "repeatsUntilMet": "Se repite hasta la meta",
             "roundFinishesFirst": "La ronda termina antes",
-            "runMessageThrough": "Ejecutar este mensaje a través de un bucle o un flujo de trabajo",
+            "runMessageThrough": "Ejecutar este mensaje a través de un bucle o una cadena de pasos",
             "runThrough": "Pasar por",
             "startingLoop": "Iniciando el bucle {name}",
-            "startingWorkflow": "Iniciando el flujo de trabajo {name}",
+            "startingWorkflow": "Iniciando la cadena de pasos {name}",
             "stopLooping": "Parar el bucle",
             "stoppingLoop": "Deteniendo el bucle",
-            "workflow": "Flujo de trabajo",
-            "workflowNamed": "Flujo de trabajo: {name}",
-            "workflowNotStarted": "No se pudo iniciar el flujo de trabajo.",
-            "workflowStarted": "Flujo de trabajo {name} iniciado"
+            "workflow": "Cadena de pasos",
+            "workflowNamed": "Cadena de pasos: {name}",
+            "workflowNotStarted": "No se pudo iniciar la cadena de pasos.",
+            "workflowStarted": "Cadena de pasos {name} iniciada"
         },
         "composerVoice": {
             "failed": "No se pudo transcribir eso, inténtalo de nuevo.",
@@ -5747,7 +5747,7 @@
             "startFresh": "Empezar de nuevo",
             "clear": "Borrar historial…",
             "waitForReply": "Espera primero a que termine la respuesta.",
-            "busy": "Tu conversación de inicio está trabajando ahora: espera a que termine o detenla primero.",
+            "busy": "Tu asistente está trabajando ahora: espera a que termine o detenlo primero.",
             "failed": "No se pudo contactar con el sandbox. Vuelve a intentarlo.",
             "confirmHeader": "¿Borrar el historial de este chat?",
             "confirmBody": "Se borran todos los mensajes de aquí y los puntos a los que volver. No se toca nada de lo que ya integró o confirmó con commit, y sus subagentes se conservan. No se puede deshacer.",
@@ -5984,13 +5984,6 @@
                 "waitingSecond": "Esperando a una segunda persona con acceso total",
                 "approveAsk": "{name} pide abrir la conversación de {author} sin preguntar."
             }
-        },
-        "handsOffOffer": {
-            "line": "¿Quieres que el trabajo terminado como este se incorpore solo?",
-            "notNow": "Ahora no",
-            "tipNote": "Incorpora, guarda y respalda",
-            "tipTitle": "Automático",
-            "yes": "Que se encargue el sandbox"
         },
         "wayOut": {
             "workspace": "Esta copia del espacio de trabajo no se puede preparar, así que volver a intentarlo aquí falla de la misma manera.",
@@ -7419,9 +7412,9 @@
         },
         "agentCodeSearch": {
             "codeSearch": "Búsqueda de código",
-            "projectMap": "Mapa del proyecto",
+            "projectMap": "Esquema del proyecto",
             "provideProjectStructureOverview": "Dar a las conversaciones nuevas una visión general de la estructura del proyecto.",
-            "withMap": "Con mapa"
+            "withMap": "Con esquema"
         },
         "agentCommandOutput": {
             "cleanCommandOutput": "Limpiar la salida de comandos",
@@ -7445,20 +7438,12 @@
         },
         "agentFinishedWork": {
             "applyCompletedWorkDirectly": "Aplicar el trabajo terminado directamente al espacio de trabajo como cambios sin commit.",
-            "heldCheckout": "Liberar espacio de agentes inactivos",
-            "heldCheckoutNote": "Trabajo guardado; archivos al continuar.",
-            "held14Days": "14 días",
-            "archiveFinishedAgents": "Archivar los agentes terminados",
-            "archiveKeepsHistory": "Libera sus worktrees; el historial se guarda hasta que se borre en {retention}.",
             "commitWhatEachLanded": "Hacer commit de lo que cambió cada agente integrado, con un asunto escrito para él, y de tus propias ediciones antes de que empiece el siguiente agente.",
             "finishedWork": "Trabajo terminado",
             "followOrigin": "Mantenerse al día con el remoto",
             "followOriginNote": "Cada pocos minutos, traer e integrar lo que otros subieron; se omiten repos con conflictos o archivos sin commit. No se sube nada.",
             "backUpSaved": "Respaldar cada versión guardada",
             "backUpSavedNote": "Copiar cada versión guardada adonde vive el proyecto en línea, como GitHub.",
-            "n1Day": "1 día",
-            "n1Week": "1 semana",
-            "n3Days": "3 días",
             "backupDestination": "Adónde van las copias",
             "destinationBranch": "Rama seguida",
             "destinationPullRequest": "Pull request",
@@ -7612,10 +7597,10 @@
             "chatModel": "Se abre con el modelo de tu chat",
             "thenMore": "{first} +{count}",
             "weekSpend": "Esta semana: {count} turno · {cost} | Esta semana: {count} turnos · {cost}",
-            "setups": "Configuraciones de modelos",
-            "newSetup": "Nueva configuración",
-            "setupN": "Configuración {n}",
-            "setupName": "Nombre de la configuración",
+            "setups": "Escalera de modelos",
+            "newSetup": "Nuevo peldaño",
+            "setupN": "Peldaño {n}",
+            "setupName": "Nombre del peldaño",
             "presets": {
                 "low": "Bajo",
                 "medium": "Medio",
@@ -7630,16 +7615,16 @@
             "addModelTo": "Añadir un modelo a {name}",
             "rename": "Cambiar nombre",
             "useSuggested": "Usar los modelos sugeridos",
-            "deleteSetup": "Eliminar configuración",
+            "deleteSetup": "Eliminar peldaño",
             "deleteNote": "Sus tareas vuelven a Sin asignar.",
             "jobsOn": "Tareas en {name}",
             "dropJobsHere": "Arrastra una tarea aquí",
-            "dropForNew": "Suelta aquí para una configuración nueva",
-            "chipHint": "Arrástrala a otra configuración, o púlsala para ver opciones",
+            "dropForNew": "Suelta aquí para un peldaño nuevo",
+            "chipHint": "Arrástrala a otro peldaño, o púlsala para ver opciones",
             "noModelsYet": "Aún no hay modelos",
             "notAssigned": "Sin asignar",
-            "placeSuggested": "Colocar en las configuraciones sugeridas",
-            "dropToUnassign": "Suelta una tarea aquí para quitarla de su configuración",
+            "placeSuggested": "Colocar en los peldaños sugeridos",
+            "dropToUnassign": "Suelta una tarea aquí para quitarla de su peldaño",
             "suggestedFor": "{name} (sugerida)",
             "startsEmpty": "Empieza sin modelos",
             "inGuardrails": "en Salvaguardas.",
@@ -7656,12 +7641,12 @@
                 "thenFollows": "Luego sigue a tus cuentas"
             },
             "hint": {
-                "aboutSetups": "Sobre las configuraciones de modelos",
-                "setups": "Cada tarea se ejecuta con los modelos de su configuración: el primero que pueda responder.",
-                "move": "Arrastra una tarea a otra configuración, o púlsala para elegir una.",
+                "aboutSetups": "Sobre la escalera de modelos",
+                "setups": "Cada tarea se ejecuta con los modelos de su peldaño: el primero que pueda responder.",
+                "move": "Arrastra una tarea a otro peldaño, o púlsala para elegir uno.",
                 "presets": "siguen a tus cuentas conectadas hasta que las edites.",
                 "aboutNotAssigned": "Sobre las tareas sin asignar",
-                "notAssigned": "Tareas sin configuración, a la espera de un lugar.",
+                "notAssigned": "Tareas sin peldaño, a la espera de un lugar.",
                 "helpersOff": "Las tareas puntuales quedan desactivadas.",
                 "sessionsOnChat": "Las sesiones se abren con el modelo de tu chat."
             },
@@ -7690,7 +7675,7 @@
             "pickUpInFlight": "Retomar los turnos en vuelo cuando el sandbox se reinicia.",
             "resumeTurnsAfterRestart": "Reanudar los turnos tras un reinicio",
             "stopFailingAutomation": "Detener una automatización que falla",
-            "stopPolicyNote": "Qué pasa con un turno que se detuvo antes de tiempo sin nada que reparar: un runtime colgado, un harness que falló.",
+            "stopPolicyNote": "Qué pasa con un turno que se detuvo antes de tiempo sin nada que reparar: un motor colgado o que falló.",
             "contextContinues": "Seguir pese a un contexto grande",
             "contextContinuesNote": "Cuántas veces seguidas una conversación continúa sola, en una sesión nueva, después de que su turno se detuvo porque su contexto había crecido con trabajo aún pendiente. Con 0 solo se indica en el chat.",
             "contextContinuesLabel": "Sesiones nuevas seguidas",
@@ -7869,7 +7854,7 @@
                 "refused": "no se ejecuta",
                 "tokens": "recibe tokens",
                 "values": "lee datos reales",
-                "watched": "supervisado"
+                "watched": "informado"
             },
             "refusedCount": "{count} rechazada | {count} rechazadas",
             "refusedNote": "No se ha podido ocultar, así que no se ha enviado.",
@@ -7901,11 +7886,11 @@
             "untrusted": "sin confianza",
             "valuesCount": "{count} valor | {count} valores",
             "valuesFound": "{count} valor encontrado | {count} valores encontrados",
-            "watch": "Supervisar",
+            "watch": "Informar",
             "watchNote": "",
-            "watched": "Supervisado",
+            "watched": "Informado",
             "whatItKeeps": "Los proveedores sin confianza reciben tokens como ⟦PERSON_3⟧ en lugar de datos personales; los valores reales se restauran en las respuestas.",
-            "wouldMask": "Enviado tal cual porque la protección solo supervisa.",
+            "wouldMask": "Enviado tal cual porque la protección solo informa.",
             "dictionarySummaryOwn": "{count} lista propia | {count} listas propias",
             "dictionarySummaryOff": "{count} desactivada | {count} desactivadas",
             "dictionaryListOn": "Leer «{list}»",
@@ -8104,7 +8089,7 @@
             "asked2": "Preguntado",
             "declined": "Lo rechazaste",
             "filterDecisionsByCommand": "Filtrar decisiones por comando, motivo, máquina…",
-            "gate": "Puerta:",
+            "gate": "Resultado:",
             "judge": "Juez:",
             "judgeAssessment": "Valoración del juez",
             "noDecisionsMatch": "Ninguna decisión coincide con «{trim}».",
@@ -9468,7 +9453,7 @@
         "previewGuardSection": {
             "title": "Vistas previas",
             "whoCanOpen": "Quién puede abrir las vistas previas",
-            "note": "La bandeja de salida sigue siendo pública. Los miembros inician sesión automáticamente cuando abren una vista previa desde el editor.",
+            "note": "Los archivos compartidos siguen siendo públicos. Los miembros inician sesión automáticamente cuando abren una vista previa desde el editor.",
             "off": "Cualquiera con la dirección",
             "offHint": "Quien tenga la dirección de una vista previa puede abrirla, haya iniciado sesión o no.",
             "panels": "Solo miembros: vistas previas de apps",
@@ -9527,7 +9512,7 @@
                 "lean": "Ligero"
             },
             "what": {
-                "strong": "El arnés entero: instrucciones largas, todas las herramientas, subagentes y navegadores. Para modelos punteros.",
+                "strong": "Todo: instrucciones largas, todas las herramientas, subagentes y navegadores. Para modelos punteros.",
                 "standard": "Instrucciones más cortas y sin búsqueda de herramientas; se quedan todas las herramientas y subagentes. Para modelos abiertos alojados.",
                 "lean": "Quita los subagentes, los navegadores, la mayoría de las herramientas y las instrucciones largas: los modelos pequeños siguen mejor instrucciones cortas y pocas herramientas."
             },
@@ -9880,7 +9865,7 @@
             "writer": "Editor",
             "notReadableRightNow": "No se puede leer ahora mismo.",
             "webhooksLine": "{count} automatización por evento, cada una con su propia URL de webhook y su token. Rótalo o quítala desde su fila en Automatizaciones. | {count} automatizaciones por evento, cada una con su propia URL de webhook y su token. Rótalo o quita una desde su fila en Automatizaciones.",
-            "gatesLine": "{count} flujo de trabajo con puerta, que responde a un pipeline en su propia URL y con su propio token. Se gestiona en el panel de puertas del diseñador de flujos. | {count} flujos de trabajo con puerta, cada uno responde a un pipeline en su propia URL y con su propio token. Se gestionan en el panel de puertas del diseñador de flujos.",
+            "gatesLine": "{count} cadena de pasos con puerta, que responde a un pipeline en su propia URL y con su propio token. Se gestiona en el panel de puertas del diseñador de Workflows. | {count} cadenas de pasos con puerta, cada una responde a un pipeline en su propia URL y con su propio token. Se gestionan en el panel de puertas del diseñador de Workflows.",
             "ciLine": "{count} repositorio conectado a una forja, {hooked} con un webhook que el sandbox registró y firma con un secreto propio del sandbox. El resto se sondea. Detalles en Pipelines. | {count} repositorios conectados a una forja, {hooked} con un webhook que el sandbox registró y firma con un secreto propio del sandbox. El resto se sondean. Detalles en Pipelines.",
             "couldntReadMemberAreas": "No se pudo leer qué puede hacer cada persona, así que no se puede cambiar el acceso de nadie hasta que el sandbox responda.",
             "couldntLoadAccessList": "No se pudo cargar la lista de acceso.",
@@ -9968,10 +9953,10 @@
             "partAllowed": "Permitido",
             "allowedEmpty": "No se permite nada más allá de las reglas",
             "allowedEmptyLine": "Cuando dejas que una conversación vaya más allá de su rol o sus carpetas, o permites algo para toda la sandbox desde una tarjeta, aparece aquí para retirarlo.",
-            "agentsHome": "Solo inicio",
+            "agentsHome": "Solo asistente",
             "homeLands": "Integra su trabajo",
-            "homeLandsNote": "Su conversación de inicio integra y confirma por sí misma lo que acepta, y también pueden integrarlo ellos. Desactivado, espera por ti.",
-            "wordHomeOnly": "Solo inicio",
+            "homeLandsNote": "Su asistente integra y confirma por sí mismo lo que acepta, y también pueden integrarlo ellos. Desactivado, espera por ti.",
+            "wordHomeOnly": "Solo asistente",
             "accessSection": "Acceso",
             "accessCustom": "Personalizado",
             "accessFull": "Acceso total",
@@ -9987,7 +9972,7 @@
             "tipOffNote": "No puede iniciar agentes",
             "tipChatTitle": "Solo roles",
             "tipChatNote": "Los roles de sus carpetas, nada más",
-            "tipHomeTitle": "Una conversación de inicio",
+            "tipHomeTitle": "Un asistente propio",
             "tipHomeNote": "Delega e integra por ellos",
             "tipRunTitle": "Sus propios agentes",
             "tipRunNote": "Tú integras lo que hacen",
@@ -10052,7 +10037,7 @@
             "cleanBuildOutput": "Limpiar resultados de compilación",
             "cleanBuildOutputDetail": "Quita lo que dejaron las compilaciones en checkouts cuya conversación no está ejecutando nada; la próxima compilación lo vuelve a crear.",
             "diskLow": "El disco está casi lleno: {free} libres ({percent} %)",
-            "diskHostLimit": "La unidad de Windows {drive} bajo el motor del sandbox tiene {free} libres",
+            "diskHostLimit": "La unidad de Windows {drive} que guarda el sandbox tiene {free} libres",
             "diskReaped": "se quitaron {bytes} de resultados de compilación de {count} checkout terminado | se quitaron {bytes} de resultados de compilación de {count} checkouts terminados",
             "diskUsing": "{category} es lo que más ocupa ({bytes})",
             "messagesUnread": "{count} conversación sin leer | {count} conversaciones sin leer",
@@ -10202,7 +10187,7 @@
             "restOfWorkspace": "Resto del espacio de trabajo",
             "wholeWorkspace": "Todo el espacio de trabajo",
             "signedOutBrowser": "Navegador sin sesión",
-            "outbox": "Bandeja de salida pública",
+            "outbox": "Archivos compartidos",
             "outboxFiles": "{count} archivo | {count} archivos",
             "port": "Puerto {port}",
             "you": "Tú",
@@ -10260,7 +10245,7 @@
             "reachedInBundle": "{count} de {total} vías de entrada llegan a algo de aquí: {names}"
         },
         "sandboxNav": {
-            "map": "Mapa",
+            "map": "Mapa de acceso",
             "box": "Esta caja",
             "configuration": "Configuración",
             "extensions": "Extensiones",
@@ -10276,6 +10261,7 @@
             "retention": "Conservación",
             "oversight": "Supervisión",
             "activity": "Actividad",
+            "records": "Registros",
             "messages": "Mensajes"
         },
         "sandboxOutdatedNotice": {
@@ -10534,7 +10520,7 @@
             "portsOntoLocalhost": "Puertos a localhost",
             "settingUpInto": "Configurando la sincronización en",
             "settingUpMirror": "Configurando la réplica de puertos…",
-            "settingUpNote": "La primera vez instala el motor de sincronización y reinicia el agente de este equipo, así que puede aparecer como reconectando un momento. Suele tardar uno o dos minutos y continúa aunque salgas de esta página.",
+            "settingUpNote": "La primera vez instala la herramienta de sincronización y reinicia el agente de este equipo, así que puede aparecer como reconectando un momento. Suele tardar uno o dos minutos y continúa aunque salgas de esta página.",
             "syncFilesHere": "Sincronizar archivos aquí"
         },
         "sandboxTooOld": {
@@ -10548,7 +10534,7 @@
             "noAccessTo": "Sin acceso a «{name}»",
             "switchGoogleAccount": "Cambiar de cuenta de Google",
             "emailSignInOff": "{email} no tiene habilitado el acceso a este sandbox mediante un código por correo. Pide al propietario que lo active: esto se resolverá automáticamente cuando lo haga.",
-            "wrongGoogleAccount": "Tienes la sesión de Google iniciada como {presented}, pero tu cuenta de intentic es {account}. Inicia sesión con {account} para abrir este sandbox.",
+            "wrongGoogleAccount": "Tienes la sesión de Google iniciada como {presented}, pero tu cuenta aquí es {account}. Inicia sesión con {account} para abrir este sandbox.",
             "notShared": "Este sandbox pertenece a otra cuenta y no ha compartido el acceso con {presented}. Pide acceso a su propietario: esto desaparece solo en cuanto te lo conceda."
         },
         "sandboxUpdateCard": {
@@ -10902,7 +10888,7 @@
             },
             "engines": {
                 "label": "Motores de agente",
-                "reason": "Versiones instaladas de los entornos de ejecución de los agentes: la que está en uso y la que se guarda para volver atrás. Se gestionan desde la tarjeta Motores de agente."
+                "reason": "Versiones instaladas de los motores de agente: la que está en uso y la que se guarda para volver atrás. Se gestionan desde la tarjeta Motores de agente."
             },
             "indexes": {
                 "label": "Índices de búsqueda",
@@ -11287,7 +11273,7 @@
                     "where": "las cuentas que usan tus agentes"
                 },
                 "public": {
-                    "label": "Bandeja de salida",
+                    "label": "Archivos compartidos",
                     "where": "archivos publicados en la dirección pública del sandbox"
                 },
                 "push": {
@@ -11348,7 +11334,7 @@
                 },
                 "workflows": {
                     "label": "Workflows",
-                    "where": "ejecuciones de workflows con varios agentes"
+                    "where": "cadenas de pasos con varios agentes"
                 },
                 "workspace": {
                     "label": "Archivos",
@@ -11662,7 +11648,7 @@
             "plugin": "Plugin"
         },
         "useSandboxVersion": {
-            "runtimeCantServeTurn": "Este runtime no puede ejecutar un turno ahora mismo."
+            "runtimeCantServeTurn": "Este motor no puede ejecutar un turno ahora mismo."
         },
         "roleSelector": {
             "couldntRename": "No se ha podido renombrar este rol."
@@ -11911,7 +11897,7 @@
             },
             "sessionTitle": {
                 "blurb": "El nombre de una conversación en el tablero, escrito un segundo después de empezar su primer turno.",
-                "label": "Títulos de sesiones"
+                "label": "Títulos de conversaciones"
             },
             "handoffSummary": {
                 "label": "Resúmenes de traspaso",
@@ -11934,7 +11920,7 @@
                 "blurb": "El modelo que dibuja una imagen cuando un agente la pide; solo la sirven modelos que pueden crear imágenes, que hoy es GPT a través de Codex."
             },
             "workflowFix": {
-                "label": "Arreglos del flujo de trabajo",
+                "label": "Arreglos",
                 "blurb": "El agente que inicia «Arreglar con agente» ante una sincronización, push, commit, ejecución o compilación fallidos. El sandbox también lo inicia automáticamente si no puede enviar una copia de seguridad."
             }
         },
@@ -12075,8 +12061,6 @@
             "recommended": "Recomendadas",
             "more": "Qué más puedes activar",
             "inPlace": "Ya activas",
-            "showInPlace": "Mostrar",
-            "hideInPlace": "Ocultar",
             "questionsTitle": "{count} pregunta abierta para tu organismo | {count} preguntas abiertas para tu organismo",
             "inUse": "En uso",
             "outsideEeaIn": "fuera del EEE ({region})",
@@ -12150,7 +12134,7 @@
             "shield": {
                 "masked": "protegido",
                 "trusted": "de confianza, sin enmascarar",
-                "watched": "el escudo solo observa",
+                "watched": "el escudo solo informa",
                 "local": "se queda en este servidor",
                 "blocked": "rechazado si no se enmascara",
                 "none": "sin protección"
@@ -12320,7 +12304,7 @@
                 "deny": "prohibido",
                 "on": "activado",
                 "off": "desactivado",
-                "watch": "solo observa",
+                "watch": "solo informa",
                 "mask": "tachado",
                 "dictionary": "listas de nombres",
                 "model": "listas y modelo local",
@@ -12565,7 +12549,8 @@
                 "retention-delete": "Datos caducados eliminados",
                 "file-read": "Archivo abierto",
                 "activity-read": "Registro de actividad abierto"
-            }
+            },
+            "keepingSettings": "Cuánto se guarda, si registra las lecturas y adónde va una copia:"
         },
         "linkedSandboxes": {
             "noRole": "Sin cuentas",
@@ -12619,7 +12604,7 @@
                 "event": "Un webhook",
                 "schedule": "Una programación",
                 "workspace": "Un evento en el espacio de trabajo",
-                "workflow": "Un flujo de CI",
+                "workflow": "La puerta de un pipeline",
                 "explainer": {
                     "title": "Si el trabajo de tu propia configuración puede ejecutarse",
                     "schedule": "Programaciones",
@@ -12629,7 +12614,7 @@
                     "workflow": "CI",
                     "thisSetting": "Este ajuste",
                     "runs": "se ejecuta",
-                    "waits": "espera en Aprobaciones",
+                    "waits": "espera en Peticiones",
                     "never": "nunca se ejecuta",
                     "stricterWins": "Gana el más estricto de los dos",
                     "here": "aquí",
@@ -12789,7 +12774,12 @@
             "restorePointsNote": "Copias del trabajo para recuperar archivos.",
             "transcripts": "Conversaciones",
             "transcriptsNote": "Mensajes y archivos, desde el último mensaje.",
+            "finishedAgents": "Agentes terminados",
+            "finishedAgentsNote": "Días en el tablero antes de archivar; no se borra nada.",
+            "heldCheckouts": "Archivos de agentes inactivos",
+            "heldCheckoutsNote": "Luego guardados en su rama y liberados; vuelven al continuar.",
             "title": "Cuánto se guarda cada registro",
+            "working": "Mientras trabajan los agentes",
             "audit": "Registro de auditoría",
             "auditNote": "Al menos 30 días; se borra mes a mes.",
             "auditKeeping": "Cómo se lleva el registro de auditoría",
@@ -12818,8 +12808,7 @@
             "turnsOff": "Los turnos vienen de la extensión Actividad, que está desactivada en este sandbox.",
             "turnsOffHow": "Vuelve a activarla para ver qué despertó al agente y cómo fue cada turno:",
             "commandsSettings": "Si el juez funciona, y con qué revisa:",
-            "personalSettings": "Qué busca el escudo, y en qué proveedores confía:",
-            "auditSettings": "Cuánto se guarda, si registra las lecturas y adónde va una copia:"
+            "personalSettings": "Qué busca el escudo, y en qué proveedores confía:"
         },
         "keyrings": {
             "title": "Llaveros en tus ordenadores",
@@ -12839,12 +12828,12 @@
             "couldNotPair": "No se pudieron emparejar los dos llaveros."
         },
         "search": {
-            "agentModelSetups": "qué modelo, modelo predeterminado, modelo por tarea, respaldo, alternativo, auto, enrutador, roles",
+            "agentModelSetups": "escalera de modelos, peldaño, qué modelo, modelo predeterminado, modelo por tarea, respaldo, alternativo, auto, enrutador, roles",
             "agentSystemPrompt": "instrucciones personalizadas, reglas, prompt, indicaciones, agents.md, claude.md, comportamiento, tono",
             "agentSkills": "habilidad, guía, receta, comando de barra, playbook",
             "agentMemory": "recordar, memoria, archivo de memoria, notas, preferencias",
             "agentMemoryImport": "chatgpt, claude, importar memoria, migrar, transferir, copiar memoria",
-            "agentCodeSearch": "buscar código, base de código, mapa del proyecto, estructura del proyecto, visión general",
+            "agentCodeSearch": "buscar código, base de código, esquema del proyecto, mapa del proyecto, estructura del proyecto, visión general",
             "agentDocumentSearch": "pdf, word, docx, excel, xlsx, hoja de cálculo, powerpoint, archivos",
             "agentRepoChecks": "lint, linter, comprobación de tipos, typecheck, pruebas, tests, hooks, verificar",
             "agentCommandOutput": "tokens, recortar, registros, logs, comprimir, ruido, acortar salida",
@@ -12873,7 +12862,7 @@
                 "dataProtection": "RGPD, DPD, cumplimiento, datos personales, EIPD, registro de actividades, ley de IA, privacidad",
                 "privacyShield": "PII, enmascarar, ocultar, anonimizar, datos personales",
                 "guardrails": "aprobar, permiso, comandos peligrosos, preguntar antes, seguridad",
-                "retention": "borrar chats antiguos, historial, conservar, cuánto tiempo, limpiar",
+                "retention": "borrar chats antiguos, historial, conservar, cuánto tiempo, limpiar, retención, archivar",
                 "activity": "historial, registro, logs, qué pasó, eventos, registros",
                 "audit": "registro de auditoría, quién cambió qué, inicios de sesión, logins, registro de seguridad"
             },
@@ -12902,7 +12891,8 @@
             "guardrailsPolicy": "reglas de seguridad, safety.md, política, qué está permitido",
             "guardrailsOutsideActions": "salientes, servicios externos, enviar correo, publicar, mensajes, preguntar antes de actuar",
             "guardrailsAdmission": "disparadores, webhooks, automatizaciones, programaciones, cron, visitantes, entrantes, quién puede iniciar trabajo",
-            "retentionPeriods": "borrar chats antiguos, historial, cuánto tiempo, conservar, limpiar, almacenamiento, espacio en disco, caducar, borrado automático, conversaciones",
+            "retentionPeriods": "borrar chats antiguos, historial, cuánto tiempo, conservar, limpiar, almacenamiento, espacio en disco, caducar, borrado automático, conversaciones, agentes terminados, archivar",
+            "retentionWorking": "copias de trabajo, checkouts, worktrees, espacio en disco, caché, documentos convertidos, salida de comandos, grabaciones de terminal, memoria del escudo, datos personales",
             "retentionAudit": "registro de auditoría, rastro de auditoría, SIEM, reenviar registros, exportar registros, quién abrió qué, cumplimiento",
             "dataProtectionDocuments": "RGPD, registro de actividades de tratamiento, evaluación de impacto, medidas técnicas, documentación de cumplimiento, artículo 30",
             "overviewMode": "automático manual hands-off hands-on quién se encarga del código incorporar guardar versiones respaldar palabras",
@@ -12970,10 +12960,10 @@
             "inTheChat": "En el chat",
             "tokens": "Tokens",
             "codeSearch": {
-                "label": "Cómo funciona el mapa del proyecto",
+                "label": "Cómo funciona el esquema del proyecto",
                 "title": "Conocer la estructura del proyecto desde el primer mensaje",
                 "experience": "El agente sabe desde el principio qué hay en cada sitio, así que llega antes al código que necesita y divaga menos.",
-                "tokens": "Menos listados de directorios y llamadas a herramientas antes del archivo correcto. El mapa se envía una vez y luego se lee de la caché en cada turno posterior, como el resto de la conversación; una pequeña parte de las conversaciones se ejecuta sin él, así que el ahorro se mide en lugar de suponerse.",
+                "tokens": "Menos listados de directorios y llamadas a herramientas antes del archivo correcto. El esquema se envía una vez y luego se lee de la caché en cada turno posterior, como el resto de la conversación; una pequeña parte de las conversaciones se ejecuta sin él, así que el ahorro se mide en lugar de suponerse.",
                 "ridesAlong": "Lo que envía cada turno",
                 "turn": "Turno {turn}",
                 "instructions": "Instrucciones",
@@ -13092,7 +13082,7 @@
             "agents_off": "Desactivados",
             "agents_chat": "Chat",
             "agents_run": "Ejecutar agentes",
-            "agents_home": "Solo inicio",
+            "agents_home": "Solo asistente",
             "posture": "Un rol decide como quién habla una conversación. Lo que puede alcanzar es acceso: el acceso que lo sujeta, además de lo que pueden las personas o el bot para quienes trabaja.",
             "view": "Ver",
             "readOnlyOrg": "Solo lectura. La organización gestiona su acceso compartido.",
@@ -13203,7 +13193,7 @@
             "failed": "ic no pudo poner las reglas, así que el sandbox está detenido en vez de correr sin valla: {reason}",
             "noReason": "no dio motivo",
             "pending": "Guardado. Se aplica la próxima vez que arranque el sandbox.",
-            "unsupported": "El motor de esta máquina no puede aplicar una valla (sin nftables): la política se guarda y no se rechaza nada.",
+            "unsupported": "Esta máquina no puede aplicar una valla (sin nftables): la política se guarda y no se rechaza nada.",
             "advisory": "Corre con privilegios sin Kata, así que es root en {machine} y podría quitar la valla él mismo.",
             "hostShell": "Los comandos que su tarjeta de dispositivo ejecuta en {machine} salen de la propia máquina, sin pasar por la valla.",
             "stepAround": "Eludible",
@@ -13312,7 +13302,8 @@
                 "land": "El trabajo terminado se incorpora solo.",
                 "push": "Las versiones guardadas se respaldan allí donde este proyecto tenga un remoto.",
                 "version": "Cada trabajo incorporado se guarda como versión.",
-                "words": "Quien no haya elegido sus propias palabras aquí verá palabras sencillas.",
+                "words": "Todos aquí ven palabras sencillas en lugar de las de git.",
+                "wordsOn": "Todos aquí ven las palabras propias de git.",
                 "followOrigin": "Los cambios hechos en otro sitio se incorporan a medida que llegan.",
                 "ownEdits": "Tus propias ediciones se guardan tras un momento de calma.",
                 "breaksOff": "Un turno cortado por un límite de uso, una caída o una parada se reenvía solo, unos pocos intentos como mucho.",
@@ -13861,7 +13852,7 @@
                 "noMatch": "Ninguno de tus sandboxes coincide con «{query}»"
             },
             "profile": {
-                "title": "Perfil",
+                "title": "Tarjeta pública",
                 "about": "Lo que ven los demás",
                 "explainer": {
                     "title": "Lo que muestra la búsqueda de un desconocido",
@@ -13980,7 +13971,7 @@
                     "languages": "Los idiomas son hasta 8 códigos como en o pt-BR, separados por comas.",
                     "other": "Algo de la entrada no se puede guardar tal como está."
                 },
-                "noDescription": "Quien busca aún no ve ninguna descripción. Añade una en Perfil para que sepan qué preguntarle.",
+                "noDescription": "Quien busca aún no ve ninguna descripción. Añade una en Tarjeta pública para que sepan qué preguntarle.",
                 "invite": {
                     "title": "Deja que otros encuentren este sandbox",
                     "line": "Listado, aparece aquí para quien busque con quién conectar.",
@@ -14439,13 +14430,7 @@
             "explorer": {
                 "fileNesting": "Anidar archivos",
                 "fileNestingHint": "Plegar los archivos de una carpeta bajo su package.json en el explorador.",
-                "group": "Árbol de archivos",
-                "hideTechnical": "Ocultar los archivos técnicos",
-                "hideTechnicalHint": "Lockfiles, configuración, archivos ocultos y salida de compilación. Activado por defecto si no escribes código.",
-                "hideTests": "Ocultar las pruebas",
-                "hideTestsHint": "Ocultar archivos y carpetas de pruebas en el explorador.",
-                "showIgnored": "Mostrar los archivos ignorados",
-                "showIgnoredHint": "Mostrar node_modules, la salida de compilación y las rutas en gitignore."
+                "group": "Árbol de archivos"
             },
             "look": {
                 "group": "Aspecto",
@@ -14472,10 +14457,6 @@
                 "mist": "Niebla",
                 "none": "Ninguno",
                 "valley": "Valle"
-            },
-            "work": {
-                "developerHint": "Las palabras de git, el árbol de archivos como inicio, todos los paneles.",
-                "makerHint": "Palabras llanas, los archivos de herramientas apartados."
             },
             "plain": {
                 "languageHint": "El idioma de esta interfaz. Tus archivos y conversaciones no cambian.",
@@ -14687,15 +14668,7 @@
         },
         "words": {
             "iconRailCompact": "Compacto",
-            "iconRailComfortable": "Cómodo",
-            "group": "Palabras",
-            "follow": "Como el sandbox",
-            "followHint": "Sencillas en un sandbox automático, las de git en uno manual.",
-            "technical": "Técnicas",
-            "plain": "Sencillas",
-            "followingHandsOff": "Sandbox automático, así que términos sencillos.",
-            "followingHandsOn": "Sandbox manual, así que los términos de git.",
-            "overriding": "Tu propia elección, solo en este sandbox."
+            "iconRailComfortable": "Cómodo"
         },
         "analytics": {
             "title": "Análisis del producto",
@@ -14747,7 +14720,6 @@
             },
             "displayName": "nombre, nombre de usuario, avatar, foto, imagen",
             "signIn": "inicio de sesión, iniciar sesión, cuenta de Google, correo, autenticación, contraseña",
-            "audience": "desarrollador, creador, palabras sencillas, git, principiante, no técnico",
             "language": "idioma, traducción, English, Deutsch, Español, Français, Polski",
             "theme": "modo oscuro, modo claro, modo noche, esquema de color, tema oscuro",
             "wallpaper": "fondo, fondo de pantalla, imagen",
@@ -15433,7 +15405,6 @@
         "files": "Archivos",
         "finished": "Terminados",
         "folders": "Carpetas",
-        "harness": "Arnés",
         "hereNow": "Aquí ahora",
         "menu": "Menú",
         "model": "Modelo",
@@ -15461,7 +15432,9 @@
         "unfinishedSetup": "Configuración sin terminar",
         "upToDate": "al día",
         "workspace": "Espacio de trabajo",
-        "worthKnowing": "Conviene saber"
+        "worthKnowing": "Conviene saber",
+        "needsALook": "Necesita revisión",
+        "harness": "Motor"
     },
     "shell": {
         "skipToContent": "Saltar al contenido principal",
@@ -15521,7 +15494,7 @@
             "browserAskToAllow": "Tu navegador pedirá permiso.",
             "downloadedRestartingTakesFew": "Está descargado. Reiniciar tarda unos segundos.",
             "fasterSandboxRunsOn": "Más rápido si este sandbox se ejecuta en este dispositivo",
-            "intenticAccountSwitchBefore": "Tu cuenta de intentic es {account}. Cámbiala antes de que este sandbox se vincule, o el propietario será el equivocado.",
+            "intenticAccountSwitchBefore": "Tu cuenta es {account}. Cámbiala antes de que este sandbox se vincule, o el propietario será el equivocado.",
             "intenticReady": "Intentic {version} está listo",
             "limitedConnectionToSandbox": "Conexión limitada con este sandbox",
             "liveAgentOutputMay": "Parte de la salida en vivo de los agentes espera su turno hasta que responda una ruta más rápida.",
@@ -16020,14 +15993,13 @@
             "memory": "memoria",
             "mergesInOwnWorktree": "Fusiona en su propio worktree: nada llega a tu espacio de trabajo si no sale bien.",
             "noRestorePointsYet": "Todavía no hay puntos de restauración: el historial de archivos se guarda automáticamente mientras tú y tus agentes trabajáis.",
-            "noVersionsYetOne": "Todavía no hay versiones: se guarda una automáticamente cada vez que tú o tu asistente cambiáis algo.",
             "ownUncommittedEditsOn": "Tus propios cambios sin confirmar están en archivos que necesita: confírmalos o descártalos y podrá seguir.",
             "project": "proyecto",
             "projects": "Proyectos",
             "projects2": "proyectos",
             "public": "público",
             "push": "Push",
-            "putEveryFileBack": "¿Devolver todos los archivos tal y como estaban en esta versión? Todo lo hecho después desaparece; nada más cambia. A los chats abiertos que trabajan aquí se les avisa de que los archivos se han movido.",
+            "putEveryFileBack": "¿Devolver todos los archivos tal y como estaban en este momento? Todo lo hecho después desaparece; nada más cambia. A los chats abiertos que trabajan aquí se les avisa de que los archivos se han movido.",
             "readyToAccept": "Listo para aceptar",
             "reference": "referencia",
             "referenceMaterial": "material de referencia",
@@ -16046,7 +16018,6 @@
             "throwAwayAssistantsDraft": "¿Tirar el borrador del asistente?",
             "throwAwayDraft": "Tirar este borrador",
             "triesAgainOnOwn": "Lo vuelve a intentar en su propia copia: nada de tu proyecto cambia si no sale bien.",
-            "versions": "Versiones",
             "versionsEveryChangeWay": "Cada cambio guardado",
             "whatChanged": "Qué cambió",
             "pushing": "Haciendo push",
@@ -16057,7 +16028,9 @@
             "thisProject": "este proyecto",
             "uncommittedChangeCount": "{count} cambio sin commit | {count} cambios sin commit",
             "unsavedChangeCount": "{count} cambio sin guardar | {count} cambios sin guardar",
-            "appPreview": "Vista previa de la app"
+            "appPreview": "Vista previa de la app",
+            "history": "Historial",
+            "noHistoryYet": "Todavía no hay nada en el historial: cada cambio que hacéis tú o tu asistente se guarda aquí solo."
         },
         "words": {
             "noOpenPorts": "Sin puertos abiertos",
@@ -16651,7 +16624,7 @@
             "statusRenamed": "renombrado",
             "twoEditsToSame": "Dos ediciones del mismo archivo chocan. Pide a tu {agent} que lo resuelva, o deshaz los cambios de abajo.",
             "versionCount": "{count} versión | {count} versiones",
-            "versionHowThingsNow": "Primero se guarda una versión de cómo están las cosas ahora, bajo",
+            "versionHowThingsNow": "Primero se guarda una copia de cómo están las cosas ahora, en",
             "writingDescriptionSWork": "Escribiendo una descripción del trabajo de {describing}…",
             "modelDescribing": "{model} está escribiendo una descripción…",
             "describeVersion": "Describe esta versión (opcional)",
@@ -17093,7 +17066,6 @@
             "noDocuments": "Esta conversación aún no tiene documentos preparados.",
             "otherChanges": "{count} otro archivo modificado | {count} otros archivos modificados",
             "conflict": "Algunos archivos necesitan revisión antes de guardarse.",
-            "acceptExplanation": "Al aceptar, los archivos del asistente pasan a tus carpetas; hasta entonces se quedan en el borrador de esta conversación.",
             "downloadFailed": "No se pudo descargar el archivo.",
             "printFailed": "No se pudo imprimir la vista previa.",
             "downloadNamed": "Descargar {name}",
@@ -17319,9 +17291,9 @@
         "title": "Inicio",
         "sandboxes": "Sandboxes",
         "work": "Trabajo",
-        "loading": "Abriendo tu conversación de inicio…",
-        "failed": "No se pudo abrir tu conversación de inicio.",
-        "tooOld": "Tu conversación de inicio necesita una versión más reciente. Hasta que actualices, abre el sandbox y trabaja en él como hasta ahora.",
+        "loading": "Abriendo tu asistente…",
+        "failed": "No se pudo abrir tu asistente.",
+        "tooOld": "Tu asistente necesita una versión más reciente del sandbox. Hasta que actualices, abre el sandbox y trabaja en él como hasta ahora.",
         "sandboxAttention": "{name} · te necesita: {count}",
         "stage": {
             "working": "Trabajando",
@@ -17340,10 +17312,10 @@
         "moveTileUp": "Subir",
         "moveTileDown": "Bajar",
         "sortByName": "Ordenar por nombre",
-        "heldConflict": "Aún no se integró nada: chocó con el espacio de trabajo. Tu conversación de inicio lo resuelve y lo vuelve a integrar.",
+        "heldConflict": "Aún no se integró nada: chocó con el espacio de trabajo. Tu asistente lo resuelve y lo vuelve a integrar.",
         "heldForMaintainer": "Su trabajo está retenido hasta que un mantenedor lo integre.",
-        "heldYourEdits": "Aún no se integró nada: tus propios cambios sin confirmar estorban. Confírmalos o guárdalos con stash, y se integrará cuando termine el próximo turno de tu conversación de inicio.",
-        "heldNextTurn": "Aún no se integró nada. Se integrará cuando termine el próximo turno de tu conversación de inicio.",
+        "heldYourEdits": "Aún no se integró nada: tus propios cambios sin confirmar estorban. Confírmalos o guárdalos con stash, y se integrará cuando termine el próximo turno de tu asistente.",
+        "heldNextTurn": "Aún no se integró nada. Se integrará cuando termine el próximo turno de tu asistente.",
         "firstRun": {
             "title": "Conoce tu sandbox",
             "line": "Un ordenador privado donde agentes de IA trabajan en tus proyectos.",
@@ -17380,7 +17352,7 @@
             "choose": "Elegir una vista",
             "findView": "Buscar una vista",
             "forEverySandbox": "Para cada sandbox",
-            "homeConversation": "Conversación de inicio",
+            "homeConversation": "Tu asistente",
             "inEverySandbox": "En cada sandbox",
             "listTitle": "Con qué se abre cada sandbox",
             "noneNamed": "Ninguna vista con ese nombre.",
@@ -17664,7 +17636,7 @@
             "share": "Compartir",
             "address": "Dirección",
             "ports": "Puerto | Puertos",
-            "portsPage": "Cada puerto en el que escucha el sandbox"
+            "portsPage": "Todos los puertos"
         },
         "badge": {
             "failed": "{count} se detuvo con un error | {count} se detuvieron con un error",

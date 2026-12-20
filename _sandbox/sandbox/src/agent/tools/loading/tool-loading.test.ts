@@ -6,7 +6,7 @@ import { jsExecutionServer } from "../../../execution/js-tool.js";
 import { uiServer } from "../../pages/ui-server.js";
 import type { ChildSupervisor } from "../../subagents/children.js";
 import { subagentWaitServer } from "../../subagents/waiting/subagent-wait.js";
-import { workflowTools } from "../../subagents/workflows/script-run-tools.js";
+import { fanoutTools } from "../../subagents/workflows/script-run-tools.js";
 import { watchServer } from "../../verification/watch-server.js";
 import { alwaysLoadedOf, definitionChars, listedTools, type ListedTool } from "./sdk-server.testing.js";
 import { type ToolLoading, toolLoadingOf } from "../../../engines/tool-loading.js";
@@ -16,13 +16,13 @@ import { type ToolLoading, toolLoadingOf } from "../../../engines/tool-loading.j
 
 const signal = new AbortController().signal;
 
-// The `subagents` server of a turn that may delegate (every supervision tool and the workflow tools) or may not.
+// The `subagents` server of a turn that may delegate (every supervision tool and the fan-out tools) or may not.
 const subagentsServer = (loading: ToolLoading, delegates: boolean): McpSdkServerConfigWithInstance => {
     const base = { conversationId: "parent", conversations: unstubbed<ConversationActors>("conversations", {}), signal, loading };
     if (!delegates) {
         return subagentWaitServer(base);
     }
-    const workflows = workflowTools(unstubbed<Parameters<typeof workflowTools>[0]>("workflows", {}), signal);
+    const workflows = fanoutTools(unstubbed<Parameters<typeof fanoutTools>[0]>("workflows", {}), signal);
     return subagentWaitServer({ ...base, children: unstubbed<ChildSupervisor>("children", {}), extraTools: workflows });
 };
 
@@ -120,9 +120,9 @@ test("the control arm keeps every tool of the daemon's servers in every request"
             "merge",
             "settle",
             "wait",
-            "workflow",
-            "workflow_status",
-            "workflow_stop",
+            "fanout",
+            "fanout_status",
+            "fanout_stop",
             "keep",
             "stop",
         ],
@@ -153,13 +153,13 @@ test("the hot arm's always-loaded tools stay within their character budget", asy
 
 // Each loaded tool's description is paid on every request of every turn. Budgets in characters of the tool's JSON as the
 // Messages API is sent it, set a little above where the cut of 2026-11-30 left each one on this fixture (spawn 7,058 to
-// 4,544 with `more` added and the child brief kept whole, wait 4,721 to 2,541, show_page 4,969 to 2,763, workflow 3,112 to
-// 2,012), so a description grows back only on purpose. 2026-12-09: spawn to 5,350, on purpose: every optional field
+// 4,544 with `more` added and the child brief kept whole, wait 4,721 to 2,541, show_page 4,969 to 2,763, workflow (now
+// fanout) 3,112 to 2,012), so a description grows back only on purpose. 2026-12-09: spawn to 5,350, on purpose: every optional field
 // takes null as left out (each one's schema gains a null branch) and `quoteTask` was added (spawn-args.ts, ADEMark C1).
 const BUDGETS = {
     "subagents.spawn": 5_350,
     "subagents.wait": 2_700,
-    "subagents.workflow": 2_150,
+    "subagents.fanout": 2_150,
     "ui.show_page": 2_900,
 } as const satisfies Record<string, number>;
 

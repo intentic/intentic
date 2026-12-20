@@ -100,8 +100,9 @@ export interface TurnBriefingNote {
 export const TURN_BRIEFING_NOTES: readonly TurnBriefingNote[] = [
     {
         id: "map",
-        label: "Map of this project",
-        when: "First message of a conversation, when the sandbox's own map setting is on.",
+        // The setting's name on screen; the note itself still reaches the model as "Map of this project".
+        label: "Project outline",
+        when: "First message of a conversation, when the sandbox's own project outline setting is on.",
         cost: "The agent finds the layout by listing directories instead, which costs tool calls on the first task.",
     },
     {

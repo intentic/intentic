@@ -88,24 +88,23 @@ describe(`sandbox-scoped terminal open state`, () => {
 });
 
 // The technical filter follows the words until a press records an override, and the words follow the sandbox: a
-// hands-off one speaks a maker's, so its tree opens with the tooling out of the way, and a person who says "I write
-// code" there gets it back without a second switch.
+// hands-off one speaks a maker's, so its tree opens with the tooling out of the way until the reader presses for it.
 describe(`technical files follow the audience until a press says otherwise`, () => {
     it(`hides them for a maker with nothing pressed, and shows them for a developer`, async () => {
-        const { useAudience } = await import("../../app/useAudience");
-        useAudience().setAudience(`maker`);
+        const { adoptSandboxMode } = await import("../../app/useAudience");
+        adoptSandboxMode(`hands-off`);
         expect(useLayout().hideTechnical.value).toBe(true);
-        useAudience().setAudience(`developer`);
+        adoptSandboxMode(`hands-on`);
         expect(useLayout().hideTechnical.value).toBe(false);
     });
 
     it(`keeps a press over the audience changing under it`, async () => {
-        const { useAudience } = await import("../../app/useAudience");
-        useAudience().setAudience(`maker`);
+        const { adoptSandboxMode } = await import("../../app/useAudience");
+        adoptSandboxMode(`hands-off`);
         const layout = useLayout();
         layout.toggleHideTechnical();
         expect(layout.hideTechnical.value).toBe(false);
-        useAudience().setAudience(`developer`);
+        adoptSandboxMode(`hands-on`);
         expect(layout.hideTechnical.value).toBe(false);
         layout.toggleHideTechnical();
         expect(layout.hideTechnical.value).toBe(true);

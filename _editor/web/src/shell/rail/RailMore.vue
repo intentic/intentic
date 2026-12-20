@@ -6,9 +6,7 @@ import { AnchoredOverlay, browserOwnsClick, type Tip, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
 import { RouterLink, useRoute } from "vue-router";
-import { useAudience } from "../../app/useAudience";
-import { useHeldDoor } from "../../components/heldPlace";
-import { here, isPage, page, routeShows } from "../../lib/routes/links";
+import { routeShows } from "../../lib/routes/links";
 import RailIcon from "./RailIcon.vue";
 import { useRailPins } from "./railPins";
 import type { SectionTile } from "./sectionTiles";
@@ -19,11 +17,6 @@ const { tiles } = defineProps<{ tiles: readonly SectionTile[] }>();
 const t = useT();
 const route = useRoute();
 const pins = useRailPins();
-// Plain words gave the rail's + to a new conversation; what it used to open is a row here, for whoever may open it.
-const { maker } = useAudience();
-const connects = useHeldDoor(`capabilities.list`);
-// The Connections page, its Devices filter (an address of its own) included.
-const onConnections = computed(() => isPage(route, `capabilities`) || isPage(route, `devices`));
 const isNavActive = (to: string): boolean => routeShows(route, to);
 
 // Every offRail section, as real links (so click behaviors work), sorted alphabetically rather than by
@@ -77,7 +70,7 @@ const keepOnRail = (tile: SectionTile): void => {
         <div class="flex w-48 flex-col gap-0.5 p-1">
             <!-- With every section pinned the menu is empty, and saying only that sent its reader back four times: it
                  says where the way back is too (the tile's own menu, onTileContextMenu). -->
-            <template v-if="tiles.length === 0 && !(maker && connects)">
+            <template v-if="tiles.length === 0">
                 <p class="px-2 pt-1.5 text-xs text-subtle">{{ t(`shell.shellDesktop.everySectionOnRail`) }}</p>
                 <p class="px-2 pb-1.5 text-2xs text-subtle">{{ t(`shell.shellDesktop.howToUnpin`) }}</p>
             </template>
@@ -126,20 +119,6 @@ const keepOnRail = (tile: SectionTile): void => {
                     <Icon name="pin" class="text-xs" />
                 </button>
             </div>
-            <!-- Plain words gave the rail's + to a new conversation; what it used to open stays here, one press in. -->
-            <RouterLink
-                v-if="maker && connects"
-                :to="here(page.capabilities())"
-                data-tile="capabilities"
-                class="ui-row-select flex min-w-0 items-center gap-2 rounded-md px-2 py-1 text-xs text-content"
-                :class="{ 'ui-row-select-on': onConnections }"
-                @click="dismissMore"
-            >
-                <span class="flex h-5 w-5 shrink-0 items-center justify-center" data-select-glyph>
-                    <RailIcon section="capabilities" class="text-base" :class="onConnections ? 'text-link' : 'text-muted'" />
-                </span>
-                <span class="min-w-0 flex-1 truncate" data-select-title>{{ t(`shell.words.addCapability`) }}</span>
-            </RouterLink>
         </div>
     </AnchoredOverlay>
 </template>

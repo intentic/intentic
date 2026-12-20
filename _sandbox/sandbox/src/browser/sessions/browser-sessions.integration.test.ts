@@ -98,8 +98,9 @@ test(
             child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" })}\n`);
 
             // PreToolUse fires with the tool name and session id before the tool runs.
+            // One `browser` server since the merge (2026-12-19): a call naming no account drives the credential-free `web` browser.
             const hook = browserSessionHooks(ports).PreToolUse?.[0]?.hooks[0];
-            const input = { hook_event_name: "PreToolUse", tool_name: "mcp__web__browser_navigate", session_id: SESSION_ID, tool_input: { url } };
+            const input = { hook_event_name: "PreToolUse", tool_name: "mcp__browser__browser_navigate", session_id: SESSION_ID, tool_input: { url } };
             await hook?.(input as never, "t1", { signal: new AbortController().signal });
 
             // Session exists from the hook alone, before Chromium paints anything.

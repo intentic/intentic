@@ -133,7 +133,8 @@ flowchart LR
   `features/sandbox/gates/removal/RemoveSandboxHost.vue`), so removing the sandbox on screen keeps its dialog.
 - **Three answers, then Advanced.** Almost every setting of a sandbox follows from three answers, asked when it is made
   and kept at the top of Sandbox ▸ Overview (`features/sandbox/overview/answers/`): how it runs (hands-off or hands-on,
-  which also answers what becomes of finished work and of a turn that breaks), how careful its agents are (the guardrail
+  which also answers what becomes of finished work, of a turn that breaks, and which words the editor speaks: plain
+  while hands-off, git's own while hands-on, for everyone on it; nobody picks their own since 2026-12-20), how careful its agents are (the guardrail
   posture, with a count of its exceptions), and what it reaches (its connections, with those that need a look). The Add
   sandbox dialog asks the first two on one screen, the recommended answers preselected (`parts/sandbox/PostureChoice.vue`
   beside `ModeChoice.vue`); a Secure pick is held in that browser until the new sandbox answers
@@ -144,7 +145,13 @@ flowchart LR
   (`parts/sandbox/pageDetail.ts`: `usePageDetail(page, label, anchors)`; a hub page hands the switch to the hub's head
   through `workbench/hub/hubHead.ts`). A search answer or link to a setting only Advanced shows opens Advanced. Another
   page adopts it with the same call and its own name. The older per-section switch (`DetailSwitch.vue`,
-  `useDetailLevel`) follows the page's level where a page has one.
+  `useDetailLevel`) follows the page's level where a page has one. One rule on every page that has it: Simple is the
+  few answers most owners change, Advanced every other switch, tool and record. Models, Environment, Secrets,
+  Extensions, Data protection, Privacy shield and Activity carry it, and in the account's Settings Appearance,
+  Notifications and Organisation; a part deep in a page asks `usePageAdvanced()`, which draws everything where no page
+  holds it. A page whose Advanced would add nothing for this reader passes `shown` and draws no switch (a member's
+  Activity, a maker's Appearance). Pages that are one answer or one list (Profile, Billing, Data, Projects, Access map,
+  Keyboard shortcuts, API tokens) have none.
 - **Sandbox logo.** The owner presses the logo on Sandbox ▸ Overview to upload an image, stylize it with a preset icon in the sandbox's color, or remove it. The styling dialog previews the result and saves only on Save. Presets are ordinary SVG data-URL images, so the same logo appears in every sandbox list and rail; reopening the dialog restores its icon.
 - **Which sandbox a chat talks to.** The chat's title bar (`features/chat/tabs/ChatTabs.vue`) shows the open sandbox's logo, or its initial, half-transparent before the title. A sandbox has no colour of its own (removed 2026-12-04, after a tinted rail, an edge stripe, a glow and a drawn vine all fought the grey around them): the rail, the wallpaper, the composer and the browser tab wear the look's own colours, and a sandbox is told apart by its logo. The platform row's `color` field is no longer read or written by the editor. There is no personal accent color (removed 2026-11-24).
 - **Keyboard shortcuts per platform.** Every built-in command declares its chord once (`workbench/commands/builtinCommands.ts`),
@@ -180,9 +187,9 @@ flowchart LR
   conversation's recorded documents and nothing else (`resultFiles.ts`). The file viewer's bar has Download for every
   file and Print over a surface that reads as pages. Print copies what is on screen into a hidden frame of its own,
   with no script, no handler and nothing loaded from outside the app (`printRendered.ts`): a document keeps its page
-  layout, a web page prints as its sealed frame shows it, a PDF goes to the browser's PDF printing. In plain words
-  (Settings ▸ Appearance ▸ "I don't" write code) a conversation's review leads with those documents instead of the diff,
-  with no branch, status letters or line counts, and ends in Accept under one sentence saying what accepting does
+  layout, a web page prints as its sealed frame shows it, a PDF goes to the browser's PDF printing. On a hands-off
+  sandbox, whose mode puts the editor in plain words for everyone on it, a conversation's review leads with those
+  documents instead of the diff, with no branch, status letters or line counts, and ends in Accept
   (`features/agents/review/results/PlainResultReview.vue`); that press carries the documents even where git ignores
   them. A developer's review and land are unchanged.
 - **Changes in another copy.** The Workspace uses the same staging, commit, discard and sync controls for the
@@ -250,9 +257,10 @@ flowchart LR
   extension for the same reason as the audit log: it describes the security model, and a copy of those rules that drifted, or that someone switched off, would misstate it. The public site redraws it on its home page from a sample sandbox
   (`_site/site/src/components/figures/AccessMapFigure.astro`, its sample in `_site/site-content/src/access-map.ts`), so a
   change to what the map tells apart belongs there too.
-- **Oversight: Privacy & safety, then Activity.** The hub's last group (`sandboxNav.ts`), two rows for pages few
-  readers open. Privacy & safety is one row standing for four pages, drawn as tabs above whichever is open, each at its
-  own address (`HubTab.parts`, `workbench/hub/HubLayout.vue`); every one is still a palette destination by name. They
+- **Oversight: Privacy & safety, then Records.** The hub's last group (`sandboxNav.ts`), two rows for pages few
+  readers open. Each is one row standing for several pages, drawn as tabs above whichever is open, each at its own
+  address (`HubTab.parts`, `workbench/hub/HubLayout.vue`); every one is still a palette destination by name. Privacy &
+  safety is four pages. They
   hold what the whole box does with what passes through it, each a page that sets it: Data protection (below), Privacy
   shield (`features/sandbox/privacy-shield/`: the shield, its trusted providers, and Intentic's product analytics),
   Guardrails (`features/sandbox/guardrails/`: the guardrail posture, Comfort or Secure, and one list of its exceptions,
@@ -261,16 +269,23 @@ flowchart LR
   the policy the safety judge reads while commands ask; per service an answer for its outward actions, the item
   `outward.actions:<service>.*`, over the actions the enabled extensions declare as the daemon serves them,
   `settings.outwardActions`, or an older daemon's fixed list, with a stricter `settings.actionRules` key still said;
-  whether work the owner's own setup starts may run, `settings.admission`; and the payment cap) and Retention (`features/sandbox/retention/`: every record's period, the audit trail's
-  included, then the rest of how the audit trail is kept, `settings.audit`: whether reads are recorded, a forward
-  address and the stored secret sent with it). A setting about one thing stays with that thing (a gate on Secrets, a
+  whether work the owner's own setup starts may run, `settings.admission`; and the payment cap) and Keeping
+  (`features/sandbox/retention/`, at `/sandbox/retention`: every period the sandbox keeps anything for, on one page
+  since 2026-12-20, whatever key holds it; Simple is conversations, restore points and finished agents
+  (`settings.retention.transcriptDays`, `.restorePointKeepDays`, `agentRetentionDays`, the last Agent ▸ Finishing's
+  until then); Advanced adds what is kept while agents work (`heldCheckoutDays`, also Agent ▸ Finishing's until then,
+  `.privacyVaultDays`, `.cacheDays`, `.rawOutputDays`) and how the audit trail is kept, `settings.audit`: its period,
+  whether reads are recorded, a forward address and the stored secret sent with it). A setting about one thing stays with that thing (a gate on Secrets, a
   tier on Access, a secret's or a computer's own guardrail answer on its row or card). An organisation's Agent lock holds the three that write settings (`organisations/useOrgPolicy.ts`),
-  as the daemon files their routes under it. Activity is what happened (`features/sandbox/activity/`, `?section=`): the
-  Activity extension's turns, drawn inside it as the one view `intentic.activity` may fill under that name, then every
-  command the judge checked and every request the shield handled, which stay when the extension is switched off, then
-  the audit log. Each settings page ends on the way to its record, and each record on the way to its settings
-  (`SectionLink.vue`). 2026-10-17: these were two groups of six rows (Privacy & safety, then Records); collapsible
-  groups were the alternative, rejected because a folded group still costs its heading and can hide the page open.
+  as the daemon files their routes under it. Records is what happened, three pages: Activity
+  (`features/sandbox/activity/`, `?section=`), the Activity extension's turns, drawn inside it as the one view
+  `intentic.activity` may fill under that name, then on its Advanced side every command the judge checked and every
+  request the shield handled, which stay when the extension is switched off; the audit log (below); and Usage (below).
+  A page's own parts under Records' tabs are tabs a size smaller. Each settings page ends on the way to its record, and
+  each record on the way to its settings (`SectionLink.vue`). 2026-10-17: these were two groups of six rows (Privacy &
+  safety, then Records); collapsible groups were the alternative, rejected because a folded group still costs its
+  heading and can hide the page open. From then until 2026-12-20 the second row was Activity alone, with the audit log
+  its last part, and Usage a row of the first group.
 - **Finding a setting.** A setting can sit four steps down (hub, page, the page's own category, card), and one subject
   is often split between the hubs: the wake word this device listens for, and the microphone it and dictation hear with
   (with a live level and the last phrase the model wrote down), are Settings ▸ Notifications ▸ Voice, the agent's spoken
@@ -291,11 +306,11 @@ flowchart LR
   each is set, then those in place, folded. Where data goes: what only the office can answer, then every outbound path
   in use with its personal-data, shield and location facts, then the ones one switch would open. Documents: the three
   drafts in Polish or English, as Word or Markdown, with a note while recommended changes are unapplied.
-- **Audit log.** Activity's last part (`/sandbox/activity?section=audit`; the old `/sandbox/audit` redirects there),
-  for the owner and maintainers (`features/sandbox/audit/`): whether the daemon's hash-chained trail is intact
+- **Audit log.** Records' second page (`/sandbox/audit`; `/sandbox/activity?section=audit`, its address while it was
+  Activity's last part, lands there), for the owner and maintainers (`features/sandbox/audit/`): whether the daemon's hash-chained trail is intact
   (`/audit/verify`), a period downloaded as the JSON Lines the daemon stored, and the records, filtered by who and by
-  what was touched and paged backwards on asking. How it is kept is Retention's (`audit/AuditKeeping.vue`), which the
-  outside-copy chip opens.
+  what was touched and paged backwards on asking. How it is kept is Keeping's (`retention/AuditKeeping.vue`), which the
+  outside-copy chip and the page's last line open.
 - **Roles.** `/sandbox/roles` shows square selectors with the selected role's editor below.
   `RoleSelector.vue` wraps `components/RoleTile.vue` (face, label, selected appearance) for renaming and removal
   directly on the selector. It saves a queued edit against its original role when the selection changes. A role
@@ -448,7 +463,7 @@ flowchart LR
   there: the read models (`usePanels`, `useCapabilities`, `useExtensions`, `usePublicOutbox`) hand out their `loaded`,
   not a "fetched or failed" flag, so the rail keeps the tiles it remembers, an extension page and Preview say the read
   failed with a retry, and Connections leaves an address alone while its list is unread. A page that would otherwise
-  draw schema defaults (Retention, Guardrails) or an empty drawing (Map) sits behind an `<Await>` of its read. A try a
+  draw schema defaults (Keeping, Guardrails) or an empty drawing (Map) sits behind an `<Await>` of its read. A try a
   failed read makes by itself (an interval, a push) keeps the failure on screen; only a retry the person presses is a
   wait again (`useLoaded`, with `useSandboxQuery` keeping the failure through vue-query's reset).
   `isFetched || isError` cannot stand for an answer. _2026-10-20: under failing reads, four extension pages said their
@@ -1083,7 +1098,7 @@ the sandbox's account catalogs. Browsing refreshes never rewrite a conversation'
 
 ## Usage
 
-`/sandbox/usage` shows average and median API-equivalent cost per session under the current date, provider and agent
+`/sandbox/usage`, Records' third page, shows average and median API-equivalent cost per session under the current date, provider and agent
 filters. A session is one agent conversation; its rows are summed before calculating either statistic, and main-tree
 usage without a conversation ID is excluded. Sessions with unpriced turns remain included, with both figures marked
 as lower bounds. An empty selection shows no average or median.
@@ -1110,7 +1125,8 @@ pnpm --filter @intentic/web typecheck
 ## Master view
 
 `/home` is the first screen (since 2026-10-25): every sandbox at once, where sandboxes are made and from which each is
-entered. It keeps the shared shell and shows one home conversation for the selected sandbox. The desktop rail lists
+entered. It keeps the shared shell and shows the person's assistant (their home conversation, called "Your assistant" on
+screen so it is never confused with the Home page) for the selected sandbox. The desktop rail lists
 connected sandboxes with personal attention counts; on phones, where the first screen is the board of the sandbox open
 last, the list (reached from the Menu page's mark) opens each sandbox’s chat at `/home/:sandbox`.
 Home draws **no top bar** over the chat, by decision: the chat is the page. Single clicks on a tile switch
@@ -1175,13 +1191,13 @@ shared link keep the rail as it was. Three rules hold it together (`models/sandb
   again. Home's own page is no page of a sandbox, so folding from it opens the sandbox where it was last left.
 - **A press on another sandbox's tile shows the same view of that one** (`sameViewPath`): the section the page belongs
   to (`lib/routes/homeSection.ts` `sectionOfPage`), on the screen that sandbox was last left on in it. Around Home's own
-  chat or an account page it opens where Home opens: the view last picked in the bookmark, else the home conversation.
+  chat or an account page it opens where Home opens: the view last picked in the bookmark, else the assistant.
 - **Nothing beside the rail depends on the rail** (`sandboxBeside`): the side column and the chat in it are the same
   folded and unrolled. Until this date the unrolled rail hid the status bar (gone since 2026-11-10) and
   docked the chat to the side whatever the reader kept. The rail's own tools are a sandbox's, so unrolled they are in
   the bookmark with its sections.
 
-The bookmark lists the home conversation, every section the folded rail offers on it or behind More, and Connections, each with the badge its tile wears, and marks the view on screen. A pick shows that view and is kept on
+The bookmark lists the assistant, every section the folded rail offers on it or behind More, and Connections, each with the badge its tile wears, and marks the view on screen. A pick shows that view and is kept on
 this device as what Home's bare address opens on. The change of rail is played rather than swapped
 (`shell/rail/railMorph.ts`, the plan in `railFlights.ts`): each sandbox flies between the switcher or its circle in the
 cluster and its tile, and each section tile between its place and the bookmark. Parts name themselves with

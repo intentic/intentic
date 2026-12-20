@@ -43,7 +43,7 @@ const instance = computed(() => capabilities.value.find((capability) => capabili
 // browser in or installs code goes through its own page, where those flows live, with the need's settings carried there.
 const inline = computed(() => entry.value !== undefined && slotsOf(entry.value.kind).inlineInNeed === true);
 
-// A connection's name: the site's when the entry holds one per site, else the one the Capabilities page would pick (a
+// A connection's name: the site's when the entry holds one per site, else the one the Connections page would pick (a
 // singleton's own id, which it has no box to change).
 const suggestedName = (): string => {
     const host = props.subject.target?.replace(/^[a-z][a-z0-9+.-]*:\/\//i, ``).replace(/[/:?#].*$/, ``) ?? ``;
@@ -60,7 +60,7 @@ const values = reactive<Record<string, string>>(entry.value === undefined ? {} :
 const fields = computed(() => (entry.value === undefined ? [] : shownFields(entry.value, values)));
 const complete = computed(() => entry.value !== undefined && formComplete(entry.value, values, name.value));
 
-// What stands in for a box, as the Capabilities page draws it: a sign-in, a key the sandbox makes. A new connection
+// What stands in for a box, as the Connections page draws it: a sign-in, a key the sandbox makes. A new connection
 // keeps nothing yet, and the card raises no alarm of its own: its Connect waits until the form is complete.
 const form = {
     selected: entry,
@@ -230,7 +230,7 @@ const selfAdd = computed(() =>
           }),
 );
 
-// A removal, done the way the Capabilities page's Remove does it; the daemon meets the need once the connection is gone.
+// A removal, done the way the Connections page's Remove does it; the daemon meets the need once the connection is gone.
 const removeIt = async (): Promise<void> => {
     const connection = instance.value;
     if (connection === undefined) {

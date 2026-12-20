@@ -1,8 +1,10 @@
 import { z } from "zod";
 
 // WHAT A CONVERSATION LEAVES GOING BESIDE ITS TURN, as its card carries it (AgentSummarySchema): the commands it left
-// running in the background, and the workflow runs it started, which keep starting subagents of their own while the
-// conversation rests. Both outlive the turn that started them, so both are a person's to stop from the card.
+// running in the background, and the fan-outs (its own scripts of subagents, the `fanout` tool) it started, which keep
+// starting subagents of their own while the conversation rests. Both outlive the turn that started them, so both are a
+// person's to stop from the card. The descriptions below are part of the extension API's wire record (schemas/agents),
+// so their words change with a minor of it (2.83.0 renamed a "workflow run" a fan-out), not on their own.
 
 // In memory only: a daemon restart leaves transcript rows naming jobs this list no longer carries.
 export const AgentJobsSchema = z
@@ -59,7 +61,7 @@ export const AgentScriptRunsSchema = z
     .array(
         z.object({
             id: z.string().describe("The run's id, the one its agent was given (`wfr-…`)."),
-            name: z.string().describe("The workflow's name, from its script's `meta`."),
+            name: z.string().describe("The fan-out's name, from its script's `meta`."),
             calls: z.number().int().min(0).describe("How many subagents it has started so far. One run starts at most 200."),
             working: z.number().int().min(0).describe("How many of its subagents are at work now."),
             failed: z.number().int().min(0).describe("How many of its calls failed or were stopped."),
@@ -69,19 +71,19 @@ export const AgentScriptRunsSchema = z
     )
     .optional()
     .describe(
-        "Workflow runs this conversation started that are still going. A run starts subagents of its own until its script ends, whether or not the conversation is running, so stopping its subagents one at a time does not end it: it starts the next. Stopping the run does (`stopFamily`). Absent means none.",
+        "Fan-outs this conversation started that are still going. A fan-out starts subagents of its own until its script ends, whether or not the conversation is running, so stopping its subagents one at a time does not end it: it starts the next. Stopping the fan-out does (`stopFamily`). Absent means none.",
     );
 export type AgentScriptRun = NonNullable<z.infer<typeof AgentScriptRunsSchema>>[number];
 
 // Naming a run stops only that run and its subagents; naming none stops everything the conversation has going.
 export const AgentStopFamilySchema = z.object({
     id: z.string().min(1).describe("Which conversation."),
-    run: z.string().min(1).optional().describe("One of its workflow runs, by the id its card carries. Absent stops its turn, every run and every agent below it."),
+    run: z.string().min(1).optional().describe("One of its fan-outs, by the id its card carries. Absent stops its turn, every fan-out and every agent below it."),
 });
 
 export const AgentFamilyStoppedSchema = z.object({
     turn: z.boolean().describe("Whether its own turn was running and was stopped."),
-    runs: z.number().int().min(0).describe("How many workflow runs were stopped: its own, and those of the agents below it."),
+    runs: z.number().int().min(0).describe("How many fan-outs were stopped: its own, and those of the agents below it."),
     agents: z.number().int().min(0).describe("How many agents below it had work stopped: a running turn, a start still waiting, a re-run the sandbox had booked."),
 });
 export type AgentFamilyStopped = z.infer<typeof AgentFamilyStoppedSchema>;

@@ -304,10 +304,10 @@ export const SPEC_GROUPS: readonly SpecGroup[] = [
     {
         name: "capabilities",
         shelf: "connections",
-        label: "Capabilities",
+        label: "Connections",
         summary: "The outside systems this sandbox is wired into, and connecting a new one",
         description:
-            "A capability is a system the agent can reach: a forge account, a chat server, a database, one of your own machines. These routes connect and disconnect them, carry the credential each needs, report whether a connection is live, and drive the interactive parts of a sign-in, including a one-time code.",
+            "A connection (a capability, in the routes' own names) is a system the agent can reach: a forge account, a chat server, a database, one of your own machines. These routes connect and disconnect them, carry the credential each needs, report whether a connection is live, and drive the interactive parts of a sign-in, including a one-time code.",
     },
     {
         name: "needs",

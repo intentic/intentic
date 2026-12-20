@@ -53,7 +53,7 @@ export const helperOverflow = (prompt: string, room: number, declared: DeclaredW
     return (
         `this job needs about ${withCommas(tokensOfChars(prompt.length))} tokens and the model accepts ` +
         `${withCommas(declared.window)} in one request. ${raise} a model with a larger window for this job in ` +
-        `Sandbox ▸ Agent ▸ Models.`
+        `Sandbox ▸ Agent ▸ Jobs.`
     );
 };
 

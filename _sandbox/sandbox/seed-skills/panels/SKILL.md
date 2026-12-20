@@ -65,7 +65,7 @@ Each conversation works in its own checkout, which starts with the tracked files
 - `.intentic/checkout.json`, `{"setup": {"command": "…"}, "archive": {"command": "…"}}` (optional `files` to pin and
   `timeoutSeconds`). `setup` runs once from the new checkout's root before the conversation's first turn, and its
   output is told to that turn; `archive` runs before the checkout is removed, and a failing one keeps the checkout.
-  Neither runs until the owner approves its exact command and the files it names under Approvals, so editing the
+  Neither runs until the owner approves its exact command and the files it names on Asks, so editing the
   script asks again. Write one only when the project needs it, and tell the owner it waits for their approval.
 
 Ignored files only a checkout held (an `.env.local` it wrote, a dev database) are moved to the trash, never deleted,

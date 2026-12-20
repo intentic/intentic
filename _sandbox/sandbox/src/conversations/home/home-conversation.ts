@@ -27,9 +27,9 @@ import { boardCard } from "../registry/board-card.js";
 // The loopback owner (no auth configured) holds the whole sandbox and has no email to derive an id from.
 const LOOPBACK_OWNER = "owner@loopback";
 
-const NOT_A_PERSON = "A home conversation is a person's: sign in as a member to open yours.";
-const NOT_YOURS = "That is not your home conversation: every member has their own, and only its owner speaks into it.";
-const ONLY_HOME = "Your access here is your home conversation: speak to it, and it starts and lands the rest.";
+const NOT_A_PERSON = "Your assistant is a person's own: sign in as a member to open yours.";
+const NOT_YOURS = "That is not your assistant: every member has their own, and only its owner speaks into it.";
+const ONLY_HOME = "Your access here is your assistant: speak to it, and it starts and lands the rest.";
 const NOT_ISOLATED =
     "A home conversation works in a copy of its own, where the work its subagents finish gathers before it lands: open it with `isolated`.";
 

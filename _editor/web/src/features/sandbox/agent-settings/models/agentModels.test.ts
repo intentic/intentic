@@ -275,7 +275,7 @@ test("a fresh sandbox places every job on its suggested setup without a settings
     const host = await mountPage();
     expect(layoutOf(host)).toEqual({ Low: suggestedOn(`low`), Medium: suggestedOn(`medium`), High: suggestedOn(`high`) });
     expect(host.querySelector(`[data-setup-drop="unassigned"]`)).toBeNull();
-    expect(host.textContent).not.toContain(`Place on suggested setups`);
+    expect(host.textContent).not.toContain(`Place on suggested rungs`);
     expect(patch).not.toHaveBeenCalled();
 });
 
@@ -291,7 +291,7 @@ test("an explicitly empty assignment map lists every job as not assigned", async
 test("one press puts every job on the setup suggested for it, and the list of jobs goes away", async () => {
     const host = await mountPage();
 
-    pressed(host, `Place on suggested setups`).click();
+    pressed(host, `Place on suggested rungs`).click();
     await flush();
 
     expect(patch).toHaveBeenCalledWith({ roleSetups: SUGGESTED_PLACES });
@@ -470,11 +470,11 @@ test("a second press on the trigger that opened the picker closes it", async () 
 test("New setup makes an empty one, named in order, with its name ready to type", async () => {
     const host = await mountPage();
 
-    pressed(host, `New setup`).click();
+    pressed(host, `New rung`).click();
     await flush();
 
-    expect(patch).toHaveBeenCalledWith({ modelSetups: [{ id: `setup-1`, name: `Setup 1`, pins: [] }] });
-    expect(document.activeElement?.getAttribute(`aria-label`)).toBe(`Setup name`);
+    expect(patch).toHaveBeenCalledWith({ modelSetups: [{ id: `setup-1`, name: `Rung 1`, pins: [] }] });
+    expect(document.activeElement?.getAttribute(`aria-label`)).toBe(`Rung name`);
     expect(cards(host).at(-1)?.textContent).toContain(`Add models, then drag jobs here.`);
 });
 
@@ -499,7 +499,7 @@ test("deleting a setup of the owner's lists its jobs as not assigned again", asy
     settings.value = { ...settings.value, modelSetups: [{ id: `setup-1`, name: `Reviews`, pins: [luna] }], roleSetups: { ...SUGGESTED_PLACES, [COMMIT]: `setup-1` } };
     const host = await mountPage();
 
-    button(card(host, `Reviews`), `Delete setup`).click();
+    button(card(host, `Reviews`), `Delete rung`).click();
     await flush();
 
     const { [COMMIT]: _gone, ...rest } = SUGGESTED_PLACES;
@@ -515,7 +515,7 @@ test("the page's way to the models every setup picks among is its own header lin
 
 test("placing the jobs says on its hover where each one goes", async () => {
     const host = await mountPage();
-    const tip = tipOn(pressed(host, `Place on suggested setups`));
+    const tip = tipOn(pressed(host, `Place on suggested rungs`));
     const PRESET = { low: `Low`, medium: `Medium`, high: `High` } satisfies Record<PresetSetup, string>;
     expect(tip.rows).toEqual(MODEL_ROLES.map((role) => ({ label: role.label, value: PRESET[role.setup] })));
 });
@@ -538,7 +538,7 @@ test("a preset cannot be deleted, and an edited one can go back to suggested mod
     settings.value = { ...settings.value, modelSetups: [{ id: `low`, pins: [luna] }] };
     const host = await mountPage();
 
-    expect(button(card(host, `Low`), `Delete setup`)).toBeUndefined();
+    expect(button(card(host, `Low`), `Delete rung`)).toBeUndefined();
     button(card(host, `Low`), `Use suggested models`).click();
 
     expect(patch).toHaveBeenCalledWith({ modelSetups: [] });
@@ -582,7 +582,7 @@ test("while a job is in flight, the list and a new setup are places to drop it",
     await dragTo(host, labelOf(RUN), () => host.querySelector(`[data-setup-drop="new"]`)!);
     // A copy of what it ran, so the move changes nothing until the new setup is edited.
     expect(patch).toHaveBeenLastCalledWith({
-        modelSetups: [{ id: `setup-1`, name: `Setup 1`, pins: [{ provider: `claude`, model: `claude-opus-5` }] }],
+        modelSetups: [{ id: `setup-1`, name: `Rung 1`, pins: [{ provider: `claude`, model: `claude-opus-5` }] }],
         roleSetups: { ...withoutJudge, [RUN]: `setup-1` },
     });
 });
@@ -596,7 +596,7 @@ test("a touch on a chip never starts a drag: it opens the panel, which places th
 
     await openJob(host, labelOf(COMMIT));
     expect(document.querySelector(`.job-panel`)?.textContent).toContain(MODEL_ROLES.find((role) => role.id === COMMIT)!.blurb);
-    expect(choices()).toEqual([`Low (suggested)`, `Medium`, `High`, `Not assigned`, `New setup`]);
+    expect(choices()).toEqual([`Low (suggested)`, `Medium`, `High`, `Not assigned`, `New rung`]);
     expect(ticked()).toBe(`Not assigned`);
 
     await choose(`Medium`);

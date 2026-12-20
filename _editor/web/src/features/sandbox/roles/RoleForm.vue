@@ -117,7 +117,7 @@ const setCarried = (repo: string, on: boolean): void => {
     draft.carries = on ? [...new Set([...current, repo])] : current.filter((name) => name !== repo);
 };
 
-// Same editor Sandbox ▸ Agent ▸ Models uses, over the draft's own list, since the ladder rides the role's autosave like
+// Same editor Sandbox ▸ Agent ▸ Jobs uses, over the draft's own list, since the ladder rides the role's autosave like
 // any other field. Knobs on: an entry here says how it runs, not just which model.
 const models = pinnedList<ModelPin>({
     read: () => draft.models,

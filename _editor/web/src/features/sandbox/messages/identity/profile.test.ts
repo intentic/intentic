@@ -194,7 +194,7 @@ describe(`the directory switch`, () => {
         await waitFor(() => expect(field(`[data-listing-switch]`).getAttribute(`data-listing-state`)).toBe(`announcing`));
         expect(field(`[data-listing-badge]`).textContent?.trim()).toBe(`Being announced`);
         // Listed with no description: the page says so, and where to write one.
-        expect(field(`[data-listing-wordless]`).textContent).toContain(`Add one under Profile`);
+        expect(field(`[data-listing-wordless]`).textContent).toContain(`Add one under Public card`);
     });
 
     it(`badges a refused announce and says what the directory was told, apart from the sentence`, async () => {

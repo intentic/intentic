@@ -14,6 +14,7 @@ import FactsHint, { type HintFact } from "../../components/FactsHint.vue";
 import OrgAccessPolicy from "./OrgAccessPolicy.vue";
 import { changeOrg, type OrgChange, orgScope } from "./orgConsole";
 import { useOrgPolicyDraft } from "./useOrgPolicyDraft";
+import { usePageAdvanced } from "../../parts/sandbox/pageDetail";
 
 // One organisation as its console shows it: the policy, section by section; who is in it; which sandboxes it holds.
 // An admin edits all three; a member reads the policy their sandboxes are held to and nothing about anyone else, which
@@ -24,6 +25,8 @@ const { org } = defineProps<{ org: OrgDetail }>();
 const t = useT();
 const { sandboxes } = useSandbox();
 const admin = computed(() => org.role === `admin`);
+// The preset's pins, who may be given access and the access profiles are the page's Advanced side (OrgConsole.vue).
+const advanced = usePageAdvanced();
 
 // Every change is the account's run under this organisation (orgConsole.ts): one at a time, whichever panel pressed it,
 // its answer written where the console reads the organisation, its refusal shown here or, with this panel gone, said
@@ -160,7 +163,7 @@ const sandboxLine = (sandbox: NonNullable<OrgDetail[`sandboxes`]>[number]): stri
             </Row>
         </RowGroup>
 
-        <RowGroup :label="t(`organisations.preset.group`)">
+        <RowGroup v-if="advanced" :label="t(`organisations.preset.group`)">
             <template #info>
                 <FactsHint
                     :label="t(`settings.explainers.about`, { name: t(`organisations.preset.group`) })"
@@ -191,7 +194,7 @@ const sandboxLine = (sandbox: NonNullable<OrgDetail[`sandboxes`]>[number]): stri
             </Row>
         </RowGroup>
 
-        <OrgAccessPolicy v-model:profiles="profiles" v-model:ceiling="ceiling" :readonly="!admin" @keydown="onPolicyKey" />
+        <OrgAccessPolicy v-if="advanced" v-model:profiles="profiles" v-model:ceiling="ceiling" :readonly="!admin" @keydown="onPolicyKey" />
         <div v-if="admin">
             <Button tier="accent" :label="t(`organisations.detail.savePolicy`)" size="small" :disabled="!dirty || busy" :loading="busy" @click="savePolicy" />
         </div>

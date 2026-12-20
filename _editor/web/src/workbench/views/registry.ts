@@ -1,6 +1,5 @@
 import type { Activation, CapabilityFacts, Disposable, RepoFacts, ViewBadge, ViewRegistration } from "@intentic/extension-api";
 import { computed, shallowRef } from "vue";
-import { type Audience, useAudience } from "../../app/useAudience";
 import { useTier } from "../../client/sandbox/useTier";
 import { guestFenceOf } from "../../lib/routes/guestPaths";
 import { here, page } from "../../lib/routes/links";
@@ -154,16 +153,11 @@ const work = (): RailGroup => ({
     items: [always(`chat`), always(`agents`), always(WORKSPACE_VIEW_ID), signal(MESSAGES_VIEW_ID), signal(RUN_VIEW_ID), signal(INBOX_VIEW_ID)],
 });
 
-// One table per audience, the same for both today: a maker reads the same rail in plainer words (useVocabulary), with
-// the file tree as home like a developer's. Kept keyed by audience so a band that ought to differ has a place to.
-const railGroupsByAudience = (): Record<Audience, readonly RailGroup[]> => ({
-    developer: [work(), judge(), setup(), know()],
-    maker: [work(), judge(), setup(), know()],
-});
+// THE RAIL, one table for every sandbox: a hands-off sandbox reads the same tiles in plainer words (useVocabulary). Until
+// 2026-12-20 it was kept twice, once per audience, the two copies identical.
+export const railGroups = (): readonly RailGroup[] => [work(), judge(), setup(), know()];
 
-export const railGroupsFor = (audience: Audience): readonly RailGroup[] => railGroupsByAudience()[audience];
-
-// A guest's rail: the chat it drives and the board of its own conversations, whichever audience it answered. Every
+// A guest's rail: the chat it drives and the board of its own conversations, in whichever words its sandbox speaks. Every
 // other tile opens on a read the daemon refuses a guest, and a tile that only ever shows a refusal is not a tile.
 // A home-only guest's rail holds nothing: its one conversation is the master view's, which draws its own rail.
 export const guestRailGroups = (homeOnly = false): readonly RailGroup[] =>
@@ -180,13 +174,10 @@ export const sectionReachable = (to: string): boolean => {
     return !isGuest.value || guestFenceOf(homeOnly.value).allowed(to);
 };
 
-// The developer's table, which is also what every surface read before there were two.
-export const railGroups = (): readonly RailGroup[] => railGroupsByAudience().developer;
-
 // The table for whoever is looking; reactive when read inside a computed, like everything below that reads it.
 const activeGroups = (): readonly RailGroup[] => {
     const { isGuest, homeOnly } = useTier();
-    return isGuest.value ? guestRailGroups(homeOnly.value) : railGroupsFor(useAudience().audience.value);
+    return isGuest.value ? guestRailGroups(homeOnly.value) : railGroups();
 };
 
 // An unlisted id is `signal`, matching railRank's default: it appends and earns its place by badging.

@@ -3,6 +3,7 @@ import { type Audience, useAudience } from "../../app/useAudience";
 import { t } from "@intentic/ui/i18n";
 
 // The words the shell says for git's mechanisms, one column per audience, read by every surface that says one of them.
+// The sandbox's mode picks the column for everyone on it (app/useAudience.ts): plain while hands-off, git's while hands-on.
 // A row is the whole label rather than a substitution, so "Land while the agent is working?" and "Accept while the
 // assistant is still working?" sit side by side instead of a template guessing at grammar. A word is in the table when a
 // maker would have to ask what it means; a word both columns spell the same way is not.
@@ -17,6 +18,8 @@ export interface Vocabulary {
     readonly Agent: string;
     readonly branch: string;
     readonly land: string;
+    // The land press of a conversation started from a branch: a developer is told the branch, a maker only "Accept".
+    readonly landOnto: (branch: string) => string;
     readonly landing: string;
     readonly landAgain: string;
     // A card's standing and its drill-in around the same press: done, waiting for it, going to it, and refused.
@@ -41,6 +44,7 @@ export interface Vocabulary {
     readonly resolveConflictHint: string;
     // The other half of a refused land: the sentence a card carries for a clash only the user can clear.
     readonly clearYoursHint: string;
+    // The automatic file snapshots. A maker's word is History, never "versions": a version is what a save makes (a commit).
     readonly restorePoints: string;
     readonly restorePointsHint: string;
     readonly restoreEmpty: string;
@@ -92,6 +96,7 @@ const developer = (): Vocabulary => ({
     Agent: t(`shared.agent`),
     branch: t(`views.vocabulary.branch`),
     land: t(`agents.words.landNow`),
+    landOnto: (branch) => t(`agents.branchStart.commitTo`, { branch }),
     landing: t(`agents.words.landing`),
     landAgain: t(`agents.words.landAgain`),
     landed: t(`agents.agentStatus.landed`),
@@ -156,6 +161,7 @@ const maker = (): Vocabulary => ({
     Agent: t(`views.vocabulary.assistant`),
     branch: t(`views.vocabulary.draft`),
     land: t(`views.vocabulary.accept`),
+    landOnto: () => t(`views.vocabulary.accept`),
     landing: t(`views.vocabulary.accepting`),
     landAgain: t(`views.vocabulary.acceptAgain`),
     landed: t(`views.vocabulary.accepted`),
@@ -176,9 +182,9 @@ const maker = (): Vocabulary => ({
     resolveConflict: t(`views.vocabulary.askAssistantToRedo`),
     resolveConflictHint: t(`views.vocabulary.triesAgainOnOwn`),
     clearYoursHint: t(`views.vocabulary.changesOwnOnFiles`),
-    restorePoints: t(`views.vocabulary.versions`),
+    restorePoints: t(`views.vocabulary.history`),
     restorePointsHint: t(`views.vocabulary.versionsEveryChangeWay`),
-    restoreEmpty: t(`views.vocabulary.noVersionsYetOne`),
+    restoreEmpty: t(`views.vocabulary.noHistoryYet`),
     agentTurn: t(`views.vocabulary.assistantsChanges`),
     restore: t(`views.vocabulary.goBackTo`),
     restoreConfirm: t(`views.vocabulary.putEveryFileBack`),
@@ -218,5 +224,5 @@ export const vocabularyFor = (audience: Audience): Vocabulary => byAudience()[au
 
 const words: ComputedRef<Vocabulary> = computed(() => vocabularyFor(useAudience().audience.value));
 
-// The active audience's column, reactive: a surface reads `words.value.land` and repaints when the answer changes.
+// The sandbox's column, reactive: a surface reads `words.value.land` and repaints when its mode changes.
 export const useVocabulary = (): ComputedRef<Vocabulary> => words;

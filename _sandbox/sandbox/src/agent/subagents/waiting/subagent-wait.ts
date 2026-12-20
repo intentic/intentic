@@ -38,7 +38,7 @@ export interface SubagentWaitDeps {
     // Where this turn hands its result, when it is a spawned child its parent gave a result schema (children.ts
     // childResultDoor); absent for every other turn, which gets no `result` tool.
     readonly result?: ChildResultDoor;
-    // More tools for the same server, built by whoever mounts it: the workflow tools over this turn's runs
+    // More tools for the same server, built by whoever mounts it: the fan-out tools over this turn's runs
     // (agent/subagents/workflows/script-run-tools.ts), which reach the child engine from above, so this server never names them.
     readonly extraTools?: readonly ServerTool[];
     readonly logsDir?: string;

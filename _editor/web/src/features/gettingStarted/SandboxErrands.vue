@@ -60,7 +60,7 @@ const resumeSetup = (option: SandboxSummary) => finishOnHome(option.id);
     <div class="flex flex-col gap-0.5">
         <!-- What would bite if left: the badge on the ring is the head of this list. -->
         <template v-if="needs.length > 0 || unfinished.length > 0">
-            <SectionHeader :label="t(`shared.needs`)" density="dense" class="px-2 py-1.5" />
+            <SectionHeader :label="t(`shared.needsALook`)" density="dense" class="px-2 py-1.5" />
             <template v-for="item in needs" :key="item.message">
                 <RouterLink
                     :to="item.to"

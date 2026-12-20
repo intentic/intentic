@@ -303,7 +303,7 @@ test("asks nothing at all when no model is set for the job", async () => {
     const thrown = await askRoleModel(fakeServices([]), execution, ROLE, DRAFT, signal()).catch((error: unknown) => error);
 
     expect(thrown).toBeInstanceOf(RoleModelUnsetError);
-    expect((thrown as Error).message).toBe(`No model is set for this job, so it does not run. Set one in Sandbox ▸ Agent ▸ Models.`);
+    expect((thrown as Error).message).toBe(`No model is set for this job, so it does not run. Set one in Sandbox ▸ Agent ▸ Jobs.`);
     expect((thrown as InstanceType<typeof RoleModelUnsetError>).role).toBe(ROLE);
     expect(oneShot).not.toHaveBeenCalled();
     expect(geminiOneShot).not.toHaveBeenCalled();
@@ -339,7 +339,7 @@ test("refuses on the snapshot it was handed rather than re-reading the role's se
     const thrown = await askRoleModel(fakeServices([`codex:gpt-5.6`]), execution, ROLE, DRAFT, signal(), { ladder: written([]) }).catch((error: unknown) => error);
 
     expect(thrown).toBeInstanceOf(RoleModelUnsetError);
-    expect((thrown as Error).message).toBe(`No model is set for this job, so it does not run. Set one in Sandbox ▸ Agent ▸ Models.`);
+    expect((thrown as Error).message).toBe(`No model is set for this job, so it does not run. Set one in Sandbox ▸ Agent ▸ Jobs.`);
     expect(oneShot).not.toHaveBeenCalled();
 });
 
@@ -369,7 +369,7 @@ test("says the job's accounts have gone rather than failing on a model call", as
     expect(thrown).toBeInstanceOf(Error);
     expect(thrown).not.toBeInstanceOf(RoleModelUnsetError);
     expect((thrown as Error).message).toBe(
-        `Every model set for this job names an account this sandbox no longer has: set one in Sandbox ▸ Agent ▸ Models.`,
+        `Every model set for this job names an account this sandbox no longer has: set one in Sandbox ▸ Agent ▸ Jobs.`,
     );
     expect(oneShot).not.toHaveBeenCalled();
 });
@@ -657,7 +657,7 @@ test("a rung too small for the ask is stepped over, and the next one answers", a
     expect(answer.choice.model).toBe(`claude-opus-5`);
     const reason = answer.skipped.find((refusal) => refusal.choice.model === `llama`)?.reason;
     expect(reason).toContain(`16,384`);
-    expect(reason).toContain(`Sandbox ▸ Agent ▸ Models`);
+    expect(reason).toContain(`Sandbox ▸ Agent ▸ Jobs`);
 });
 
 // The other half of the same mechanism: an ask that can size itself is handed the room instead of being refused.

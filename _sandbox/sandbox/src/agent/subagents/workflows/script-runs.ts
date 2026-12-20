@@ -22,7 +22,7 @@ import { addLiveRun, dropLiveRun, liveRun, resetLiveRunsForTest, type RunStop, s
 import { defineInFlight } from "../../../seams/restart/in-flight.js";
 
 /* Run coordination scripts independently of the parent; each agent() works in its own child worktree and lands into the parent's checkout.
- * Schema results may retry twice; only the workflow's final result wakes the parent, not each child's ending.
+ * Schema results may retry twice; only the fan-out's final result wakes the parent, not each child's ending.
  * Persist calls by prompt, work-changing options and occurrence count, replaying completed results regardless of completion order.
  * Resume existing in-flight children after restart; edited scripts reuse unchanged calls rather than spawning or paying twice. */
 
@@ -50,7 +50,7 @@ export type ScriptRunStart = { readonly ok: true; readonly run: string; readonly
 
 // What a run stopped from outside its script ends on, by who stopped it.
 const STOPPED_BY: Record<RunStop, string> = {
-    agent: "The workflow was stopped.",
+    agent: "The fan-out was stopped.",
     owner: "A person stopped it from the board. Start it again only if they ask: resume with its id keeps every call it finished.",
     left: "Its conversation left the board.",
 };
@@ -68,10 +68,10 @@ const endingWords = (run: string, record: ScriptRun): string => {
         record.state === "done"
             ? result.length <= WAKE_RESULT_CHARS
                 ? ["What it returned:", "```json", result, "```"]
-                : [`What it returned is ${result.length} characters: read it whole with workflow_status (run: "${run}").`]
+                : [`What it returned is ${result.length} characters: read it whole with fanout_status (run: "${run}").`]
             : [record.error ?? ""];
     return [
-        `Workflow \`${record.name}\` (run \`${run}\`) ${head}: ${counts}.`,
+        `Fan-out \`${record.name}\` (run \`${run}\`) ${head}: ${counts}.`,
         "",
         ...body,
         "",
@@ -80,7 +80,7 @@ const endingWords = (run: string, record: ScriptRun): string => {
 };
 
 // A run a person stopped wakes nobody: a turn it opened would read the ending as news and might start the run again,
-// the very thing the press stopped. Its record says who stopped it, for the next turn that asks workflow_status.
+// the very thing the press stopped. Its record says who stopped it, for the next turn that asks fanout_status.
 const tellParent = async (services: Services, run: string, record: ScriptRun, stoppedBy?: RunStop): Promise<void> => {
     const entry = services.agents.entry(record.parent);
     if (entry === undefined || entry.archivedAt !== undefined) {
@@ -152,7 +152,7 @@ const execute = async (services: Services, live: LiveRun, cache: Cache): Promise
     for (const call of record.calls) {
         if (call.state === "running") {
             call.state = "failed";
-            call.error = "The workflow ended before this call.";
+            call.error = "The fan-out ended before this call.";
             if (call.child !== undefined) {
                 forgetWorker(call.child);
                 void cancelWorker(services, context.parent, call.child);
@@ -186,7 +186,7 @@ const launch = (services: Services, id: string, record: ScriptRun, cache: Cache)
 // The script a request names: given inline, or read from the parent's working tree and nowhere else.
 const scriptOf = async (request: ScriptRunRequest, cwd: string): Promise<{ readonly source: string } | { readonly fault: string }> => {
     if ((request.script === undefined) === (request.scriptPath === undefined)) {
-        return { fault: "Give the workflow exactly one of `script` (the script itself) or `scriptPath` (a file in your working tree)." };
+        return { fault: "Give the fan-out exactly one of `script` (the script itself) or `scriptPath` (a file in your working tree)." };
     }
     if (request.script !== undefined) {
         return { source: request.script };
@@ -218,7 +218,7 @@ const resumedCache = async (services: Services, parent: string, run: string | un
     return cacheOf(earlier.calls);
 };
 
-/** Starts a workflow run for a parent: its script read and checked, its first call made, its id answered at once. */
+/** Starts a fan-out for a parent: its script read and checked, its first call made, its id answered at once. */
 export const startScriptRun = async (services: Services, parent: ChildParent, request: ScriptRunRequest): Promise<ScriptRunStart> => {
     const script = await scriptOf(request, parent.cwd);
     if ("fault" in script) {
@@ -260,7 +260,7 @@ export const startScriptRun = async (services: Services, parent: ChildParent, re
     return {
         ok: true,
         run: id,
-        note: `Running. Its workers show under you on the board; its ending wakes this conversation with what it returned, so you need not wait on it. workflow_status (run: "${id}") says where it is; workflow_stop stops it.`,
+        note: `Running. Its workers show under you on the board; its ending wakes this conversation with what it returned, so you need not wait on it. fanout_status (run: "${id}") says where it is; fanout_stop stops it.`,
     };
 };
 
@@ -392,7 +392,7 @@ export const stopScriptRun = (parent: string, run: string, why: RunStop = "agent
     return { ok: true, message: "Stopping: its workers still working are stopped, and what they wrote stays in their worktrees. Its ending wakes you as usual." };
 };
 
-/** What a turn reaches workflow runs through: its parent's own, from its tools (subagent-wait.ts). */
+/** What a turn reaches its fan-outs through: its parent's own, from its tools (subagent-wait.ts). */
 export interface ScriptRunDoor {
     readonly start: (request: ScriptRunRequest) => Promise<ScriptRunStart>;
     readonly status: (run: string, waitMs: number, signal: AbortSignal) => Promise<ScriptRunStatus | ScriptRunRefusal>;

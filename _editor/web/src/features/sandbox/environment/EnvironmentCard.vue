@@ -25,6 +25,7 @@ import DiffToolbar from "../../workspace/viewers/DiffToolbar.vue";
 import DiffView from "../../workspace/viewers/DiffView.vue";
 import { useT } from "@intentic/ui/i18n";
 import { here, page } from "../../../lib/routes/links";
+import { usePageAdvanced } from "../../../parts/sandbox/pageDetail";
 
 // The sandbox's environment, read two ways: contents leads as the approval surface, the Dockerfile diff
 // sits behind a pill. The decision (and its rebuild) is the card's first row, above both views: it
@@ -54,8 +55,16 @@ const { canShip: canOperate } = useTier();
 // The derived environment state (shared with the shell's rebuild banner via one vue-query fetch).
 const { state, query, isFetching, proposal, pending, applied, recurring, slug, nixProfile } = useEnvironment();
 
-// Named Recipe/Contents, not Source/Simplified: the plain view isn't the lesser one.
-const view = ref<`contents` | `recipe`>(`contents`);
+// Named Recipe/Contents, not Source/Simplified: the plain view isn't the lesser one. The Recipe pill is the page's
+// Advanced side (SandboxEnvironment.vue): Simple reads, and approves, what the sandbox has.
+const picked = ref<`contents` | `recipe`>(`contents`);
+const advanced = usePageAdvanced();
+const view = computed({
+    get: () => (advanced.value ? picked.value : `contents`),
+    set: (next: `contents` | `recipe`) => {
+        picked.value = next;
+    },
+});
 const VIEWS = computed(
     () =>
         [
@@ -266,7 +275,7 @@ watch(
     <RowGroup v-if="proposal || pending || applied || nixProfile || awaiting.length" :label="t(`sandbox.words.environment`)">
         <template #actions>
             <div class="flex flex-wrap items-center justify-end gap-2">
-                <SegmentedControl v-model="view" :options="VIEWS" />
+                <SegmentedControl v-if="advanced" v-model="view" :options="VIEWS" />
                 <StatusBadge v-if="(applied || (nixProfile && !awaiting.length)) && !proposal && !pending" variant="success" :label="t(`sandbox.environmentCard.applied`)" dot />
                 <StatusBadge
                     v-else-if="pending && !proposal"

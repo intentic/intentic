@@ -117,7 +117,7 @@ const save = async (): Promise<void> => {
 </script>
 
 <template>
-    <PropertyRow :label="trigger.kind === `schedule` ? t(`scheduleProperty.schedule`) : t(`scheduleProperty.trigger`)">
+    <PropertyRow :label="t(`axes.when`)">
         <button
             v-if="clock"
             ref="anchor"

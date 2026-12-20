@@ -35,13 +35,13 @@ test("an automation acting for the owner, or as a service that limits nothing it
 
 test("a service nobody wrote is refused, a sender rule's included", async () => {
     await expect(refuseServiceMismatch(deps, automationConfig("ghost", { runAs: "ghost" }))).rejects.toThrow(
-        `no service is called "ghost": pick one that exists, or leave it acting for the owner`,
+        `no bot is called "ghost": pick one that exists, or leave it acting for the owner`,
     );
     const rule = automationConfig("rule", {
         trigger: { kind: "listener", provider: "discord" },
         senders: { rules: [{ ids: ["1"], runAs: "ghost" }], others: "ignore" },
     });
-    await expect(refuseServiceMismatch(deps, rule)).rejects.toThrow(`no service is called "ghost"`);
+    await expect(refuseServiceMismatch(deps, rule)).rejects.toThrow(`no bot is called "ghost"`);
 });
 
 test("a role speaking through an account the service may not use is refused", async () => {

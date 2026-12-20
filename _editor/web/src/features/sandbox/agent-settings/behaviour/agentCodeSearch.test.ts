@@ -65,15 +65,15 @@ test(`a switch the daemon refuses comes back off and says why, under its own gro
     get.mockResolvedValue(OLDER);
     set.mockRejectedValue(new SandboxHttpError(409, unreadable));
     const el = mount();
-    await waitFor(() => expect(switchBeside(el, `Project map`).disabled).toBe(false));
+    await waitFor(() => expect(switchBeside(el, `Project outline`).disabled).toBe(false));
     expect(el.textContent).not.toContain(`Couldn't save`);
 
-    switchBeside(el, `Project map`).click();
+    switchBeside(el, `Project outline`).click();
 
     await waitFor(() => expect(el.textContent).toContain(unreadable));
     expect(el.textContent).toContain(`Couldn't save your change`);
     expect(set).toHaveBeenCalledWith({ ...OLDER, workspaceMap: true });
-    expect(switchBeside(el, `Project map`).getAttribute(`aria-checked`)).toBe(`false`);
+    expect(switchBeside(el, `Project outline`).getAttribute(`aria-checked`)).toBe(`false`);
 });
 
 test(`a save that lands keeps the switch on and says nothing`, async () => {
@@ -85,11 +85,11 @@ test(`a save that lands keeps the switch on and says nothing`, async () => {
         return { ok: true };
     });
     const el = mount();
-    await waitFor(() => expect(switchBeside(el, `Project map`).disabled).toBe(false));
+    await waitFor(() => expect(switchBeside(el, `Project outline`).disabled).toBe(false));
 
-    switchBeside(el, `Project map`).click();
+    switchBeside(el, `Project outline`).click();
 
     await waitFor(() => expect(set).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(switchBeside(el, `Project map`).getAttribute(`aria-checked`)).toBe(`true`));
+    await waitFor(() => expect(switchBeside(el, `Project outline`).getAttribute(`aria-checked`)).toBe(`true`));
     expect(el.textContent).not.toContain(`Couldn't save`);
 });

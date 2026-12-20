@@ -7,7 +7,7 @@ import type { SubagentSession } from "@intentic/sandbox-contract/schemas/termina
 import type { TranscriptTool } from "@intentic/sandbox-contract/events/transcript";
 import type { ChatSurface } from "../../../models/conversations/tools/chatToolSurface";
 import { IconStub } from "@intentic/ui/testing";
-import { useAudience } from "../../../app/useAudience";
+import { adoptSandboxMode } from "../../../app/useAudience";
 
 // Import chain reads window.matchMedia and window.env at module load; bun.setup.ts stands both up before
 // this file loads, same as the real page.
@@ -33,7 +33,7 @@ const mount = (tool: TranscriptTool, live = true, surface?: ChatSurface): HTMLEl
 };
 
 afterEach(() => {
-    useAudience().setAudience(`developer`);
+    adoptSandboxMode(`hands-on`);
     app?.unmount();
     app = undefined;
     document.body.innerHTML = ``;
@@ -286,7 +286,7 @@ describe(`ChatToolCard`, () => {
 
     // A maker is told what the call does, never the tool's name or the shell line it ran.
     it(`names a command by what it does, and keeps its shell line out of the row, for a maker`, () => {
-        useAudience().setAudience(`maker`);
+        adoptSandboxMode(`hands-off`);
         const element = mount({
             id: `c1`,
             name: `Bash`,
@@ -318,7 +318,7 @@ describe(`ChatToolCard`, () => {
     });
 
     it(`keeps the file's path beside the plain verb for a maker`, () => {
-        useAudience().setAudience(`maker`);
+        adoptSandboxMode(`hands-off`);
         const element = mount({ id: `r1`, name: `Read`, category: `read`, status: `completed`, target: `src/main.ts` });
         const header = element.querySelector(`.group\\/tool`)?.textContent ?? ``;
         expect(header).toContain(`Reading a file`);
@@ -366,7 +366,7 @@ describe(`ChatToolCard`, () => {
     });
 
     it(`says a described command in its own words for a maker`, () => {
-        useAudience().setAudience(`maker`);
+        adoptSandboxMode(`hands-off`);
         const element = mount({ id: `s3`, name: `Bash`, category: `execute`, status: `completed`, target: `git status`, description: `Show what changed` });
         expect(element.querySelector(`.group\\/tool`)?.textContent).toContain(`Show what changed`);
     });

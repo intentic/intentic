@@ -17,6 +17,7 @@ import GuardrailsOutline from "./guardrails/GuardrailsOutline.vue";
 import OverviewOutline from "./overview/outline/OverviewOutline.vue";
 import SecretsOutline from "./secrets/SecretsOutline.vue";
 import RetentionOutline from "./retention/RetentionOutline.vue";
+import AuditOutline from "./audit/AuditOutline.vue";
 import PrivacyShieldOutline from "./privacy-shield/PrivacyShieldOutline.vue";
 import EnvironmentOutline from "./environment/EnvironmentOutline.vue";
 import MapOutline from "./map/MapOutline.vue";
@@ -33,6 +34,7 @@ const SandboxSecrets = lazySection(`SandboxSecrets`, () => import("./secrets/San
 const SandboxPrivacyShield = lazySection(`SandboxPrivacyShield`, () => import("./privacy-shield/SandboxPrivacyShield.vue"), PrivacyShieldOutline);
 const SandboxGuardrails = lazySection(`SandboxGuardrails`, () => import("./guardrails/SandboxGuardrails.vue"), GuardrailsOutline);
 const SandboxRetention = lazySection(`SandboxRetention`, () => import("./retention/SandboxRetention.vue"), RetentionOutline);
+const SandboxAudit = lazySection(`SandboxAudit`, () => import("./audit/SandboxAudit.vue"), AuditOutline);
 const SandboxEnvironment = lazySection(`SandboxEnvironment`, () => import("./environment/SandboxEnvironment.vue"), EnvironmentOutline);
 const SandboxMap = lazySection(`SandboxMap`, () => import("./map/SandboxMap.vue"), MapOutline);
 const SandboxRoles = lazySection(`SandboxRoles`, () => import("./roles/SandboxRoles.vue"), RolesOutline);
@@ -50,6 +52,7 @@ const SECTIONS = new Map<string, Component>([
     [`privacy-shield`, SandboxPrivacyShield],
     [`guardrails`, SandboxGuardrails],
     [`retention`, SandboxRetention],
+    [`audit`, SandboxAudit],
     [`environment`, SandboxEnvironment],
     [`map`, SandboxMap],
     [`roles`, SandboxRoles],
@@ -105,14 +108,16 @@ import { toListing, updateCount } from "../../models/sandbox/discoverListing";
 import OrgHeldSection from "../organisations/OrgHeldSection.vue";
 import { useOrgPolicy } from "../organisations/useOrgPolicy";
 import { useT } from "@intentic/ui/i18n";
+import { here, page } from "../../lib/routes/links";
+import SectionLink from "./SectionLink.vue";
 
 // One home for the active sandbox, reached from the rail's chip; the selected section lives in the URL, and only it
 // mounts (composables are module singletons, so remounting is cheap). Index is the hub's own sections (sandboxNav.ts,
 // shared with the palette's "Sandbox: …" destinations), then every extension-contributed `sandbox`-surface view, which
 // renders a body through ExtensionView rather than its own Page. A section may draw one first-party extension's view as
 // a part of its own (Activity draws the Activity extension's turns), and that view is then no row of its own. A row may
-// stand for several sections (Privacy & safety), which the layout draws as tabs above the one open; each is still a
-// section of its own here, mounted by its slug.
+// stand for several sections (Privacy & safety, Records), which the layout draws as tabs above the one open; each is
+// still a section of its own here, mounted by its slug.
 
 const t = useT();
 
@@ -349,6 +354,11 @@ useSectionWarmup(() => groups.value.flatMap((group) => group.items.flatMap(hubRo
                 <SandboxActivity v-else-if="slug === `activity`" :turns="embedded(`activity`) !== undefined">
                     <template #turns><ExtensionView :extension="embedded(`activity`)!.extension" :activation="embedded(`activity`)!.activation" /></template>
                 </SandboxActivity>
+                <!-- The audit log, then the way to how it is kept (Keeping), as each of Activity's records ends on its settings. -->
+                <div v-else-if="slug === `audit`" class="flex flex-col gap-6">
+                    <SandboxAudit />
+                    <SectionLink :text="t(`sandbox.sandboxAudit.keepingSettings`)" :to="here(page.sandboxSettings(`retention`, { hash: `setting-retention-audit` }))" :label="t(`sandbox.sandboxNav.retention`)" />
+                </div>
                 <SandboxEnvironment v-else-if="slug === `environment`" />
                 <SandboxMap v-else-if="slug === `map`" :models="sources" />
                 <SandboxAccess v-else-if="slug === `access`" :open="openRole" />

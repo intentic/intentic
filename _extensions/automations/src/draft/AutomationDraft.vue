@@ -27,6 +27,8 @@ import { useRoleDefault } from "../role/useRoleDefault";
 import GateProperty from "../properties/GateProperty.vue";
 import GroupProperty from "../properties/GroupProperty.vue";
 import ModelProperty from "../properties/ModelProperty.vue";
+import PropertyRow from "../properties/PropertyRow.vue";
+import { FIXED_VALUE } from "../properties/propertyLook";
 import RoleProperty from "../properties/RoleProperty.vue";
 import ServiceProperty from "../properties/ServiceProperty.vue";
 import { type AutomationChange, provideDraftWriter } from "../properties/useAutomationPatch";
@@ -319,9 +321,16 @@ const promptPlaceholder = computed(() =>
                     <!-- Settings beside the document with room, above it without, as an opened automation has them. -->
                     <div v-else class="flex flex-col gap-6 @3xl:flex-row @3xl:gap-8">
                         <dl class="flex flex-col gap-2 @3xl:order-last @3xl:w-1/3 @3xl:shrink-0 @3xl:border-l border-line-subtle @3xl:pl-6">
+                            <!-- The page's grammar in its order: when it acts, what runs, how long. What a trigger fixes is said, not asked. -->
                             <WhenProperty :state="state" />
-                            <EndsProperty v-if="retireOffered" :state="state" />
                             <ThenProperty v-if="targetsOffered" :state="state" />
+                            <PropertyRow v-else :label="t(`axes.runs`)">
+                                <span :class="FIXED_VALUE" class="text-sm text-content">{{ t(`axes.agent`) }}</span>
+                            </PropertyRow>
+                            <EndsProperty v-if="retireOffered" :state="state" />
+                            <PropertyRow v-else :label="t(`axes.lasts`)">
+                                <span :class="FIXED_VALUE" class="text-sm text-content">{{ t(`axes.once`) }}</span>
+                            </PropertyRow>
                             <ServiceProperty v-if="needsModels" :automation="summary" />
                             <RoleProperty v-if="roleShown" :automation="summary" />
                             <template v-if="needsModels">

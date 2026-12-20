@@ -34,6 +34,8 @@ import { useAccess } from "../../../client/sandbox/access/useAccess";
 import AccessNote from "../../../components/access/AccessNote.vue";
 import { useT } from "@intentic/ui/i18n";
 import { here, page } from "../../../lib/routes/links";
+import DetailSwitch from "../../../parts/sandbox/DetailSwitch.vue";
+import { usePageDetail } from "../../../parts/sandbox/pageDetail";
 
 // The sandbox hub's Extensions section, laid out as the Connections page is, less the rail the hub already provides:
 // the two lists as tabs with the section's verbs at the strip's end, one filter spanning whichever list is open, and an
@@ -42,8 +44,14 @@ import { here, page } from "../../../lib/routes/links";
 // catalog in two halves: Installed what is here, each tile keeping its switch; Browse what the registry publishes. The
 // tab rides the URL (`?view=browse|installed`) rather than component state, so a reload or pasted link lands on the same
 // view; a bare URL opens the view last picked here, Browse until one has been.
+//
+// One Simple | Advanced switch for the page (parts/sandbox/pageDetail.ts): Simple is the lists, each extension's switch
+// and its own settings, and whether installs update by themselves; Advanced adds reloading the extension host by hand
+// and, on an extension's page, its own answer for the next release and its publishing checks (ExtensionDetail.vue).
 
 const t = useT();
+const detail = usePageDetail(`extensions`, () => t(`sandbox.sandboxNav.extensions`));
+const { advanced, level } = detail;
 
 const VIEWS = [`installed`, `browse`] as const;
 type View = (typeof VIEWS)[number];
@@ -290,6 +298,10 @@ const dismissWork = (notice: NoticeModel): void => {
 
 <template>
     <div ref="root" class="flex flex-col gap-6">
+        <!-- The page's switch, where no hub draws it beside the title. -->
+        <div v-if="!detail.hosted" class="flex justify-end">
+            <DetailSwitch v-model="level" page :label="t(`sandbox.sandboxNav.extensions`)" />
+        </div>
         <!-- Installed and Browse are two lists, so they are tabs, as every page's parts are. The section's verbs end the
              strip, as a page's own actions end its header, which leaves the filter below free to span the list. -->
         <!-- Read-only: the one line saying so takes the strip's place, since a single tab switches to nothing. -->
@@ -319,6 +331,7 @@ const dismissWork = (notice: NoticeModel): void => {
                     </Button>
                     <ContextMenu v-if="manage" ref="gitMenu" :model="gitItems" :min-width="12" />
                     <button
+                        v-if="advanced"
                         type="button"
                         :class="ui.iconButton({ size: `lg` })"
                         :disabled="reloading"

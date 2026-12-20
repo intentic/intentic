@@ -7,7 +7,7 @@ import { useT } from "@intentic/ui/i18n";
 import { modelsPath } from "../../../../lib/routes/modelsPath";
 
 // Ordered list of pinned models (numbered in try order, and said to be one once there are two); the shared body of every
-// role row in Sandbox > Agent > Models.
+// role row in Sandbox ▸ Agent ▸ Jobs.
 // The row label is itself the button back into the model picker (re-point the pin, adjust its effort); per-row
 // differences (`noteThinking`, `detail`) stay on the row rather than a shared control beside the list.
 

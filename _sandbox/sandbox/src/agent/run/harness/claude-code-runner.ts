@@ -47,6 +47,7 @@ import { coinedTokenHooks } from "../../../privacy/gateway/coined-calls.js";
 import { jsExecutionServer } from "../../../execution/js-tool.js";
 import { toolLoadingOf } from "../../../engines/tool-loading.js";
 import { JS_TOOL_ALIAS, JS_TOOL_NAME } from "../../../seams/js-tool-names.js";
+import { FANOUT_TOOL_ALIASES } from "../../subagents/workflows/fanout-tool-names.js";
 import { serversIn } from "../../tools/dialect/sdk-listing-dialect.js";
 import { sessionHandle, startingServersOf } from "./devices-on-demand.js";
 import { agentShellBusy, bashTmuxHooks, tmuxRunEnabled, withTerminalHandoff } from "../../tools/agent-terminals.js";
@@ -899,8 +900,8 @@ export async function* runAgent(
         }),
         // The withheld AskUserQuestion's name routes to the card, since the guidance, skills and the CLI's plan-mode
         // reminder all still name it; `Code` beside the built-in, so skills/prompts address the execution backend the
-        // way they address Bash.
-        toolAliases: { AskUserQuestion: "mcp__ui__ask", [JS_TOOL_ALIAS]: JS_TOOL_NAME },
+        // way they address Bash; the fan-out tools' names from before 2026-12-19, for a session resumed from then.
+        toolAliases: { AskUserQuestion: "mcp__ui__ask", [JS_TOOL_ALIAS]: JS_TOOL_NAME, ...FANOUT_TOOL_ALIASES },
         planModeInstructions:
             "Write the complete, clear, concise plan in your response, then call ExitPlanMode to ask for approval before executing. When you need the user to choose between options, ask with the AskUserQuestion tool rather than writing the choices as plain text.",
         canUseTool: permissionGate(conversations, request, push, shell, documents, prose, posture, posture.approval),

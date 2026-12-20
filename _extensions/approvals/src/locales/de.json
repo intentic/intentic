@@ -73,7 +73,7 @@
         "wontGoAhead": "Geht nicht los",
         "action": "Aktion",
         "actions": "Aktionen",
-        "allApprovals": "Alle Genehmigungen",
+        "allApprovals": "Alle Beiträge & Aktionen",
         "starting": "startet…",
         "startsInUnlessCancel": "startet in {seconds} s, sofern Sie nicht abbrechen",
         "couldntStartAutomation": "Die Automation ließ sich nicht starten.",

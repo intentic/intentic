@@ -306,4 +306,8 @@
 // `ViewRegistration.asks` stays deprecated and ignored. Additive: `api.asks` is optional, absent on an older host, where
 // a view keeps its own tile and badge. The recorded surface grows `api`, and re-records the manifest schema and the CI
 // wire schemas, which changed after 2.81.0 was recorded without a version of their own.
-export const extensionApiVersion = "2.82.0";
+// 2.83.0 (2026-12-20) changes words only: the agents wire calls a script's run of subagents a fan-out (`fanout`, once
+// `workflow`), and the `modelRoles` point puts a job on a rung of the model ladder on Sandbox ▸ Agent ▸ Jobs. No name, field
+// or type moved. The recorded surface re-records the manifest schema and the agents wire schemas, whose descriptions the
+// same pass reworded (conversation for session, rung for setup, Connections for Capabilities).
+export const extensionApiVersion = "2.83.0";

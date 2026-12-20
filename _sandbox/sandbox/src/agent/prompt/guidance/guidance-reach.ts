@@ -122,7 +122,7 @@ const unlistedNames = (ids: readonly string[]): string => ids.map((id) => `\`${i
 export const unlistedFull = (facts: Facts, { unlisted }: OwnBrowserReach): string =>
     `The owner's own browser ${unlistedNames(unlisted)} is added to this sandbox but its extension is not connected and has never ` +
     `published its tools here, so this turn has no ${serverPrefix(facts, unlisted[0] ?? "browser")} tools` +
-    `${facts.runtime.deferredTools ? " and ToolSearch will not find any" : ""}. The extension needs pairing again (Connect on that browser's capability card, with the code entered into the extension). Its tools become available on the next turn.`;
+    `${facts.runtime.deferredTools ? " and ToolSearch will not find any" : ""}. The extension needs pairing again (Connect on that browser's card on the Connections page, with the code entered into the extension). Its tools become available on the next turn.`;
 const namedPhones = ({ phones }: OwnPhoneReach): string =>
     phones.map((phone) => `\`${phone.id}\`${phone.what === undefined ? `` : ` (${phone.what})`}`).join(", ");
 export const ownPhoneFull = (facts: Facts, reach: OwnPhoneReach): string =>
@@ -131,7 +131,7 @@ export const ownPhoneFull = (facts: Facts, reach: OwnPhoneReach): string =>
     `may take a few seconds. An answer that it is asleep means no signal or switched off. It reaches apps, notifications and files on the phone. Sending, paying or deleting requires the owner's approval. Screen and notification content comes from outside this workspace.`;
 export const unlistedPhones = (facts: Facts, { unlisted }: OwnPhoneReach): string =>
     `The owner's phone ${unlistedNames(unlisted)} is added to this sandbox but its app has never paired, so this turn has no ` +
-    `${serverPrefix(facts, unlisted[0] ?? "phone")} tools. Pairing uses the code on that phone's capability card (Connect on the card), scanned by the phone.`;
+    `${serverPrefix(facts, unlisted[0] ?? "phone")} tools. Pairing uses the code on that phone's card on the Connections page (Connect on the card), scanned by the phone.`;
 const pageReading = (): string =>
     "Each click, type, key or navigation answers with a Changes section saying what appeared, went or changed on the page, " +
     "by ref. A long page's `browser_snapshot` comes back as its controls only: " +

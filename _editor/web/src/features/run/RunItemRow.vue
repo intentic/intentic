@@ -4,10 +4,9 @@
 <script setup lang="ts">
 import type { PanelStartSource } from "@intentic/sandbox-contract/schemas/panels";
 import { Button, DisclosureRow, Icon, ui } from "@intentic/ui";
-import { COPIED_MS } from "@intentic/ui/clipboard";
 import { formatDateTime, timeAgo } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
-import { computed, inject, onBeforeUnmount, ref } from "vue";
+import { computed, inject } from "vue";
 import type { AgentFix } from "../../models/fixes/agentFix";
 import { computerRunFix } from "../../models/runs/runFixes";
 import { shareApp } from "../../models/runs/shareApp";
@@ -169,21 +168,9 @@ const opens = computed(
         (about.value?.length ?? 0) > 80,
 );
 
-// Share goes through the one call site every app's Share does (models/runs/shareApp.ts); a press answered here says so.
-const shared = ref(false);
-let sharedTimer: ReturnType<typeof setTimeout> | undefined;
-const share = async (event: MouseEvent): Promise<void> => {
-    const answered = await shareApp(
-        { title: name.value, url: address.value, port: ports.value[0] },
-        event.currentTarget instanceof HTMLElement ? event.currentTarget : undefined,
-    );
-    if (answered) {
-        shared.value = true;
-        clearTimeout(sharedTimer);
-        sharedTimer = setTimeout(() => (shared.value = false), COPIED_MS);
-    }
-};
-onBeforeUnmount(() => clearTimeout(sharedTimer));
+// Share goes through the one call site every app's Share does (models/runs/shareApp.ts), whose dialog says what happened.
+const share = (event: MouseEvent): Promise<void> =>
+    shareApp({ title: name.value, url: address.value, port: ports.value[0] }, event.currentTarget instanceof HTMLElement ? event.currentTarget : undefined);
 const lines = computed(() => (open.value && actions.logRun.value === run.value?.id ? actions.log.lines.value : []));
 
 // A run that ended in failure, with the log the row is following for it: what an agent reads first.
@@ -320,8 +307,8 @@ const STATE = `inline-flex shrink-0 items-center gap-1 text-2xs font-normal`;
                     <span class="text-2xs text-subtle">{{ t(`run.view.address`) }}</span>
                     <div class="flex min-w-0 items-center gap-2">
                         <code class="min-w-0 flex-1 truncate font-mono text-2xs text-content">{{ address }}</code>
-                        <Button :label="shared ? t(`ui.action.copied`) : t(`run.view.share`)" tier="quiet" size="small" @click="share">
-                            <template #icon><Icon :name="shared ? `check` : `link`" class="mr-1.5 text-2xs" /></template>
+                        <Button :label="t(`run.view.share`)" tier="quiet" size="small" @click="share">
+                            <template #icon><Icon name="link" class="mr-1.5 text-2xs" /></template>
                         </Button>
                     </div>
                 </div>

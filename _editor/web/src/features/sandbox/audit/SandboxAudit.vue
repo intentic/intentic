@@ -45,10 +45,11 @@ import AuditRecordsOutline from "./AuditRecordsOutline.vue";
 import { downloadAudit, useAuditLog, useAuditStatus, useAuditVerify } from "./useAudit";
 import { here, page } from "../../../lib/routes/links";
 
-// The audit trail, for the owner and maintainers: a part of Activity, after what agents did, since it answers "who
-// changed this, and when" for people. The records alone: how they are kept (how long, whether reads are recorded, where a
-// copy goes) is Retention's, since 2026-10-17, when the audit log stopped being a row of its own and its second part,
-// "How it is kept", moved there beside the period.
+// The audit trail, for the owner and maintainers: a part of Records, after what agents did (Activity), since it answers
+// "who changed this, and when" for people. It was Activity's last part from 2026-10-17 to 2026-12-20. The records alone:
+// how they are kept (how long, whether reads are recorded, where a copy goes) is Keeping's (retention/AuditKeeping.vue),
+// since 2026-10-17, when its second part, "How it is kept", moved there beside the period. The hub draws the way there
+// under the records (SandboxHub.vue), as Activity draws its records' ways to their settings.
 //
 // The records open on the list itself. Whether the trail is intact, whether a copy leaves the sandbox, and a period to
 // download sit on one line above it, each a word and a tone with its reasons behind a hover or a press: until 2026-10-15
@@ -83,13 +84,14 @@ const integrity = computed<{ readonly tone: ChipTone; readonly icon: IconName; r
 /* ---- Whether a copy leaves ---- */
 
 const { settings } = useSandboxSettings();
-// How the trail is kept, every setting of it, is Retention's (AuditKeeping.vue); the chip below is the way there.
-const retentionPage = (): string => here(page.sandboxSettings(`retention`));
+// How the trail is kept, every setting of it, is Keeping's Advanced side (AuditKeeping.vue); the chip below lands on that
+// card, which opens Advanced for the visit.
+const retentionPage = (): string => here(page.sandboxSettings(`retention`, { hash: `setting-retention-audit` }));
 
 // Whether a copy leaves the sandbox at all: the one copy nobody inside can change, so the records say when there is none.
 const forwarded = computed(() => settings.value !== undefined && settings.value.audit.forwardUrl !== ``);
 
-// The outside copy as a chip beside the integrity pill: pressing it opens the settings it is made of, on Retention. Why
+// The outside copy as a chip beside the integrity pill: pressing it opens the settings it is made of, on Keeping. Why
 // it matters is the integrity card's last line; the chip's own card says only how the sending goes. Absent until the
 // settings are read, and for a forwarded trail until the daemon has said how the sending goes.
 const outsideCopy = computed<{ readonly tone: ChipTone; readonly label: string; readonly tip: Tip } | undefined>(() => {

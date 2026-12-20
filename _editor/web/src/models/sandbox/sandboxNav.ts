@@ -26,12 +26,6 @@ export interface SandboxSection {
      * while no view fills it.
      */
     readonly embeds?: string;
-    /**
-     * Sections this page draws as parts of its own, behind its own switch: no row of their own, since this page is their
-     * row, but still destinations by name (the palette's "Sandbox: …"), at their old address, which the router sends to
-     * the part (router/index.ts), and names no extension may take.
-     */
-    readonly within?: readonly SandboxSection[];
     /** A daemon route the section is drawn from: a daemon that does not serve it leaves the section out of the index. */
     readonly route?: string;
 }
@@ -70,8 +64,6 @@ export const sandboxSectionGroups = (): readonly SandboxSectionGroup[] => [
         label: t(`sandbox.sandboxNav.box`),
         items: [
             { slug: `overview`, label: t(`sandbox.sandboxNav.overview`), icon: `info-circle` },
-            // Clock, not a bank card: plan allowances and reopen time; billing itself lives in Settings ▸ Billing.
-            { slug: `usage`, label: t(`sandbox.sandboxNav.usage`), icon: `clock`, maintainer: true },
         ],
     },
     {
@@ -118,7 +110,7 @@ export const sandboxSectionGroups = (): readonly SandboxSectionGroup[] => [
         // what is read. Few readers open either, so each is a single door with its pages as tabs inside, and every page is
         // still a destination by name in the palette. Until 2026-10-17 they were two groups of six rows (Privacy & safety,
         // then Records), which made the index long for everyone who never opens them; before 2026-10-16 this group was
-        // Oversight's three rows.
+        // Oversight's three rows; until 2026-12-20 the second was Activity alone, and Usage a row of the box's.
         key: `oversight`,
         label: t(`sandbox.sandboxNav.oversight`),
         items: [
@@ -139,25 +131,24 @@ export const sandboxSectionGroups = (): readonly SandboxSectionGroup[] => [
                     { slug: `data-protection`, label: t(`sandbox.sandboxNav.dataProtection`), icon: `lock`, maintainer: true },
                     { slug: `privacy-shield`, label: t(`sandbox.sandboxNav.privacyShield`), icon: `eye-slash`, maintainer: true, right: `privacy` },
                     { slug: `guardrails`, label: t(`sandbox.sandboxNav.guardrails`), icon: `approvals`, maintainer: true },
+                    // Keeping, every period (the finished agents' Agent ▸ Finishing's until 2026-12-20), at its old slug.
                     { slug: `retention`, label: t(`sandbox.sandboxNav.retention`), icon: `history`, maintainer: true },
                 ],
             },
-            // What happened, split by who did it: what woke the agent, what it called and how each turn went, every
-            // command the judge checked and every request the shield masked, then what people did (the audit trail).
-            // Read, never set, so below the row that sets what it records. Core, though its turns are the Activity
-            // extension's view: the judge's and the shield's records sat at the foot of their settings until 2026-10-16,
-            // and an extension can be switched off. A member sees it too, the turns narrowed to the conversations they
-            // may see; every other part is a maintainer's.
             {
-                slug: `activity`,
-                label: t(`sandbox.sandboxNav.activity`),
+                // What happened, read and never set: what the agents did (Activity, whose turns are the Activity
+                // extension's view; core, since an extension can be switched off), what people did (the audit log, its
+                // last part from 2026-10-17 to 2026-12-20) and what it all used. A member opens Activity alone, its turns
+                // narrowed to the conversations they may see; the daemon refuses them the other two.
+                key: `records`,
+                label: t(`sandbox.sandboxNav.records`),
                 icon: `wave-pulse`,
-                embeds: `intentic.activity`,
-                // Who changed what anywhere above, and who signed in. Core, not an extension: the daemon writes it from
-                // every route, and an extension can be switched off. Maintainer, as the daemon refuses it below (it names
-                // every member and what they did). A row of its own until 2026-10-17, and how it is kept (reads, a copy
-                // forwarded) moved to Retention then, so the part is the record alone.
-                within: [{ slug: `audit`, label: t(`sandbox.sandboxNav.audit`), icon: `list-check`, maintainer: true }],
+                parts: [
+                    { slug: `activity`, label: t(`sandbox.sandboxNav.activity`), icon: `wave-pulse`, embeds: `intentic.activity` },
+                    { slug: `audit`, label: t(`sandbox.sandboxNav.audit`), icon: `list-check`, maintainer: true },
+                    // Clock, not a bank card: billing itself lives in Settings ▸ Billing.
+                    { slug: `usage`, label: t(`sandbox.sandboxNav.usage`), icon: `clock`, maintainer: true },
+                ],
             },
         ],
     },
@@ -167,19 +158,17 @@ export const sandboxSectionGroups = (): readonly SandboxSectionGroup[] => [
 
 // Functions, not constants, here and below: the rows carry words, and at import time no catalog is registered to read
 // them from.
-// A tabbed row's parts and a page's own parts are sections like any other here: addresses, palette destinations, names
-// no extension may take.
+// A tabbed row's parts are sections like any other here: addresses, palette destinations, names no extension may take.
 const builtInSections = (): readonly SandboxSection[] =>
     sandboxSectionGroups()
         .flatMap((group) => group.items)
-        .flatMap((row) => (isTabbedRow(row) ? row.parts : [row]))
-        .flatMap((section) => [section, ...(section.within ?? [])]);
+        .flatMap((row) => (isTabbedRow(row) ? row.parts : [row]));
 
 // Every built-in slug, derived from the rows themselves so adding a section cannot forget to guard its name. The hub also
 // asks it which sections an organisation's lock may wrap (organisations/OrgHeldSection.vue).
 export const sandboxBuiltInSlugs = (): ReadonlySet<string> => new Set(builtInSections().map((section) => section.slug));
 
-/** One built-in section by its slug, a tabbed row's part or a page's own part included. */
+/** One built-in section by its slug, a tabbed row's part included. */
 export const sandboxSectionOf = (slug: string): SandboxSection | undefined => builtInSections().find((section) => section.slug === slug);
 
 /** The extension whose view a section draws as one of its parts, if it draws one. */
@@ -215,21 +204,8 @@ export const sandboxSections = (
         // What the sandbox's organisation hides (organisations/useOrgPolicy.ts) is no destination either.
         .filter((section) => !orgHidden.has(section.slug));
 
-// The page a part of a page belongs to (Activity's audit log, `within`), if the slug names such a part.
-const pageOwning = (slug: string): SandboxSection | undefined =>
-    sandboxSectionGroups()
-        .flatMap((group) => group.items)
-        .flatMap((row) => (isTabbedRow(row) ? row.parts : [row]))
-        .find((section) => section.within?.some((part) => part.slug === slug) === true);
-
-/**
- * A section's link, the default named outright: its own page, or, for a part of a page (the audit log), that page with
- * the part in `section`, as the page keeps its tabs. A part has no page of its own to land on.
- */
-export const sandboxSectionLink = (slug: string): PageLink => {
-    const owner = pageOwning(slug);
-    return owner === undefined ? page.sandboxSettings(slug) : page.sandboxSettings(owner.slug, { query: { section: slug } });
-};
+/** A section's link, the default named outright. */
+export const sandboxSectionLink = (slug: string): PageLink => page.sandboxSettings(slug);
 
 /** A section's address where the reader is (lib/routes/links.ts `here`); the default one names no section. */
 export const sandboxSectionPath = (slug: string): string =>

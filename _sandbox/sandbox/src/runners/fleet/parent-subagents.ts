@@ -15,7 +15,7 @@ import type { RunnerIdentity } from "../runner-identity.js";
    so its `subagents` server once acted on this runner's registry: a `spawn` filed the child here, placed it by this
    runner's fleet rules (it has no runners of its own), and nobody on the parent's board saw, supervised or landed it.
    The parent owns the conversation, so every tool that touches children (spawn, wait, send, cancel, answer, merge, settle,
-   providers and the workflow tools), and a spawned child's `result`, is run by the parent's door
+   providers and the fan-out tools), and a spawned child's `result`, is run by the parent's door
    (runner-subagents.routes.ts) as that conversation's turn running there would run it, and its answer is relayed as it
    came. The background commands' tools (`keep`, `stop`) and
    a wait on a command or an in-process subagent stay here, where those run. A conversation the parent did not place here

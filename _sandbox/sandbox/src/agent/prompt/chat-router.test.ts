@@ -367,7 +367,7 @@ test("routing switched off says nothing about roles, and tells an Auto chat whic
     ask.mockRejectedValue(new RoleModelUnsetError("model-router"));
     expect(await routeChat(services(), ROLE_ONLY, undefined)).toEqual({});
     expect(await routeChat(services(), BOTH, undefined)).toEqual({
-        model: { reason: `Auto picks a model only when "New chat routing" has one in Sandbox ▸ Agent ▸ Models, so this chat keeps the model it had.` },
+        model: { reason: `Auto picks a model only when "New chat routing" has one in Sandbox ▸ Agent ▸ Jobs, so this chat keeps the model it had.` },
     });
     expect(warn).not.toHaveBeenCalled();
 });

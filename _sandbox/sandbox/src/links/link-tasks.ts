@@ -93,7 +93,7 @@ const linkStanding = async (deps: LinkTaskDeps, link: TaskOrigin): Promise<{ rea
     }
     const standing = deps.standing === undefined ? undefined : await deps.standing(service);
     if (standing === undefined) {
-        return { refused: `It runs as the service "${service}", which this sandbox cannot check.` };
+        return { refused: `It runs as the bot "${service}", which this sandbox cannot check.` };
     }
     return standing.ok ? opt("areas", standing.areas) : { refused: standing.reason };
 };

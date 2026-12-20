@@ -5,7 +5,7 @@ import { type TerminalSession, useTerminalsQuery } from "./terminalsQuery";
 import { importOrReload } from "../../lib/staleChunk";
 
 // Work terminals: agent Bash shells and daemon job sessions (including one-shot runs: installs, a project's checks, a
-// scaffold), shown through their own surfaces (chat's Bash card, Capabilities page, the popover), and
+// scaffold), shown through their own surfaces (chat's Bash card, Connections page, the popover), and
 // tabbed in the panel only when explicitly revealed. `rows` is what is live; `finished` is the jobs that have ended,
 // whose pane is the only place their output exists, for as long as the daemon's own sweep keeps them.
 

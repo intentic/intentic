@@ -1,6 +1,6 @@
 import "@intentic/testing/dom";
 import { useVocabulary, vocabularyFor } from "./vocabulary";
-import { useAudience } from "../../app/useAudience";
+import { adoptSandboxMode } from "../../app/useAudience";
 
 // Both columns are read through the same table, so the checks below are about the table's shape rather than any one
 // word: a key present in one column and not the other would be a maker screen with a developer word on it.
@@ -16,8 +16,11 @@ describe(`the vocabulary table`, () => {
         const maker = vocabularyFor(`maker`);
 
         expect(Object.keys(maker).toSorted()).toEqual(Object.keys(developer).toSorted());
-        for (const [key, value] of Object.entries({ ...developer, ...maker })) {
-            expect((typeof value === `function` ? value(2) : value).trim(), key).not.toBe(``);
+        // The two rows that are a message per argument, read at a count that takes the plural and at a branch.
+        for (const { pendingChanges, landOnto, ...rows } of [developer, maker]) {
+            for (const [key, value] of Object.entries({ ...rows, pendingChanges: pendingChanges(2), landOnto: landOnto(`main`) })) {
+                expect(value.trim(), key).not.toBe(``);
+            }
         }
     });
 
@@ -40,11 +43,13 @@ describe(`the vocabulary table`, () => {
         expect(vocabularyFor(`maker`).pendingChanges(3)).toBe(`3 unsaved changes`);
     });
 
-    it(`follows the audience preference as it changes`, () => {
+    it(`follows the sandbox's mode as it changes`, () => {
         const words = useVocabulary();
 
         expect(words.value.home).toBe(`Workspace`);
-        useAudience().setAudience(`maker`);
+        adoptSandboxMode(`hands-off`);
         expect(words.value.home).toBe(`Projects`);
+        adoptSandboxMode(`hands-on`);
+        expect(words.value.home).toBe(`Workspace`);
     });
 });

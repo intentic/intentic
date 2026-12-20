@@ -21,7 +21,7 @@ const refuseUnlessPeople = async (services: AccessProfilesRoutesDeps, context: O
         return;
     }
     if (!holdsRight(identity, "people")) {
-        throw new ORPCError("FORBIDDEN", { message: "only someone who runs people and access decides what an access profile lets its holders reach" });
+        throw new ORPCError("FORBIDDEN", { message: "only someone who runs people and access decides what a shared access lets its holders reach" });
     }
     if (identity.tier === "owner" || identity.tier === "maintainer") {
         return;

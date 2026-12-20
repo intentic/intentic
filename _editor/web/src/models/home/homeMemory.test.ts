@@ -76,10 +76,10 @@ describe(`the two presses`, () => {
     });
 
     it(`says a turn holds the home in the reader's words, and leaves everything as it was`, async () => {
-        clearHomeHistory.mockRejectedValue(new SandboxHttpError(409, `Your home conversation is working right now.`));
+        clearHomeHistory.mockRejectedValue(new SandboxHttpError(409, `Your assistant is working right now.`));
         startFreshHome.mockRejectedValue(new SandboxHttpError(500, `disk full`));
         const { chat, clearRecord } = conversationOf();
-        expect(await homeMemory.clearHomeHistory(chat)).toBe(`Your home conversation is working right now: wait for it to finish, or stop it first.`);
+        expect(await homeMemory.clearHomeHistory(chat)).toBe(`Your assistant is working right now: wait for it to finish, or stop it first.`);
         expect(await homeMemory.startFreshHome(chat)).toBe(`disk full`);
         expect(clearRecord).not.toHaveBeenCalled();
         expect(chat.session.value).toEqual(SESSION);

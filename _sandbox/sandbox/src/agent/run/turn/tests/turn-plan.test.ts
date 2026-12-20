@@ -191,7 +191,7 @@ test("a model whose server cannot call tools is refused before anything is sent,
 
     expect(plan).toMatchObject({ ok: false, code: "model-helper-only" });
     expect((plan as { message: string }).message).toBe(
-        "Gemma 3 4B cannot call tools: its server reports a chat template with no tool calling, and an agent turn is made of tool calls, so nothing was sent. Pick a model that can for this chat. This one can still write commit messages, session titles and other one-shot jobs: set it for those in Sandbox ▸ Agent ▸ Models.",
+        "Gemma 3 4B cannot call tools: its server reports a chat template with no tool calling, and an agent turn is made of tool calls, so nothing was sent. Pick a model that can for this chat. This one can still write commit messages, conversation titles and other one-shot jobs: set it for those in Sandbox ▸ Agent ▸ Jobs.",
     );
 });
 

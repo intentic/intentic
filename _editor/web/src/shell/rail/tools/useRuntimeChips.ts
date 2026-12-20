@@ -2,7 +2,6 @@ import { t } from "@intentic/ui/i18n";
 import { computed, type ComputedRef, type Ref } from "vue";
 import { useRoute } from "vue-router";
 import { here, linkOf, page, pageCovers, type PageLink } from "../../../lib/routes/links";
-import { useAudience } from "../../../app/useAudience";
 import { useTier } from "../../../client/sandbox/useTier";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
 import { directMode } from "../../../client/directory/directState";
@@ -44,7 +43,6 @@ export function useRuntimeChips(): RuntimeChips {
     };
 
     const { canShip } = useTier();
-    const { maker } = useAudience();
     const { reachable } = useSandbox();
     const terminal = useTerminalPanel();
     const activity = useTerminalActivity();
@@ -58,8 +56,9 @@ export function useRuntimeChips(): RuntimeChips {
 
     const chips = computed<readonly RuntimeChip[]>(() =>
         [
-            // A PTY is the whole sandbox, so ship-tier only; and a maker never asked for a shell.
-            canShip.value && !maker.value
+            // A PTY is the whole sandbox, so ship-tier only, on a hands-off sandbox too: someone who lets it ship by
+            // itself may still want a shell.
+            canShip.value
                 ? terminalChip({
                       count: activity.count.value,
                       summary: activity.summary.value,

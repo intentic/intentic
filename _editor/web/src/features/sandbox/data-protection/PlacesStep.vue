@@ -9,6 +9,7 @@ import PlacesExplainer from "./PlacesExplainer.vue";
 import PlacesOutline from "./PlacesOutline.vue";
 import { flowFacts, flowTitle, keyOf, questionText, sortFlows } from "./dataProtection";
 import { useComplianceReport } from "./useCompliance";
+import { usePageAdvanced } from "../../../parts/sandbox/pageDetail";
 
 // Step 2: every place this sandbox sends data to, as it is set up now, which the officer lists as recipients. What
 // only the office can find out comes first, since it is the step's one errand; then the places in use, one row each
@@ -17,6 +18,8 @@ import { useComplianceReport } from "./useCompliance";
 // data it receives and the hosts it reaches are behind the (i) beside the name, for the officer filling in the record.
 
 const t = useT();
+// What a single switch would open is the page's Advanced side; the places in use are the step's errand.
+const advanced = usePageAdvanced();
 const { report, isLoading } = useComplianceReport();
 const list = computed(() => sortFlows(report.value?.flows ?? []));
 const questions = computed(() => list.value.inUse.filter((flow): flow is DataFlow & { question: string } => flow.question !== undefined));
@@ -77,7 +80,7 @@ const dataOf = (flow: DataFlow): string => t(`sandbox.dataProtection.data.${keyO
                 </Row>
             </RowGroup>
 
-            <RowGroup v-if="list.idle.length > 0" :label="t(`sandbox.dataProtection.notInUse`)">
+            <RowGroup v-if="advanced && list.idle.length > 0" :label="t(`sandbox.dataProtection.notInUse`)">
                 <template #info>
                     <IdleExplainer />
                 </template>

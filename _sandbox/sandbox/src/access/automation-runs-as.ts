@@ -76,7 +76,7 @@ export const refuseServiceMismatch = async (services: AutomationServiceDeps, aut
     for (const { actsAs, runAs } of pairs) {
         const service = stored.find((entry) => entry.id === runAs);
         if (service === undefined) {
-            throw new ORPCError("BAD_REQUEST", { message: `no service is called "${runAs}": pick one that exists, or leave it acting for the owner` });
+            throw new ORPCError("BAD_REQUEST", { message: `no bot is called "${runAs}": pick one that exists, or leave it acting for the owner` });
         }
         const name = `the service "${service.label ?? service.id}"`;
         const limits = serviceLimits(runAs, service, profiles, roster, owner);

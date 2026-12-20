@@ -72,7 +72,7 @@ class WatchActivity : AppCompatActivity() {
             content.addView(ui.body("Not paired yet."))
             content.addView(
                 ui.body(
-                    "Add a Wear OS watch on your sandbox's Capabilities page, then scan its code with your phone's camera. " +
+                    "Add a Wear OS watch on your sandbox's Connections page, then scan its code with your phone's camera. " +
                         "Intentic Device on the phone sends it here, and this watch asks you before it pairs.",
                     muted = true,
                 ),

@@ -12,7 +12,7 @@ import { type Cache, keepRun, type LiveRun, type ScriptCall, type ScriptDefaults
 import { workspacePaths } from "../waiting/workspace-paths.js";
 import { appendSpawnCostNote } from "./run-cost-note.js";
 
-// One agent() call of a workflow run (script-runs.ts): what it asks, read and keyed; handed back from the cache where the
+// One agent() call of a fan-out (script-runs.ts): what it asks, read and keyed; handed back from the cache where the
 // same asking already finished; else a spawned child doing it, waited on to its ending, and sent back to fix a result
 // that does not match its schema.
 
@@ -106,7 +106,7 @@ export const placesFor = (size: number): Places => {
 
 // What a worker is told on top of its task when its result did not match.
 const repairWords = (error: string): string =>
-    `Your parent's workflow could not use your result: ${error} Call the \`result\` tool again with a value that matches the schema in your task, then end your turn with a short report.`;
+    `Your parent's fan-out could not use your result: ${error} Call the \`result\` tool again with a value that matches the schema in your task, then end your turn with a short report.`;
 
 // What a call answers the script, once its worker has ended: its value, or why there is none, as the script's error.
 const answerOf = async (
@@ -162,7 +162,7 @@ const routeOf = (options: AgentOptions, defaults: ScriptDefaults | undefined): {
 };
 
 // What a call the run's stop overtook answers; the script has already ended, so nobody reads it.
-const OVERTAKEN = "The workflow was stopped before this call started its worker.";
+const OVERTAKEN = "The fan-out was stopped before this call started its worker.";
 
 // A worker started, or one this run already had, waited on until its call has an answer. A stopped run starts no worker:
 // its script ends at once, but a call already past its place or mid-spawn would otherwise start one nobody stops.
@@ -283,7 +283,7 @@ export const agentCall = async (context: RunContext, prompt: string, raw: Result
         return before.value;
     }
     if (known === undefined && live.record.calls.length >= MAX_CALLS) {
-        throw new Error(`This workflow has made ${MAX_CALLS} agent calls, the most one run may make.`);
+        throw new Error(`This fan-out has made ${MAX_CALLS} agent calls, the most one run may make.`);
     }
     const call: ScriptCall = known ?? {
         key: asked.key,

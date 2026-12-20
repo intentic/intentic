@@ -141,7 +141,7 @@ jest.mock("../../client/session/sandboxSession", () => ({
 }));
 
 const { askAgentToResolve, landAgent, settleAgentClone, startAgent } = await import("./agentActions");
-const { useAudience } = await import("../../app/useAudience");
+const { adoptSandboxMode } = await import("../../app/useAudience");
 const { setProjectScope } = await import("../../app/projectScope");
 // The board's own roster, which the errand reads the agent's settings off; written per test, cleared with the tabs.
 const { registry } = await import("./useAgents-registry");
@@ -228,12 +228,11 @@ it("carries an explicit mode, so the conflict report's Merge is a different requ
 // developer's body above carries no such ask.
 it("asks for the conversation's documents to ride a press made in plain words", async () => {
     stubLand();
-    const { audience } = useAudience();
-    audience.value = `maker`;
+    adoptSandboxMode(`hands-off`);
     try {
         await landAgent(`a1`);
     } finally {
-        audience.value = `developer`;
+        adoptSandboxMode(`hands-on`);
     }
     expect(await sent[0]?.json()).toEqual({ mode: `check`, span: `outstanding`, force: false, includeDocuments: true });
 });

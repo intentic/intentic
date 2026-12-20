@@ -20,7 +20,7 @@ export const MAX_STOP_GRACE_SECONDS = 600;
 
 export const HEAVY_CLASSES_FILE = `${STATE_DIR}/heavy.json`;
 
-// A repository's managed environments, read by the Deployments extension off the repository's commits (its
+// A repository's deployments, read by the Deployments extension off the repository's commits (its
 // manifest.ts owns the format). Named here only so a stacks file kept at the workspace root can be committed.
 const STACKS_FILE = `${STATE_DIR}/stacks.json`;
 

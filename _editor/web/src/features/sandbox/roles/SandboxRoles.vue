@@ -359,7 +359,7 @@ const ROLE_FIELDS = new Map([
     [`brief`, () => t(`sandbox.roleForm.what`)],
     [`carries`, () => t(`sandbox.roleForm.carries`)],
     [`models`, () => t(`shared.models`)],
-    [`harnessProfile`, () => t(`shared.harness`)],
+    [`harnessProfile`, () => t(`sandbox.harnessProfile.runsAs`)],
     [`systemPromptMode`, () => t(`sandbox.roleKitFields.rolesSystemPrompt`)],
     [`omitNotes`, () => t(`sandbox.roleBriefingFields.sentEveryMessage`)],
 ]);

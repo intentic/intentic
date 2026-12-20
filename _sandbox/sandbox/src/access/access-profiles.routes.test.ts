@@ -68,7 +68,7 @@ test("saving a profile rewrites its holders' rows, closes their connections and 
 test("whoever runs people and access writes a profile, never the one they hold, and nobody here writes an organisation's", async () => {
     const { profiles } = routes();
     await expect(call(profiles.save, { id: "readers" }, { context: contextAs("collaborator") })).rejects.toThrow(
-        "only someone who runs people and access decides what an access profile lets its holders reach",
+        "only someone who runs people and access decides what a shared access lets its holders reach",
     );
     await expect(call(profiles.save, { id: "readers", agents: "off" }, { context: contextAs("maintainer") })).resolves.toMatchObject({ ok: true });
     await expect(call(profiles.save, { id: "readers", agents: "off" }, { context: contextAs("collaborator", ["people"]) })).resolves.toMatchObject({ ok: true });

@@ -172,7 +172,7 @@ const reachRefusal = (grant: Pick<MemberGrantRequest, "tier" | "tools" | "profil
         return undefined;
     }
     if (grant.profile !== undefined) {
-        return "a maintainer holds the owner's operating authority, which is granted to a person and never through a shared access profile";
+        return "a maintainer holds the owner's operating authority, which is granted to a person and never through shared access";
     }
     return grant.tools !== undefined && grant.tools !== "all"
         ? "a maintainer holds the owner's operating authority and runs every tool, so its tools cannot be limited"
@@ -191,11 +191,11 @@ const resolvedGrant = async (
     }
     const profile = await services.accessProfiles?.get(grant.profile);
     if (profile === undefined) {
-        return { refusal: `no such access profile: ${grant.profile}` };
+        return { refusal: `no such shared access: ${grant.profile}` };
     }
     const written = profileGrant(profile);
     if (written.tier !== grant.tier) {
-        return { refusal: `the tier does not match the access profile "${profile.label ?? profile.id}", which makes a ${written.tier}` };
+        return { refusal: `the tier does not match the shared access "${profile.label ?? profile.id}", which makes a ${written.tier}` };
     }
     // Rights ride beside a profile, never in one, so the ones sent are kept.
     return { grant: { ...written, email: grant.email, emailSignIn: grant.emailSignIn, manages: grant.manages } };

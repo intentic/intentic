@@ -138,7 +138,7 @@ const stillWaiting = (machine: string, call: RestartCall): string =>
 // of these however the owner answers, so no card is raised for a yes that cannot work.
 const switchedOff = (machine: string, call: RestartCall): string =>
     `Refused: this would ${call.doing.toLowerCase()} the sandbox you run in on "${machine}", and its "Manage sandboxes on this device" switch is off, ` +
-    `so the device would refuse it even if the owner approved. Only the owner can turn it on, in ${machine}'s capability card. ` +
+    `so the device would refuse it even if the owner approved. Only the owner can turn it on, on ${machine}'s card on the Connections page. ` +
     `Do not look for another spelling that gets past it.`;
 
 interface RestartAsk {

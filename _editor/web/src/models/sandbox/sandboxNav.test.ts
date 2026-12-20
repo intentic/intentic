@@ -4,21 +4,21 @@ import { isTabbedRow, messagesPath, sandboxEmbedOf, sandboxKeyAllowed, sandboxSe
 
 // How the Sandbox hub's index is filed. The reach group leads with the three pages that each set one part of who gets in
 // and what the box reaches, and closes on the map, the read-only drawing of all of it. What this box does with what
-// passes through it and what happened in it are pages few readers open, so they are the last group and two rows: one
-// that sets (the officer's page, what may leave, what the agent may do unasked, how long things are kept) with its pages
-// as tabs, and one that reads, Activity, whose parts end on the audit trail. The one extension view a section draws
-// inside itself is kept for that extension, since a stranger's view under the same name would read as the sandbox's own
-// record.
+// passes through it and what happened in it are pages few readers open, so they are the last group and two rows, each
+// with its pages as tabs: one that sets (the officer's page, what may leave, what the agent may do unasked, how long
+// things are kept), and Records, which reads (what the agents did, what people did, what it all used). The one extension
+// view a section draws inside itself is kept for that extension, since a stranger's view under the same name would read
+// as the sandbox's own record.
 
 const filing = (): readonly [string, readonly string[]][] =>
     sandboxSectionGroups().map((group) => [group.key, group.items.map((row) => (isTabbedRow(row) ? row.key : row.slug))]);
 
 it(`files what is set about data and what happened as two rows, after everything else`, () => {
     expect(filing()).toEqual([
-        [`box`, [`overview`, `usage`]],
+        [`box`, [`overview`]],
         [`configuration`, [`models`, `agent`, `environment`, `secrets`, `extensions`]],
         [`reach`, [`access`, `roles`, `messages`, `map`]],
-        [`oversight`, [`privacy`, `activity`]],
+        [`oversight`, [`privacy`, `records`]],
     ]);
 });
 
@@ -34,10 +34,20 @@ it(`draws the privacy and safety pages as one row's tabs, in the order they are 
     ]);
 });
 
-it(`keeps every page a destination by name, the tabs and Activity's audit trail among them`, () => {
+it(`draws what happened as one row's tabs: what the agents did, what people did, what it used`, () => {
+    const row = sandboxSectionGroups()
+        .flatMap((group) => group.items)
+        .find((item) => isTabbedRow(item) && item.key === `records`);
+    expect(row !== undefined && isTabbedRow(row) ? row.parts.map((part) => part.slug) : []).toEqual([`activity`, `audit`, `usage`]);
+});
+
+it(`keeps every page a destination by name, every tab among them`, () => {
     const slugs = sandboxSections(true).map((section) => section.slug);
-    expect(slugs).toEqual(expect.arrayContaining([`data-protection`, `privacy-shield`, `guardrails`, `retention`, `activity`, `audit`]));
+    expect(slugs).toEqual(
+        expect.arrayContaining([`data-protection`, `privacy-shield`, `guardrails`, `retention`, `activity`, `audit`, `usage`]),
+    );
     expect(slugs).not.toContain(`privacy`);
+    expect(slugs).not.toContain(`records`);
 });
 
 it(`draws the Activity extension's view inside Activity, and no other extension's`, () => {

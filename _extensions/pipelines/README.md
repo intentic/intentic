@@ -62,8 +62,8 @@ flowchart LR
 - Its manifest offers the "Fix failing CI" automation template (2026-11-26, from the sandbox's own catalogue): an agent
   woken by the core `ci` source the moment a branch that was passing breaks, for any repository, not only main.
 - Its manifest declares the **Pipeline fixes** job (`contributes.modelRoles`, `pipeline-fix`, suggested High;
-  2026-11-26, from the sandbox's own table under the same id), which the owner places on a model setup in Sandbox ▸
-  Agent ▸ Models. A Fix press names it, and so does main's fix agent, which this extension's backend starts. A press
+  2026-11-26, from the sandbox's own table under the same id), which the owner places on a rung of the model ladder in Sandbox ▸
+  Agent ▸ Jobs. A Fix press names it, and so does main's fix agent, which this extension's backend starts. A press
   starts its turn as whoever pressed, so the model they picked on the button applies; main's fix agent and every message
   it is told run on the job's setup, since the sandbox drops any model an extension names on its own (2026-12-14).
 - The tile appears only when a GitHub or GitLab `cli` capability is connected. The board shows the open project's

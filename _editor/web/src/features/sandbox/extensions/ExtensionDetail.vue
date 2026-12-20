@@ -17,6 +17,7 @@ import ExtensionUpdateAlerts from "./update/ExtensionUpdateAlerts.vue";
 import ExtensionUpdateButton from "./update/ExtensionUpdateButton.vue";
 import ExtensionUpdateOffer from "./update/ExtensionUpdateOffer.vue";
 import { useT } from "@intentic/ui/i18n";
+import { usePageAdvanced } from "../../../parts/sandbox/pageDetail";
 
 // One installed extension, opened where the Installed list stood. Its card says who it is with its switch beside the
 // name, since on and off is the verb for the whole of it, and answers at a glance whether it works, what it may reach,
@@ -26,6 +27,9 @@ import { useT } from "@intentic/ui/i18n";
 // one side; where it shows up in the editor on the other, first on a narrow pane.
 
 const t = useT();
+// Its own answer for the next release and its publishing checks are the page's Advanced side (SandboxExtensions.vue);
+// every extension follows the answer over the list until given one of its own.
+const advanced = usePageAdvanced();
 
 // `manage` is whether this reader may change it. Below maintainer the page is a record: what it is, where it shows up and
 // what it may reach, with none of the switch, settings, updates or removal the daemon would refuse them.
@@ -70,7 +74,7 @@ const removalHint = computed(() =>
 const routes = computed(() => routesOf(entry.extension));
 // Whether the main column holds anything; a reader who may change nothing of an extension that reaches nothing reads
 // where it shows up there instead, rather than beside an empty column.
-const hasMain = computed(() => manage || routes.value.length > 0 || workspace.value);
+const hasMain = computed(() => manage || routes.value.length > 0 || (workspace.value && advanced.value));
 
 // Where its code comes from, in words: the heading's line, since nothing in a manifest says what it does.
 const sourceWords = computed(() => {
@@ -149,7 +153,7 @@ const updates = computed<ProfileStat[]>(() => {
             icon: `arrow-circle-up`,
             value: POLICY_WORDS[policy](),
             label: t(`sandbox.extensionRow.onNewRelease`),
-            target: manage ? `extension-updates` : undefined,
+            target: manage && advanced.value ? `extension-updates` : undefined,
         },
     ];
 });
@@ -230,12 +234,12 @@ const stats = computed<ProfileStat[]>(() => {
             </RowGroup>
 
             <!-- Only git-installed extensions have an update lifecycle to set a policy for. -->
-            <ExtensionUpdatePolicy v-if="manage && installed" :extension="entry.extension" />
+            <ExtensionUpdatePolicy v-if="advanced && manage && installed" :extension="entry.extension" />
 
             <ExtensionReach :entry="entry" />
 
             <!-- The same checks against an installed one would flag somebody else's commit the owner can't change. -->
-            <ExtensionPublishing v-if="workspace" :extension="entry.extension" />
+            <ExtensionPublishing v-if="advanced && workspace" :extension="entry.extension" />
 
             <!-- Uninstalling is not the errand this page is opened for; the dialog it raises spells out the consequences. -->
             <RowGroup v-if="removable">

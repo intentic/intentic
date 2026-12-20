@@ -155,7 +155,6 @@
         "notePlaceholder": "Se ha publicado Bun 1.4.3",
         "noteHint": "Una línea sobre su propósito. Sus notificaciones empiezan con ella.",
         "stopAfterFirstFire": "Detener tras la primera activación",
-        "endsOn": "Termina",
         "endsCaption": "Se desactiva {when} y te avisa.",
         "if": "Si",
         "whatHasToBeTrue": "Qué debe cumplirse primero. No se ejecuta ningún modelo para comprobarlo.",
@@ -278,9 +277,8 @@
         "named": "{who} incluidos",
         "nobodyNamed": "nadie incluido",
         "watches": "Vigila",
-        "continues": "Continúa {conversation}",
+        "continues": "Continúa «{conversation}»",
         "notifiesYou": "Te avisa",
-        "then": "Entonces",
         "lastSaw": "Último resultado",
         "lastSawSince": "Último resultado, sin cambios desde {when}",
         "checkedAt": "Comprobado {at}",
@@ -496,8 +494,7 @@
         "next": "Próxima {when} · {in}",
         "offNotScheduled": "Sin programar mientras está desactivada",
         "onceAt": "Una vez, {at}",
-        "schedule": "Horario",
-        "trigger": "Empieza con"
+        "schedule": "Horario"
     },
     "roleProperty": {
         "runsAs": "Habla como"
@@ -596,15 +593,7 @@
         "webhook": "Cuando se llama a su webhook",
         "urlAfter": "Su URL aparece al crearla"
     },
-    "endsProperty": {
-        "never": "Nunca",
-        "first": "Tras su primera ejecución",
-        "on": "El {at}",
-        "firstOrDate": "Tras su primera ejecución o el {at}",
-        "change": "Cambiar cuándo termina: {now}"
-    },
     "thenProperty": {
-        "agent": "Inicia un agente nuevo",
         "conversation": "Continúa una conversación",
         "pickConversation": "Elige una conversación que continuar",
         "change": "Cambiar lo que desencadena: {now}"
@@ -633,5 +622,30 @@
         "cron": "Cron",
         "clock": "Reloj",
         "onlyAfter": "Solo tras"
+    },
+    "axes": {
+        "when": "Cuándo",
+        "runs": "Ejecuta",
+        "lasts": "Dura",
+        "agent": "Un agente nuevo",
+        "once": "Una vez",
+        "forever": "Siempre",
+        "untilFires": "Hasta que se dispare",
+        "untilFiresOr": "Hasta que se dispare, o {at}",
+        "until": "Hasta {at}",
+        "untilDone": "Hasta terminar",
+        "change": "Cambiar cuánto dura: {now}"
+    },
+    "standing": {
+        "shelf": "Conversaciones",
+        "checksEvery": "Revisa cada {every}",
+        "round": "Ronda {n} de {max}",
+        "deadline": "Plazo {at}",
+        "open": "Abrir conversación",
+        "openNamed": "Abrir {conversation}",
+        "stopWatch": "Dejar de vigilar",
+        "stopLoop": "Que esta ronda sea la última",
+        "lastRound": "Última ronda",
+        "couldntStop": "No se pudo detener."
     }
 }

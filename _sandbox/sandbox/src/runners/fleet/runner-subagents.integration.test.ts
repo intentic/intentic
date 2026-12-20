@@ -356,7 +356,7 @@ test("a parent out of reach, or a link dropped mid-call, is said as such and not
 test("each call gives the parent its own wait's time and a margin to answer", () => {
     expect(callDeadlineMs("wait", {})).toBe(660_000);
     expect(callDeadlineMs("wait", { timeoutSeconds: 99_999 })).toBe(1_860_000);
-    expect(callDeadlineMs("workflow_status", { waitSeconds: 30 })).toBe(90_000);
+    expect(callDeadlineMs("fanout_status", { waitSeconds: 30 })).toBe(90_000);
     expect(callDeadlineMs("spawn", {})).toBe(300_000);
 });
 

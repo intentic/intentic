@@ -9,10 +9,10 @@ import ChatTurnDeliverables from "../../../chat/transcript/deliverables/ChatTurn
 import type { ChatDeliverable } from "../../../chat/transcript/deliverables/deliverables";
 import type { useAgentChanges } from "../useAgentChanges";
 
-// The review in plain words (AgentReviewPanel's place for a reader who does not write code): what the conversation
-// made, first, as the documents its calls recorded writing, each to open, download or print right here; then, folded
-// away, the names of whatever else it changed. No branch, no status letters, no line counts, no diff: the Accept above
-// says in a sentence what accepting does (AgentLandPress).
+// The review in plain words (AgentReviewPanel's place on a hands-off sandbox): what the conversation made, first, as the
+// documents its calls recorded writing, each to open, download or print right here; then, folded away, the names of
+// whatever else it changed. No branch, no status letters, no line counts, no diff; the Accept press closes it
+// (AgentLandPress).
 
 // Only what it reads of the review's state: the changed files by name, and what went wrong reading or landing them.
 const props = defineProps<{ agentId: string; at?: string; changes: Pick<ReturnType<typeof useAgentChanges>, `count` | `files` | `error` | `conflicts`> }>();

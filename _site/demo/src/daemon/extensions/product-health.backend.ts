@@ -4,7 +4,7 @@ import { putCard, workCard } from "../board/workCards";
 
 // The product-health extension's backend namespace (its src/server/routes.ts): what its last round of reading PostHog
 // found in acme-shop's project, joined with the agents on it. The tile appears once PostHog is connected (the
-// Capabilities page's copy from rog, hub.handler.ts), and reads this. A press answers as the backend would: Fix with agent
+// Connections page's copy from rog, hub.handler.ts), and reads this. A press answers as the backend would: Fix with agent
 // puts a card on the board, and marking fixed, snoozing or dismissing takes the row off.
 const PRODUCT_HEALTH = `/x/intentic.product-health`;
 

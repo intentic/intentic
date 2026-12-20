@@ -97,7 +97,7 @@ test("a window assumed for a model the owner's Ollama has not loaded says so, an
     // A one-shot helper that does not fit is told the same steps, then where a helper's model is set.
     const helper = helperOverflow("x".repeat(20_000), helperPromptRoom(declared), declared);
     expect(helper).toContain("OLLAMA_CONTEXT_LENGTH=65536");
-    expect(helper).toContain("Or set a model with a larger window for this job in Sandbox ▸ Agent ▸ Models.");
+    expect(helper).toContain("Or set a model with a larger window for this job in Sandbox ▸ Agent ▸ Jobs.");
 });
 
 test("a window with room for the loop is sent, not second-guessed", async () => {

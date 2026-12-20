@@ -20,6 +20,7 @@ import { lastUseWords, storedWords } from "./secretFacts";
 import { FIXED_VALUE, VALUE_NOTE, VALUE_TEXT } from "./secretLook";
 import { useKeyrings } from "./useKeyrings";
 import { useT } from "@intentic/ui/i18n";
+import { usePageAdvanced } from "../../../../parts/sandbox/pageDetail";
 
 // One secret, one line, until asked otherwise: a mark, a name, what tells it apart, and (only when owed) a due badge.
 // Reveal/copy/set/remove fade in on hover, focus or touch rather than crowding a scanned list. Open, it is two short
@@ -29,6 +30,7 @@ import { useT } from "@intentic/ui/i18n";
 // Expansion belongs to the parent (one row open at a time); closing drops whatever the row opened with.
 
 const t = useT();
+const advanced = usePageAdvanced();
 
 const { row, expanded, group = undefined } = defineProps<{
     row: SecretRow;
@@ -290,9 +292,10 @@ const ACTION = ui.iconButton({ tone: `subtle` }, `disabled:opacity-40`);
                 </dl>
 
                 <!-- When it asks first. Off for nearly everything by design: these are for the few credentials where one wrong
-                     use is the incident. A mounted account's credential has no host guard, since no command carries it. -->
+                     use is the incident, so the Secrets page's Advanced side (parts/sandbox/pageDetail.ts). A mounted
+                     account's credential has no host guard, since no command carries it. -->
                 <dl
-                    v-if="row.gateSubject !== undefined"
+                    v-if="advanced && row.gateSubject !== undefined"
                     class="flex min-w-0 flex-1 flex-col gap-1 @3xl:border-l @3xl:border-line-subtle @3xl:pl-6"
                     data-secret-rules
                 >

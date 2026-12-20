@@ -24,14 +24,11 @@ import { useProjectCommands } from "./commands/useProjectCommands";
 import { registerBuiltin } from "../workbench/commands/builtinCommands";
 import { railBands, railRank, railPolicy, onRailOnlyByVisit } from "../workbench/views/registry";
 import ViewBadgeChip from "../workbench/views/ViewBadgeChip.vue";
-import { useVocabulary } from "../workbench/views/vocabulary";
 import { chatFills, chatTucked, showPage } from "../models/conversations/panel/chatPanelLayout";
 import { useShellCommands } from "./commands/useShellCommands";
 import { useKeybindings } from "../workbench/commands/useKeybindings";
 import { useLayout } from "../workbench/window/useLayout";
 import { uiLength } from "../workbench/window/uiScale";
-import { useAudience } from "../app/useAudience";
-import { startAgent } from "../models/fleet/agentActions";
 import { railFrame } from "./rail/railFrame";
 import { presenceOthers } from "../workbench/presence/usePresence";
 import { usePanels } from "../models/extensions/usePanels";
@@ -128,11 +125,8 @@ const layout = useLayout();
 const route = useRoute();
 const router = useRouter();
 const onHome = computed(() => route.name === `home`);
-// The audience's words: the maker's + names a new agent rather than a capability.
-const words = useVocabulary();
-// A reader who does not write code meets the rail's + as the start of a conversation, which is what they came to do;
-// connecting Docker, SSH or a wallet is a maintainer's errand, one press further in and no door for anyone below one.
-const { maker } = useAudience();
+// The rail's foot is the Connections page's door on every sandbox, hands-off included (2026-12-20: a hands-off sandbox's
+// rail gave it to a new conversation, which the Chat tile already starts); no door for anyone below a maintainer.
 const connects = useHeldDoor(`capabilities.list`);
 const onConnections = computed(() => isPage(route, `capabilities`) || isPage(route, `devices`));
 const connectionsBadge = useConnectionsBadge();
@@ -479,22 +473,10 @@ useGettingStarted();
 
                     <!-- Every "add" here writes to the sandbox's own configuration or clones into /work, never platform storage. A
                  guest or anyone below a maintainer connects nothing: what this box can reach is the operator's decision. -->
-                    <button
-                        v-if="!isGuest && maker"
-                        type="button"
-                        :class="ui.addTile(`icon-rail-tile rounded-lg hover:bg-overlay`)"
-                        data-rail-key="rail:new-agent"
-                        data-tile="new-agent"
-                        :aria-label="words.newAgent"
-                        v-tooltip.right="words.newAgent"
-                        @click="startAgent()"
-                    >
-                        <Icon name="plus" class="icon-rail-glyph" aria-hidden="true" />
-                    </button>
                     <!-- The Connections page, its Devices filter included: so it wears what the Devices tile did (a port another
                          sandbox took, a machine being worked on), in the corners every tile keeps them in. -->
                     <RouterLink
-                        v-else-if="connects"
+                        v-if="connects"
                         :to="here(page.capabilities())"
                         :class="[
                             ui.addTile(

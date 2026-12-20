@@ -101,7 +101,7 @@ test("an unset verdict role stays not-done without admitting unplaced execution"
     modelSet.mockReturnValue(false);
     expect(await evaluateStop(services(service), loop(), params())).toEqual({
         done: false,
-        detail: "Judge did not run: No model is set for this job, so it does not run. Set one in Sandbox ▸ Agent ▸ Models.",
+        detail: "Judge did not run: No model is set for this job, so it does not run. Set one in Sandbox ▸ Agent ▸ Jobs.",
     });
     expect(admit).not.toHaveBeenCalled();
     expect(ask).not.toHaveBeenCalled();

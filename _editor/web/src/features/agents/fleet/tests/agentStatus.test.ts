@@ -1,6 +1,6 @@
 import type { AgentJob, AgentStatus, AgentWatch } from "@intentic/sandbox-contract/schemas/agents";
 import { formatWhen } from "@intentic/ui/format";
-import { useAudience } from "../../../../app/useAudience";
+import { adoptSandboxMode } from "../../../../app/useAudience";
 import { attentionReason, changesToRead, drillTarget, landFailure, retryLand, reviewAction, workspaceOverlap } from "../../../../models/agent-status/agentStatus-attention";
 import { cardFailure, cardLine, standingChip, unfinishedMark } from "../../../../models/agent-status/agentStatus-chips";
 import { cardServingAccount } from "../../board/cards/cardServingAccount";
@@ -1301,7 +1301,7 @@ describe("a conversation with messages booked for later", () => {
 
 describe(`what the agent is doing, in the reader's words`, () => {
     const activity = { tool: `Bash`, target: `cd /work && rg -n "size=" src` };
-    afterEach(() => useAudience().setAudience(`developer`));
+    afterEach(() => adoptSandboxMode(`hands-on`));
 
     it(`names the tool and what it reached for, for a developer`, () => {
         expect(currentAction(activity)).toBe(`Bash cd /work && rg -n "size=" src`);
@@ -1309,7 +1309,7 @@ describe(`what the agent is doing, in the reader's words`, () => {
     });
 
     it(`says the act, and never the tool or the shell line, for a maker`, () => {
-        useAudience().setAudience(`maker`);
+        adoptSandboxMode(`hands-off`);
         expect(currentAction(activity)).toBe(`Looking through the project`);
         expect(activityLine({ activity })).toBe(`Running a task`);
         expect(currentAction({ tool: `Read`, target: `/work/a/main.ts` })).toBe(`Reading main.ts`);

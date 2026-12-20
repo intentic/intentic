@@ -413,7 +413,7 @@ describe(`VERSIONED_STATE_PATHS`, () => {
             // Projects commit their heavy commands and run targets alongside their code.
             `${STATE_DIR}/heavy.json`,
             `${STATE_DIR}/run.json`,
-            // A project's managed environments: the Deployments extension deploys what a commit declares, so the
+            // A project's deployments: the Deployments extension deploys what a commit declares, so the
             // root's own has to be committable.
             `${STATE_DIR}/stacks.json`,
         ]);

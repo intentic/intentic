@@ -49,7 +49,7 @@ export const HandoffOfferSchema = z.object({
             reads: z.number().optional().describe("The estimated tokens the summarising model reads once to write it."),
         })
         .optional()
-        .describe("Present where a model is set for hand-off summaries (Sandbox ▸ Agent ▸ Models)."),
+        .describe("Present where a model is set for hand-off summaries (Sandbox ▸ Agent ▸ Jobs)."),
     chosen: HandoffModeSchema.optional().describe("The hand-off a person picked for this held turn, which every later send of it uses."),
 });
 export type HandoffOffer = z.infer<typeof HandoffOfferSchema>;

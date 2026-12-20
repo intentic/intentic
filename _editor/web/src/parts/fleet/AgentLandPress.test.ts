@@ -1,15 +1,14 @@
-// The review's one press: in plain words it comes with one sentence saying what accepting does, and a developer's press
-// is the press alone, as it always was.
+// The review's one press: the press alone in either mode, named in the words the sandbox's mode speaks (Accept on a
+// hands-off sandbox, Land now on a hands-on one). The sentence that once sat above Accept is gone (2026-12-20).
 import "@intentic/testing/dom";
 import { type App, createApp, h, nextTick } from "vue";
 import { IconStub } from "@intentic/ui/testing";
-import { useAudience } from "../../app/useAudience";
+import { adoptSandboxMode } from "../../app/useAudience";
 import AgentLandPress from "./AgentLandPress.vue";
 
 let app: App | undefined;
-const { audience } = useAudience();
 
-const mount = async (props: { canShip: boolean; explain?: boolean; fix?: { count: number; state: `ready`; busy: boolean } }): Promise<HTMLElement> => {
+const mount = async (props: { canShip: boolean; fix?: { count: number; state: `ready`; busy: boolean } }): Promise<HTMLElement> => {
     const element = document.createElement(`div`);
     document.body.append(element);
     app = createApp({
@@ -26,36 +25,28 @@ afterEach(() => {
     app?.unmount();
     app = undefined;
     document.body.innerHTML = ``;
-    audience.value = `developer`;
+    adoptSandboxMode(`hands-on`);
 });
 
-const SENTENCE = `Accept puts the assistant’s files into your folders; until then they stay in this conversation’s draft.`;
-
 describe(`AgentLandPress`, () => {
-    it(`says above Accept, in plain words, what accepting does`, async () => {
-        audience.value = `maker`;
-        const element = await mount({ canShip: true });
-        expect(element.querySelector(`p`)?.textContent).toBe(SENTENCE);
-        expect(element.querySelector(`button`)?.textContent).toContain(`Accept`);
-    });
-
-    it(`leaves a developer's press without the sentence`, async () => {
+    it(`is the press alone on a hands-off sandbox, in its plain words`, async () => {
+        adoptSandboxMode(`hands-off`);
         const element = await mount({ canShip: true });
         expect(element.querySelector(`p`)).toBeNull();
         expect(element.querySelectorAll(`button`)).toHaveLength(1);
-    });
-
-    it(`omits the explanation sentence when explain is false, even in maker mode`, async () => {
-        audience.value = `maker`;
-        const element = await mount({ canShip: true, explain: false });
-        expect(element.querySelector(`p`)).toBeNull();
         expect(element.querySelector(`button`)?.textContent).toContain(`Accept`);
     });
 
-    it(`says nothing over a press that is not Accept: a request, or the fix for a refused land`, async () => {
-        audience.value = `maker`;
-        expect((await mount({ canShip: false })).querySelector(`p`)).toBeNull();
-        app?.unmount();
-        expect((await mount({ canShip: true, fix: { count: 1, state: `ready`, busy: false } })).querySelector(`p`)).toBeNull();
+    it(`is the press alone on a hands-on sandbox, in git's words`, async () => {
+        const element = await mount({ canShip: true });
+        expect(element.querySelector(`p`)).toBeNull();
+        expect(element.querySelectorAll(`button`)).toHaveLength(1);
+        expect(element.querySelector(`button`)?.textContent).toContain(`Land`);
+    });
+
+    it(`becomes the fix for a refused land`, async () => {
+        const element = await mount({ canShip: true, fix: { count: 1, state: `ready`, busy: false } });
+        expect(element.querySelectorAll(`button`)).toHaveLength(1);
+        expect(element.querySelector(`button`)?.textContent).not.toContain(`Land`);
     });
 });

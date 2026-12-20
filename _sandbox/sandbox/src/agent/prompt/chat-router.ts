@@ -322,7 +322,7 @@ const unread = (asked: Asked, why: string): Partial<Pick<ChatRoute, "role" | "mo
 const routingOff = (asked: Asked): Partial<Pick<ChatRoute, "role" | "model">> =>
     asked.offer === undefined
         ? {}
-        : { model: { reason: `Auto picks a model only when "New chat routing" has one in Sandbox ▸ Agent ▸ Models, so this chat keeps the model it had.` } };
+        : { model: { reason: `Auto picks a model only when "New chat routing" has one in Sandbox ▸ Agent ▸ Jobs, so this chat keeps the model it had.` } };
 
 // Whether the ask wants the role half: `role`, else what an editor from before personas were renamed roles sent.
 const asksRole = (ask: ChatRouteAsk): boolean => ask.role ?? ask.persona ?? false;

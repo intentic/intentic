@@ -6,7 +6,7 @@ import { ENVIRONMENT } from "../../../lib/queryKeys";
 import { useSandboxQuery } from "../../../client/sandbox/useSandboxQuery";
 
 // The sandbox's environment overlay as composed on this read, and the one its container was built from, via /environment.
-// Shared by the Environment card, the shell's rebuild banner and the capabilities page, so they derive from one deduped
+// Shared by the Environment card, the shell's rebuild banner and the Connections page, so they derive from one deduped
 // query.
 
 export const ENVIRONMENT_KEY = ENVIRONMENT.of();

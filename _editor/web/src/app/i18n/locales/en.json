@@ -12,7 +12,7 @@
             "off": "Off",
             "chat": "Chat",
             "run": "Run",
-            "home": "Home only",
+            "home": "Assistant only",
             "files": "Files",
             "none": "None",
             "read": "Read",
@@ -270,7 +270,7 @@
             "handOverConfirm": "Hand over",
             "handOverConnected": "Connected now",
             "handOverFailed": "Could not hand it over.",
-            "handOverHeader": "Hand over this session",
+            "handOverHeader": "Hand over this conversation",
             "handingOver": "Handing {name} over to {to}",
             "needsMaintainer": "Needs maintainer",
             "noBranchToReview": "This agent has no branch to review.",
@@ -406,7 +406,7 @@
             "appliesWhatAgentWritten": "Applies what the agent has written so far",
             "archive": "Archive",
             "branchDiffConversationKept": "The branch, diff and conversation are kept",
-            "claim": "Claim this session",
+            "claim": "Claim this conversation",
             "dropsAgentsBranchWorktree": "Drops this agent's branch and worktree",
             "finishedTurnsLandInto": "Finished turns land into your workspace by themselves. Hold keeps this agent's future work on its branch until you press Land now.",
             "handOver": "Hand over…",
@@ -414,7 +414,7 @@
             "holdingFinishedWorkWaits": "Holding: finished work waits on this agent's branch. Switch back to landing at turn completion.",
             "landAutomatically": "Land automatically",
             "putsBackOnBoard": "Puts it back on the board",
-            "takeOver": "Take over this session",
+            "takeOver": "Take over this conversation",
             "takeOverHint": "Owned by {name}; a maintainer may make it theirs",
             "tryLandAgain": "Try landing again",
             "landsIfConflictsGone": "Lands if the conflicts are gone",
@@ -564,7 +564,7 @@
             "loopExhausted": "Ran out of iterations after {iteration}",
             "loopStalled": "Stalled after {iteration}, nothing changed",
             "loopOverspent": "Hit the spend ceiling after {iteration}",
-            "loopUnpriced": "Stopped after {iteration}: its runtime reports no cost to hold the ceiling to",
+            "loopUnpriced": "Stopped after {iteration}: its engine reports no cost to hold the ceiling to",
             "loopStopped": "Loop stopped after {iteration}",
             "loopFailed": "Loop failed after {iteration}",
             "minutes": "{minutes}m",
@@ -601,8 +601,8 @@
             "ignoreOuterSpaces": "Search without the spaces at the ends",
             "leaveArchive": "Leave archive",
             "mine": "Mine",
-            "mineOff": "Everyone’s sessions",
-            "mineOnly": "Only the sessions you own, in every lane",
+            "mineOff": "Everyone’s conversations",
+            "mineOnly": "Only the conversations you own, in every lane",
             "more": "more",
             "noAgentMentions": "No agent mentions \"",
             "noAgentYoursMentions": "No agent of yours mentions \"{trim}\". This searches the titles and what either side said in the chat.",
@@ -615,7 +615,7 @@
             "nothingArchivedYetFinished": "Nothing archived yet. Finished agents land here on their own after a few quiet days.",
             "nothingNeedsRightNow": "Nothing needs you right now.",
             "nothingWrittenToWorkspace": "Nothing is written to your workspace unless it succeeds. You can stop the turn at any point.",
-            "onlyOwnedBy": "Only the sessions {name} owns, in every lane",
+            "onlyOwnedBy": "Only the conversations {name} owns, in every lane",
             "openArchive": "Open the archive ({archiveSize})",
             "reviewMyChanges": "Review my changes",
             "reviewMyUncommittedChanges": "Review my uncommitted changes and flag anything risky before I commit them.",
@@ -628,7 +628,7 @@
             "relandConfirmBody": "{agent}: the files taken out after its work went in are put back, as they are on its branch.",
             "thoseExactCapitals": "\" with those exact capitals.",
             "undoArchive": "Undo Archive",
-            "whoseSessions": "Whose sessions",
+            "whoseSessions": "Whose conversations",
             "willStartTurn": "{agent} will start a turn: it rebases its branch onto your current workspace, resolves the conflict in its own worktree, and lands the result when it's done.",
             "workTheyAlreadyLanded": "Work they already landed stays in your workspace. Only what never left their branches is lost. Agents still on the board are untouched.",
             "archiveFamily": "Archive {title} and its {count} subagent? | Archive {title} and its {count} subagents?",
@@ -693,7 +693,7 @@
             "role": {
                 "languageServer": "language servers",
                 "searchEngine": "search",
-                "agentRuntime": "agent runtimes",
+                "agentRuntime": "agent engines",
                 "browser": "browsers",
                 "git": "git",
                 "translator": "translators",
@@ -944,7 +944,7 @@
             "stepWaiting": "Step waiting",
             "steps": "{done}/{count} steps",
             "stop": "Stop run",
-            "stopWorkflowRun": "Stop this workflow run"
+            "stopWorkflowRun": "Stop this chain of steps"
         },
         "keepWarm": {
             "everything": "everything it has read",
@@ -1124,7 +1124,7 @@
             "openIn": "Open in {name}",
             "openInItsSandbox": "Open in its sandbox",
             "stopAll": "Stop everything",
-            "stopAllHint": "Its turn, its workflows and every agent below it",
+            "stopAllHint": "Its turn, its fan-outs and every agent below it",
             "stopWatchingCount": "Stop watching ({count})"
         },
         "synthesizeSessions": {
@@ -1192,7 +1192,7 @@
             }
         },
         "sessionKind": {
-            "home": "Home conversation",
+            "home": "Your assistant",
             "automation": "Automation · {source}",
             "fixer": "Fixing main's checks",
             "extension": "Extension run · {extension}",
@@ -1238,27 +1238,27 @@
         },
         "autoApprove": {
             "mark": "Auto-approve everything",
-            "markSelected": "Auto-approve selected sessions ({count})",
+            "markSelected": "Auto-approve selected conversations ({count})",
             "markHint": "Never ask you for permission here or in its subagents, your hard rules included",
             "unmark": "Stop auto-approving",
-            "unmarkSelected": "Stop auto-approving selected sessions ({count})",
+            "unmarkSelected": "Stop auto-approving selected conversations ({count})",
             "unmarkHint": "Its permission cards wait for you again",
-            "inheritedHint": "Already auto-approved through the session that started it",
-            "ownTip": "Auto-approves every permission, your hard rules included. Take it off from this session's menu.",
-            "inheritedTip": "Auto-approves every permission, because the session that started it does.",
+            "inheritedHint": "Already auto-approved through the conversation that started it",
+            "ownTip": "Auto-approves every permission, your hard rules included. Take it off from this conversation's menu.",
+            "inheritedTip": "Auto-approves every permission, because the conversation that started it does.",
             "label": "Auto-approve",
             "failed": "Couldn't change auto-approve"
         },
         "familyStop": {
             "workflowCounts": "{working} at work · {calls} started",
-            "workflowTip": "Workflow run",
+            "workflowTip": "Fan-out",
             "workflowNote": "Starts the next agent itself",
-            "stop": "Stop workflow",
+            "stop": "Stop fan-out",
             "stopNote": "Its working agents stop too",
             "stopping": "Stopping everything “{title}” started",
-            "stoppingRun": "Stopping workflow {name}",
+            "stoppingRun": "Stopping fan-out {name}",
             "agents": "{count} agent | {count} agents",
-            "runs": "{count} workflow | {count} workflows",
+            "runs": "{count} fan-out | {count} fan-outs",
             "stopped": "Stopped {what}",
             "nothing": "Nothing was still running",
             "failed": "Couldn't stop it"
@@ -1738,7 +1738,7 @@
             "ownBrowser": "Lets the agent {grants} in your {browser}, on the sites you allow it in the extension",
             "ownPhone": "Lets the agent {grants} on your Android phone, in the apps you allow on the phone",
             "privileged": "Privileged",
-            "provision": "Lets the agent create sandboxes on your intentic account, asking you in chat each time. Ones it made outlive this connection",
+            "provision": "Lets the agent create sandboxes on your account, asking you in chat each time. Ones it made outlive this connection",
             "delegate": "Lets the agent hand tasks to another of your sandboxes, which runs them under its own role, approvals and limits",
             "delegateTo": "Lets the agent hand tasks to the sandbox at {to}, which runs them under its own role, approvals and limits",
             "registersMcpServerAgent": "Registers an MCP server the agent connects to next turn",
@@ -2773,12 +2773,12 @@
                 "description": "Make another of your sandboxes a contact, to hand it tasks.",
                 "hint": "The agent hands a task over with that sandbox's own `delegate` tool and waits on it like a subagent. It runs and lands in the other sandbox, under that sandbox's own role, approvals and limits, which only its owner sets.",
                 "guide": {
-                    "scopes": "Starts, follows up on and stops the tasks it hands over, and reads what they report. When that sandbox's owner shares its records on the link, also reads its conversations, logs and diagnostics, read-only. Never its files or its settings",
+                    "scopes": "Starts, follows up on and stops the tasks it hands over, and reads what they report. When that sandbox's owner shares its records with this one, also reads its conversations, logs and diagnostics, read-only. Never its files or its settings",
                     "steps": {
                         "0": "Pick the other sandbox above, what its tasks wear (a role), whether each one waits for you there, and how many turns an hour it may start.",
-                        "1": "`Link` makes the link over there under your own sign-in and adds it here: nothing to copy.",
+                        "1": "`Add contact` sets it up over there under your own sign-in and adds it here: nothing to copy.",
                         "2": "Offered for a sandbox you own or maintain. Someone else's sandbox is added by its address on `Messages` → `Add contact`; for an older one, its owner makes a link token there, and its address and token go under Advanced.",
-                        "3": "Revoke the link over there; tasks stop reaching it the moment you do."
+                        "3": "Remove the contact over there; tasks stop reaching it the moment you do."
                     }
                 },
                 "fields": {
@@ -2797,13 +2797,13 @@
             },
             "identity": {
                 "name": "Identity",
-                "description": "One email, every account grows from it.",
-                "hint": "You do one email login; the agent signs into everything that grows from it.",
+                "description": "One email, with every sign-in made from it grouped under it.",
+                "hint": "You sign in to the email once; the agent signs in to sites from it.",
                 "guide": {
                     "steps": {
                         "0": "A dedicated address beats your personal one.",
                         "1": "After adding, open `Log in` and sign into the provider yourself.",
-                        "2": "Add platform accounts under it, or let the agent open them."
+                        "2": "Add sites' sign-ins under it, or let the agent sign up for them."
                     }
                 },
                 "fields": {
@@ -2811,7 +2811,7 @@
                         "label": "Email address"
                     },
                     "exit": {
-                        "hint": "A connected Geo exit: every account under this identity browses from that country.",
+                        "hint": "A connected Geo exit: every sign-in under this identity browses from that country.",
                         "label": "Browse through",
                         "placeholder": "This sandbox's own address"
                     },
@@ -2826,7 +2826,7 @@
                     },
                     "openAccounts": {
                         "hint": "Automated signup is against many platforms' terms: your call to make.",
-                        "label": "May open accounts on its own"
+                        "label": "May sign up on sites on its own"
                     },
                     "password": {
                         "hint": "Most people leave this empty and sign in themselves.",
@@ -2851,7 +2851,7 @@
                         "label": "API key"
                     },
                     "harness": {
-                        "hint": "Which harness profile its turns run on, as JSON: profile (strong, standard or lean) for every model, and models keyed by exact model id for single ones. Empty leaves it to the sandbox: Lean for a server on your own machine or network, Standard otherwise.",
+                        "hint": "What its turns run as, in JSON: profile (strong, standard or lean) for every model, and models keyed by exact model id for single ones. Empty leaves it to the sandbox: Lean for a server on your own machine or network, Standard otherwise.",
                         "label": "Runs as"
                     },
                     "baseUrl": {
@@ -3102,8 +3102,8 @@
         },
         "linkPairing": {
             "title": "Pair with one of your sandboxes",
-            "explain": "Pick the sandbox that will take the tasks and choose what they may do there. This editor is signed in to both, so it makes the link over there and adds it here: nothing to copy, and nothing passes through intentic's servers.",
-            "noOthers": "You have no other sandbox to link to yet. Make one from your account, or with the Sandbox fleet card.",
+            "explain": "Pick the sandbox that will take the tasks and choose what they may do there. This editor is signed in to both, so it sets up the contact over there and adds it here: nothing to copy, and nothing passes through intentic's servers.",
+            "noOthers": "You have no other sandbox to add as a contact yet. Make one from your account, or with the Sandbox fleet card.",
             "which": "Sandbox",
             "pickOne": "Pick a sandbox",
             "role": "Its tasks wear",
@@ -3115,12 +3115,12 @@
             "shareRecordsHint": "Let this sandbox read that one's conversations, transcripts, logs and diagnostics, without starting a turn there. Read-only; private conversations stay private.",
             "operate": "Let this sandbox operate it",
             "operateHint": "Let this sandbox run commands and read and write files over there, as you do in that sandbox's own terminal: as root, or in the jail its terminals get while its conversations can be private. Every call is logged there.",
-            "pair": "Link",
-            "paired": "Linked to {name}.",
+            "pair": "Add contact",
+            "paired": "{name} is a contact now.",
             "pairedContact": "{name} is a contact of this sandbox now, holding these terms as its grants: find it on the Messages tab. No link card is needed.",
             "thisSandbox": "this sandbox",
-            "tooOld": "{name} runs a sandbox too old for links. Update it, then pair again.",
-            "couldntPair": "Couldn't make the link on {name}.",
+            "tooOld": "{name} runs a sandbox too old for contacts. Update it, then add it again.",
+            "couldntPair": "Couldn't add the contact on {name}.",
             "couldntReadRoles": "Couldn't read that sandbox's roles.",
             "cloud": "Intentic cloud",
             "awake": "awake",
@@ -4145,7 +4145,7 @@
             "allowOnceHint": "Only this call",
             "allowMore": "More ways to allow",
             "allowEverything": "Allow everything in this conversation",
-            "allowEverythingHint": "Undo in Needs you → Allowed · hard rules still ask",
+            "allowEverythingHint": "Undo in Access ▸ Allowed · hard rules still ask",
             "approversOnly": "Approvers only",
             "collapseMessage": "Collapse message",
             "connect": "Connect {name}",
@@ -4188,7 +4188,7 @@
             "fastByDefault": "Ran at fast speed, this account has fast mode switched on by default.",
             "fastCooldown": "Fast speed is rate-limited right now: turns run at standard speed until it resets.",
             "fastDisabledByEnv": "Fast speed is disabled by this sandbox's environment.",
-            "fastHarnessDeclined": "The harness declined the fast-speed request.",
+            "fastHarnessDeclined": "The engine declined the fast-speed request.",
             "fastModelNotAllowed": "This model doesn't offer fast speed.",
             "fastNeedsExtraUsage": "Fast speed needs extra usage enabled on this account.",
             "fastNeedsPaidPlan": "Fast speed needs a paid plan.",
@@ -4464,18 +4464,18 @@
             "branching": "{steps}, branching",
             "handToOtherSessions": "Hand it to other sessions",
             "inLine": "{steps} in a line",
-            "installWorkflows": "Install Workflows to set up loops and workflows",
+            "installWorkflows": "Install Workflows to set up loops and chains of steps",
             "justChat": "Just this chat",
             "loop": "loop",
-            "manageLoopsWorkflows": "Manage loops and workflows",
-            "nothingSavedExplained": "Nothing saved yet. A {loop} sends your message over and over: fixing, checking, fixing: until something you can state is true. A {workflow} hands it to a design of several sessions instead of to this chat.",
+            "manageLoopsWorkflows": "Manage loops and chains of steps",
+            "nothingSavedExplained": "Nothing saved yet. A {loop} sends your message over and over: fixing, checking, fixing: until something you can state is true. A {workflow} hands it to several sessions in turn instead of to this chat.",
             "onPinned": "on {pinned}",
             "repeatHereUntilDone": "Repeat it here, until it's done",
             "sendOnceOrdinaryMessage": "Send once, as an ordinary message.",
             "setOneUp": "Set one up",
             "stepCount": "{count} step | {count} steps",
-            "turnOnWorkflows": "Turn Workflows on to set up loops and workflows",
-            "workflow": "workflow"
+            "turnOnWorkflows": "Turn Workflows on to set up loops and chains of steps",
+            "workflow": "chain of steps"
         },
         "chatShotViewer": {
             "filmstrip": "Every picture in this conversation"
@@ -4530,7 +4530,7 @@
             "whenceBase": "The prompt everything else is added to, chosen in your sandbox's agent settings.",
             "whenceGuidance": "Added by Intentic to every turn that runs here.",
             "whenceMemory": "From the AGENTS.md files in your workspace.",
-            "whenceOpaque": "This runtime keeps its own prompt and only takes additions, so there is nothing to read here.",
+            "whenceOpaque": "This engine keeps its own prompt and only takes additions, so there is nothing to read here.",
             "whenceTrimmed": "Put in place of the usual prompt: this model's context window is too small to hold it.",
             "whenceRole": "Sent because this chat acts as someone in particular.",
             "promptHeading": "System prompt",
@@ -4553,7 +4553,7 @@
             "keepsAttention": "Stay on the board",
             "keepsFinished": "Kept in Past chats",
             "openBeside": "Open Beside",
-            "openWorkflowRun": "Open the workflow run {name}",
+            "openWorkflowRun": "Open the chain of steps {name}",
             "otherSandbox": "Other sandbox",
             "runsIn": "Runs in {sandbox}",
             "sandbox": "Sandbox",
@@ -4790,7 +4790,7 @@
         "composerMore": {
             "howMuchMayDo": "How much it may do before asking.",
             "landsInTranscriptNo": "Lands in the transcript, no reply.",
-            "loopRunWorkflow": "Loop it, or run a workflow.",
+            "loopRunWorkflow": "Loop it, or run a chain of steps.",
             "oneRolesAccountsOnly": "One role's accounts only.",
             "whereRunsFixedNote": "Set by its first message.",
             "whereRunsNote": "Which computer its agent runs on.",
@@ -4895,7 +4895,7 @@
             "connectToDiscoverModels": "Connect to discover available models",
             "noModelsMatch": "No models match.",
             "notConnected": "not connected",
-            "runtime": "Runtime",
+            "runtime": "Engine",
             "older": "older",
             "olderThan": "older version, {newer} is newer",
             "searchAllProviders": "Search all providers",
@@ -5037,7 +5037,7 @@
             "retryOutageBrief": "Retries while provider down",
             "retryOutageNote": "Keeps re-running this turn while the provider is down, backing off between tries.",
             "retryStoppedBrief": "Stops after 3 tries",
-            "retryStoppedNote": "Re-runs this turn on a short ladder, standing down after three tries that get nowhere.",
+            "retryStoppedNote": "Re-runs this turn a few times, standing down after three tries that get nowhere.",
             "stoppedEnding": "Turn stopped short",
             "stoppedStatus": "Turn stopped short · work kept",
             "wait": "Wait for me",
@@ -5147,22 +5147,22 @@
             "loopNamed": "Loop: {name}",
             "loopNotStarted": "The loop could not be started.",
             "loopNotStopped": "The loop could not be stopped.",
-            "loopOrWorkflow": "Loop or workflow",
+            "loopOrWorkflow": "Loop or chain of steps",
             "loopStarted": "Loop {name} started",
             "loopStopped": "The loop stops after its current round",
             "messageIsRequest": "Message is the request",
             "repeatsUntilMet": "Repeats until goal met",
             "roundFinishesFirst": "Round finishes first",
-            "runMessageThrough": "Run this message through a loop or a workflow",
+            "runMessageThrough": "Run this message through a loop or a chain of steps",
             "runThrough": "Run through",
             "startingLoop": "Starting loop {name}",
-            "startingWorkflow": "Starting workflow {name}",
+            "startingWorkflow": "Starting chain of steps {name}",
             "stopLooping": "Stop looping",
             "stoppingLoop": "Stopping the loop",
-            "workflow": "Workflow",
-            "workflowNamed": "Workflow: {name}",
-            "workflowNotStarted": "The workflow could not be started.",
-            "workflowStarted": "Workflow {name} started"
+            "workflow": "Chain of steps",
+            "workflowNamed": "Chain of steps: {name}",
+            "workflowNotStarted": "The chain of steps could not be started.",
+            "workflowStarted": "Chain of steps {name} started"
         },
         "composerVoice": {
             "failed": "Couldn't transcribe that, try again.",
@@ -5747,7 +5747,7 @@
             "startFresh": "Start fresh",
             "clear": "Clear history…",
             "waitForReply": "Wait for the reply to finish first.",
-            "busy": "Your home conversation is working right now: wait for it to finish, or stop it first.",
+            "busy": "Your assistant is working right now: wait for it to finish, or stop it first.",
             "failed": "Couldn't reach the sandbox. Try again.",
             "confirmHeader": "Clear this chat's history?",
             "confirmBody": "Every message here is deleted, and so are the points to go back to. Nothing it landed or committed is touched, and its subagents are kept. This can't be undone.",
@@ -5984,13 +5984,6 @@
                 "waitingSecond": "Waiting for a second person with Full access",
                 "approveAsk": "{name} asks to open {author}'s conversation without asking."
             }
-        },
-        "handsOffOffer": {
-            "line": "Want finished work like this to go in by itself?",
-            "notNow": "Not now",
-            "tipNote": "Accepts, saves and backs up",
-            "tipTitle": "Hands-off",
-            "yes": "Let the sandbox handle it"
         },
         "wayOut": {
             "workspace": "This copy of the workspace can't be set up, so trying again here fails the same way.",
@@ -7419,9 +7412,9 @@
         },
         "agentCodeSearch": {
             "codeSearch": "Code search",
-            "projectMap": "Project map",
+            "projectMap": "Project outline",
             "provideProjectStructureOverview": "Provide project structure overview to new conversations.",
-            "withMap": "With map"
+            "withMap": "With outline"
         },
         "agentCommandOutput": {
             "cleanCommandOutput": "Clean command output",
@@ -7445,20 +7438,12 @@
         },
         "agentFinishedWork": {
             "applyCompletedWorkDirectly": "Apply completed work directly to workspace as uncommitted changes.",
-            "heldCheckout": "Free space from inactive agents",
-            "heldCheckoutNote": "Work stays saved; files return on resume.",
-            "held14Days": "14 days",
-            "archiveFinishedAgents": "Archive finished agents",
-            "archiveKeepsHistory": "Frees their checkouts; history stays until {retention} deletes it.",
             "commitWhatEachLanded": "Commit what each landed agent changed, under a subject written for it, and your own edits before the next agent starts.",
             "finishedWork": "Finished work",
             "followOrigin": "Keep up with the remote",
             "followOriginNote": "Every few minutes, fetch and merge what others pushed, skipping repos with conflicts or uncommitted files; never pushes.",
             "backUpSaved": "Back up each saved version",
             "backUpSavedNote": "Copy each saved version to where the project lives online, such as GitHub.",
-            "n1Day": "1 day",
-            "n1Week": "1 week",
-            "n3Days": "3 days",
             "backupDestination": "Where backups go",
             "destinationBranch": "Tracked branch",
             "destinationPullRequest": "Pull request",
@@ -7612,10 +7597,10 @@
             "chatModel": "Opens on your chat's model",
             "thenMore": "{first} +{count}",
             "weekSpend": "This week: {count} turn · {cost} | This week: {count} turns · {cost}",
-            "setups": "Model setups",
-            "newSetup": "New setup",
-            "setupN": "Setup {n}",
-            "setupName": "Setup name",
+            "setups": "Model ladder",
+            "newSetup": "New rung",
+            "setupN": "Rung {n}",
+            "setupName": "Rung name",
             "presets": {
                 "low": "Low",
                 "medium": "Medium",
@@ -7630,16 +7615,16 @@
             "addModelTo": "Add a model to {name}",
             "rename": "Rename",
             "useSuggested": "Use suggested models",
-            "deleteSetup": "Delete setup",
+            "deleteSetup": "Delete rung",
             "deleteNote": "Its jobs go back to Not assigned.",
             "jobsOn": "Jobs on {name}",
             "dropJobsHere": "Drag a job here",
-            "dropForNew": "Drop here for a new setup",
-            "chipHint": "Drag onto another setup, or press for options",
+            "dropForNew": "Drop here for a new rung",
+            "chipHint": "Drag onto another rung, or press for options",
             "noModelsYet": "No models yet",
             "notAssigned": "Not assigned",
-            "placeSuggested": "Place on suggested setups",
-            "dropToUnassign": "Drop a job here to take it off its setup",
+            "placeSuggested": "Place on suggested rungs",
+            "dropToUnassign": "Drop a job here to take it off its rung",
             "suggestedFor": "{name} (suggested)",
             "startsEmpty": "Starts with no models",
             "inGuardrails": "in Guardrails.",
@@ -7656,12 +7641,12 @@
                 "thenFollows": "Then follows your accounts"
             },
             "hint": {
-                "aboutSetups": "About model setups",
-                "setups": "Each job runs on its setup's models: the first one that can answer.",
-                "move": "Drag a job onto another setup, or press it to choose one.",
+                "aboutSetups": "About the model ladder",
+                "setups": "Each job runs on its rung's models: the first one that can answer.",
+                "move": "Drag a job onto another rung, or press it to choose one.",
                 "presets": "follow your connected accounts until you edit them.",
                 "aboutNotAssigned": "About jobs not assigned",
-                "notAssigned": "Jobs on no setup, waiting to be placed.",
+                "notAssigned": "Jobs on no rung, waiting to be placed.",
                 "helpersOff": "One-shot jobs stay off.",
                 "sessionsOnChat": "Sessions open on your chat's model."
             },
@@ -7690,7 +7675,7 @@
             "pickUpInFlight": "Pick up in-flight turns when the sandbox restarts.",
             "resumeTurnsAfterRestart": "Resume turns after a restart",
             "stopFailingAutomation": "Stop a failing automation",
-            "stopPolicyNote": "What happens to a turn that stopped short with nothing to repair: a hung runtime, a crashed harness.",
+            "stopPolicyNote": "What happens to a turn that stopped short with nothing to repair: a hung or crashed engine.",
             "contextContinues": "Carry on past a large context",
             "contextContinuesNote": "How many times in a row a conversation carries on by itself, in a fresh session, after its turn stopped because its context grew large with work still open. 0 only says so in the chat.",
             "contextContinuesLabel": "Fresh sessions in a row",
@@ -7869,7 +7854,7 @@
                 "refused": "won't run",
                 "tokens": "gets tokens",
                 "values": "reads real data",
-                "watched": "watched"
+                "watched": "reported"
             },
             "refusedCount": "{count} refused | {count} refused",
             "refusedNote": "It could not be masked, so it was not sent.",
@@ -7901,11 +7886,11 @@
             "untrusted": "untrusted",
             "valuesCount": "{count} value | {count} values",
             "valuesFound": "{count} value found | {count} values found",
-            "watch": "Watch",
+            "watch": "Report",
             "watchNote": "",
-            "watched": "Watched",
+            "watched": "Reported",
             "whatItKeeps": "Untrusted providers get tokens like ⟦PERSON_3⟧ instead of personal data; real values are restored in answers.",
-            "wouldMask": "Sent as it was, since the shield only watches.",
+            "wouldMask": "Sent as it was, since the shield only reports.",
             "dictionarySummaryOwn": "{count} list of your own | {count} lists of your own",
             "dictionarySummaryOff": "{count} switched off | {count} switched off",
             "dictionaryListOn": "Read “{list}”",
@@ -8104,7 +8089,7 @@
             "asked2": "Asked",
             "declined": "You declined it",
             "filterDecisionsByCommand": "Filter decisions by command, reason, machine…",
-            "gate": "Gate:",
+            "gate": "Outcome:",
             "judge": "Judge:",
             "judgeAssessment": "Judge Assessment",
             "noDecisionsMatch": "No decisions match \"{trim}\".",
@@ -9468,7 +9453,7 @@
         "previewGuardSection": {
             "title": "Previews",
             "whoCanOpen": "Who can open previews",
-            "note": "The outbox stays public. Members are signed in automatically when they open a preview from the editor.",
+            "note": "Shared files stay public. Members are signed in automatically when they open a preview from the editor.",
             "off": "Anyone with the address",
             "offHint": "Whoever has a preview's address can open it, signed in or not.",
             "panels": "Members only: app previews",
@@ -9527,7 +9512,7 @@
                 "lean": "Lean"
             },
             "what": {
-                "strong": "The whole harness: long instructions, every tool, subagents and browsers. For frontier models.",
+                "strong": "Everything: long instructions, every tool, subagents and browsers. For frontier models.",
                 "standard": "Shorter instructions and no tool search; every tool and subagent stays. For hosted open models.",
                 "lean": "Drops subagents, browsers, most tools and the long instructions: small models follow short instructions and few tools better."
             },
@@ -9880,7 +9865,7 @@
             "writer": "Writer",
             "notReadableRightNow": "Not readable right now.",
             "webhooksLine": "{count} event automation, each with its own webhook URL and token. Rotate or remove one on its row in Automations. | {count} event automations, each with its own webhook URL and token. Rotate or remove one on its row in Automations.",
-            "gatesLine": "{count} gated workflow, each answering a pipeline at its own URL and token. Managed in the workflow designer's gate panel. | {count} gated workflows, each answering a pipeline at its own URL and token. Managed in the workflow designer's gate panel.",
+            "gatesLine": "{count} gated chain of steps, each answering a pipeline at its own URL and token. Managed in the Workflows designer's gate panel. | {count} gated chains of steps, each answering a pipeline at its own URL and token. Managed in the Workflows designer's gate panel.",
             "ciLine": "{count} repository wired to a forge, {hooked} with a webhook the sandbox registered and signs with a per-sandbox secret. The rest are polled. Details on Pipelines. | {count} repositories wired to a forge, {hooked} with a webhook the sandbox registered and signs with a per-sandbox secret. The rest are polled. Details on Pipelines.",
             "couldntReadMemberAreas": "Couldn't read what each person may do, so nobody's access can be changed until the sandbox answers.",
             "couldntLoadAccessList": "Couldn't load the access list.",
@@ -9968,10 +9953,10 @@
             "partAllowed": "Allowed",
             "allowedEmpty": "Nothing is allowed past the rules",
             "allowedEmptyLine": "When you let a conversation past its role or folders, or allow something for the whole sandbox from a card, it is listed here to take back.",
-            "agentsHome": "Home only",
+            "agentsHome": "Assistant only",
             "homeLands": "Lands its work",
-            "homeLandsNote": "Their home conversation lands and commits what it accepts by itself, and they may land it too. Off, it waits for you.",
-            "wordHomeOnly": "Home only",
+            "homeLandsNote": "Their assistant lands and commits what it accepts by itself, and they may land it too. Off, it waits for you.",
+            "wordHomeOnly": "Assistant only",
             "accessSection": "Access",
             "accessCustom": "Custom",
             "accessFull": "Full access",
@@ -9987,7 +9972,7 @@
             "tipOffNote": "Can't start agents",
             "tipChatTitle": "Roles only",
             "tipChatNote": "The roles in their folders, nothing else",
-            "tipHomeTitle": "One home conversation",
+            "tipHomeTitle": "One assistant of their own",
             "tipHomeNote": "Delegates and merges for them",
             "tipRunTitle": "Their own agents",
             "tipRunNote": "You land what they make",
@@ -10052,7 +10037,7 @@
             "cleanBuildOutput": "Clean build output",
             "cleanBuildOutputDetail": "Removes what builds left in checkouts whose conversation has nothing running; the next build makes it again.",
             "diskLow": "The disk is nearly full: {free} free ({percent}%)",
-            "diskHostLimit": "Windows drive {drive} under the sandbox's engine has {free} free",
+            "diskHostLimit": "Windows drive {drive} that holds the sandbox has {free} free",
             "diskReaped": "removed {bytes} of build output from {count} finished checkout | removed {bytes} of build output from {count} finished checkouts",
             "diskUsing": "{category} holds the most ({bytes})",
             "messagesUnread": "{count} unread message thread | {count} unread message threads",
@@ -10202,7 +10187,7 @@
             "restOfWorkspace": "Rest of the workspace",
             "wholeWorkspace": "Whole workspace",
             "signedOutBrowser": "Signed-out browser",
-            "outbox": "Public outbox",
+            "outbox": "Shared files",
             "outboxFiles": "{count} file | {count} files",
             "port": "Port {port}",
             "you": "You",
@@ -10260,7 +10245,7 @@
             "reachedInBundle": "{count} of {total} ways in reach something here: {names}"
         },
         "sandboxNav": {
-            "map": "Map",
+            "map": "Access map",
             "box": "This box",
             "configuration": "Configuration",
             "extensions": "Extensions",
@@ -10273,9 +10258,10 @@
             "privacy": "Privacy & safety",
             "privacyShield": "Privacy shield",
             "guardrails": "Guardrails",
-            "retention": "Retention",
+            "retention": "Keeping",
             "oversight": "Oversight",
             "activity": "Activity",
+            "records": "Records",
             "messages": "Messages"
         },
         "sandboxOutdatedNotice": {
@@ -10534,7 +10520,7 @@
             "portsOntoLocalhost": "Ports onto localhost",
             "settingUpInto": "Setting up sync into",
             "settingUpMirror": "Setting up port mirroring…",
-            "settingUpNote": "The first time, this installs the sync engine and restarts this computer's agent, so it may show as reconnecting for a moment. It usually takes a minute or two, and carries on if you leave this page.",
+            "settingUpNote": "The first time, this installs the sync tool and restarts this computer's agent, so it may show as reconnecting for a moment. It usually takes a minute or two, and carries on if you leave this page.",
             "syncFilesHere": "Sync files here"
         },
         "sandboxTooOld": {
@@ -10548,7 +10534,7 @@
             "noAccessTo": "No access to \"{name}\"",
             "switchGoogleAccount": "Switch Google account",
             "emailSignInOff": "{email} isn't set up to sign in to this sandbox with an email code. Ask its owner to turn email sign-in on for you: this clears by itself once they do.",
-            "wrongGoogleAccount": "You're signed into Google as {presented}, but your intentic account is {account}. Sign in with {account} to open this sandbox.",
+            "wrongGoogleAccount": "You're signed into Google as {presented}, but your account here is {account}. Sign in with {account} to open this sandbox.",
             "notShared": "This sandbox belongs to another account and hasn't shared access with {presented}. Ask its owner to grant you access: this clears automatically the moment it's granted."
         },
         "sandboxUpdateCard": {
@@ -10902,7 +10888,7 @@
             },
             "engines": {
                 "label": "Agent engines",
-                "reason": "Installed versions of the agent runtimes: the one in use and the one kept for going back. Managed from the Agent engines card."
+                "reason": "Installed versions of the agent engines: the one in use and the one kept for going back. Managed from the Agent engines card."
             },
             "indexes": {
                 "label": "Search indexes",
@@ -11287,7 +11273,7 @@
                     "where": "the accounts your agents run on"
                 },
                 "public": {
-                    "label": "Outbox",
+                    "label": "Shared files",
                     "where": "files published at the sandbox's public address"
                 },
                 "push": {
@@ -11348,7 +11334,7 @@
                 },
                 "workflows": {
                     "label": "Workflows",
-                    "where": "multi-agent workflow runs"
+                    "where": "chains of steps run by several agents"
                 },
                 "workspace": {
                     "label": "Files",
@@ -11662,7 +11648,7 @@
             "plugin": "Plugin"
         },
         "useSandboxVersion": {
-            "runtimeCantServeTurn": "This runtime can't serve a turn right now."
+            "runtimeCantServeTurn": "This engine can't serve a turn right now."
         },
         "roleSelector": {
             "couldntRename": "Couldn't rename this role."
@@ -11911,7 +11897,7 @@
             },
             "sessionTitle": {
                 "blurb": "The name a conversation wears on the board, written a second into its first turn.",
-                "label": "Session titles"
+                "label": "Conversation titles"
             },
             "handoffSummary": {
                 "label": "Hand-off summaries",
@@ -11934,7 +11920,7 @@
                 "blurb": "The model that draws a picture when an agent asks for one; only models that can make images serve it, which today is GPT through Codex."
             },
             "workflowFix": {
-                "label": "Workflow fixes",
+                "label": "Fixes",
                 "blurb": "The agent started by Fix with agent on a failed sync, push, commit, run or build, and the one the sandbox starts by itself on a backup it could not send."
             }
         },
@@ -12075,8 +12061,6 @@
             "recommended": "Recommended",
             "more": "More you can switch on",
             "inPlace": "Already in place",
-            "showInPlace": "Show",
-            "hideInPlace": "Hide",
             "questionsTitle": "{count} open question for your office | {count} open questions for your office",
             "inUse": "In use",
             "outsideEeaIn": "outside the EEA ({region})",
@@ -12150,7 +12134,7 @@
             "shield": {
                 "masked": "shielded",
                 "trusted": "trusted, not masked",
-                "watched": "shield only watching",
+                "watched": "shield only reporting",
                 "local": "stays on this server",
                 "blocked": "refused unless masked",
                 "none": "not shielded"
@@ -12320,7 +12304,7 @@
                 "deny": "refused",
                 "on": "on",
                 "off": "off",
-                "watch": "watching only",
+                "watch": "reporting only",
                 "mask": "painted over",
                 "dictionary": "name lists",
                 "model": "name lists and a local model",
@@ -12565,7 +12549,8 @@
                 "retention-delete": "Expired data deleted",
                 "file-read": "File opened",
                 "activity-read": "Activity log opened"
-            }
+            },
+            "keepingSettings": "How long it is kept, whether reads are recorded, and where a copy goes:"
         },
         "linkedSandboxes": {
             "noRole": "No accounts",
@@ -12619,7 +12604,7 @@
                 "event": "A webhook",
                 "schedule": "A schedule",
                 "workspace": "An event in the workspace",
-                "workflow": "A CI workflow",
+                "workflow": "A pipeline's gate",
                 "explainer": {
                     "title": "Whether your own setup’s work may run",
                     "schedule": "Schedules",
@@ -12629,7 +12614,7 @@
                     "workflow": "CI",
                     "thisSetting": "This setting",
                     "runs": "runs",
-                    "waits": "waits in Approvals",
+                    "waits": "waits in Asks",
                     "never": "never runs",
                     "stricterWins": "The stricter of the two wins",
                     "here": "here",
@@ -12789,7 +12774,12 @@
             "restorePointsNote": "Workspace copies for bringing back lost files.",
             "transcripts": "Conversations",
             "transcriptsNote": "Messages and uploads, from the last message.",
+            "finishedAgents": "Finished agents",
+            "finishedAgentsNote": "Days on the board before archiving; nothing is deleted.",
+            "heldCheckouts": "Idle agents' files",
+            "heldCheckoutsNote": "Then saved to their branch and freed; back on resume.",
             "title": "How long each record is kept",
+            "working": "Kept while agents work",
             "audit": "Audit trail",
             "auditNote": "At least 30 days, deleted a month at a time.",
             "auditKeeping": "How the audit log is kept",
@@ -12818,8 +12808,7 @@
             "turnsOff": "The turns come from the Activity extension, which is switched off in this sandbox.",
             "turnsOffHow": "Switch it back on to see what woke the agent and how each turn went:",
             "commandsSettings": "Whether the judge runs, and what it checks against:",
-            "personalSettings": "What the shield looks for, and which providers it trusts:",
-            "auditSettings": "How long it is kept, whether reads are recorded, and where a copy goes:"
+            "personalSettings": "What the shield looks for, and which providers it trusts:"
         },
         "keyrings": {
             "title": "Keyrings on your computers",
@@ -12839,12 +12828,12 @@
             "couldNotPair": "Could not pair the two keyrings."
         },
         "search": {
-            "agentModelSetups": "which model, default model, model per job, fallback, auto, router, routing, roles, sonnet, opus, gpt",
+            "agentModelSetups": "model ladder, rung, which model, default model, model per job, fallback, auto, router, routing, roles, sonnet, opus, gpt",
             "agentSystemPrompt": "custom instructions, rules, prompt, agents.md, claude.md, behaviour, behavior, tone",
             "agentSkills": "skill, playbook, recipe, slash command, how-to",
             "agentMemory": "remember, memory file, notes, facts, preferences",
             "agentMemoryImport": "chatgpt, claude, import memory, migrate, transfer, copy memory",
-            "agentCodeSearch": "search code, codebase, project map, project structure, overview",
+            "agentCodeSearch": "search code, codebase, project outline, project map, project structure, overview",
             "agentDocumentSearch": "pdf, word, docx, excel, xlsx, spreadsheet, powerpoint, files",
             "agentRepoChecks": "lint, linter, typecheck, tests, hooks, verify, end of turn checks",
             "agentCommandOutput": "tokens, truncate, logs, compress, noise, shorten output",
@@ -12873,7 +12862,7 @@
                 "dataProtection": "gdpr, dpo, compliance, personal data, dpia, ropa, ai act, privacy",
                 "privacyShield": "pii, mask, redact, anonymize, personal data",
                 "guardrails": "approve, permission, dangerous commands, ask before, safety",
-                "retention": "delete old chats, history, keep, how long, cleanup",
+                "retention": "delete old chats, history, keep, how long, cleanup, retention, archive",
                 "activity": "history, log, logs, what happened, turns, events, records",
                 "audit": "audit trail, who changed what, sign-ins, logins, security log"
             },
@@ -12902,7 +12891,8 @@
             "guardrailsPolicy": "safety rules, safety.md, policy text, what is allowed",
             "guardrailsOutsideActions": "outbound, external services, send email, post, publish, messages, ask before acting",
             "guardrailsAdmission": "triggers, webhooks, automations, schedules, cron, visitors, inbound, who can start work",
-            "retentionPeriods": "delete old chats, history, how long, keep, cleanup, storage, disk space, expire, auto delete, conversations",
+            "retentionPeriods": "delete old chats, history, how long, keep, cleanup, storage, disk space, expire, auto delete, conversations, finished agents, archive",
+            "retentionWorking": "working copies, checkouts, worktrees, disk space, cache, converted documents, command output, terminal recordings, shield memory, personal data",
             "retentionAudit": "audit trail, audit log, siem, forward logs, export logs, who opened what, compliance",
             "dataProtectionDocuments": "gdpr, records of processing, impact assessment, technical measures, compliance paperwork, article 30",
             "overviewMode": "hands-off hands-on who handles the code automatic manual land save versions back up words",
@@ -12970,10 +12960,10 @@
             "inTheChat": "In the chat",
             "tokens": "Tokens",
             "codeSearch": {
-                "label": "How the project map works",
+                "label": "How the project outline works",
                 "title": "Knowing the project's layout from the first message",
                 "experience": "The agent starts out knowing what is where, so it reaches the code it needs sooner and wanders less.",
-                "tokens": "Fewer directory listings and tool calls before the right file. The map is sent once and then read back from the cache on every later turn, like the rest of the conversation; a small share of conversations runs without it, so the saving is measured rather than assumed.",
+                "tokens": "Fewer directory listings and tool calls before the right file. The outline is sent once and then read back from the cache on every later turn, like the rest of the conversation; a small share of conversations runs without it, so the saving is measured rather than assumed.",
                 "ridesAlong": "What each turn sends",
                 "turn": "Turn {turn}",
                 "instructions": "Instructions",
@@ -13092,7 +13082,7 @@
             "agents_off": "Off",
             "agents_chat": "Chat",
             "agents_run": "Run agents",
-            "agents_home": "Home only",
+            "agents_home": "Assistant only",
             "posture": "A role decides who a conversation speaks as. What it may reach is access: the access that holds it, on top of what the people or bot it works for may.",
             "view": "View",
             "readOnlyOrg": "Read-only. The organisation manages its shared access.",
@@ -13203,7 +13193,7 @@
             "failed": "ic could not put the rules in place, so the sandbox is stopped rather than run unfenced: {reason}",
             "noReason": "it gave no reason",
             "pending": "Saved. It takes effect when the sandbox next starts.",
-            "unsupported": "This machine's engine cannot enforce a fence (no nftables), so the policy is kept and nothing is refused.",
+            "unsupported": "This machine cannot enforce a fence (no nftables), so the policy is kept and nothing is refused.",
             "advisory": "It runs privileged without Kata, so it is root on {machine} and could remove the fence itself.",
             "hostShell": "Commands its device card runs on {machine} leave from the machine itself, past the fence.",
             "stepAround": "Bypassable",
@@ -13312,7 +13302,8 @@
                 "land": "Finished work goes in by itself.",
                 "push": "Saved versions are backed up wherever this project has a remote.",
                 "version": "Each piece of work that goes in is saved as a version.",
-                "words": "Everyone who hasn't picked their own words here sees plain ones.",
+                "words": "Everyone here sees plain words instead of git's.",
+                "wordsOn": "Everyone here sees git's own words.",
                 "followOrigin": "Changes made elsewhere are brought in as they arrive.",
                 "ownEdits": "Your own edits are saved after a quiet moment.",
                 "breaksOff": "A turn cut short by a usage limit, an outage or a stop is sent on by itself, a few tries at most.",
@@ -13861,7 +13852,7 @@
                 "noMatch": "None of your sandboxes matches “{query}”"
             },
             "profile": {
-                "title": "Profile",
+                "title": "Public card",
                 "about": "What others see",
                 "explainer": {
                     "title": "What a stranger's search shows",
@@ -13980,7 +13971,7 @@
                     "languages": "Languages are up to 8 tags such as en or pt-BR, separated by commas.",
                     "other": "Something in the listing can't be saved as it is."
                 },
-                "noDescription": "Searchers see no description yet. Add one under Profile, so they know what to ask it.",
+                "noDescription": "Searchers see no description yet. Add one under Public card, so they know what to ask it.",
                 "invite": {
                     "title": "Let others find this sandbox",
                     "line": "Listed, it shows up here for anyone looking to connect.",
@@ -14439,13 +14430,7 @@
             "explorer": {
                 "fileNesting": "File nesting",
                 "fileNestingHint": "Fold a folder's files under its package.json in the explorer.",
-                "group": "File tree",
-                "hideTechnical": "Hide technical files",
-                "hideTechnicalHint": "Lockfiles, configuration, dot files and build output. On by default when you don't write code.",
-                "hideTests": "Hide tests",
-                "hideTestsHint": "Hide test files and folders in explorer.",
-                "showIgnored": "Show ignored files",
-                "showIgnoredHint": "Show node_modules, build output, and gitignored paths."
+                "group": "File tree"
             },
             "look": {
                 "group": "Look",
@@ -14472,10 +14457,6 @@
                 "mist": "Mist",
                 "none": "None",
                 "valley": "Valley"
-            },
-            "work": {
-                "developerHint": "Git's own words, the file tree as the home, every panel.",
-                "makerHint": "Plain words, tooling files out of the way."
             },
             "plain": {
                 "languageHint": "The language this interface is written in. Your files and conversations are untouched.",
@@ -14687,15 +14668,7 @@
         },
         "words": {
             "iconRailCompact": "Compact",
-            "iconRailComfortable": "Comfortable",
-            "group": "Words",
-            "follow": "Follow sandbox",
-            "followHint": "Plain on a hands-off sandbox, git's own on a hands-on one.",
-            "technical": "Technical",
-            "plain": "Plain",
-            "followingHandsOff": "Hands-off sandbox, so plain words.",
-            "followingHandsOn": "Hands-on sandbox, so git's own words.",
-            "overriding": "Your own choice, on this sandbox only."
+            "iconRailComfortable": "Comfortable"
         },
         "analytics": {
             "title": "Product analytics",
@@ -14747,7 +14720,6 @@
             },
             "displayName": "name, username, avatar, photo, picture",
             "signIn": "login, log in, google account, email, authentication, password",
-            "audience": "developer, maker, plain words, git, beginner, non-technical",
             "language": "locale, translation, english, deutsch, español, français, polski",
             "theme": "dark mode, light mode, night mode, colour scheme, color scheme",
             "wallpaper": "background, backdrop, image",
@@ -15433,7 +15405,6 @@
         "files": "Files",
         "finished": "Finished",
         "folders": "Folders",
-        "harness": "Harness",
         "hereNow": "Here now",
         "menu": "Menu",
         "model": "Model",
@@ -15461,7 +15432,9 @@
         "unfinishedSetup": "Unfinished setup",
         "upToDate": "up to date",
         "workspace": "Workspace",
-        "worthKnowing": "Worth knowing"
+        "worthKnowing": "Worth knowing",
+        "needsALook": "Needs a look",
+        "harness": "Engine"
     },
     "shell": {
         "skipToContent": "Skip to main content",
@@ -15521,7 +15494,7 @@
             "browserAskToAllow": "Your browser will ask to allow it.",
             "downloadedRestartingTakesFew": "It is downloaded. Restarting takes a few seconds.",
             "fasterSandboxRunsOn": "Faster if this sandbox runs on this device",
-            "intenticAccountSwitchBefore": "Your intentic account is {account}. Switch before this sandbox binds, or the wrong one becomes its owner.",
+            "intenticAccountSwitchBefore": "Your account is {account}. Switch before this sandbox binds, or the wrong one becomes its owner.",
             "intenticReady": "Intentic {version} is ready",
             "limitedConnectionToSandbox": "Limited connection to this sandbox",
             "liveAgentOutputMay": "Some live agent output waits its turn until a faster route answers.",
@@ -16020,14 +15993,13 @@
             "memory": "memory",
             "mergesInOwnWorktree": "It merges in its own worktree: nothing reaches your workspace unless it succeeds.",
             "noRestorePointsYet": "No restore points yet: file history is saved automatically as you and your agents work.",
-            "noVersionsYetOne": "No versions yet: one is saved automatically every time you or your assistant change something.",
             "ownUncommittedEditsOn": "Your own uncommitted changes are on files it needs: commit or discard them and it can go on.",
             "project": "project",
             "projects": "Projects",
             "projects2": "projects",
             "public": "public",
             "push": "Push",
-            "putEveryFileBack": "Put every file back the way it was at this version? Anything made after it goes away; nothing else changes. Open chats working here are told the files moved.",
+            "putEveryFileBack": "Put every file back the way it was at this moment? Anything made after it goes away; nothing else changes. Open chats working here are told the files moved.",
             "readyToAccept": "Ready to accept",
             "reference": "reference",
             "referenceMaterial": "reference material",
@@ -16046,7 +16018,6 @@
             "throwAwayAssistantsDraft": "Throw away the assistant's draft?",
             "throwAwayDraft": "Throw away this draft",
             "triesAgainOnOwn": "It tries again on its own copy: nothing in your project changes unless it succeeds.",
-            "versions": "Versions",
             "versionsEveryChangeWay": "Every change kept",
             "whatChanged": "What changed",
             "pushing": "Pushing",
@@ -16057,7 +16028,9 @@
             "thisProject": "this project",
             "uncommittedChangeCount": "{count} uncommitted change | {count} uncommitted changes",
             "unsavedChangeCount": "{count} unsaved change | {count} unsaved changes",
-            "appPreview": "App preview"
+            "appPreview": "App preview",
+            "history": "History",
+            "noHistoryYet": "Nothing in History yet: every change you or your assistant make is kept here by itself."
         },
         "words": {
             "noOpenPorts": "No open inbound ports",
@@ -16651,7 +16624,7 @@
             "statusRenamed": "renamed",
             "twoEditsToSame": "Two edits to the same file clash. Ask your {agent} to sort it out, or undo the changes below.",
             "versionCount": "{count} version | {count} versions",
-            "versionHowThingsNow": "A version of how things are now is saved first, under",
+            "versionHowThingsNow": "A copy of how things are now is kept first, under",
             "writingDescriptionSWork": "Writing a description of {describing}'s work…",
             "modelDescribing": "{model} is writing a description…",
             "describeVersion": "Describe this version (optional)",
@@ -17093,7 +17066,6 @@
             "noDocuments": "This conversation has no recorded documents yet.",
             "otherChanges": "{count} other changed file | {count} other changed files",
             "conflict": "Some files need attention before they can be saved.",
-            "acceptExplanation": "Accept puts the assistant’s files into your folders; until then they stay in this conversation’s draft.",
             "downloadFailed": "Could not download this file.",
             "printFailed": "Could not print this preview.",
             "downloadNamed": "Download {name}",
@@ -17319,9 +17291,9 @@
         "title": "Home",
         "sandboxes": "Sandboxes",
         "work": "Work",
-        "loading": "Opening your home conversation…",
-        "failed": "Could not open your home conversation.",
-        "tooOld": "Your home conversation needs a newer version. Until you update, open the sandbox to work in it as before.",
+        "loading": "Opening your assistant…",
+        "failed": "Could not open your assistant.",
+        "tooOld": "Your assistant needs a newer version of the sandbox. Until you update, open the sandbox to work in it as before.",
         "sandboxAttention": "{name} · needs you: {count}",
         "stage": {
             "working": "Working",
@@ -17340,10 +17312,10 @@
         "moveTileUp": "Move up",
         "moveTileDown": "Move down",
         "sortByName": "Sort by name",
-        "heldConflict": "Nothing landed yet: it clashed with the workspace. Your home resolves it and lands it again.",
+        "heldConflict": "Nothing landed yet: it clashed with the workspace. Your assistant resolves it and lands it again.",
         "heldForMaintainer": "Its work is held until a maintainer lands it.",
-        "heldYourEdits": "Nothing landed yet: your own uncommitted edits are in the way. Commit or stash them, and it lands when your home's next turn ends.",
-        "heldNextTurn": "Nothing landed yet. It lands when your home's next turn ends.",
+        "heldYourEdits": "Nothing landed yet: your own uncommitted edits are in the way. Commit or stash them, and it lands when your assistant's next turn ends.",
+        "heldNextTurn": "Nothing landed yet. It lands when your assistant's next turn ends.",
         "firstRun": {
             "title": "Meet your sandbox",
             "line": "A private computer where AI agents work on your projects.",
@@ -17380,7 +17352,7 @@
             "choose": "Choose a view",
             "findView": "Find a view",
             "forEverySandbox": "For every sandbox",
-            "homeConversation": "Home conversation",
+            "homeConversation": "Your assistant",
             "inEverySandbox": "In every sandbox",
             "listTitle": "What every sandbox opens on",
             "noneNamed": "No view by that name.",
@@ -17664,7 +17636,7 @@
             "share": "Share",
             "address": "Address",
             "ports": "Port | Ports",
-            "portsPage": "Every port the sandbox listens on"
+            "portsPage": "All ports"
         },
         "badge": {
             "failed": "{count} stopped with an error | {count} stopped with an error",

@@ -52,7 +52,7 @@ test("a home past its budget opens a fresh session, says so, and carries its pol
     expect(frames.find((frame) => frame.kind === "handoff")).toBeUndefined();
     expect(sessions.at(-1)).toBeUndefined();
     // The policy rides again, since the fresh session's history holds none of it, and the recent conversation is there.
-    expect(prompt).toContain("How this home conversation works");
+    expect(prompt).toContain("How Your assistant works");
     expect(prompt).toContain("Make the parser faster");
     // It started no subagents, so no list of them rides.
     expect(prompt).not.toContain(HOME_WORK_NOTE_TITLE);
@@ -63,7 +63,7 @@ test("a home under its budget resumes its session as any chat does", async () =>
 
     expect(frames.find((frame) => frame.kind === "fresh_start")).toBeUndefined();
     expect(sessions).toEqual(["session"]);
-    expect(prompt).not.toContain("How this home conversation works");
+    expect(prompt).not.toContain("How Your assistant works");
 });
 
 // Start fresh (agents.startFreshHome) leaves its ask on the entry; the next turn takes it once.

@@ -15,7 +15,7 @@ import { homeIdOf } from "./home-conversation.js";
 
 export type HomeFreshDeps = Pick<Services, "auth" | "agents" | "conversations" | "transcripts" | "turnCheckpoints">;
 
-const BUSY = "Your home conversation is working right now: wait for it to finish, or stop it first.";
+const BUSY = "Your assistant is working right now: wait for it to finish, or stop it first.";
 
 /** Marks the caller's home to start fresh on its next message, and lets its old session go. */
 export const startFreshHome = async (deps: HomeFreshDeps, context: Pick<OrpcContext, "identity">): Promise<{ readonly ok: true }> => {

@@ -82,7 +82,7 @@ const stillWaiting = (machine: string, typed: boolean, admin = false): string =>
 const switchedOff = (machine: string, classes: readonly CommandClass[], typed: boolean): string =>
     `Refused: ${typed ? "typed into a terminal, this" : "this command"} would ${classes.map((commandClass) => COMMAND_CLASS_LABELS[commandClass]).join(" and ")} on "${machine}", ` +
     `and its "Run destructive commands" switch is off, so the device would refuse it even if the owner approved. ` +
-    `Only the owner can turn it on, in ${machine}'s capability card. ` +
+    `Only the owner can turn it on, on ${machine}'s card on the Connections page. ` +
     `Do not look for another spelling that gets past it.`;
 
 // The device's own grant, read off its capability card; undefined when no card names it (the device decides then).

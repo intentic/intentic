@@ -111,7 +111,7 @@ test("a job tabs while it is being watched and lets go once it has finished and 
     const { tabs, daemonLists, attach, names } = panel([shell(`web-1`), job(`capability-demo`, true)]);
     await attach();
 
-    // Simulates the Capabilities page opening the install it just started.
+    // Simulates the Connections page opening the install it just started.
     await tabs.focus(`job-capability-demo`);
     expect(names()).toEqual([`web-1`, `job-capability-demo`]);
 

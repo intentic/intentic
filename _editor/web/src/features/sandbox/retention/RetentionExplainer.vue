@@ -2,14 +2,17 @@
 import { Icon, InfoHint, toneFill, toneInk, toneRim } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { AREA_GOOD, FIGURE, LANE } from "../../../components/explainerAtoms";
+import { usePageAdvanced } from "../../../parts/sandbox/pageDetail";
 
 // The (i) beside "How long each record is kept": what a number in the boxes below does, drawn as two of those boxes
 // and the timeline each makes. 90: conversations placed by their last message, everything older than the cut deleted
 // for good (retention-sweep.ts: nothing archived first, nothing to bring back), save one still working or waiting,
-// which the sweep never takes (transcript-retention.ts); archiving one deletes nothing. 0: nothing is cut. Then the
-// three rows whose number means something more, each by the icon its row wears.
+// which the sweep never takes (transcript-retention.ts); archiving one deletes nothing, which is what the finished agents'
+// row does, by the box it wears. 0: nothing is cut. Then, where Advanced draws them, the three rows whose number means
+// something more, each by the icon its row wears.
 
 const t = useT();
+const advanced = usePageAdvanced();
 
 // Where the cut falls along the track, older to the left; conversations sit where their last message did.
 const CUT = 56;
@@ -102,7 +105,7 @@ const FIELD = `w-8 rounded-sm border border-line bg-card px-1 py-0.5 text-right 
             </figure>
 
             <!-- The rows whose number means a little more, by the icon each wears below. -->
-            <dl class="m-0 grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-2 gap-y-1.5">
+            <dl v-if="advanced" class="m-0 grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-2 gap-y-1.5">
                 <dt><Icon name="eye-slash" class="text-subtle" /></dt>
                 <dd class="m-0 text-muted">{{ t(`sandbox.retention.explainer.taught`) }}</dd>
                 <dt><Icon name="image" class="text-subtle" /></dt>

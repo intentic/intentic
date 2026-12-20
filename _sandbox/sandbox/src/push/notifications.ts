@@ -103,7 +103,7 @@ export const turnAwaiting = (conversationId: string, kind: ParkKind, card?: Awai
 // person can decide about from a lock screen. One tag per need, so two needs from one conversation both stay on screen.
 export const needRaised = (need: { readonly id: string; readonly conversationId: string; readonly title: string; readonly why?: string | undefined }, conversationTitle: string | undefined): PushNotification => ({
     title: conversationTitle === undefined || conversationTitle === "" ? `An agent needs: ${need.title}` : `${summarize(conversationTitle, 40)} needs: ${need.title}`,
-    body: need.why === undefined || need.why === "" ? "Answer it in the chat, or in Needs you." : summarize(need.why),
+    body: need.why === undefined || need.why === "" ? "Answer it in the chat, or on Asks." : summarize(need.why),
     url: conversationUrl(need.conversationId, { need: need.id }),
     tag: `need-${need.id}`,
     requireInteraction: true,

@@ -7,7 +7,6 @@ import {
     daemonSessionKey,
     deviceKey,
     googleCredentialKey,
-    HANDS_OFF_DISMISSED_KEY,
     isAccountKey,
     isSettingKey,
     LAST_ROUTE_KEY,
@@ -272,10 +271,10 @@ describe("a setting, which no browser holds for everyone", () => {
 });
 
 // What one account chose or arranged here that another on this browser once inherited: the model a new chat opens on, the
-// order of its sandboxes, its "not now" answers, the page the app reopens on.
+// order of its sandboxes, the page the app reopens on.
 it("keeps every choice that names the account's own things in its drawer", () => {
-    const keys = [...Object.values(TURN_DEFAULT_KEYS), SANDBOX_ORDER_KEY, HANDS_OFF_DISMISSED_KEY, LAST_ROUTE_KEY, sharedAccessKey(`sbx-1`)];
+    const keys = [...Object.values(TURN_DEFAULT_KEYS), SANDBOX_ORDER_KEY, LAST_ROUTE_KEY, sharedAccessKey(`sbx-1`)];
     expect(keys.filter((key) => !isAccountKey(key))).toEqual([]);
     // The choices among them outlive a sign-out, as every setting does.
-    expect([...Object.values(TURN_DEFAULT_KEYS), SANDBOX_ORDER_KEY, HANDS_OFF_DISMISSED_KEY].filter((key) => !isSettingKey(key))).toEqual([]);
+    expect([...Object.values(TURN_DEFAULT_KEYS), SANDBOX_ORDER_KEY].filter((key) => !isSettingKey(key))).toEqual([]);
 });

@@ -4,7 +4,7 @@ import { opt } from "../../../opt.js";
 import type { LiveRun } from "./script-run-store.js";
 
 // THE WORKFLOW RUNS GOING IN THIS PROCESS (script-runs.ts runs them), kept apart from the running so that what stops them
-// needs nothing of it: the agent's own workflow_stop, a person's press on a card (agents.stopFamily), and a conversation
+// needs nothing of it: the agent's own fanout_stop, a person's press on a card (agents.stopFamily), and a conversation
 // leaving the board (children.ts cancelFamily). A run is a script, not a turn, so it goes on starting workers while its
 // conversation rests, and a worker stopped by hand only fails one call: the script starts the next. So each parent's card
 // lists the runs it has going (AgentSummary.scriptRuns), which is where a person finds what keeps starting them.

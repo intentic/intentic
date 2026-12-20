@@ -174,19 +174,24 @@ it(`writes the documents in Polish for a Polish reader and in English for anyone
 // under Privacy & safety; a measure about one thing goes to that thing.
 it(`sends each measure to where it is set: the box-wide ones to this page's siblings`, () => {
     const tab = (name: string) => page.sandboxSettings(name);
-    for (const id of [`privacy-shield`, `privacy-images`, `privacy-names`, `trusted-providers`, `product-analytics`] as const) {
+    for (const id of [`privacy-shield`, `product-analytics`] as const) {
         expect(MEASURE_LINKS.get(id)).toEqual(tab(`privacy-shield`));
+    }
+    // What the shield is told is that page's Advanced side, opened by landing on the shield's card.
+    for (const id of [`privacy-images`, `privacy-names`, `trusted-providers`] as const) {
+        expect(MEASURE_LINKS.get(id)).toEqual(page.sandboxSettings(`privacy-shield`, { hash: `setting-privacy-shield-personal-data` }));
     }
     for (const id of [`command-judge`, `action-rules`, `admission`] as const) {
         expect(MEASURE_LINKS.get(id)).toEqual(tab(`guardrails`));
     }
     expect(MEASURE_LINKS.get(`retention`)).toEqual(tab(`retention`));
-    // Every setting of the audit trail, its period, whether reads are recorded and where a copy goes, is on Retention.
+    // Every setting of the audit trail, its period, whether reads are recorded and where a copy goes, is Keeping's
+    // Advanced side, opened by landing on its card.
     for (const id of [`audit`, `audit-reads`, `audit-forward`] as const) {
-        expect(MEASURE_LINKS.get(id)).toEqual(tab(`retention`));
+        expect(MEASURE_LINKS.get(id)).toEqual(page.sandboxSettings(`retention`, { hash: `setting-retention-audit` }));
     }
     expect(MEASURE_LINKS.get(`ai-notice`)).toEqual(tab(`access`));
-    expect(MEASURE_LINKS.get(`credential-gates`)).toEqual(tab(`secrets`));
+    expect(MEASURE_LINKS.get(`credential-gates`)).toEqual(page.sandboxSettings(`secrets`, { hash: `setting-secrets-new-host` }));
     expect(MEASURE_LINKS.get(`areas`)).toEqual(page.sandboxSettings(`access`, { query: { section: `shared` } }));
 });
 

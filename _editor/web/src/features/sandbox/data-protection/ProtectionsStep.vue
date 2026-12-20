@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { Measure, PresetItem } from "@intentic/sandbox-contract/schemas/compliance";
-import { Button, ConfirmDialog, Notice, type NoticeModel, Row, RowGroup, RowNote, StatusBadge, ui } from "@intentic/ui";
+import { Button, ConfirmDialog, Notice, type NoticeModel, Row, RowGroup, RowNote, StatusBadge } from "@intentic/ui";
 import { noticeFrom } from "@intentic/ui/async";
 import { useT } from "@intentic/ui/i18n";
 import Checkbox from "primevue/checkbox";
@@ -13,6 +13,7 @@ import ProtectionsOutline from "./ProtectionsOutline.vue";
 import RecommendedExplainer from "./RecommendedExplainer.vue";
 import { keyOf, measureHref, planProtections, presetLabel, presetValue, STATUS_TONE } from "./dataProtection";
 import { useComplianceReport, usePreset } from "./useCompliance";
+import { usePageAdvanced } from "../../../parts/sandbox/pageDetail";
 
 // Step 1: every protection the sandbox offers, sorted by what the reader can do about it. Recommended first: the
 // public-office preset's changes, each filed under the protection it switches and ticked to start with, applied
@@ -21,6 +22,10 @@ import { useComplianceReport, usePreset } from "./useCompliance";
 // switches twice. What each protection does is behind the (i) beside its name: the name says enough to scan the list,
 // and three lines of explanation under every row made the list the longest thing on the page. Applying is Full
 // access's (the daemon's floor): anybody else reads the same list, ticked as it would be, with the ticks and Apply held.
+//
+// Simple is the recommended changes, the one errand here; what else could be switched on and what is in place are the
+// page's Advanced side (SandboxDataProtection.vue), where what is in place is listed whole rather than folded behind a
+// toggle of its own.
 
 const t = useT();
 const access = useAccess();
@@ -63,8 +68,7 @@ const applyPicked = async (): Promise<void> => {
     }
 };
 
-// What is in place is the least of anyone's business here, so it opens on asking.
-const showInPlace = ref(false);
+const advanced = usePageAdvanced();
 
 const nameOf = (measure: Measure): string => t(`sandbox.dataProtection.measure.${keyOf(measure.id)}.name`);
 const whatOf = (measure: Measure): string => t(`sandbox.dataProtection.measure.${keyOf(measure.id)}.what`);
@@ -126,7 +130,7 @@ const reasonOf = (item: PresetItem): string => t(`sandbox.dataProtection.unavail
             </RowGroup>
             <Notice v-else-if="items !== undefined" tone="success">{{ t(`sandbox.dataProtection.nothingToChange`) }}</Notice>
 
-            <RowGroup v-if="plan.more.length > 0" :label="t(`sandbox.dataProtection.more`)">
+            <RowGroup v-if="advanced && plan.more.length > 0" :label="t(`sandbox.dataProtection.more`)">
                 <template #info>
                     <MoreExplainer />
                 </template>
@@ -146,25 +150,18 @@ const reasonOf = (item: PresetItem): string => t(`sandbox.dataProtection.unavail
                 </Row>
             </RowGroup>
 
-            <RowGroup v-if="plan.inPlace.length > 0" :label="t(`sandbox.dataProtection.inPlace`)">
-                <template v-if="showInPlace">
-                    <Row v-for="measure in plan.inPlace" :key="measure.id">
-                        <template #title><HintedTitle :title="nameOf(measure)">{{ whatOf(measure) }}</HintedTitle></template>
-                        <template #control>
-                            <div class="flex items-center gap-2">
-                                <StatusBadge :variant="STATUS_TONE[measure.status]" dot :label="statusOf(measure)" />
-                                <Button v-if="measureHref(measure.id) !== undefined" :as="RouterLink" :to="measureHref(measure.id)" size="small" tier="quiet">
-                                    {{ t(`sandbox.dataProtection.change`) }}
-                                </Button>
-                            </div>
-                        </template>
-                    </Row>
-                </template>
-                <RowNote>
-                    <button type="button" :class="ui.textButton()" :aria-expanded="showInPlace" @click="showInPlace = !showInPlace">
-                        {{ showInPlace ? t(`sandbox.dataProtection.hideInPlace`) : t(`sandbox.dataProtection.showInPlace`) }}
-                    </button>
-                </RowNote>
+            <RowGroup v-if="advanced && plan.inPlace.length > 0" :label="t(`sandbox.dataProtection.inPlace`)">
+                <Row v-for="measure in plan.inPlace" :key="measure.id">
+                    <template #title><HintedTitle :title="nameOf(measure)">{{ whatOf(measure) }}</HintedTitle></template>
+                    <template #control>
+                        <div class="flex items-center gap-2">
+                            <StatusBadge :variant="STATUS_TONE[measure.status]" dot :label="statusOf(measure)" />
+                            <Button v-if="measureHref(measure.id) !== undefined" :as="RouterLink" :to="measureHref(measure.id)" size="small" tier="quiet">
+                                {{ t(`sandbox.dataProtection.change`) }}
+                            </Button>
+                        </div>
+                    </template>
+                </Row>
             </RowGroup>
         </template>
 

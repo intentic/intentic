@@ -213,7 +213,7 @@ export function buildSoftwareAppSchema() {
             "Diff review before anything lands in your working tree",
             "Bring your own agent: Claude Code, Codex, Grok, Kimi Code, or Google",
             "Environment overlays: the job's dev-tools really installed",
-            "Capabilities: repos, databases, and services wired in as credentials the agent operates",
+            "Connections: repos, databases, and services wired in as credentials the agent operates",
             "Extensions: automations, Discord and Slack, a website Visitor chat, memory, pipelines",
         ],
         author: founderRef,

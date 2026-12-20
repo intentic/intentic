@@ -91,7 +91,7 @@ every guard by), and never a binary pasted through \`write_file\`.
    changes system settings, or touches a file you did not create, say what you are about to do and get a yes.
    Reading, listing and screenshots need no ceremony.
 3. **A refusal is an answer.** If a call comes back saying a scope is off or a path is outside the allowed roots,
-   that is the owner's decision, not a transient failure. The switch is on the capability card.
+   that is the owner's decision, not a transient failure. The switch is on this device's card on the Connections page.
    Never look for a way around it: there isn't one, and trying reads as an attack.
 4. **One call, not ten.** Every call is a round trip to a machine that may be on hotel wifi. Write a small script
    and run it once instead of chaining ten commands and reasoning between each.
@@ -124,7 +124,7 @@ Two things to keep in mind, neither of them a reason not to act:
    the owner's page reconnects on its own, and the next turn is where you confirm it worked. Spelling it as a command
    (\`ic sandbox restart\`, \`docker stop\` of its container, through \`run_command\`, \`app_start\` or typed text) is the same
    restart: it needs the same \`sandboxes\` switch, and while other agents are working here the owner is asked first.
-2. **A refusal names a switch on this device's capability card.** Ask for it on a card the owner answers with one
+2. **A refusal names a switch on this device's card on the Connections page.** Ask for it on a card the owner answers with one
    press, \`capabilities request \${id} --set <switch>=on --why "…"\` (the switches: \`shell\`, \`write\`, \`screen\`,
    \`control\`, \`sandboxes\`, \`destructive\`), and do not look for another way to the same effect.
 

@@ -171,7 +171,7 @@ describe("host-power need", () => {
         state.online = true;
         state.facts = factsWith([LID], ["remote"]);
         expect(await kind.answer(needOf([LID]), approve, maintainer)).toEqual({
-            refused: "rog's agent is older than this: update it from the Devices view, then press again.",
+            refused: "rog's agent is older than this: update it from Connections ▸ Devices, then press again.",
         });
         state.facts = factsWith([UPDATE]);
         expect(await kind.answer(needOf([UPDATE]), approve, maintainer)).toEqual({
@@ -260,7 +260,7 @@ describe("host-power need: Windows Update's night restart (2026-11-27)", () => {
         });
         state.facts = factsWith([RESTART], ["power"]);
         expect(await kind.answer(card([RESTART]), approve, maintainer)).toEqual({
-            refused: "rog's agent is older than this: update it from the Devices view, then press again.",
+            refused: "rog's agent is older than this: update it from Connections ▸ Devices, then press again.",
         });
         expect(ran).toEqual([]);
     });

@@ -1,8 +1,8 @@
 import { z } from "zod";
 
-/* A WORKFLOW SCRIPT AS AN AGENT WRITES IT: the shape Claude Code's own Workflow tool takes, so a script an agent already
-   knows how to write runs here too, on any provider. It opens with `export const meta = { … }`, a pure literal naming the
-   workflow (its name, a line describing it, the phases it moves through), and the rest is the body of an async function:
+/* A FAN-OUT SCRIPT AS AN AGENT WRITES IT: the shape Claude Code's own Workflow tool takes, so a script an agent already
+   knows how to write runs here too, on any provider, through the `fanout` tool. It opens with `export const meta = { … }`,
+   a pure literal naming the run (its name, a line describing it, the phases it moves through), and the rest is the body of an async function:
    it calls agent(), parallel(), pipeline(), phase() and log(), and what it returns is the run's result. The meta literal
    is cut out here and read on its own (script-vm.ts reads it in the same sandbox as the body, with nothing to call), so
    nothing about a run needs the body to have run first. */
@@ -99,14 +99,14 @@ const literalEnd = (text: string, start: number): number | undefined => {
     return undefined;
 };
 
-/** The script's meta literal and body, or why it is not a workflow script. */
+/** The script's meta literal and body, or why it is not a fan-out script. */
 export const splitScript = (source: string): ScriptParts | { readonly fault: string } => {
     if (source.length > MAX_SCRIPT_CHARS) {
         return { fault: `The script is ${source.length} characters; keep it under ${MAX_SCRIPT_CHARS}.` };
     }
     const start = metaStart(source);
     if (start === undefined || source[start] !== "{") {
-        return { fault: "A workflow script opens with `export const meta = { name: \"…\", description: \"…\" }`, a plain object literal." };
+        return { fault: "A fan-out script opens with `export const meta = { name: \"…\", description: \"…\" }`, a plain object literal." };
     }
     const end = literalEnd(source, start);
     if (end === undefined) {
@@ -114,7 +114,7 @@ export const splitScript = (source: string): ScriptParts | { readonly fault: str
     }
     const rest = source.slice(end).replace(/^\s*;?/u, "");
     if (/^\s*(?:import|export)\s/mu.test(rest)) {
-        return { fault: "A workflow script has no imports or exports past its `meta`: everything it calls (agent, parallel, pipeline, phase, log) is already there." };
+        return { fault: "A fan-out script has no imports or exports past its `meta`: everything it calls (agent, parallel, pipeline, phase, log) is already there." };
     }
     return { metaLiteral: source.slice(start, end), body: rest };
 };

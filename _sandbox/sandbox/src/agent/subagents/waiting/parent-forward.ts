@@ -33,9 +33,9 @@ export const PARENT_RUN_TOOLS: ReadonlySet<string> = new Set([
     "merge",
     "settle",
     "wait",
-    "workflow",
-    "workflow_status",
-    "workflow_stop",
+    "fanout",
+    "fanout_status",
+    "fanout_stop",
     "result",
 ]);
 
@@ -43,7 +43,7 @@ export const PARENT_RUN_TOOLS: ReadonlySet<string> = new Set([
 const ANSWER_MARGIN_MS = 60_000;
 // A call that does not wait (a spawn's placement and admission, a send that moves a child) is answered well within this.
 const PLAIN_CALL_MS = 300_000;
-// The wait tool's own default and ceiling (wait-tool.ts), and workflow_status's ceiling (script-run-tools.ts).
+// The wait tool's own default and ceiling (wait-tool.ts), and fanout_status's ceiling (script-run-tools.ts).
 const WAIT_DEFAULT_S = 600;
 const WAIT_MAX_S = 1800;
 
@@ -56,7 +56,7 @@ export const callDeadlineMs = (tool: string, args: ToolArgs): number => {
     if (tool === "wait") {
         return Math.min(Math.max(5, fields.timeoutSeconds ?? WAIT_DEFAULT_S), WAIT_MAX_S) * 1000 + ANSWER_MARGIN_MS;
     }
-    if (tool === "workflow_status") {
+    if (tool === "fanout_status") {
         return Math.min(Math.max(0, fields.waitSeconds ?? 0), WAIT_MAX_S) * 1000 + ANSWER_MARGIN_MS;
     }
     return PLAIN_CALL_MS;
@@ -83,7 +83,7 @@ export interface ParentSubagentsDeps {
     readonly signal: AbortSignal;
     // Where a report too long to hand over whole is kept, on this runner, so the turn can retrieve the rest.
     readonly logsDir: string;
-    // The turn's own tree here, which a workflow's `scriptPath` names a file in.
+    // The turn's own tree here, which a fan-out's `scriptPath` names a file in.
     readonly cwd: string;
     readonly logger: Pick<Logger, "warn">;
     // The conversations already told their parent is too old for the door, so each is told once.
@@ -171,7 +171,7 @@ const boundedHere = (deps: ParentSubagentsDeps, result: RunnerSubagentResult): B
 
 const ScriptArgsSchema = z.looseObject({ script: z.string().optional(), scriptPath: z.string().optional() });
 
-// A workflow named by a file in this turn's tree: read here, since the parent's copy of the tree lags this turn's edits.
+// A fan-out named by a file in this turn's tree: read here, since the parent's copy of the tree lags this turn's edits.
 const withScriptRead = async (cwd: string, args: ToolArgs): Promise<ToolArgs> => {
     const asked = ScriptArgsSchema.safeParse(args);
     if (!asked.success || asked.data.script !== undefined || asked.data.scriptPath === undefined) {
@@ -222,7 +222,7 @@ const askParent = async (
     signal: AbortSignal,
     call?: ForwardedCall,
 ): Promise<ParentReply> => {
-    const sent = tool === "workflow" ? await withScriptRead(deps.cwd, args) : args;
+    const sent = tool === "fanout" ? await withScriptRead(deps.cwd, args) : args;
     const listening = new AbortController();
     const both = AbortSignal.any([signal, listening.signal]);
     // Words said into this turn reach it here, never at the parent: a wait hands the turn back for them as it would locally.

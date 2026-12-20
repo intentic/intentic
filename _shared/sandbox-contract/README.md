@@ -275,6 +275,9 @@ sandbox's own from `CORE_MODEL_ROLES` (`src/models/model-roles.ts`), an extensio
 an open string (`ModelRoleSchema`), so `AgentTurn.job` and a saved map name an extension's job like the sandbox's own;
 `runRole` beside `job` keeps its closed list (`RunRoleSchema`, frozen), which far ends in the field read, and `jobFields`
 picks the field a job rides in.
+The names are older than the words on screen: a "model role" is a job, a "setup" is a rung of the model ladder, and
+`roleSetups` maps jobs to rungs. The stored keys keep their names, since a renamed key would be lost on every save
+by an editor and a daemon of different releases.
 Saved `roleSetups` maps stay as written, including jobs left off, empty maps and the choice for a job whose extension
 is off; connecting an account fills the preset model lists without requiring a placement step. The six jobs the table
 held for extensions until 2026-11-26 stay recorded as they were (`EXTENSION_ROLES_BEFORE_CONTRIBUTIONS`,

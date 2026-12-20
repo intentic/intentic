@@ -209,7 +209,7 @@ export const reachWho = (who: readonly string[]): string => naming(who);
 /** The refusal an exit answers with for a subject outside the reach: final, and nothing to ask anybody for. */
 export const outOfReachReason = (reach: Extract<ConversationReach, { kind: "some" }>, subject: string): string =>
     reach.unreadable !== undefined
-        ? `"${subject}" was not used: the sandbox's record of who this conversation acts for (its roster, services or access profiles) could not be read, so what it may spend is unknown and nothing is spent on a guess.`
+        ? `"${subject}" was not used: the sandbox's record of who this conversation acts for (its people, bots or shared access) could not be read, so what it may spend is unknown and nothing is spent on a guess.`
         : `"${subject}" is not available in this conversation: ${naming(reach.who)} ${reach.who.length > 1 ? "were" : "was"} not given it, and a conversation can use only what everyone it acts for may. ` +
           `No card can release it and \`secrets request\` cannot ask for it: only the sandbox owner can change who may use what, on the Access page, and where a role holds it back, another role may have it (\`grants request\` offers the switch). ` +
           `Do not look for another way to it.`;

@@ -1,4 +1,4 @@
-// The pairing as the Capabilities page draws it: inside the Linked sandbox card's own form. One press of Link pairs, and
+// The pairing as the Connections page draws it: inside the Linked sandbox card's own form. One press of Link pairs, and
 // presses nothing else: a submit bubbles, so the card's Add used to fire with it, with nothing filled in yet (refused, its
 // Advanced fold flung open in red), then once more when the pairing filled the form, which read as Add pressed twice.
 // Where both sandboxes speak s2s/1 the press makes a contact instead (no link is minted toward such a sandbox), with the
@@ -115,7 +115,7 @@ const mounted = async (api: ContactPairingApi) => {
     app.directive(`tooltip`, {});
     app.mount(el);
     await settle();
-    const link = [...el.querySelectorAll(`button`)].find((button) => button.textContent?.trim() === `Link`);
+    const link = [...el.querySelectorAll(`button`)].find((button) => button.textContent?.trim() === `Add contact`);
     expect(link?.disabled).toBe(false);
     link?.click();
     await settle();

@@ -1,4 +1,4 @@
-<!-- Reasoning-effort ladder over a plain (levels, level) pair, used by the composer and by Sandbox ▸ Agent ▸ Models. -->
+<!-- Reasoning-effort ladder over a plain (levels, level) pair, used by the composer and by Sandbox ▸ Agent ▸ Jobs. -->
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import type { CatalogOption } from "@intentic/sandbox-contract/models/agent-catalog";

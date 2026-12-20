@@ -101,7 +101,7 @@ describe("wslMemoryNeed", () => {
         expect(await kind.answer(NEED, approve, maintainer)).toEqual({ refused: "rog is not connected right now, so nothing can change its .wslconfig: press again once it is back." });
         state.online = true;
         state.facts = factsWith({ configPath: PATH, configuredGb: 22, fit: FIT }, ["power"]);
-        expect(await kind.answer(NEED, approve, maintainer)).toEqual({ refused: "rog's agent is older than this: update it from the Devices view, then press again." });
+        expect(await kind.answer(NEED, approve, maintainer)).toEqual({ refused: "rog's agent is older than this: update it from Connections ▸ Devices, then press again." });
         expect(ran).toEqual([]);
     });
 

@@ -7,12 +7,15 @@ import { engineVisual } from "./engineVisual";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { accessWords } from "../../../client/sandbox/access/accessWords";
+import { usePageAdvanced } from "../../../parts/sandbox/pageDetail";
 
 // Agent engines this sandbox runs, and where each version comes from (the image bake vs. this machine's
 // store). Each row shows what's running, its channel (recommended/latest/pinned/image), and a revert.
-// Changing a channel is owner-only; a viewer still sees the running versions.
+// Changing a channel is owner-only; a viewer still sees the running versions. Where each engine takes its versions from
+// and the way back are the page's Advanced side (SandboxEnvironment.vue); Simple is each version and its update.
 
 const t = useT();
+const advanced = usePageAdvanced();
 
 const { canShip: canOperate } = useTier();
 // Below maintainer the card is read: where each engine gets its version stays as words, and nothing offers to change it.
@@ -137,11 +140,11 @@ const CHANNELS = computed((): readonly PickerOption<`blessed` | `latest` | `pinn
                     <span v-else>{{ t(`sandbox.enginesCard.notInstalledHere`) }}</span>
                 </template>
                 <template #control>
-                    <span v-if="!canOperate" v-tooltip.top="maintainersOnly" class="shrink-0 text-xs text-muted">{{
+                    <span v-if="advanced && !canOperate" v-tooltip.top="maintainersOnly" class="shrink-0 text-xs text-muted">{{
                         channelLabel(engine.channel.kind)
                     }}</span>
                     <Picker
-                        v-else
+                        v-else-if="advanced"
                         :model-value="engine.channel.kind"
                         :options="CHANNELS"
                         variant="ghost"
@@ -161,7 +164,7 @@ const CHANNELS = computed((): readonly PickerOption<`blessed` | `latest` | `pinn
                         @click="update(engine)"
                     />
                     <Button
-                        v-if="canOperate && (engine.previous || engine.running.source === `store`)"
+                        v-if="advanced && canOperate && (engine.previous || engine.running.source === `store`)"
                         size="small"
                         tier="boring"
                         :loading="isEngineReverting(engine)"

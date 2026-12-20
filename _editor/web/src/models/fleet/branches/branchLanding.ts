@@ -1,6 +1,7 @@
 import type { RepoBranch } from "@intentic/sandbox-contract/schemas/shared";
 import { t } from "@intentic/ui/i18n";
 import { branchLabel } from "../../../app/workspaceScope";
+import type { Vocabulary } from "../../../workbench/views/vocabulary";
 
 // WHERE A CONVERSATION STARTED FROM A BRANCH PUTS ITS WORK: landed uncommitted onto that branch (AgentSummary.branches), not landed
 // in the shared workspace, which stays on its main line. So its land press and its landed line say so, by the branch's
@@ -14,10 +15,10 @@ export const landsOnto = (branches: readonly RepoBranch[] | undefined): string |
     return branches.map(branchLabel).join(`, `);
 };
 
-/** The land press's words: the vocabulary's own on the main line, "Land to <branch>" for a branch start. */
-export const landWord = (branches: readonly RepoBranch[] | undefined, land: string): string => {
+/** The land press's words: the vocabulary's own on the main line, its branch wording ("Land to <branch>") for a branch start. */
+export const landWord = (branches: readonly RepoBranch[] | undefined, words: Pick<Vocabulary, `land` | `landOnto`>): string => {
     const onto = landsOnto(branches);
-    return onto === undefined ? land : t(`agents.branchStart.commitTo`, { branch: onto });
+    return onto === undefined ? words.land : words.landOnto(onto);
 };
 
 /** "from <repo> · <branch>", the card's note of where a conversation started; undefined for the main line. */

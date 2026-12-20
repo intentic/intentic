@@ -57,14 +57,8 @@ export const SETTINGS_CARDS: readonly SettingEntry[] = [
         terms: () => [t(`settings.conversations.startPrivate`), t(`sandbox.sealHouse.mode.private`)],
     },
 
-    // Appearance: the page's first card, then its look one row at a time, since each row is a setting of its own that
-    // people name outright ("theme", "language"), then the developer's cards a maker's page leaves out.
-    {
-        id: `audience`,
-        slug: `appearance`,
-        title: () => t(`settings.words.group`),
-        terms: () => [t(`settings.words.technical`), t(`settings.words.plain`), t(`settings.words.follow`), t(`settings.search.audience`)],
-    },
+    // Appearance: its look one row at a time, since each row is a setting of its own that people name outright ("theme",
+    // "language"), then the developer's cards a maker's page leaves out.
     { id: `language`, slug: `appearance`, title: () => t(`settings.appearance.look.language`), terms: () => [t(`settings.search.language`)] },
     { id: `theme`, slug: `appearance`, title: () => t(`settings.appearance.look.theme`), terms: () => [t(`settings.search.theme`)] },
     { id: `wallpaper`, slug: `appearance`, title: () => t(`settings.appearance.look.wallpaper`), terms: () => [t(`settings.search.wallpaper`)] },
@@ -79,12 +73,8 @@ export const SETTINGS_CARDS: readonly SettingEntry[] = [
         id: `file-tree`,
         slug: `appearance`,
         title: () => t(`settings.appearance.explorer.group`),
-        terms: () => [
-            t(`settings.appearance.explorer.fileNesting`),
-            t(`settings.appearance.explorer.showIgnored`),
-            t(`settings.appearance.explorer.hideTests`),
-            t(`settings.appearance.explorer.hideTechnical`),
-        ],
+        // What the explorer filters out (ignored files, tests, technical files) is its own menu's, not a card here.
+        terms: () => [t(`settings.appearance.explorer.fileNesting`)],
         shown: (reader) => !reader.maker,
     },
     {

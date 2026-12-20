@@ -380,7 +380,7 @@ export const guidePages: GuidePage[] = [
         ],
         related: [
             { label: "Connect agents to your systems", href: productHref("connect") },
-            { label: "Capabilities, in the docs", href: docsHref("capabilities") },
+            { label: "Connections, in the docs", href: docsHref("capabilities") },
             { label: "Access and permissions", href: docsHref("access") },
             { label: "Claude Code in a Docker sandbox", href: guidesHref("run-claude-code-in-a-docker-sandbox") },
             { label: "Quickstart", href: docsHref("quickstart") },

@@ -5,7 +5,7 @@ import type { ModelRole } from "@intentic/sandbox-contract/models/model-roles";
 // (guard/command-guard.ts, hosts/host-command-guard.ts).
 export class RoleModelUnsetError extends Error {
     constructor(readonly role: ModelRole) {
-        super(`No model is set for this job, so it does not run. Set one in Sandbox ▸ Agent ▸ Models.`);
+        super(`No model is set for this job, so it does not run. Set one in Sandbox ▸ Agent ▸ Jobs.`);
         this.name = `RoleModelUnsetError`;
     }
 }

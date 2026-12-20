@@ -73,11 +73,9 @@ export const commitMessageKey = sandboxKeys(`intentic.commitMessage.`);
 export const commitDraftPaceKey = accountKey(`intentic.commitDraftPace`);
 // Whether this device has offered the account the preferences it holds (app/accountPreferences.ts); sign-out forgets it.
 export const PREFERENCES_OFFERED_KEY = accountKey(`intentic.preferencesOffered`);
-// The reader's own order of the account's sandboxes (models/home/sandboxOrder.ts) and the sandboxes they told the
-// hands-off offer "not now" (features/chat/panel/landing/handsOffOffer.ts): ids of the account's sandboxes, which another
-// account on this browser has no business arranging or answering for. Settings, so a sign-out keeps them for it.
+// The reader's own order of the account's sandboxes (models/home/sandboxOrder.ts): ids of the account's sandboxes, which
+// another account on this browser has no business arranging. A setting, so a sign-out keeps it for it.
 export const SANDBOX_ORDER_KEY = settingKey(`ui-sandbox-order`);
-export const HANDS_OFF_DISMISSED_KEY = settingKey(`ui-hands-off-offer-dismissed`);
 // The page the installed app last showed (router/recentRoute.ts), which names the account's sandbox: the next account in
 // is not reopened on it.
 export const LAST_ROUTE_KEY = accountKey(`intentic.lastRoute`);

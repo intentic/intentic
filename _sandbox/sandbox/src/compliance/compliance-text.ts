@@ -189,12 +189,12 @@ const PL: Words = {
         "audit-reads": {
             name: "Rejestrowanie odczytów",
             what: "Dziennik zapisuje także, kto otworzył którą rozmowę, plik lub dziennik.",
-            where: "Sandbox ▸ Dziennik zdarzeń ▸ Przechowywanie",
+            where: "Sandbox ▸ Przechowywanie danych ▸ Jak prowadzony jest dziennik zdarzeń",
         },
         "audit-forward": {
             name: "Kopia dziennika poza systemem",
             what: "Każdy wpis dziennika jest równolegle wysyłany do systemu urzędu (SIEM), poza zasięgiem osób pracujących w systemie.",
-            where: "Sandbox ▸ Dziennik zdarzeń ▸ Przechowywanie",
+            where: "Sandbox ▸ Przechowywanie danych ▸ Jak prowadzony jest dziennik zdarzeń",
         },
         "encryption-at-rest": {
             name: "Szyfrowanie danych w spoczynku",
@@ -390,22 +390,22 @@ const EN: Words = {
         retention: {
             name: "Deletion periods",
             what: "Transcripts, restore points, the privacy shield's memory, converted documents and raw command output are deleted for good after a set period.",
-            where: "Sandbox ▸ Retention",
+            where: "Sandbox ▸ Keeping",
         },
         audit: {
             name: "Audit trail",
             what: "Changes to policies, permissions, secrets and settings are written to a hash-chained log that shows any changed or removed record.",
-            where: "Sandbox ▸ Retention",
+            where: "Sandbox ▸ Keeping",
         },
         "audit-reads": {
             name: "Recording reads",
             what: "The audit trail also records who opened which conversation, file or log.",
-            where: "Sandbox ▸ Audit log ▸ How it is kept",
+            where: "Sandbox ▸ Keeping ▸ How the audit log is kept",
         },
         "audit-forward": {
             name: "Copy of the audit trail outside the system",
             what: "Each audit record is also sent to the office's own system (SIEM), out of reach of the people working in this one.",
-            where: "Sandbox ▸ Audit log ▸ How it is kept",
+            where: "Sandbox ▸ Keeping ▸ How the audit log is kept",
         },
         "encryption-at-rest": {
             name: "Encryption at rest",

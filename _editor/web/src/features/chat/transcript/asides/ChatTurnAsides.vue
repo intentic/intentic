@@ -172,7 +172,6 @@ const tip = computed((): TooltipValue => {
                 <ChatToolRows :tools="tools ?? []" :live="live" />
                 <!-- Where the reader just asked to see a run: the one press that keeps every run open, in every chat. -->
                 <button
-                    v-if="!maker"
                     type="button"
                     class="touch-target self-start text-2xs text-subtle transition-colors hover:text-content"
                     @click="setShowToolCalls(true)"
@@ -189,7 +188,7 @@ const tip = computed((): TooltipValue => {
         </div>
         <ChatToolRows v-if="tools?.length" :tools="tools" :live="live" />
         <button
-            v-if="merged === `open-last` && !maker"
+            v-if="merged === `open-last`"
             type="button"
             class="touch-target self-start text-2xs text-subtle transition-colors hover:text-content"
             @click="setShowToolCalls(true)"
@@ -200,7 +199,7 @@ const tip = computed((): TooltipValue => {
     <!-- Shown inline, the run is what it always was: one row per call, with the open run's mark in the gutter, which folds
          every run again. -->
     <div v-if="showToolCalls && tools?.length" ref="inline" class="chat-spine flex w-full flex-col gap-1">
-        <div v-if="!maker" class="chat-spine-bar">
+        <div class="chat-spine-bar">
             <ChatSpineNode
                 icon="chevron-up"
                 :open="true"

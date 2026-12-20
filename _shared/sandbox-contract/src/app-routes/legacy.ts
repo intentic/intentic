@@ -62,14 +62,12 @@ const LEGACY_ROUTES: readonly LegacyRoute[] = [
     { pattern: `menu`, to: (_p, q, h) => inside(page.menu(extras(q, h))) },
     // Recently deleted was a hub section, then the foot of the Devices board; it is the account's own page now.
     { pattern: `sandbox/deleted`, to: () => ({ link: page.deletedSandboxes(), frame: `home` }) },
-    // The audit log was a hub section until 2026-10-17; its records are a part of Activity now, and how they are kept
-    // (its old second part, `?section=keeping`) is Retention's.
+    // The audit log was a hub section until 2026-10-17, then a part of Activity, and a part of Records since 2026-12-20,
+    // at this same tab inside the sandbox; how it is kept (its old second part, `?section=keeping`) is Keeping's.
     {
         pattern: `sandbox/audit`,
         to: (_p, q, h) =>
-            q[`section`] === `keeping`
-                ? inside(page.sandboxSettings(`retention`))
-                : inside(page.sandboxSettings(`activity`, { query: { ...q, section: `audit` }, hash: h })),
+            q[`section`] === `keeping` ? inside(page.sandboxSettings(`retention`)) : inside(page.sandboxSettings(`audit`, extras(q, h))),
     },
     // Areas was a hub section until 2026-10-26, then a part of Access; since 2026-12-19 an area is the folders field of an
     // access, so the address opens the shared access.

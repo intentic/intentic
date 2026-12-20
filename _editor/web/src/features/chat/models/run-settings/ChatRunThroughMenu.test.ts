@@ -77,7 +77,7 @@ afterEach(() => {
 
 // Both kinds in one list, under headings that say what separates them: the reason the control stopped being
 // two pills with no way to tell them apart.
-it(`lists loops and workflows together, each under a heading that says what it does`, () => {
+it(`lists loops and chains of steps together, each under a heading that says what it does`, () => {
     const loop = aLoop();
     const workflow = aWorkflow();
     loops.value = [loop];
@@ -150,7 +150,7 @@ it(`explains the empty workspace and offers a single way in`, () => {
     expect(picked.manage).toBe(1);
 });
 
-// The page that makes loops and workflows is the Workflows extension, listed rather than compiled in: a sandbox without
+// The page that makes loops and chains of steps is the Workflows extension, listed rather than compiled in: a sandbox without
 // it still runs what is saved, and the last row offers the install rather than a page that isn't there.
 describe(`without the Workflows extension`, () => {
     it(`offers the install once the extensions have loaded and no workflows page registered`, () => {
@@ -159,7 +159,7 @@ describe(`without the Workflows extension`, () => {
         const element = mount();
 
         expect(text(element)).toContain(`Until it passes`);
-        expect(text(element)).not.toContain(`Manage loops and workflows`);
+        expect(text(element)).not.toContain(`Manage loops and chains of steps`);
         rowLabelled(element, `Install Workflows`)!.click();
         expect(picked.manage).toBe(1);
     });
@@ -176,13 +176,13 @@ describe(`without the Workflows extension`, () => {
 
     it(`keeps Manage while the extensions are still loading, and once the page registers`, () => {
         loops.value = [aLoop()];
-        expect(text(mount())).toContain(`Manage loops and workflows`);
+        expect(text(mount())).toContain(`Manage loops and chains of steps`);
         app?.unmount();
 
         extensionsLoaded.value = true;
         const registration = registerView(`intentic.workflows`, { id: `workflows`, label: `Workflows`, surface: `rail`, detect: () => [], view: async () => ({}) });
         try {
-            expect(text(mount())).toContain(`Manage loops and workflows`);
+            expect(text(mount())).toContain(`Manage loops and chains of steps`);
         } finally {
             registration.dispose();
         }

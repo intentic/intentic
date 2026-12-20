@@ -1,17 +1,25 @@
 <script setup lang="ts">
-import type { AuditSettings } from "@intentic/sandbox-contract/schemas/data-protection";
+import {
+    AUDIT_RETENTION_DAYS_DEFAULT,
+    AUDIT_RETENTION_DAYS_MIN,
+    type AuditSettings,
+    RETENTION_DAYS_MAX,
+} from "@intentic/sandbox-contract/schemas/data-protection";
 import { Notice, Picker, Row, RowGroup, RowNote, toneInk } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import ToggleSwitch from "primevue/toggleswitch";
 import { computed, ref } from "vue";
 import { useSecretInventory } from "../../../models/capabilities/useSecrets";
 import { useSandboxSettings } from "../../../models/sandbox/useSandboxSettings";
-import { useAuditStatus } from "./useAudit";
+import { useAuditStatus } from "../audit/useAudit";
+import DaysField from "./DaysField.vue";
+import { AUDIT_ROW } from "./retentionRows";
 
-// How the audit trail is kept, apart from how long: whether reads are recorded too, and where a copy is sent that
-// nobody inside the sandbox can change. Drawn on Retention, under the period, so every setting about how a record is
-// kept is on one page; it was the audit log's second part, "How it is kept", until 2026-10-17, when the log became a part
-// of Activity and stayed the records alone.
+// How the audit trail is kept: for how long, whether reads are recorded too, and where a copy is sent that nobody inside
+// the sandbox can change. Drawn on Keeping's Advanced side, so every setting about how a record is kept is on one page;
+// it was the audit log's second part, "How it is kept", until 2026-10-17, when the log became a part of Activity (a page
+// of Records since 2026-12-20) and stayed the records alone. The period was the last row of Keeping's first table until
+// 2026-12-20, when that table became the three periods its Simple side draws.
 
 const t = useT();
 const { settings, patch, refusal } = useSandboxSettings();
@@ -23,6 +31,7 @@ const setAudit = (fields: Partial<AuditSettings>): void => {
         patch({ audit: { ...audit.value, ...fields } });
     }
 };
+const auditTitle = computed(() => t(AUDIT_ROW.title));
 
 // The address is always HTTPS (the daemon refuses anything else), so the scheme is printed in front of the box rather
 // than typed into it: the box holds the rest. A whole address pasted in folds its `https://` into that prefix as it
@@ -105,6 +114,19 @@ const forwardingLine = computed(() => {
 
 <template>
     <RowGroup data-setting="retention-audit" :label="t(`sandbox.retention.auditKeeping`)">
+        <Row :icon="AUDIT_ROW.icon" :title="auditTitle" :description="t(AUDIT_ROW.note)">
+            <template #control>
+                <DaysField
+                    :days="audit?.retentionDays ?? AUDIT_RETENTION_DAYS_DEFAULT"
+                    :min="AUDIT_RETENTION_DAYS_MIN"
+                    :max="RETENTION_DAYS_MAX"
+                    :label="auditTitle"
+                    :forever="false"
+                    :disabled="audit === undefined"
+                    @commit="(retentionDays: number) => setAudit({ retentionDays })"
+                />
+            </template>
+        </Row>
         <Row icon="eye" :title="t(`sandbox.sandboxAudit.readsTitle`)" :description="t(`sandbox.sandboxAudit.readsDescription`)">
             <template #control>
                 <ToggleSwitch

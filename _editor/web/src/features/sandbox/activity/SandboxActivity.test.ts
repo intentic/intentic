@@ -1,6 +1,7 @@
 // Activity's parts by who reads it and what is switched on: the extension's turns, then the judge's and the shield's
-// records and the audit trail, which stay when the extension is off, and which a member below maintainer never sees.
-// Each record is a chunk of its own (lazySection.ts), so it lands a tick after the tabs.
+// records, which stay when the extension is off, and which a member below maintainer never sees. Each record is a chunk
+// of its own (lazySection.ts), so it lands a tick after the tabs. The audit trail was its last part until 2026-12-20; a
+// link naming it here goes on to its own page.
 // jsdom: mounts the component tree and reads rendered DOM.
 import "@intentic/testing/dom";
 import { waitFor } from "@intentic/testing/bun";
@@ -19,7 +20,6 @@ jest.mock(`../../organisations/useOrgPolicy`, () => ({
 const stub = (name: string) => ({ default: defineComponent({ render: () => h(`section`, { "data-part": name }) }) });
 jest.mock(`../guardrails/AgentSafetyLog.vue`, () => stub(`commands`));
 jest.mock(`../privacy-shield/PrivacyShieldRecord.vue`, () => stub(`personal`));
-jest.mock(`../audit/SandboxAudit.vue`, () => stub(`audit`));
 
 const { activeSandboxId } = await import("../../../app/storage/activeSandbox");
 const { default: SandboxActivity } = await import("./SandboxActivity.vue");
@@ -49,7 +49,11 @@ const mount = async (query: Record<string, string> = {}, { turns }: { turns: boo
 };
 
 const shown = (el: HTMLElement): string[] => [...el.querySelectorAll(`[data-part]`)].map((node) => node.getAttribute(`data-part`)!);
-const tabs = (el: HTMLElement): string[] => [...el.querySelectorAll(`button[role="tab"]`)].map((button) => button.textContent?.trim() ?? ``);
+// The page's parts, not its Simple | Advanced switch (drawn here by the page itself, as no hub holds it).
+const tabs = (el: HTMLElement): string[] =>
+    [...el.querySelectorAll(`button[role="tab"]`)].filter((button) => button.closest(`[data-detail-switch]`) === null).map((button) => button.textContent?.trim() ?? ``);
+const detailSwitch = (el: HTMLElement, level: `Simple` | `Advanced`): HTMLButtonElement | undefined =>
+    [...el.querySelectorAll<HTMLButtonElement>(`[data-detail-switch] button`)].find((button) => button.textContent?.trim() === level);
 
 afterEach(() => {
     app?.unmount();
@@ -59,17 +63,24 @@ afterEach(() => {
     hiddenAgent.value = false;
 });
 
-it(`opens on the turns, with the records beside them and the audit trail last`, async () => {
+// Simple is the turns alone; Advanced puts the records beside them.
+it(`opens on the turns alone, and Advanced puts the records beside them`, async () => {
     const { el } = await mount();
     expect(shown(el)).toEqual([`turns`]);
-    expect(tabs(el)).toEqual([`Turns`, `Commands checked`, `Personal data`, `Audit log`]);
+    expect(tabs(el)).toEqual([]);
+    detailSwitch(el, `Advanced`)?.click();
+    await waitFor(() => expect(tabs(el)).toEqual([`Turns`, `Commands checked`, `Personal data`]));
+    expect(shown(el)).toEqual([`turns`]);
+    // The level is this browser's, kept across the cases below: put back.
+    detailSwitch(el, `Simple`)?.click();
+    await waitFor(() => expect(tabs(el)).toEqual([]));
 });
 
-// The audit log was a hub row of its own until 2026-10-17; how it is kept is Retention's now, which its part ends on.
-it(`opens the audit trail as a part, with the way to how it is kept`, async () => {
-    const { el } = await mount({ section: `audit` });
-    await waitFor(() => expect(shown(el)).toEqual([`audit`]));
-    expect(el.querySelector(`a[href="${settingsAt(`retention`)}"]`)).not.toBeNull();
+// The audit log was Activity's last part from 2026-10-17 to 2026-12-20: a link from then lands on its own page in
+// Records, with whatever else it named.
+it(`sends a link to the audit trail's old part on to its own page`, async () => {
+    const { router } = await mount({ section: `audit`, who: `ada` });
+    await waitFor(() => expect(router.currentRoute.value.fullPath).toBe(insidePath(BOX, page.sandboxSettings(`audit`, { query: { who: `ada` } }))));
 });
 
 it(`opens the record a settings page linked to, with the way back to those settings`, async () => {
@@ -87,22 +98,24 @@ it(`opens the record a settings page linked to, with the way back to those setti
 it(`keeps every record when the extension is switched off, and says where the turns went`, async () => {
     const { el } = await mount({ section: `commands` }, { turns: false });
     await waitFor(() => expect(shown(el)).toEqual([`commands`]));
-    expect(tabs(el)).toEqual([`Turns`, `Commands checked`, `Personal data`, `Audit log`]);
+    expect(tabs(el)).toEqual([`Turns`, `Commands checked`, `Personal data`]);
     (el.querySelectorAll<HTMLButtonElement>(`button[role="tab"]`)[0])?.click();
     await waitFor(() => expect(el.querySelector(`a[href="${settingsAt(`extensions`)}"]`)).not.toBeNull());
 });
 
-it(`shows a member their turns alone, with no strip to pick from`, async () => {
+it(`shows a member their turns alone, with no strip to pick from and no switch that would add nothing`, async () => {
     canShip.value = false;
-    const { el } = await mount({ section: `audit` });
+    const { el } = await mount({ section: `commands` });
     expect(shown(el)).toEqual([`turns`]);
     expect(tabs(el)).toEqual([]);
+    expect(el.querySelector(`[data-detail-switch]`)).toBeNull();
 });
 
-// The audit trail stays: no organisation holds it, as it is the record of what an organisation's own locks were used for.
-it(`leaves out the records whose pages an organisation hides, and keeps the audit trail`, async () => {
+// With both settings pages hidden, Advanced would add nothing: no tabs, and no switch.
+it(`leaves out the records whose pages an organisation hides`, async () => {
     hiddenAgent.value = true;
-    const { el } = await mount({ section: `personal` });
+    const { el } = await mount({ section: `commands` });
     expect(shown(el)).toEqual([`turns`]);
-    expect(tabs(el)).toEqual([`Turns`, `Audit log`]);
+    expect(tabs(el)).toEqual([]);
+    expect(el.querySelector(`[data-detail-switch]`)).toBeNull();
 });

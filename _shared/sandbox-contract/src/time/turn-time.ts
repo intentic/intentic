@@ -73,7 +73,8 @@ type CallPart = (typeof CALL_PARTS)[number];
 // Which part a call holds the turn in. Names as the runtimes spell them: Claude's own tools, the daemon's MCP servers as
 // `mcp__<server>__<tool>`, and a dotted `server.tool` where a runtime joins them that way.
 const PERSON = /^(?:AskUserQuestion|ExitPlanMode)$|(?:^|__|\.)ui(?:__|\.)ask(?:_page)?$|(?:__|\.)request_help$/;
-const DELEGATED = /^(?:Agent|Task|TaskOutput|BashOutput)$|(?:^|__|\.)subagents(?:__|\.)(?:wait|workflow_status)$/;
+// `workflow_status` is the fan-out's status tool by the name it had until 2026-12-19, for the turns recorded before.
+const DELEGATED = /^(?:Agent|Task|TaskOutput|BashOutput)$|(?:^|__|\.)subagents(?:__|\.)(?:wait|fanout_status|workflow_status)$/;
 
 export const callPartOf = (call: Pick<TimedCall, "name" | "category">): CallPart => {
     if (PERSON.test(call.name)) {

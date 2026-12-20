@@ -21,10 +21,12 @@ import { useFileNesting } from "../../models/workspace/tree/useFileNesting";
 import { useSkin } from "../../skins/useSkin";
 import { WALLPAPERS, useWallpaper } from "../../skins/useWallpaper";
 import { THEME_ROW, type ThemeRow, themeRowLook, themeRowValue } from "../../skins/themeRow";
-import { type Audience, useAudience } from "../../app/useAudience";
+import { useAudience } from "../../app/useAudience";
 import { embedded, tellNative } from "../../app/environments/nativeApp";
 import { NAMED_TEXT_SIZES } from "@intentic/ui/text-size";
 import FactsHint, { type HintFact } from "../../components/FactsHint.vue";
+import DetailSwitch from "../../parts/sandbox/DetailSwitch.vue";
+import { usePageDetail } from "../../parts/sandbox/pageDetail";
 
 // How the workspace looks: color scheme, what the file tree and the review list show. Each setting
 // re-renders the whole UI live, so the app is its own preview.
@@ -38,41 +40,25 @@ const { groupByModule } = useChangeGrouping();
 const { largestFirst } = useChangeWeight();
 // How much of an agent's working shows in transcripts; also flipped from a run in the transcript itself.
 const { showToolCalls } = useToolCalls();
-// showIgnored/hideTests/hideTechnical mirror the toolbar's filter; diffOpen has no other home, deciding where a diff
-// opens.
-const { showIgnored, toggleShowIgnored, hideTests, toggleHideTests, hideTechnical, toggleHideTechnical, diffOpen, setDiffOpen } = useLayout();
+// diffOpen has no other home, deciding where a diff opens. The explorer's filters (ignored files, tests, technical files)
+// were switches here too until 2026-12-19, beside the explorer's own menu that sets the same three: they are set there.
+const { diffOpen, setDiffOpen } = useLayout();
 
 // EVERY OPTION LIST ON THIS PAGE IS A `computed`, and that is not style. `t` reads the active language from a ref, so
 // a list built once at setup holds the words it was born with and never hears the language change under it.
 const t = useT();
 
-// Which words the screens use on THIS sandbox: whatever it runs as (plain on a hands-off sandbox, git's own on a hands-on
-// one), or this person's own choice, kept by the sandbox for them alone (useAudience.ts). A maker's page keeps the look
-// and the words; the file tree's code preview, its ignore and test filters, how a diff opens, tool calls and the status
-// bar's gauges are a developer's, and leave the page with the words that hide them.
-const { maker, mode, override, setAudience } = useAudience();
-type WordsChoice = Audience | `follow`;
-const wordsChoice = computed<WordsChoice>(() => override.value ?? `follow`);
-const wordsOptions = computed(
-    () =>
-        [
-            { label: t(`settings.words.follow`), value: `follow`, title: t(`settings.words.followHint`) },
-            { label: t(`settings.words.technical`), value: `developer`, title: t(`settings.appearance.work.developerHint`) },
-            { label: t(`settings.words.plain`), value: `maker`, title: t(`settings.appearance.work.makerHint`) },
-        ] satisfies readonly { label: string; value: WordsChoice; title: string }[],
-);
-const pickWords = (value: WordsChoice): void => setAudience(value === `follow` ? null : value);
-// Says where the words on screen come from, so a sandbox that switched to hands-off never reads as the app changing its
-// mind; a daemon from before the mode says nothing of how it runs, and gets the general line.
-const wordsHint = computed(() => {
-    if (override.value !== undefined) {
-        return t(`settings.words.overriding`);
-    }
-    if (mode.value === `hands-off`) {
-        return t(`settings.words.followingHandsOff`);
-    }
-    return mode.value === `hands-on` ? t(`settings.words.followingHandsOn`) : t(`settings.words.followHint`);
-});
+// The sandbox's mode decides the words (useAudience.ts): plain on a hands-off sandbox, git's own on a hands-on one. A
+// maker's page keeps the look and the words; the file tree's code preview, its ignore and test filters, how a diff opens,
+// tool calls and the status bar's gauges are a developer's, and leave the page with the words that hide them.
+const { maker } = useAudience();
+
+// ONE SIMPLE | ADVANCED SWITCH FOR THE PAGE (parts/sandbox/pageDetail.ts). Simple is the look, what nearly everyone sets
+// once; Advanced adds a developer's reading preferences (the file tree, the review list, tool calls, the
+// status bar's gauges), which a maker's page leaves out, so a maker is offered no switch.
+const ADVANCED_CARDS: readonly string[] = [`file-tree`, `changes-list`, `tool-calls`, `status-bar`];
+const detail = usePageDetail(`appearance`, () => t(`settings.section.appearance`), ADVANCED_CARDS, { shown: () => !maker.value });
+const { advanced, level } = detail;
 
 // Where each gauge shows, behind the (i) beside the switch's name; the row itself says one line.
 const liveMetricsFacts = computed<readonly HintFact[]>(() => [
@@ -171,13 +157,10 @@ const pickLanguage = (locale: Locale | undefined): void => {
 
 <template>
     <div class="flex flex-col gap-6">
-        <!-- Which words this sandbox's screens use; first, since it decides what the rest of the app is called. -->
-        <RowGroup data-setting="audience" :label="t(`settings.words.group`)">
-            <Row icon="user" :title="t(`settings.words.group`)" :description="wordsHint" wide-control>
-                <template #control><SegmentedControl :model-value="wordsChoice" :options="wordsOptions" @update:model-value="pickWords" /></template>
-            </Row>
-        </RowGroup>
-
+        <!-- The page's switch, where no hub draws it beside the title. -->
+        <div v-if="!detail.hosted && detail.offered.value" class="flex justify-end">
+            <DetailSwitch v-model="level" page :label="t(`settings.section.appearance`)" />
+        </div>
         <!-- Look: whole-workspace appearance choices, every row at the tier's one height whether it is described or not. -->
         <RowGroup :label="t(`settings.appearance.look.group`)">
             <!-- First in the group: it decides what every other row on this page is written in. -->
@@ -224,8 +207,8 @@ const pickLanguage = (locale: Locale | undefined): void => {
             </Row>
         </RowGroup>
 
-        <!-- File tree: what the explorer shows. -->
-        <RowGroup v-if="!maker" data-setting="file-tree" :label="t(`settings.appearance.explorer.group`)">
+        <!-- File tree: how the explorer lays files out. What it filters out is set in the explorer's own menu. -->
+        <RowGroup v-if="advanced && !maker" data-setting="file-tree" :label="t(`settings.appearance.explorer.group`)">
             <Row
                 as="label"
                 icon="folder-open"
@@ -234,40 +217,10 @@ const pickLanguage = (locale: Locale | undefined): void => {
             >
                 <template #control><ToggleSwitch v-model="fileNesting" /></template>
             </Row>
-            <Row
-                as="label"
-                icon="eye"
-                :title="t(`settings.appearance.explorer.showIgnored`)"
-                :description="t(`settings.appearance.explorer.showIgnoredHint`)"
-            >
-                <template #control>
-                    <ToggleSwitch :model-value="showIgnored" @update:model-value="toggleShowIgnored()" />
-                </template>
-            </Row>
-            <Row
-                as="label"
-                icon="filter"
-                :title="t(`settings.appearance.explorer.hideTests`)"
-                :description="t(`settings.appearance.explorer.hideTestsHint`)"
-            >
-                <template #control>
-                    <ToggleSwitch :model-value="hideTests" @update:model-value="toggleHideTests()" />
-                </template>
-            </Row>
-            <Row
-                as="label"
-                icon="wrench"
-                :title="t(`settings.appearance.explorer.hideTechnical`)"
-                :description="t(`settings.appearance.explorer.hideTechnicalHint`)"
-            >
-                <template #control>
-                    <ToggleSwitch :model-value="hideTechnical" @update:model-value="toggleHideTechnical()" />
-                </template>
-            </Row>
         </RowGroup>
 
-        <!-- How a review reads: its file list and where each diff opens; grouping mirrors the panel's own toggle. -->
-        <RowGroup v-if="!maker" data-setting="changes-list" :label="t(`shared.changes`)">
+        <!-- How a review reads: its file list and where each diff opens. -->
+        <RowGroup v-if="advanced && !maker" data-setting="changes-list" :label="t(`shared.changes`)">
             <Row
                 as="label"
                 icon="box"
@@ -294,7 +247,7 @@ const pickLanguage = (locale: Locale | undefined): void => {
         </RowGroup>
 
         <!-- How much of an agent's working-out shows in transcripts; also flipped from a run in the transcript itself. -->
-        <RowGroup v-if="!maker" data-setting="tool-calls" :label="t(`shared.chat`)">
+        <RowGroup v-if="advanced && !maker" data-setting="tool-calls" :label="t(`shared.chat`)">
             <Row as="label" icon="eye" :title="t(`chat.words.showToolCalls`)" :description="t(`settings.appearance.chat.showToolCallsHint`)">
                 <template #control><ToggleSwitch v-model="showToolCalls" /></template>
             </Row>
@@ -303,7 +256,7 @@ const pickLanguage = (locale: Locale | undefined): void => {
         <!-- The CPU, memory and disk gauges in the Agents board's header, the rail's tile when one nears its limit, and each
              card's share and cost; off means the sandbox measures nothing for them, not that they are hidden. A phone draws no
              gauges, so it offers no switch for them. -->
-        <RowGroup v-if="!maker && !mobile" data-setting="status-bar" :label="t(`settings.appearance.statusBar.group`)">
+        <RowGroup v-if="advanced && !maker && !mobile" data-setting="status-bar" :label="t(`settings.appearance.statusBar.group`)">
             <Row as="label" icon="cpu" :description="t(`settings.appearance.statusBar.liveMetricsHint`)">
                 <template #title>
                     {{ t(`settings.appearance.statusBar.liveMetrics`) }}

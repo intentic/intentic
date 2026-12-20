@@ -56,7 +56,7 @@ const unreadThreads = shallowRef(0);
 const contactRequests = shallowRef(0);
 jest.mock(`../../../models/messages/useMessages`, () => ({ useThreads: () => ({ unread: unreadThreads, requests: contactRequests }) }));
 
-// What the Capabilities page recommends for the Extension tile: nothing unless a test offers a moved extension.
+// What the Connections page recommends for the Extension tile: nothing unless a test offers a moved extension.
 const extensionOffer = shallowRef<{ entry: string; evidence: string; reason: string; prefill: Record<string, string> } | undefined>();
 jest.mock(`../../../models/capabilities/useCapabilities`, () => ({
     useCapabilities: () => ({ recommendationFor: (tile: string) => (tile === `extension` ? extensionOffer.value : undefined) }),

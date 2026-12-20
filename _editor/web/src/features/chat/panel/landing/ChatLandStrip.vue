@@ -19,7 +19,6 @@ import { navigateInApp } from "../../../../workbench/window/mainWindow";
 import AgentLandPress from "../../../../parts/fleet/AgentLandPress.vue";
 import { useCardRequests } from "../../../../models/fleet/presses/cardRequests";
 import type { LandStrip } from "./landStrip";
-import HandsOffOffer from "./HandsOffOffer.vue";
 import ChatDockRow from "../dock/ChatDockRow.vue";
 import { useDockLit } from "../dock/dockLit";
 import { useLandingLine } from "../../../../parts/fleet/landingLine";
@@ -55,8 +54,6 @@ const requestHint = computed((): Tip => ({ title: t(`agents.agentDetail.needsMai
 
 // The diff is a developer's fact, as on the board card; plain words say only that it is ready.
 const diff = computed(() => (props.strip.kind === `ready` && !maker.value ? props.strip.diff : undefined));
-// In plain words, a maintainer gets one sentence explaining what accepting does before the buttons.
-const explanation = computed(() => (props.strip.kind === `ready` && maker.value && canShip.value ? t(`workspace.results.acceptExplanation`) : undefined));
 // A refused land, in the board card's own words: its corner's chip ("Land conflict", or "Your edits" when the reader's
 // own uncommitted files refused it) and its drill-in's verb.
 const conflict = computed(() => ({
@@ -73,9 +70,6 @@ const conflict = computed(() => ({
             <span class="text-success">+{{ diff.insertions }}</span>
             <span class="text-danger">−{{ diff.deletions }}</span>
         </template>
-        <template v-if="explanation !== undefined" #detail>
-            <p class="leading-relaxed">{{ explanation }}</p>
-        </template>
         <template #actions>
             <Button size="small" thumb tier="boring" class="whitespace-nowrap" @click="openReview">{{ words.review }}</Button>
             <AgentLandPress
@@ -85,14 +79,11 @@ const conflict = computed(() => ({
                 :requesting="requesting"
                 :land-hint="landHint"
                 :request-hint="requestHint"
-                :explain="false"
                 :lit="lit"
                 @land="land"
                 @request="requestLand"
             />
         </template>
-        <!-- Under work that waits for a press: the one time letting the sandbox take such presses over is worth asking. -->
-        <HandsOffOffer />
     </ChatDockRow>
     <ChatDockRow v-else-if="strip.kind === `landing`" icon="spinner" spin tone="busy" :title="landingLine" role="status" data-land-strip />
     <ChatDockRow v-else icon="exclamation-triangle" tone="warning" :title="conflict.chip" role="status" data-land-strip>

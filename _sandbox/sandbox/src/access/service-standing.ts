@@ -37,13 +37,13 @@ const areasOf = (steward: readonly string[] | undefined, profile: AccessProfile 
     return areas === undefined ? {} : { areas };
 };
 
-const WHERE = "on Sandbox ▸ Access ▸ Programs";
+const WHERE = "on Sandbox ▸ Access ▸ Bots";
 
 /** Whether the service named can run now, and the fence its run is born inside. */
 export const serviceStanding = async (deps: ServiceStandingDeps, id: string): Promise<ServiceStanding> => {
     const service = await deps.services.get(id);
     if (service === undefined) {
-        return { ok: false, reason: `It runs as the service "${id}", which this sandbox no longer has: point it at another service, or write that one again ${WHERE}.` };
+        return { ok: false, reason: `It runs as the bot "${id}", which this sandbox no longer has: point it at another bot, or write that one again ${WHERE}.` };
     }
     const name = service.label ?? service.id;
     const [owner, roster, profile] = await Promise.all([
@@ -52,7 +52,7 @@ export const serviceStanding = async (deps: ServiceStandingDeps, id: string): Pr
         service.profile === undefined ? undefined : deps.accessProfiles.get(service.profile),
     ]);
     if (service.profile !== undefined && profile === undefined) {
-        return { ok: false, reason: `It runs as the service "${name}", whose access profile "${service.profile}" no longer exists: give the service another ${WHERE}.` };
+        return { ok: false, reason: `It runs as the bot "${name}", whose shared access "${service.profile}" no longer exists: give the bot another ${WHERE}.` };
     }
     const steward = lower(service.steward);
     if (owner !== undefined && lower(owner) === steward) {
@@ -60,11 +60,11 @@ export const serviceStanding = async (deps: ServiceStandingDeps, id: string): Pr
     }
     const member = roster.find((row) => lower(row.email) === steward);
     if (member === undefined) {
-        return { ok: false, reason: `It runs as the service "${name}", which acts for ${steward}, who no longer has access to this sandbox: give it a new steward ${WHERE}.` };
+        return { ok: false, reason: `It runs as the bot "${name}", which acts for ${steward}, who no longer has access to this sandbox: pick who it acts for ${WHERE}.` };
     }
     const access = memberAccess(member);
     if (!access.manage && access.agents !== "run") {
-        return { ok: false, reason: `It runs as the service "${name}", which acts for ${steward}, who does not run agents here: give it a steward who does ${WHERE}.` };
+        return { ok: false, reason: `It runs as the bot "${name}", which acts for ${steward}, who does not run agents here: have it act for someone who does ${WHERE}.` };
     }
     return { ok: true, service, ...areasOf(access.see, profile) };
 };

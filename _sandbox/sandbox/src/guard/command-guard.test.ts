@@ -535,7 +535,7 @@ describe("command gate: no verdict from the judge", () => {
         expect(out.hookSpecificOutput).toMatchObject({ permissionDecision: "deny" });
         expect(reasonOf(out)).toBe(
             `${UNREACHABLE} This agent cannot pause to ask, so it was refused instead. ` +
-                `The owner can check the safety judge's models in Sandbox ▸ Agent ▸ Models, or run this on an agent that can ask.`,
+                `The owner can check the safety judge's models in Sandbox ▸ Agent ▸ Jobs, or run this on an agent that can ask.`,
         );
         expect(gate.events).toEqual([]);
         expect(rowsOf(gate.logged)).toEqual([{ ...FORCE_PUSH_ROW, decision: "ask", sentence: UNREACHABLE, outcome: "refused" }]);

@@ -276,20 +276,17 @@ export { type GpuSettings, GpuSettingsSchema, GpuShellsSchema } from "./gpu-sett
 
 // Who the editor's screens are written for: `developer` reads git's own words (branch, land, commit), `maker` plain ones
 // (draft, accept, save) over the same mechanisms. The editor's vocabulary, never anything an agent does. Decided by the
-// sandbox's mode for everyone (sandbox-mode.ts audienceOfMode), unless a person chose their own here: that choice is
-// kept by the sandbox per member rather than in each browser, so the desktop app and a browser tab name one button one
-// way while two people on one sandbox can still read it in their own words.
+// sandbox's mode alone, for everyone on it (sandbox-mode.ts audienceOfMode). Until 2026-12-20 a person could choose their
+// own words per sandbox; that choice is no longer read, and a choice sent by an older editor is no longer kept.
 export const AudienceSchema = z.enum(["developer", "maker"]);
 export type Audience = z.infer<typeof AudienceSchema>;
 
-// The caller's words here and where they come from. A daemon from before the mode answered only `audience`, and only
-// once the person had chosen; a reader that finds no `mode` reads `audience` as that choice.
+// The words the editor uses here and the mode they come from. A daemon from before the mode answered only `audience`,
+// and only once the person had chosen. `override` stays in the shape for older readers and is never sent.
 export const MemberAudienceSchema = z.object({
-    audience: AudienceSchema.optional().describe(
-        "The words your editor uses here: developer for git's own, maker for plain ones. Your own choice when you made one, otherwise what this sandbox's mode speaks.",
-    ),
-    override: AudienceSchema.optional().describe("Your own choice of words on this sandbox. Absent means you follow the sandbox's mode."),
-    mode: SandboxModeSchema.optional().describe("How this sandbox runs, which decides the words for everyone who has not chosen their own."),
+    audience: AudienceSchema.optional().describe("The words your editor uses here: developer for git's own, maker for plain ones. What this sandbox's mode speaks."),
+    override: AudienceSchema.optional().describe("Never sent since 2026-12-20, when the sandbox's mode alone came to decide the words."),
+    mode: SandboxModeSchema.optional().describe("How this sandbox runs, which decides the words for everyone: plain while hands-off, git's own while hands-on."),
 });
 export type MemberAudience = z.infer<typeof MemberAudienceSchema>;
 
@@ -297,7 +294,7 @@ export const SandboxSettingsSchema = z.object({
     // How this sandbox runs (sandbox-mode.ts), first since it decides several settings below: hands-off owns the land,
     // version and back-up rules in `rules` and `followOrigin`, which the settings store keeps standing while it says so.
     mode: SandboxModeSchema.default(DEFAULT_SANDBOX_MODE).describe(
-        "How this sandbox runs. hands-on: you review and ship the work, and every setting here is yours. hands-off: the sandbox lands finished work by itself, saves each landing as a version, keeps each repository up with its remote, and backs up whatever is saved: a branch ahead of its remote is sent once the repository has been quiet a moment, and a branch never sent before is published. Those rules and following the remote stay on for as long as it runs this way, and everyone who has not chosen otherwise for themselves reads plain words instead of git's. Switching back to hands-on keeps the rules as they stand, yours to change from then on.",
+        "How this sandbox runs. hands-on: you review and ship the work, and every setting here is yours. hands-off: the sandbox lands finished work by itself, saves each landing as a version, keeps each repository up with its remote, and backs up whatever is saved: a branch ahead of its remote is sent once the repository has been quiet a moment, and a branch never sent before is published. Those rules and following the remote stay on for as long as it runs this way, and everyone on it reads plain words instead of git's. Switching back to hands-on keeps the rules as they stand, yours to change from then on.",
     ),
     // The zone every WALL-CLOCK RULE in this sandbox is meant in — an automation's cron, and anything else that says
     // "at 09:00" instead of naming an instant. It is not a display preference: nothing formats through it, and an
@@ -387,7 +384,7 @@ export const SandboxSettingsSchema = z.object({
         .max(20)
         .default([])
         .describe(
-            "The model setups jobs run on: Low, Medium and High, which every sandbox has, and any you make. Each is an ordered list of models, tried in order so one spent account does not take its jobs down. A preset left out of this list, or listed without models, is worked out from the accounts you have connected. A setup runs only the jobs put on it (`roleSetups`).",
+            "The model ladder's rungs jobs run on: Low, Medium and High, which every sandbox has, and any you make (each called a setup in this file). Each is an ordered list of models, tried in order so one spent account does not take its jobs down. A preset left out of this list, or listed without models, is worked out from the accounts you have connected. A rung runs only the jobs put on it (`roleSetups`).",
         ),
     // Any job's id, an extension's too, kept as written while it is off; absent until a job is placed, every job on its
     // suggestion (2026-11-26: the schema wrote the core table at the first save, leaving later extensions' jobs on none).
@@ -395,7 +392,7 @@ export const SandboxSettingsSchema = z.object({
         .record(ModelRoleSchema, z.string().regex(MODEL_SETUP_ID))
         .optional()
         .describe(
-            "Which setup each job runs on: commit messages, session titles, the safety judge, the jobs your extensions start runs for (pipeline fixes, maintenance chores) and every other place this sandbox picks a model for you. Left out, every job runs on its suggested Low, Medium or High setup. In a saved map, a job left out, or on a setup with no models, has none, so a one-shot job does not run and a whole session opens on whatever your own chat is set to. A choice for an extension's job is kept while the extension is switched off.",
+            "Which rung of the model ladder each job runs on, keyed by job (the key keeps its old name): commit messages, conversation titles, the safety judge, the jobs your extensions start runs for (pipeline fixes, maintenance chores) and every other place this sandbox picks a model for you. Left out, every job runs on its suggested Low, Medium or High setup. In a saved map, a job left out, or on a setup with no models, has none, so a one-shot job does not run and a whole session opens on whatever your own chat is set to. A choice for an extension's job is kept while the extension is switched off.",
         ),
     // Folded into the router's prompt (agent/prompt/chat-router.ts), never into a turn's own. Capped small on
     // purpose: the reading runs under a 5s deadline, and this text is paid for on every chat that opens on Auto.
@@ -574,20 +571,18 @@ export const SandboxSettingsWriteSchema = SandboxSettingsSchema.refine((settings
 // the mode sends: the answer it kept on its own, handed to every sandbox it opened. The sandbox declines every offer now
 // and answers the words it speaks, which that browser then adopts, so one browser's answer no longer travels to
 // sandboxes it was never given for.
+// What an editor from before 2026-12-20 sends when a person picks their words. Never kept: the mode decides.
 export const AudienceAnswerSchema = z.object({
-    audience: AudienceSchema.nullable().describe("developer for git's own words, maker for plain ones, null to follow this sandbox's mode again."),
-    offer: z
-        .boolean()
-        .optional()
-        .describe("A browser handing over an answer it kept on its own. Always declined: the words come back as this sandbox speaks them to you."),
+    audience: AudienceSchema.nullable().describe("The words asked for. Ignored: this sandbox's mode decides the words."),
+    offer: z.boolean().optional().describe("A browser handing over an answer it kept on its own. Ignored like any other answer."),
 });
 export type AudienceAnswer = z.infer<typeof AudienceAnswerSchema>;
 
-// The words this person reads after the call, and whether the call changed their choice: false is a declined offer.
+// The words the sandbox speaks, answered to an editor that asked for its own.
 export const AudienceStateSchema = z.object({
-    audience: AudienceSchema.describe("The words this sandbox's editor now uses for you."),
-    adopted: z.boolean().describe("Whether this call set your choice. False means an offer, which is never taken."),
-    override: AudienceSchema.optional().describe("Your own choice, as it now stands. Absent means you follow the sandbox's mode."),
+    audience: AudienceSchema.describe("The words this sandbox's editor uses, which its mode decides."),
+    adopted: z.boolean().describe("Always false: no choice of words is kept."),
+    override: AudienceSchema.optional().describe("Never sent since 2026-12-20."),
 });
 export type AudienceState = z.infer<typeof AudienceStateSchema>;
 

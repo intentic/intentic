@@ -15,15 +15,17 @@ import {
     type ScriptRunStopped,
 } from "./script-runs.js";
 
-// The workflow tools a delegating turn gets on its `subagents` server (subagent-wait.ts): start a run, read or wait on
+// The fan-out tools a delegating turn gets on its `subagents` server (subagent-wait.ts): start a run, read or wait on
 // one, stop one. The run itself is script-runs.ts.
+// Named `workflow`, `workflow_status` and `workflow_stop` until 2026-12-19; fanout-tool-names.ts keeps the old
+// names reaching these.
 
 const MAX_WAIT_S = 1800;
 
 // Cut by half on 2026-11-30, since every turn that may delegate sends it with every request: what the platform does by
 // itself (a worker's work landing, a run surviving a restart) and what each field says is theirs.
-const WORKFLOW_WORDS =
-    "Run a workflow: a script that coordinates subagents, so a fan-out costs one call. It opens with `export const meta = " +
+const FANOUT_WORDS =
+    "Run a fan-out: a script that coordinates subagents, so many of them cost one call. It opens with `export const meta = " +
     '{ name: "…", description: "…", phases: [{ title: "…" }] }`; the rest is an async function body: `await agent(prompt, ' +
     "{ label, provider, model, schema, paths })` starts a subagent and resolves to its report, or to its value matching " +
     "`schema`; `parallel([() => agent(…), …])` waits for all, a failed one as null; `pipeline(items, item => agent(…), " +
@@ -34,17 +36,17 @@ const WORKFLOW_WORDS =
 // Any JSON the script reads as `args`: an object or a list, as the run's caller passes it.
 const ARGS_FIELD = z.union([z.looseObject({}), z.array(z.unknown())]).optional().describe("What the script reads as `args`.");
 
-// Whatever a workflow tool answers, as one JSON text block the model can branch on.
-type WorkflowAnswer = ScriptRunStart | ScriptRunStatus | ScriptRunRefusal | ScriptRunStopped;
+// Whatever a fan-out tool answers, as one JSON text block the model can branch on.
+type FanoutAnswer = ScriptRunStart | ScriptRunStatus | ScriptRunRefusal | ScriptRunStopped;
 // A type, not an interface: the SDK's result type has an index signature, which only a type literal meets implicitly.
 type TextResult = { content: [{ type: "text"; text: string }] };
-const answer = (payload: WorkflowAnswer): TextResult => ({ content: [{ type: "text", text: JSON.stringify(payload) }] });
+const answer = (payload: FanoutAnswer): TextResult => ({ content: [{ type: "text", text: JSON.stringify(payload) }] });
 
-/** The workflow tools over this turn's door to its runs. */
-export const workflowTools = (door: ScriptRunDoor, signal: AbortSignal) => [
+/** The fan-out tools over this turn's door to its runs. */
+export const fanoutTools = (door: ScriptRunDoor, signal: AbortSignal) => [
     sdk().tool(
-        "workflow",
-        WORKFLOW_WORDS,
+        "fanout",
+        FANOUT_WORDS,
         {
             script: z.string().min(1).optional().describe("The script itself."),
             scriptPath: z.string().min(1).optional().describe("Instead of `script`: a file in your working tree."),
@@ -83,23 +85,23 @@ export const workflowTools = (door: ScriptRunDoor, signal: AbortSignal) => [
         { annotations: toolAnnotations("destructive") },
     ),
     sdk().tool(
-        "workflow_status",
-        "Where a workflow run of yours stands: its phase, how many of its calls are running, done, failed or handed back from " +
+        "fanout_status",
+        "Where a fan-out of yours stands: its phase, how many of its calls are running, done, failed or handed back from " +
             "an earlier run, each worker's subagent id (wait, send or cancel it like any you spawned), its log, and once it " +
             "ends, what it returned or the error it ended on. `waitSeconds` waits that long for it to end first, and returns " +
             "early, with waitOutcome `message`, when something is said into your turn (as the wait tool does): read it, then call again.",
         {
-            run: z.string().min(1).describe("The run's id, from workflow."),
+            run: z.string().min(1).describe("The run's id, from fanout."),
             waitSeconds: z.number().min(0).max(MAX_WAIT_S).optional().describe(`How long to wait for it to end first; default 0, at most ${MAX_WAIT_S}.`),
         },
         async (input) => answer(await door.status(input.run, Math.round((input.waitSeconds ?? 0) * 1000), signal)),
         { annotations: toolAnnotations("read") },
     ),
     sdk().tool(
-        "workflow_stop",
-        "Stop a workflow run of yours: its script ends, its subagents still working are stopped, and what they wrote stays in " +
+        "fanout_stop",
+        "Stop a fan-out of yours: its script ends, its subagents still working are stopped, and what they wrote stays in " +
             "their worktrees. Its ending wakes you as usual, and `resume` with its id later keeps every call it finished.",
-        { run: z.string().min(1).describe("The run's id, from workflow.") },
+        { run: z.string().min(1).describe("The run's id, from fanout.") },
         async (input) => answer(door.stop(input.run)),
         { annotations: toolAnnotations("destructive") },
     ),

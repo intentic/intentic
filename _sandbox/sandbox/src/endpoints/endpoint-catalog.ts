@@ -128,7 +128,7 @@ export const helperOnlyRefusal = (label: string, reason: HelperOnly): string => 
             : `${label} is the small local model kept for quick jobs, too small to drive an agent turn`;
     return (
         `${why}, so nothing was sent. Pick a model that can for this chat. This one can still write commit messages, ` +
-        `session titles and other one-shot jobs: set it for those in Sandbox ▸ Agent ▸ Models.`
+        `conversation titles and other one-shot jobs: set it for those in Sandbox ▸ Agent ▸ Jobs.`
     );
 };
 

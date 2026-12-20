@@ -55,7 +55,7 @@ const landable = computed(() => props.agent.status === `ready`);
                 @click.stop="emit('land')"
             >
                 <Icon :name="landing ? 'spinner' : 'check'" :spin="landing" /><span class="min-w-0 truncate"
-                    ><LandingWords v-if="landing" :agent="agent" /><template v-else>{{ landWord(agent.branches, words.land) }}</template></span
+                    ><LandingWords v-if="landing" :agent="agent" /><template v-else>{{ landWord(agent.branches, words) }}</template></span
                 >
             </Button>
             <!-- Getting started's mark for the first land, beside the press that does it (only while that is the step). -->

@@ -64,7 +64,7 @@ flowchart LR
   card share; the `automations` command repeats the sentence rule in plain JavaScript. A `superRefine` on the envelope
   holds a kind to a `server` bundle and to the extension's own cards.
 - `modelRoles` (`points/model-roles.ts`, 2026-11-26) declares the jobs the extension starts agent runs for, which the
-  owner puts on model setups beside the sandbox's own: an id (`MODEL_ROLE_ID`, the key a stored choice and a run's
+  owner puts on rungs of the model ladder beside the sandbox's own: an id (`MODEL_ROLE_ID`, the key a stored choice and a run's
   `job` name), a label, an explanation, an icon and the setup it is suggested. The contract serves a declaration as
   a job (`contributedModelRole`), always a whole session, suggested `medium` unless it says otherwise. An id declared
   twice in one manifest fails its parse.

@@ -21,6 +21,8 @@ import { useWants } from "./useWants";
 import { isUnused, matchesSecret, type SecretRow, type SecretScope, secretRows } from "./secretRows";
 import { attentionItems, groupOf, movableGroups, type SecretSection, secretSections } from "./groups/secretGroups";
 import { useT } from "@intentic/ui/i18n";
+import DetailSwitch from "../../../parts/sandbox/DetailSwitch.vue";
+import { usePageDetail } from "../../../parts/sandbox/pageDetail";
 
 // The one place every credential in this sandbox is visible, built to be scanned past fifty rows. (2026-12-16) Listed by
 // what each secret is for, the group the daemon files it under (groups/secretGroups.ts): a stack's names together, one
@@ -28,8 +30,14 @@ import { useT } from "@intentic/ui/i18n";
 // Where a value is stored is the row's own mark, no longer a section. A long group folds to its first rows; unfinished
 // rows rise into one "Needs attention" group, where many of one group owing one thing are one line; the filter appears
 // only once there's enough to search; nothing here reveals a value except the owner's own action.
+//
+// One Simple | Advanced switch for the page (parts/sandbox/pageDetail.ts): Simple is the list, what is owed, and each
+// secret's own facts; Advanced adds when a secret asks first, for the page at once (the guardrails' "going somewhere
+// new") and, on an open row, its own rules (SecretEntryRow.vue). Off for nearly everything by design, so out of the way.
 
 const t = useT();
+const detail = usePageDetail(`secrets`, () => t(`sandbox.sandboxNav.secrets`), [`secrets-new-host`]);
+const { advanced, level } = detail;
 
 // Below this many rows the list is its own overview; a display choice, kept out of the row model.
 const FILTERABLE_FROM = 8;
@@ -187,6 +195,10 @@ const generateOne = async (): Promise<void> => {
 
 <template>
     <div class="flex flex-col gap-6">
+        <!-- The page's switch, where no hub draws it beside the title. -->
+        <div v-if="!detail.hosted" class="flex justify-end">
+            <DetailSwitch v-model="level" page :label="t(`sandbox.sandboxNav.secrets`)" />
+        </div>
         <!-- Drawn ahead of the inventory, since none of it depends on what it says: the filter stands while it is read (its
              counts come with the answer) and folds away once a short list turns out to need none. -->
         <SecretsToolbar
@@ -249,7 +261,7 @@ const generateOne = async (): Promise<void> => {
                 <!-- What a secret going off its "Goes to" list answers, for every row below at once (the guardrails'
                      `secrets.newHost`, the same row Guardrails lists), so a sandbox that should never stop over a secret is not
                      set up a row at a time; each row can still answer for itself. Out of the way while a filter looks for one. -->
-                <RowGroup v-if="!filtering" :label="t(`sandbox.sandboxSecrets.newHost.group`)" data-setting="secrets-new-host">
+                <RowGroup v-if="advanced && !filtering" :label="t(`sandbox.sandboxSecrets.newHost.group`)" data-setting="secrets-new-host">
                     <GuardrailRow use-case="secrets.newHost" :note="t(`sandbox.sandboxSecrets.newHost.note`)" />
                 </RowGroup>
 

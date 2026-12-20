@@ -47,7 +47,7 @@ describe(`an old address arriving`, () => {
         [`/sandbox`, insidePath(BOX, page.sandboxSettings())],
         [`/connect?provider=claude`, insidePath(BOX, page.sandboxSettings(`models`, { query: { provider: `claude` } }))],
         [`/sandbox/devices`, insidePath(BOX, page.devices())],
-        [`/sandbox/audit`, insidePath(BOX, page.sandboxSettings(`activity`, { query: { section: `audit` } }))],
+        [`/sandbox/audit`, insidePath(BOX, page.sandboxSettings(`audit`))],
         [`/desktop`, insidePath(BOX, page.browsers(`desktop`))],
         [`/needs`, insidePath(BOX, page.agents())],
         [`/settings/appearance`, homePath(undefined, page.account(`appearance`))],

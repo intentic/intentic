@@ -70,7 +70,7 @@ export const wslMemoryNeed = (deps: WslMemoryNeedDeps): NeedKindHandler => {
             return { refused: `${name} is not connected right now, so nothing can change its .wslconfig: press again once it is back.` };
         }
         if (!deviceSupports(deps.facts(subject.device), DEVICE_FEATURE_WSL_MEMORY)) {
-            return { refused: `${name}'s agent is older than this: update it from the Devices view, then press again.` };
+            return { refused: `${name}'s agent is older than this: update it from Connections ▸ Devices, then press again.` };
         }
         const ran = await run(subject);
         if ("refused" in ran) {

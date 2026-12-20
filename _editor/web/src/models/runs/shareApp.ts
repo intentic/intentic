@@ -15,8 +15,5 @@ export interface SharedApp {
     readonly runner?: string | undefined;
 }
 
-// Whether the press is answered where it was made: never, since the dialog it opens says what happened.
-export const shareApp = async (app: SharedApp, anchor?: HTMLElement): Promise<boolean> => {
-    await askAppShare(app, anchor);
-    return false;
-};
+// The dialog it opens says what happened, so the press that made it shows nothing of its own.
+export const shareApp = (app: SharedApp, anchor?: HTMLElement): Promise<void> => askAppShare(app, anchor);

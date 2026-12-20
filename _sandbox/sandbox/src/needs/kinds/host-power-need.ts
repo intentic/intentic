@@ -170,7 +170,7 @@ export const flowsFor = (subject: HostPowerNeed, asked: Remedy | undefined, fact
         return flows.length > 0 ? flows : { refused: `Nothing on this card is a setting ${name}'s agent can change: what it says is done on ${name} itself.` };
     }
     if (!deviceSupports(facts, DEVICE_FEATURE_POWER_RESTART)) {
-        return { refused: `${name}'s agent is older than this: update it from the Devices view, then press again.` };
+        return { refused: `${name}'s agent is older than this: update it from Connections ▸ Devices, then press again.` };
     }
     const answer = remedyFlow(subject, restart, remedy, facts, at);
     return "refused" in answer ? answer : [...flows, answer];
@@ -183,7 +183,7 @@ const approve = async (deps: HostPowerNeedDeps, now: () => number, subject: Host
         return { refused: `${name} is not connected right now, so nothing can change its settings: wake it or open its lid, then press again.` };
     }
     if (!deviceSupports(deps.facts(subject.device), DEVICE_FEATURE_POWER)) {
-        return { refused: `${name}'s agent is older than this: update it from the Devices view, then press again.` };
+        return { refused: `${name}'s agent is older than this: update it from Connections ▸ Devices, then press again.` };
     }
     const flows = flowsFor(subject, asked, deps.facts(subject.device), now());
     if (!Array.isArray(flows)) {

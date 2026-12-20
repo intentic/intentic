@@ -1,7 +1,7 @@
-<!-- When a draft stops on its own, said in a line ("Never", "After its first fire", "On Nov 4, 09:00"); pressed, the panel where that is chosen. -->
+<!-- How long a draft lasts, the page's third axis, in a line ("Forever", "Until it fires", "Until Nov 4, 09:00"); pressed, the panel where that is chosen. -->
 <script setup lang="ts">
-import { formatDateTime } from "@intentic/extension-ui";
 import { computed, ref } from "vue";
+import { lastsWords } from "../axes/axesWords";
 import PropertyPopover from "../properties/PropertyPopover.vue";
 import PropertyRow from "../properties/PropertyRow.vue";
 import { EDITABLE_VALUE } from "../properties/propertyLook";
@@ -12,15 +12,11 @@ import { t } from "../i18n.js";
 const props = defineProps<{ state: AutomationFormState }>();
 const { form, expiresAt, expiresError, touched, markTouched } = props.state;
 
+// Said as an opened automation says it (properties/LastsProperty.vue), from what the form holds now.
 const said = computed(() => {
     const dated = form.expiresAt !== `` && !Number.isNaN(expiresAt.value);
-    if (form.stopAfterFirst && dated) {
-        return t(`endsProperty.firstOrDate`, { at: formatDateTime(expiresAt.value) });
-    }
-    if (form.stopAfterFirst) {
-        return t(`endsProperty.first`);
-    }
-    return dated ? t(`endsProperty.on`, { at: formatDateTime(expiresAt.value) }) : t(`endsProperty.never`);
+    const lasts = form.stopAfterFirst ? (`until-fires` as const) : (`forever` as const);
+    return lastsWords(dated ? { when: `schedule`, runs: `agent`, lasts, endsAt: expiresAt.value } : { when: `schedule`, runs: `agent`, lasts });
 });
 const shownError = computed(() => (touched.has(`expiresAt`) ? expiresError.value : undefined));
 
@@ -37,13 +33,13 @@ const cancel = (): void => {
 </script>
 
 <template>
-    <PropertyRow :label="t(`automationFields.endsOn`)">
-        <button ref="anchor" type="button" :class="EDITABLE_VALUE" class="text-sm text-content" :aria-label="t(`endsProperty.change`, { now: said })" @click="begin">
+    <PropertyRow :label="t(`axes.lasts`)">
+        <button ref="anchor" type="button" :class="EDITABLE_VALUE" class="text-sm text-content" :aria-label="t(`axes.change`, { now: said })" @click="begin">
             {{ said }}
             <span v-if="shownError" class="text-xs text-danger">{{ shownError }}</span>
         </button>
 
-        <PropertyPopover v-model="open" :anchor="anchor" :header="t(`automationFields.endsOn`)" @save="open = false" @cancel="cancel">
+        <PropertyPopover v-model="open" :anchor="anchor" :header="t(`axes.lasts`)" @save="open = false" @cancel="cancel">
             <EndsFields
                 v-model:stop-after-first="form.stopAfterFirst"
                 v-model:expires-at="form.expiresAt"
