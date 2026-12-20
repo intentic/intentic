@@ -9,6 +9,7 @@ import type { Services } from "../composition.js";
 import { repoGitDir } from "../workspace/layout/git-layout.js";
 import { bearerPeer } from "../peers/peer-store.js";
 import { nodeStream } from "@intentic/base/web-stream";
+import { GIT_SAFETY_ARGS } from "@intentic/base/git";
 import { defineRawRoutes } from "../http/raw-route-server.js";
 
 // Smart-HTTP git door: one repo's real git dir served for a runner's stock git fetch/push. No protocol lives here, each
@@ -64,6 +65,8 @@ const gitEnv = (c: Context): NodeJS.ProcessEnv => {
 const rpcArgs = (service: string, gitDir: string, advertise: boolean): string[] => [
     // Stated explicitly though it's the default: a future git or stray config file could move the default.
     ...(service === "git-receive-pack" ? ["-c", "receive.denyCurrentBranch=refuse"] : []),
+    // A push into the workspace's repository runs none of its hooks (pre-receive, update, reference-transaction).
+    ...GIT_SAFETY_ARGS,
     service.replace(/^git-/, ""),
     "--stateless-rpc",
     ...(advertise ? ["--advertise-refs"] : []),

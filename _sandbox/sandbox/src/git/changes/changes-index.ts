@@ -3,7 +3,7 @@ import { pathExists } from "@intentic/base/fs";
 import { dirname, join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import type { ScratchPath } from "@intentic/sandbox-contract/schemas/git/git";
-import { defaultGit, type GitRunner } from "@intentic/base/git";
+import { defaultGit, type GitRunner, RUN_REPO_HOOKS } from "@intentic/base/git";
 import { EMPTY_TREE } from "../../workspace/layout/git-layout.js";
 import { changedFiles, headSha } from "./changes.js";
 import { withScratchExcluded } from "./scratch.js";
@@ -178,13 +178,14 @@ export const unstagePaths = async (dir: string, paths: readonly string[], git: G
 // False means the index is already clean; a whole-index commit also works mid-merge, unlike `commit --only`.
 // `--no-textconv`/`--no-ext-diff` on the emptiness check: this image reads every binary extension through fileq, and
 // two different documents whose readings match would otherwise answer "nothing changed" and go uncommitted.
-// `hooks: "skip"` is for a capture: provenance, not authorship, so a repo's commit hooks must not refuse it.
+// No repository hook runs in the daemon's git (@intentic/base/git GIT_HOOKS_OFF): `hooks: "run"` is a commit a person
+// pressed, where no jailed turn could have written the hooks (git/attribution/panel-commit.ts), and asks for them.
 export const commitIndex = async (
     dir: string,
     message: string,
     author: CommitSigner,
     git: GitRunner = defaultGit,
-    hooks: "run" | "skip" = "run",
+    hooks: "run" | "skip" = "skip",
 ): Promise<boolean> => {
     const head = await headSha(dir, git);
     try {
@@ -193,7 +194,11 @@ export const commitIndex = async (
     } catch {
         // The index differs from HEAD, fall through to commit.
     }
-    await git(dir, [...identity(author), "commit", "-q", ...(hooks === "skip" ? ["--no-verify"] : []), "-m", message]);
+    if (hooks === "run") {
+        await git(dir, [...identity(author), "commit", "-q", "-m", message], RUN_REPO_HOOKS);
+    } else {
+        await git(dir, [...identity(author), "commit", "-q", "--no-verify", "-m", message]);
+    }
     return true;
 };
 

@@ -93,7 +93,8 @@ test("a browser task's prepared door is the web browser an agent gets: list, dri
     const prepared = await taskFor("browser:login").prepare(dir);
     try {
         const door = prepared.tools?.remote?.[0];
-        expect(door?.name).toBe("web");
+        // The one `browser` mount, its calls naming no account landing in `web`, the credential-free profile.
+        expect(door?.name).toBe("browser");
         expect(prepared.tools?.browserPorts).toEqual({ web: 0 });
         const url = /(http:\/\/127\.0\.0\.1:\d+)\/login/.exec(prepared.prompt)?.[1];
         let id = 0;

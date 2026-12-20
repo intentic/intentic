@@ -644,8 +644,9 @@ test("stageAll leaves the scratch it is handed untracked and stages everything e
     expect(unstaged.map((change) => change.path)).toEqual([".trun/final.log"]);
 });
 
-// A capture records provenance, not authorship: a repository's own pre-commit hook judges people's commits, not it.
-test("commitIndex skips the repository's commit hooks only when asked to", async () => {
+// A repository's hooks are programs in it, and the daemon's git runs as root: only a commit a person pressed, where no
+// jailed turn could have written them, asks for them (git/attribution/panel-commit.ts).
+test("commitIndex runs the repository's commit hooks only when asked to", async () => {
     const dir = await tempRepo();
     const hooks = join(dir, ".git", "hooks");
     await mkdir(hooks, { recursive: true });
@@ -653,8 +654,8 @@ test("commitIndex skips the repository's commit hooks only when asked to", async
     await writeFile(join(dir, "a.txt"), "two\n");
     await stagePaths(dir, ["a.txt"]);
 
-    await expect(commitIndex(dir, "refused", author)).rejects.toThrow();
-    expect(await commitIndex(dir, "captured", author, defaultGit, "skip")).toBe(true);
+    await expect(commitIndex(dir, "refused", author, defaultGit, "run")).rejects.toThrow();
+    expect(await commitIndex(dir, "captured", author)).toBe(true);
     expect(await sh(dir, "log", "-1", "--format=%s")).toBe("captured");
 });
 

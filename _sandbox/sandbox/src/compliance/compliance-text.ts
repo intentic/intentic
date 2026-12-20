@@ -101,7 +101,7 @@ const PL: Words = {
     questions: {
         "endpoint-operator": "kto prowadzi ten punkt dostępu i gdzie przetwarza dane",
         "mail-operator": "kto prowadzi serwer poczty i gdzie się on znajduje",
-        "ingress-region": "czy punkt dostępowy Intentic (Fly.io), na którym kończy się szyfrowanie TLS, nadal działa wyłącznie w USA (Ashburn), jak podaje strona podmiotów przetwarzających Intentic",
+        "ingress-region": "czy punkt dostępowy Intentic (Fly.io), na którym kończy się szyfrowanie TLS, nadal działa w USA (Ashburn) i w UE (Frankfurt), a żądanie może przejść przez oba, jak podaje strona podmiotów przetwarzających Intentic",
         "ingress-proxy": "czy urząd udostępnia system przez własny serwer pośredniczący (reverse proxy), czy przez ingress Intentic",
         "platform-region": "gdzie platforma Intentic przechowuje dane kont",
     },
@@ -312,7 +312,7 @@ const EN: Words = {
     questions: {
         "endpoint-operator": "who runs this endpoint and where it processes data",
         "mail-operator": "who runs the mail server and where it is",
-        "ingress-region": "whether Intentic's access point (Fly.io), where TLS ends, still runs only in the US (Ashburn), as Intentic's sub-processors page states",
+        "ingress-region": "whether Intentic's access point (Fly.io), where TLS ends, still runs in the US (Ashburn) and the EU (Frankfurt), with a request able to pass through both, as Intentic's sub-processors page states",
         "ingress-proxy": "whether the office serves the system through its own reverse proxy or through Intentic's ingress",
         "platform-region": "where the Intentic platform stores account data",
     },

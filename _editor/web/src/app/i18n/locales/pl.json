@@ -11424,7 +11424,7 @@
             "question": {
                 "endpointOperator": "Kto prowadzi ten model i gdzie przetwarza dane?",
                 "mailOperator": "Kto prowadzi serwer poczty i gdzie się znajduje?",
-                "ingressRegion": "Czy punkt dostępowy Intentic, na którym kończy się szyfrowanie, nadal działa wyłącznie w USA (Ashburn)?",
+                "ingressRegion": "Czy punkt dostępowy Intentic, na którym kończy się szyfrowanie, nadal działa w USA (Ashburn) i w UE (Frankfurt)?",
                 "ingressProxy": "Czy użytkownicy łączą się z tym sandboxem przez własny serwer urzędu, czy przez punkt dostępu Intentic?",
                 "platformRegion": "Gdzie Intentic przechowuje dane kont?"
             },

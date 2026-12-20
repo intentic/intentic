@@ -35,8 +35,9 @@ const stubs = async (): Promise<{ dir: string; calls: () => Promise<string[]> }>
 
 const run = async (env: Record<string, string>): Promise<string[]> => {
     const { dir, calls } = await stubs();
-    // INTENTIC_TMUX_NS is stripped from the inherited env, so "without the var" means absent, not just unset.
-    const { INTENTIC_TMUX_NS: _inherited, ...base } = process.env;
+    // What the wrapper reads of a turn's env is stripped from the inherited one, so "without the var" means absent, not
+    // just unset: run from an agent's shell, its turn's owner stamped the prune's listing and the stub never answered it.
+    const { INTENTIC_TMUX_NS: _ns, INTENTIC_TMUX_SOCKET: _socket, INTENTIC_PANES_SOCKET: _door, INTENTIC_TURN_OWNER: _owner, ...base } = process.env;
     await execFileAsync("bash", [TMUX_RUN, "agent-abc", "true", "probe"], {
         env: { ...base, PATH: `${dir}:${process.env["PATH"] ?? ""}`, INTENTIC_RUN_FILTER: "0", INTENTIC_RUN_SOFT_TIMEOUT_S: "0", ...env },
     }).catch(() => undefined);

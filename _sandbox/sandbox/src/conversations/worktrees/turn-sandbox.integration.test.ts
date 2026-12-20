@@ -313,3 +313,51 @@ test.skipIf(!sandbox.runs)(sandbox.title("a jailed turn reaches neither the hist
         anchor.dispose();
     }
 });
+
+// What a jailed turn may not do to git, since the daemon's own git reads it as root (git/jail-guard.ts): plant config or a
+// hook, redirect the git dir, rewrite a checkout's pointer, or rename any of them away to put a crafted one in its place.
+test.skipIf(!sandbox.runs)(sandbox.title("a jailed turn commits, but cannot change what the daemon's git reads as config, runs or follows"), async () => {
+    const w = await jailWorld();
+    const gitDir = join(w.base, "gits", "root");
+    const anchor = await startSandboxAnchor(w.plan, w.sources);
+    try {
+        for (const attempt of [
+            "git config core.fsmonitor 'touch /tmp/owned'",
+            `echo '.' > ${gitDir}/commondir`,
+            `rm -f ${gitDir}/commondir`,
+            `echo 'touch /tmp/owned' > ${gitDir}/hooks/pre-commit`,
+            `echo '[core] fsmonitor = x' > ${gitDir}/config.worktree`,
+            `mv ${gitDir} ${gitDir}-moved`,
+            "echo 'gitdir: /tmp' > .git",
+            `mkdir ${gitDir}/worktrees/planted`,
+        ]) {
+            expect({ attempt, refused: inside(anchor, attempt).code !== 0 }).toEqual({ attempt, refused: true });
+        }
+        expect(inside(anchor, "echo more >> support/notes.md && git -c user.name=t -c user.email=t@t commit -qam 'still commits' && git log -1 --format=%s")).toEqual({ code: 0, out: "still commits" });
+    } finally {
+        anchor.dispose();
+    }
+    // Readied before the jail started: a commondir naming the git dir itself, which git reads as none.
+    expect(await readFile(join(gitDir, "commondir"), "utf8")).toBe(".\n");
+    expect(w.git("log", "-1", "--format=%s").stdout).toBe("still commits\n");
+});
+
+test.skipIf(!sandbox.runs)(sandbox.title("an isolated jail writes its own worktree's HEAD and index, never another checkout's admin dir"), async () => {
+    const w = await jailWorld();
+    const checkout = join(w.base, "history", "worktrees", "conv-1");
+    const sibling = join(w.base, "history", "worktrees", "conv-2");
+    expect(w.git("worktree", "add", "-q", "-b", "conv-1", checkout).status).toBe(0);
+    expect(w.git("worktree", "add", "-q", "-b", "conv-2", sibling).status).toBe(0);
+    const admins = join(w.base, "gits", "root", "worktrees");
+    const plan: FencedPlan = { ...w.plan, worktree: checkout, overlays: join(w.base, "history", "overlays", "conv-1") };
+    const anchor = await startSandboxAnchor(plan, w.sources);
+    try {
+        expect(inside(anchor, "echo mine >> support/notes.md && git -c user.name=t -c user.email=t@t commit -qam 'in my worktree' && git log -1 --format=%s")).toEqual({ code: 0, out: "in my worktree" });
+        expect(inside(anchor, `echo x > ${admins}/conv-2/HEAD`).code).not.toBe(0);
+        expect(inside(anchor, `echo '/tmp' > ${admins}/conv-1/commondir`).code).not.toBe(0);
+        expect(inside(anchor, `mv ${admins}/conv-1 ${admins}/conv-1-moved`).code).not.toBe(0);
+    } finally {
+        anchor.dispose();
+    }
+    expect(w.git("log", "-1", "--format=%s", "conv-1").stdout).toBe("in my worktree\n");
+});

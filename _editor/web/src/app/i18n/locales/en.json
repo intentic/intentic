@@ -12147,7 +12147,7 @@
             "question": {
                 "endpointOperator": "Who runs this model, and where does it process data?",
                 "mailOperator": "Who runs the mail server, and where is it?",
-                "ingressRegion": "Does Intentic's access point, where encryption ends, still run only in the US (Ashburn)?",
+                "ingressRegion": "Does Intentic's access point, where encryption ends, still run in the US (Ashburn) and the EU (Frankfurt)?",
                 "ingressProxy": "Do people reach this sandbox through your own server, or through Intentic's access point?",
                 "platformRegion": "Where does Intentic keep account data?"
             },

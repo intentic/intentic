@@ -41,11 +41,15 @@ export const panelCommit = async (
 };
 
 // The panel's commit itself: whatever is staged, under its signer and trailers; false when the index held nothing.
+// `hooks` says whether the repository's own hooks run, as they would for the person at a terminal: the caller answers
+// "skip" wherever a jailed turn could have written them (index.routes.ts), since a hook is a program in the repository
+// and the daemon runs it as root (@intentic/base/git GIT_HOOKS_OFF).
 export const commitAsPanel = async (
     services: Pick<Services, "config" | "sandboxSettings" | "agentOrigins" | "git">,
     commit: Parameters<typeof panelCommit>[1],
+    hooks: "run" | "skip",
     git?: GitRunner,
 ): Promise<boolean> => {
     const { message, signer } = await panelCommit(services, commit, git);
-    return services.git.commitIndex(commit.dir, message, signer, git);
+    return services.git.commitIndex(commit.dir, message, signer, git, hooks);
 };

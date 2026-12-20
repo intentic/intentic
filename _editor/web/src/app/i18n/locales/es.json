@@ -12147,7 +12147,7 @@
             "question": {
                 "endpointOperator": "¿Quién gestiona este modelo y dónde trata los datos?",
                 "mailOperator": "¿Quién gestiona el servidor de correo y dónde está?",
-                "ingressRegion": "¿Sigue funcionando solo en EE. UU. (Ashburn) el punto de acceso de Intentic, donde termina el cifrado?",
+                "ingressRegion": "¿Sigue funcionando en EE. UU. (Ashburn) y en la UE (Fráncfort) el punto de acceso de Intentic, donde termina el cifrado?",
                 "ingressProxy": "¿Se accede a este sandbox a través de un servidor propio del organismo o del punto de acceso de Intentic?",
                 "platformRegion": "¿Dónde guarda Intentic los datos de las cuentas?"
             },

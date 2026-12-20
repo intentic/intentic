@@ -131,7 +131,7 @@ export const sandboxingScene: SandboxingScene = {
         },
         {
             heading: "Turns for people below Full access run in the whole-workspace jail",
-            body: "When a turn acts for someone other than the owner or a Full access member, and no area fence applies, bubblewrap runs it as uid 1000 in its own PID namespace. It can see every workspace folder and the repositories' git, but not /history, workspace secrets or identity files, or other runtimes' stores. The same jail also applies to root-mode turns when private-conversation rules require it. Only Claude Code runs in this jail; other runtimes are refused. The jail is not yet a hard boundary: the daemon still runs some work an agent can steer as root, such as its own git over the agent's checkout. Someone who must never reach this sandbox's credentials needs a sandbox of their own.",
+            body: "When a turn acts for someone other than the owner or a Full access member, and no area fence applies, bubblewrap runs it as uid 1000 in its own PID namespace. It can see every workspace folder and the repositories' git, but not /history, workspace secrets or identity files, or other runtimes' stores. The same jail also applies to root-mode turns when private-conversation rules require it. Only Claude Code runs in this jail; other runtimes are refused. The jail cannot change a repository's git configuration, hooks or links, and the daemon's own git runs no repository hooks. It is still not a hard boundary: it shares the container's network with the daemon, and the daemon's git still trusts a repository the agent creates during the turn. Someone who must never reach this sandbox's credentials needs a sandbox of their own.",
         },
     ],
     label:

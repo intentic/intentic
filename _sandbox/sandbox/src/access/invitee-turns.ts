@@ -31,6 +31,22 @@ export interface InviteeAlso {
 
 const lower = (email: string): string => email.toLowerCase();
 
+/** Whether anyone here could have a conversation act for them below Full access: a roster row that is neither the owner
+ * nor a maintainer, or a bot whose steward is one. Over-counts (a viewer starts no turn) on the jail's safe side. */
+export const rosterHasInvitees = async (deps: Omit<InviteeDeps, "entry">): Promise<boolean> => {
+    const ownerEmail = await deps.ownerEmail();
+    if (ownerEmail === undefined) {
+        return false;
+    }
+    const owner = lower(ownerEmail);
+    const roster = await deps.members.list();
+    const full = (email: string): boolean => lower(email) === owner || roster.some((row) => lower(row.email) === lower(email) && row.tier === "maintainer");
+    if (!roster.every((row) => full(row.email))) {
+        return true;
+    }
+    return (await deps.services.list()).some((bot) => !full(bot.steward));
+};
+
 /** Whether a conversation acts for anyone other than the owner and Full access members. */
 export const actsForInvitee = async (deps: InviteeDeps, conversationId: string | undefined, also: InviteeAlso = {}): Promise<boolean> => {
     const latched = principalsOf(deps.entry, conversationId);

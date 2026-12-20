@@ -1006,10 +1006,16 @@ flowchart LR
   nothing about a turn or a shell changes.
 - A conversation acting for anyone but the owner and Full access members (`access/invitee-turns.ts`: a person below
   maintainer, someone the roster no longer names, a bot whose steward is either) runs each turn, and each watch check it
-  arms, in that same whole-workspace jail whatever the house rule (2026-12-20). People's shells are untouched by it. The
-  jail keeps the vault and `/history` off the turn's disk; it is not yet a hard boundary, since the daemon still runs
-  some work an agent can steer as root (its git over the agent's checkout, panels, extension processes), as the agent
-  domain's rollout note lists (`workload/domain/agent-domain-rollout.ts`).
+  arms, in that same whole-workspace jail whatever the house rule (2026-12-20). People's shells are untouched by it.
+- The jail keeps the vault and `/history` off the turn's disk, and git's control files out of its reach
+  (`git/jail-guard.ts`): every repository's `config`, `config.worktree`, `commondir`, `hooks`, other
+  checkouts' worktree admin dirs and each checkout's `.git` pointer are read-only in it, and every directory on the way
+  to one is pinned so it cannot be renamed and replaced. A jailed turn still commits, branches and stashes; it cannot
+  change a repository's config, add a worktree or install hooks. The daemon's own git runs no hook and no fsmonitor
+  (`@intentic/base/git` `GIT_SAFETY_ARGS`); a commit a person presses in Changes runs the repository's hooks only while
+  no turn here can be jailed (`git/attribution/panel-commit.ts`). The jail is still not a hard boundary: the daemon's
+  git in a repository the turn creates while it runs, the network namespace it shares with the daemon, panels and
+  extension processes remain, as the agent domain's rollout note lists (`workload/domain/agent-domain-rollout.ts`).
 - Only the owner's or a maintainer's press of Land turns on the workspace extensions a land carries
   (`extensions/landed-extensions.ts`, the event's `pressed`); a land a landing rule made, a member's own home, or a
   control token's or panel's leaves them waiting for Approve and says so on the conversation's Activity (2026-12-20).

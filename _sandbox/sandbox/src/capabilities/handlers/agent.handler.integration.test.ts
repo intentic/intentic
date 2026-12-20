@@ -1,9 +1,26 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createApp } from "../../app.js";
 import { clientFor, collect } from "../../harness/route-client.testing.js";
 import { tempWorkspace } from "../../harness/route-fakes.testing.js";
 import { services } from "../../harness/route-services.testing.js";
 import { memoryCapabilitiesStore } from "../capabilities-slice.testing.js";
+
+// An image that bakes Pi's pack already (/opt/packs, image/packs.ts) rightly leaves its layer out of a rebuild, so the
+// test reads the stamps of an image that bakes nothing, whichever image it runs in.
+const stamps = process.env["INTENTIC_PACK_STAMPS_DIR"];
+beforeAll(() => {
+    process.env["INTENTIC_PACK_STAMPS_DIR"] = mkdtempSync(join(tmpdir(), "intentic-no-packs-"));
+});
+afterAll(() => {
+    rmSync(process.env["INTENTIC_PACK_STAMPS_DIR"] ?? "", { recursive: true, force: true });
+    if (stamps === undefined) {
+        delete process.env["INTENTIC_PACK_STAMPS_DIR"];
+    } else {
+        process.env["INTENTIC_PACK_STAMPS_DIR"] = stamps;
+    }
+});
 
 test("adding Pi before its CLI is installed saves the capability and includes its install layer in the rebuild", async () => {
     const workspace = tempWorkspace([]);

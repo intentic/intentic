@@ -21,6 +21,7 @@ import { registerSandboxEntry } from "../../workload/namespace-entry.js";
 import { namespaceHolderLifetime, namespaceHolderReady } from "../../workload/namespace-holder.js";
 import { SHARED_STATE } from "../../workload/worktree-paths.js";
 import { walkDirs } from "../../workspace/layout/dir-walk.js";
+import { type GitGuard, gitGuardOf, guardArgs, NO_GIT_GUARD } from "../../git/jail-guard.js";
 import type { FencedPlacement, IsolationAnchor, IsolationPlan } from "./isolation.js";
 import { currentBoot, prepareLayer } from "./layers/overlay-layers.js";
 
@@ -71,6 +72,7 @@ const PACKAGE_STORE = ".pnpm-store";
 export interface WholeJail {
     // The repositories' real git directories (workspace/layout/git-dir-owners.ts gitsRoot), bound whole and writable:
     // what every checkout's `.git` pointer leads into, so status, log, commit and branches work as they do unjailed.
+    // What git reads as configuration, runs or follows elsewhere stays read-only (git/jail-guard.ts).
     readonly gits: string;
     // The conversation's own ssh agent socket (agent/run/harness/turn-env.ts), bound at its path when it has one.
     readonly sshSocket?: string;
@@ -136,6 +138,8 @@ export interface HostView {
     readonly links: ReadonlyMap<string, string>;
     // Absolute paths that exist.
     readonly present: ReadonlySet<string>;
+    // What a whole-workspace jail pins and seals of git (git/jail-guard.ts); none for a fenced sandbox, which masks pointers.
+    readonly git?: GitGuard;
 }
 
 export interface SandboxSources {
@@ -306,10 +310,12 @@ const jailCheckoutArgs = (plan: FencedPlan, jail: WholeJail, host: HostView, sto
         return isolated && host.present.has(path) ? [flag, path, path] : [];
     };
     const covered = PRIVATE_STATE.filter((rel) => host.present.has(join(plan.root, rel)) || host.present.has(join(plan.worktree, rel)));
+    const guard = host.git ?? NO_GIT_GUARD;
     return [
         "--bind",
         plan.worktree,
         plan.root,
+        ...guardArgs(guard.checkout),
         ...SHARED_STATE.filter((rel) => !PRIVATE_STATE.includes(rel)).flatMap((rel) => fromMain(rel, "--bind")),
         ...covered.flatMap((rel) => ["--tmpfs", join(plan.root, rel)]),
         ...store,
@@ -318,6 +324,7 @@ const jailCheckoutArgs = (plan: FencedPlan, jail: WholeJail, host: HostView, sto
         ...(isolated && host.present.has(join(plan.root, PACKAGE_STORE)) ? overlayArgs(plan, PACKAGE_STORE) : []),
         ...plan.mirrors.flatMap((rel) => overlayArgs(plan, rel)),
         ...present(host, [jail.gits], (path) => ["--bind", path, path]),
+        ...(host.present.has(jail.gits) ? guardArgs(guard.gits) : []),
     ];
 };
 
@@ -434,11 +441,18 @@ export const shellJailArgs = (plan: FencedPlan & { readonly fence: { readonly wh
     "TMUX_PANE",
 ];
 
+// The host as a sandbox's argv reads it: for a whole-workspace jail, with git's guard read and readied too.
+const hostViewOf = async (plan: FencedPlan, sources: SandboxSources): Promise<HostView> => {
+    const host = readHostView(hostPathsFor(plan, sources));
+    const jail = plan.fence.whole;
+    return jail === undefined ? host : { ...host, git: await gitGuardOf({ gits: jail.gits, checkout: plan.worktree, root: plan.root, pointers: await gitPointersIn(plan.worktree) }) };
+};
+
 /** A person's shell's jail over the workspace at `root`, read from the host as it stands now. */
-export const peopleShellArgs = (root: string, jail: WholeJail, empty: string, sources: SandboxSources = defaultSources()): string[] => {
+export const peopleShellArgs = async (root: string, jail: WholeJail, empty: string, sources: SandboxSources = defaultSources()): Promise<string[]> => {
     // No session store and no layers of its own: the shell's store is an empty layer, and the main checkout has no mirrors.
     const plan = { worktree: root, root, mirrors: [], overlays: root, fence: { folders: [""], hidden: [], sessions: root, gitPointers: [], whole: jail } };
-    return shellJailArgs(plan, empty, readHostView(hostPathsFor(plan, sources)), sources);
+    return shellJailArgs(plan, empty, await hostViewOf(plan, sources), sources);
 };
 
 // The process that holds the sandbox open. bwrap's own init ends the namespace, and everything still in it, the moment
@@ -540,7 +554,7 @@ export const startSandboxAnchor = async (plan: FencedPlan, sources: SandboxSourc
     for (const rel of layered) {
         await prepareLayer(layerOf(plan, rel), boot, "durable");
     }
-    const host = readHostView(hostPathsFor(plan, sources));
+    const host = await hostViewOf(plan, sources);
     const args = [...sandboxArgs(plan, layout, host, sources), "--", "sh", "-c", ANCHOR_SCRIPT, "anchor", layout.held, layout.tmuxSocket];
     // allow(process-tiers): the anchor holds the namespaces a fenced turn's processes enter; detached and stamped below,
     // so the generation sweep, not netd, ends it with everything inside.

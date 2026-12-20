@@ -15,9 +15,37 @@ import { pathspecArgs, subcommandOf } from "./pathspecs.js";
 // allow(primitive-tiers): this is the git door itself, the one promisified execFile every short git call goes through.
 export const exec = promisify(execFile);
 
+/* WHAT A REPOSITORY MAY NOT RUN IN THIS PROCESS'S GIT (2026-12-20). Git runs what a repository's own files name: its
+   hooks (or those core.hooksPath points at, often a folder of the checkout itself) and its fsmonitor. Every git this
+   runner starts runs as whoever runs the daemon, over checkouts an agent writes, and a jailed turn's agent writes them
+   too (sandbox conversations/worktrees/git-guard.ts): a hook it edited ran as root on the next checkpoint, version
+   commit or ref update (reference-transaction runs on every one). So no hook runs and no fsmonitor starts, on the
+   command line, which outranks every config file. The one exception is a commit a person presses, which asks for the
+   repository's hooks (RUN_REPO_HOOKS) where nothing jailed could have written them. */
+export const GIT_HOOKS_OFF = ["-c", "core.hooksPath=/dev/null"] as const;
+export const GIT_SAFETY_ARGS = ["-c", "core.fsmonitor=false", ...GIT_HOOKS_OFF] as const;
+// Merged into a call's env: that call runs the repository's own hooks. Read and dropped here, never handed to git.
+const REPO_HOOKS_ENV = "INTENTIC_GIT_REPO_HOOKS";
+export const RUN_REPO_HOOKS: Readonly<Record<string, string>> = { [REPO_HOOKS_ENV]: "run" };
+
 // core.fileMode=false ignores upload-flattened permissions; the durability pairs sync every object, ref and index write
 // before git reports it done (durability.ts says why).
-const GIT_CONFIG_ARGS = ["-c", "core.fileMode=false", ...GIT_DURABILITY_ARGS] as const;
+const GIT_CONFIG_ARGS = ["-c", "core.fileMode=false", ...GIT_SAFETY_ARGS, ...GIT_DURABILITY_ARGS] as const;
+
+// The globals and env one call runs with: the hooks pin dropped from the globals for a call that asks for the
+// repository's hooks, and the asking itself dropped from the env.
+const hooksFor = (
+    globals: readonly string[],
+    env: Readonly<Record<string, string>> | undefined,
+): { readonly globals: readonly string[]; readonly env: Readonly<Record<string, string>> | undefined } => {
+    if (env?.[REPO_HOOKS_ENV] === undefined) {
+        return { globals, env };
+    }
+    const { [REPO_HOOKS_ENV]: asked, ...rest } = env;
+    const at = globals.findIndex((arg, index) => arg === GIT_HOOKS_OFF[0] && globals[index + 1] === GIT_HOOKS_OFF[1]);
+    const kept = asked === "run" && at >= 0 ? [...globals.slice(0, at), ...globals.slice(at + 2)] : globals;
+    return { globals: kept, env: Object.keys(rest).length === 0 ? undefined : rest };
+};
 // --no-optional-locks keeps status off index.lock.
 export const GIT_GLOBAL_ARGS = ["--no-optional-locks", ...GIT_CONFIG_ARGS] as const;
 
@@ -464,6 +492,7 @@ const runGit = async (
     env: Readonly<Record<string, string>> | undefined,
 ): Promise<{ readonly stdout: string; readonly stderr: string }> => {
     const [command, ...rest] = argv;
+    const hooks = hooksFor(globals, env);
     // Classified from the caller's args, not the full command: politeGit's nice/ionice prefix isn't a verb.
     const unbounded = UNBOUNDED.has(subcommandOf(args) ?? "");
     const from = process.hrtime.bigint();
@@ -486,7 +515,7 @@ const runGit = async (
         try {
             // Checked per attempt, so a stop that lands while backing off index.lock starts nothing more.
             signal?.throwIfAborted();
-            const output = await runGitSlotted(command!, [...rest, ...globals, "-C", dir, ...pathspecArgs(args)], env, bulk, unbounded, signal);
+            const output = await runGitSlotted(command!, [...rest, ...hooks.globals, "-C", dir, ...pathspecArgs(args)], hooks.env, bulk, unbounded, signal);
             execMs += output.execMs;
             observe(attempt, false);
             return { stdout: output.stdout, stderr: output.stderr };

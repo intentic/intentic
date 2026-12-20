@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { errnoCode, errorMessage, undefinedIfMissing } from "@intentic/base/errors";
-import { forkedExec } from "@intentic/base/git";
+import { forkedExec, GIT_SAFETY_ARGS } from "@intentic/base/git";
 import {
     REPO_CHECKS_FILE,
     type RepoCheck,
@@ -255,7 +255,7 @@ const HISTORY_DEPTH = 50;
 // A git read that fails is an answer of nothing, never a fault: no repository, or a commit without the file.
 const gitText = async (dir: string, args: readonly string[]): Promise<string | undefined> => {
     try {
-        return (await forkedExec("git", ["-C", dir, ...args])).stdout;
+        return (await forkedExec("git", ["-C", dir, ...GIT_SAFETY_ARGS, ...args])).stdout;
     } catch {
         // allow(silent-catch): no history to read offers no earlier version, so what changed stays held, the safe side
         return undefined;

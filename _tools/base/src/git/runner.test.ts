@@ -105,8 +105,20 @@ test("the global args carry no process-wide pathspec flag", () => {
 });
 
 // A host crash keeps a file's name and size and loses its bytes unless git synced it (durability.ts).
-test("every git the runner starts syncs what it writes", () => {
-    expect(GIT_GLOBAL_ARGS).toEqual(["--no-optional-locks", "-c", "core.fileMode=false", "-c", "core.fsync=all", "-c", "core.fsyncMethod=batch"]);
+test("every git the runner starts syncs what it writes, and runs no hook or fsmonitor a repository names", () => {
+    expect(GIT_GLOBAL_ARGS).toEqual([
+        "--no-optional-locks",
+        "-c",
+        "core.fileMode=false",
+        "-c",
+        "core.fsmonitor=false",
+        "-c",
+        "core.hooksPath=/dev/null",
+        "-c",
+        "core.fsync=all",
+        "-c",
+        "core.fsyncMethod=batch",
+    ]);
 });
 
 // The daemon's slow-git log names commands by this label, so a credential anywhere in argv must not survive it.

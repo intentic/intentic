@@ -452,7 +452,7 @@ export const personShellPlace =
         }
         const files = shellJailFiles();
         await ensureJailEmpty(files);
-        const args = peopleShellArgs(services.workspace.root, { gits: gitsRoot(services.config.historyRoot), sshSocket: services.sshAgent.owner }, files.empty);
+        const args = await peopleShellArgs(services.workspace.root, { gits: gitsRoot(services.config.historyRoot), sshSocket: services.sshAgent.owner }, files.empty);
         return { jailed: true, argv: (cwd, command) => ["bwrap", ...args, "--chdir", cwd, "--", ...command] };
     };
 

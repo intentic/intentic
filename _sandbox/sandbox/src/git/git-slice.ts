@@ -95,7 +95,7 @@ export interface GitSlice {
         // Index entries read and written exactly, so an origin chip can put back the staging it replaced (chip-staging.ts).
         readonly indexEntries: (dir: string, paths: readonly string[]) => Promise<IndexEntries>;
         readonly writeIndexEntries: (dir: string, entries: ReadonlyMap<string, string | undefined>) => Promise<void>;
-        readonly commitIndex: (dir: string, message: string, author: CommitSigner, git?: GitRunner) => Promise<boolean>;
+        readonly commitIndex: (dir: string, message: string, author: CommitSigner, git?: GitRunner, hooks?: "run" | "skip") => Promise<boolean>;
         // Exactly `paths`, whatever else is staged or dirty; false when they match HEAD (seams/config-commits/settings-versions.ts).
         readonly commitOnly: (
             dir: string,

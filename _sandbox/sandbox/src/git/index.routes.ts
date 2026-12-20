@@ -6,6 +6,8 @@ import type { OrpcContext } from "../app-env.js";
 import { withRederivedRepo } from "../conversations/land/rederive.js";
 import { memberOfCaller } from "./attribution/commit-attribution.js";
 import { commitAsPanel } from "./attribution/panel-commit.js";
+import { jailMayRun } from "../agent/run/placement/jail-placement.js";
+import type { GitRunner } from "@intentic/base/git";
 import { syncProjectExcludes } from "../workspace/layout/git-layout.js";
 import { stageHold } from "./changes/index-preflight.js";
 import { NotEmbeddedRepository } from "./gitlinks/gitlinks.js";
@@ -42,6 +44,14 @@ const onReadyRepo = async <T>(deps: IndexRouteDeps, repo: string, task: (dir: st
     return withRederivedRepo(dir, (run) => deps.onRepo(repo, run), () => task(dir));
 };
 
+// A person's commit from the Changes panel runs the repository's own hooks, as at a terminal, unless a jailed turn could
+// have written them: then none run (panel-commit.ts commitAsPanel).
+const commitFromPanel = async (
+    services: Parameters<typeof commitAsPanel>[0] & Parameters<typeof jailMayRun>[0],
+    commit: Parameters<typeof commitAsPanel>[1],
+    git?: GitRunner,
+): Promise<boolean> => commitAsPanel(services, commit, (await jailMayRun(services)) ? "skip" : "run", git);
+
 /**
  * The commit route's own commit of what the index holds, with no stage first, for a commit made on a person's earlier
  * press rather than a request (ops/queued-commits.ts): committing on every window's Changes answer from before the
@@ -52,7 +62,7 @@ export const commitStaged = (deps: IndexRouteDeps, repo: string, message: string
         onReadyRepo(deps, repo, (dir) =>
             deps.services.perf.track("git.commit", { repo, queued: true }, async () => {
                 try {
-                    return await commitAsPanel(deps.services, { repo, dir, message: parsableMessage(message), member });
+                    return await commitFromPanel(deps.services, { repo, dir, message: parsableMessage(message), member });
                 } catch (error) {
                     throw new Error(gitFailureReason(error, "git refused the commit"), { cause: error });
                 } finally {
@@ -113,7 +123,7 @@ export const indexRoutes = (i: GitImplementer, deps: IndexRouteDeps) => {
             },
             hold: stageHold,
             stage: targets.stageTarget,
-            commit: (dir, message, git, by) => commitAsPanel(services, { ...by, dir, message: parsableMessage(message) }, git),
+            commit: (dir, message, git, by) => commitFromPanel(services, { ...by, dir, message: parsableMessage(message) }, git),
             answer,
         },
     });
@@ -136,7 +146,7 @@ export const indexRoutes = (i: GitImplementer, deps: IndexRouteDeps) => {
                             // scope, no space after `:`); every other rule's verdict reaches the panel unchanged.
                             // Signed for the person who pressed it, and trailed with the conversations whose work it takes.
                             const member = memberOfCaller(services, context.identity);
-                            const committed = await commitAsPanel(services, { repo: input.repo, dir, message: parsableMessage(input.message), member });
+                            const committed = await commitFromPanel(services, { repo: input.repo, dir, message: parsableMessage(input.message), member });
                             deps.invalidateScan();
                             return await answer(input.repo, dir, committed);
                         } catch (error) {

@@ -202,8 +202,9 @@ const ingressFlow = (facts: ComplianceFacts): DataFlow => {
         name: tunnel ? "Intentic ingress" : ownProxy ? publicHost : "ingress",
         hosts: tunnel ? [hostOf(facts.ingress.ingressUrl) ?? `ingress.${INTENTIC_EDGE_ZONE}`] : publicHost === undefined ? [] : [publicHost],
         operator: tunnel ? "Intentic (Fly.io)" : undefined,
-        // Where Intentic's sub-processors page puts the edge (one machine in Ashburn, Virginia, on 2026-10-13). The
-        // sandbox cannot see which edge machine a browser lands on, so the office is still asked to confirm it.
+        // Where Intentic's sub-processors page puts the edge: one machine in Ashburn, Virginia, and one in Frankfurt since
+        // 2026-10-27. A request is forwarded to whichever holds the tunnel, so it can cross to the US from either; the
+        // sandbox cannot see which machine a browser lands on, so the office is still asked to confirm it.
         region: tunnel ? "US" : undefined,
         thirdCountry: tunnel ? true : undefined,
         active: tunnel || ownProxy,

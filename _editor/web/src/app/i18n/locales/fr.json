@@ -12147,7 +12147,7 @@
             "question": {
                 "endpointOperator": "Qui exploite ce modèle, et où traite-t-il les données ?",
                 "mailOperator": "Qui exploite le serveur de courriel, et où se trouve-t-il ?",
-                "ingressRegion": "Le point d’accès d’Intentic, où le chiffrement s’arrête, fonctionne-t-il toujours uniquement aux États-Unis (Ashburn) ?",
+                "ingressRegion": "Le point d’accès d’Intentic, où le chiffrement s’arrête, fonctionne-t-il toujours aux États-Unis (Ashburn) et dans l’UE (Francfort) ?",
                 "ingressProxy": "Accède-t-on à ce sandbox par un serveur de votre administration ou par le point d'accès d'Intentic ?",
                 "platformRegion": "Où Intentic conserve-t-il les données des comptes ?"
             },

@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, rm, stat, utimes, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -16,6 +16,7 @@ import {
     gitSpawnStats,
     observeGitCommands,
     politeGit,
+    RUN_REPO_HOOKS,
     setRunnerEnv,
     settleIndex,
     inGitCallerPart,
@@ -50,6 +51,28 @@ test("defaultGit reads git output past execFile's 1 MiB default instead of rejec
     await defaultGit(dir, ["add", "big.txt"]);
     const { stdout } = await defaultGit(dir, ["cat-file", "-p", ":big.txt"]);
     expect(stdout.length).toBeGreaterThan(1024 * 1024);
+});
+
+// A repository's own files name programs git runs, and this runner's git runs as the daemon over checkouts an agent
+// writes: none of them runs unless a caller asks for the repository's hooks, which only a person's commit does.
+test("no hook and no fsmonitor a repository names runs in this runner's git, unless the call asks for the hooks", async () => {
+    const dir = await tempRepo();
+    const ran = join(dir, "ran");
+    await mkdir(join(dir, ".githooks"));
+    await writeFile(join(dir, ".githooks", "pre-commit"), `#!/bin/sh\necho hook >> ${ran}\n`, { mode: 0o755 });
+    await writeFile(join(dir, "monitor"), `#!/bin/sh\necho fsmonitor >> ${ran}\n`, { mode: 0o755 });
+    await exec("git", ["-C", dir, "config", "core.hooksPath", ".githooks"]);
+    await exec("git", ["-C", dir, "config", "core.fsmonitor", join(dir, "monitor")]);
+    await writeFile(join(dir, "a.txt"), "a");
+    const commit = ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "m"];
+    await defaultGit(dir, ["add", "a.txt"]);
+    await defaultGit(dir, ["status", "--porcelain"]);
+    await defaultGit(dir, commit);
+    expect(existsSync(ran)).toBe(false);
+    await writeFile(join(dir, "a.txt"), "b");
+    await defaultGit(dir, ["add", "a.txt"]);
+    await defaultGit(dir, commit, RUN_REPO_HOOKS);
+    expect(await readFile(ran, "utf8")).toBe("hook\n");
 });
 
 // The workspace's root repository is a sparse checkout, and there 3% of these diffs died in git itself (pathspecs.ts says

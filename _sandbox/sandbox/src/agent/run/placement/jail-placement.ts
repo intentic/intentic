@@ -2,7 +2,7 @@ import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { capabilitiesOf } from "@intentic/sandbox-contract/models/agent-catalog";
-import { actsForInvitee } from "../../../access/invitee-turns.js";
+import { actsForInvitee, rosterHasInvitees } from "../../../access/invitee-turns.js";
 import type { Services } from "../../../composition.js";
 import { sealJailWanted } from "../../../conversations/seal/seal-jail.js";
 import { startAnchor, type TurnPlacement,type AnchorOptions } from "../../../conversations/worktrees/isolation.js";
@@ -16,7 +16,8 @@ import { opt } from "../../../opt.js";
 /* THE JAIL PRIVATE CONVERSATIONS PUT EVERY TURN IN (2026-11-04). While the house rule lets a conversation be private, or
    one still is (conversations/seal/seal-jail.ts), a turn that would run as root over the shared tree, in a worktree of
    its own or in the main checkout, runs in the sandbox a fenced turn gets (conversations/worktrees/turn-sandbox.ts),
-   fenced to the whole workspace: every folder as before and git whole, but the history volume, the workspace's secrets
+   fenced to the whole workspace: every folder as before and git whole (its control files read-only, git/jail-guard.ts),
+   but the history volume, the workspace's secrets
    and every other conversation's runtime files out of its reach. Asked as each turn is placed, so a change applies from
    the next turn; while it is not wanted, a turn is placed exactly as it always was. A fenced conversation is already
    in a sandbox of its own and never comes here.
@@ -62,6 +63,21 @@ export const jailDecision = async (asks: JailAsks, input: Pick<RoutedTurn, "agen
 type ReasonServices = Pick<Services, "sealHouse" | "orgPolicy" | "agents" | "ownerEmail" | "members" | "services" | "logger">;
 
 /**
+ * Whether any turn here could run in the jail now: conversations can be private, or someone below Full access could
+ * have one act for them. Read for what a jailed agent may have written, a repository's hooks above all (a person's
+ * commit runs them only while this is false, git/attribution/panel-commit.ts). Unreadable reads as yes.
+ */
+export const jailMayRun = async (services: ReasonServices): Promise<boolean> => {
+    if (await sealJailWanted(services)) {
+        return true;
+    }
+    return rosterHasInvitees({ ownerEmail: services.ownerEmail, members: services.members, services: services.services }).catch((error: Error) => {
+        services.logger.warn({ err: error }, "jail: the roster could not be read, so it is taken as holding someone below Full access");
+        return true;
+    });
+};
+
+/**
  * Why a conversation's turns, and the checks it arms, run in the jail, or undefined when they run as before: private
  * conversations first, since that jails every turn, then who this one acts for, with `also` naming whom a turn starting
  * now adds before the conversation latches them. A roster that cannot be read jails rather than runs open.
@@ -96,7 +112,7 @@ export const placePeopleShells = async (services: ShellServices, wanted?: boolea
         return;
     }
     const jail = { gits: gitsRoot(services.config.historyRoot), sshSocket: services.sshAgent.owner };
-    await armShellJail(peopleShellArgs(services.workspace.root, jail, shellJailFiles().empty));
+    await armShellJail(await peopleShellArgs(services.workspace.root, jail, shellJailFiles().empty));
 };
 
 // The store the jailed turn's runtime writes: the conversation's own, its current session moved in first; a turn with

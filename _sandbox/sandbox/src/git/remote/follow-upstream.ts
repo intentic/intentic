@@ -1,4 +1,4 @@
-import { defaultGit, forkedExec, GIT_STALL_GUARD, type GitRunner } from "@intentic/base/git";
+import { defaultGit, forkedExec, GIT_SAFETY_ARGS, GIT_STALL_GUARD, type GitRunner } from "@intentic/base/git";
 import { z } from "zod";
 import type { ActionResult } from "../changes/changes-commits.js";
 import { upstreamOf } from "../ops/branches.js";
@@ -42,7 +42,7 @@ const FETCH_TIMEOUT_MS = 90_000;
 // carries the credential gateway's rewrites for a remote only the gateway can reach (capabilities/broker/daemon-git-env.ts).
 export const fetchTracked = async (dir: string, remote: string, gitEnv: Readonly<Record<string, string>> = {}): Promise<ActionResult> => {
     try {
-        await forkedExec("git", ["-C", dir, ...GIT_STALL_GUARD, "fetch", "--quiet", "--no-write-fetch-head", remote], {
+        await forkedExec("git", ["-C", dir, ...GIT_SAFETY_ARGS, ...GIT_STALL_GUARD, "fetch", "--quiet", "--no-write-fetch-head", remote], {
             timeout: FETCH_TIMEOUT_MS,
             env: { ...gitEnv, GIT_TERMINAL_PROMPT: "0" },
         });
