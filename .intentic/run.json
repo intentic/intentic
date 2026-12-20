@@ -36,7 +36,7 @@
         },
         {
             "name": "os",
-            "description": "Intentic OS from this checkout in a VM: builds the app's .rpm, ic and editor here, both editions on the computer; app opens checkout's editor (app.intentic.dev, real API). Each run is a clean VM on this build: no pairing, login, sandbox or tab from an earlier run (OS_VIEW_KEEP=1 keeps them). Needs /dev/kvm and Docker.",
+            "description": "Intentic OS from this checkout in a VM: builds the app's .rpm, ic and editor here, both editions on the computer; app opens this editor (app.intentic.dev, real API). Each run is a clean VM: no pairing, login, sandbox or tab from earlier runs (OS_VIEW_KEEP=1 keeps them). Needs /dev/kvm and Docker.",
             "device": "z440",
             "build": "bash _tools/scripts/desktop/in-desktop-image.sh _tools/scripts/desktop/build-desktop.sh 0.0.0 --linux-only && pnpm turbo run build --filter=@intentic/web",
             "artifact": {
