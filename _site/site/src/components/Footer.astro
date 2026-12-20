@@ -1,8 +1,8 @@
 ---
 import AppIcon from "./AppIcon.astro";
 import { githubStars } from "@intentic/astro-integrations";
-import { compareFamilies, compareHref, comparePages } from "@intentic/site-content/compare";
-import { navEntries } from "@intentic/site-content/nav";
+import { compareFamilies, compareHref, familyPages } from "@intentic/site-content/compare";
+import { navEntries, type MenuItem } from "@intentic/site-content/nav";
 import { APP_URL, discordUrl, githubIssuesUrl, githubUrl, ORG_NAME, ORG_TAGLINE } from "@intentic/site-content/site";
 import { formatStars, starsPhrase } from "../lib/stars";
 import DiscordIcon from "./DiscordIcon.astro";
@@ -16,22 +16,33 @@ const stars = await githubStars();
 type FooterLink = { href: string; label: string; external?: boolean };
 
 /* THE COLUMNS ARE THE BAR'S MENUS, read from the same data (nav.ts), so a page is called one thing at the top of the
-   site and at its foot. A menu's column is its rows and then its foot action; the bar's plain links (Pricing, About)
+   site and at its foot. Product's two sections are two columns here, as they are two shelves in its menu: ten rows in
+   one column set the height of the whole tier while the rest stopped at five. The bar's plain links (Pricing, About)
    join the column they belong to, and Company holds what is about the people rather than the product. */
-const menu = (label: string): FooterLink[] => {
+const menu = (label: string) => {
     const entry = navEntries.find((candidate) => candidate.label === label);
-    if (entry?.type !== "menu") {
+    return entry?.type === "menu" ? entry : undefined;
+};
+const asLinks = (items: MenuItem[]): FooterLink[] => items.map(({ href, label, external }) => ({ href, label, external }));
+const menuLinks = (label: string, section?: string): FooterLink[] => {
+    const entry = menu(label);
+    if (!entry) {
         return [];
     }
-    const rows = entry.sections.flatMap((section) => section.items).map(({ href, label: name, external }) => ({ href, label: name, external }));
-    return entry.action ? [...rows, { href: entry.action.href, label: entry.action.label, external: entry.action.external }] : rows;
+    const sections = section === undefined ? entry.sections : entry.sections.filter((candidate) => candidate.label === section);
+    return asLinks(sections.flatMap((candidate) => candidate.items));
+};
+const menuAction = (label: string): FooterLink[] => {
+    const action = menu(label)?.action;
+    return action ? [{ href: action.href, label: action.label, external: action.external }] : [];
 };
 
 const columns: { label: string; links: FooterLink[] }[] = [
-    { label: "Product", links: [...menu("Product"), { href: "/pricing/", label: "Pricing" }] },
-    { label: "Docs", links: menu("Docs") },
-    { label: "Developers", links: menu("Developers") },
-    { label: "Resources", links: menu("Resources") },
+    { label: "Product", links: [...menuLinks("Product", "What it does"), ...menuAction("Product"), { href: "/pricing/", label: "Pricing" }] },
+    { label: "Where it runs", links: menuLinks("Product", "Where it runs") },
+    { label: "Docs", links: [...menuLinks("Docs"), ...menuAction("Docs")] },
+    { label: "Developers", links: [...menuLinks("Developers"), ...menuAction("Developers")] },
+    { label: "Resources", links: [...menuLinks("Resources"), ...menuAction("Resources")] },
     {
         label: "Company",
         links: [
@@ -45,39 +56,48 @@ const columns: { label: string; links: FooterLink[] }[] = [
     },
 ];
 
-/* The comparison shelf, as a BAND rather than a sixth column, and GROUPED rather than flat. */
-const compareFamilyLinks = compareFamilies
+/* THE COMPARISON SHELF, one row per family: its name, then the tools by name. "intentic vs" is said once by the band's
+   label rather than on every link, and stays in each link's accessible name (and so its anchor text) through sr-only.
+   The family's own overview page (named as the family is) reads "Overview" so the row does not say its name twice.
+   The hub is Resources' Comparisons row, one tier up. */
+const compareRows = compareFamilies
     .map((family) => ({
         label: family.label,
-        verdict: family.verdict,
-        links: comparePages.filter((page) => page.family === family.id).map((page) => ({ href: compareHref(page.slug), label: page.navLabel })),
+        links: familyPages(family.id).map((page) =>
+            page.name === family.label
+                ? { href: compareHref(page.slug), label: "Overview", hidden: "" }
+                : { href: compareHref(page.slug), label: page.name, hidden: "intentic vs " },
+        ),
     }))
-    .filter((family) => family.links.length > 0);
+    .filter((row) => row.links.length > 0);
+
+// Short names: the page's own title says the rest. The English statement links to the Polish one and back.
+/* One grid for the columns and the comparison rows from xl, so a family's tools start where the second column does. The
+   first column is a little wider: it holds the longest family name ("Multi-agent coding workspaces") on one line. */
+const COLUMNS = "xl:grid-cols-[1.15fr_repeat(5,minmax(0,1fr))]";
 
 const legalLinks = [
-    { href: "/accessibility/", label: "Accessibility" },
-    { href: "/pl/deklaracja-dostepnosci/", label: "Deklaracja dostępności" },
-    { href: "/privacy/", label: "Privacy Policy" },
-    { href: "/terms/", label: "Terms of Service" },
-    { href: "/acceptable-use/", label: "Acceptable Use" },
+    { href: "/privacy/", label: "Privacy" },
+    { href: "/terms/", label: "Terms" },
+    { href: "/acceptable-use/", label: "Acceptable use" },
     { href: "/dpa/", label: "DPA" },
     { href: "/subprocessors/", label: "Sub-processors" },
+    { href: "/accessibility/", label: "Accessibility" },
 ];
 ---
 
 {/* Keep the footer distinct from the page and pinned to the bottom on short pages. */}
-<footer class="relative mt-auto overflow-hidden border-t border-line bg-ground pt-14 pb-10">
-
-    {/* Use six columns only at xl; split them below xl to keep labels readable. */}
-    <div class="relative mx-auto grid max-w-(--shell-max) grid-cols-2 gap-10 px-6 sm:grid-cols-3 xl:grid-cols-6 xl:gap-8">
-        <div class="col-span-2 sm:col-span-1">
+<footer class="relative mt-auto overflow-hidden border-t border-line bg-ground pt-12 pb-8">
+    <div class="mx-auto max-w-(--shell-max) px-6">
+        {/* The brand on one line over the columns, so six columns share the width evenly at every size. */}
+        <div class="flex flex-wrap items-center gap-x-6 gap-y-3">
             {/* Keep wordmark spacing in `.lockup` and `--wordmark-size`. */}
             <div class="lockup">
                 <Lotus size="md" />
                 <span class="wordmark">intentic</span>
             </div>
-            <p class="mt-3 max-w-xs text-sm leading-relaxed text-muted">{ORG_TAGLINE}</p>
-            <div class="mt-4 flex gap-4">
+            <p class="text-sm text-muted">{ORG_TAGLINE}</p>
+            <div class="flex items-center gap-4 sm:ml-auto">
                 <a
                     href={githubUrl}
                     target="_blank"
@@ -95,93 +115,90 @@ const legalLinks = [
                         )
                     }
                 </a>
-                <a href={discordUrl} target="_blank" rel="noopener" class="text-muted transition-colors hover:text-content" aria-label="Discord community">
+                <a href={discordUrl} target="_blank" rel="noopener" class="flex items-center text-muted transition-colors hover:text-content" aria-label="Discord community">
                     <DiscordIcon size={17} />
                 </a>
             </div>
         </div>
 
-        {
-            columns.map((column) => (
-                <div>
-                    <h3 class="eyebrow eyebrow-bare mb-3">{column.label}</h3>
-                    <ul class="space-y-2">
-                        {column.links.map((link) => (
-                            <li>
-                                <a
-                                    href={link.href}
-                                    target={link.external ? "_blank" : undefined}
-                                    rel={link.external ? "noopener" : undefined}
-                                    class="inline-flex items-center gap-1.5 text-sm text-muted transition-colors hover:text-content"
-                                >
-                                    {link.label}
-                                    {link.external && <ExternalIcon />}
-                                </a>
-                            </li>
-                        ))}
-                    </ul>
-                </div>
-            ))
-        }
-    </div>
+        {/* Six columns only at xl, three below it, so no label breaks. h2, not h3: the footer is not part of the page's last section. */}
+        <div class={`mt-10 grid grid-cols-2 gap-x-6 gap-y-10 sm:grid-cols-3 ${COLUMNS}`}>
+            {
+                columns.map((column) => (
+                    <div>
+                        <h2 class="eyebrow mb-3">{column.label}</h2>
+                        <ul class="space-y-2">
+                            {column.links.map((link) => (
+                                <li>
+                                    <a
+                                        href={link.href}
+                                        target={link.external ? "_blank" : undefined}
+                                        rel={link.external ? "noopener" : undefined}
+                                        class="inline-flex items-center gap-1.5 text-sm text-muted transition-colors hover:text-content"
+                                    >
+                                        {link.label}
+                                        {link.external && <ExternalIcon />}
+                                    </a>
+                                </li>
+                            ))}
+                        </ul>
+                    </div>
+                ))
+            }
+        </div>
 
-    {/* Keep comparison families grouped by heading and responsive columns. */}
-    <div class="relative mx-auto mt-12 max-w-(--shell-max) px-6">
-        <div class="h-px bg-[linear-gradient(90deg,transparent,var(--color-line-strong)_20%,var(--color-line-strong)_80%,transparent)]" aria-hidden="true"></div>
-        <div class="flex flex-col gap-5 pt-7 lg:flex-row lg:gap-8">
-            {/* Keep the Compare label and hub link aligned at the start of the rail. */}
-            <div class="flex shrink-0 flex-col items-start gap-2 self-start lg:w-32">
-                <h3 class="eyebrow eyebrow-bare">Comparisons</h3>
-                <a href={compareHref("")} class="link text-sm">Where intentic sits →</a>
-            </div>
-            <div class="grid flex-1 gap-x-8 gap-y-5 sm:grid-cols-2 xl:grid-cols-3">
+        {/* From xl, the family's name in the first column and its tools across the other five, on the columns' own lines;
+            below it, the name over its tools. */}
+        <div class="mt-12 border-t border-line pt-8">
+            <h2 class="eyebrow mb-3">Comparisons</h2>
+            <dl class={`grid gap-y-4 xl:items-baseline xl:gap-x-6 xl:gap-y-3 ${COLUMNS}`}>
                 {
-                    compareFamilyLinks.map((family) => (
-                        <div>
-                            <div class="flex flex-wrap items-baseline gap-x-2">
-                                <span class="font-sans text-sm font-semibold text-content">{family.label}</span>
-                                {/* Keep each family's verdict beside its label. */}
-                                <span class="text-2xs text-gold">{family.verdict}</span>
-                            </div>
-                            <ul class="mt-1.5 flex flex-wrap gap-x-4 gap-y-1">
-                                {family.links.map((link) => (
-                                    <li>
-                                        <a href={link.href} class="text-sm text-muted transition-colors hover:text-content">
-                                            {link.label}
-                                        </a>
-                                    </li>
-                                ))}
-                            </ul>
+                    compareRows.map((row) => (
+                        <div class="xl:contents">
+                            <dt class="text-sm text-subtle">{row.label}</dt>
+                            <dd class="mt-1 xl:col-span-5 xl:mt-0">
+                                <ul class="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+                                    {row.links.map((link) => (
+                                        <li>
+                                            <a href={link.href} class="text-muted transition-colors hover:text-content">
+                                                {link.hidden && <span class="sr-only">{link.hidden}</span>}
+                                                {link.label}
+                                            </a>
+                                        </li>
+                                    ))}
+                                </ul>
+                            </dd>
                         </div>
                     ))
                 }
-            </div>
+            </dl>
         </div>
-    </div>
 
-    {/* Keep legal links in 24px hit boxes even when their text is 12px. */}
-    <div class="relative mx-auto mt-10 flex max-w-(--shell-max) flex-col items-center justify-between gap-2 px-6 text-xs text-subtle sm:flex-row">
-        <span>© {year} {ORG_NAME}. Engine MIT licensed.</span>
-        <span class="flex flex-wrap items-center justify-center gap-4">
-            {
-                legalLinks.map((link) => (
-                    <a href={link.href} class="inline-flex min-h-6 items-center transition-colors hover:text-gold-bright">
-                        {link.label}
+        {/* Keep legal links in 24px hit boxes even when their text is 12px. */}
+        <div class="mt-12 flex flex-col gap-2 text-xs text-subtle sm:flex-row sm:items-center sm:justify-between">
+            <span>© {year} {ORG_NAME}. Engine MIT licensed.</span>
+            <ul class="flex flex-wrap items-center gap-x-4">
+                {
+                    legalLinks.map((link) => (
+                        <li>
+                            <a href={link.href} class="flex min-h-6 items-center transition-colors hover:text-content">
+                                {link.label}
+                            </a>
+                        </li>
+                    ))
+                }
+                <li>
+                    <a
+                        href="/pl/deklaracja-dostepnosci/"
+                        lang="pl"
+                        hreflang="pl"
+                        aria-label="Deklaracja dostępności (PL)"
+                        class="-ml-2.5 flex min-h-6 items-center transition-colors hover:text-content"
+                    >
+                        PL
                     </a>
-                ))
-            }
-        </span>
-        <span class="inline-flex items-center gap-1">
-            Open source on
-            <a
-                href={githubUrl}
-                target="_blank"
-                rel="noopener"
-                class="inline-flex min-h-6 items-center gap-1 transition-colors hover:text-gold-bright"
-            >
-                GitHub
-                <ExternalIcon />
-            </a>
-        </span>
+                </li>
+            </ul>
+        </div>
     </div>
 </footer>
