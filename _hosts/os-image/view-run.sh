@@ -9,13 +9,17 @@
 # that: the session, the app and `ic` are the checkout's. The editor the app opens is the checkout's too: its build,
 # carried as `web`, is served to the VM as https://app.intentic.dev (view.sh --web, view-web.py), the one origin the
 # platform's API admits, while every call still goes to the real api.intentic.dev. Without those files (`os-stable`) it
-# boots view.sh's default, the published :stable, on the released editor, taking out any pin an `os` run left in the VM.
+# boots view.sh's default, the published :stable as the registry has it now, on the released editor, taking out any pin
+# an `os` run left in a VM it keeps.
 #
-# The VM's disk and overlay stay in OS_VIEW_OUT (default ~/.local/state/intentic-os-view), outside the run's own folder,
-# which each new build replaces: a fresh folder would make the disk again (10 to 15 minutes) and lose what was done in
-# the VM. A checkout build that changed the image is taken in place (view.sh): the VM boots as it was, pulls the new
-# image with bootc and reboots into it, so a pairing, a login and anything else in it stay; only when that fails is the
-# disk made again, and the VM starts afresh. A shell on the computer drives the same VM with
+# EACH RUN IS A CLEAN VM (view.sh --fresh): no pairing, login, sandbox or browser tab of an earlier run, and on this
+# run's image from its first frame. Until 2026-12-20 a run kept the VM's overlay, and a changed build was pulled in while
+# the old one was already on the screen: the owner saw an older build, with an earlier run's tabs. Now a changed build is
+# taken first into the clean layer the overlay sits on, by a VM with no screen (view.sh says how), and the screen
+# appears once that is done. OS_VIEW_KEEP=1 in the run's environment keeps the VM's overlay instead, a pairing and a
+# login included, updated in place on the screen as before. The disk and the clean layer stay in OS_VIEW_OUT (default
+# ~/.local/state/intentic-os-view), outside the run's own folder, which each new build replaces: a fresh folder would
+# make the disk again (10 to 15 minutes). A shell on the computer drives the same VM with
 # `bash view.sh shot|type|key|click|ssh --out "$OS_VIEW_OUT"`.
 # OS_VIEW_NAME names the runner container (view.sh's --name, default intentic-os-view): with an OS_VIEW_OUT of its own,
 # a second VM beside the first.
@@ -50,7 +54,12 @@ if [ -f "$HERE/app.rpm" ] && [ -f "$HERE/ic" ] && [ -f "$HERE/Containerfile.desk
         fi
     done
     set -- --image "$CHECKOUT_DESKTOP" "$@"
+else
+    # "As released" is the newest :stable, not whichever one this computer pulled first (view.sh boots its copy when
+    # the registry cannot be reached).
+    set -- --pull "$@"
 fi
+[ "${OS_VIEW_KEEP:-0}" = 1 ] || set -- --fresh "$@"
 # The checkout's editor (`_editor/web/dist`), carried as `web`: served to the VM as app.intentic.dev, so the app opens it
 # rather than the released one (view.sh --web, pin-web).
 [ -s "$HERE/web/index.html" ] && set -- --web "$HERE/web" "$@"

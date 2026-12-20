@@ -129,9 +129,11 @@ flowchart LR
   decodes nothing) and installs with Fedora's openh264 repository off. `intentic-openh264.timer` runs
   `/usr/libexec/intentic-os/openh264` 30 s after each boot and daily: it downloads the newest `openh264` package from
   that repository (Cisco serves it), checks it against Fedora's key alone, and puts its library in
-  `/var/lib/intentic-os/openh264`, which the session puts first on `LD_LIBRARY_PATH`; offline, it tries again every
-  10 minutes. The library is looked up when a process first decodes, so one fetched after login counts without a
-  restart. Until 2026-12-09 the image had no H.264 decoder at all and the browser pane could only say so.
+  `/var/lib/intentic-os/openh264`, which `kiosk-app` puts first on the app's `LD_LIBRARY_PATH`; offline, it tries again
+  every 10 minutes. The library is looked up when a web process first decodes, so one fetched after login counts
+  without a restart. Not the session script: sway carries `cap_sys_nice`, so glibc's secure mode strips `LD_*` from its
+  environment and nothing it starts would see them; set there until 2026-12-20, the path never reached the app, and
+  every browser pane said it could not decode. Until 2026-12-09 the image had no H.264 decoder at all.
 - **The app draws the bar; swaybar is its fallback.** The page draws the sandboxes, the day, this computer's state, and
   the apps of the sandbox the owner pins at its right end (docs/architecture/os.md, "The screen"), and the app hides swaybar (`bar mode invisible`) once the page
   drawing the bar says hello. `kiosk-app` runs `swaymsg bar mode dock` whenever the app exits, so a crashed app leaves swaybar on screen. swaybar
@@ -525,10 +527,13 @@ bash _hosts/os-image/view.sh down
   `https://app.intentic.dev` ([view-web.py](view-web.py), under a certificate from a CA of its own kept in
   `web-tls/` beside the disk), and `view.sh pin-web` makes the guest resolve that name to the runner (`10.0.2.2`) and
   trust that CA, then restarts the app. The page's origin is the one the platform's API admits, and every call still
-  goes to the real `api.intentic.dev`, so signing in works as it does on the released editor. A build that changed the
-  image is taken in place (below), so the VM keeps its pairing and login. `os-stable` carries the scripts alone and
-  boots the published `:stable`; since it shares the disk with `os`, it runs `view.sh unpin-web` first, or the pin an `os`
-  run left in the guest's `/etc` would send the app to an editor nothing serves any more. Either way the run's log follows the VM's serial console, and Stop powers it off with
+  goes to the real `api.intentic.dev`, so signing in works as it does on the released editor. Each run is a clean VM
+  (`view.sh up --fresh`, below): nothing of an earlier run (a pairing, a login, a sandbox, its browser's tabs), and on
+  this run's build from the first frame the screen shows. `OS_VIEW_KEEP=1` in the target's environment keeps the VM's
+  overlay instead, updated in place on the screen. `os-stable` carries the scripts alone and boots the newest published
+  `:stable` (`--pull`; the copy on the computer when the registry cannot be reached); with a kept overlay it runs
+  `view.sh unpin-web` first, or the pin an `os` run left in the guest's `/etc` would send the app to an editor nothing
+  serves any more. Either way the run's log follows the VM's serial console, and Stop powers it off with
   `view.sh down`, stopping first whatever `up` still had at work (bootc-image-builder, the update's registry), which
   killing their docker CLI would leave running. The boot ends on the serial getty's `login:` prompt, which takes no
   login (the image has no passwords, and the log takes no typing), so the run adds a line after it pointing to
@@ -554,8 +559,17 @@ bash _hosts/os-image/view.sh down
   desktop package layer changed took 190 s (659 MB pulled) and a two-layer change 91 s, most of it the VM's two boots,
   where making the disk again took 19 minutes with no VM to look at; the update shows the VM throughout. If any step
   fails, `up` says why and makes the disk again. `overlay.image-id` beside the disk records what the overlay was
-  updated to, and `registry/` the registry's storage, so the next push sends only new layers too. `--fresh` starts the
-  overlay again (from the image the disk was made from, then updated in place); `--rebuild` makes the disk again.
+  updated to, and `registry/` the registry's storage, so the next push sends only new layers too. `--rebuild` makes the
+  disk again.
+- **`--fresh` boots a clean VM on the image, never an older one first.** The new overlay sits on `clean.qcow2`, a layer
+  on the disk that no person ever uses. When the image differs from the one `clean.image-id` records, `up` first
+  boots that layer with no screen (QEMU with `-display none` and no X server, so remoted has nothing to stream; its
+  serial console goes to `clean-serial.log`), updates it in place as above, powers it off, and only then boots the
+  overlay with a screen. So the screen shows the image from its first frame, with nothing of an earlier up. Until
+  2026-12-20 `--fresh` dropped the overlay and updated the new one in place on the screen, and the Apps view's `os` run
+  kept its overlay: the owner opened a run to find an older build with an earlier run's browser tabs on it, while the
+  new image was still downloading behind it. The clean layer has booted (which a disk made by bootc-image-builder had
+  not), so its fresh VMs share its systemd machine-id and whatever else a first boot makes; none of them is paired.
 - **The screen is virtio-vga in a window matchbox holds at the X screen's size**, so sway takes `--size` (default
   1600x900) as the screen's preferred mode and the window is the guest's screen pixel for pixel. virtio-vga's cursor
   plane keeps the guest's pointer out of the picture: QEMU's window wears it as its X cursor, and the editor's pointer

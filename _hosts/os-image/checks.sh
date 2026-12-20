@@ -122,6 +122,15 @@ if [ "$(on_box 'jq -r .edition /usr/lib/intentic-os/release.json')" = desktop ];
     # (intentic-openh264.service); started here too, so a box checked before its timer fired still answers.
     check "the screen has Cisco's OpenH264 for a sandbox's browser" on_box \
         'systemctl start intentic-openh264.service && [ -s /var/lib/intentic-os/openh264/libopenh264.so.8 ]'
+    # And the app is given it: a library on the disk that the app's loader is not pointed at leaves the stub to decode,
+    # which fails every frame (kiosk-app says why the session cannot set it).
+    if on_box 'pgrep -u intentic -f "^/usr/bin/intentic-desktop" >/dev/null'; then
+        check "the app's web engine is pointed at that OpenH264, not the image's stub" on_box \
+            'p=$(pgrep -u intentic -f "^/usr/bin/intentic-desktop" | head -n 1) &&
+             tr "\0" "\n" < "/proc/$p/environ" | grep -Eq "^LD_LIBRARY_PATH=/var/lib/intentic-os/openh264(:|$)"'
+    else
+        skip "the app's web engine is pointed at that OpenH264, not the image's stub" "the app is not running"
+    fi
 else
     check "the server's kernel keeps its default preemption" on_box '! grep -q "preempt=" /proc/cmdline'
 fi

@@ -2,7 +2,7 @@
 # Fetches Cisco's OpenH264 onto this machine: the H.264 decoder the app's web engine shows a sandbox's browser through
 # (WebKitGTK's WebCodecs, by GStreamer's openh264 plugin). intentic-openh264.service says why the image carries only a
 # stub of it. The package comes from Fedora's openh264 repository, which Cisco serves, and must carry Fedora's signature
-# before its library goes to /var/lib/intentic-os/openh264, which the session puts ahead of the stub (session). Nothing
+# before its library goes to /var/lib/intentic-os/openh264, which kiosk-app puts ahead of the stub. Nothing
 # is fetched while the newest build the repository offers is here already.
 set -eu
 dir=/var/lib/intentic-os/openh264

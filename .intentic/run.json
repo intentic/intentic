@@ -36,7 +36,7 @@
         },
         {
             "name": "os",
-            "description": "Intentic OS from this checkout in a VM: builds the app's .rpm, ic and editor here, both editions on the computer; app opens checkout's editor (app.intentic.dev, real API). Rebuilds update in place via bootc, keeping pairing and login. Needs /dev/kvm and Docker.",
+            "description": "Intentic OS from this checkout in a VM: builds the app's .rpm, ic and editor here, both editions on the computer; app opens checkout's editor (app.intentic.dev, real API). Each run is a clean VM on this build: no pairing, login, sandbox or tab from an earlier run (OS_VIEW_KEEP=1 keeps them). Needs /dev/kvm and Docker.",
             "device": "z440",
             "build": "bash _tools/scripts/desktop/in-desktop-image.sh _tools/scripts/desktop/build-desktop.sh 0.0.0 --linux-only && pnpm turbo run build --filter=@intentic/web",
             "artifact": {
@@ -61,7 +61,7 @@
         },
         {
             "name": "os-stable",
-            "description": "Intentic OS as released (desktop edition, :stable from the registry) in a VM on the computer: its screen is that computer's screen in Devices, the log is its serial console, Stop powers it off. Needs /dev/kvm and Docker.",
+            "description": "Intentic OS as released (desktop edition, the newest :stable from the registry) in a clean VM on the computer: its screen is that computer's screen in Devices, the log is its serial console, Stop powers it off. Needs /dev/kvm and Docker.",
             "device": "z440",
             "artifact": {
                 "view-run.sh": "_hosts/os-image/view-run.sh",

@@ -21,8 +21,10 @@
 # throwaway root SSH key (never part of a released image), and the VM writes to an overlay on it, so what happens in
 # the VM (a pairing, a login) survives a down and an up. A different image (by its id) is taken in place: the VM boots
 # as it was, pulls the image with `bootc switch` from a registry beside it (only the layers it lacks) and reboots into
-# it, so the overlay stays; should that fail, the disk is made again. --fresh starts the overlay again, --rebuild the
-# disk too; --pull fetches the newest REF first.
+# it, so the overlay stays; should that fail, the disk is made again. --fresh starts a clean VM instead: nothing of an
+# earlier up, on REF from its first frame. Its overlay sits on clean.qcow2, a layer no person ever uses, which a changed
+# image is taken into first, in place, by a VM with no screen; only then does the VM with a screen boot. --rebuild
+# makes the disk again too; --pull fetches the newest REF first (the copy here, when that fails).
 # --web DIR serves an editor build (`_editor/web/dist`) as https://app.intentic.dev to the VM (view-web.py, in the runner,
 # under a certificate from a CA of its own kept in OUT/web-tls), and pin-web, once the VM answers SSH, makes the guest
 # resolve that name to it and trust that CA, then restarts the app: the app opens that editor, which still calls the
@@ -184,10 +186,15 @@ HEIGHT="${BASH_REMATCH[2]}"
 # A stop ends up here and now: a failed in-place update must not go on to make the disk because its VM was taken down.
 trap 'echo "view.sh: stopped" >&2; exit 143' INT TERM HUP
 
-# The image the VM boots, by id: the one its disk was made from, or the one an in-place update took its overlay to.
+# The image a clean VM starts on, by id: the one an update out of sight took clean.qcow2 to, else the disk's own.
+clean_image() {
+    if [ -e "$OUT/clean.qcow2" ] && [ -s "$OUT/clean.image-id" ]; then cat "$OUT/clean.image-id"
+    else cat "$OUT/qcow2/image-id" 2>/dev/null; fi
+}
+# The image the VM boots, by id: the one an in-place update took its overlay to, else the one it starts from.
 vm_image() {
     if [ -e "$OUT/overlay.qcow2" ] && [ -s "$OUT/overlay.image-id" ]; then cat "$OUT/overlay.image-id"
-    else cat "$OUT/qcow2/image-id" 2>/dev/null; fi
+    else clean_image; fi
 }
 
 # A VM already up on another build of the image (a run whose Stop never came) goes down to be updated in place.
@@ -206,13 +213,17 @@ fi
 forget_display
 
 if [ "$PULL" = 1 ] || ! "${ENGINE_CMD[@]}" image inspect "$IMAGE" >/dev/null 2>&1; then
-    "${ENGINE_CMD[@]}" pull "$IMAGE"
+    if ! "${ENGINE_CMD[@]}" pull "$IMAGE"; then
+        "${ENGINE_CMD[@]}" image inspect "$IMAGE" >/dev/null 2>&1 || die "could not pull $IMAGE"
+        echo "view.sh: could not pull $IMAGE; booting the copy this computer has"
+    fi
 fi
 IMAGE_ID="$("${ENGINE_CMD[@]}" image inspect -f '{{.Id}}' "$IMAGE")"
 
 make_disk() {
     echo "view.sh: making the VM's disk from $IMAGE ($IMAGE_ID)"
-    rm -f "$OUT/id_ed25519" "$OUT/id_ed25519.pub" "$OUT/overlay.qcow2" "$OUT/overlay.image-id" "$OUT/qcow2/image-id"
+    rm -f "$OUT/id_ed25519" "$OUT/id_ed25519.pub" "$OUT/overlay.qcow2" "$OUT/overlay.image-id" "$OUT/qcow2/image-id" \
+        "$OUT/clean.qcow2" "$OUT/clean.image-id"
     ssh-keygen -q -t ed25519 -N "" -C intentic-os-view -f "$OUT/id_ed25519"
     # Room for a sandbox's images once the machine is paired; the qcow2 only grows as it is written.
     cat > "$OUT/config.toml" <<EOF
@@ -228,8 +239,20 @@ EOF
     echo "$IMAGE_ID" > "$OUT/qcow2/image-id"
 }
 
-# start_vm [RUN OPTION...]: the runner container, with its X server and QEMU in it, booting the overlay; the options go
-# to its `run` (the registry's port, for an in-place update).
+# What start_vm boots: the overlay people use, with a screen, or (VM_HIDDEN=1, VM_DRIVE=clean.qcow2) the clean layer a
+# fresh overlay sits on, with none, while a changed image is taken into it.
+VM_DRIVE=overlay.qcow2
+VM_HIDDEN=0
+
+# The file a drive is made on when it does not exist yet: the overlay on the clean layer once there is one, else on the
+# disk, as the clean layer is.
+backing_of() {
+    if [ "$1" = overlay.qcow2 ] && [ -e "$OUT/clean.qcow2" ]; then echo clean.qcow2; else echo qcow2/disk.qcow2; fi
+}
+
+# start_vm [RUN OPTION...]: the runner container, with its X server and QEMU in it, booting VM_DRIVE; the options go
+# to its `run` (the registry's port, for an in-place update). With VM_HIDDEN=1 there is no X server and QEMU shows
+# nothing, so remoted finds no screen to stream: nobody sees or touches what boots.
 start_vm() {
     if ! "${ENGINE_CMD[@]}" image inspect "$RUNNER" >/dev/null 2>&1; then
         printf '%s' "$RUNNER_FILE" | "${ENGINE_CMD[@]}" build -t "$RUNNER" -
@@ -237,9 +260,9 @@ start_vm() {
 
     # The editor to serve, copied under OUT (the one folder the runner mounts), or none: a VM booted without --web serves
     # nothing, even one an earlier up served. The CA and the certificate are made once and kept, so a guest that already
-    # trusts the CA keeps trusting each run's server.
+    # trusts the CA keeps trusting each run's server. A VM with no screen has no app to open it.
     rm -rf "$OUT/web"
-    if [ -n "$WEB" ]; then
+    if [ -n "$WEB" ] && [ "$VM_HIDDEN" = 0 ]; then
         [ -s "$WEB/index.html" ] || die "--web $WEB has no index.html (an editor build, _editor/web/dist)"
         cp -a "$WEB" "$OUT/web"
         install -m 0755 "$HERE/view-web.py" "$OUT/view-web.py"
@@ -259,22 +282,36 @@ start_vm() {
     fi
 
     # A display number no X server on this computer holds: its socket and its lock file are both looked at, since a
-    # server in a container leaves its lock file in its own /tmp.
+    # server in a container leaves its lock file in its own /tmp. A VM with no screen takes none.
     mkdir -p /tmp/.X11-unix
     local display="" n
-    for n in $(seq 70 99); do
-        if [ ! -e "/tmp/.X11-unix/X$n" ] && [ ! -e "/tmp/.X$n-lock" ]; then display="$n"; break; fi
-    done
-    [ -n "$display" ] || die "no free X display between :70 and :99"
-    echo "$display" > "$OUT/display"
+    if [ "$VM_HIDDEN" = 0 ]; then
+        for n in $(seq 70 99); do
+            if [ ! -e "/tmp/.X11-unix/X$n" ] && [ ! -e "/tmp/.X$n-lock" ]; then display="$n"; break; fi
+        done
+        [ -n "$display" ] || die "no free X display between :70 and :99"
+        echo "$display" > "$OUT/display"
+    fi
 
     cat > "$OUT/inside.sh" <<'EOF'
 #!/bin/bash
 # Runs in the runner container: an X server sized to the VM's screen, and QEMU's window filling it. remoted reads
-# DISPLAY and XAUTHORITY from QEMU's environment, so both are exported before anything starts.
+# DISPLAY and XAUTHORITY from QEMU's environment, so both are exported before anything starts. DRIVE is what boots, made
+# on BACKING when it does not exist yet; with HIDDEN=1 QEMU alone runs, showing nothing (view.sh's start_vm says why).
 set -uo pipefail
 cd "$VIEW"
-[ -e overlay.qcow2 ] || qemu-img create -q -f qcow2 -b qcow2/disk.qcow2 -F qcow2 overlay.qcow2
+[ -e "$DRIVE" ] || qemu-img create -q -f qcow2 -b "$BACKING" -F qcow2 "$DRIVE"
+# The USB tablet gives absolute pointer positions, so a click in the editor and a click through the monitor land on the
+# pixel a shot shows.
+qemu=(qemu-system-x86_64 -name "Intentic OS" -enable-kvm -cpu host -m "$MEM" -smp "$CPUS"
+    -vga none -device "virtio-vga,edid=on,xres=$WIDTH,yres=$HEIGHT"
+    -device qemu-xhci -device usb-tablet
+    -device virtio-rng-pci
+    -drive "file=$DRIVE,if=virtio,format=qcow2,discard=unmap"
+    -nic user,model=virtio-net-pci,hostfwd=tcp:127.0.0.1:2222-:22
+    -serial "file:$SERIAL" -monitor none
+    -qmp unix:/tmp/qmp.sock,server=on,wait=off)
+[ "$HIDDEN" = 1 ] && exec "${qemu[@]}" -display none
 export DISPLAY=":$DISPLAY_NUM" XAUTHORITY="$VIEW/xauthority" GDK_BACKEND=x11 NO_AT_BRIDGE=1
 rm -f "$XAUTHORITY" "$XAUTHORITY.local"
 # The cookie under the wildcard family (ffff), not this container's hostname, so a client on the computer itself
@@ -300,18 +337,8 @@ for _ in $(seq 1 100); do [ -S "/tmp/.X11-unix/X$DISPLAY_NUM" ] && break; sleep 
 # The editor `up --web` copied here, as https://app.intentic.dev to the guest's 10.0.2.2 (view-web.py); outside `wait -n`
 # too, so a server that falls over leaves the VM running, and says why in web.log.
 [ -d web ] && (python3 view-web.py web web-tls >web.log 2>&1 &)
-# The USB tablet gives absolute pointer positions, so a click in the editor and a click through the monitor land on the
-# pixel a shot shows. grab-on-hover takes the keyboard while the pointer is over the window, which once the desktop is
-# up is always.
-qemu-system-x86_64 -name "Intentic OS" -enable-kvm -cpu host -m "$MEM" -smp "$CPUS" \
-    -vga none -device "virtio-vga,edid=on,xres=$WIDTH,yres=$HEIGHT" \
-    -device qemu-xhci -device usb-tablet \
-    -device virtio-rng-pci \
-    -drive file=overlay.qcow2,if=virtio,format=qcow2,discard=unmap \
-    -nic user,model=virtio-net-pci,hostfwd=tcp:127.0.0.1:2222-:22 \
-    -serial file:serial.log -monitor none \
-    -qmp unix:/tmp/qmp.sock,server=on,wait=off \
-    -display gtk,zoom-to-fit=off,show-menubar=off,show-tabs=off,grab-on-hover=on,window-close=off,gl=off &
+# grab-on-hover takes the keyboard while the pointer is over the window, which once the desktop is up is always.
+"${qemu[@]}" -display gtk,zoom-to-fit=off,show-menubar=off,show-tabs=off,grab-on-hover=on,window-close=off,gl=off &
 # Whichever ends first (QEMU on a power-off) takes the other with it, and the container stops; a stopped Xvfb removes
 # its socket.
 wait -n
@@ -325,6 +352,8 @@ EOF
     # shares this computer's IPC namespace. The X socket directory is the computer's, where remoted looks for it.
     "${ENGINE_CMD[@]}" run -d --name "$NAME" --device /dev/kvm --ipc=host "$@" \
         -e VIEW="$OUT" -e DISPLAY_NUM="$display" -e MEM="$MEM" -e CPUS="$CPUS" -e WIDTH="$WIDTH" -e HEIGHT="$HEIGHT" \
+        -e DRIVE="$VM_DRIVE" -e BACKING="$(backing_of "$VM_DRIVE")" -e HIDDEN="$VM_HIDDEN" \
+        -e SERIAL="$([ "$VM_HIDDEN" = 1 ] && echo clean-serial.log || echo serial.log)" \
         -v /tmp/.X11-unix:/tmp/.X11-unix -v "$OUT:$OUT" "$RUNNER" "$OUT/inside.sh" >/dev/null
 
     for _ in $(seq 1 30); do
@@ -333,7 +362,11 @@ EOF
         sleep 1
     done
     [ "$(qmp status 2>/dev/null)" = running ] || die "QEMU's monitor did not answer: ${ENGINE_CMD[*]} logs $NAME"
-    echo "view.sh: up, its window on display :$display (${WIDTH}x${HEIGHT})"
+    if [ "$VM_HIDDEN" = 1 ]; then
+        echo "view.sh: up with no screen, on the clean layer (serial console in $OUT/clean-serial.log)"
+    else
+        echo "view.sh: up, its window on display :$display (${WIDTH}x${HEIGHT})"
+    fi
 }
 
 # --- updating in place -----------------------------------------------------------------------------------------
@@ -376,14 +409,15 @@ vm_wait_ssh() {
     return 1
 }
 
-# A step that fails sets `why` and returns 1, and up makes the disk again instead. Called as a condition, so errexit is
-# off in here: every step that can fail is checked.
+# update_in_place ID_FILE: the VM up now takes IMAGE, and ID_FILE records it once it runs it. A step that fails sets
+# `why` and returns 1, and up makes the disk again instead. Called as a condition, so errexit is off in here: every step
+# that can fail is checked.
 update_in_place() {
     local start path vm_ref port push_ref boot staged booted args=()
     start="$(date +%s)"
     path="$(registry_path "$IMAGE")"
     vm_ref="$VM_REGISTRY/$path"
-    echo "view.sh: updating the VM in place to $IMAGE ($IMAGE_ID), keeping its disk and overlay"
+    echo "view.sh: updating $([ "$VM_HIDDEN" = 1 ] && echo "the clean layer" || echo "the VM") in place to $IMAGE ($IMAGE_ID), keeping its disk"
     port="$("${ENGINE_CMD[@]}" port "$NAME" 5000/tcp 2>/dev/null | head -n 1)"
     port="${port##*:}"
     [ -n "$port" ] || { why="the runner publishes no port for the registry"; return 1; }
@@ -441,20 +475,39 @@ EOF
         booted="$(vm_ssh "bootc status --json | jq -r '.status.booted.image.imageDigest // empty'" </dev/null)"
         [ "$booted" = "$staged" ] || { why="the VM booted ${booted:-no image bootc knows}, not $staged"; return 1; }
     fi
-    echo "$IMAGE_ID" > "$OUT/overlay.image-id"
+    echo "$IMAGE_ID" > "$1"
     echo "view.sh: updated in place in $(($(date +%s) - start))s: the VM runs $IMAGE ($booted)"
 }
 
-if [ "$FRESH" = 1 ]; then rm -f "$OUT/overlay.qcow2" "$OUT/overlay.image-id"; fi
+# A fresh VM is a new overlay; a clean layer whose update was cut short (no id recorded) runs no image anyone knows, and
+# is made again on the disk.
+if [ "$FRESH" = 1 ]; then
+    rm -f "$OUT/overlay.qcow2" "$OUT/overlay.image-id"
+    [ -e "$OUT/clean.qcow2" ] && [ ! -s "$OUT/clean.image-id" ] && rm -f "$OUT/clean.qcow2"
+fi
 UPDATED=0
 if [ "$REBUILD" = 1 ] || [ ! -s "$OUT/qcow2/disk.qcow2" ] || [ ! -s "$OUT/qcow2/image-id" ]; then
     make_disk
+    start_vm
+elif [ "$FRESH" = 1 ] && [ "$(clean_image)" != "$IMAGE_ID" ]; then
+    # The clean layer takes the image first, with no screen, so the VM a person sees runs IMAGE from its first frame and
+    # holds nothing of an earlier up; the registry's port is a free one on this computer's loopback.
+    echo "view.sh: the screen appears once the clean layer runs $IMAGE (an update out of sight, a few minutes)"
+    VM_DRIVE=clean.qcow2 VM_HIDDEN=1 start_vm -p 127.0.0.1::5000
+    trap '"${ENGINE_CMD[@]}" rm -f "$NAME-registry" >/dev/null 2>&1 || true' EXIT
+    VM_HIDDEN=1 update_in_place "$OUT/clean.image-id" || {
+        echo "view.sh: the in-place update failed ($why); making the VM's disk again instead"
+        make_disk_after=1
+    }
+    # Powered off cleanly either way: the overlay about to be made reads the clean layer as it is left.
+    bash "$0" down --out "$OUT" --name "$NAME" >/dev/null
+    [ "${make_disk_after:-0}" = 1 ] && make_disk
     start_vm
 elif [ "$(vm_image)" != "$IMAGE_ID" ]; then
     # The registry's port on this computer's loopback, a free one.
     start_vm -p 127.0.0.1::5000
     trap '"${ENGINE_CMD[@]}" rm -f "$NAME-registry" >/dev/null 2>&1 || true' EXIT
-    if update_in_place; then
+    if update_in_place "$OUT/overlay.image-id"; then
         UPDATED=1
     else
         echo "view.sh: the in-place update failed ($why); making the VM's disk again instead"
