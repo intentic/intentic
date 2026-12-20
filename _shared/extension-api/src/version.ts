@@ -315,4 +315,7 @@
 // `conditionWatchAxes` (a watch an agent armed on its own conversation) and `LOOP_AXES` (a loop), with their types,
 // computed from what each kind stores. The automations extension computed them itself until now. Additive: a new
 // subpath with no schema of its own, so the recorded surface grows `wireExports` by that one entry.
-export const extensionApiVersion = "2.84.0";
+// 2.85.0 (2026-12-20) adds optional `pressed: true` to `WorkspaceEventSchema` in
+// `@intentic/sandbox-contract/schemas/automations`: an `agent.landed` event records that an owner or maintainer pressed
+// Land. Additive; the automations wire schema digest moves.
+export const extensionApiVersion = "2.85.0";
