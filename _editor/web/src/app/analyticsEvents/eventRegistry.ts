@@ -1,3 +1,4 @@
+import { isEndpointProvider, isTrialProvider } from "@intentic/sandbox-contract/models/agent-catalog";
 import { z } from "zod";
 
 /* EVERY PRODUCT EVENT THE EDITOR SENDS, AND WHAT EACH MAY CARRY (2026-11-24). `track` (../analytics.ts) takes only a
@@ -15,6 +16,12 @@ const num = z.number().finite();
 // A code from a closed set this module does not own (a failure code, a provider id, a model name): letters, digits and
 // `_ - . :` only, so no spaces and no slashes, and short. Not a path, a sentence or an address.
 const token = z.string().max(64).regex(/^[\w.:-]*$/);
+// Which provider ran a turn. An endpoint's id carries a slash, which `token` refuses: the free trial is named, since it is
+// the product's own, and an endpoint of the person's own says only that it is one, its name being theirs.
+const agent = z
+    .string()
+    .transform((provider) => (isEndpointProvider(provider) && !isTrialProvider(provider) ? `endpoint` : provider))
+    .refine((provider) => isTrialProvider(provider) || token.safeParse(provider).success);
 // Words a call site scrubbed itself; the length is the event's own cap.
 const text = (max: number) => z.string().max(max);
 const flag = z.boolean();
@@ -30,7 +37,7 @@ const slowDownload = z.strictObject({ remainingSeconds: num.nullable(), ...downl
 export const ANALYTICS_EVENTS = {
     // Account milestones, once per account per browser (analytics.ts `once`).
     signed_up: z.strictObject({ method: z.enum([`google`, `email`]), $set_once: z.strictObject({ signed_up_at: token.optional() }) }),
-    first_turn_completed: z.strictObject({ agent: token, $set_once: z.strictObject({ first_turn_completed_at: token }) }),
+    first_turn_completed: z.strictObject({ agent, $set_once: z.strictObject({ first_turn_completed_at: token }) }),
 
     // Signing in.
     sandbox_signin_gate: z.strictObject({
@@ -85,10 +92,10 @@ export const ANALYTICS_EVENTS = {
     gpu_capability_blocked: z.strictObject({ hosted: flag }),
 
     // Conversations and turns.
-    message_sent: z.strictObject({ agent: token, queued: flag.optional(), scheduled: flag.optional() }),
-    message_edited: z.strictObject({ agent: token }),
-    conversation_forked: z.strictObject({ agent: token, files: token, whole: flag }),
-    turn_refused: z.strictObject({ via: z.enum([`door`, `held`]), agent: token, status: num.optional(), code: token.optional() }),
+    message_sent: z.strictObject({ agent, queued: flag.optional(), scheduled: flag.optional() }),
+    message_edited: z.strictObject({ agent }),
+    conversation_forked: z.strictObject({ agent, files: token, whole: flag }),
+    turn_refused: z.strictObject({ via: z.enum([`door`, `held`]), agent, status: num.optional(), code: token.optional() }),
     turn_failed: z.strictObject({ code: token, repeats: num }),
     way_out_shown: z.strictObject({ layer: token, recommended: token.optional(), repeats: num }),
     way_out_taken: z.strictObject({ way: token, recommended: flag, layer: token }),

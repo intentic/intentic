@@ -1,3 +1,4 @@
+import { endpointProvider, TRIAL_PROVIDER } from "@intentic/sandbox-contract/models/agent-catalog";
 import { ANALYTICS_EVENTS } from "./eventRegistry";
 import { BURST_LIMIT, BURST_WINDOW_MS, createBurstCap, validEvent } from "./validate";
 
@@ -51,6 +52,19 @@ describe(`validEvent`, () => {
             expect(validEvent(`sandbox_setup_failed`, { stage: `docker`, checks: `disk`, problem: `y`.repeat(601) })).toBeUndefined();
         });
         expect(validEvent(`turn_failed`, { code: `agent-domain-refused`, repeats: 2 })).toEqual({ code: `agent-domain-refused`, repeats: 2 });
+    });
+
+    // A slash is what tells an endpoint's id from a native provider's, and the plain code shape refuses one: every message
+    // and first turn on the free trial was dropped from 2026-11-25 until this, the funnel's own newcomers first of all.
+    it(`counts a turn on the free trial, and one on an endpoint of the person's own without its name`, () => {
+        const at = new Date(0).toISOString();
+        expect(validEvent(`message_sent`, { agent: TRIAL_PROVIDER, queued: false })).toEqual({ agent: TRIAL_PROVIDER, queued: false });
+        expect(validEvent(`first_turn_completed`, { agent: TRIAL_PROVIDER, $set_once: { first_turn_completed_at: at } })).toEqual({
+            agent: TRIAL_PROVIDER,
+            $set_once: { first_turn_completed_at: at },
+        });
+        expect(validEvent(`turn_refused`, { via: `door`, agent: endpointProvider(`acme gateway`) })).toEqual({ via: `door`, agent: `endpoint` });
+        expect(quietly(() => validEvent(`message_sent`, { agent: `src/secret/plan.ts` }))).toBeUndefined();
     });
 
     it(`keeps the milestones' own person properties`, () => {

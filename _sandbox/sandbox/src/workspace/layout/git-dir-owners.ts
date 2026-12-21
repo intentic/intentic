@@ -1,4 +1,4 @@
-import { cp, mkdir, readdir, rename, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, readdir, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { join, relative, resolve, sep } from "node:path";
 import { errnoCode, undefinedIfMissing } from "@intentic/base/errors";
 import { pathExists } from "@intentic/base/fs";
@@ -36,10 +36,18 @@ export interface GitDirPointer {
     readonly linked: boolean;
 }
 
+// Every spelling of gits/ a pointer can carry: the configured root, and what it resolves to. Git writes the resolved path
+// into the pointers it makes, and a cloud machine's /history is a link onto its volume (docker-entrypoint.sh): read by the
+// configured root alone, every repository there led somewhere else, and its git dir was reaped for good (2026-12-21).
+const gitsSpellings = async (historyRoot: string): Promise<string[]> => {
+    const resolved = await realpath(historyRoot).catch(undefinedIfMissing);
+    return [...new Set([gitsRoot(historyRoot), ...(resolved === undefined ? [] : [gitsRoot(resolved)])])];
+};
+
 // The entry a pointer target names, if it is one of the shapes git leaves under gits/; anything else (a dir outside
 // /history, a submodule's `modules/` dir) is not this module's to move.
-const entryOf = (historyRoot: string, target: string): { entry: string; linked: boolean } | undefined => {
-    const rel = relative(gitsRoot(historyRoot), target);
+const entryUnder = (gits: string, target: string): { entry: string; linked: boolean } | undefined => {
+    const rel = relative(gits, target);
     const parts = rel.split(sep);
     const [entry] = parts;
     if (entry === undefined || entry === "" || entry === ".." || entry === "root" || rel.startsWith(`..${sep}`)) {
@@ -63,10 +71,11 @@ const pointerTarget = async (checkout: string): Promise<string | undefined> => {
 
 // Every discovered checkout's pointer into /history/gits, whether or not its dir is there.
 const gitDirPointers = async (workspaceRoot: string, historyRoot: string, repos: readonly string[]): Promise<GitDirPointer[]> => {
+    const spellings = await gitsSpellings(historyRoot);
     const read = await Promise.all(
         repos.map(async (repo): Promise<GitDirPointer | undefined> => {
             const target = await pointerTarget(join(workspaceRoot, repo));
-            const named = target === undefined ? undefined : entryOf(historyRoot, target);
+            const named = target === undefined ? undefined : spellings.map((gits) => entryUnder(gits, target)).find((entry) => entry !== undefined);
             return named === undefined ? undefined : { repo, ...named };
         }),
     );

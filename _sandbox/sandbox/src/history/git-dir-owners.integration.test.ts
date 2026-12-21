@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
-import { cp, mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readdir, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -24,11 +24,18 @@ afterEach(async () => {
     }
 });
 
-const setup = async () => {
+const setup = async (cloud = false) => {
     const base = await mkdtemp(join(tmpdir(), "intentic-git-owners-"));
     tempDirs.push(base);
     const work = join(base, "work");
     const historyRoot = join(base, "history");
+    if (cloud) {
+        // A machine of ours keeps both roots on its volume and links them into place (docker-entrypoint.sh).
+        await mkdir(join(base, "data", "work"), { recursive: true });
+        await mkdir(join(base, "data", "history"), { recursive: true });
+        await symlink(join(base, "data", "work"), work);
+        await symlink(join(base, "data", "history"), historyRoot);
+    }
     await mkdir(join(historyRoot, "gits"), { recursive: true });
     const sh = async (cwd: string, ...args: string[]): Promise<string> => (await exec("git", ["-C", cwd, ...args])).stdout.trim();
     const makeRepo = async (name: string): Promise<string> => {
@@ -185,4 +192,29 @@ test("a new repository's name is freed of a git dir nothing uses, and refused wh
     await rm(first, { recursive: true, force: true });
     expect(await freeGitDirFor(deps, ["app-2"], "app")).toBe("app-2");
     expect(existsSync(repoGitDir(historyRoot, "app"))).toBe(true);
+});
+
+// Git writes the resolved path into the pointer, so on a cloud machine a repository leads to /data/history/gits/<name>
+// while the daemon's own root reads /history. Read as another repository's, the git dir went to the trash at the first
+// cycle and never came back: every cloud sandbox's starter site lost its git within a second of being made (2026-12-21).
+test("a repository keeps its git dir where the history root is a link", async () => {
+    const { historyRoot, makeRepo, origin, pointer, history } = await setup(true);
+    const dir = await makeRepo("site");
+    expect(await pointer(dir)).toContain(join("data", "history", "gits", "site"));
+
+    await history.snapshot("interval");
+    expect(existsSync(repoGitDir(historyRoot, "site"))).toBe(true);
+    expect(await origin(dir)).toBe("https://example.com/acme/app.git");
+    expect(await readdir(join(historyRoot, "trash")).catch(() => [])).toEqual([]);
+});
+
+test("a git dir an earlier release trashed behind a linked history root comes back", async () => {
+    const { historyRoot, makeRepo, origin, history } = await setup(true);
+    const dir = await makeRepo("site");
+    await mkdir(join(historyRoot, "trash"), { recursive: true });
+    await rename(repoGitDir(historyRoot, "site"), join(historyRoot, "trash", "site-1797861198774"));
+    expect(await origin(dir)).toContain("refused");
+
+    await history.snapshot("interval");
+    expect(await origin(dir)).toBe("https://example.com/acme/app.git");
 });
