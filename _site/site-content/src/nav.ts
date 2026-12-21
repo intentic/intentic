@@ -70,7 +70,7 @@ export const navEntries: NavEntry[] = [
         ],
         action: { label: "Try the demo workspace", href: DEMO_PATH },
     },
-    // Resources: four rows, in the order they are read. Guides and the blog are one row and one hub (/guides/); Community
+    // Resources: four rows, in the order they are read, each line short enough to stay on one line in the panel. Guides and the blog are one row and one hub (/guides/); Community
     // is the Discord mark beside the bar, and the facts page sits in the footer.
     {
         type: "menu",
@@ -83,14 +83,14 @@ export const navEntries: NavEntry[] = [
                     {
                         label: "Guides & blog",
                         href: guidesHref(""),
-                        description: "Answers about coding agents, and what we learned",
+                        description: "Answers about coding agents",
                         icon: "guides",
                         covers: [guidesHref(""), ...guidePages.map((page) => guidesHref(page.slug)), "/blog/"],
                     },
                     {
                         label: "Comparisons",
                         href: compareHref(""),
-                        description: "Cursor, Claude Code, Conductor, cloud agents",
+                        description: "Against Cursor, Claude Code",
                         icon: "compare",
                         covers: [compareHref(""), ...comparePages.map((page) => compareHref(page.slug))],
                     },
@@ -98,7 +98,7 @@ export const navEntries: NavEntry[] = [
                     {
                         label: "Benchmarks",
                         href: BENCHMARKS_PATH,
-                        description: "Measured against Claude Code and 13 ADEs",
+                        description: "Tokens and cost, measured",
                         icon: "benchmarks",
                     },
                     {
