@@ -22,9 +22,9 @@ const { canShip: canOperate } = useTier();
 const maintainersOnly = computed(() => accessWords({ kind: `tier`, floor: `maintainer` }).short);
 const channelLabel = (kind: string): string | undefined => CHANNELS.value.find((option) => option.value === kind)?.label;
 // The channel an engine follows, as a tag in Simple, where the picker is hidden. Only off Recommended: a choice the owner
-// made is worth seeing, the default is not. Image is left out, the source tag already says "from image".
+// made is worth seeing, the default is not.
 const followed = (kind: string): PickerOption<string> | undefined =>
-    kind === `blessed` || kind === `image` ? undefined : CHANNELS.value.find((option) => option.value === kind);
+    kind === `blessed` ? undefined : CHANNELS.value.find((option) => option.value === kind);
 // A version swap is a download and an install, and runs in the operations ledger (useEngines.ts): the row holding this
 // card keeps its mark while the reader is off reading something else, and an install that ends unwatched leaves a receipt.
 const {
@@ -122,19 +122,11 @@ const CHANNELS = computed((): readonly PickerOption<`blessed` | `latest` | `pinn
                 <template #title>
                     <span class="min-w-0 truncate text-xs">{{ engine.label }}</span>
                 </template>
-                <!-- The version, then where it came from and the channel it follows when that isn't Recommended: tags in the
-                     row's own line, so the name stands alone. -->
+                <!-- The version, then the channel it follows when that isn't Recommended. Where the binary came from (image or
+                     installed) is left out: it was the same tag on every row, and Advanced's revert button already tells. -->
                 <template #description>
                     <span v-if="engine.running.version" class="flex min-w-0 flex-wrap items-center gap-x-3">
                         <span class="font-mono">{{ engine.running.version }}</span>
-                        <StatusBadge
-                            v-if="engine.running.source === `store`"
-                            variant="neutral"
-                            icon="download"
-                            size="xs"
-                            :label="t(`sandbox.enginesCard.installed`)"
-                        />
-                        <StatusBadge v-else variant="neutral" icon="box" size="xs" :label="t(`sandbox.enginesCard.image`)" />
                         <StatusBadge
                             v-if="!advanced && followed(engine.channel.kind)"
                             variant="neutral"
