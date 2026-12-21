@@ -17422,17 +17422,8 @@
     "inbox": {
         "title": "Eingang",
         "all": "Alles",
-        "sources": "Quellen",
-        "openBoard": "{board} öffnen",
         "empty": "Nichts gefunden",
         "emptyLine": "Was deine Nutzer, die Forges, CI und PostHog finden, landet hier.",
-        "facet": {
-            "users": "Deine Nutzer",
-            "forge": "Issues & PRs",
-            "ci": "CI",
-            "posthog": "PostHog",
-            "sandboxes": "Andere Sandboxes"
-        },
         "move": {
             "you": "Du bist dran",
             "agent": "Ein Agent ist dran",

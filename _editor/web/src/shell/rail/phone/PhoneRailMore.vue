@@ -10,7 +10,8 @@ import { computed, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { useTier } from "../../../client/sandbox/useTier";
 import { useHeldDoor } from "../../../components/heldPlace";
-import { here, page, routeShows } from "../../../lib/routes/links";
+import { here, page } from "../../../lib/routes/links";
+import { tileShows } from "../tileShows";
 import { sandboxHubPath } from "../../../models/sandbox/sandboxNav";
 import { railPolicy } from "../../../workbench/views/registry";
 import ViewBadgeChip from "../../../workbench/views/ViewBadgeChip.vue";
@@ -32,7 +33,7 @@ const connects = useHeldDoor(`capabilities.list`);
 
 const trigger = ref<HTMLButtonElement | null>(null);
 const open = ref(false);
-const isHere = (to: string): boolean => routeShows(route, to);
+const isHere = (to: string): boolean => tileShows(route, to);
 
 // The sections that come and go, alphabetically: the permanent ones never leave the rail, so they have nothing to pin and
 // no row. A pinned one is listed too, the only place a phone, with no right-click, can take it off again; one on the

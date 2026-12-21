@@ -22,7 +22,9 @@ flowchart LR
 - **In the Inbox** (2026-12-19, extension API 2.81.0). The browser half registers its items as the host's forge findings
   (`src/inboxSource.ts`, `api.inbox`): whose move by the board's own rule (`src/owed.ts`), the agent on each and the
   board's agent press. A row opens this board on its repository with its item open (`?repo=&item=`); the board leaves
-  the rail for the Inbox's tile and is one glyph away at the Inbox's top. Left out of the Inbox: items closed from here,
+  the rail for the Inbox's tile and is one of the Inbox's places, in the column the host docks beside every page of the
+  Inbox, so the repository is picked in the header's corner (`RepoPicker`, `?repo=`, remembered), as on Pipelines,
+  rather than in a column of its own (until 2026-12-20). Left out of the Inbox: items closed from here,
   and pull requests in the `pipelines` lane, which the Inbox lists once, as CI. A host without an Inbox draws the
   board's own tile, as before. The agent tools (`items`, `item_brief`) are reached through the one `inbox` server
   (`contributes.tools.inbox`), not a server of their own.

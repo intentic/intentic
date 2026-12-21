@@ -17422,17 +17422,8 @@
     "inbox": {
         "title": "Skrzynka",
         "all": "Wszystko",
-        "sources": "Źródła",
-        "openBoard": "Otwórz {board}",
         "empty": "Nic nie znaleziono",
         "emptyLine": "Tu trafia to, co znajdą twoi użytkownicy, forge, CI i PostHog.",
-        "facet": {
-            "users": "Twoi użytkownicy",
-            "forge": "Issues i PR",
-            "ci": "CI",
-            "posthog": "PostHog",
-            "sandboxes": "Inne sandboxy"
-        },
         "move": {
             "you": "Twój ruch",
             "agent": "Agent się tym zajmuje",

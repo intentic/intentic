@@ -1,5 +1,5 @@
 import type { InboxFinding, InboxSource } from "@intentic/extension-api";
-import { facetTallies, inboxBadgeOf, inboxClaims, inboxRowsOf, inboxSources, registerInboxSource } from "./inboxSources";
+import { inboxBadgeOf, inboxClaims, inboxRowsOf, inboxSources, registerInboxSource } from "./inboxSources";
 
 const finding = (id: string, patch: Partial<InboxFinding> = {}): InboxFinding => ({ id, facet: `forge`, title: id, move: `you`, severity: `info`, ...patch });
 
@@ -53,23 +53,6 @@ it(`claims a source's view for the Inbox until it is disposed, and a second regi
     expect(inboxClaims(`pipelines`, `pipelines`)).toBe(true);
     second.dispose();
     expect(inboxClaims(`pipelines`, `pipelines`)).toBe(false);
-});
-
-it(`tallies each facet with anything in it, in the page's order, with what it owes and whether that is a breakage`, () => {
-    register(
-        `mixed`,
-        sourceOf(`mixed`, [
-            finding(`ci`, { facet: `ci`, severity: `danger` }),
-            finding(`user`, { facet: `users`, move: `agent` }),
-            finding(`pr`, { facet: `forge` }),
-            finding(`pr2`, { facet: `forge`, move: `others` }),
-        ]),
-    );
-    expect(facetTallies(inboxRowsOf(inboxSources()))).toEqual([
-        { facet: `users`, owed: 0, total: 1, danger: false },
-        { facet: `forge`, owed: 1, total: 2, danger: false },
-        { facet: `ci`, owed: 1, total: 1, danger: true },
-    ]);
 });
 
 it(`badges only the reader's move, toned by the worst of it, with the agents at work as its running mark`, () => {

@@ -9,6 +9,9 @@ import {
     Notice,
     type NoticeModel,
     NoticeStack,
+    type PickerOption,
+    RepoPicker,
+    type RepoPickerAll,
     RowGroup,
     SkeletonRows,
     SplitView,
@@ -20,7 +23,6 @@ import type { FixResume } from "@intentic/sandbox-contract/state/fix-attempt-pla
 import { computed, ref, watch } from "vue";
 import { host } from "./host";
 import { t } from "./i18n.js";
-import InboxRail, { type RepoScope } from "./InboxRail.vue";
 import ItemRow from "./ItemRow.vue";
 import { owedOf } from "./owed";
 import { pressingItem, pressNotices, pressWrite, watchPresses } from "./presses";
@@ -46,45 +48,37 @@ const canWrite = computed(() => api.sandbox.tier() === `owner` || api.sandbox.ti
 const repos = computed<readonly RepoState[]>(() => snapshot.value?.repos ?? []);
 const items = computed<readonly Item[]>(() => snapshot.value?.items ?? []);
 
-// ---- the rail ---------------------------------------------------------------------------------------------------------
+// ---- the repository ---------------------------------------------------------------------------------------------------
 
-const scopeOf = (key: string, label: string, icon: RepoScope[`icon`], held: readonly Item[], unread: boolean): RepoScope => ({
-    key,
-    label,
-    icon,
-    owed: held.filter((item) => owedOf(item) !== undefined).length,
-    open: held.filter((item) => item.lane !== `closed`).length,
-    trouble: unread || held.some((item) => owedOf(item) === `checks`),
-});
-const scopes = computed<RepoScope[]>(() =>
-    repos.value.map((repo) =>
-        scopeOf(
-            repo.repo,
-            repo.repo,
-            repo.host,
-            items.value.filter((item) => item.repo === repo.repo),
-            repo.problem !== undefined,
-        ),
-    ),
+// Every repository at once unless the address names one (`?repo=`), picked in the header's corner like every repo-scoped
+// view's (RepoPicker): the column beside the rail is the Inbox's, whose place this board is. Replaced not pushed, so Back
+// leaves the page; a repository unmapped since falls back to every one.
+const owedIn = (held: readonly Item[]): number => held.filter((item) => owedOf(item) !== undefined).length;
+const owedWords = (count: number): string | undefined => (count === 0 ? undefined : t(`badge.owed`, { count }, count));
+const repoOptions = computed<PickerOption[]>(() =>
+    repos.value.map((repo) => ({
+        value: repo.repo,
+        label: repo.repo,
+        icon: repo.host,
+        description: owedWords(owedIn(items.value.filter((item) => item.repo === repo.repo))),
+        mono: true,
+    })),
 );
-const allScope = computed(() => scopeOf(``, t(`rail.all`), `folder`, items.value, repos.value.some((repo) => repo.problem !== undefined)));
-
-// Replaced not pushed (Back leaves the page); falls back to every repository when the linked one is gone.
-const scope = computed<string>({
-    get: () => api.route.query()[`repo`] ?? ``,
-    set: (value) => api.route.setQuery({ repo: value === `` ? undefined : value }),
-});
-const railScope = computed<string>({
-    get: () => (scopes.value.some((entry) => entry.key === scope.value) ? scope.value : ``),
-    set: (value) => (scope.value = value),
+const everyRepo = computed<RepoPickerAll>(() => ({ description: owedWords(owedIn(items.value)) }));
+const scopeRepo = computed<string | undefined>({
+    get: () => {
+        const named = api.route.query()[`repo`];
+        return repos.value.some((repo) => repo.repo === named) ? named : undefined;
+    },
+    set: (value) => api.route.setQuery({ repo: value }),
 });
 const many = computed(() => repos.value.length > 1);
 
 // ---- the list ---------------------------------------------------------------------------------------------------------
 
-const inView = computed(() => (railScope.value === `` ? items.value : items.value.filter((item) => item.repo === railScope.value)));
+const inView = computed(() => (scopeRepo.value === undefined ? items.value : items.value.filter((item) => item.repo === scopeRepo.value)));
 // Every repository at once, and more than one: a group each, the one owing most first. Otherwise the sections.
-const byRepo = computed(() => many.value && railScope.value === ``);
+const byRepo = computed(() => many.value && scopeRepo.value === undefined);
 const groups = computed(() =>
     byRepo.value
         ? repoGroupsOf(
@@ -173,8 +167,9 @@ const connectLink = computed(() => appLink(api.href(connectPage), () => api.navi
 </script>
 
 <template>
-    <SplitView :title="t(`title`)" scroll="page" :scroll-key="railScope">
+    <SplitView :title="t(`title`)" scroll="page" :scroll-key="scopeRepo">
         <template #actions>
+            <RepoPicker v-if="many" v-model="scopeRepo" :repos="repoOptions" :all="everyRepo" memory="forge-inbox.repo" />
             <span v-if="readWords" class="text-xs text-muted tabular-nums">{{ readWords }}</span>
             <Button v-if="repos.length > 0" :label="t(`view.refresh`)" size="small" tier="quiet" :loading="refresh.isPending.value" @click="refresh.mutate()">
                 <template #icon><Icon name="refresh" class="text-2xs" /></template>
@@ -184,10 +179,6 @@ const connectLink = computed(() => appLink(api.href(connectPage), () => api.navi
         <template #strips>
             <NoticeStack :of="notices" />
             <Notice v-for="problem in problems" :key="problem.key" :tone="problem.tone">{{ problem.text }}</Notice>
-        </template>
-
-        <template v-if="many" #rail>
-            <InboxRail v-model="railScope" :all="allScope" :scopes="scopes" />
         </template>
 
         <template #detail>

@@ -219,7 +219,10 @@ flowchart LR
   its own declared views, `findings()` returns plain rows (facet, title, whose move it is, severity, the agent on it, the
   press that puts one on it), `open(id)` leads to that view or a side view on one, and `fix(id, press)` starts the agent
   with the run button's pick. Read `findings` off module state a `sandboxPoll` keeps, as a badge is. A registered
-  source's view leaves the rail for the Inbox's tile. Optional on `IntenticApi`: an older host has none, and an
+  source's view leaves the rail for the Inbox's tile and becomes one of the Inbox's places: drawn with `<SplitView>`,
+  it gets the Inbox's column (Everything and every source's board) where its own `#rail` would dock, and that `#rail`
+  folds above its body, so a board narrows in its header (`RepoPicker`) rather than an index. Optional on
+  `IntenticApi`: an older host has none, and an
   extension that feature-detects it keeps its own tile there ([session/inbox.ts](src/session/inbox.ts)). A finding is a problem; a
   decision waiting on a person's yes is not one.
 - `api.asks.register` (2.82.0) hands the host's one Asks page what a person owes this extension a decision on: a source

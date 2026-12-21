@@ -18,13 +18,6 @@
         "truncated": "{repo} has more open than one read lists: the least recently updated are left out.",
         "pressFailed": "That didn't go through."
     },
-    "rail": {
-        "all": "All repositories",
-        "repos": "Repositories",
-        "show": "Show",
-        "owed": "Waiting on you",
-        "open": "Open"
-    },
     "section": {
         "fix": "Needs a fix",
         "waiting": "Waiting on you",

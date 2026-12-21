@@ -1,9 +1,9 @@
-import type { Disposable, InboxFacet, InboxFinding, InboxSource, ViewBadge } from "@intentic/extension-api";
+import type { Disposable, InboxFinding, InboxSource, ViewBadge } from "@intentic/extension-api";
 import { shallowRef } from "vue";
 
 /* THE INBOX'S SOURCES (2026-12-19): what each extension handed `api.inbox.register`, and the one reading of them every
    surface shares, the Inbox page, its tile's badge and the rail that hides each source's own view. Pure but for the
-   registry, so the order rows take and the count the tile wears are tested here rather than in a component. */
+   registry, so the order rows take and the count the tile and each place wear are tested here rather than in a component. */
 
 export interface RegisteredInboxSource {
     // The extension's id, as views are owned (registry.ts).
@@ -30,10 +30,6 @@ export const inboxSources = (): readonly RegisteredInboxSource[] => registered.v
 
 /** Whether a view is a source's detail, reached from the Inbox's rows rather than a tile of its own. Reactive. */
 export const inboxClaims = (owner: string, view: string): boolean => registered.value.some((entry) => entry.owner === owner && entry.source.view === view);
-
-// The facets in the order the page lists them: what the owner's own users hit first, then the forges, CI, PostHog, and
-// what other sandboxes reported.
-export const INBOX_FACETS: readonly InboxFacet[] = [`users`, `forge`, `ci`, `posthog`, `sandboxes`];
 
 // Where a row's Fix press runs in the operations ledger, one run per row key under it: the row spins on its own run, the
 // page's strip says the newest refusal.
@@ -72,26 +68,6 @@ export const inboxRowsOf = (entries: readonly RegisteredInboxSource[]): InboxRow
                 SEVERITY_RANK[left.finding.severity] - SEVERITY_RANK[right.finding.severity] ||
                 (right.finding.since ?? 0) - (left.finding.since ?? 0),
         );
-
-export interface FacetTally {
-    readonly facet: InboxFacet;
-    // Whose move is the reader's.
-    readonly owed: number;
-    readonly total: number;
-    // Something the reader owes is a breakage nobody is on.
-    readonly danger: boolean;
-}
-
-/** Each facet that has anything in it, in the page's order, with what it owes the reader. */
-export const facetTallies = (rows: readonly InboxRow[]): FacetTally[] =>
-    INBOX_FACETS.flatMap((facet) => {
-        const held = rows.filter((row) => row.finding.facet === facet);
-        if (held.length === 0) {
-            return [];
-        }
-        const owed = held.filter((row) => row.finding.move === `you`);
-        return [{ facet, owed: owed.length, total: held.length, danger: owed.some((row) => row.finding.severity === `danger`) }];
-    });
 
 export interface InboxBadgeWords {
     readonly owed: (count: number) => string;

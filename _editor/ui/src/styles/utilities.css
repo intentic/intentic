@@ -910,6 +910,21 @@
         scale: 1;
         filter: none;
     }
+
+/* A column that mounts again with every page it stands beside (an area's places, splitArea.ts) holds counts that were on
+   screen a moment ago: while `.ui-badge-still` is on it they are simply there, and only a count that arrives after it is
+   taken off pops in. */
+    .ui-badge-still .ui-badge-enter-active {
+        transition: none;
+        will-change: auto;
+    }
+
+    .ui-badge-still .ui-badge-enter-from {
+        translate: 0 0;
+        scale: 1;
+        opacity: 1;
+        filter: none;
+    }
 }
 
 /* THE HOME VIEW'S TWO MOVES: a folder change slides the tiles a step in the direction travelled, and the quick-look card

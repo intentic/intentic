@@ -18,13 +18,6 @@
         "truncated": "In {repo} ist mehr offen, als ein Lesevorgang auflistet: die am längsten nicht aktualisierten fehlen.",
         "pressFailed": "Das hat nicht geklappt."
     },
-    "rail": {
-        "all": "Alle Repositories",
-        "repos": "Repositories",
-        "show": "Anzeigen",
-        "owed": "Wartet auf dich",
-        "open": "Offen"
-    },
     "section": {
         "fix": "Braucht einen Fix",
         "waiting": "Wartet auf dich",

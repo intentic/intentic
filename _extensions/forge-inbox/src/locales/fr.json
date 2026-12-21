@@ -18,13 +18,6 @@
         "truncated": "{repo} compte plus d'éléments ouverts qu'une lecture n'en liste : les moins récemment mis à jour sont omis.",
         "pressFailed": "Cela n'a pas abouti."
     },
-    "rail": {
-        "all": "Tous les dépôts",
-        "repos": "Dépôts",
-        "show": "Afficher",
-        "owed": "Vous attend",
-        "open": "Ouvert"
-    },
     "section": {
         "fix": "À corriger",
         "waiting": "Vous attend",

@@ -78,7 +78,8 @@ export interface InboxFixPress {
 // A source of findings: one extension's rows, and its own view as their detail.
 export interface InboxSource {
     // The id of one of this extension's own `contributes.views`: the view a row opens, which leaves the rail for the
-    // Inbox's tile, and is still opened by its address.
+    // Inbox's tile and is listed among the Inbox's places, and is still opened by its address. Drawn with <SplitView>, it
+    // gets the Inbox's column where its own index would dock, so it narrows in its header (RepoPicker) instead.
     readonly view: string;
     // Read inside the host's computed, as a view's badge is: cheap, pure, reading module state a poll keeps.
     readonly findings: () => readonly InboxFinding[];

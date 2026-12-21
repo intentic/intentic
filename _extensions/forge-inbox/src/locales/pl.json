@@ -18,13 +18,6 @@
         "truncated": "{repo} ma więcej otwartych, niż mieści jeden odczyt: pominięto te najdawniej aktualizowane.",
         "pressFailed": "Nie udało się."
     },
-    "rail": {
-        "all": "Wszystkie repozytoria",
-        "repos": "Repozytoria",
-        "show": "Pokaż",
-        "owed": "Czeka na ciebie",
-        "open": "Otwarte"
-    },
     "section": {
         "fix": "Do naprawy",
         "waiting": "Czeka na ciebie",

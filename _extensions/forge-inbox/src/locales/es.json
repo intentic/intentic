@@ -18,13 +18,6 @@
         "truncated": "{repo} tiene más abiertas de las que lista una lectura: faltan las actualizadas hace más tiempo.",
         "pressFailed": "No se pudo hacer."
     },
-    "rail": {
-        "all": "Todos los repositorios",
-        "repos": "Repositorios",
-        "show": "Mostrar",
-        "owed": "Te espera",
-        "open": "Abiertas"
-    },
     "section": {
         "fix": "Necesita un arreglo",
         "waiting": "Te espera",

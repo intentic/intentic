@@ -6,7 +6,7 @@ import { AnchoredOverlay, browserOwnsClick, type Tip, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
 import { RouterLink, useRoute } from "vue-router";
-import { routeShows } from "../../lib/routes/links";
+import { tileShows } from "./tileShows";
 import RailIcon from "./RailIcon.vue";
 import { useRailPins } from "./railPins";
 import type { SectionTile } from "./sectionTiles";
@@ -17,7 +17,7 @@ const { tiles } = defineProps<{ tiles: readonly SectionTile[] }>();
 const t = useT();
 const route = useRoute();
 const pins = useRailPins();
-const isNavActive = (to: string): boolean => routeShows(route, to);
+const isNavActive = (to: string): boolean => tileShows(route, to);
 
 // Every offRail section, as real links (so click behaviors work), sorted alphabetically rather than by
 // rail rank; each row can pin the section (railPins.ts). Never badges — anything with something to say is already on the rail.

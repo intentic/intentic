@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { useHomeCommand } from "./commands/useHomeCommand";
 import { masterRail, sandboxBeside } from "../models/home/masterRail";
-import { here, isPage, page, routeShows, sameScreen } from "../lib/routes/links";
+import { here, isPage, page, sameScreen } from "../lib/routes/links";
+import { tileShows } from "./rail/tileShows";
 import { useGettingStarted } from "../features/gettingStarted/useGettingStarted";
 import TourMark from "../features/tour/TourMark.vue";
 import type { MarkStep } from "../features/tour/tourMarks";
@@ -136,7 +137,7 @@ const connectionsLabel = computed(() =>
 );
 
 // By page, not active-class: a splat param (workspace/:path) drops it once set, and a tile is its page in any frame.
-const isNavActive = (to: string): boolean => routeShows(route, to);
+const isNavActive = (to: string): boolean => tileShows(route, to);
 
 // Opens the seeded starter site on a box's very first landing (browsersSurface.ts's once-only flag), waiting
 // for /panels to actually name it rather than a timer. Desktop only: a phone has one surface to give up. Only while the

@@ -17422,17 +17422,8 @@
     "inbox": {
         "title": "Boîte de réception",
         "all": "Tout",
-        "sources": "Sources",
-        "openBoard": "Ouvrir {board}",
         "empty": "Rien de trouvé",
         "emptyLine": "Ce que trouvent vos utilisateurs, les forges, la CI et PostHog arrive ici.",
-        "facet": {
-            "users": "Vos utilisateurs",
-            "forge": "Issues et PR",
-            "ci": "CI",
-            "posthog": "PostHog",
-            "sandboxes": "Autres sandboxes"
-        },
         "move": {
             "you": "À vous",
             "agent": "Un agent s'en occupe",

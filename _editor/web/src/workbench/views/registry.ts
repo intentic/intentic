@@ -99,7 +99,7 @@ export const MESSAGES_VIEW_ID = `messages`;
 export const RUN_VIEW_ID = `run`;
 // (2026-12-19) The problems found in the work, every source's in one list (features/inbox/): what the owner's users hit,
 // the forges' issues and pull requests, CI, PostHog, other sandboxes' reports. A built-in view; each source's own view
-// leaves the rail for it and opens from its rows.
+// leaves the rail for it and is one of its places, in the column beside the rail on every page of it (inboxArea.ts).
 export const INBOX_VIEW_ID = `inbox`;
 // (2026-12-19) Everything waiting on a person's answer, from every conversation and every place that asks, in one list
 // (features/asks/). A built-in view; the Approvals view it replaced on the rail is a source's board now, opened from it.

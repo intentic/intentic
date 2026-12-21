@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { allLoaded } from "@intentic/extension-api";
-import { Button, EmptyState } from "@intentic/ui";
+import { Button, EmptyState, provideSplitArea } from "@intentic/ui";
 import { extensionIdOf } from "@intentic/extension-manifest";
 import { computed, ref, watch, watchEffect } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
@@ -12,6 +12,8 @@ import { extensionsLoaded } from "../../workbench/views/extensionStatuses";
 import ExtensionView from "../../core-views/ExtensionView.vue";
 import { useT } from "@intentic/ui/i18n";
 import { here, page, routeSegment } from "../../lib/routes/links";
+import { splitAreaOf } from "../../workbench/area/areaPlaces";
+import { useInboxPlaces } from "../inbox/inboxArea";
 
 const t = useT();
 
@@ -27,6 +29,10 @@ const ext = computed(() => String(route.params[`ext`]));
 // A singleton view links to /ext/<id> with no key segment (extensionPath drops the redundant key === id); resolve the
 // absent segment back to the view id, the same value the builder collapsed.
 const key = computed(() => (route.params[`key`] ? String(route.params[`key`]) : ext.value));
+
+// The area this view is a page of (the Inbox and its sources' boards), docked beside the rail by the view's <SplitView> on
+// every one of its pages alike (workbench/area/).
+provideSplitArea(splitAreaOf(useInboxPlaces(() => ({ view: ext.value, key: key.value }))));
 
 const disabledOwner = computed(() =>
     extensions.value.find((extension) => !extension.enabled && (extension.manifest.contributes?.views ?? []).some((view) => view.id === ext.value)),

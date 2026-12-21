@@ -17422,17 +17422,8 @@
     "inbox": {
         "title": "Bandeja",
         "all": "Todo",
-        "sources": "Fuentes",
-        "openBoard": "Abrir {board}",
         "empty": "Nada encontrado",
         "emptyLine": "Lo que encuentran tus usuarios, las forjas, la CI y PostHog llega aquí.",
-        "facet": {
-            "users": "Tus usuarios",
-            "forge": "Issues y PRs",
-            "ci": "CI",
-            "posthog": "PostHog",
-            "sandboxes": "Otros sandboxes"
-        },
         "move": {
             "you": "Te toca",
             "agent": "Un agente se ocupa",

@@ -2,7 +2,7 @@
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { RouterLink, useRoute } from "vue-router";
-import { routeShows } from "../lib/routes/links";
+import { tileShows } from "./rail/tileShows";
 import { useTier } from "../client/sandbox/useTier";
 import TileMark from "../components/TileMark.vue";
 import GettingStartedRing from "../features/gettingStarted/GettingStartedRing.vue";
@@ -48,7 +48,7 @@ const route = useRoute();
 const { isGuest } = useTier();
 
 // The Hub's path carries its tab, so the page is what lights it, below it included, in whichever frame.
-const isNavActive = (to: string): boolean => routeShows(route, to);
+const isNavActive = (to: string): boolean => tileShows(route, to);
 
 // Agents, the Workspace, Devices and every rail extension, less what the desktop's rail would keep behind More too.
 const { tiles } = useSectionTiles();

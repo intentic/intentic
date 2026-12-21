@@ -9,6 +9,7 @@ import { useNarrow } from "../../composables/useNarrow.js";
 import { useScrollReset } from "../../composables/useScrollReset.js";
 import { useScrollportHeight } from "../../composables/useScrollportHeight.js";
 import { provideCompact } from "./splitView.js";
+import { provideSplitArea, useSplitArea } from "./splitArea.js";
 
 const {
     mobile: mobileMode = `collapse`,
@@ -39,6 +40,12 @@ const slots = useSlots();
 // The docked index's head draws its own way back, at a column's size rather than PageHeader's.
 const back = usePageBack();
 
+// The area this page is one of, when its host published one (splitArea.ts): its places take the docked column, and the
+// page's own name moves over its body. Taken here and withheld from everything below, so a split drawn inside the page
+// cannot dock the area a second time.
+const area = useSplitArea();
+provideSplitArea(computed(() => undefined));
+
 // One width for all screens, not a per-caller scale: 17rem fits a package path in the index's 13px mono (the
 // documentation's `_sandbox/privacy-detect`) beside its mark; anything longer truncates.
 const RAIL = `w-68`;
@@ -59,17 +66,20 @@ useScrollReset(root, () => (scroll === `page` ? scrollKey : undefined));
 // third of the screen between the app's icon rail and the index it opens (the second level of the same navigation)
 // and moved the index sideways whenever the pane changed width. Only the body has lines to read, so only it is capped.
 // Without a rail there is nothing to dock: the page stays the centred one every screen without an index is.
-const hasRail = computed(() => slots[`rail`] !== undefined || slots[`compact`] !== undefined);
-const docked = computed(() => !narrow.value && slots[`rail`] !== undefined);
+const ownRail = computed(() => slots[`rail`] !== undefined || slots[`compact`] !== undefined);
+const docked = computed(() => !narrow.value && (slots[`rail`] !== undefined || area.value !== undefined));
+// In an area the column is the area's: the page's own index folds above its body, as a narrow pane folds it.
+const ownRailFolded = computed(() => ownRail.value && (narrow.value || area.value !== undefined));
 
 // Two folded arrangements, below the docked one:
 // - folded collapse: rail above detail, full width, both on screen (unless #compact overrides it)
 // - folded swap: exactly one of them, since going into the document is the point
-const showRail = computed(() => narrow.value && hasRail.value && (mobileMode === `collapse` || !detailOpen));
+const showRail = computed(() => ownRailFolded.value && (mobileMode === `collapse` || !detailOpen));
 const showDetail = computed(() => !narrow.value || mobileMode === `collapse` || detailOpen);
 
-// What the rail is told, so a rail that has a compact form of its own changes at the same width the shell does.
-provideCompact(narrow);
+// What the rail is told, so a rail that has a compact form of its own changes at the same width the shell does, and takes
+// it wherever it folds above the body (an area's page, splitArea.ts).
+provideCompact(computed(() => narrow.value || ownRailFolded.value));
 
 // A docked rail in `page` mode sticks to the top of the box the page scrolls in, and is exactly as tall as what shows
 // of it, so its own rows scroll inside. Its edge runs the pane's full height by CSS alone (`min-h-full` on the root):
@@ -118,11 +128,14 @@ const hasDescription = computed(() => description !== undefined && description !
                         >
                             <Icon name="arrow-left" />
                         </button>
-                        <h1 class="min-w-0 flex-1 truncate text-lg leading-tight font-semibold tracking-tight">{{ title }}</h1>
-                        <slot name="info" />
+                        <h1 v-if="area === undefined" class="min-w-0 flex-1 truncate text-lg leading-tight font-semibold tracking-tight">{{ title }}</h1>
+                        <!-- An area's name heads its places; the page's own name is the body's (below), so it is not the page's h1. -->
+                        <p v-else class="min-w-0 flex-1 truncate text-lg leading-tight font-semibold tracking-tight">{{ area.title }}</p>
+                        <slot v-if="area === undefined" name="info" />
                     </header>
                     <div class="flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto pb-(--ui-page-padding) pl-4 pr-2 pt-3">
-                        <slot name="rail" />
+                        <component :is="area.index" v-if="area !== undefined" />
+                        <slot v-else name="rail" />
                     </div>
                 </div>
             </div>
@@ -136,8 +149,13 @@ const hasDescription = computed(() => description !== undefined && description !
                     <!-- What the title row carries besides the title, whose name heads the index: a sentence about what is
                          shown, and the view's controls in the top-right corner every view keeps them in (PageHeader.vue), over
                          the body they act on, as far above it as PageHeader stands. -->
+                    <!-- In an area the column names the area, so the page names itself here, as an undocked page does. -->
+                    <PageHeader v-if="area !== undefined" :title="title" :description="description">
+                        <template v-if="$slots[`info`]" #info><slot name="info" /></template>
+                        <template v-if="$slots[`actions`]" #actions><slot name="actions" /></template>
+                    </PageHeader>
                     <header
-                        v-if="hasDescription || $slots[`actions`]"
+                        v-else-if="hasDescription || $slots[`actions`]"
                         class="ui-page-header mb-6 flex min-h-8 shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2"
                     >
                         <p v-if="hasDescription" class="min-w-0 max-w-read flex-auto text-sm text-muted">{{ description }}</p>
@@ -147,6 +165,11 @@ const hasDescription = computed(() => description !== undefined && description !
                     </header>
                     <!-- `empty:hidden`: a strip whose notices are all absent right now keeps no margin over the body. -->
                     <div v-if="$slots[`strips`]" class="mb-4 flex shrink-0 flex-col gap-3 empty:hidden"><slot name="strips" /></div>
+                    <!-- The page's own index, folded above its body: the column beside the rail is the area's. -->
+                    <div v-if="showRail" class="mb-4 flex min-w-0 shrink-0 flex-col">
+                        <slot v-if="$slots[`compact`]" name="compact" />
+                        <slot v-else name="rail" />
+                    </div>
                     <slot name="detail" :compact="false" />
                 </div>
             </div>
@@ -157,10 +180,13 @@ const hasDescription = computed(() => description !== undefined && description !
              its page: desktop and phone alike, and a view drawing PageHeader itself alike. With panes, the page is the height
              its container gives it, and nothing past it: no column of its own to fill. -->
         <Page v-if="!docked" :width="width" class="flex flex-col" :class="scroll === `panes` ? `min-h-0 flex-1 overflow-hidden` : ``">
-            <PageHeader :title="title" :description="description">
+            <!-- In an area, a pane too narrow for its column is headed as a hub's is: the area's name, then its places folded
+                 to the open one on a single control (the area's `compact`), which names the page. -->
+            <PageHeader :title="area?.title ?? title" :description="description">
                 <template v-if="$slots[`info`]" #info><slot name="info" /></template>
                 <template v-if="$slots[`actions`]" #actions><slot name="actions" /></template>
             </PageHeader>
+            <div v-if="area !== undefined" class="mb-4 flex min-w-0 shrink-0"><component :is="area.compact" /></div>
 
             <!-- Screen-wide banners (error, live run, draft), above the split so they're never inside the pane they describe.
                  Gone, margin and all, while none of them is showing (`empty:hidden`: Vue leaves only comments behind). -->

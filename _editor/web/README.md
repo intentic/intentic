@@ -209,10 +209,14 @@ flowchart LR
 - **Inbox.** One rail destination for every problem found in the work (`features/inbox/`, a core rail view in
   `core-views/coreViews.ts`, 2026-12-19): the sources extensions register with `api.inbox` (the forges' issues and pull
   requests, CI, PostHog, the owner's users' bug reports and other sandboxes'), drawn in one row grammar (`InboxRow.vue`:
-  the source's glyph in its severity's ink, whose move, the agent's chip, the run button), grouped by whose move it is
-  and narrowed by source (`?source=`). Its tile counts what is the owner's move, toned by the worst of it, with agents at
-  work as the running mark (`inboxSources.ts`, tested). A row opens its source's own view; a registered source's view
-  leaves the rail (`sectionTiles.ts`) and is a glyph at the Inbox's top. One press per page is bright, the topmost
+  the source's glyph in its severity's ink, whose move, the agent's chip, the run button), grouped by whose move it is.
+  Its tile counts what is the owner's move, toned by the worst of it, with agents at work as the running mark
+  (`inboxSources.ts`, tested). The Inbox is an area (2026-12-20, `inboxArea.ts`, tested): the column beside the rail
+  lists Everything, then each source's own board with what it owes, on the Inbox and on every board alike, the open one
+  picked (`workbench/area/`, docked by the kit's `SplitView` through `provideSplitArea` in `ExtensionHost.vue`). A
+  registered source's view leaves the rail (`sectionTiles.ts`), and the Inbox's tile stays lit on it
+  (`shell/rail/tileShows.ts`, as the Asks tile does on its sources' boards). A board narrows in its header (a
+  repository), never in a second column. A row opens its source's board on it. One press per page is bright, the topmost
   trouble nobody is on. A press runs in the operations ledger (`inbox/fix/<row>`), so it outlives the row and the page;
   a refusal shows on the page's strip, or as a receipt when nobody is watching. Asks (waiting for a person's yes) are
   not drawn here.
@@ -228,7 +232,7 @@ flowchart LR
   (`sectionTiles.ts`) counts only what no other tile counts: a conversation's waits stay on the Agents tile, so access
   requests and waiting extensions left the sandbox chip for it (docs/architecture/needs.md, "Asks"). A registered
   source's view leaves the rail and is a glyph at the page's top, beside the standing answers (Guardrails exceptions,
-  Access ▸ Allowed).
+  Access ▸ Allowed); the Asks tile stays lit on it (`shell/rail/tileShows.ts`).
 - **Messages.** A page of its own on the rail, `/messages/<contact>` (`features/messages/`),
   drawn as a messenger: its tile (`sectionTiles.ts`, always on the rail) is badged with unread threads, waiting contact
   requests and contact tasks waiting for an Allow; the contacts are the split's index, the most recently active first, and

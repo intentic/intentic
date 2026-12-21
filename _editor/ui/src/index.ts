@@ -365,6 +365,9 @@ export { FRESHNESS_SCOPE, type ReadFreshness, reportFreshness } from "./componen
 export { default as SplitView } from "./components/layout/SplitView.vue";
 // Whether the screen has folded its index above its body; lets a rail match the shell's compact-width breakpoint.
 export { useCompact } from "./components/layout/splitView.js";
+// The area a page is one of (the Inbox and its sources' boards): its places docked in every page's column, published by
+// the host around the area's pages.
+export { provideSplitArea, type SplitArea, useSplitArea } from "./components/layout/splitArea.js";
 export { default as Meter, type MeterTone } from "./components/charts/Meter.vue";
 export { default as StatStrip } from "./components/charts/StatStrip.vue";
 // The one tag (a state, a verdict, a source): no box, the tone's glyph and quiet words; `loud` is a plate, for what asks

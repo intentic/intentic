@@ -57,8 +57,8 @@ flowchart LR
   tile's own rule (`src/attention/attention.ts`, which now hands each breakage over whole: the fix agent speaking for it
   and its newest failed run) for whose move it is. A row opens that run's graph in the side panel (the run side view),
   or the board on its repository once the run has left the board's window; its press is the board's Fix on that run. The
-  board leaves the rail for the Inbox's tile, one glyph away at the Inbox's top; a host without an Inbox draws its own
-  tile.
+  board leaves the rail for the Inbox's tile and is one of the Inbox's places, in the column the host docks beside it
+  (2026-12-20); a host without an Inbox draws its own tile.
 - Its manifest offers the "Fix failing CI" automation template (2026-11-26, from the sandbox's own catalogue): an agent
   woken by the core `ci` source the moment a branch that was passing breaks, for any repository, not only main.
 - Its manifest declares the **Pipeline fixes** job (`contributes.modelRoles`, `pipeline-fix`, suggested High;
