@@ -564,6 +564,7 @@
 
 /* THE WINDOW: every screenshot on the site, in the app's own window shape: rounded, lit, and dropped deep. */
     .window {
+        --window-rail: 0.625rem;
         position: relative;
         overflow: hidden;
         border-radius: var(--radius-xl);
@@ -574,25 +575,11 @@
     a.window:hover {
         box-shadow: var(--ui-lip-bright), var(--ui-edge), var(--ui-drop-lg);
     }
-/* The window's title strip, where the route the shot was taken on is set. */
+/* The window's title strip: a thin bare band and a hairline, nothing written on it. */
     .window-rail {
-        display: flex;
-        align-items: center;
-        justify-content: flex-end;
-        min-height: 1.75rem;
-        padding: 0 1rem;
+        height: var(--window-rail);
         border-bottom: 1px solid var(--ui-edge-line);
         background: var(--role-rail-fill);
-    }
-/* Where the shot was taken. */
-    .window-address {
-        overflow: hidden;
-        font-family: var(--font-mono);
-        font-size: var(--text-2xs);
-        line-height: 1;
-        color: var(--color-subtle);
-        text-overflow: ellipsis;
-        white-space: nowrap;
     }
     .window-full {
         display: block;

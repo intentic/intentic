@@ -63,9 +63,7 @@ body { font-family: "Public Sans", sans-serif; color: var(--ink); -webkit-font-s
 .finial { position: absolute; top: 0; left: 50%; width: 30px; height: 30px; transform: translate(-50%, -58%); z-index: 4;
   filter: drop-shadow(0 0 10px rgba(224, 123, 39, 0.45)); }
 .win { position: relative; background: var(--window); border: 1px solid var(--line-strong); box-shadow: var(--shadow); }
-.win .rail { height: var(--corner, 26px); border-bottom: 1px solid var(--line); background: var(--rail);
-  display: flex; align-items: center; justify-content: flex-end; padding: 0 34px; }
-.win .addr { font: 400 9.5px/1 "JetBrains Mono", monospace; color: var(--subtle); }
+.win .rail { height: 10px; border-bottom: 1px solid var(--line); background: var(--rail); }
 .win .view { position: relative; overflow: hidden; }
 .win .view img { display: block; }
 .win .view.fade::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 70px;
@@ -88,16 +86,16 @@ const phoneShot = async (rawDir, name, look, width) =>
     phoneFrame({ src: img(rawDir, name, look), width, ...(await edge(rawFile(rawDir, name, look))) });
 
 /**
- * A screenshot in the site's window: hairline, turned corners, a ledge naming where it was taken. `source` is the
+ * A screenshot in the site's window: hairline, turned corners, a thin bare rail. `source` is the
  * capture's CSS size; `area` (CSS pixels of the capture) keeps only that part of it, so a frame can close in on what
  * the paragraph beside it is about.
  */
-export const windowFrame = ({ src, label, width, source, area, fade = false, finial = false }) => {
+export const windowFrame = ({ src, width, source, area, fade = false, finial = false }) => {
     const { x = 0, y = 0, w = source.width, h = source.height } = area ?? {};
     const scale = width / w;
     return `<div class="win" style="width:${width}px">
         ${corners()}${finial ? `<span class="finial lotus">${LOTUS}</span>` : ""}
-        <div class="rail">${label ? `<span class="addr">${label}</span>` : ""}</div>
+        <div class="rail"></div>
         <div class="view${fade ? " fade" : ""}" style="height:${Math.round(h * scale)}px"><img src="${src}" style="width:${Math.round(source.width * scale)}px; margin:${-Math.round(y * scale)}px 0 0 ${-Math.round(x * scale)}px"></div>
     </div>`;
 };
@@ -116,23 +114,22 @@ const edge = async (file) => {
     return { top: `rgb(${r} ${g} ${b})`, ink: light ? "#1d1611" : "#f3ead9" };
 };
 
-// Every framed screenshot: the raw capture's name, its CSS size, the ledge label and how much of it to keep.
+// Every framed screenshot: the raw capture's name, its CSS size and how much of it to keep.
 const FEATURES = [
     // The whole window: the board's cards end above its foot, and the wallpaper under them is the picture's air.
-    { name: "board", source: { width: 1280, height: 800 }, label: "acme-shop · /agents" },
-    { name: "plan", source: { width: 1280, height: 760 }, label: "acme-shop · /chat" },
-    { name: "review", source: { width: 1440, height: 800 }, label: "acme-shop · /agents/soft-deletes" },
+    { name: "board", source: { width: 1280, height: 800 } },
+    { name: "plan", source: { width: 1280, height: 760 } },
+    { name: "review", source: { width: 1440, height: 800 } },
     // The meters, without the settings column beside them.
     {
         name: "usage",
         source: { width: 1400, height: 1180 },
-        label: "acme-shop · /sandbox/usage",
         area: { x: 392, y: 62, w: 1008, h: 880 },
         fade: true,
     },
     // The catalogue without the rail, down to the end of its Communication shelf: every shelf above it whole.
-    { name: "capabilities", source: { width: 1280, height: 860 }, label: "acme-shop · /capabilities", area: { x: 56, y: 0, w: 1224, h: 762 } },
-    { name: "automations", source: { width: 1120, height: 700 }, label: "acme-shop · /ext/automations", area: { h: 640 }, fade: true },
+    { name: "capabilities", source: { width: 1280, height: 860 }, area: { x: 56, y: 0, w: 1224, h: 762 } },
+    { name: "automations", source: { width: 1120, height: 700 }, area: { h: 640 }, fade: true },
 ];
 
 const page = (look, body, extraCss = "") =>
@@ -159,7 +156,7 @@ const SCENES = [
               .hero .app { position: absolute; left: 52px; top: 70px; z-index: 1; }
               .hero .hand { position: absolute; right: 54px; top: 120px; z-index: 2; }`;
             const body = `<div class="hero"><div class="plate"></div><div class="halo"></div>
-                <div class="app">${windowFrame({ src: img(rawDir, "hero-app", look), label: "acme-shop.intentic.dev · /agents", width: 912, source: { width: 1280, height: 800 }, finial: true })}</div>
+                <div class="app">${windowFrame({ src: img(rawDir, "hero-app", look), width: 912, source: { width: 1280, height: 800 }, finial: true })}</div>
                 <div class="hand">${await phoneShot(rawDir, "hero-phone", look, 236)}</div></div>`;
             return { html: page(look, body, css), selector: ".hero" };
         },
@@ -187,7 +184,7 @@ const SCENES = [
             const body = `<div class="card"><div class="plate"></div><div class="veil"></div>
                 <div class="words"><div class="brand"><span class="lotus">${LOTUS}</span>intentic</div><div class="line">${line}</div>
                 <div class="sub">The open-source workspace for coding agents, on your own machine.</div></div>
-                <div class="shot">${windowFrame({ src: img(rawDir, "hero-app", look), label: "acme-shop · /agents", width: 900, source: { width: 1280, height: 800 }, finial: true })}</div></div>`;
+                <div class="shot">${windowFrame({ src: img(rawDir, "hero-app", look), width: 900, source: { width: 1280, height: 800 }, finial: true })}</div></div>`;
             return { html: page(look, body, css), selector: ".card" };
         },
     },

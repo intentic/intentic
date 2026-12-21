@@ -18,14 +18,18 @@ const HIDE = `
 *::-webkit-scrollbar { display: none !important; }
 `;
 
-// Large text and the chat docked to the rail (so the board gets the window's whole width) unless a shot says otherwise.
-const ROOMY = { "ui-text-size": "large", "ui-chat-home": "rail" };
+// Large text and the chat folded into its bookmark (so the board gets the window's whole width) unless a shot says otherwise.
+const ROOMY = { "ui-text-size": "large", "ui-chat-tucked": "1" };
+// The plan parked in the chat's dock, waiting for a yes.
+const PLAN_WAITING = 'button:has-text("Keep planning")';
 
 // Every picture is of the demo's `showcase` recording served QUIET, the same afternoon the site's screenshots show
 // (_tools/e2e/shots/capture.mts): seven agents, one asking for you, three at work, three done, and none of the busy
 // moment's marks (a cooling cache, a teammate's reactions, a key an agent is waiting for, a failing pipeline). The
 // README was shot of the loud `full` recording, and every picture of it read as a dashboard of alarms.
 const SHOWCASE = "showcase";
+// The Connections page opens on what is connected; the whole catalogue is its "All" category.
+const CATALOGUE = "/s/demo/connections?category=all";
 // The connector extensions, for the one picture of the catalogue; no other extension's icon joins the rail.
 const CONNECTORS = ["intentic.connectors", "intentic.discord", "intentic.slack"];
 
@@ -37,20 +41,21 @@ export const SHOTS = [
         name: "hero-app",
         path: "/agents",
         openFirst: "/agents/cnv_checkout_stripe",
-        waitFor: "text=Plan waiting for your approval",
+        waitFor: PLAN_WAITING,
         viewport: { width: 1280, height: 800 },
-        storage: { "ui-text-size": "default", "ui-chat-home": "side", "ui-chat-width": "400" },
+        storage: { "ui-text-size": "default", "ui-chat-tucked": "0", "ui-chat-width": "400" },
     },
     { name: "hero-phone", path: "/agents", openFirst: "/agents/cnv_checkout_stripe", waitFor: "text=ATTENTION", phone: true },
     // The whole fleet across three lanes: Opus, Sonnet, Haiku and Codex at work, a run started from Discord, a teammate.
     { name: "board", path: "/agents", openFirst: "/agents/cnv_checkout_stripe", waitFor: "text=ATTENTION", viewport: { width: 1280, height: 800 } },
-    // The chat on its own page: the plan the agent wrote, and the bar that asks for a yes.
+    // The chat drawn over the page: the plan the agent wrote, and the bar that asks for a yes.
     {
         name: "plan",
-        path: "/chat",
+        path: "/agents",
         openFirst: "/agents/cnv_checkout_stripe",
-        waitFor: "text=Plan waiting for your approval",
+        waitFor: PLAN_WAITING,
         viewport: { width: 1280, height: 760 },
+        storage: { "ui-chat-tucked": "0", "ui-chat-filled": "1" },
     },
     // A finished run waiting to land: its branch, its files, the diff and the agent's own account of the work.
     // Wide enough that the review keeps its file list beside the diff (narrower, it folds the list into a menu), open on
@@ -62,19 +67,19 @@ export const SHOTS = [
         waitFor: "text=held on",
         click: ['div[class~="group/file"] button:has-text("users.ts")'],
         viewport: { width: 1440, height: 800 },
-        storage: { "ui-chat-home": "side", "ui-chat-width": "420" },
+        storage: { "ui-text-size": "default", "ui-chat-tucked": "0", "ui-chat-width": "420" },
     },
     { name: "phone-board", path: "/agents", openFirst: "/agents/cnv_checkout_stripe", waitFor: "text=ATTENTION", phone: true },
     { name: "phone-review", path: "/agents/cnv_soft_deletes", openFirst: "/agents", waitFor: "text=held on", phone: true },
     { name: "phone-changes", path: "/workspace?panel=changes", waitFor: "text=CheckoutPanel.tsx", phone: true },
     // What the work would have cost at API rates, and the plan limits of every connected account.
-    { name: "usage", path: "/sandbox/usage", waitFor: "text=accounts have room", viewport: { width: 1400, height: 1180 } },
+    { name: "usage", path: "/s/demo/settings/usage", waitFor: "text=API-equivalent cost", viewport: { width: 1400, height: 1180 } },
     // The catalogue, its shelves full of the services a reader knows (the demo reads the shipped manifests).
     // Default text, so the shelves are three tiles wide and every one but Data's is full.
     {
         name: "capabilities",
-        path: "/capabilities",
-        waitFor: "text=Connected",
+        path: CATALOGUE,
+        waitFor: 'text="GitLab"',
         viewport: { width: 1280, height: 860 },
         extensions: CONNECTORS,
         storage: { "ui-text-size": "default" },

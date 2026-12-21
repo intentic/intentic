@@ -1,23 +1,18 @@
 ---
 /* THE WINDOW: every screenshot on the site, in the app's own window shape (global.css `.window`): a rounded plate,
-   lit along its top and dropped deep, with a title strip that names the route the shot was taken on. */
+   lit along its top and dropped deep, under a thin bare rail. */
 interface Props {
     class?: string;
     href?: string;
-    /** The route the shot was taken on, set in the title strip. */
-    label?: string;
     /** Decorative frames (a wing of a collage) are hidden from a screen reader entirely. */
     "aria-hidden"?: "true";
 }
 
-const { class: className = "", href, label, "aria-hidden": ariaHidden } = Astro.props;
+const { class: className = "", href, "aria-hidden": ariaHidden } = Astro.props;
 const Tag = href === undefined ? "div" : "a";
 ---
 
 <Tag class:list={["window", className]} href={href} aria-hidden={ariaHidden}>
-    <div class="window-rail">
-        {label && <span class="window-address">{label}</span>}
-        <slot name="rail" />
-    </div>
+    <div class="window-rail" aria-hidden="true"></div>
     <slot />
 </Tag>

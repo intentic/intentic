@@ -120,7 +120,7 @@
 /* The demo press covers the complete centre frame. */
 .home .play {
     position: absolute;
-    inset: 1.75rem 0 0;
+    inset: calc(var(--window-rail) + 1px) 0 0;
     z-index: 1;
     display: flex;
     align-items: flex-end;

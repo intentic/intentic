@@ -80,7 +80,7 @@ const COMPOSER = 'textarea[name="draft"]';
 
 // The featured run's plan, parked for a yes. Every shot with the chat in it waits for this: each page load replays the
 // run from its start, and a frame taken before the plan lands shows the chat mid-read with a status pill and no plan.
-const PLAN_WAITING = "text=Plan waiting for your approval";
+const PLAN_WAITING = 'button:has-text("Keep planning")';
 
 // A row in the Changes list, by file name. Scoped to the list on purpose: the plan in the docked chat names the same
 // files as links, it comes first in the document, and an unscoped `text=` click opened the file plain from the chat
@@ -107,9 +107,9 @@ const DESK_CONNECTIONS = [
 const DESK_FEATURED = "cnv_desk_newsletter";
 const DESK_REVIEW = "cnv_desk_september";
 
-// The chat docked to the rail rather than beside the page, for a shot whose subject is the page: the board gets the
-// window's whole width, and its three lanes their full card width.
-const CHAT_ON_RAIL = { "ui-chat-home": "rail" } as const;
+// The chat folded into its bookmark on the window's edge (chatPanelLayout.ts `chatTucked`), for a shot whose subject is
+// the page: the board gets the window's whole width, and its three lanes their full card width.
+const CHAT_TUCKED = { "ui-chat-tucked": "1" } as const;
 
 interface Shot {
     name: string;
@@ -168,6 +168,9 @@ const wing = (column: { chat: number; height: number }, dock = TERMINAL_DOCK): P
 
 // A page of the demo's own sandbox, at its address inside it.
 const inDemo = (link: PageLink): string => insidePath(DEMO_SANDBOX, link);
+// The Connections page opens on what is connected; the whole catalogue is its "All" category, asked for by address since
+// a narrow window folds the category list away.
+const CATALOGUE = `${inDemo(pages.capabilities())}?category=all`;
 
 const SHOTS: Shot[] = [
     // The live frame's first view: the calm board, and beside it the checkout agent's plan waiting on Approve (the hero
@@ -210,7 +213,7 @@ const SHOTS: Shot[] = [
         openFirst: inDemo(pages.agent(`cnv_checkout_stripe`)),
         waitFor: "text=ATTENTION",
         settleMs: 1400,
-        storage: CHAT_ON_RAIL,
+        storage: CHAT_TUCKED,
     },
     // The left wing: the plan the checkout agent wrote, and the bar that waits for a yes. Also the Approvals page's
     // hero, drawn whole there.
@@ -240,11 +243,11 @@ const SHOTS: Shot[] = [
     // first row of Business & docs (Outline, Notion, Stripe) rather than through a row of tiles.
     {
         name: "stage-connect",
-        path: inDemo(pages.capabilities()),
-        waitFor: "text=Connected",
+        path: CATALOGUE,
+        waitFor: 'text="GitLab"',
         settleMs: 1200,
         extensions: CONNECTOR_EXTENSIONS,
-        storage: CHAT_ON_RAIL,
+        storage: CHAT_TUCKED,
         viewport: { width: 1472, height: 828 },
     },
     // The finished run beside its own chat: the branch, the files, the route's diff, Land now, and the agent's report.
@@ -264,7 +267,7 @@ const SHOTS: Shot[] = [
         path: inDemo(pages.devices()),
         waitFor: "text=build-box",
         settleMs: 1400,
-        storage: CHAT_ON_RAIL,
+        storage: CHAT_TUCKED,
     },
 
     // THE FEATURE PAGES' BLOCKS: drawn whole in the page's column, so their shapes are their content's.
@@ -282,14 +285,14 @@ const SHOTS: Shot[] = [
     // ("github-2") under the one already connected.
     {
         name: "capability-add",
-        path: inDemo(pages.capabilities()),
+        path: CATALOGUE,
         waitFor: 'text="GitLab"',
         click: ['text="GitLab"'],
         settleMs: 1400,
         extensions: CONNECTOR_EXTENSIONS,
-        storage: CHAT_ON_RAIL,
+        storage: CHAT_TUCKED,
         // The form and the panel beside it; the box around the two takes in the card's head above the form too.
-        region: ['form:has-text("Access token")', 'aside:has-text("This will add to your sandbox")'],
+        region: ['section:has(form:has-text("Access token"))', '.ui-card:has-text("This will add to your sandbox")'],
     },
     // The Changes tab, the checkout panel's diff open beside the list, at the window's whole width.
     {
@@ -298,7 +301,7 @@ const SHOTS: Shot[] = [
         waitFor: 'button:has-text("Changes")',
         click: ['button:has-text("Changes")', changesRow("CheckoutPanel.tsx")],
         settleMs: 1800,
-        storage: CHAT_ON_RAIL,
+        storage: CHAT_TUCKED,
     },
     // The change an agent proposed to the sandbox's image, waiting for the owner's yes: the one disturbance a shot is OF.
     // The Environment section alone, without the settings column beside it.
@@ -309,7 +312,7 @@ const SHOTS: Shot[] = [
         click: ['button:text-is("Recipe")'],
         settleMs: 1600,
         keep: ["proposal"],
-        storage: CHAT_ON_RAIL,
+        storage: CHAT_TUCKED,
         viewport: { width: 1440, height: 900 },
         region: ['section:has(button:text-is("Recipe"))'],
     },
@@ -320,7 +323,7 @@ const SHOTS: Shot[] = [
         path: inDemo(pages.sandboxSettings(`usage`)),
         waitFor: "text=Cost per day",
         settleMs: 1800,
-        storage: CHAT_ON_RAIL,
+        storage: CHAT_TUCKED,
         viewport: { width: 1440, height: 900 },
         scrollTo: "text=Cost per day",
         region: ['.ui-card:has-text("Cost per day")', '.ui-card:has-text("Cost by agent")'],
@@ -333,16 +336,16 @@ const SHOTS: Shot[] = [
         openFirst: inDemo(pages.agent(`cnv_checkout_stripe`)),
         waitFor: "text=ATTENTION",
         settleMs: 1400,
-        storage: CHAT_ON_RAIL,
+        storage: CHAT_TUCKED,
         viewport: MENU,
     },
     {
         name: "menu-connect",
-        path: inDemo(pages.capabilities()),
-        waitFor: "text=Connected",
+        path: CATALOGUE,
+        waitFor: 'text="GitLab"',
         settleMs: 1200,
         extensions: CONNECTOR_EXTENSIONS,
-        storage: CHAT_ON_RAIL,
+        storage: CHAT_TUCKED,
         viewport: MENU,
     },
     // Automations is an extension, so this shot is the one that switches it on.
@@ -352,7 +355,7 @@ const SHOTS: Shot[] = [
         waitFor: "text=CODE CHORES",
         settleMs: 1600,
         extensions: ["intentic.automations"],
-        storage: CHAT_ON_RAIL,
+        storage: CHAT_TUCKED,
         viewport: MENU,
     },
     // The review in a window half again the menu's size: under about 900px the review folds its file list and its
@@ -364,11 +367,11 @@ const SHOTS: Shot[] = [
         waitFor: "text=Land now",
         click: [changesRow("users.ts")],
         settleMs: 1600,
-        storage: CHAT_ON_RAIL,
+        storage: CHAT_TUCKED,
         viewport: { width: MENU.width * 1.5, height: MENU.height * 1.5 },
         dpr: 1.5,
     },
-    { name: "menu-host", path: inDemo(pages.devices()), waitFor: "text=build-box", settleMs: 1400, storage: CHAT_ON_RAIL, viewport: MENU },
+    { name: "menu-host", path: inDemo(pages.devices()), waitFor: "text=build-box", settleMs: 1400, storage: CHAT_TUCKED, viewport: MENU },
 ];
 
 // THE DESK EDITION'S SHOTS: the same frames the developer page has, on the desk recording. Every one runs in `desk`
@@ -384,7 +387,7 @@ const DESK_SHOTS: Shot[] = [
         openFirst: inDemo(pages.agent(DESK_FEATURED)),
         waitFor: "text=ATTENTION",
         settleMs: 1400,
-        storage: CHAT_ON_RAIL,
+        storage: CHAT_TUCKED,
         viewport: SNUG,
         dpr: SNUG_DPR,
         mode: "desk",
@@ -397,7 +400,7 @@ const DESK_SHOTS: Shot[] = [
         openFirst: inDemo(pages.agent(DESK_FEATURED)),
         waitFor: "text=September at the studio",
         settleMs: 1400,
-        storage: CHAT_ON_RAIL,
+        storage: CHAT_TUCKED,
         viewport: SNUG,
         dpr: SNUG_DPR,
         mode: "desk",
@@ -440,7 +443,7 @@ const DESK_SHOTS: Shot[] = [
         click: ['button:has-text("Communication")'],
         settleMs: 1200,
         extensions: DESK_CONNECTIONS,
-        storage: CHAT_ON_RAIL,
+        storage: CHAT_TUCKED,
         viewport: { width: 1024, height: 576 },
         dpr: 2.8125,
         mode: "desk",
@@ -458,7 +461,7 @@ const DESK_SHOTS: Shot[] = [
         mode: "desk",
     },
     // The computers the desk can live on, the same quiet fleet as the developer page's stage.
-    { name: "desk-stage-host", path: inDemo(pages.devices()), waitFor: "text=build-box", settleMs: 1400, storage: CHAT_ON_RAIL, mode: "desk" },
+    { name: "desk-stage-host", path: inDemo(pages.devices()), waitFor: "text=build-box", settleMs: 1400, storage: CHAT_TUCKED, mode: "desk" },
 ];
 
 const TYPES: Record<string, string> = {
@@ -590,7 +593,8 @@ const serveVisitorChat = (path: string, response: import("node:http").ServerResp
 const serveDemo = (): Server => {
     const server = createServer((request, response) => {
         const path = new URL(request.url ?? "/", ORIGIN).pathname;
-        if ((path === "/visitor-chat/" || path.startsWith("/webchat/")) && serveVisitorChat(path, response)) {
+        // The widget talks to the visitor-chat extension's public door (webchat-widget/src/transport.ts `DOOR`).
+        if ((path === "/visitor-chat/" || path.startsWith("/webchat/") || path.startsWith("/door/intentic.visitor-chat/")) && serveVisitorChat(path, response)) {
             return;
         }
         const routed = path.startsWith(`${BASE}/`) ? path.slice(BASE.length) : path;

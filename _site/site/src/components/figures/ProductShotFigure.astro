@@ -19,7 +19,7 @@ const { shot, priority = false, sizes, class: className = "" } = Astro.props;
 
 {
     shot.frame === "browser" && (
-        <Window class={className} label={shot.label}>
+        <Window class={className}>
             <ProductShot name={shot.name} alt={shot.alt} sizes={sizes} priority={priority} class="window-full" />
         </Window>
     )

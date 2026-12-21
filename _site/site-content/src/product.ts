@@ -12,8 +12,6 @@ export type ShotFrame = "browser" | "phone" | "bare";
 
 export interface ProductShot extends ShotImage {
     frame: ShotFrame;
-    /** The pill in the browser frame's title bar. Where in the app this was taken. */
-    label?: string;
 }
 
 /** A figure drawn in markup rather than screenshotted: the parts of the story that have no single screen. */
@@ -88,7 +86,6 @@ export const productPages: ProductPage[] = [
             name: "hero-agents",
             alt: "The intentic agents board over a misty forest: one agent in Attention with a question for you, three in Active, and three in Finished, where a soft-delete migration offers Land now above release notes already landed and a nightly dependency audit started from Discord. Every card shows model, branch, cost and diff stats.",
             frame: "browser",
-            label: "acme-shop · /agents",
         },
         facts: [],
         blocks: [
@@ -140,7 +137,6 @@ export const productPages: ProductPage[] = [
             name: "stage-connect",
             alt: "The capability catalog grouped by Platform, Code & issues, Observability, Data, Communication and Business & docs: Docker, GitHub, GitLab, npm, Sentry, PostHog, PostgreSQL, MySQL, Discord, Slack, Notion and Stripe among them, the connected ones marked with a check.",
             frame: "browser",
-            label: "acme-shop · /capabilities",
         },
         facts: [
             { value: "25", label: "capabilities in the catalog" },
@@ -155,7 +151,6 @@ export const productPages: ProductPage[] = [
                     name: "capability-add",
                     alt: "The GitLab capability before it is connected: a name, the instance URL, an access token and a Git access switch, and beside them what it will add to the sandbox: a skill the agent loads next turn and a secret injected into its environment, never written to disk.",
                     frame: "browser",
-                    label: "acme-shop · /capabilities/gitlab",
                 },
             },
             {
@@ -186,7 +181,6 @@ export const productPages: ProductPage[] = [
                     name: "visitor-chat",
                     alt: "A robotics company's website with the Visitor chat widget open in the corner: the agent greets the visitor, the visitor asks whether the arms work outdoors, and the agent answers with the IP66 rating and a cold-weather caveat, then offers to open a ticket.",
                     frame: "browser",
-                    label: "a customer's site",
                 },
             },
         ],
@@ -241,7 +235,6 @@ export const productPages: ProductPage[] = [
                     name: "hero-agents",
                     alt: "The intentic agents board over a misty forest: one agent in Attention, three in Active, and three in Finished, among them a nightly dependency audit an automation started from a Discord message. Every card shows model, branch, cost and diff stats.",
                     frame: "browser",
-                    label: "acme-shop · /agents",
                 },
             },
             {
@@ -302,7 +295,6 @@ export const productPages: ProductPage[] = [
                     name: "workspace-changes",
                     alt: "The workspace Changes tab: six uncommitted files grouped by repo with their line counts, and CheckoutPanel.tsx open beside the list as a side-by-side diff.",
                     frame: "browser",
-                    label: "acme-shop · /workspace",
                 },
             },
             {

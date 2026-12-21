@@ -45,7 +45,7 @@ export interface VerbTourItem {
     label: string;
     href: string;
     line: string;
-    shot?: { name: string; alt: string; label: string };
+    shot?: { name: string; alt: string };
     /** Switch, not content: picks the AutomateFigure.astro diagram over a screenshot; text lives in automate.ts. */
     figure?: "automate";
 }
@@ -158,7 +158,6 @@ export const landingContent: LandingContent = {
                 shot: {
                     name: "stage-run",
                     alt: "The intentic workspace on the agents board, over a misty forest: an agent asking a question in Attention, three at work in Active, and in Finished a change offering Land now above two already done. Every card carries its model, its branch, what it has cost and its diff stats. The chat docked beside the board holds the plan the Stripe checkout agent wrote, with Approve under it.",
-                    label: "acme-shop · /agents",
                 },
             },
             {
@@ -168,7 +167,6 @@ export const landingContent: LandingContent = {
                 shot: {
                     name: "stage-connect",
                     alt: "The capability catalogue, grouped by what each is for: Docker, GitHub, GitLab, npm, Sentry, PostHog, PostgreSQL, MySQL, Discord, Slack, Notion and Stripe among them, the connected ones marked with a check.",
-                    label: "acme-shop · /capabilities",
                 },
             },
             {
@@ -187,7 +185,6 @@ export const landingContent: LandingContent = {
                 shot: {
                     name: "stage-review",
                     alt: "A finished agent's work waiting for a yes: its branch, its four files grouped by repository, the users route as a diff in which the delete becomes an update, and a Land now button not yet pressed. Beside it, the agent's own report: four files, +210 / −55, held on agent/soft-deletes, and the one thing left to decide.",
-                    label: "acme-shop · /agents",
                 },
             },
             {
@@ -196,8 +193,7 @@ export const landingContent: LandingContent = {
                 line: "Run it on a server, and invite your team into it.",
                 shot: {
                     name: "stage-host",
-                    alt: "The Devices page: the three machines this account's sandboxes run on, a Windows desktop, an Ubuntu build server with 128 GiB and 32 cores, and a Mac, each live, with the sandboxes each one runs and the ports it mirrors to localhost.",
-                    label: "acme-shop · /sandbox/devices",
+                    alt: "The Devices page: the four machines this account's sandboxes run on, a Windows desktop, an Ubuntu build server with 128 GiB and 32 cores, a Debian mini server and a Mac, each live.",
                 },
             },
         ],
