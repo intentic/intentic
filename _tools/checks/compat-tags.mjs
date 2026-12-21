@@ -12,9 +12,15 @@ import { peerFloors } from "./lib/peer-floors.mjs";
 import { cannotMeasure, finish } from "./lib/report.mjs";
 import { root, subjectFiles } from "./lib/repo.mjs";
 
-// Source a fallback can live in. This check's own files, and compat-untagged's, spell example tags, which a raised floor would read as dead.
+// Source a fallback can live in. This check's own files, compat-untagged's and the floor planner's spell example tags, which a raised floor would read as dead.
 const SOURCES = ["*.ts", "*.mts", "*.cts", "*.js", "*.mjs", "*.cjs", "*.vue", "*.rs", "*.kt", "*.swift", "*.sh"];
-const OWN = new Set(["_tools/checks/compat-tags.mjs", "_tools/checks/compat-tags.test.mjs", "_tools/checks/compat-untagged.mjs", "_tools/checks/lib/compat-tags.mjs"]);
+const OWN = new Set([
+    "_tools/checks/compat-tags.mjs",
+    "_tools/checks/compat-tags.test.mjs",
+    "_tools/checks/compat-untagged.mjs",
+    "_tools/checks/lib/compat-tags.mjs",
+    "_tools/scripts/release/compat-floor-plan.mjs",
+]);
 
 let floors;
 try {

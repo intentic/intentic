@@ -69,6 +69,7 @@ const pickUpView = (conversation: ComputedRef<Conversation>, card: ComputedRef<P
         // started): nothing stopped short while it does, and an ending this window still held stood a Continue beside the
         // Stop. Not over a resume, whose strip says how the turn ended and what is bringing it back; nor over a card naming
         // no run (an older sandbox), which cannot be told from one still repeating the run this window just saw end.
+        // allow(compat-untagged): today's daemon too names no run on a running card with no live run (agents-registry.ts).
         if (chat.turn.streaming.value || elsewhere.value) {
             return undefined;
         }

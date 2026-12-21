@@ -50,7 +50,7 @@ jest.mock(`../../../../models/sandbox/useSandboxVersion`, () => ({
 const starting = ref(false);
 let slugByCard: () => string | undefined = () => undefined;
 const followed = (): string | undefined => slugByCard();
-jest.mock(`./backgroundDownload`, () => ({
+jest.mock(`./download/backgroundDownload`, () => ({
     useBackgroundDownload: (slug: () => string | undefined) => {
         slugByCard = slug;
         return { starting };
@@ -119,6 +119,7 @@ jest.mock(`./VersionDrift.vue`, () => ({
 
 const { default: SandboxUpdateCard } = await import("./SandboxUpdateCard.vue");
 const { setDaemonRoutes } = await import("../../../../client/sandbox/useDaemonRoutes");
+const { PLANNED_DAEMON_FLOOR, setDaemonVersion } = await import("../../../../client/sandbox/daemon/useDaemonVersion");
 // Route drift reads as no evidence until the contract lands (daemon/contract.ts), so the drift cases below load it first.
 const contract = await (await import("../../../../client/sandbox/daemon/contract")).loadContract();
 const { forgetOperations } = await import("../../../../workbench/operations/operations");
@@ -134,10 +135,12 @@ const outcome = (over: Partial<UpdateOutcome> & Pick<UpdateOutcome, `result`>): 
 });
 
 let app: App | undefined;
-const mount = (): HTMLElement => {
+// `plannedFloor` stands in for a planned raise of the daemon floor (NEXT_DAEMON_FLOOR), which ships unset.
+const mount = (plannedFloor?: string): HTMLElement => {
     const el = document.createElement(`div`);
     document.body.append(el);
     app = createApp({ render: () => h(SandboxUpdateCard) });
+    app.provide(PLANNED_DAEMON_FLOOR, plannedFloor);
     app.component(`Icon`, IconStub);
     app.directive(`tooltip`, {});
     app.use(PrimeVue);
@@ -178,6 +181,7 @@ afterEach(() => {
     forgetOperations();
     forgetRestarts();
     setDaemonRoutes(undefined);
+    setDaemonVersion(undefined);
 });
 
 it(`offers the published update on a sandbox that follows the registry, in gold, with nothing beside it to download first`, () => {
@@ -566,5 +570,40 @@ describe(`the sandbox disagreeing with this page`, () => {
         expect(drift.getAttribute(`data-version-drift`)).toBe(`true`);
         expect(drift.closest(`section[aria-label="Update available"]`)).not.toBeNull();
         expect(drift.compareDocumentPosition(el.querySelector(`[data-recreate="Update"]`)!) & Node.DOCUMENT_POSITION_FOLLOWING).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    });
+});
+
+// SUPPORT ENDING (2026-12-21): a raise of the daemon floor is announced before it lands, on this card, over the update
+// that avoids it.
+describe(`a version the planned floor leaves behind`, () => {
+    it(`is said first on the offer's own card, naming the version and the one this app will need`, () => {
+        setDaemonVersion(`1.300.0:1760000000000`);
+        const el = mount(`1.400.0`);
+        const notice = el.querySelector(`[data-support-ending]`)!;
+        expect(notice.textContent).toContain(`Support for 1.300.0 ends soon`);
+        expect(notice.textContent).toContain(`version 1.400.0 or later`);
+        expect(notice.closest(`section[aria-label="Update available"]`)).not.toBeNull();
+        expect(notice.compareDocumentPosition(el.querySelector(`[data-recreate="Update"]`)!) & Node.DOCUMENT_POSITION_FOLLOWING).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    });
+
+    it(`shows the card with nothing on offer`, () => {
+        info.value = { version: `1.300.0`, latest: `1.300.0`, updateAvailable: false };
+        setDaemonVersion(`1.300.0:1760000000000`);
+        expect(mount(`1.400.0`).querySelector(`[data-support-ending]`)).not.toBeNull();
+    });
+
+    // Below today's floor it is the too-old page's to say, not this card's.
+    it(`is not said with no raise planned, at or past the planned floor, below today's floor, or for a checkout's build`, () => {
+        setDaemonVersion(`1.300.0:1760000000000`);
+        expect(mount().querySelector(`[data-support-ending]`)).toBeNull();
+        app?.unmount();
+        setDaemonVersion(`1.400.0:1760000000000`);
+        expect(mount(`1.400.0`).querySelector(`[data-support-ending]`)).toBeNull();
+        app?.unmount();
+        setDaemonVersion(`1.200.0:1760000000000`);
+        expect(mount(`1.400.0`).querySelector(`[data-support-ending]`)).toBeNull();
+        app?.unmount();
+        setDaemonVersion(`0.0.0:1760000000000`);
+        expect(mount(`1.400.0`).querySelector(`[data-support-ending]`)).toBeNull();
     });
 });

@@ -319,6 +319,15 @@ flowchart LR
   change went on.
 - A daemon's announce may name its `version` (semver, at most 64 characters). It is stored on the sandbox row
   (`daemonVersion`), and an announce that names none, or something else, clears it.
+- (2026-12-21) Which releases the sandboxes out there run (`src/admin/admin-versions.ts`), read off `daemonVersion`
+  over sandboxes heard from in the last 30 days and not removed, the team's own accounts left out. `admin.versions`
+  answers one row per version by lane (hosted, own machine) with how many were heard from this week, the machine
+  agents by version from the week's host reports, and who a candidate floor would strand (`floor`, else the planned
+  `NEXT_DAEMON_FLOOR`): counts by lane and up to 50 owners, most sandboxes first. A checkout's build (`0.0.0`) and a
+  daemon of unknown age are never counted as stranded. The daily retention pass writes the closed day's counts to
+  `sandbox_version_day` (version, lane, how many; nothing that names a sandbox), which `admin.versions` returns as
+  90 days of `history`, and while a raise is planned it adds a digest line saying how many active sandboxes it would
+  strand, or that it strands none.
 - (2026-11-09) An accepted announce answers `presentationDigest`, and `POST /sandbox/presentation` a `digest` beside the
   name and logo: api-contract `presentationDigest` over the row's name and image. The daemon keeps a copy of both and
   asks again only when the digest moves, so the sandbox still shows them while this platform is down.

@@ -9766,6 +9766,8 @@
             "sandboxImage": "Obraz sandboxa",
             "offerTitle": "Intentic {version} jest już dostępny",
             "runsVersion": "Ten sandbox działa na {version}",
+            "supportEndingTitle": "Wsparcie dla wersji {version} wkrótce się kończy",
+            "supportEndingDetail": "Ta aplikacja wkrótce będzie wymagać wersji {oldest} lub nowszej. Zaktualizuj go, żeby dalej otwierać ten sandbox tutaj.",
             "factDowntime": "Około 30 sekund przerwy",
             "factFilesStay": "Pliki i rozmowy zostają",
             "tipDowntime": "Przerwa",

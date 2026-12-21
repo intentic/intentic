@@ -44,6 +44,7 @@ export const CI_REPORTED = {
     "stored-history": "reports while it proves itself; a released shape that no conversion brings to today's schema already fails the daemon's typecheck",
     "compat-tags": "a dead fallback is code nobody reaches; raising the floor is the change that should delete it, and it says so on that change",
     "compat-untagged": "an untagged fallback is code no floor raise will list; it still works (ratcheted)",
+    "state-floor": "a conversion left below the state floor is code no supported sandbox reaches; raising the floor is the change that should delete it, and it says so on that change",
     "invariant-registry": "architecture bookkeeping (ratcheted)",
     "daemon-boundaries": "layering and import shape (ratcheted); a cycle that really breaks shows in the build and tests",
     "editor-boundaries": "layering and import shape (ratcheted); a cycle that really breaks shows in the build and tests",

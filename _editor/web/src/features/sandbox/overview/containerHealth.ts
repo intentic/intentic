@@ -66,7 +66,8 @@ export const containerNotices = (sandbox: ContainerEvidence): readonly Container
         ];
     }
 
-    // Only an explicit retrying === false is settled; absent means an older daemon, not a fault.
+    // Settled only once the probe has given up (retrying === false, which only a restart lifts); while it retries, the
+    // wait is no fault.
     if (report?.reach === `unreachable` && report.retrying === false) {
         return [
             {

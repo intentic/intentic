@@ -45,6 +45,7 @@ export const followWatch = async <Frame>(seams: WatchSeams<Frame>, signal: Abort
                     return;
                 }
                 // The route is not there: a daemon from before it.
+                // compat(daemon<1.437.0): no `audio.watch` or `camera.watch`, the routes this follows, both new in 1.437.0.
                 if (error instanceof SandboxHttpError && error.status === 404) {
                     onFrame(undefined);
                     return;

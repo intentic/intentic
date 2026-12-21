@@ -34,6 +34,7 @@ const { extensions, updateDefaults } = useExtensions();
 const { setUpdateDefaults } = useExtensionUpdates();
 const scope = useSandboxScope();
 // An older daemon sends no defaults and has no route to set them: the line keeps only its counts there.
+// compat(daemon<1.432.0): no `updateDefaults` on the extensions list and no `extensions.setUpdateDefaults` route.
 const served = computed(() => updateDefaults.value !== undefined && scope.supportsRoute(`extensions.setUpdateDefaults`));
 const automatic = computed(() => updateDefaults.value?.updates === `auto`);
 

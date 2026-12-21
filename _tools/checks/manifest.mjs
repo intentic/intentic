@@ -69,6 +69,13 @@ export const CHECKS = [
         about: "every conversion the last release shipped in a stored document's history is still there, unchanged and in its place; new ones are appended",
     },
     {
+        id: "state-floor",
+        file: "state-floor.mjs",
+        needs: "checkout",
+        gate: "code",
+        about: "the oldest converted state has no frozen shape or tagged conversion, structural-step or importer branch below it",
+    },
+    {
         id: "ingress-shrink",
         file: "ingress-shrink.mjs",
         needs: "git",

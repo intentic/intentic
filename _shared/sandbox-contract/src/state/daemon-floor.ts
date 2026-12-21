@@ -7,6 +7,13 @@ import { compareVersions, DEV_VERSION, parseVersion } from "./versions.js";
 // daemon-floor.test.ts checks that later frames remain additive.
 export const OLDEST_SUPPORTED_DAEMON = `1.249.0`;
 
+// The floor the next raise will set, announced ahead of it (2026-12-21): while it names a release, the editor tells the
+// owner of a daemon below it that support is ending and to update, and the platform's admin digest counts the active
+// sandboxes it would strand. Undefined while no raise is planned. Set it a couple of weeks before moving
+// OLDEST_SUPPORTED_DAEMON to it, from the platform's `admin.versions` (how many active sandboxes run below it) and
+// `_tools/scripts/release/compat-floor-plan.mjs` (which compat-tagged branches the raise retires); always newer than the floor.
+export const NEXT_DAEMON_FLOOR: string | undefined = undefined;
+
 // The version a hello's `build` names. The daemon's build id is `<version>:<newest mtime of its compiled tree>`
 // (_sandbox/sandbox/src/version.ts `buildId`), and has been since 1.0.0. Undefined when there is no build, or its head is
 // not a version.
@@ -20,3 +27,11 @@ export const daemonVersionOfBuild = (build: string | undefined): string | undefi
 // never too old.
 export const daemonBelowFloor = (version: string | undefined, floor: string = OLDEST_SUPPORTED_DAEMON): boolean =>
     version !== undefined && version !== DEV_VERSION && parseVersion(version) !== undefined && compareVersions(version, floor) < 0;
+
+// A daemon the planned raise would leave behind: one today's floor still serves that is older than NEXT_DAEMON_FLOOR,
+// on the same evidence daemonBelowFloor asks for. Never while no raise is planned.
+export const daemonSupportEnding = (
+    version: string | undefined,
+    next: string | undefined = NEXT_DAEMON_FLOOR,
+    floor: string = OLDEST_SUPPORTED_DAEMON,
+): boolean => next !== undefined && !daemonBelowFloor(version, floor) && daemonBelowFloor(version, next);

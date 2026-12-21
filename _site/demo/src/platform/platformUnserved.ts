@@ -34,6 +34,7 @@ const PLATFORM_UNSERVED = {
     "admin.userSuspend": OPERATORS,
     "admin.userUnsuspend": OPERATORS,
     "admin.users": OPERATORS,
+    "admin.versions": OPERATORS,
     "googleConnect.begin": NO_GOOGLE_CLIENT,
     "googleConnect.finish": NO_GOOGLE_CLIENT,
     "push.send": NOT_THE_EDITORS,

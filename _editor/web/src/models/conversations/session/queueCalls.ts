@@ -169,6 +169,7 @@ export const withBooked = (
     const waitsFor = booking.sendAfter === undefined ? { until: booking.sendAt } : { after: booking.sendAfter };
     // A queue booked as a whole came from a sandbox older than per-message bookings: the newest booking holds all of it
     // there, as that sandbox's own queue will say.
+    // compat(daemon<1.327.0): no `until` or `after` on a queued message, only the whole queue's booking.
     if (held.paused === `scheduled` && !perMessage(held)) {
         return { items: [...held.items, item], revision, paused: `scheduled`, ...waitsFor };
     }

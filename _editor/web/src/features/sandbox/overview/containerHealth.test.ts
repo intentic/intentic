@@ -127,11 +127,6 @@ describe(`containerNotices`, () => {
             }),
         ).toEqual([false]);
     });
-
-    // Absent retrying means an older daemon, not a settled fault.
-    it(`treats a missing retrying flag as still trying`, () => {
-        expect(containerNotices({ bootReport: report({ detail: `not up yet.` }), announceRefusal: null })).toEqual([]);
-    });
 });
 
 // One PC, two doors onto one Docker engine: each side lists every sandbox on it, and names the other side when that

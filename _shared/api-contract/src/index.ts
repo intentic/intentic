@@ -58,6 +58,7 @@ import {
     AdminTrendsSchema,
     AdminUserDetailSchema,
     AdminUserListSchema,
+    AdminVersionsSchema,
 } from "./admin.js";
 
 export * from "./schemas.js";
@@ -369,6 +370,11 @@ export const adminContract = {
         .output(AdminUserDetailSchema),
     // The trend lines: the daily rollup rows, oldest first, up to 90 days.
     trends: oc.route({ method: "GET", path: "/admin/trends" }).output(AdminTrendsSchema),
+    // Which releases active sandboxes run, and who a candidate floor would strand (`floor`, else the planned one).
+    versions: oc
+        .route({ method: "GET", path: "/admin/versions" })
+        .input(z.object({ floor: z.string().regex(/^\d+\.\d+\.\d+$/u).optional() }))
+        .output(AdminVersionsSchema),
 
     // The only admin writes: triple-gated by requireAdmin, ADMIN_MUTATIONS, and a `confirm` naming the target exactly.
     // Every mutation audit-logs its target.

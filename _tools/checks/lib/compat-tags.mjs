@@ -41,6 +41,21 @@ export const tagFindings = (text, floors) => {
     return findings;
 };
 
+// Every well-formed tag on `text`'s lines as `{ line, peer, version, why }` (1-based line), in order: what the floor
+// planner (_tools/scripts/release/compat-floor-plan.mjs) lists. Malformed ones are tagFindings' to report.
+export const compatTags = (text) => {
+    const tags = [];
+    for (const [index, line] of text.split("\n").entries()) {
+        for (const [, body, colon, rest] of line.matchAll(TAG)) {
+            const parts = colon === ":" ? BODY.exec(body.trim()) : null;
+            if (parts !== null && isRelease(parts[2])) {
+                tags.push({ line: index + 1, peer: parts[1], version: parts[2], why: rest.replace(/(?:\*\/|--!?>)\s*$/u, "").trim() });
+            }
+        }
+    }
+    return tags;
+};
+
 /* UNTAGGED FALLBACKS: a comment saying a branch is there for an older daemon, with no tag saying until when. A sandbox is
    its daemon here, so "an older sandbox" says the same. Only a comment on the branch's own line or in the comment block
    ending just above it counts: one on a declaration or a doc comment describes, it does not branch. "The old sandbox"

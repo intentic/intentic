@@ -10583,6 +10583,8 @@
             "sandboxImage": "Sandbox-Image",
             "offerTitle": "Intentic {version} ist da",
             "runsVersion": "Diese Sandbox läuft auf {version}",
+            "supportEndingTitle": "Unterstützung für {version} endet bald",
+            "supportEndingDetail": "Diese App braucht bald Version {oldest} oder neuer. Aktualisieren Sie die Sandbox, um sie hier weiter zu öffnen.",
             "factDowntime": "Etwa 30 Sekunden Ausfallzeit",
             "factFilesStay": "Dateien und Unterhaltungen bleiben",
             "tipDowntime": "Ausfallzeit",

@@ -4,7 +4,6 @@ import {
     CopyButton,
     type IconName,
     Notice,
-    type NoticeModel,
     RowGroup,
     RowNote,
     SectionHeader,
@@ -25,7 +24,7 @@ import { useTier } from "../../../../client/sandbox/useTier";
 import { expectRestart, type RestartQuiet } from "../../../../models/sandbox/live/sandboxRestart";
 import HostedRollbackDialog from "./HostedRollbackDialog.vue";
 import RunCommand from "../../../../components/RunCommand.vue";
-import UpdateDownloadProgress from "./UpdateDownloadProgress.vue";
+import UpdateDownloadProgress from "./download/UpdateDownloadProgress.vue";
 import UpdateAutoStatus from "./UpdateAutoStatus.vue";
 import UpdateAutoSwitch from "./UpdateAutoSwitch.vue";
 import UpdateComposeCommand from "./UpdateComposeCommand.vue";
@@ -33,8 +32,8 @@ import { useComposeOffer, useUpdateOffer } from "./composeOffer";
 import UpdateRollbackPanel from "./UpdateRollbackPanel.vue";
 import UpdateWhatsNew from "./UpdateWhatsNew.vue";
 import { useAutoUpdate } from "./useAutoUpdate";
-import { useBackgroundDownload } from "./backgroundDownload";
-import { type DownloadState, downloadPercent, downloadPollMs, downloadStep, downloading } from "./updateDownload";
+import { useBackgroundDownload } from "./download/backgroundDownload";
+import { type DownloadState, downloadPercent, downloadPollMs, downloadStep, downloading } from "./download/updateDownload";
 import { updateCardPlan } from "./updateOutcome";
 import { useSandboxVersion } from "../../../../models/sandbox/useSandboxVersion";
 import { UPDATE_ACTION_ANCHOR } from "../../../../models/sandbox/updateAnchor";
@@ -43,6 +42,7 @@ import { useOperation } from "../../../../workbench/operations/operations";
 import { daemonBehind, daemonDrifted, driftScope } from "../../../../client/sandbox/useDaemonRoutes";
 import { pushesDomain } from "../../../../client/sandbox/daemon/runtimePushes";
 import VersionDrift from "./VersionDrift.vue";
+import { useVersionNotices } from "./versionNotices";
 import { useT } from "@intentic/ui/i18n";
 
 // Update prompt on the sandbox hub. Updates run on the host, not the sandbox (no host Docker socket; see
@@ -199,33 +199,7 @@ const skip = async (version: string | null): Promise<void> => {
     });
 };
 
-const withdrawnNotice = computed<NoticeModel | undefined>(() => {
-    const said = plan.value.withdrawn;
-    if (said === undefined) {
-        return undefined;
-    }
-    const notice: NoticeModel = { tone: `warning`, title: said };
-    return plan.value.rollbackWhy === `withdrawn`
-        ? { ...notice, action: { label: t(`capabilities.hostRecreate.rollBackVerb`), run: openRollback } }
-        : notice;
-});
-
-// What the machine last did. Its one action: skipping a version it gave up on (Try again is the update button
-// itself, relabelled). An update that worked gets none: the way back stays behind "Having trouble?".
-const newsAction = computed<NoticeModel[`action`]>(() => {
-    const skippable = plan.value.skippable;
-    return skippable === undefined ? undefined : { label: t(`sandbox.sandboxUpdateCard.skipThisVersion`), run: () => void skip(skippable) };
-});
-const newsNotice = computed<NoticeModel | undefined>(() => {
-    const news = plan.value.news;
-    if (news === undefined) {
-        return undefined;
-    }
-    const said: NoticeModel =
-        news.reason === undefined ? { tone: news.tone, title: news.text } : { tone: news.tone, title: news.text, detail: news.reason };
-    const action = newsAction.value;
-    return action === undefined ? said : { ...said, action };
-});
+const { supportNotice, withdrawnNotice, newsNotice } = useVersionNotices(plan, { openRollback, skip });
 
 // Recreating interrupts any turn in flight; resume-after-restart is off by default, so it costs the run.
 const { fleet } = useAgents();
@@ -321,6 +295,7 @@ const rollbackShown = computed(() => canRollBack.value && rollbackOpen.value);
 const quietBody = computed(
     () =>
         autoPaused.value ||
+        supportNotice.value !== undefined ||
         withdrawnNotice.value !== undefined ||
         newsNotice.value !== undefined ||
         plan.value.skipped !== undefined ||
@@ -345,7 +320,7 @@ const finePrint = computed(
 
 <template>
     <!-- data-drift-scope is read by the compat tier (_tools/e2e/compat), which fails a deploy on a wholesale disagreement. -->
-    <div v-if="plan.visible || drifting" :data-drift-scope="drifting ? driftScope : undefined">
+    <div v-if="plan.visible || drifting || supportNotice" :data-drift-scope="drifting ? driftScope : undefined">
         <!-- THE OFFER. Its own card, lit from one corner with a gold hairline along its top: the one piece of good news
              on this page, and the reading order is the order of the decision. -->
         <section
@@ -361,10 +336,14 @@ const finePrint = computed(
 
             <!-- What there is to know about the version that runs, before what there is to take: across the whole card. A
                  sandbox older than this page is the first of it, and the offer under it is its fix. -->
-            <div v-if="drifting || withdrawnNotice || newsNotice || skipNotice" class="flex flex-col gap-3 px-4 pt-4 @md/update:px-6 @md/update:pt-6">
+            <div
+                v-if="drifting || supportNotice || withdrawnNotice || newsNotice || skipNotice"
+                class="flex flex-col gap-3 px-4 pt-4 @md/update:px-6 @md/update:pt-6"
+            >
                 <SurfaceGround v-if="drifting">
                     <RowGroup><VersionDrift v-if="drifting" update-beside /></RowGroup>
                 </SurfaceGround>
+                <Notice v-if="supportNotice" :of="supportNotice" data-support-ending />
                 <Notice v-if="withdrawnNotice" :of="withdrawnNotice" />
                 <div v-if="newsNotice" class="flex flex-col gap-1.5">
                     <Notice :of="newsNotice" />
@@ -590,6 +569,7 @@ const finePrint = computed(
                     <!-- A pause the owner can lift, the one thing an update that takes itself says with nothing on offer. -->
                     <UpdateAutoStatus v-if="autoPaused" />
                     <!-- What there is to know about the version that runs, before what there is to do. -->
+                    <Notice v-if="supportNotice" :of="supportNotice" data-support-ending />
                     <Notice v-if="withdrawnNotice" :of="withdrawnNotice" />
                     <div v-if="newsNotice" class="flex flex-col gap-1.5">
                         <Notice :of="newsNotice" />

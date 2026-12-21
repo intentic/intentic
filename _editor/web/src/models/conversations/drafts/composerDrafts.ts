@@ -429,6 +429,7 @@ const pull = async (): Promise<void> => {
         }
         caughtUp(asked, list.generation, false);
         // A sandbox older than marks on drafts lists none, and holds none to list.
+        // compat(daemon<1.395.0): no `reactions` on `agents.drafts`, which came with `agents.reactDraft`.
         const listed = new Map(Object.entries(list.reactions ?? {}));
         if (JSON.stringify([...listed]) !== JSON.stringify([...marks.value])) {
             marks.value = listed;

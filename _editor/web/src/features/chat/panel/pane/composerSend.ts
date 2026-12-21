@@ -230,6 +230,7 @@ const reopenContinuation =
             track(`message_sent`, { agent: chat.selection.provider.value, scheduled: true });
             // A Continue that waits as one, so nothing joins the chat as the reader's words; only a sandbox from before
             // `agent.queueContinue` books the word "Continue" instead.
+            // compat(daemon<1.342.0): no `agent.queueContinue`, so the spent Continue is booked as the word itself.
             void (supportsRoute(`agent.queueContinue`)
                 ? chat.turn.scheduleContinue(reopenBooking(until))
                 : chat.turn.schedule(continuationFor(host.view.messages.value), reopenBooking(until)));

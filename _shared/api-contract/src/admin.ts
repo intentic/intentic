@@ -276,6 +276,37 @@ export const AdminTrendsSchema = z.object({
 });
 export type AdminTrends = z.infer<typeof AdminTrendsSchema>;
 
+/* WHICH RELEASES THE SANDBOXES OUT THERE RUN (2026-12-21), so a floor raise (OLDEST_SUPPORTED_DAEMON, sandbox-contract
+ * daemon-floor.ts) and the compat branches it retires are decided on numbers. Read off what each daemon's hourly
+ * announce already names (`sandbox.daemonVersion`), over sandboxes heard from in the last 30 days and not removed, the
+ * team's own accounts left out (`internalLeftOut` says how many sandboxes that was). `unknown` is a daemon too old to
+ * name its version; `0.0.0` one built from a checkout.
+ *   daemons     one row per version, newest first: sandboxes by lane, and how many of them were heard from this week
+ *   candidate   the floor being weighed: the `floor` asked for, else the planned NEXT_DAEMON_FLOOR, else null
+ *   below       who that floor would strand (a released daemon older than it), owners most sandboxes first, at most 50
+ *   agents      machine agents (`ic`) by version, from the last week's host reports
+ *   history     the daily rollup's per-version counts, oldest day first, up to 90 days */
+const AdminVersionCountSchema = z.object({ version: z.string(), hosted: z.number(), ownMachine: z.number() });
+export const AdminVersionsSchema = z.object({
+    floor: z.string(),
+    nextFloor: z.string().nullable(),
+    candidate: z.string().nullable(),
+    internalLeftOut: z.number(),
+    daemons: z.array(AdminVersionCountSchema.extend({ lastWeek: z.number() })),
+    below: z
+        .object({
+            sandboxes: z.number(),
+            hosted: z.number(),
+            ownMachine: z.number(),
+            owners: z.array(z.object({ email: z.string(), sandboxes: z.number(), versions: z.array(z.string()), lastSeenAt: z.iso.datetime() })),
+            ownersTruncated: z.boolean(),
+        })
+        .nullable(),
+    agents: z.array(z.object({ version: z.string(), machines: z.number() })),
+    history: z.array(AdminVersionCountSchema.extend({ day: z.string() })),
+});
+export type AdminVersions = z.infer<typeof AdminVersionsSchema>;
+
 // What every admin mutation answers: what happened, in a sentence the panel can show verbatim.
 export const AdminActionResultSchema = z.object({ ok: z.boolean(), message: z.string() });
 export type AdminActionResult = z.infer<typeof AdminActionResultSchema>;

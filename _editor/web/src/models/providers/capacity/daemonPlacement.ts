@@ -104,6 +104,7 @@ export const daemonPlacement = (provider: AgentProvider, model: string, loop?: s
     }
     // Until that answer lands, and against a daemon from before `loop`, a turn naming no model is the capacity's own pick,
     // judged with everything else the daemon sent for the provider: the sandbox-wide one, as the older answer is.
+    // compat(daemon<1.428.0): an answer without `narrowed` (no `loop`); only that reading retires, not the wait for one.
     const capacity = model === `` ? providerCapacities.value[provider] : undefined;
     if (capacity !== undefined) {
         return { kind: `placed`, account: capacity.placement };

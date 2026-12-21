@@ -23,7 +23,7 @@ import { startChatTabCommands } from "../features/chat/tabs/chatTabCommands";
 import { startRestartWatch } from "../features/sandbox/live/restartWatch";
 import { declareDeviceBatches } from "../features/sandbox/devices/batch/deviceBatchRun";
 import { startAutoUpdateWatch } from "../features/sandbox/overview/version/autoUpdateWatch";
-import { startBackgroundDownload } from "../features/sandbox/overview/version/backgroundDownload";
+import { startBackgroundDownload } from "../features/sandbox/overview/version/download/backgroundDownload";
 import { startHandoverWatch } from "../features/sandbox/placement/handoverWatch";
 import { startRememberingSandboxes } from "../features/sandbox/recovery/rememberSandboxes";
 import { startDraftingReceipts } from "../features/workspace/changes/commit/draftingReceipts";

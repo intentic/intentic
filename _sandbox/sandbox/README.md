@@ -1602,6 +1602,21 @@ flowchart LR
   (`store/evolution/conversion-types.ts`). The replay takes a run of drops at one place as one step: a carried
   history (a bundle's definition's settings table) is replayed at depth, and one step per retired key had put a
   bundle's shapes at the edge of the compiler's instantiation depth (2026-12-02).
+- **State support has its own floor.** `store/evolution/state-floor.ts` names the oldest release whose files this
+  daemon still promises to convert. It starts at `1.188.0`, the oldest release represented by the frozen state
+  records. The generated type checks use that floor as every document's baseline (a document can keep a later,
+  narrower horizon of its own). Before raising it, run
+  `node _tools/checks/state-floor.mjs --floor=<next-release>` from the repository root. It fails with the exact frozen
+  forms to remove and every `compat(state<x.y.z)` conversion, structural step or importer branch the new floor retires;
+  the ordinary check reruns against the constant. A state tag belongs beside the branch it retires, just like a daemon
+  compat tag. This turns a floor raise into a deletion list instead of leaving old conversion code behind forever.
+  The floor does **not** currently refuse an old sandbox at boot: `.intentic/local/newest-run.json` says only which
+  daemon last finished booting, and document conversions intentionally happen on read and persist only on a later
+  write. A sandbox can therefore have a recent boot stamp while still holding untouched bytes from a much older
+  release; a journal and conversion ledger describe work this daemon did, not the release that wrote every file. A
+  safe runtime refusal needs a durable per-document (or transaction-wide) writer-release stamp, written atomically
+  with every state write and carried through moves/imports. Until that exists, treating `newest-run.json` as proof
+  would reject good data or, worse, silently accept old data.
 - A rollback is decided by release: `.intentic/local/newest-run.json` names the newest version that booted all the way
   here (a build stamps it when it commits, never before), and a build older than it reports a downgrade and keeps its
   hands off what it cannot read. A build whose boot failed leaves no stamp, so the version a host puts back is no

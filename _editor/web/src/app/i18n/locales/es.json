@@ -10583,6 +10583,8 @@
             "sandboxImage": "Imagen del sandbox",
             "offerTitle": "Intentic {version} ya está aquí",
             "runsVersion": "Este sandbox usa la {version}",
+            "supportEndingTitle": "El soporte para {version} termina pronto",
+            "supportEndingDetail": "Pronto esta aplicación necesitará la versión {oldest} o posterior. Actualízalo para seguir abriendo este sandbox aquí.",
             "factDowntime": "Unos 30 segundos sin servicio",
             "factFilesStay": "Archivos y conversaciones se conservan",
             "tipDowntime": "Inactividad",

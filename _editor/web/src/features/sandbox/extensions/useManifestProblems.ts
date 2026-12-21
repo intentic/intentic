@@ -14,7 +14,7 @@ import { useSandboxQuery } from "../../../client/sandbox/useSandboxQuery";
 export function useManifestProblems() {
     const { query } = useSandboxQuery(rpcQuery(`system.manifestProblems`));
 
-    // Empty until the daemon answers, same as an older daemon with no such route; shows nothing, not an error.
+    // Empty until the daemon answers; shows nothing, not an error.
     const reports = computed<ManifestProblemReport[]>(() => query.data.value ?? []);
     const hasProblems = computed(() => reports.value.length > 0);
 

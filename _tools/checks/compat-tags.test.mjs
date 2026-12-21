@@ -3,7 +3,7 @@
 // an older daemon with no tag at all.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { tagFindings, untaggedFallbacks } from "./lib/compat-tags.mjs";
+import { compatTags, tagFindings, untaggedFallbacks } from "./lib/compat-tags.mjs";
 
 const FLOORS = new Map([["daemon", "1.249.0"]]);
 const problems = (text) => tagFindings(text, FLOORS).map(({ line, problem }) => `${line} ${problem.split(":")[0]}`);
@@ -34,6 +34,23 @@ test("a peer with no floor, a malformed body and a missing why are each findings
         "3 not a tag",
     ]);
     assert.deepEqual(problems("// compat(daemon<1.300.0):\n/* compat(daemon<1.300.0): */"), ["1 says no why", "2 says no why"]);
+});
+
+test("the floor planner reads each well-formed tag's peer, release and why, and skips the rest", () => {
+    assert.deepEqual(
+        compatTags(
+            [
+                "// compat(daemon<1.260.0): an older daemon has no roster rev",
+                "/* compat(daemon<1.300.1): no route */",
+                "stream.compat()",
+                "// compat(daemon<next): not a release",
+            ].join("\n"),
+        ),
+        [
+            { line: 1, peer: "daemon", version: "1.260.0", why: "an older daemon has no roster rev" },
+            { line: 2, peer: "daemon", version: "1.300.1", why: "no route" },
+        ],
+    );
 });
 
 test("a call is not a tag", () => {

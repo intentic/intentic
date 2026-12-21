@@ -675,6 +675,8 @@ const plan = async (context: StepContext): Promise<StepPlan | undefined> => {
     return importPlan(context, { toImport, fires, journal, standing, record: next });
 };
 
+// compat(state<1.308.0): imports the layout that releases through 1.307 left behind; remove this importer when the
+// state floor reaches 1.308.0 (and state-floor.mjs has removed the matching frozen shapes and conversion history).
 export const pre1308ImportStep = defineStep({
     id: "history-pre-1308-import",
     describe: "imports the conversations, journals and transcripts 1.308 left behind in the layout before it",

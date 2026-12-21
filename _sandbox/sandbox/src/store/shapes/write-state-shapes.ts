@@ -11,6 +11,7 @@ import { absentKeysText, type Defaults, DefaultsSchema, freezeDefaults } from ".
 import { FREEZE_STAMP, freezeStamp } from "./freeze-inputs.js";
 import { ANYTHING, typeFromSchema } from "./json-schema-type.js";
 import { beforeHorizon, freeze, type FrozenShape, isRelease, type Release, type Shapes } from "./shape-releases.js";
+import { conversionHorizon } from "../evolution/state-floor.js";
 import { type Definition, CONVERSION_CHECKS_STAMP, conversionChecksInputs, stateModules } from "./state-modules.js";
 import { parseJsonOr, parseJsonWith } from "@intentic/base/json";
 import { readTextIfExists } from "@intentic/base/fs";
@@ -150,8 +151,9 @@ const checksSource = (shapes: Shapes, located: readonly Located[]): string => {
         }
         blocks.push(`// ${key}`);
         (shapes[key] ?? []).forEach((shape, index, list) => {
-            if (beforeHorizon(list[index + 1], entry.spec.horizon)) {
-                blocks.push(`// since ${shape.since}: before the horizon (${entry.spec.horizon ?? ""}), not converted`);
+            const horizon = conversionHorizon(entry.spec.horizon);
+            if (beforeHorizon(list[index + 1], horizon)) {
+                blocks.push(`// since ${shape.since}: before the horizon (${horizon}), not converted`);
                 return;
             }
             const alias = aliasOf(entry.name, index);

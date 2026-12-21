@@ -33,7 +33,7 @@ import { useT } from "@intentic/ui/i18n";
 // across four surfaces: a button on a connected device or the desktop app, else a copyable per-OS command. Mode
 // rides the argument shape (a hash rebuilds that pinned overlay, no hash pulls :stable), not a flag. Downloading an
 // update ahead of its restart is not a button here: the machine does it by itself (asked by the session as soon as an
-// update is on offer, overview/version/backgroundDownload.ts, and by the machine agent's timer).
+// update is on offer, overview/version/download/backgroundDownload.ts, and by the machine agent's timer).
 //
 // Every caller hands it the slug of the sandbox serving this page (read off its own /environment), so every swap run
 // from here is relayed by the very daemon it replaces: the stream dies at the cutover. That is the swap happening, not

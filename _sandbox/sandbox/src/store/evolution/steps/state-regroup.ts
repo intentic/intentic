@@ -109,6 +109,8 @@ const place = async (context: StepContext, state: string, placement: Placement, 
     }
 };
 
+// compat(state<1.312.0): moves the layout releases before the first state-engine release left behind; a sandbox that
+// updates through 1.312.0 runs this step before any document opens.
 export const stateRegroupStep = defineStep({
     id: "state-dir-regroup",
     describe: "brings a state dir from before the 2026-08-19 regroup into its groups",

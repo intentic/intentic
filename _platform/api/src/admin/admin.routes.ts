@@ -12,6 +12,7 @@ import { adminShares, setShareHeld } from "./admin-shares.js";
 import { adminTrends } from "./admin-trends.js";
 import { adminUserDetail } from "./admin-user.js";
 import { adminUsers } from "./admin-users.js";
+import { adminVersions } from "./admin-versions.js";
 
 const os = implement(apiContract).$context<OrpcContext>();
 
@@ -89,6 +90,10 @@ export const adminRoutes = {
     trends: os.admin.trends.handler(async ({ context }) => {
         await audited(context, `admin.trends`);
         return adminTrends(context.prisma);
+    }),
+    versions: os.admin.versions.handler(async ({ context, input }) => {
+        await audited(context, `admin.versions`);
+        return adminVersions(context.prisma, context.config, input);
     }),
 
     machineStop: os.admin.machineStop.handler(async ({ context, input }) => {

@@ -5,9 +5,9 @@
 import "@intentic/testing/dom";
 import type { Device } from "@intentic/sandbox-contract/schemas/devices";
 import { effectScope, type EffectScope, nextTick, ref } from "vue";
-import { listedDevice } from "../../../../testing/listedDevice";
-import { inSetup } from "../../../../testing/inSetup";
-import { forgetOperations } from "../../../../workbench/operations/operations";
+import { listedDevice } from "../../../../../testing/listedDevice";
+import { inSetup } from "../../../../../testing/inSetup";
+import { forgetOperations } from "../../../../../workbench/operations/operations";
 import { type DownloadSeams, followDownloadWanted, useBackgroundDownload } from "./backgroundDownload";
 import { type DownloadWanted, START_AGAIN_MS } from "./updateDownload";
 

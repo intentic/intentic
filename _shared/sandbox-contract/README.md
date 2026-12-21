@@ -102,6 +102,11 @@ flowchart LR
   with a dated line for why it is that release. The editor reads a daemon's version off the head of the hello's
   `build` (`<version>:<mtime>`) and draws a single "needs an update" page below it. The floor's test freezes the fields
   every `/events` frame requires, since a field made required later is one a daemon at the floor leaves out.
+  (2026-12-21) A raise is announced before it lands: `NEXT_DAEMON_FLOOR` names the floor the next raise will set
+  (undefined while none is planned), and `daemonSupportEnding` is true for a released daemon today's floor serves and
+  that one will not. The editor's update card then says support for that version ends soon, and the platform's admin
+  digest counts who the raise would strand. How many active sandboxes run each release is the platform's
+  `admin.versions`; which compat-tagged branches a floor retires is `_tools/scripts/release/compat-floor-plan.mjs`.
 - `settings.agentDomain` reads the execution-domain policy; `settings.setAgentDomain` requires the owner's bearer,
   never a panel, agent or control token. This policy is stored in the daemon's auth root, not in the agent-writable
   settings manifest. Its rollout default remains `root`; a daemon build whose execution boundary is incomplete

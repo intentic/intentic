@@ -1019,6 +1019,22 @@ model AdminDailyStat {
     @@map("admin_daily_stat")
 }
 
+// How many sandboxes ran each daemon release on a UTC day (admin/admin-versions.ts, written by the daily rollup), the
+// team's own accounts left out: counts only, never which sandbox. What `admin.versions` draws the upgrade curve from,
+// since the sandbox row keeps only the version its last announce named. A sandbox counts on the day when it was heard
+// from that day or later, at the version it names when the rollup runs. `version` is `unknown` for a daemon too old to
+// name one.
+model SandboxVersionDay {
+    id        String  @id @default(cuid())
+    day       String
+    version   String
+    hosted    Boolean
+    sandboxes Int
+
+    @@unique([day, version, hosted])
+    @@map("sandbox_version_day")
+}
+
 model SandboxMember {
     id              String    @id @default(cuid())
     sandboxId       String

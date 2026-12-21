@@ -1,6 +1,7 @@
 import { type AdminDigestLine, sendAdminDigest } from "./admin/admin-digest.js";
 import { convergenceDigestLines, recentHostReports, upkeepConvergence } from "./admin/upkeep-convergence.js";
 import { rollupAdminDaily } from "./admin/admin-rollup.js";
+import { activeVersionedSandboxes, nextFloorDigestLines, rollupVersionDay } from "./admin/admin-versions.js";
 import { JOB_RETENTION, runExclusive } from "./jobs-lock.js";
 import { reapOrphanDnsRecords } from "./sandbox/cloudflare.js";
 import { type HostedReapReport, reapHostedOrphans } from "./sandbox/hosted/hosted.js";
@@ -15,6 +16,7 @@ import type { Config } from "./config.js";
 import type { Logger } from "pino";
 import type { PrismaClient } from "@intentic/prisma";
 import { DAY_MS } from "./durations.js";
+import { utcDayOf } from "@intentic/sandbox-contract/time/zone";
 import { sweepCodeAllowances } from "./sign-in.js";
 import { sweepLapsedListings } from "./directory/directory-retention.js";
 import { sweepShares } from "./share/share-lifecycle.js";
@@ -226,6 +228,15 @@ export const startRetention = (prisma: PrismaClient, config: Config, logger: Log
             const purged = await sweepSandboxTrash(prisma);
             kickHostedCleanup(prisma, config, logger);
             return purged;
+        });
+        // (2026-12-21) Which daemon releases the sandboxes heard from this month run, kept per closed day
+        // (admin/admin-versions.ts), and while a floor raise is planned, the digest's line on who it would strand.
+        await step(logger, `daemon versions`, async () => {
+            const at = new Date();
+            const utcDay = utcDayOf(at.getTime() - DAY_MS);
+            const { sandboxes, internalLeftOut } = await activeVersionedSandboxes(prisma, config, at);
+            findings.push(...nextFloorDigestLines(sandboxes));
+            return { day: utcDay, sandboxes: sandboxes.length, internalLeftOut, rows: await rollupVersionDay(prisma, utcDay, sandboxes) };
         });
         // Last, so the day it rolls up reflects the sweeps above; the digest latches to once per day on that row.
         await step(logger, `admin rollup/digest`, async () => {

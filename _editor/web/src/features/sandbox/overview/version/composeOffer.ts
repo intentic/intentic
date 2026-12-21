@@ -7,7 +7,7 @@
 
 import { computed, type ComputedRef } from "vue";
 import { useSandboxVersion } from "../../../../models/sandbox/useSandboxVersion";
-import { type UpdateOffer, updateOffer } from "./updateDownload";
+import { type UpdateOffer, updateOffer } from "./download/updateDownload";
 
 export type ComposeOffer = `known` | `likely`;
 

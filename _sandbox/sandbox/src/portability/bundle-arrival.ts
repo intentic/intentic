@@ -67,6 +67,8 @@ export const bundleManifestDocument = defineDocument({
     // Version 1 carried an environment block no definition can be rebuilt from; unreadableManifest says to re-export.
     horizon: "v1.232.0",
     history: [
+        // compat(state<1.233.0): a v1.232.0 bundle wrote format 2; format 3 is the first supported floor release
+        // that writes its replacement, so the two format-2 transforms retire together.
         fold("lists the repositories a version 2 bundle carries, from its definition", {
             from: [],
             into: "repos",

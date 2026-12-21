@@ -117,6 +117,7 @@ const stopWrite = async (id: string, patch: Partial<AgentSummary>, write: () => 
     await optimistic(id, patch, async () => {
         const answer = await write();
         // An older daemon answers the card alone, having stopped what it could.
+        // compat(daemon<1.431.0): a stop answers the card alone, without `stopped` or `stopReason` (AgentStopAnswer).
         outcome = answer.stopReason === undefined ? { stopped: answer.stopped ?? true } : { stopped: answer.stopped ?? true, stopReason: answer.stopReason };
         return answer;
     });

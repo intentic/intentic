@@ -1,6 +1,6 @@
 import { HelloSchema, type SystemEvent, SystemEventSchema } from "../events/system-events.js";
-import { daemonBelowFloor, daemonVersionOfBuild, OLDEST_SUPPORTED_DAEMON } from "./daemon-floor.js";
-import { DEV_VERSION, parseVersion } from "./versions.js";
+import { daemonBelowFloor, daemonSupportEnding, daemonVersionOfBuild, NEXT_DAEMON_FLOOR, OLDEST_SUPPORTED_DAEMON } from "./daemon-floor.js";
+import { compareVersions, DEV_VERSION, parseVersion } from "./versions.js";
 
 describe(`the oldest supported daemon`, () => {
     it(`names a released version`, () => {
@@ -28,6 +28,26 @@ describe(`the oldest supported daemon`, () => {
         expect(daemonBelowFloor(OLDEST_SUPPORTED_DAEMON)).toBe(false);
         expect(daemonBelowFloor(`1.337.0`)).toBe(false);
         expect(daemonBelowFloor(`2.0.0`)).toBe(false);
+    });
+
+    it(`plans a raise only to a released version newer than the floor`, () => {
+        if (NEXT_DAEMON_FLOOR !== undefined) {
+            expect(parseVersion(NEXT_DAEMON_FLOOR)?.prerelease).toEqual([]);
+            expect(compareVersions(NEXT_DAEMON_FLOOR, OLDEST_SUPPORTED_DAEMON)).toBeGreaterThan(0);
+        }
+    });
+
+    it(`calls support ending only for a daemon between today's floor and the planned one`, () => {
+        expect(daemonSupportEnding(`1.300.0`, `1.400.0`, `1.249.0`)).toBe(true);
+        expect(daemonSupportEnding(`1.249.0`, `1.400.0`, `1.249.0`)).toBe(true);
+        // At the planned floor, past it, or already below today's (that one gets the update page instead).
+        expect(daemonSupportEnding(`1.400.0`, `1.400.0`, `1.249.0`)).toBe(false);
+        expect(daemonSupportEnding(`1.500.0`, `1.400.0`, `1.249.0`)).toBe(false);
+        expect(daemonSupportEnding(`1.200.0`, `1.400.0`, `1.249.0`)).toBe(false);
+        // No raise planned, a checkout's build, or no version at all.
+        expect(daemonSupportEnding(`1.300.0`, undefined, `1.249.0`)).toBe(false);
+        expect(daemonSupportEnding(DEV_VERSION, `1.400.0`, `1.249.0`)).toBe(false);
+        expect(daemonSupportEnding(undefined, `1.400.0`, `1.249.0`)).toBe(false);
     });
 
     // A checkout's build never checks for updates and has none to take; an unknown version is no evidence at all.

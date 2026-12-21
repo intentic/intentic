@@ -2,15 +2,15 @@ import { DEVICE_FEATURE_BACKGROUND_PREPARE, deviceSupports } from "@intentic/san
 import { type Device, hostRunningSandbox } from "@intentic/sandbox-contract/schemas/devices";
 import { t } from "@intentic/ui/i18n";
 import { computed, type ComputedRef, watch } from "vue";
-import { storedValue, storeValue } from "../../../../app/storage/browserStorage";
-import { useSandbox } from "../../../../client/sandbox/useSandbox";
-import { rpcPrefix } from "../../../../lib/queryKeys";
-import { queryClient } from "../../../../lib/queryPersistence";
-import { manageDeviceSandbox, useDevices } from "../../../../models/sandbox/devices/useDevices";
-import { useSandboxVersion } from "../../../../models/sandbox/useSandboxVersion";
-import { operationKey } from "../../../../workbench/operations/operationKeys";
-import { dismissOperation, runOperation, useOperation } from "../../../../workbench/operations/operations";
-import { useUpdateOffer } from "./composeOffer";
+import { storedValue, storeValue } from "../../../../../app/storage/browserStorage";
+import { useSandbox } from "../../../../../client/sandbox/useSandbox";
+import { rpcPrefix } from "../../../../../lib/queryKeys";
+import { queryClient } from "../../../../../lib/queryPersistence";
+import { manageDeviceSandbox, useDevices } from "../../../../../models/sandbox/devices/useDevices";
+import { useSandboxVersion } from "../../../../../models/sandbox/useSandboxVersion";
+import { operationKey } from "../../../../../workbench/operations/operationKeys";
+import { dismissOperation, runOperation, useOperation } from "../../../../../workbench/operations/operations";
+import { useUpdateOffer } from "../composeOffer";
 import { type DownloadWanted, downloadWanted, mayStart } from "./updateDownload";
 
 // THE NEXT UPDATE'S DOWNLOAD, ASKED FOR AS SOON AS IT IS ON OFFER. The machine agent's own timer downloads every running

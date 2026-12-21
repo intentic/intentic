@@ -9,9 +9,13 @@ import { join } from "node:path";
 import { root } from "./repo.mjs";
 
 // id: the name a tag spells; file + constant: where the floor lives, as `export const NAME = "x.y.z"` (any quote).
-// (2026-11-24) Only the daemon has one: the machine agent, the phone app, the browser extension and runners are
-// served at every release they ever shipped, so none of them is a peer a tag can name yet.
-const PEERS = [{ id: "daemon", file: "_shared/sandbox-contract/src/state/daemon-floor.ts", constant: "OLDEST_SUPPORTED_DAEMON" }];
+// (2026-12-21) `state` is deliberately a peer too: a state conversion is a fallback for bytes an older release wrote.
+// It has its own floor and a check which removes the frozen shapes when that floor moves. The machine agent, phone app,
+// browser extension and runners are served at every release they ever shipped, so none of them is a peer a tag can name.
+const PEERS = [
+    { id: "daemon", file: "_shared/sandbox-contract/src/state/daemon-floor.ts", constant: "OLDEST_SUPPORTED_DAEMON" },
+    { id: "state", file: "_sandbox/sandbox/src/store/evolution/state-floor.ts", constant: "OLDEST_CONVERTED_STATE" },
+];
 
 const RELEASE = /^(\d+)\.(\d+)\.(\d+)$/u;
 
