@@ -145,6 +145,15 @@ flowchart LR
   `--ui-well-shadow`, `--ui-plate`, `--ui-plate-shadow`),
   answered per scheme and re-answered by each skin in its own light. A surface reads them; it never spells a shadow
   of its own.
+- **What floats is glass** (2026-12-21, every look). A menu, a picker, a popover, a context menu, a dialog, a tooltip
+  and a phone's sheet keep their own fill, thinned, over the page blurred past reading, so what lies under one shows as
+  colour and light and never as words (`src/styles/glass.css`; how much stays is `--ui-glass-density`,
+  `--ui-glass-dialog-density` and `--ui-glass-tip-density`, the blur `--ui-glass-blur`). A surface in the page's flow
+  stays opaque: on the plain canvas glass reads as the same paper. A glass surface must not sit inside an element with a
+  filter, a mask, a clip-path, a blur of its own or an opacity under 1, including an animation that holds its last
+  frame: that element becomes the blur's whole world and the page shows through sharp. So the dialog's scrim blurs from
+  a layer under the dialog, and the overlays' fade-in fills backwards only. Asking the system for less transparency
+  makes every one opaque again.
 - **One signal colour.** Each look has one colour for emphasis, and it is the accent ramp (`primary-*`, `text-accent`,
   `primary-fill`). That colour marks where you are (the current nav row's and rail tile's glyph on its plate, the
   active tab's underline, the current outline entry), what is picked or on (a check, a picked row, an on chip or toggle, a

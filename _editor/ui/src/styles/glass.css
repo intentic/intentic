@@ -1,0 +1,78 @@
+/* GLASS: WHAT FLOATS IS FROSTED (2026-12-21, the owner, after the site's menus went glass: "the same glassy menus across
+   the app"). A menu, a picker, a popover, a context menu, a dialog, a tooltip and a phone's sheet keep their own fill,
+   thinned (`--ui-glass-*-density`, semantic-colors.css, which each look may answer), over the page blurred past reading
+   (`--ui-glass-blur`). What lies under one shows as colour and light, never as words, so it reads as lifted off the
+   page it belongs to rather than as a slab laid over it.
+
+   Surfaces in the page's flow stay opaque: a card on the plain canvas has only canvas under it, where glass reads as the
+   same paper and costs a blur. The one in-flow exception is a card over the board's picture (web: skins/wallpapers.css).
+
+   ONE TRAP. A blur sees only what was painted inside its nearest "backdrop root": any ancestor with a filter, an opacity
+   under 1, a mask, a clip-path or a backdrop-filter of its own. Under one, the glass blurs nothing and the page shows
+   through it sharp. So a glass surface never sits inside a blurred one: the dialog's scrim blurs from a layer beside the
+   dialog (dialog.css), not from the mask that holds it.
+
+   A reader who asks for less transparency gets every surface opaque again, its fill and lip unchanged. */
+
+@layer components {
+    /* MENUS, PICKERS AND POPOVERS: the overlay's fill. The arrow cannot blur (it is a border's triangle), so it is
+       painted in what the glass averages to over the page, the fill thinned onto the canvas. */
+    .ui-anchored,
+    .ui-anchored-surface,
+    .p-popover,
+    .p-menu-overlay,
+    .p-contextmenu,
+    .p-tieredmenu-overlay,
+    .p-select-overlay,
+    .p-multiselect-overlay,
+    .p-autocomplete-overlay {
+        --ui-glass-ground: var(--ui-anchored-fill, var(--color-card));
+    }
+    .ui-anchored {
+        --ui-anchored-arrow-fill: color-mix(in oklab, var(--ui-glass-ground) var(--ui-glass-density), var(--color-canvas));
+    }
+    .ui-anchored-surface,
+    .p-popover,
+    .p-menu-overlay,
+    .p-contextmenu,
+    .p-tieredmenu-overlay,
+    .p-select-overlay,
+    .p-multiselect-overlay,
+    .p-autocomplete-overlay {
+        background-color: color-mix(in oklab, var(--ui-glass-ground) var(--ui-glass-density), transparent);
+        -webkit-backdrop-filter: var(--ui-glass-blur);
+        backdrop-filter: var(--ui-glass-blur);
+    }
+
+    /* DIALOGS, and the one box that cannot be a <Modal> (`.ui-dialog-surface`). A dialog is read longer than a menu, so
+       it keeps more of itself. */
+    .p-dialog,
+    .ui-dialog-surface {
+        background-color: color-mix(in oklab, var(--ui-dialog-fill) var(--ui-glass-dialog-density), transparent);
+        -webkit-backdrop-filter: var(--ui-glass-blur);
+        backdrop-filter: var(--ui-glass-blur);
+    }
+
+    /* TOOLTIPS: the smallest type in the app, so the densest glass. */
+    .ui-tooltip-body {
+        background: color-mix(in oklab, var(--ui-tooltip-fill) var(--ui-glass-tip-density), transparent);
+        -webkit-backdrop-filter: var(--ui-glass-blur);
+        backdrop-filter: var(--ui-glass-blur);
+    }
+
+    /* A PHONE'S SHEET (<BottomSheet>, and the <ActionSheet> in it): a menu's glass, risen from the bottom edge. */
+    .ui-glass-sheet {
+        background-color: color-mix(in oklab, var(--color-card) var(--ui-glass-density), transparent);
+        -webkit-backdrop-filter: var(--ui-glass-blur);
+        backdrop-filter: var(--ui-glass-blur);
+    }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+    :root {
+        --ui-glass-density: 100%;
+        --ui-glass-dialog-density: 100%;
+        --ui-glass-tip-density: 100%;
+        --ui-glass-blur: none;
+    }
+}

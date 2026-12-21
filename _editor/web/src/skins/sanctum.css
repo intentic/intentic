@@ -78,8 +78,9 @@
 
     --sanctum-shadow: color-mix(in oklab, var(--color-surface-950) 90%, black);
 
-    /* AN OVERLAY IS A SLAB HELD UP TO THE LIGHT, a step above the cards it covers: opaque, since a translucent menu over
-       stone let the words under it through. */
+    /* AN OVERLAY IS A SLAB HELD UP TO THE LIGHT, a step above the cards it covers. It is frosted glass of this stone
+       (@intentic/ui glass.css): thinned, over the page blurred past reading. A translucent menu with no blur of its own let
+       the words under it through, which is why it was opaque until 2026-12-21. */
     --sanctum-overlay: color-mix(in oklab, var(--color-surface-900) 50%, var(--color-surface-800));
     --ui-anchored-fill: var(--sanctum-overlay);
 
@@ -162,18 +163,6 @@
     [data-skin="sanctum"] .session-card {
         --card-ledge: inset 0 1px 0 rgb(255 246 228 / 0.03);
         --card-drop: 0 1px 2px rgb(6 4 2 / 0.35), 0 10px 24px -12px rgb(6 4 2 / 0.6);
-    }
-
-    /* OVERLAYS take the slab's fill; their lip, hairline and drop are the kit's. */
-    [data-skin="sanctum"] .p-popover,
-    [data-skin="sanctum"] .p-menu,
-    [data-skin="sanctum"] .p-contextmenu,
-    [data-skin="sanctum"] .p-tieredmenu,
-    [data-skin="sanctum"] .p-select-overlay,
-    [data-skin="sanctum"] .p-multiselect-overlay,
-    [data-skin="sanctum"] .p-autocomplete-overlay,
-    [data-skin="sanctum"] .ui-anchored-surface {
-        background-color: var(--sanctum-overlay);
     }
 
     /* Crisp, not carved. */

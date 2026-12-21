@@ -55,15 +55,16 @@ flowchart LR
   300 as the bright gold, so every selection, tab, check, toggle, focus ring and the Send button share that one
   metal (the rule is "One signal colour" in [../../../ui/README.md](../../../ui/README.md)).
 - Silver is smoked glass in a misty room, in neutral greys. The room is `valley-ground.avif`, the valley blurred past
-  recognition (`wallpaper:art` makes it). The canvas, the rail, the panes and the raised surfaces (composer, dialogs,
-  menus) each paint that same ground, fixed to the window, under a near-opaque veil of their own tone. Only 3–5% of
+  recognition (`wallpaper:art` makes it). The canvas, the rail, the panes and the composer each paint that same
+  ground, fixed to the window, under a near-opaque veil of their own tone; what floats (dialogs, menus, popovers) is
+  the kit's true glass instead, in the raised pane's tone (2026-12-21). Only 3–5% of
   the room shows through, a few grey levels across the window, so wide surfaces stay calm instead of reading as a
   gradient. Each surface stays opaque and never stacks darker when nested. The quieter inks (`muted`, `subtle`) are
   set for the lightest surface they sit on, the composer, and keep 4.5:1 there. Elements that also carry a `hover:bg-*`
   utility keep a plain colour, so their hover still shows. Separation comes from tone, not drawn rules. The accent
   ramp is near-colourless silver, and the loud button is a polished plate. Over a wallpaper, the board's cards are
-  true `backdrop-filter` glass. Their hover fades a wash in over the fill instead of swapping the fill, which made
-  the card flash clear. The valley wallpaper has its own Silver cut, `valley-silver-*.avif`, with the sky's glow
+  true `backdrop-filter` glass, as they now are in every look (`wallpapers.css`, 2026-12-21). Their hover fades a wash
+  in over the fill instead of swapping the fill, which made the card flash clear. The valley wallpaper has its own Silver cut, `valley-silver-*.avif`, with the sky's glow
   toned down (`wallpaper:art` makes it too). With the full glow, the left of the board sat bright against the rail
   and the rail read as near-black.
 - A new skin needs its name in `Skin` and `SKINS`, a stylesheet scoped to its attribute, its name in the

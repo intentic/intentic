@@ -143,6 +143,13 @@
     --silver-well: rgb(0 0 0 / 0.22);
 
     --ui-scrim: rgb(6 6 7 / 0.45);
+    /* Behind a dialog the room goes out of focus rather than merely dark. */
+    --ui-scrim-blur: 6px;
+    /* What floats is the kit's true glass (@intentic/ui glass.css) in the raised pane's tone: neutral, so the blur keeps
+       the room's colour where it is rather than lifting it, and a little thinner than the dark scheme's, since under it
+       lies more glass and not a picture. */
+    --ui-anchored-fill: var(--role-overlay);
+    --ui-glass-blur: blur(24px) saturate(1.1);
     --ui-dialog-fill: var(--role-overlay);
     --ui-dialog-line: var(--silver-hairline);
     /* Focus brightens a rim; it does not draw a new one. The composer holds focus from the moment the chat opens, so
@@ -200,11 +207,10 @@
         background-attachment: fixed;
     }
 
-    /* A step above a pane: the composer, the dialog, a menu. A chip or a pill on `bg-overlay` keeps the plain colour
-       its veil averages to; glass is for surfaces large enough to show the room through them. */
-    [data-skin="silver"] .composer-frame,
-    [data-skin="silver"] :is(.p-dialog, .ui-dialog-surface),
-    [data-skin="silver"] :is(.p-popover, .p-menu, .p-select-overlay, .p-multiselect-overlay, .p-autocomplete-overlay, .ui-anchored-surface) {
+    /* A step above a pane: the composer. A chip or a pill on `bg-overlay` keeps the plain colour its veil averages to.
+       What floats (a dialog, a menu, a popover) is true glass instead, the kit's (@intentic/ui glass.css): it lies over
+       the page rather than in it, so what it frosts is the window's own panes. */
+    [data-skin="silver"] .composer-frame {
         background-image:
             linear-gradient(var(--silver-veil-raised), var(--silver-veil-raised)),
             var(--silver-ground);
@@ -245,11 +251,6 @@
         box-shadow:
             inset 0 1px 0 rgb(255 255 255 / 0.06),
             0 24px 64px rgb(0 0 0 / 0.55);
-    }
-    /* Behind a dialog the room goes out of focus rather than merely dark. */
-    [data-skin="silver"] .p-dialog-mask {
-        -webkit-backdrop-filter: blur(6px);
-        backdrop-filter: blur(6px);
     }
 
     /* FIELDS are a shade sunk into the pane, with the faintest rim; focus brightens the rim and nothing more. */
