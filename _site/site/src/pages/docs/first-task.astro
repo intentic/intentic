@@ -1,0 +1,220 @@
+---
+import DocsFigure from "../../components/figures/DocsFigure.astro";
+import FigureNode from "../../components/figures/FigureNode.astro";
+import FigureWire from "../../components/figures/FigureWire.astro";
+import DocsLayout from "../../components/docs/DocsLayout.astro";
+import DocsRelated from "../../components/docs/DocsRelated.astro";
+
+/* ONE TASK END TO END, in the controls a first-time reader presses: each step names what is on screen and the page that
+   goes deeper. The labels are the editor's own (app/i18n/locales/en.json); a new agent starts in Auto
+   (turnDefaults.ts startingMode), so the walk picks Plan on purpose to show the approval step. */
+
+// Where the card stands at each step: the board's lanes, then the workspace once it lands.
+const path = [
+    { glyph: "list-check", title: "Waits on its plan", lane: "Attention, Plan mode only", tone: "quiet" },
+    { glyph: "agents", title: "Works", lane: "Active", tone: "default" },
+    { glyph: "eye", title: "Ready to land", lane: "Finished", tone: "default" },
+    { glyph: "folder", title: "In your files", lane: "Workspace → Changes", tone: "lit" },
+] as const;
+
+const pathText =
+    "The new agent's card waits in Attention while its plan waits for you, in Plan mode only. It moves to Active while it works, " +
+    "and to Finished when its work is ready to land. Landing puts the work in Workspace, under Changes.";
+
+const modes = [
+    { name: "Auto", does: "Runs everything without asking. Every new agent starts here." },
+    { name: "Plan", does: "Reads, proposes a plan and waits for your approval before it changes anything." },
+    { name: "Manual", does: "Asks before each edit and each command." },
+];
+
+const next = [
+    { want: "Run several tasks at once", href: "/docs/parallel-agents/", page: "Parallel agents" },
+    { want: "Start work on a schedule, a webhook or a chat message", href: "/docs/automations/", page: "Automations, workflows & loops" },
+    { want: "Answer and approve from your phone", href: "/docs/phone/", page: "On your phone" },
+];
+---
+
+<DocsLayout
+    pageId="first-task"
+    heading="Your first task"
+    lead="One task end to end: bring your code in, ask an agent, approve its plan, read what it changed and land it in your files. You need a running sandbox and a connected AI plan."
+>
+    <p>
+        No sandbox yet: <a href="/docs/quickstart/">Quickstart</a>. No AI plan connected: <a href="/docs/models/">Your AI plan &amp; models</a>.
+    </p>
+
+    <DocsFigure name="Where the agent's card goes" text={pathText} class="ft">
+        <div class="ft-path" aria-hidden="true">
+            {
+                path.map((step, index) => (
+                    <Fragment>
+                        {index > 0 && (
+                            <span class="ft-wire">
+                                <FigureWire axis="x" class="ft-across" tone={step.tone === "lit" ? "lit" : "rest"} />
+                                <FigureWire axis="y" class="ft-down" tone={step.tone === "lit" ? "lit" : "rest"} />
+                            </span>
+                        )}
+                        <FigureNode class="ft-node" glyph={step.glyph} title={step.title} label={step.lane} tone={step.tone} />
+                    </Fragment>
+                ))
+            }
+        </div>
+    </DocsFigure>
+
+    <h2 id="bring-your-code-in">1. Bring your code in</h2>
+    <p>Open <strong>Workspace</strong>. An empty workspace shows <strong>Get your code in</strong>:</p>
+    <ul>
+        <li>Paste a repository address and press <strong>Clone</strong>. For a private repository, press <strong>Connect an account first</strong>.</li>
+        <li>Press <strong>Upload files</strong>, or drag files or a folder onto the page.</li>
+        <li>Nothing to bring: press <strong>Start from scratch</strong> and let the agent build it.</li>
+    </ul>
+
+    <h2 id="start-an-agent">2. Start an agent</h2>
+    <p>
+        Press <strong>New agent</strong> at the top of the chat panel. On a first board, the <strong>Your first agent</strong> slot in Active
+        offers the same with <strong>Write my own</strong>, and its starters, such as <strong>Explain this codebase</strong>, fill the composer
+        without sending.
+    </p>
+    <p>
+        The agent works in its own checkout of every repository in the workspace, on a branch named <code>agent/&lt;conversation&gt;</code>.
+        Your files stay as they are until you land its work. <a href="/docs/parallel-agents/">Parallel agents</a> covers the checkout.
+    </p>
+
+    <h2 id="write-the-ask">3. Write the ask</h2>
+    <p>
+        Type the task in the composer. Say what done looks like and how to check it, such as the test to run or the page to open. The
+        composer row holds the model and the reasoning effort (<a href="/docs/models/">Your AI plan &amp; models</a>).
+    </p>
+    <p><strong>More composer settings</strong> → <strong>Agent mode</strong> decides how far it goes before asking:</p>
+    <table>
+        <thead>
+            <tr><th>Mode</th><th>What it does</th></tr>
+        </thead>
+        <tbody>
+            {
+                modes.map((mode) => (
+                    <tr>
+                        <td><strong>{mode.name}</strong></td>
+                        <td>{mode.does}</td>
+                    </tr>
+                ))
+            }
+        </tbody>
+    </table>
+    <p>Pick <strong>Plan</strong> for a first task, so you see what it intends before it edits. Then press <strong>Send</strong>.</p>
+
+    <h2 id="follow-the-plan">4. Follow the plan</h2>
+    <p>
+        The agent reads the code and stops with a plan. The plan appears in the chat, the card waits in <strong>Attention</strong>, and a bar
+        above the composer holds the two answers:
+    </p>
+    <ul>
+        <li><strong>Approve</strong> runs the plan. Type notes in the composer first and the press reads <strong>Approve with these notes</strong>.</li>
+        <li><strong>Keep planning</strong> sends your notes back, and the agent proposes again.</li>
+    </ul>
+    <p>
+        A question or a request to run something can stop an agent the same way. <a href="/docs/guardrails/">Guardrails &amp; approvals</a>{" "}
+        decides which actions wait for you.
+    </p>
+
+    <h2 id="watch-it-work">5. Watch it work</h2>
+    <p>
+        The card moves to <strong>Active</strong> and shows the to-do it is on. The chat streams its thinking, its tool calls and its to-do
+        list.
+    </p>
+    <ul>
+        <li>Type while it works to steer it. Where its engine allows, your message joins the running turn, otherwise it waits for the turn to end.</li>
+        <li>Close the tab if you like. The turn runs in the sandbox, not in your browser.</li>
+    </ul>
+
+    <h2 id="read-the-diff">6. Read the diff</h2>
+    <p>
+        When the turn ends, the bar above the composer reads <strong>Ready to land</strong> with the number of files and lines changed. Press{" "}
+        <strong>Review</strong>: every file it changed, grouped by repository, each with its diff. Press <kbd>v</kbd> to mark a file reviewed and
+        move to the next.
+    </p>
+    <p>
+        Badges on the card show what checked the work, such as the test the agent ran after its last edit. Nothing in your workspace has
+        changed yet. <a href="/docs/review/">Review &amp; land</a> covers the checks.
+    </p>
+
+    <h2 id="land-it">7. Land it</h2>
+    <p>
+        Press <strong>Land now</strong>. The work arrives in your files as uncommitted changes, listed under <strong>Workspace</strong> →{" "}
+        <strong>Changes</strong>. The bar then offers <strong>Commit</strong>, with a message drafted from the work, and only this agent's
+        files go into it.
+    </p>
+    <ul>
+        <li>Below maintainer, the press reads <strong>Request land</strong> and puts the ask on a maintainer's board (<a href="/docs/joining/">Joining someone's sandbox</a>).</li>
+        <li>A sandbox set to hands-off when it was made lands, commits and backs up finished work by itself, and says <strong>Accept</strong> where this page says Land.</li>
+    </ul>
+    <p><a href="/docs/review/#landing">Landing</a> covers conflicts, landing twice and taking work back out.</p>
+
+    <h2 id="next">8. Next</h2>
+    <table>
+        <thead>
+            <tr><th>To</th><th>Read</th></tr>
+        </thead>
+        <tbody>
+            {
+                next.map((row) => (
+                    <tr>
+                        <td>{row.want}</td>
+                        <td><a href={row.href}>{row.page}</a></td>
+                    </tr>
+                ))
+            }
+        </tbody>
+    </table>
+
+    <DocsRelated
+        links={[
+            { href: "/docs/review/", title: "Review & land", why: "the diff, the checks on it, conflicts and undoing a land." },
+            { href: "/docs/guardrails/", title: "Guardrails & approvals", why: "what an agent does alone and what waits for your yes." },
+            { href: "/docs/joining/", title: "Joining someone's sandbox", why: "the same loop when the sandbox is someone else's." },
+            { href: "/guides/review-ai-generated-code-changes/", title: "Guide: reviewing what an agent wrote", why: "what to read first in a diff." },
+        ]}
+    />
+</DocsLayout>
+
+<style>
+    /* Four steps across while the article is wide, stacked below 34rem; the wire that fits the direction is the one drawn. */
+    .ft-path {
+        display: flex;
+        align-items: stretch;
+    }
+    .ft-wire {
+        display: flex;
+        flex: none;
+        align-items: center;
+        width: 1.75rem;
+    }
+    .ft :global(.ft-across) {
+        --wire-length: 1.75rem;
+    }
+    .ft :global(.ft-down) {
+        display: none;
+    }
+    .ft :global(.ft-node) {
+        --node-pad: 0.75rem;
+        --node-gap: 0.5rem;
+        --node-title-size: var(--text-note);
+        flex: 1 1 0;
+    }
+    @container figure-flow (max-width: 34rem) {
+        .ft-path {
+            flex-direction: column;
+        }
+        .ft-wire {
+            width: auto;
+            padding-inline-start: 1.25rem;
+        }
+        .ft :global(.ft-across) {
+            display: none;
+        }
+        .ft :global(.ft-down) {
+            --wire-length: 1.25rem;
+            display: block;
+        }
+    }
+</style>

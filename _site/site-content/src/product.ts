@@ -317,7 +317,7 @@ export const productPages: ProductPage[] = [
         meta: {
             title: "Review AI agent code changes before they land · intentic",
             description:
-                "Every agent starts in plan mode, permission is a per-turn dial, and finished work is reviewed diff by diff before anything lands in your tree.",
+                "An agent can plan before it acts, permission is a per-turn dial, and finished work is reviewed diff by diff before anything lands in your tree.",
             datePublished: PUBLISHED,
         },
     },

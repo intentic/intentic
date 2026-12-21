@@ -1,149 +1,296 @@
 ---
-import { developersPages } from "@intentic/site-content/developers";
 import { docsHref, docsSections } from "@intentic/site-content/docs";
-import ArchitectureFigure from "../../components/figures/ArchitectureFigure.astro";
 import DocsLayout from "../../components/docs/DocsLayout.astro";
+import DiagramGlyph from "../../components/figures/DiagramGlyph.astro";
+import DocsFigure from "../../components/figures/DocsFigure.astro";
+import FigureBox from "../../components/figures/FigureBox.astro";
+import FigureGroup from "../../components/figures/FigureGroup.astro";
+import FigureNode from "../../components/figures/FigureNode.astro";
+import FigureWire from "../../components/figures/FigureWire.astro";
+import NavNiche from "../../components/NavNiche.astro";
+import type { DiagramGlyphName } from "../../lib/diagram-glyphs";
 
-/* The overview's job is to ROUTE, not to summarise. */
+/* The docs' front door. Most readers land on a deep page and read that one, so this page only routes: one picture of
+   what intentic is, then one row per shelf. How the parts talk to each other (TLS, ingress, the platform API) is
+   Architecture & security's. */
 
-// The install decision, in the order a reader eliminates them: least typing first.
-const paths = [
-    {
-        name: `The desktop app`,
-        href: `/docs/quickstart/#desktop-app`,
-        who: `You'd rather not open a terminal, and want updates as a button.`,
-        run: `An installer, then one click`,
-    },
-    {
-        name: `The setup command`,
-        href: `/docs/quickstart/#setup-command`,
-        who: `You're on a server, a Mac, or anywhere over SSH.`,
-        run: `One pasted line`,
-    },
-    {
-        name: `Docker Compose`,
-        href: `/docs/quickstart/#docker-compose`,
-        who: `You want to read the whole definition before anything runs.`,
-        run: `docker compose up -d`,
-    },
-    {
-        name: `Plain docker run`,
-        href: `/docs/quickstart/#docker-run`,
-        who: `You're scripting this into your own provisioning tooling.`,
-        run: `Five docker commands`,
-    },
+// The machines a sandbox can run on, as the figure names them: Quickstart's four ways in land on these three.
+const machines: { glyph: DiagramGlyphName; name: string }[] = [
+    { glyph: "desktop", name: "Your computer" },
+    { glyph: "server", name: "Your server" },
+    { glyph: "cloud", name: "intentic's cloud" },
 ];
 
-/* The question each shelf answers, in the reader's own words. */
-const questions: Record<string, string> = {
-    Learn: `"What actually is this, and is it built the way I'd want?"`,
-    "Run a sandbox": `"I want one running on my hardware, kept up to date, shared with my team."`,
-    Connections: `"I want it talking to my systems, my tools and my own computer."`,
-    "Agent Orchestration": `"It's running. How do I get real work out of it?"`,
-};
+// What a sandbox holds, each under the editor's own glyph for it.
+const holds: { glyph: DiagramGlyphName; name: string; detail: string }[] = [
+    { glyph: "agents", name: "Agents", detail: "Claude, Codex, Gemini, Grok" },
+    { glyph: "folder", name: "Workspace", detail: "files, repos, terminals" },
+    { glyph: "capabilities", name: "Connections", detail: "GitHub, databases, SSH, MCP" },
+    { glyph: "automations", name: "Automations", detail: "schedules, webhooks, messages" },
+];
 
-const missing = docsSections.filter((section) => questions[section.label] === undefined).map((section) => section.label);
-if (missing.length > 0) {
-    throw new Error(`docs/index.astro: no question written for shelf: ${missing.join(`, `)}`);
-}
+const figureText =
+    "You work from a browser or a phone. Your agents run in a sandbox on a machine you pick: your computer, your server, " +
+    "or one intentic hosts. The sandbox holds the agents, a workspace with your files and repos, connections to your tools, " +
+    "and automations that start work without you. It keeps working after you close the browser.";
 
-/** Every page on a shelf, flattened, so a row can list what is behind it without the reader guessing. */
-const contentsOf = (label: string): string[] => {
-    const section = docsSections.find((entry) => entry.label === label);
-    return (section?.groups ?? []).flatMap((group) =>
-        group.items.flatMap((page) => [page.title, ...(page.children ?? []).map((child) => child.title)]),
-    );
-};
+/* The question each shelf answers, in the reader's words. */
+const questions = new Map<string, string>([
+    ["Start", "How do I get an agent working today?"],
+    ["Work with agents", "How do I run several agents and keep their work in check?"],
+    ["Connect", "How do agents reach my tools, my accounts and my own computer?"],
+    ["Run and secure", "How do I run it for a team, safely and up to date?"],
+    ["Build on intentic", "How do I extend it, or drive it from my own code?"],
+    ["Concepts", "How do the parts fit together, and why are they built this way?"],
+]);
+
+// Every page on a shelf in reading order, this page left out: the first one left is the row's press.
+const shelves = docsSections.map((section) => {
+    const pages = section.groups.flatMap((group) => group.items.flatMap((page) => [page, ...(page.children ?? [])])).filter((page) => page.id !== "");
+    const [first, ...rest] = pages;
+    const question = questions.get(section.label);
+    if (question === undefined) {
+        throw new Error(`docs/index.astro: no question written for shelf: ${section.label}`);
+    }
+    if (first === undefined) {
+        throw new Error(`docs/index.astro: shelf ${section.label} has no page to send a reader to`);
+    }
+    return { label: section.label, icon: section.icon, question, first, rest };
+});
 ---
 
 <DocsLayout
     pageId=""
     heading="Overview"
-    lead="intentic runs coding agents in a sandbox on hardware you choose."
+    lead="intentic gives your team shared AI agents that draft replies, organize files and build apps on your own Claude, Codex, Gemini or Grok plan."
 >
-    <h2>The mental model</h2>
-    <p>An intentic <strong>sandbox is a Docker container on hardware you choose</strong>, and its work goes on after you close the browser.</p>
-    {/* Keep the product overview before its explanatory prose. */}
-    <div class="docs-embed my-8">
-        <ArchitectureFigure />
+    <div class="my-8">
+        <DocsFigure name="What intentic is" text={figureText} class="docs-embed ov">
+            <div class="ov-grid">
+                <FigureNode class="ov-you" glyph="browser" title="Your browser or phone">
+                    <span class="ov-detail">ask, follow, review, approve</span>
+                </FigureNode>
+                <FigureWire class="ov-wire" />
+                <FigureGroup class="ov-machine" ground="zone" title="A machine you pick">
+                    <ul class="bare ov-machines">
+                        {
+                            machines.map((machine) => (
+                                <li>
+                                    <FigureBox glyph={machine.glyph}>{machine.name}</FigureBox>
+                                </li>
+                            ))
+                        }
+                    </ul>
+                    <FigureGroup ground="wall" glyph="sandbox" title="Sandbox" detail="keeps working when you close the browser" lit>
+                        <ul class="bare ov-holds">
+                            {
+                                holds.map((item) => (
+                                    <li class="line">
+                                        <span class="mark">
+                                            <DiagramGlyph name={item.glyph} />
+                                        </span>
+                                        <span class="ov-hold">
+                                            <span class="ov-hold-name">{item.name}</span>
+                                            <span class="ov-detail">{item.detail}</span>
+                                        </span>
+                                    </li>
+                                ))
+                            }
+                        </ul>
+                    </FigureGroup>
+                </FigureGroup>
+            </div>
+        </DocsFigure>
     </div>
-    <p>Three parts, and only the sandbox stores your work:</p>
-    <ul>
-        <li><strong>The platform API</strong> handles your account and the sandbox's URL, and neither relays ordinary agent turns nor connects to the daemon.</li>
-        <li><strong>The ingress</strong> carries browser requests to the sandbox and ends TLS, so it can read them in memory, but stores no traffic.</li>
-        <li><strong>Your sandbox</strong> runs the agent and stores its repositories, credentials and tools; on the same machine, its local address skips the ingress.</li>
-    </ul>
     <p>
-        <a href="/docs/big-picture/">The big picture</a> draws this for one person, <a href="/docs/worksite/">The worksite</a> for one machine{" "}
-        and <a href="/docs/architecture/">Architecture</a> as a system map.
+        <a href="/docs/big-picture/">How it fits together</a> follows one person through it. <a href="/docs/architecture/">Architecture & security</a> shows what
+        travels between your browser, the platform and the sandbox.
     </p>
 
-    <h2>Get one running</h2>
-    <p>
-        <a href="/docs/quickstart/#setup-code">Sign in for a setup command with your code in it</a>; every route below creates the same Docker
-        container and volumes.
-    </p>
-    <table>
-        <thead>
-            <tr>
-                <th>Route</th>
-                <th>Choose it when</th>
-                <th>You run</th>
-            </tr>
-        </thead>
-        <tbody>
-            {
-                paths.map((path) => (
-                    <tr>
-                        <td>
-                            <a href={path.href}>{path.name}</a>
-                        </td>
-                        <td>{path.who}</td>
-                        <td>{path.run}</td>
-                    </tr>
-                ))
-            }
-        </tbody>
-    </table>
-    <p><a href="/docs/docker/">Docker setup</a> covers what each route creates, where your data lives and how to update or remove it.</p>
-
-    <h2>What's in a sandbox</h2>
-    <p>Everything an agent needs to do real work lives in the sandbox:</p>
-    <ul>
-        <li><strong>An agent</strong>: Claude Code, Codex, or Grok, on your own subscription, chosen per conversation.</li>
-        <li><strong>A workspace</strong>: your repos, a file tree, editors, and terminals that survive reconnects.</li>
-        <li><strong>Connections</strong>: GitHub, databases, Sentry, Stripe, SSH hosts, MCP servers, added in a click.</li>
-        <li><strong>An environment</strong>: libraries and development tools installed in the container. You approve any changes.</li>
-        <li><strong>Automations</strong>: schedules, webhooks, and event listeners that wake the agent while you're away.</li>
-    </ul>
-
-    <h2>Find your way</h2>
-    <div class="docs-embed mt-6 flex flex-col gap-3">
+    <h2>Where to start</h2>
+    <ul class="docs-embed shelves">
         {
-            docsSections.map((section) => (
-                <a
-                    href={docsHref(section.entry)}
-                    class="group card block p-5 no-underline transition-colors hover:border-primary-600/40"
-                >
-                    <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                        <span class="text-sm font-semibold text-content transition-colors group-hover:text-link">{section.label}</span>
-                        <span class="text-sm text-muted">{questions[section.label]}</span>
+            shelves.map((shelf) => (
+                <li class="shelf">
+                    <div class="shelf-head">
+                        <NavNiche icon={shelf.icon} />
+                        <div class="min-w-0">
+                            <p class="shelf-name">{shelf.label}</p>
+                            <p class="shelf-question">{shelf.question}</p>
+                        </div>
                     </div>
-                    {/* Keep each section's contents as a compact line below its question. */}
-                    <p class="mt-2 text-xs leading-relaxed text-subtle">{contentsOf(section.label).join(` · `)}</p>
-                </a>
+                    <div class="shelf-pages">
+                        <a class="shelf-first group" href={docsHref(shelf.first.id)}>
+                            <span class="shelf-first-title">
+                                {shelf.first.title}{" "}
+                                <span aria-hidden="true" class="shelf-arrow">
+                                    →
+                                </span>
+                            </span>
+                            <span class="shelf-first-blurb">{shelf.first.blurb}</span>
+                        </a>
+                        {shelf.rest.length > 0 && (
+                            <ul class="shelf-rest" aria-label={`More in ${shelf.label}`}>
+                                {shelf.rest.map((page) => (
+                                    <li>
+                                        <a href={docsHref(page.id)}>{page.title}</a>
+                                    </li>
+                                ))}
+                            </ul>
+                        )}
+                    </div>
+                </li>
             ))
         }
-    </div>
-    {/* Keep developer documentation separate from the user documentation shelves. */}
-    <div class="docs-embed mt-3">
-        <a href="/developers/" class="group card block border-primary-600/25 p-5 no-underline transition-colors hover:border-primary-600/50">
-            <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                <span class="text-sm font-semibold text-content transition-colors group-hover:text-link">Building on it →</span>
-                <span class="text-sm text-muted">"I want to extend it, or drive it from my own code."</span>
-            </div>
-            <p class="mt-2 text-xs leading-relaxed text-subtle">{developersPages.map((page) => page.title).join(` · `)}</p>
-        </a>
-    </div>
-    <p class="mt-6">Press <kbd>/</kbd> anywhere in the docs to search every page of both books.</p>
+    </ul>
+    <p class="mt-6">Press <kbd>/</kbd> on any docs page to search the docs and the API reference.</p>
 </DocsLayout>
+
+<style>
+    /* ── The picture: you on the left, the machine you picked on the right, the sandbox standing on it ───────── */
+    .ov-grid {
+        display: grid;
+        grid-template-columns: minmax(0, 11rem) 3rem minmax(0, 1fr);
+        align-items: center;
+    }
+    .ov :global(.ov-you) {
+        --node-title-size: var(--text-note);
+        --node-pad: 0.75rem 0.875rem;
+    }
+    .ov-detail {
+        font-size: var(--text-xs);
+        line-height: var(--text-xs--line-height);
+        color: var(--color-subtle);
+    }
+    .ov-machines {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.375rem;
+    }
+    .ov-holds {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 0.75rem 1.25rem;
+    }
+    .ov-holds > li {
+        --node-glyph-size: 1rem;
+    }
+    .ov-hold {
+        display: flex;
+        min-width: 0;
+        flex-direction: column;
+    }
+    .ov-hold-name {
+        font-weight: var(--font-weight-medium);
+    }
+
+    /* Narrow: one column, top to bottom, the wire turned down (FigureWire's `turn` does that at the same width). */
+    @container figure-flow (max-width: 40rem) {
+        .ov-grid {
+            --wire-align: center;
+            display: flex;
+            flex-direction: column;
+            align-items: stretch;
+        }
+        .ov :global(.ov-you) {
+            align-self: center;
+            width: min(100%, 17rem);
+        }
+    }
+    @container figure-flow (max-width: 24rem) {
+        .ov-holds {
+            grid-template-columns: minmax(0, 1fr);
+        }
+    }
+
+    /* ── The picker: one row per shelf, the shelf's first page the press, its other pages a quiet line beside it ── */
+    .shelves {
+        margin: 0;
+        padding: 0;
+        list-style: none;
+    }
+    .shelf {
+        display: grid;
+        gap: 0.75rem 2rem;
+        border-top: 1px solid var(--color-line);
+        padding-block: 1.25rem;
+    }
+    .shelf:first-child {
+        border-top: 0;
+        padding-top: 0.25rem;
+    }
+    .shelf-head {
+        --niche-size: 2.25rem;
+        --glyph-size: 1.25rem;
+        display: flex;
+        min-width: 0;
+        align-items: flex-start;
+        gap: 0.875rem;
+    }
+    .shelf-name {
+        font-weight: var(--font-weight-semibold);
+        color: var(--color-content);
+    }
+    .shelf-question {
+        font-size: var(--text-sm);
+        line-height: var(--text-sm--line-height);
+        color: var(--color-muted);
+    }
+    .shelf-pages {
+        display: flex;
+        min-width: 0;
+        flex-direction: column;
+        gap: 0.5rem;
+        padding-inline-start: 3.125rem;
+    }
+    .shelf-first {
+        display: flex;
+        flex-direction: column;
+    }
+    .shelf-first-title {
+        font-weight: var(--font-weight-semibold);
+        color: var(--color-link);
+    }
+    .shelf-arrow {
+        display: inline-block;
+        transition: transform var(--motion-quick) var(--ease-smooth);
+    }
+    .shelf-first:hover .shelf-arrow,
+    .shelf-first:focus-visible .shelf-arrow {
+        transform: translateX(3px);
+    }
+    .shelf-first:hover .shelf-first-title {
+        text-decoration: underline;
+    }
+    .shelf-first-blurb {
+        font-size: var(--text-sm);
+        line-height: var(--text-sm--line-height);
+        color: var(--color-muted);
+    }
+    .shelf-rest {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.25rem 1rem;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+        font-size: var(--text-sm);
+        line-height: var(--text-sm--line-height);
+    }
+    .shelf-rest a {
+        color: var(--color-subtle);
+    }
+    .shelf-rest a:hover {
+        color: var(--color-link);
+        text-decoration: underline;
+    }
+
+    @media (min-width: 48rem) {
+        .shelf {
+            grid-template-columns: minmax(0, 15rem) minmax(0, 1fr);
+        }
+        .shelf-pages {
+            padding-inline-start: 0;
+        }
+    }
+</style>

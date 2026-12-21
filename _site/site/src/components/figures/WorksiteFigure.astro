@@ -1,13 +1,21 @@
 ---
 import { worksiteScene, type WorksitePart } from "@intentic/site-content/worksite";
 
-/* The relief on /docs/worksite/: one walled camp, a bay and a worker for each sandbox, a board on each bay, buildings
+/* The relief on /docs/big-picture/: one walled camp, a bay and a worker for each sandbox, a board on each bay, buildings
    going up beyond the wall. Geometry is COMPUTED from a stone grid and a bay pitch, not drawn by hand, so a bay added
    or a course laid carries its worker, its board, its report line and its label pin with it. The words are
    worksite.ts's. Highlighting is CSS only (`:has`), so a browser without it shows the whole relief at rest rather than
    a figure that needs a script to read. */
 
+interface Props {
+    /** The parts defined in a card under the drawing. A part left out is defined by the page, which gives that
+        definition the id `ws-<part>` so the part's label still lands on it. */
+    cards?: readonly WorksitePart["id"][];
+}
+
 const scene = worksiteScene;
+const { cards = scene.parts.map((part) => part.id) } = Astro.props;
+const carded = scene.parts.filter((part) => cards.includes(part.id));
 
 type Pt = readonly [number, number];
 
@@ -89,7 +97,7 @@ const BOARD = { w: 40, h: 30, dx: 16, y: 386 };
 const CHEST = { w: 30, h: 20, dx: -72 };
 
 interface Station {
-    /** Tools this shift's assignment put on the belt; a 0 is one it left off, drawn as an empty peg. */
+    /** Accounts the role names, drawn as filled pegs on its board; a 0 is one it leaves out, drawn as an empty peg. */
     live: readonly (0 | 1)[];
     /** Index into `plots`: the building this worker reports to. Two stations may name the same one. */
     on: number;
@@ -338,18 +346,16 @@ const highlightCss = [
 
     <div class="ws-defs">
         {
-            scene.parts.map((part) => (
+            carded.map((part) => (
                 <div class="ws-t ws-def" data-part={part.id} id={`ws-${part.id}`}>
-                    {/* The gloss is a sibling of the heading, not a span inside it: in the markdown mirror an inline
-                        one reads as part of the heading ("### The machine the camp"). */}
+                    {/* What it is drawn as is a sibling of the heading, not a span inside it: in the markdown mirror an
+                        inline one reads as part of the heading ("### A role the board in each bay"). */}
                     <div class="ws-def-head">
                         <h3 class="ws-def-word">{part.word}</h3>
                         <p class="ws-def-drawn">{part.drawnAs}</p>
                     </div>
-                    <p class="ws-def-gloss">{part.gloss}</p>
                     <p class="ws-def-literal">{part.literal}</p>
-                    <ul class="ws-holds">{part.holds.map((held) => <li>{held}</li>)}</ul>
-                    {/* In its own paragraph for the same reason: a bare link after a list is glued to the last item. */}
+                    {/* In its own paragraph for the same reason: a bare link after the text is glued to it. */}
                     <p class="ws-def-link"><a class="ws-def-more" href={part.href}>{part.page}</a></p>
                 </div>
             ))
@@ -486,8 +492,8 @@ const highlightCss = [
         stroke-linecap: round;
         opacity: 0.5;
     }
-    /* A tool the assignment mounted is filled; one it left off is the empty peg beside it, because nothing here is
-       switched off somewhere the agent can see. */
+    /* An account the role names is filled; one it leaves out is the empty peg beside it, because it is not in the
+       turn at all rather than switched off somewhere the agent can see. */
     .ws-peg {
         fill: var(--color-canvas);
         stroke: var(--ink);
@@ -566,7 +572,7 @@ const highlightCss = [
         transform: translate(-50%, -50%);
     }
 
-    /* The four definitions. Always present and always readable: the highlight is an aid, never the way in. */
+    /* The definitions. Always present and always readable: the highlight is an aid, never the way in. */
     .ws-defs {
         display: grid;
         gap: 0.75rem;
@@ -600,34 +606,11 @@ const highlightCss = [
         letter-spacing: 0.02em;
         color: var(--color-gold);
     }
-    /* Flush with the word it glosses; its gold is what sets it apart from the literal line under it, not a rule. */
-    .ws-def-gloss {
-        margin-top: 0.7rem;
-        font-size: 0.875rem;
-        line-height: 1.5;
-        color: var(--color-gold-bright);
-    }
     .ws-def-literal {
-        margin-top: 0.8rem;
+        margin-top: 0.7rem;
         font-size: 0.875rem;
         line-height: 1.6;
         color: var(--color-muted);
-    }
-    .ws-holds {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 0.35rem;
-        margin-top: 0.9rem;
-        padding: 0;
-        list-style: none;
-    }
-    .ws-holds li {
-        border: 1px solid var(--color-line);
-        background: var(--color-overlay);
-        padding: 0.15rem 0.5rem;
-        font-size: var(--text-2xs);
-        line-height: 1.4;
-        color: var(--color-subtle);
     }
     .ws-def-link {
         margin-top: 0.9rem;
@@ -643,18 +626,22 @@ const highlightCss = [
         text-decoration: underline;
     }
 
-    /* Narrow: the plates come off the drawing, which has no room for them, the strip below the yard is cropped away,
-       and the cards stack. The drawing is decorative at this width; every word it labels is in the cards. */
+    /* A docs column beside both rails is 40rem: the cards stack there, and the plates stay on the drawing. */
     @container (max-width: 40rem) {
+        .ws-defs {
+            grid-template-columns: minmax(0, 1fr);
+        }
+    }
+    /* Narrow: the plates come off the drawing, which has no room for them, and the strip below the yard is cropped
+       away. The drawing is decorative at this width: every word it labels is defined in a card or on the page around
+       it. */
+    @container (max-width: 36rem) {
         .ws-pin,
         .ws-leads {
             display: none;
         }
         .ws-art {
             aspect-ratio: 760 / 436;
-        }
-        .ws-defs {
-            grid-template-columns: minmax(0, 1fr);
         }
     }
 

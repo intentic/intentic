@@ -157,7 +157,7 @@ docker logs --tail 200 intentic-sandbox-<SLUG>
     <p>
         Syncing folders and reaching this computer from a sandbox run through one program, <code>intentic-machine.exe</code>,
         which lives in <code>%USERPROFILE%\.intentic\machine\bin</code>. Some antivirus products, most often ones a
-        company manages for its staff, refuse it: the download arrives, and Windows then answers
+        company manages for its staff, refuse it: the download arrives, and Windows then answers{" "}
         <strong>Access to the path is denied</strong> for that one name, even for an empty file, while any other file
         saves in the same folder. The setup tells this apart from an ordinary permissions problem, names the antivirus
         Windows Security Center lists, and the app shows it as <strong>Intentic's agent on this computer</strong> with a
@@ -167,7 +167,7 @@ docker logs --tail 200 intentic-sandbox-<SLUG>
         Nothing on the PC itself gets past it, and Intentic does not add exclusions for itself. Ask whoever manages the
         antivirus (at work, your IT) to restore <code>intentic-machine.exe</code> from quarantine and allow it by the
         publisher signature shown in the file's <strong>Properties → Digital Signatures</strong>. The signature keeps working
-        across self-updates. If the antivirus cannot allow a publisher, allow only
+        across self-updates. If the antivirus cannot allow a publisher, allow only{" "}
         <code>%USERPROFILE%\.intentic\machine\bin\intentic-machine.exe</code>. Do not exclude the whole folder: files written
         into a user-writable excluded folder would also be skipped. Then press <strong>Try again</strong>.
     </p>
@@ -181,7 +181,7 @@ docker logs --tail 200 intentic-sandbox-<SLUG>
     <p>
         The container publishes a loopback listener at a port derived from your sandbox's id, and something else on the machine holds it. That
         port is only a shortcut for a browser on this same machine, so it is safe to drop: re-run{" "}
-        <a href="/docs/quickstart/#docker-run">step 4</a> with <code>--no-local-publish</code> and the sandbox works over its tunnel as usual.
+        <a href="/docs/docker/#docker-run">step 4</a> with <code>--no-local-publish</code> and the sandbox works over its tunnel as usual.
         The scripted install paths do this for you: they retry without the port rather than failing.
     </p>
 
@@ -232,7 +232,7 @@ docker logs --tail 200 intentic-sandbox-<SLUG>
     <p>
         The sandbox keeps the last refusal per provider and shows it beside the account on <strong>Sandbox → Agent</strong>, which is where
         this becomes obvious. The fix is to <strong>pin the account</strong> on the automation, and it is worth doing on every surface that
-        starts work while nobody is watching. See <a href="/docs/models/">Models &amp; accounts</a>.
+        starts work while nobody is watching. See <a href="/docs/models/">Your AI plan &amp; models</a>.
     </p>
 
     <h3>An automation records runs as skipped and never wakes</h3>
@@ -260,7 +260,7 @@ docker logs --tail 200 intentic-sandbox-<SLUG>
     <p>
         One of the agent's repository patches could not apply: you edited the same lines, or an overlapping file is dirty. Landing checks the
         whole composition first, so nothing reaches any repository. The card names what stopped it and every worktree keeps everything; resolve
-        your side and land again. <a href="/docs/parallel-agents/">Parallel agents</a> covers the whole flow.
+        your side and land again. <a href="/docs/review/#when-it-conflicts">Review &amp; land</a> covers the whole flow.
     </p>
 
     <h3>Work is already in main and the card still wants to land</h3>
@@ -281,13 +281,13 @@ docker logs --tail 200 intentic-sandbox-<SLUG>
     <p>
         A view, command, viewer, setting or process the approved manifest never declared is refused at runtime rather than warned about, and an undeclared route throws. A missing surface usually means the manifest and the code disagree. When a manifest grows, the update <strong>re-asks</strong> and shows the added powers as plain sentences. Approval never transfers to powers you did
         not approve. <a href="/docs/extensions/">Extensions</a> covers what you approved; the{" "}
-        <a href="/developers/manifest/">manifest reference</a> is what its author had to declare.
+        <a href="/docs/build/manifest/">manifest reference</a> is what its author had to declare.
     </p>
 
     <h3>One capability vanished and the rest still work</h3>
     <p>
         An unreadable stored connection is skipped and reported <em>by name</em>. It may come from a hand edit or an old format, but it is never
-        rewritten and every other capability keeps working. Reconnect that one card. <a href="/docs/capabilities/">Capabilities</a>{" "}
+        rewritten and every other capability keeps working. Reconnect that one card. <a href="/docs/capabilities/">Connections</a>{" "}
         covers where the credential lives.
     </p>
 

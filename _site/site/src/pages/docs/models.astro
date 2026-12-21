@@ -95,7 +95,7 @@ const others = [
 
 <DocsLayout
     pageId="models"
-    heading="Models & accounts"
+    heading="Your AI plan & models"
     lead="Which model serves a turn is four questions, not one: the provider, the account, the engine it runs in, and the model itself. The picker asks all four; this is what each of them changes."
 >
     <h2>Whose credentials these are</h2>
@@ -212,18 +212,18 @@ const others = [
     </p>
     <ul>
         <li>
-            <strong>Google</strong>: the
+            <strong>Google</strong>: the{" "}
             <a href="https://antigravity.google/terms/">Antigravity terms</a> don't allow its sign-in in third-party clients such as
             OpenCode, and Google has suspended accounts for it.
         </li>
         <li>
-            <strong>Meta</strong>: a Muse Code subscription key is
+            <strong>Meta</strong>: a Muse Code subscription key is{" "}
             <a href="https://dev.meta.ai/docs/muse-code/subscriptions">for use with Muse Code only</a>. Muse Code is Meta's default engine
             here; choosing Claude Code instead runs the key outside those terms.
         </li>
         <li>
-            <strong>Codex and Grok under Claude Code</strong>: OpenAI and xAI
-            <a href="https://help.openai.com/en/articles/20001542">list</a> the
+            <strong>Codex and Grok under Claude Code</strong>: OpenAI and xAI{" "}
+            <a href="https://help.openai.com/en/articles/20001542">list</a> the{" "}
             <a href="https://x.ai/news/grok-opencode">apps</a> a plan may run in, and Claude Code, reached through the bundled
             translator, isn't one of them. Nothing on record forbids it.
         </li>
@@ -281,7 +281,7 @@ const others = [
 
     <DocsRelated
         links={[
-            { href: "/docs/automations/", title: "Automations & workflows", why: "where pinning an account and a model actually pays off." },
+            { href: "/docs/automations/", title: "Automations, workflows & loops", why: "where pinning an account and a model actually pays off." },
             { href: "/docs/parallel-agents/#full-child-agents-the-meta-harness", title: "Full child agents", why: "children that choose a provider and engine independently." },
             { href: "/docs/remote-runners/#credentials-and-capabilities", title: "Remote runners", why: "which model credentials can serve a turn on another machine." },
             { href: "/docs/access/", title: "Access & sharing", why: "who else may spend this sandbox's allowance." },

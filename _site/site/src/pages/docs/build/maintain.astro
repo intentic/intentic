@@ -1,8 +1,7 @@
 ---
-import { developersBook } from "@intentic/site-content/developers";
-import DocsCodeBlock from "../../components/docs/DocsCodeBlock.astro";
-import DocsLayout from "../../components/docs/DocsLayout.astro";
-import DocsRelated from "../../components/docs/DocsRelated.astro";
+import DocsCodeBlock from "../../../components/docs/DocsCodeBlock.astro";
+import DocsLayout from "../../../components/docs/DocsLayout.astro";
+import DocsRelated from "../../../components/docs/DocsRelated.astro";
 
 /* THE STEP THAT REPEATS. */
 
@@ -15,8 +14,7 @@ git push
 ---
 
 <DocsLayout
-    book={developersBook}
-    pageId="maintain"
+    pageId="build/maintain"
     heading="Maintain & grow"
     lead="A listing starts a cycle. Ship a release, get checked again, keep your rank. This page covers release two and every one after it."
 >
@@ -65,14 +63,14 @@ git push
     </p>
     <ul>
         <li><strong>Stay loadable.</strong> The nightly scan re-checks your manifest and bundle at the pinned commit; a card that stops loading says so in public until you fix it.</li>
-        <li><strong>Pursue verification.</strong> It is the one rank input that is a decision rather than a metric: <a href="/developers/verify/">Verification &amp; trust</a> says what it claims and how to get it.</li>
+        <li><strong>Pursue verification.</strong> It is the one rank input that is a decision rather than a metric: <a href="/docs/build/verify/">Verification &amp; trust</a> says what it claims and how to get it.</li>
         <li><strong>Don't go quiet on a problem.</strong> A listing that goes bad is blocked and its installers advisories-notified; the trust page covers how that unwinds and how a fixed sha returns.</li>
     </ul>
 
     <DocsRelated
         links={[
-            { href: "/developers/publish/", title: "Publish & registries", why: "the first listing this page assumes you already have." },
-            { href: "/developers/verify/", title: "Verification & trust", why: "the rank input that is a decision, and what blocked means." },
+            { href: "/docs/build/publish/", title: "Publish & registries", why: "the first listing this page assumes you already have." },
+            { href: "/docs/build/verify/", title: "Verification & trust", why: "the rank input that is a decision, and what blocked means." },
         ]}
     />
 </DocsLayout>

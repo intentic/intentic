@@ -1,10 +1,9 @@
 ---
-import { developersBook } from "@intentic/site-content/developers";
-import DocsCodeBlock from "../../components/docs/DocsCodeBlock.astro";
-import DocsLayout from "../../components/docs/DocsLayout.astro";
-import DocsRelated from "../../components/docs/DocsRelated.astro";
+import DocsCodeBlock from "../../../components/docs/DocsCodeBlock.astro";
+import DocsLayout from "../../../components/docs/DocsLayout.astro";
+import DocsRelated from "../../../components/docs/DocsRelated.astro";
 // Imported rather than written here: a sample holding a script tag breaks vite's dep scan of an .astro file.
-import { incidentsView } from "../../lib/sfc-samples";
+import { incidentsView } from "../../../lib/sfc-samples";
 
 const install = `mkdir acme-incidents && cd acme-incidents
 pnpm init
@@ -122,8 +121,7 @@ const workspace = `.intentic/config/workspace-extensions/
 ---
 
 <DocsLayout
-    book={developersBook}
-    pageId="build"
+    pageId="build/extension"
     heading="Build an extension"
     lead="A rail view that reads from the daemon, badges when something needs attention, and installs into a real sandbox, start to finish."
 >
@@ -242,7 +240,7 @@ const workspace = `.intentic/config/workspace-extensions/
         same approved checkout. The backend's reach the <em>other</em> way, into the daemon's routes via <code>api.daemon</code>, is the
         manifest's <code>permissions.daemon</code> allowlist. Bundle the server self-contained: everything except node builtins goes in,
         because the installed checkout has no <code>node_modules</code>. The{" "}
-        <a href="/developers/host/#backend">Host API page</a> documents the whole server surface.
+        <a href="/docs/build/host/#backend">Host API page</a> documents the whole server surface.
     </p>
 
     <h2 id="workspace">Skip all of that: write it in the workspace</h2>
@@ -263,7 +261,7 @@ const workspace = `.intentic/config/workspace-extensions/
     <p>
         Workspace code still needs approval to run. When the owner or a maintainer presses <strong>Land</strong>, the workspace extensions the
         work touched turn on, as long as the copy in the workspace still asks for the powers the landed one did. A land that happens by itself
-        under a landing rule, or that anyone else asks for, leaves them waiting for <strong>Approve</strong> in
+        under a landing rule, or that anyone else asks for, leaves them waiting for <strong>Approve</strong> in{" "}
         <strong>Sandbox → Extensions</strong>.
     </p>
 
@@ -284,9 +282,9 @@ const workspace = `.intentic/config/workspace-extensions/
 
     <DocsRelated
         links={[
-            { href: "/developers/manifest/", title: "Manifest reference", why: "the contribution points this page didn't use, capability cards, processes, listeners, agent plugins, image fragments." },
-            { href: "/developers/host/", title: "Host API reference", why: "every member of the <code>api</code> object above: the typed daemon client, workspace files and diffs, documents, models, routing." },
-            { href: "/developers/publish/", title: "Publish & registries", why: "list it so other people can install it in one click." },
+            { href: "/docs/build/manifest/", title: "Manifest reference", why: "the contribution points this page didn't use, capability cards, processes, listeners, agent plugins, image fragments." },
+            { href: "/docs/build/host/", title: "Host API", why: "every member of the <code>api</code> object above: the typed daemon client, workspace files and diffs, documents, models, routing." },
+            { href: "/docs/build/publish/", title: "Publish & registries", why: "list it so other people can install it in one click." },
         ]}
     />
 </DocsLayout>

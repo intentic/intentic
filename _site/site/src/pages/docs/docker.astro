@@ -1,8 +1,56 @@
 ---
+import { PLATFORM_WEB_ORIGIN } from "@intentic/constants";
+import { setupComposeFile } from "@intentic/sandbox-run/compose";
 import DocsCodeBlock from "../../components/docs/DocsCodeBlock.astro";
 import DocsLayout from "../../components/docs/DocsLayout.astro";
 
-/* THE ANATOMY PAGE, not a fifth install path. */
+/* EVERY ROUTE THAT CREATES THE CONTAINER, AND WHAT EACH CREATES. The desktop app and the setup command are Quickstart's
+   (the four places a sandbox runs); Docker Compose and plain docker run are here, beside the anatomy they share, for
+   the operator who creates the container by hand. Keep the anchors `docker-compose` and `docker-run`: Troubleshooting
+   and Quickstart link to them. */
+
+const composeBootstrap = `# In the folder holding your docker-compose.yml: run once.
+(umask 077 && curl -fsS https://api.intentic.dev/setup/claim -d code=<SETUP_CODE> -o intentic.env.part) && mv -f intentic.env.part intentic.env
+docker compose up -d`;
+
+// Rendered at build time from the run contract (@intentic/sandbox-run/compose), the same function the app's Compose tab
+// calls, so this copy cannot drift from what a sandbox actually runs with.
+const composeFile = setupComposeFile({
+    hostname: "<SLUG>.intentic.dev",
+    image: "ghcr.io/intentic/sandbox:stable",
+    googleClientId: "<shown filled in on the Compose tab>",
+    webOrigin: PLATFORM_WEB_ORIGIN,
+});
+
+const runInline = `IMAGE=ghcr.io/intentic/sandbox:stable
+SLUG='<SLUG>'              # the first label of your sandbox's address
+SETUP_CODE='<SETUP_CODE>'  # the short-lived code from the command screen
+
+# 1 · Redeem the setup code. You get KEY=value lines: CONNECT_TOKEN, SANDBOX_GRANT,
+#     INGRESS_URL, SANDBOX_HOSTNAME, OWNER_EMAIL, LOCAL_PORT.
+#     Every other route does exactly this.
+curl -fsS https://api.intentic.dev/setup/claim -d code=$SETUP_CODE > sandbox.env
+
+# 2 · Add the three the claim does not carry (the Compose tab shows the
+#     client id filled in).
+cat >> sandbox.env <<EOF
+SANDBOX_PUBLIC_URL=https://$SLUG.intentic.dev
+PLATFORM_URL=https://api.intentic.dev
+GOOGLE_CLIENT_ID=<shown filled in on the Compose tab>
+EOF
+
+# 3 · The network the sandbox and anything you run beside it share.
+docker network create intentic-workspace-$SLUG
+
+# 4 · Ask the image for its own run command, then read it, then run it.
+docker pull $IMAGE
+RUN=$(tr '\\n' '\\0' < sandbox.env | docker run -i --rm --entrypoint intentic $IMAGE \\
+    sandbox run-command --slug $SLUG --image $IMAGE --base-image $IMAGE \\
+    --channel stable --dns "1.1.1.1 1.0.0.1")
+echo "$RUN"
+eval "$RUN"
+
+# That is all of it. netd inside the sandbox owns its ports and dials the tunnel on boot.`;
 
 const inspect = `# Everything this machine's sandboxes created, by name.
 docker ps -a  --filter name=intentic-sandbox
@@ -19,78 +67,144 @@ curl -fsSL https://intentic.dev/cleanup | sh -s -- --all -y    # every one, no p
 curl -fsSL https://intentic.dev/update  | sh -s -- <SLUG>
 curl -fsSL https://intentic.dev/rebuild | sh -s -- <SLUG> <SHA256>`;
 
-const runContract = `# What every path runs, printed rather than guessed at.
-tr '\\n' '\\0' < sandbox.env | docker run -i --rm --entrypoint intentic \\
-    ghcr.io/intentic/sandbox:stable sandbox run-command \\
-    --slug '<SLUG>' --image ghcr.io/intentic/sandbox:stable \\
-    --base-image ghcr.io/intentic/sandbox:stable --format sh`;
+const routes = [
+    { name: "Desktop app", href: "/docs/quickstart/#desktop-app", runs: "The app, when you create a sandbox on This computer" },
+    { name: "Setup command", href: "/docs/quickstart/#setup-command", runs: "The command you paste on the machine" },
+    { name: "Docker Compose", href: "#docker-compose", runs: "You, with docker compose up -d" },
+    { name: "Plain docker run", href: "#docker-run", runs: "You, with the line the image prints" },
+];
 ---
 
 <DocsLayout
     pageId="docker"
     heading="Docker setup"
-    lead="A sandbox is a Docker container on your own machine. This page is the anatomy behind every install path: what gets created, where your data lives, what the container is and isn't allowed to do, and how to update or remove it."
+    lead="Every route that creates a sandbox's container on your own machine, and what all of them create: the container, its volumes and network, what it may do, and how to update or remove it."
 >
-    <h2>Install commands are on Quickstart</h2>
+    <h2>Four routes, one container</h2>
+    <table>
+        <thead>
+            <tr>
+                <th>Route</th>
+                <th>Who runs Docker</th>
+            </tr>
+        </thead>
+        <tbody>
+            {
+                routes.map((route) => (
+                    <tr>
+                        <td>
+                            <a href={route.href}>{route.name}</a>
+                        </td>
+                        <td>{route.runs}</td>
+                    </tr>
+                ))
+            }
+        </tbody>
+    </table>
     <p>
-        Looking for the commands that bring one up? Those are on <a href="/docs/quickstart/">Quickstart</a>, which covers all four routes:
-        desktop app, setup command, Docker Compose, and plain <code>docker run</code>. Everything below is what those routes have in common.
+        All four create the same names from the same setup code, so a sandbox can <a href="#moving-between-routes">move between them</a> later.
+        A cloud sandbox runs on a machine intentic hosts, and nothing here applies to it.
     </p>
 
     <h2>Requirements</h2>
     <ul>
-        <li><strong>Docker Engine</strong> on Linux, WSL2, or macOS. That's the only dependency.</li>
+        <li><strong>Docker Engine</strong> on Linux or macOS. On Windows, Intentic's engine (below).</li>
         <li>
-            Enough headroom for your workload: agent turns, dev servers, and builds run on your hardware, so a sandbox uses what your work
-            uses. There are no imposed CPU or memory caps.
+            Memory for the work. The desktop app, the setup command and <code>docker run</code> cap a sandbox at the engine's memory less 3 GiB,
+            never under 4 GiB. A new Compose file sets no cap. CPU is not capped on any route.
         </li>
     </ul>
-
-    <h2>Installing Docker</h2>
     <p>
-        The desktop app and the setup command both install Docker for you if it's missing, and both ask first: it's a root-level change
-        beyond the sandbox itself, so it is never silent. On Linux that's <code>get.docker.com</code>. In an unattended run set{" "}
-        <code>INSTALL_DOCKER=1</code> to pre-consent, or <a href="https://docs.docker.com/get-docker/">install Docker yourself</a> beforehand
-        and every path will use it.
+        The desktop app and the setup command install Docker if it is missing, after asking: Docker Engine from get.docker.com on Linux, Docker
+        Desktop on macOS. <code>INSTALL_DOCKER=1</code> agrees in advance for a run with nobody to ask. Compose and <code>docker run</code>{" "}
+        expect Docker installed already.
     </p>
 
-    <h3>Windows needs more than Docker</h3>
+    <h3>Windows</h3>
     <p>
-        Docker's Linux engine on Windows runs inside <strong>WSL2</strong>, so a Windows PC has a short chain of requirements rather than one:
-        hardware virtualization enabled in firmware, the <em>Virtual Machine Platform</em> and <em>Windows Subsystem for Linux</em> features
-        turned on, a current WSL2 kernel, and then Docker Desktop itself. Windows 10 version 21H2 or newer, 64-bit Intel or AMD.
+        On Windows, sandboxes run on <strong>Intentic's engine</strong>: the open-source Docker engine in a small WSL2 distro of its own,{" "}
+        <code>intentic-engine</code>. Docker Desktop is not needed, and the setup moves sandboxes already on Docker Desktop across. The PC needs:
     </p>
+    <ul>
+        <li>Windows 10 version 21H2 (build 19044) or newer, on a 64-bit Intel or AMD processor</li>
+        <li>Hardware virtualization switched on in the firmware, or nested virtualization on the host when Windows runs in a virtual machine</li>
+        <li>About 8 GB of memory and 5 GB of free disk</li>
+    </ul>
     <p>
-        Every install path checks that chain in one go before touching anything, shows you the whole list, and asks once. It then turns on
-        what it can (the features, then a restart), installs Docker Desktop (downloaded straight from docker.com, and
-        run only once its Docker signature checks out), starts its engine and makes sure it is in Linux-container mode. What it cannot do it
-        says so about: a firmware virtualization switch is changed in BIOS/UEFI before Windows boots, and a Windows running inside a virtual
-        machine needs nested virtualization enabled on its host.
-    </p>
-    <p>
-        The same examination is available on its own, read-only: <code>ic docker prepare --dry-run</code>. See{" "}
-        <a href="/docs/troubleshooting/#windows-docker">Troubleshooting</a> for what each outcome means.
+        The desktop app and the PowerShell command check all of it first, list what is missing and ask once. Turning on WSL2 needs Windows'
+        permission and often one restart. <code>ic docker prepare --dry-run</code> runs the same check and changes nothing.{" "}
+        <a href="/docs/troubleshooting/#windows-docker">Troubleshooting</a> explains each result.
     </p>
 
-    <h3>After a restart, the desktop app starts Docker</h3>
+    <h3>After a restart</h3>
     <p>
-        Docker Desktop does not start when you sign in unless you tell it to — that setting is off by default on every platform — so the
-        morning after a restart there is no engine for your sandbox to come back into. On a computer that hosts a sandbox, the desktop app
-        starts Docker itself when you open it, says how long the engine usually takes, and tells you what is left to do by hand if it cannot:
-        Docker's own welcome screen, a sign-in, or a Windows account that is not in the <code>docker-users</code> group yet. Your sandbox
-        container restarts on its own once the engine is up.
+        Intentic's engine starts when you sign in to Windows, so sandboxes come back with the PC. <code>ic engine mode</code> changes that:{" "}
+        <code>always</code> (what an install sets) starts it at sign-in, <code>when-open</code> runs it only while the desktop app is open, and{" "}
+        <code>off</code> runs nothing until you turn it on again. The desktop app sets the same thing from This computer and its tray.
     </p>
     <p>
-        Nothing is left running in the background for it. If you would rather the engine came up at sign-in — which is what keeps a sandbox
-        reachable from your phone or another computer after a restart — turn on <em>Start Docker Desktop when you sign in to your computer</em>
-        in Docker Desktop's own settings.
+        Docker Desktop, on a Mac or on a Windows PC whose sandboxes are still on it, starts at sign-in only if you turn on <em>Start Docker Desktop when you sign in to your computer</em> in its settings. The desktop app starts it when you open the app on a computer that hosts a sandbox.
+    </p>
+
+    <h2 id="docker-compose">Docker Compose</h2>
+    <p>
+        Nothing runs on your machine until you start it. Follow Quickstart's <a href="/docs/quickstart/#setup-command">Your server</a> steps
+        and open the <strong>Docker Compose</strong> tab: it shows this service with your address and Google client id filled in. Paste it into
+        your <code>docker-compose.yml</code>.
+    </p>
+    <DocsCodeBlock code={composeFile} lang="yaml" title="docker-compose.yml" />
+    <p>Then run the tab's bootstrap once, in the same folder. It carries your setup code:</p>
+    <DocsCodeBlock code={composeBootstrap} lang="bash" title="Bootstrap" />
+    <p>
+        The first command trades the code for the sandbox's credentials and saves them to <code>intentic.env</code>, which the service reads
+        with <code>env_file:</code>. The file moves into place only once the claim succeeds, and your project's own <code>.env</code> is not
+        touched. A sandbox set up before <code>intentic.env</code> existed reads its credentials from <code>.env</code> and keeps working.
+    </p>
+    <p>
+        From then on <code>docker compose up -d</code>, <code>down</code> and <code>logs</code> manage it, and the named volumes keep your
+        workspace across a <code>down</code> and <code>up</code>.
+    </p>
+    <ul>
+        <li>
+            <strong>Updates</strong>: Compose owns the container, so the sandbox cannot swap itself onto a new image. Its update card shows{" "}
+            <code>docker compose pull &amp;&amp; docker compose up -d</code> to run in that folder instead. <code>SANDBOX_MANAGER: compose</code>{" "}
+            in the file tells it to.
+        </li>
+        <li>
+            <strong>The docker capability</strong> needs <code>privileged: true</code>, which stays your own edit. The Environment card shows the
+            lines to add, and you redeploy the stack your usual way: <code>docker compose up -d</code>, or Deploy in Komodo or Portainer.
+        </li>
+        <li><strong>Desktop sync</strong> is not part of this route. Turn it on from its card once the workspace opens.</li>
+    </ul>
+
+    <h2 id="docker-run">Plain docker run</h2>
+    <p>
+        No intentic script in the loop, for your own provisioning tools. Ask the image for its run command instead of writing the flags
+        yourself: the container's shape (its capabilities, volumes, network alias, which environment it may receive) ships with the image and
+        changes with it.
+    </p>
+    <p>
+        Fill in two values. Your <strong>slug</strong> is the first label of the address the command screen shows. Your{" "}
+        <strong>setup code</strong> is the last part of the command's address (<code>https://intentic.dev/setup/&lt;SETUP_CODE&gt;</code>), or the{" "}
+        <code>code=</code> value in the Compose tab's bootstrap. <a href="/docs/quickstart/#setup-codes">Setup codes</a> last 30 minutes.
+    </p>
+    <DocsCodeBlock code={runInline} lang="bash" title="Your machine · bash" />
+    <p>
+        Step 4 is the point. <code>sandbox run-command</code> reads your environment on stdin, NUL-separated so a multi-line value such as a
+        private key stays whole, keeps only the variables a sandbox may receive, and prints the complete, quoted <code>docker run</code> line.{" "}
+        <code>--format json</code> prints the argv instead. The same script then keeps working with future images.
+    </p>
+    <p>
+        The line names the container <code>intentic-sandbox-&lt;slug&gt;</code>, mounts the three volumes, adds <code>SYS_ADMIN</code> and{" "}
+        <code>SYS_PTRACE</code> and nothing else, and publishes one port, on loopback. If <code>docker run</code> says that port is taken, run
+        step 4 again with <code>--no-local-publish</code>. The sandbox works over its tunnel without it.
     </p>
 
     <h2>What gets created</h2>
     <p>
         One container, three named volumes, one network: all derived from your sandbox's <strong>slug</strong>, which is the first label of
-        its public hostname (<code>my-box</code> in <code>my-box.intentic.dev</code>). Every install path derives these identically, which is
-        what lets several sandboxes share a machine and lets one move between paths later.
+        its public hostname (<code>my-box</code> in <code>my-box.intentic.dev</code>). Every route derives these identically, which is
+        what lets several sandboxes share a machine and lets one move between routes later.
     </p>
     <table>
         <thead>
@@ -130,128 +244,115 @@ tr '\\n' '\\0' < sandbox.env | docker run -i --rm --entrypoint intentic \\
     </table>
     <DocsCodeBlock code={inspect} lang="bash" title="Look at yours" />
     <p>
-        <code>/history</code> is a <strong>separate volume mounted outside <code>/work</code></strong>, and that is deliberate: an agent{" "}
-        <code>rm -rf</code>-ing its workspace cannot reach the history that would let you recover from it. Both survive a container being removed and recreated, which is why update and rebuild can swap the image under a sandbox without touching your files.
+        <code>/history</code> is a <strong>separate volume mounted outside <code>/work</code></strong>, so a fenced or jailed agent that runs{" "}
+        <code>rm -rf</code> on its workspace cannot reach the history that would let you recover from it. An unfenced root turn can (<a
+            href="/docs/architecture/#agent">Architecture &amp; security</a>). Both survive a container being removed
+        and recreated, which is why update and rebuild can swap the image under a sandbox without touching your files.
     </p>
 
-    {/* State that backups use ordinary Docker-volume tooling because intentic provides no backup service. */}
     <h3>Backing them up</h3>
     <p>
-        There is no intentic backup service, and there is nothing for one to do: these are ordinary named Docker volumes, so whatever you
-        already use to back up a volume works here. <code>intentic-workspace-&lt;slug&gt;</code> is the whole workspace and{" "}
-        <code>intentic-history-&lt;slug&gt;</code> is its history; <code>intentic-docker-&lt;slug&gt;</code> is a rebuildable cache and worth
-        skipping. Your repos' own remotes are the other half of this, and the better half: anything pushed is already off the machine.
+        These are ordinary named Docker volumes, so whatever you already use to back up a volume works here. intentic has no backup service of
+        its own. <code>intentic-workspace-&lt;slug&gt;</code> is the whole workspace and <code>intentic-history-&lt;slug&gt;</code> is its
+        history. <code>intentic-docker-&lt;slug&gt;</code> is a cache that rebuilds, so skip it. Anything you pushed to a remote is already off
+        the machine.
     </p>
 
     <h2>Ports: none inbound, one on loopback</h2>
     <p>
         Nothing is published to the network. The sandbox is reached over a private tunnel that netd inside the container dials{" "}
-        <em>outward</em>, so there is no port to forward and nothing to expose. Inside the container netd owns the ingress listener on{" "}
-        <code>8787</code> and the preview listeners such as <code>5173</code>; none is bound on your machine.
+        <em>outward</em>, so there is no port to forward. Inside the container netd owns the ingress listener on <code>8787</code> and the
+        preview listeners such as <code>5173</code>. None is bound on your machine.
     </p>
     <p>
-        The one exception is a shortcut, not an opening. A browser on the <em>same machine</em> shouldn't have to travel out to the tunnel
-        and back, so the container publishes a second listener on <code>127.0.0.1</code> only, at a port derived from your sandbox's own id. Nobody announces that address; your browser computes the same number from the token it holds. If something else holds the port, every install path retries without it and the sandbox works over its tunnel as usual.
+        The one exception is a shortcut for a browser on the <em>same machine</em>: the container publishes a second listener on{" "}
+        <code>127.0.0.1</code> only, at a port derived from your sandbox's own id. Nobody announces that address. Your browser computes the same
+        number from the token it holds. If something else holds the port, every route retries without it and the sandbox works over its
+        tunnel as usual.
     </p>
 
     <h2>What the container may do</h2>
     <p>
-        The sandbox runs <strong>unprivileged</strong>, with two Linux capabilities by default. Both are scoped to the container; neither
+        The sandbox runs <strong>unprivileged</strong>, with two Linux capabilities by default. Both are scoped to the container, and neither
         is host access.
     </p>
     <ul>
-        <li><strong><code>SYS_ADMIN</code></strong>: lets the daemon give each isolated agent turn its own mount namespace, so a
-        conversation's <a href="/docs/glossary/">worktree</a> can stand in for <code>/work</code>. Without it, isolated turns quietly stop
-        being isolated.</li>
-        <li><strong><code>SYS_PTRACE</code></strong>: lets the daemon be diagnosed in the one place it ever misbehaves: production. When
-        PID 1 stalls, the question is what it's blocked in, and answering it needs a stack.</li>
+        <li>
+            <strong><code>SYS_ADMIN</code></strong>: lets the daemon give each isolated agent turn its own mount namespace, so a conversation's{" "}
+            <a href="/docs/glossary/">worktree</a> can stand in for <code>/work</code>. Without it, isolated turns stop being isolated.
+        </li>
+        <li>
+            <strong><code>SYS_PTRACE</code></strong>: lets the daemon be diagnosed where it runs. When PID 1 stalls, finding what it is blocked
+            in needs a stack.
+        </li>
     </ul>
     <p>
-        Only when an owner enables a VPN connection that requests it does the sandbox get the extra <code>NET_ADMIN</code> capability and
-        the single <code>TUNNEL_SYSCTLS</code> setting <code>net.ipv4.tcp_mtu_probing=1</code>. This is a separate opt-in, not part of the
-        sandbox isolation boundary. The egress fence runs on the host. Container <code>NET_ADMIN</code> does not lift it.
+        Only when an owner enables a VPN connection that requests it does the sandbox get the extra <code>NET_ADMIN</code> capability and the
+        single <code>TUNNEL_SYSCTLS</code> setting <code>net.ipv4.tcp_mtu_probing=1</code>. This is a separate opt-in, not part of the sandbox
+        isolation boundary. The egress fence runs on the host, and container <code>NET_ADMIN</code> does not lift it.
     </p>
     <p>
-        The <strong>host's Docker socket is never mounted.</strong> That single fact is what bounds everything an agent can do: whatever it
-        runs, it runs inside this container, and it has no handle on the machine outside it.
+        The <strong>host's Docker socket is never mounted.</strong> Whatever an agent runs, it runs inside this container, with no handle on the
+        machine outside it.
     </p>
 
     <h2>The isolated Docker engine</h2>
     <p>
         Some work needs Docker <em>inside</em> the sandbox: <code>pnpm db:up</code>, a <code>docker compose</code> stack, a local database.
-        The image bakes its own Docker Engine, dormant until you add the <strong>docker capability</strong>, which flips a single privileged
-        directive and wakes it. The agent's containers then live entirely inside the sandbox's own engine: still no host socket, so nothing
-        it starts can touch the machine outside.
+        The image bakes its own Docker Engine, dormant until you add the <strong>docker capability</strong>, which adds one privileged
+        directive and wakes it. The agent's containers then live inside the sandbox's own engine. There is still no host socket, so nothing it
+        starts can touch the machine outside.
     </p>
     <p>
-        On a Compose-managed sandbox that <code>privileged: true</code> stays your own edit to the file. The rebuild flow recreates
-        containers with <code>docker run</code>, and would fight Compose over ownership if it wrote it for you. When the file sets
-        <code>SANDBOX_MANAGER=compose</code> (the setup page's file does), the Environment card shows the exact lines to add to the
-        service instead of a rebuild command, then you redeploy the stack the way you always do (Deploy in Komodo or Portainer, or
-        <code>docker compose up -d</code>).
-    </p>
-    <p>
-        The nested engine also runs <strong>Ollama</strong>, for people who want that runtime specifically: <code>docker run -d -p
-        11434:11434 ollama/ollama</code> inside the sandbox (add <code>--gpus=all</code> once the docker capability's GPU option is on),
-        then point a <strong>Model endpoint</strong> card at <code>http://127.0.0.1:11434/v1</code>. If you don't care which runtime
-        serves the weights, the <strong>Local model</strong> card does all of this with one pick and no engine at all. See{" "}
-        <a href="/docs/models/">Models</a>.
+        The nested engine also runs <strong>Ollama</strong>: <code>docker run -d -p 11434:11434 ollama/ollama</code> inside the sandbox (add{" "}
+        <code>--gpus=all</code> once the docker capability's GPU option is on), then point a <strong>Model endpoint</strong> card at{" "}
+        <code>http://127.0.0.1:11434/v1</code>. The <strong>Local model</strong> card does the same with one pick and no engine at all. See{" "}
+        <a href="/docs/models/">Your AI plan &amp; models</a>.
     </p>
 
     <h2>Environment overlays</h2>
     <p>
-        A sandbox's tools aren't described in a prompt; they're installed in the image. When a job needs a library or CLI, the agent{" "}
-        <strong>proposes</strong> a Dockerfile layer (RUN/ENV only, on a pinned base); nothing changes until <strong>you approve it</strong>,
-        and the rebuild runs <em>outside</em> the container against the approved hash. So an agent can never rebuild its own environment
-        without your sign-off. Typical additions: a database client like <code>psql</code>, a headless browser, or your language toolchain.
+        A sandbox's tools are installed in the image, not described in a prompt. When a job needs a library or CLI, the agent{" "}
+        <strong>proposes</strong> a Dockerfile layer (RUN and ENV only, on a pinned base). Nothing changes until <strong>you approve it</strong>,
+        and the rebuild runs <em>outside</em> the container against the approved hash, so an agent cannot rebuild its own environment without
+        your sign-off. Typical additions: a database client like <code>psql</code>, a headless browser, your language toolchain.
     </p>
     <p>
         A few capabilities need more than a layer: WireGuard needs a tun device, the nested engine needs <code>--privileged</code>, GPU
         passthrough needs <code>--gpus</code>. Those ride in as allowlisted <code>#&nbsp;intentic:runtime</code> directive lines in the same
-        approved overlay, so an overlay can't smuggle arbitrary docker flags. A host that can't satisfy an <em>optional</em> one (a machine
-        with no NVIDIA runtime) starts the sandbox without it rather than failing the launch, and records that it couldn't.
+        approved overlay, so an overlay cannot add arbitrary docker flags. A host that cannot satisfy an <em>optional</em> one (a machine with
+        no NVIDIA runtime) starts the sandbox without it and records why.
     </p>
-
-    <h3>Describing this sandbox's shape</h3>
     <p>
-        The approved overlay is one section of a <a href="/docs/sandbox-definitions/"><code>sandbox.toml</code> definition</a>, alongside repo
-        remotes, connection shapes, secret names and non-default agent settings. Download it from <strong>Sandbox → Environment</strong> when
-        you want a reviewable recipe for another sandbox; use a private bundle when you need the transcripts and unpublished state too.
-    </p>
-
-    <h2>The run contract</h2>
-    <p>
-        Every path composes the same <code>docker run</code> from one run contract that <strong>ships inside the image</strong>. The scripts
-        don't hard-code it and neither should your tooling: ask the image, and a stale caller still starts a new image correctly.
-    </p>
-    <DocsCodeBlock code={runContract} lang="bash" title="Ask the image" />
-    <p>
-        It reads your environment from stdin (NUL-framed, because a private key is multi-line), filters it to the vars a sandbox is allowed
-        to receive, and prints the complete, correctly quoted command, or the raw argv with <code>--format json</code>. That is the
-        supported way to run a sandbox from your own scripts; <a href="/docs/quickstart/#docker-run">Quickstart</a> has it as a worked
-        example.
+        The approved overlay is one section of a <a href="/docs/sandbox-definitions/"><code>sandbox.toml</code> definition</a>, beside repo
+        remotes, connection shapes, secret names and agent settings. Download it from <strong>Sandbox → Environment</strong> for a recipe you can
+        review and reuse.
     </p>
 
     <h2>Update, rebuild, cleanup</h2>
-    <p>The same vanity host that serves the setup script serves the lifecycle helpers:</p>
+    <p>The host that serves the setup script also serves the lifecycle helpers:</p>
     <DocsCodeBlock code={helpers} lang="bash" title="Maintenance" />
     <ul>
-        <li><strong>Update</strong> pulls the latest <code>:stable</code> image and recreates the container in place, preserving{" "}
-        <code>/work</code> and <code>/history</code>.</li>
-        <li><strong>Rebuild</strong> applies an owner-approved environment overlay, with its hash as the trust anchor.</li>
-        <li><strong>Cleanup</strong> removes a sandbox's container, named volumes and network, which <em>does</em> delete its data, so it
-        confirms first and never wipes everything unless you ask.</li>
+        <li>
+            <strong>Update</strong> pulls the latest <code>:stable</code> image and recreates the container in place, keeping <code>/work</code>{" "}
+            and <code>/history</code>.
+        </li>
+        <li><strong>Rebuild</strong> applies an environment overlay the owner approved, checked against its hash.</li>
+        <li>
+            <strong>Cleanup</strong> removes a sandbox's container, named volumes and network, which <em>does</em> delete its data, so it asks
+            first and removes every sandbox only when you say so.
+        </li>
     </ul>
     <p>
         Each has a PowerShell twin for Windows: add <code>.ps1</code> to the path (<code>/update.ps1</code>, <code>/rebuild.ps1</code>,{" "}
-        <code>/cleanup.ps1</code>, <code>/connect.ps1</code>). The platform surfaces the exact update and rebuild commands on your Sandbox and
-        Environment cards when they apply. In the <a href="/download/">desktop app</a> they are buttons instead: a sandbox can never recreate
-        its own container, and something has to do it on the host.
+        <code>/cleanup.ps1</code>). The Sandbox and Environment cards show the exact update and rebuild commands when they apply. In the{" "}
+        <a href="/download/">desktop app</a> they are buttons. A sandbox cannot recreate its own container, so something on the host has to.
     </p>
 
-    <h2>Moving between install paths</h2>
+    <h2 id="moving-between-routes">Moving between routes</h2>
     <p>
-        Because the names are derived rather than invented, a sandbox is not locked to how it was created. Bring one up with the setup command and later manage it with Compose, or the reverse: the container is recreated, the three volumes reused, your workspace untouched. Stop the old container first (<code>docker rm -f intentic-sandbox-&lt;slug&gt;</code>) so the two managers aren't holding
-        the same name.
+        The names are derived, not invented, so a sandbox is not tied to the route that created it. Bring one up with the setup command and
+        manage it with Compose later, or the reverse: the container is recreated, the three volumes reused, your workspace untouched. Remove
+        the old container first (<code>docker rm -f intentic-sandbox-&lt;slug&gt;</code>) so the two managers are not holding the same name.
     </p>
 </DocsLayout>

@@ -68,7 +68,7 @@ const lanes = [
     </p>
     <DocsCodeBlock code={mount} lang="bash" title="Inside an isolated turn" />
     <p>
-        The agent cannot wander into the shared tree by accident, and nothing has to be remembered or refused. Writing to the main tree is still possible when it needs to compare against main or read a sibling repo; it just no longer happens by mistake. Two things are shared rather than copied: daemon state (transcripts, attachments) and the installed dependency trees, without which a worktree could not resolve an import.
+        The agent cannot wander into the shared tree by accident, and nothing has to be remembered or refused. Writing to the main tree is still possible when it needs to compare against main or read a sibling repo. It no longer happens by mistake. Two things are shared rather than copied: daemon state (transcripts, attachments) and the installed dependency trees, without which a worktree could not resolve an import.
     </p>
 
     <h3>It is rebased before every turn</h3>
@@ -89,7 +89,7 @@ const lanes = [
             <tr>
                 <td><strong>Runtime subagent</strong></td>
                 <td>Created inside the current harness, such as Claude Code's Agent tool.</td>
-                <td>Part of the parent turn; shares its working tree.</td>
+                <td>Part of the parent turn, sharing its working tree.</td>
                 <td>The parent's provider and harness.</td>
             </tr>
             <tr>
@@ -107,8 +107,8 @@ const lanes = [
         agent also offers what only a conversation of its own has: its own chat, a branch you can review, and a place on the board. Its
         code lands the way a runtime subagent's does: a runtime subagent edits the parent's checkout directly, and a full child agent's
         worktree is cut from the parent's current work and its finished changes go back into the parent's checkout, so the whole family
-        reaches your workspace with the parent's one land. Where a child's changes clash with the parent's own edits, nothing is written;
-        the parent is told which files clash and can bring them in with conflict markers to resolve.
+        reaches your workspace with the parent's one land. Where a child's changes clash with the parent's own edits, nothing is written.
+        The parent is told which files clash and can bring them in with conflict markers to resolve.
     </p>
 
     <h3>Runtime subagents</h3>
@@ -137,7 +137,7 @@ const lanes = [
         as the child is running. Wait sleeps until a child needs input or finishes instead of making the parent poll, and hands the turn back
         early when something is said into it, so a message from you does not sit behind a half-hour wait. It returns the child's whole closing
         report, not only the head its row shows, and a report the parent already heard is not handed over a second time. Send steers a live child or starts a
-        follow-up turn on a settled one, continuing that child's session; a follow-up that meets a turn somebody else started on the child (you
+        follow-up turn on a settled one, continuing that child's session. A follow-up that meets a turn somebody else started on the child (you
         writing in its chat, a land conflict) runs once that turn ends.
     </p>
     <p>
@@ -148,7 +148,7 @@ const lanes = [
     <p>
         <strong>A spawn names its provider and its model.</strong> Neither is optional and nothing is chosen for you: a child is a whole agent
         session against a real allowance, started by a model rather than by you, and one parent can start twenty of them in a turn. Providers
-        answers what that spawn may name — every connected provider, its models, and how much allowance each still has, with the ones whose
+        answers what that spawn may name: every connected provider, its models, and how much allowance each still has, with the ones whose
         every account is at its cap left out, so what it lists is what can actually run. Each figure names the account it was read from and
         how old that reading is, a reading the sandbox can no longer refresh is marked stale, and a provider that just refused a turn with
         "try again at …" is listed as spent until then, whatever its usage page still says.
@@ -174,13 +174,13 @@ const lanes = [
         child, and a held message goes once you allow it. <strong>Allow for the rest of this turn</strong> lets every later move on that
         provider through without asking again, until the parent's turn ends. The parent is told why the move was held, a rule of yours or the
         outside content its turn took in, and that the card lasts as long as its turn. If you decline, or the turn ends before you answer, the
-        move never runs, and a parent still in its turn is told; an unanswered card is not a refusal, so the parent may ask again later.
+        move never runs, and a parent still in its turn is told. An unanswered card is not a refusal, so the parent may ask again later.
     </p>
     <p>
-        When the sandbox will re-run a child's failed turn by itself, after its allowance reopens or when it stopped short, the child is
+        When the sandbox will re-run a child's failed turn by itself, after its allowance reopens or when it stopped short, the child is{" "}
         <strong>paused</strong>, not failed: wait reports it as paused with when the re-run comes, and the parent is told again when it starts
         if its turn is live, so it does not hand the same task to another agent meanwhile. A parent that would rather do the work another way
-        cancels the child first, which drops the booked re-run; a pause whose re-run never comes ends as failed. Child turns are journalled
+        cancels the child first, which drops the booked re-run. A pause whose re-run never comes ends as failed. Child turns are journalled
         like any turn the sandbox starts, so a child working through a container restart picks up again and still reports to its parent.
     </p>
     <p>
@@ -213,67 +213,12 @@ const lanes = [
         runs the action that would cause one. Dropping onto <strong>Finished</strong> lands a card that is ready, stops one that is running, or opens conflict resolution on one that is stuck. A drop with no action behind it is refused and the card springs back: there is no way to make an agent "be running" without sending it a message. A discard zone appears while a card is in flight.
     </p>
 
-    <h2>Reviewing the work</h2>
-    <p>
-        Open an agent and you get its <strong>cumulative</strong> output: everything the conversation has done since its branch was cut, per repo, as one flat change set with each file marked landed or not. It is not a staged/unstaged view; a worktree you never checked out has no index to stage into.
-    </p>
-
-    <h2>Landing</h2>
-    <p>
-        Landing takes the agent's delta and applies it to your main tree <strong>as uncommitted changes</strong>. They appear in your normal
-        Changes panel, and your own commit is the review boundary. That is the whole model, and three consequences follow from it:
-    </p>
-    <ul>
-        <li><strong>Your history is never rewritten.</strong> Main's HEAD does not move when work lands; nothing is merged into it behind you.</li>
-        <li><strong>Landing twice is safe.</strong> Each land applies only what is new since the last one, so an agent you keep talking to keeps delivering increments.</li>
-        <li><strong>Nothing is ever lost.</strong> Whatever the worktree still held is committed onto the agent's branch first, so the branch stays a complete record even if the land itself does nothing.</li>
-    </ul>
-
-    <h3>When it conflicts</h3>
-    <p>
-        Before writing anything, landing checks every repository the conversation spans. If any patch cannot apply because you edited the same
-        lines or an overlapping file is dirty, then <strong>nothing lands anywhere</strong> and the card names the repository and paths that
-        stopped it. Every worktree keeps everything, and landing again works the moment you resolve your side. Work that reached the main tree by another road is not a conflict: an agent that committed onto the main line, or a branch you merged by hand, resolves as "already there" rather than stranding the card.
-    </p>
-
-    <h3>Landing automatically</h3>
-    <p>
-        <strong>Sandbox → Agent</strong> has an auto-land switch that lands every clean turn at completion. It is <strong>off by
-        default</strong>, because the two mistakes are not the same size: work held on its branch costs one press to release, while work that landed unread has to be noticed first. Individual agents can override the sandbox setting, and one that never expressed an opinion follows the sandbox. A full child agent's work is not judged by it: it goes into its parent's checkout, and the switch judges the parent's land.
-    </p>
-    <p>
-        It is a sandbox setting rather than a browser preference for a reason: agents opened by an automation, a webhook or a chat message finish their turns with nobody in the room, and a browser preference could not govern them.
-    </p>
-
-    <h3>Asking for a land</h3>
-    <p>
-        Collaborators may drive agents but not merge into your tree. When one presses land, the ask rides the agent's card so every maintainer sees who is waiting, and the land or discard clears it.
-    </p>
-
-    <h2>Finishing with an agent</h2>
-    <table>
-        <thead>
-            <tr><th>Action</th><th>What it costs you</th></tr>
-        </thead>
-        <tbody>
-            <tr>
-                <td><strong>Archive</strong></td>
-                <td>
-                    Nothing. Every commit, the registry entry and the whole transcript stay; only the checkout is reclaimed, and it is
-                    restorable from the commits. Sending the agent another message brings it straight back.
-                </td>
-            </tr>
-            <tr><td><strong>Unarchive</strong></td><td>Puts the card back on the board untouched.</td></tr>
-            <tr><td><strong>Discard</strong></td><td>Throws the worktree and its work away. This is the destructive one, and it is refused while a turn is running.</td></tr>
-        </tbody>
-    </table>
-    <p>
-        Finished agents are archived automatically after three days by default (<strong>Sandbox → Agent</strong>). That sweep is on where almost everything else is off, because a finished card is not a row in a list: it holds a full checkout of every repo, and a lane that grows forever is disk that grows forever.
-    </p>
+    <h2 id="reviewing-and-landing">Reviewing and landing</h2>
+    <p>Reading an agent's diff, landing it, conflicts and archiving: <a href="/docs/review/">Review &amp; land</a>.</p>
 
     <h2>Conversations that aren't isolated</h2>
     <p>
-        Not every conversation wants a branch. A chat you restore from the History menu runs on the shared <code>/work</code> tree, in the tree you are looking at: its tab reads "New chat" rather than "New agent". These have no branch, so there is nothing to land or discard; their edits are your working tree, as an agent in a terminal would work.
+        Not every conversation wants a branch. A chat you restore from the History menu runs on the shared <code>/work</code> tree, in the tree you are looking at: its tab reads "New chat" rather than "New agent". These have no branch, so there is nothing to land or discard. Their edits are your working tree, as an agent in a terminal would work.
     </p>
     <p>
         Reach for isolation when you want work you can review before it touches anything, or when you want more than one agent going at once.
@@ -282,10 +227,11 @@ const lanes = [
 
     <DocsRelated
         links={[
-            { href: "/docs/automations/", title: "Automations & workflows", why: "agents that start themselves, and multi-step runs." },
+            { href: "/docs/review/", title: "Review & land", why: "reading one agent's work, landing it, and what happens on a conflict." },
+            { href: "/docs/guardrails/", title: "Guardrails & approvals", why: "what a fleet of agents may do while nobody watches." },
+            { href: "/docs/automations/", title: "Automations, workflows & loops", why: "agents that start themselves, and multi-step runs." },
             { href: "/docs/remote-runners/", title: "Remote runners", why: "placing isolated conversations and child agents on another machine." },
-            { href: "/docs/models/", title: "Models & accounts", why: "the provider and harness a full child may choose independently." },
-            { href: "/api/agent/", title: "One agent", why: "start an isolated turn, watch it, and land it from a script." },
+            { href: "/docs/models/", title: "Your AI plan & models", why: "the provider and harness a full child may choose independently." },
             { href: "/guides/run-multiple-coding-agents-in-parallel/", title: "Guide: running agents in parallel", why: "the same problem without assuming intentic, worktrees and containers weighed against each other." },
         ]}
     />

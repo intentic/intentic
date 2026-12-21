@@ -17,12 +17,16 @@ const rowIdle = "text-muted hover:text-content";
 // app's own lists.
 const rowActive = "nav-picked font-medium text-content";
 
-/** Child rows sit one step in from their parent, which is the whole point of having them. */
-const indent = (page: BookPage): string => (page.id.includes("/") ? "pl-6" : "pl-3");
+/** Child rows sit one step in from their parent, which is the whole point of having them. By nesting, not by a slash in
+ *  the id: the Build shelf's pages live under /docs/build/ and are still rows of their own. */
+const indent = (depth: number): string => (depth > 0 ? "pl-6" : "pl-3");
 
 const isActiveShelf = (pages: BookPage[]): boolean => pages.some((page) => page.id === pageId);
 
 const flatten = (pages: BookPage[]): BookPage[] => pages.flatMap((page) => [page, ...(page.children ?? [])]);
+
+const rows = (pages: BookPage[]): { page: BookPage; depth: number }[] =>
+    pages.flatMap((page) => [{ page, depth: 0 }, ...(page.children ?? []).map((child) => ({ page: child, depth: 1 }))]);
 
 /* A group whose label repeats its own first row shows it twice. */
 const labelFor = (group: { label?: string; items: BookPage[] }): string | undefined =>
@@ -44,14 +48,22 @@ const labelFor = (group: { label?: string; items: BookPage[] }): string | undefi
                                 <div class="mb-1 pl-3 text-2xs font-medium tracking-wide text-muted">{labelFor(group)}</div>
                             )}
                             <ul class="list-none space-y-0.5 p-0">
-                                {flatten(group.items).map((page) => (
+                                {rows(group.items).map(({ page, depth }) => (
                                     <li>
                                         <a
                                             href={bookHref(book, page.id)}
-                                            class:list={[rowBase, indent(page), page.id === pageId ? rowActive : rowIdle]}
+                                            class:list={[rowBase, indent(depth), page.id === pageId ? rowActive : rowIdle]}
                                             aria-current={page.id === pageId ? "page" : undefined}
                                         >
                                             {page.title}
+                                        </a>
+                                    </li>
+                                ))}
+                                {/* Another book's root (the API reference): a row like the rest, marked as leaving with an arrow. */}
+                                {(group.links ?? []).map((link) => (
+                                    <li>
+                                        <a href={link.href} class:list={[rowBase, indent(0), rowIdle]}>
+                                            {link.label} →
                                         </a>
                                     </li>
                                 ))}

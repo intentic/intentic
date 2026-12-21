@@ -1,6 +1,5 @@
 import { aboutMeta } from "./about";
 import { BENCHMARKS_PATH, benchmarksMeta } from "./benchmarks";
-import { developersHref, developersPages } from "./developers";
 import { compareHref, compareIndex, comparePages } from "./compare";
 import { docsHref, docsPages } from "./docs";
 import { FACTS_PATH, factsMeta } from "./facts";
@@ -115,7 +114,6 @@ export const pageMeta: Record<string, PageMeta> = {
     [compareHref("")]: compareIndex.meta,
     [guidesHref("")]: guidesIndex.meta,
     ...Object.fromEntries(docsPages.map((page) => [docsHref(page.id), page.meta])),
-    ...Object.fromEntries(developersPages.map((page) => [developersHref(page.id), page.meta])),
     // Entries come from the tree like the other books, so its <head> is as real as an authored page's.
     ...Object.fromEntries(referencePages.map((page) => [referenceHref(page.id), page.meta])),
     ...Object.fromEntries(productPages.map((page) => [productHref(page.slug), page.meta])),

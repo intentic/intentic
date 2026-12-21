@@ -93,7 +93,7 @@ const roles = [
     </p>
     <p>
         Holding no area means the whole workspace. A guest must hold at least one; a viewer, collaborator or writer may be given areas or the whole workspace.
-        A maintainer cannot be narrowed to areas because that tier holds operating authority. <a href="/docs/sandboxing/">Sandboxing</a> draws how areas
+        A maintainer cannot be narrowed to areas because that tier holds operating authority. <a href="/docs/architecture/#area">Architecture &amp; security</a> draws how areas
         sit inside a sandbox, and when someone needs a sandbox of their own instead.
     </p>
 
@@ -126,7 +126,7 @@ const roles = [
     <h2>Programs, not people</h2>
     <p>
         Programs without a sign-in, such as CI jobs, editor bridges and scripts, use a <strong>control token</strong> instead of a role. The
-        owner mints them under <strong>API tokens</strong> on this same tab, choosing a scope that maps onto the tiers above (<code>read</code>
+        owner mints them under <strong>API tokens</strong> on this same tab, choosing a scope that maps onto the tiers above (<code>read</code>{" "}
         sees what a viewer sees, <code>drive</code> does what a collaborator does, <code>land</code> may also merge) and how long the token
         lives. The tab lists every token with its scope, expiry, last use and who minted it, and revokes them one at a time. Under it,{" "}
         <strong>Other ways in</strong> counts the sandbox's remaining doors that are in use, webhooks, release gates, CI notifications and
@@ -140,7 +140,7 @@ const roles = [
 
     <DocsRelated
         links={[
-            { href: "/docs/sandboxing/", title: "Sandboxing", why: "machine, sandbox, area and agent, from the outside in." },
+            { href: "/docs/architecture/", title: "Architecture & security", why: "machine, sandbox, area and agent, from the outside in." },
             { href: "/docs/parallel-agents/", title: "Parallel agents", why: "why a collaborator driving an agent can't disturb your tree." },
             { href: "/docs/your-machine/", title: "Your own machine", why: "connecting a computer, and the editor bridge." },
             { href: "/guides/review-ai-generated-code-changes/", title: "Guide: reviewing what an agent wrote", why: "what to read first in a diff, and where a check command earns its keep." },

@@ -58,7 +58,7 @@ const switches = [
 
     <h2>Connecting one</h2>
     <p>
-        Add <strong>Your Chrome</strong> (or <strong>Your Edge</strong>) under <strong>Sandbox → Capabilities</strong>, then press
+        Add <strong>Your Chrome</strong> (or <strong>Your Edge</strong>) under <strong>Sandbox → Capabilities</strong>, then press{" "}
         <strong>Connect</strong> on its card. You get a one-time code that expires in about ten minutes.
     </p>
     <p>
@@ -70,7 +70,7 @@ const switches = [
         is nothing to configure on your router.
     </p>
     <p>
-        One extension serves all your sandboxes. Press <strong>Connect</strong> on the browser's card in another sandbox, or
+        One extension serves all your sandboxes. Press <strong>Connect</strong> on the browser's card in another sandbox, or{" "}
         <strong>Connect another</strong> on the popup's <strong>Sandboxes</strong> tab, and it joins the ones already connected. Each sandbox's agent works under the
         switches on its own card, in a window of its own, while the sites you allow, and the pause, are yours for the whole browser.
         <strong>Disconnect</strong> beside a sandbox there ends that one alone.
@@ -80,7 +80,7 @@ const switches = [
     <p>
         <strong>Not the sandbox.</strong> Sites are Chrome's own optional host permissions, and Chrome only grants one when a person clicks in the
         extension's own window — so the agent cannot grant itself a site, however it is asked to. When it needs one it leaves a request: the
-        toolbar icon shows <strong>!</strong>, and the popup names the site with the reason the agent gave. You answer <strong>read only</strong>
+        toolbar icon shows <strong>!</strong>, and the popup names the site with the reason the agent gave. You answer <strong>read only</strong>{" "}
         or <strong>read and act</strong>, and you can take either back in the extension or in Chrome's settings.
     </p>
     <p>
@@ -109,14 +109,14 @@ const switches = [
         answers it too — and a question nobody answers is a no.
     </p>
     <p>
-        <strong>Pause</strong> in the popup refuses every tool call until you resume, and the toolbar icon says so while it is paused. The popup's
+        <strong>Pause</strong> in the popup refuses every tool call until you resume, and the toolbar icon says so while it is paused. The popup's{" "}
         <strong>Activity</strong> tab keeps the last two hundred actions, so "what did it just do" has an answer that is not a guess. Nothing typed into a page is recorded
         there — only that something of that length was.
     </p>
 
     <h2>Handing a site over</h2>
     <p>
-        A browser has to be open to be borrowed, which is the one thing a long job cannot rely on. So there is
+        A browser has to be open to be borrowed, which is the one thing a long job cannot rely on. So there is{" "}
         <strong>connect_site</strong>: it copies one site's sign-in into your sandbox's own browser, against an account that already exists
         there, and from then on the agent can work on that site with your laptop shut.
     </p>
@@ -132,7 +132,7 @@ const switches = [
         visit to its sites, also while your sandbox is offline.
     </p>
     <p>
-        It needs <strong>Run scripts it writes</strong> on the card, and two switches in the browser, turned on once: <strong>Turn on scripts</strong>
+        It needs <strong>Run scripts it writes</strong> on the card, and two switches in the browser, turned on once: <strong>Turn on scripts</strong>{" "}
         under <strong>Scripts</strong> in the popup, and the browser's own <strong>Allow User Scripts</strong> on the extension's details page
         (<strong>Developer mode</strong> before Chrome 138). Scripts need Chrome 135 or later.
     </p>
@@ -163,7 +163,7 @@ const switches = [
     <DocsRelated
         links={[
             { href: "/docs/your-machine/", title: "Your own machine", why: "the same idea for a whole device: a shell, files and the screen." },
-            { href: "/docs/capabilities/", title: "Capabilities", why: "everything else a sandbox can be connected to, and what each one may touch." },
+            { href: "/docs/capabilities/", title: "Connections", why: "everything else a sandbox can be connected to, and what each one may touch." },
             { href: "/privacy/", title: "Privacy", why: "what the extension stores, what leaves your browser, and what we never receive." },
         ]}
     />

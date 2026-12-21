@@ -1,231 +1,335 @@
 ---
-import NumberedSteps from "../../components/content/NumberedSteps.astro";
-import ArchitectureFigure from "../../components/figures/ArchitectureFigure.astro";
-import ArchitectureFanOut from "../../components/figures/architecture/ArchitectureFanOut.astro";
+import { sandboxingScene as scene } from "@intentic/site-content/sandboxing";
 import DocsLayout from "../../components/docs/DocsLayout.astro";
 import DocsRelated from "../../components/docs/DocsRelated.astro";
+import ArchitectureFigure from "../../components/figures/ArchitectureFigure.astro";
+import SandboxingFigure from "../../components/figures/SandboxingFigure.astro";
 
-/* THE SYSTEM MAP, not a package inventory. */
+/* FOR THE SECURITY REVIEWER AND THE OWNER: what each part holds, the path a request takes and where TLS ends, the four
+   boxes a turn runs in from the outside in, how work runs and recovers, and what you trust. /docs/sandboxing/ redirects
+   here, and other pages link to #area and #the-direct-command-path, so those ids stay. */
 
-const lifecycle = [
+const [machine, sandbox, area, agent] = scene.layers;
+if (machine === undefined || sandbox === undefined || area === undefined || agent === undefined) {
+    throw new Error(`docs/architecture.astro: the sandboxing scene needs its four layers, outside in.`);
+}
+
+const signIns = [
     {
-        title: "Choose where the sandbox lives",
-        body: "Use a device you own, or a machine we host. Every route boots the same sandbox image from the same run contract.",
+        way: "Google",
+        checked: "A Google ID token, against Google's published keys",
+        platform: "Nothing. It does not hold or sign the token.",
     },
     {
-        title: "The sandbox connects out",
-        body: "It opens its own outbound tunnel and announces the resulting address. No inbound port, router rule or platform-to-sandbox connection is needed.",
+        way: "Email code",
+        checked: "A signature from the platform that you answered a code it mailed you, good once, for two minutes",
+        platform:
+            "Sign in as anyone who signs in here by email: an owner who first signed in that way, or a member you allowed to. On a hosted machine, as anyone on the roster.",
     },
     {
-        title: "Bind on first use",
-        body: "Your browser sends a fresh sign-in proof that the daemon verifies: a Google ID token, or the platform's signed assertion for an address it confirmed by email. The daemon binds the first owner and mints its own renewable session.",
-    },
-    {
-        title: "Start a detached turn",
-        body: "The daemon resolves the provider, account, harness, permissions, workspace and placement, then acknowledges the run. Reloading the page does not stop it.",
-    },
-    {
-        title: "Review and land",
-        body: "An isolated conversation returns as a cumulative diff. Landing applies it to the main workspace as uncommitted changes; your commit remains the review boundary.",
+        way: "Passkey",
+        checked: "A passkey registered with the daemon itself",
+        platform: "Nothing. Passkeys work while the platform is down.",
     },
 ];
 
-const daemonSurfaces = [
-    { area: "Agents", owns: "Provider accounts, harness selection, detached turns, questions, permissions, transcripts and usage." },
-    { area: "Workspace", owns: "Repositories, files, search, terminals, dev servers, previews, worktrees, diffs and landing." },
-    { area: "Connections", owns: "Capabilities, secrets, connected devices, extensions, VPNs and browser profiles." },
-    { area: "Unattended work", owns: "Schedules, webhooks, listeners, workflows, loops, watches and restart recovery." },
+const turns = [
+    {
+        whose: "Someone holding areas",
+        runs: "Fenced: bubblewrap, as uid 1000, in its own PID namespace",
+        sees: "Only their folders, with no git history",
+    },
+    {
+        whose: "Anyone below Full access, holding no area",
+        runs: "Jailed: the same bubblewrap box over the whole workspace",
+        sees: "The whole workspace and its git, but no /history, workspace secrets or identity files",
+    },
+    {
+        whose: "The owner, or Full access (maintainers)",
+        runs: "Root in the container",
+        sees: "Everything, including the vault and /history",
+    },
 ];
 
 const state = [
-    {
-        place: "/work",
-        holds: "Repos and workspace settings",
-        rule: "Agent-visible and mounted from a named volume, so updates and rebuilds keep it.",
-    },
+    { place: "/work", path: true, kind: "volume", holds: "Repositories and workspace settings", update: "Kept" },
     {
         place: "/history",
-        holds: "Git history, transcripts, checkpoints, identity and durable daemon records",
-        rule: "Outside the workspace mount, so a command in the workspace cannot erase the recovery record.",
+        path: true,
+        kind: "volume, mounted outside /work",
+        holds: "Git history, transcripts, checkpoints, identity and the daemon's records",
+        update: "Kept",
     },
-    {
-        place: "Container image",
-        holds: "The daemon, runtimes and approved environment overlay",
-        rule: "Replaceable. An update recreates it from the run contract while the two volumes stay put.",
-    },
+    { place: "The container image", path: false, kind: "", holds: "The daemon, runtimes and approved tools", update: "Replaced" },
 ];
 ---
 
 <DocsLayout
     pageId="architecture"
-    heading="Architecture"
-    lead="The platform API tells your browser where a sandbox is, and the daemon on that machine owns its code, credentials, conversations and work. Public browser traffic reaches the daemon through intentic's ingress; a local address on the sandbox host skips it."
+    heading="Architecture & security"
+    lead="Your code, credentials and conversations live in your sandbox. intentic runs two services: a platform that knows your account and where the sandbox is, and an ingress that carries your browser's traffic to the sandbox and can read it in memory."
+    requireAnchors={["the-direct-command-path", "machine", "sandbox", "area", "agent"]}
 >
-    <h2>The two product tiers</h2>
+    <h2>What each part holds</h2>
     <div class="docs-embed my-8">
         <ArchitectureFigure />
     </div>
+    <ul>
+        <li>
+            <strong>The platform API</strong> handles your account, sign-in, subscription and invitations, and keeps the address each sandbox
+            announces. It does not relay agent turns, except on the optional free trial, and does not open connections to sandboxes.
+        </li>
+        <li>
+            <strong>The ingress</strong> carries browser requests down the tunnel each sandbox dials. TLS ends there, so it reads each request
+            in memory to route it. It stores none of them. It holds only the platform's public key, so it can check a sandbox's grant but not
+            mint one.
+        </li>
+        <li>
+            <strong>The sandbox</strong> runs the daemon, the one API every browser, terminal, agent and automation in it talks to. It holds
+            your repositories, credentials, conversations and tools, and checks every request itself.
+        </li>
+    </ul>
 
-    <h3>The platform</h3>
+    <h2 id="the-direct-command-path">The path a request takes</h2>
+    <ol>
+        <li>
+            The sandbox dials out to the ingress over TLS and keeps that tunnel open. A grant the platform signed lets it claim its hostname.
+            No inbound port or router rule is needed.
+        </li>
+        <li>It tells the platform API its address when it starts and every hour after.</li>
+        <li>Your browser signs in on the platform and gets the list of sandboxes you can open.</li>
+        <li>
+            The browser sends HTTPS to the sandbox's hostname, <code>sandbox-&lt;id&gt;.&lt;zone&gt;</code>. Fly routes it to the nearer of
+            two ingress machines, in Ashburn (US) and Frankfurt, and that machine forwards it to the one holding the tunnel. A request can
+            cross to the US on the way.
+        </li>
+        <li>TLS ends at the ingress, which sends the request down the tunnel.</li>
+        <li>The daemon checks who you are and what you may do, on every request.</li>
+    </ol>
     <p>
-        The platform API handles accounts, sign-in, subscriptions, invitations and the public address a sandbox announces. It does not relay
-        ordinary agent turns or open connections to daemons. Public sandbox addresses pass through intentic's ingress, where TLS ends. The
-        ingress can read the browser traffic it routes in memory, including code, commands, prompts and credentials sent in requests, and it
-        stores none of that traffic. Fly routes a browser to the nearest ingress region; each sandbox tunnel is held by one ingress, so a
-        request may cross regions.
-    </p>
-    <p>
-        A <strong>hosted</strong> sandbox uses the same browser-to-ingress-to-daemon path, and intentic controls its machine lifecycle because
-        it rents that machine. The platform's Fly token can reach every hosted machine. The optional free trial sends trial turns through
-        platform-owned model accounts, and the iOS notification relay forwards pointer-only notifications to Apple.
+        After sign-in the platform is off the path: turns, files and terminals go from browser to ingress to sandbox. On the machine running
+        the sandbox, <code>https://local-&lt;id&gt;.&lt;zone&gt;</code> resolves to <code>127.0.0.1</code> with a real certificate, so a
+        browser there skips the ingress and TLS runs from the browser to the sandbox. See <a href="/api/calls/#where-it-is">where the
+        sandbox is</a>.
     </p>
 
-    <h3>The sandbox</h3>
+    <h2>Who gets in</h2>
     <p>
-        A sandbox is a long-lived workspace environment, normally one Docker container plus durable volumes. It can hold many conversations
-        and run many agents at once; it is not one disposable container per chat. The program inside it is the <strong>daemon</strong>: one
-        API and event source for every browser, terminal, agent runtime and automation attached to that workspace.
+        The first verified identity to reach a new sandbox becomes its owner. The daemon checks every sign-in itself and mints its own
+        session.
     </p>
     <table>
         <thead>
-            <tr><th>The daemon owns</th><th>What that includes</th></tr>
+            <tr><th>Sign-in</th><th>What the daemon verifies</th><th>What the platform could do with it</th></tr>
         </thead>
         <tbody>
             {
-                daemonSurfaces.map((surface) => (
+                signIns.map((row) => (
                     <tr>
-                        <td><strong>{surface.area}</strong></td>
-                        <td>{surface.owns}</td>
+                        <td>
+                            <strong>{row.way}</strong>
+                        </td>
+                        <td>{row.checked}</td>
+                        <td>{row.platform}</td>
+                    </tr>
+                ))
+            }
+        </tbody>
+    </table>
+    <p>
+        <strong>Require a passkey to open this sandbox</strong>, off by default, makes the platform's word alone open nothing. See{" "}
+        <a href="/docs/access/">Access &amp; sharing</a> for who may do what once inside.
+    </p>
+
+    <h2>The four boxes</h2>
+    <p>
+        Every agent turn runs inside four boxes. In the drawing a full edge is a wall, kept by the container or by bubblewrap. A tint is a
+        lane, which the daemon keeps a person to.
+    </p>
+    <div class="docs-embed my-8">
+        <SandboxingFigure />
+    </div>
+    <table>
+        <thead>
+            <tr><th>Box</th><th>Holds</th><th>Its edge is kept by</th></tr>
+        </thead>
+        <tbody>
+            {
+                scene.layers.map((layer) => (
+                    <tr>
+                        <td>
+                            <a href={`#${layer.id}`}>
+                                <strong>{layer.tab}</strong>
+                            </a>
+                        </td>
+                        <td>{layer.holds}</td>
+                        <td>{layer.keptBy}</td>
                     </tr>
                 ))
             }
         </tbody>
     </table>
 
-    <h2>The browser-to-sandbox path</h2>
+    <h3 id={machine.id}>{machine.tab}</h3>
+    <p>{machine.body}</p>
     <p>
-        Every sandbox connection starts with an outbound tunnel from the sandbox to an ingress. The browser sends HTTPS requests to the
-        sandbox's public address, and the ingress carries each request down that tunnel. Nothing needs to dial into your laptop or server.
-        On the machine running the sandbox, the local address resolves to <code>127.0.0.1</code> and skips ingress; see{" "}
-        <a href="/api/calls/#where-it-is">the API address reference</a>.
-    </p>
-    <p>
-        The daemon verifies Google ID tokens against Google's keys and platform identity assertions against the platform's key. On a
-        self-hosted sandbox, it accepts an assertion for an owner who first bound by email, or for a roster member whose owner enabled email
-        sign-in. On a hosted sandbox, it accepts assertions for the owner and anyone on the roster. <strong>Require a passkey</strong> is off
-        by default; when enabled, a passkey is required even if the platform issues an assertion. Passkeys belong to the daemon and can
-        authenticate without the platform. Membership and role are checked again on each request. The editor, in a browser and in the desktop app's workspace
-        window, is served from <code>app.intentic.dev</code>, so a platform compromise could serve a modified editor and read what it
-        handles, whatever the transport. Encrypting the traffic end to end would not change that while the platform serves the code
-        doing the decrypting.
+        The container runs unprivileged, and the host's Docker socket is not mounted. The <a href="/docs/docker/">docker capability</a>{" "}
+        makes it privileged so it can run its own engine. On plain Docker a privileged sandbox is root on the machine.{" "}
+        <a href="/docs/intentic-os/">Intentic OS</a> runs a privileged sandbox in a Kata VM instead.
     </p>
 
-    <h2>The execution model</h2>
+    <h3 id={sandbox.id}>{sandbox.tab}</h3>
+    <p>{sandbox.body}</p>
+    <p>Two sandboxes share no files, accounts or secrets, even on one machine, unless one of them runs privileged on plain Docker.</p>
+
+    <h3 id={area.id}>{area.tab}</h3>
+    <p>{area.body}</p>
     <p>
-        A <strong>conversation</strong> is the durable unit you see on the fleet board. A <strong>turn</strong> is one run inside it. Before a
-        turn starts, the daemon resolves four independent choices: provider, connected account, model, and <a href="/docs/models/">harness</a>
-        — the agentic loop that plans and calls tools. Runtime capabilities are declared per provider-and-harness pair, so the UI never offers
-        a control that the selected runtime would silently ignore.
+        Pick folders for a person under <strong>Sandbox → <a href="/docs/access/#areas">Access</a></strong>. The editor stores them in tracked{" "}
+        <code>areas.json</code>, so a change to who sees what shows up in review like any other change. No area can include the sandbox's
+        own configuration or its public outbox. A guest must hold at least one area. A viewer, collaborator or writer may hold areas or none.
+        A maintainer can't be narrowed to areas.
     </p>
 
-    <div class="docs-embed my-8">
-        <ArchitectureFanOut />
-    </div>
-
-    <p>
-        The two child shapes share one roster but not one isolation model. A harness-native subagent is part of its parent's turn. A full
-        child agent is an ordinary isolated conversation that may use a different provider or outlive the parent turn. The same concurrency,
-        lifetime and depth settings govern both: native limits are passed into the harness, while the daemon enforces full-child limits at the
-        spawn door. A parent may answer a full child's factual question, but only a person may approve that child's permission or plan card.{" "}
-        <a href="/docs/parallel-agents/#when-an-agent-delegates">Parallel agents</a> covers the supervision mechanics.
-    </p>
-    <p>
-        Turns are detached from the HTTP request that starts them. Frames receive sequence numbers, persist into the transcript, and can be
-        replayed before a client rejoins the live stream. A journal records in-flight work across daemon restarts, which is why closing a tab
-        is harmless and why an interrupted update can be reported or resumed instead of disappearing.
-    </p>
-
-    <h2>Isolation, state and recovery</h2>
-    <p>
-        A normal chat may work in the shared tree. An isolated conversation instead gets one git worktree per repo, with that composition
-        mounted at <code>/work</code> for the turn. Parallel agents therefore see the paths every project instruction already names while
-        editing different branches. Landing is the single door back: it applies the conversation's delta to the main tree without moving
-        main's commit history.
-    </p>
-    <p>
-        A conversation started by someone who holds <a href="/docs/sandboxing/#area">areas</a> goes one step further: each of its turns runs
-        in a box of its own, as an unprivileged user with its own processes, and only that person's folders on disk.{" "}
-        <a href="/docs/sandboxing/">Sandboxing</a> draws the four boxes a turn sits inside.
-    </p>
+    <h3 id={agent.id}>{agent.tab}</h3>
+    <p>{agent.body}</p>
     <table>
         <thead>
-            <tr><th>Layer</th><th>Holds</th><th>Lifecycle rule</th></tr>
+            <tr><th>Turn for</th><th>Runs as</th><th>Has on disk</th></tr>
+        </thead>
+        <tbody>
+            {
+                turns.map((row) => (
+                    <tr>
+                        <td>
+                            <strong>{row.whose}</strong>
+                        </td>
+                        <td>{row.runs}</td>
+                        <td>{row.sees}</td>
+                    </tr>
+                ))
+            }
+        </tbody>
+    </table>
+    <p>
+        Rules that allow private conversations put owner and Full access turns in the jail too. In the jail, git config and hooks are
+        read-only. Only Claude Code runs fenced or jailed, and other runtimes are refused there. A database credential or Claude account
+        token the person's access allows still enters the turn, where the agent can read it. A worktree tracks the turn's changes. It does
+        not separate credentials.
+    </p>
+
+    <h2>What the boxes do not split</h2>
+    <ul>
+        <li>
+            Fenced and jailed turns share the sandbox's network and loopback, so a dev server or database another conversation runs is
+            reachable from them. The optional <code>internet-only</code> egress fence blocks the LAN, the machine and private
+            ranges, and leaves the internet open. <code>ic</code> enforces it on the host, outside the container, and opening it from the
+            editor takes the owner's passkey.
+        </li>
+        <li>
+            The jail is not a hard boundary. It shares the daemon's network, and the daemon's git still trusts a repository the turn creates
+            while it runs.
+        </li>
+        <li>
+            Limits on the turns of someone with Full access are rules for a trusted operator. They can lift them in Access or reach past
+            them in a terminal.
+        </li>
+    </ul>
+    <p>
+        Areas divide one project between teammates, and a role changes which accounts and powers a turn gets inside the same area. If
+        someone must never see the rest of a workspace, or two jobs' credentials must never meet, give each a sandbox of its own holding only
+        what it needs.
+    </p>
+
+    <h2>How work runs and recovers</h2>
+    <ul>
+        <li>
+            A turn runs apart from the request that started it, so closing the tab does not stop it. Its transcript stays in the sandbox, and a
+            browser that comes back reads it from there.
+        </li>
+        <li>A journal keeps each running turn, so one cut off by a restart or an update is resumed or reported when the daemon starts again.</li>
+        <li>
+            An isolated conversation works in its own git worktree of each repository, on branch <code>agent/&lt;conversation&gt;</code>,
+            mounted at <code>/work</code> for its turns. <a href="/docs/review/">Landing</a> applies its diff to the main tree as uncommitted
+            changes, and only someone allowed to land can do it.
+        </li>
+        <li>
+            An agent can start <a href="/docs/parallel-agents/#when-an-agent-delegates">child agents</a> up to limits the daemon enforces. A
+            parent may answer a child's factual question. Only a person approves a child's permission or plan card.
+        </li>
+        <li>
+            A <a href="/docs/remote-runners/">remote runner</a> is another computer that dials your sandbox and runs turns for it. The
+            sandbox keeps the transcript, the cards, the diff and landing. The runner gets none of the sandbox's secrets, capabilities or
+            connected devices, only the model access the turn needs.
+        </li>
+    </ul>
+
+    <h2>Where state lives</h2>
+    <table>
+        <thead>
+            <tr><th>Place</th><th>Holds</th><th>On update</th></tr>
         </thead>
         <tbody>
             {
                 state.map((entry) => (
                     <tr>
-                        <td><code>{entry.place}</code></td>
+                        <td>
+                            {entry.path ? <code>{entry.place}</code> : entry.place}
+                            {entry.kind !== "" && <span class="text-subtle"> {entry.kind}</span>}
+                        </td>
                         <td>{entry.holds}</td>
-                        <td>{entry.rule}</td>
+                        <td>{entry.update}</td>
                     </tr>
                 ))
             }
         </tbody>
     </table>
-
-    <h2>Shape is different from state</h2>
     <p>
-        A sandbox has a reproducible <em>shape</em> and irreplaceable <em>state</em>. The shape is derived on demand as a deterministic{" "}
-        <a href="/docs/sandbox-definitions/"><code>sandbox.toml</code> definition</a>: the workspace remote, repository remotes, connection
-        shapes, secret names, the approved overlay source, and non-default agent settings. The workspace is a repository too, so the way a
-        sandbox works — its skills, roles, automations and designs — is part of its shape rather than something only a backup can move.
-        Credentials, identity, transcripts and unpushed work never enter the file. That makes the definition reviewable, comparable for
-        drift, and safe to use as a fleet template.
-    </p>
-    <p>
-        A bundle is the other door: definition plus the state that no source can reproduce. Applying a definition is preview-first and lands
-        beside existing entries; restoring your own bundle is a continuity operation. The distinction preserves consent: an overlay from a
-        shared definition becomes a proposal for the target owner, while an overlay returning in that owner's own bundle may be restored as
-        already approved.
+        Fenced and jailed turns do not see <code>/history</code>. An unfenced root turn can read and change it. The{" "}
+        <a href="/docs/sandbox-definitions/">sandbox definition</a> carries the shape: repository remotes, connection kinds, secret names,
+        the approved tool recipe and agent settings. It holds no credentials, identity, transcripts or unpushed work.
     </p>
 
-    <h2>Compute can move without moving control</h2>
-    <p>
-        A <a href="/docs/remote-runners/">runner</a> is the same sandbox image in an execution-only mode on another computer. It has no browser
-        owner, public hostname or independent workspace. It dials the parent sandbox over one outbound socket, receives an isolated turn,
-        checks out that conversation's branches, and streams the ordinary agent events back.
-    </p>
-    <p>
-        The parent remains the system of record: conversation status, transcript, interactive cards, branch mirror, diff and landing all stay
-        there. The runner contributes CPU, memory, disk and a warm toolchain. It starts with the parent's image and approved overlay; a
-        settings-only sandbox definition keeps its agent settings comparable and synchronisable. Child agents can be placed across ready
-        runners automatically, while an explicitly placed conversation stays on the machine chosen when it was created.
-    </p>
-
-    <h2>Capabilities and extensions cross different boundaries</h2>
-    <p>
-        A <a href="/docs/capabilities/">capability</a> is a declared connection the daemon knows how to enforce: a provider account, MCP server,
-        database, SSH host, VPN, browser identity or connected computer. Its credential is stored inside the sandbox and its effects are shown
-        before approval. A connected device enforces its own folder and action switches locally, so the sandbox cannot widen the grant it was
-        given.
-    </p>
-    <p>
-        An <a href="/docs/extensions/">extension</a> adds product surfaces: views, file renderers, commands, settings, background processes or
-        capability cards. Its manifest is the contract, installation is pinned to an exact commit, and trusted code or an environment change
-        requires owner approval. Skills and agent plugins are context loaded by an agent runtime; extensions are code loaded by intentic.
-    </p>
-
-    <h2>The lifecycle</h2>
-    <NumberedSteps steps={lifecycle} class="docs-embed my-6" />
+    <h2>What you trust</h2>
+    <ul>
+        <li>
+            <strong>intentic's platform</strong> with your account, your sandboxes' addresses and their rosters, and the email sign-ins you
+            allowed. It serves the editor, in a browser and in the desktop app, so a platform compromise could serve a modified editor that
+            reads what it shows you, whatever the transport.
+        </li>
+        <li><strong>intentic's ingress</strong> with your traffic, which it reads in memory to route and does not store.</li>
+        <li>
+            <strong>The machine</strong> with everything on it. Root there can read the sandbox's volumes. A hosted sandbox runs on a Fly
+            machine intentic rents, and the platform's Fly token reaches every hosted machine. While a hosted sandbox sleeps, the platform
+            holds its Discord bot token if you turned that on for the connection.
+        </li>
+        <li>
+            <strong>The AI providers you connect</strong> with what each turn sends them: your prompts, and the code and output the agent reads.
+            The optional free trial runs on model accounts intentic owns. <a href="/docs/data-protection/">Data protection</a> lists every
+            place your sandbox sends data.
+        </li>
+        <li>
+            <strong>Apple</strong> with the title and one line of each notification to the iPhone app, sent through the platform's push
+            relay. Android notifications carry none of their words.
+        </li>
+        <li>
+            <strong>The owner and people with Full access</strong> with every secret. They can reveal secrets and open a terminal, and their
+            unfenced turns can read the vault and <code>/history</code>.
+        </li>
+        <li>
+            <strong>Extensions you approve</strong>, whose code runs in your sandbox. You approve a pinned commit, and an update that asks for
+            more asks again.
+        </li>
+    </ul>
+    <p>A computer you connect to a sandbox enforces its own switches, so the sandbox cannot widen what that computer lends it.</p>
 
     <DocsRelated
         links={[
-            { href: "/docs/sandboxing/", title: "Sandboxing", why: "machine, sandbox, area and agent, from the outside in." },
-            { href: "/docs/parallel-agents/", title: "Parallel agents", why: "worktrees, child agents, review and landing." },
-            { href: "/docs/sandbox-definitions/", title: "Sandbox definitions", why: "the reproducible shape of an environment." },
-            { href: "/docs/remote-runners/", title: "Remote runners", why: "moving execution to another machine without moving control." },
-            { href: "/api/", title: "Sandbox API", why: "the callable contract exposed by the daemon." },
+            { href: "/docs/access/", title: "Access & sharing", why: "the answers that set each person's folders and powers." },
+            { href: "/docs/guardrails/", title: "Guardrails & approvals", why: "what an agent may do without asking." },
+            { href: "/docs/docker/", title: "Docker setup", why: "the container, its volumes and what it may do on the machine." },
+            { href: "/docs/data-protection/", title: "Data protection", why: "every place data leaves your sandbox, read from its live setup." },
+            { href: "/docs/parallel-agents/", title: "Parallel agents", why: "worktrees, child agents and the board." },
         ]}
     />
 </DocsLayout>

@@ -110,7 +110,7 @@ const scopes = [
         machine here, with each side's state on its own line and every sandbox listed once, since Docker Desktop's engine serves both sides.
     </p>
     <p>
-        The agent is told the two are one PC and how to cross between them: <code>run_command</code> takes <code>in: "wsl:&lt;distro&gt;"</code>
+        The agent is told the two are one PC and how to cross between them: <code>run_command</code> takes <code>in: "wsl:&lt;distro&gt;"</code>{" "}
         on the Windows side and <code>in: "windows"</code> inside a distro, so a Linux command never has to be quoted through PowerShell. The
         screen, the GUI and the clipboard are always the Windows side's.
     </p>
@@ -144,7 +144,7 @@ const scopes = [
 
     <h2>Servers, as opposed to devices</h2>
     <p>
-        A server is something the sandbox <em>dials</em>; a device of yours dials the sandbox, and the difference you feel is that one of them is the machine you are sitting at. Remote machines over SSH and private networks over VPN are ordinary capabilities; see <a href="/docs/capabilities/">Capabilities</a>.
+        A server is something the sandbox <em>dials</em>; a device of yours dials the sandbox, and the difference you feel is that one of them is the machine you are sitting at. Remote machines over SSH and private networks over VPN are ordinary capabilities; see <a href="/docs/capabilities/">Connections</a>.
     </p>
 
     <DocsRelated

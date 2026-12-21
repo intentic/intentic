@@ -2,6 +2,7 @@
 import AppIcon from "./AppIcon.astro";
 import { githubStars } from "@intentic/astro-integrations";
 import { compareFamilies, compareHref, familyPages } from "@intentic/site-content/compare";
+import { docsHref, docsSections } from "@intentic/site-content/docs";
 import { navEntries, type MenuItem } from "@intentic/site-content/nav";
 import { APP_URL, discordUrl, githubIssuesUrl, githubUrl, ORG_NAME, ORG_TAGLINE } from "@intentic/site-content/site";
 import { formatStars, starsPhrase } from "../lib/stars";
@@ -37,11 +38,19 @@ const menuAction = (label: string): FooterLink[] => {
     return action ? [{ href: action.href, label: action.label, external: action.external }] : [];
 };
 
+const buildShelf = docsSections.find((section) => section.entry === "build");
+const buildLinks: FooterLink[] = (buildShelf?.groups ?? []).flatMap((group) => [
+    ...group.items.map((page) => ({ href: docsHref(page.id), label: page.title })),
+    ...(group.links ?? []),
+]);
+
 const columns: { label: string; links: FooterLink[] }[] = [
     { label: "Product", links: [...menuLinks("Product", "What it does"), ...menuAction("Product"), { href: "/pricing/", label: "Pricing" }] },
     { label: "Where it runs", links: menuLinks("Product", "Where it runs") },
-    { label: "Docs", links: [...menuLinks("Docs"), ...menuAction("Docs")] },
-    { label: "Developers", links: [...menuLinks("Developers"), ...menuAction("Developers")] },
+    // The Docs menu's rows but Build, which gets its own column of pages: a builder scanning the foot finds the
+    // references by name, and the tier keeps its six columns.
+    { label: "Docs", links: [...menuLinks("Docs").filter((link) => link.href !== docsHref("build")), ...menuAction("Docs")] },
+    { label: "Build", links: buildLinks },
     { label: "Resources", links: [...menuLinks("Resources"), ...menuAction("Resources")] },
     {
         label: "Company",

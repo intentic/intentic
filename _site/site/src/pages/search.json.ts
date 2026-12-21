@@ -1,14 +1,13 @@
 import { blocksFromPage, type SearchEntry } from "@intentic/astro-integrations";
-import { developersBook } from "@intentic/site-content/developers";
 import { bookHref, bookPlacements } from "@intentic/site-content/book";
 import { docsBook } from "@intentic/site-content/docs";
 import type { APIRoute } from "astro";
 
-// Documentation search index for both books, merged into one at the site root (a search term may live under any book or
+// Documentation search index for the docs, merged into one at the site root (a search term may live under any book or
 // shelf); each result names its shelf. Reads pages as rendered, not source, so every table row is captured by one
 // extractor. Served live here in dev; the build writes it from dist.
 
-const pages = [docsBook, developersBook].flatMap((book) =>
+const pages = [docsBook].flatMap((book) =>
     bookPlacements(book).map(({ page, section }) => ({
         url: bookHref(book, page.id),
         title: page.title,

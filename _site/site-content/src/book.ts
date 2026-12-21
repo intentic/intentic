@@ -1,6 +1,6 @@
-// A Book is one documentation tree: its own root path, rail and search scope. Split by reader (docs, developers, api);
-// api's reference is generated from the wire contract but shaped like the others so downstream surfaces read all books
-// uniformly. Trees: docs.ts, developers.ts, reference.ts.
+// A Book is one documentation tree: its own root path, rail and search scope. Two of them: the docs (docs.ts), written
+// by hand for every reader, and the API reference (reference.ts), generated from the wire contract but shaped like the
+// docs so downstream surfaces read both uniformly.
 
 export interface BookPage {
     /** Route slug under the book's root; "" is the book's index. */
@@ -20,6 +20,9 @@ export interface BookGroup {
     /** Absent for a shelf's main run, where a heading would only repeat the shelf label. */
     label?: string;
     items: BookPage[];
+    /** Rows that open another book (the API reference beside the build references): drawn in the rail after the
+     *  pages, never placed, searched or indexed as pages of this book. */
+    links?: { label: string; href: string }[];
 }
 
 export interface BookSection {
@@ -35,7 +38,7 @@ export interface BookSection {
 
 export interface Book {
     /** The first path segment, and the word the breadcrumb and the search index use. */
-    id: "docs" | "developers" | "api";
+    id: "docs" | "api";
     /** The top bar's label and the breadcrumb's root. */
     label: string;
     sections: BookSection[];

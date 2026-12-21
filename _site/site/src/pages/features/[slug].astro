@@ -1,7 +1,9 @@
 ---
+import { docsHref } from "@intentic/site-content/docs";
 import { guidesHref } from "@intentic/site-content/guides";
 import { productHref, productPages, type ProductPage } from "@intentic/site-content/product";
 import { APP_URL, HOSTED_START_LABEL, DEMO_PATH } from "@intentic/site-content/site";
+import { docsOfFeature } from "@intentic/site-content/topics";
 import BaseLayout from "../../layouts/BaseLayout.astro";
 import Footer from "../../components/Footer.astro";
 import Nav from "../../components/Nav.astro";
@@ -146,7 +148,7 @@ const portraitHero = heroImage ? heroImage.height > heroImage.width : false;
             title={next.navLabel}
             blurb={next.menuBlurb}
             primary={{ label: HOSTED_START_LABEL, href: APP_URL }}
-            secondary={{ label: "Read the quickstart", href: "/docs/quickstart/" }}
+            secondary={{ label: "How to use it", href: docsHref(docsOfFeature(productHref(page.slug)) ?? "quickstart") }}
         />
     </main>
 

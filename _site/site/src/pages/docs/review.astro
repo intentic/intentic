@@ -1,0 +1,255 @@
+---
+import DocsFigure from "../../components/figures/DocsFigure.astro";
+import FigureNode from "../../components/figures/FigureNode.astro";
+import FigureWire from "../../components/figures/FigureWire.astro";
+import DocsLayout from "../../components/docs/DocsLayout.astro";
+import DocsRelated from "../../components/docs/DocsRelated.astro";
+
+/* REVIEWING AND LANDING ONE CONVERSATION'S WORK: the docs half of Features > Approvals. The section ids are the ones these
+   sections had on Parallel agents, where they lived until 2026-12-21, so links into them keep working. */
+
+const whereText =
+    "The agent's work stays on its branch, agent/<conversation>, in its own checkout. Land now writes it into your files as " +
+    "uncommitted changes, listed under Changes. Your commit puts it in your history.";
+
+const checks = [
+    {
+        name: "Self-check",
+        who: "The agent: the command it ran after its last edit.",
+        starts: "By itself. A turn that changed code and ran nothing leaves no badge.",
+    },
+    {
+        name: "Code review",
+        who: "A fresh session that sees the work but not the conversation.",
+        starts: "Code review on the card, or Code review after this turn while it still works.",
+    },
+    {
+        name: "Test",
+        who: "A fresh session that runs the tests and tries the change.",
+        starts: "Test on the card.",
+    },
+    {
+        name: "Repository checks",
+        who: "Commands the repository declares, once you turn them on.",
+        starts: "After each edit, or once as an isolated turn ends. What they find goes back to the agent, which fixes it or says why not.",
+    },
+];
+
+const causes = [
+    {
+        cause: "Changed in your workspace",
+        means: "The file changed in your files after the agent started.",
+        clears: "The agent. Have the agent resolve it merges in its own checkout and lands once that succeeds.",
+    },
+    {
+        cause: "Your uncommitted edits",
+        means: "You have uncommitted edits in the file.",
+        clears: "You. Commit or discard them, then land again.",
+    },
+    {
+        cause: "Binary file",
+        means: "Git cannot merge it.",
+        clears: "The agent, by recreating the file or picking a side.",
+    },
+];
+---
+
+<DocsLayout
+    pageId="review"
+    heading="Review & land"
+    lead="An agent's work stays on its own branch until you land it. Read the diff and the checks on it, then land it into your files as uncommitted changes, or discard it."
+>
+    <DocsFigure name="Where the work is" text={whereText} class="rv">
+        <div class="rv-scene" aria-hidden="true">
+            <FigureNode class="rv-node" glyph="branch" title="Its branch" label="agent/<conversation>" />
+            <div class="wire-run" data-tone="lit">
+                <FigureWire axis="y" tone="lit" />
+                <span class="wire-words">Land now</span>
+            </div>
+            <FigureNode class="rv-node" glyph="folder" title="Your files" label="uncommitted, under Changes" tone="lit" />
+            <div class="wire-run">
+                <FigureWire axis="y" />
+                <span class="wire-words">Your commit</span>
+            </div>
+            <FigureNode class="rv-node" glyph="keep" title="Your history" />
+        </div>
+    </DocsFigure>
+
+    <h2 id="reviewing-the-work">Reading the diff</h2>
+    <p>
+        Press <strong>Review</strong> on the chat's <strong>Ready to land</strong> bar, <strong>View changes</strong> on the card, or open the
+        card. The review lists everything the conversation changed since its branch was cut, grouped by repository, each file with its lines
+        added and removed and whether it has landed. It is one cumulative change set, with no staged and unstaged halves.
+    </p>
+    <p>
+        Move between files with <kbd>↑</kbd> <kbd>↓</kbd> or <kbd>j</kbd> <kbd>k</kbd>. Press <kbd>v</kbd> to mark a file reviewed and move
+        to the next, or <kbd>Shift+V</kbd> for its whole group.
+    </p>
+    <p>
+        A file that changes after you marked it reads <strong>Changed since reviewed</strong>. Filters above the list narrow it to code, tests,
+        files not landed yet or conflicts.
+    </p>
+
+    <h2 id="checks-on-the-work">Checks on the work</h2>
+    <p>
+        Each check that ran leaves a badge on the card. Hover the badges to read each result, open the chat a check ran in, or run it again
+        with <strong>Again</strong>.
+    </p>
+    <table>
+        <thead>
+            <tr><th>Check</th><th>Run by</th><th>Starts</th></tr>
+        </thead>
+        <tbody>
+            {
+                checks.map((check) => (
+                    <tr>
+                        <td><strong>{check.name}</strong></td>
+                        <td>{check.who}</td>
+                        <td>{check.starts}</td>
+                    </tr>
+                ))
+            }
+        </tbody>
+    </table>
+    <p>
+        A repository declares its checks in <code>.intentic/checks.json</code>, and none of them runs until you turn them on under{" "}
+        <strong>Sandbox → Agent → Tools → Checks after edits</strong>. A code review's findings come with{" "}
+        <strong>Fix in the original</strong>, which hands them to the agent that did the work. No check blocks a land. CI checks what you push.
+    </p>
+
+    <h2 id="landing">Landing</h2>
+    <p>
+        <strong>Land now</strong> is on the chat's bar, on the card and at the top of the review. It applies the agent's work to your files as{" "}
+        <strong>uncommitted changes</strong>, so your own commit is the review boundary.
+    </p>
+    <ul>
+        <li><strong>Your history does not move.</strong> Nothing is merged into your branch, and its last commit stays where it was.</li>
+        <li><strong>Landing twice is safe.</strong> Each land applies only what is new since the last one, so an agent you keep talking to delivers increments.</li>
+        <li><strong>The branch keeps everything.</strong> What the agent's checkout still held is committed to its branch before anything is written.</li>
+        <li><strong>Mid-turn, it asks first.</strong> <strong>Land anyway</strong> takes the work exactly as it stands, half-finished edits included.</li>
+    </ul>
+    <p>
+        <strong>Workspace → Changes</strong> then lists the files, each marked with the agent that landed it. The chat's bar offers{" "}
+        <strong>Commit</strong> with a message drafted from the work and only this agent's files in it, then the push.
+    </p>
+
+    <h3 id="landing-automatically">Landing automatically</h3>
+    <p>
+        <strong>Sandbox → Agent → Finishing → Land finished work automatically</strong> lands each agent's work when its turn ends. It is off on
+        a hands-on sandbox. Each chat can answer for itself with the composer's <strong>Holds on branch</strong> or{" "}
+        <strong>Lands when done</strong> toggle. The rows below it commit what landed and push each commit.
+    </p>
+    <p>
+        A sandbox set to hands-off when it was made keeps all three on. A full child agent's work goes into its parent's checkout, and the
+        switch judges the parent's land. The switch belongs to the sandbox, not your browser, so agents started by an automation with nobody
+        watching follow it too.
+    </p>
+
+    <h3 id="asking-for-a-land">Asking for a land</h3>
+    <p>
+        Below maintainer, the press reads <strong>Request land</strong>. The ask rides the card, so every maintainer sees who is waiting, and a
+        land or a discard clears it. <a href="/docs/access/">Access &amp; sharing</a> sets who is a maintainer.
+    </p>
+
+    <h2 id="when-it-conflicts">When it conflicts</h2>
+    <p>
+        Landing checks every repository the conversation spans before it writes anything. If one file cannot apply,{" "}
+        <strong>nothing lands anywhere</strong>: the card moves to Attention, and the review says how many files conflict. <strong>Show</strong>{" "}
+        narrows the list to them, each with its cause.
+    </p>
+    <table>
+        <thead>
+            <tr><th>Cause</th><th>Means</th><th>Cleared by</th></tr>
+        </thead>
+        <tbody>
+            {
+                causes.map((row) => (
+                    <tr>
+                        <td><strong>{row.cause}</strong></td>
+                        <td>{row.means}</td>
+                        <td>{row.clears}</td>
+                    </tr>
+                ))
+            }
+        </tbody>
+    </table>
+    <ul>
+        <li><strong>Land with conflict markers</strong> lands everything now and leaves the clashes in the files for you to finish.</li>
+        <li><strong>Already merged</strong> marks the work landed and writes nothing, for work you brought in by hand.</li>
+    </ul>
+    <p>
+        Work that reached your files another way, such as a branch you merged yourself, counts as already there rather than as a conflict.
+    </p>
+
+    <h2 id="taking-it-back">Taking it back</h2>
+    <table>
+        <thead>
+            <tr><th>Where the work is</th><th>How to take it back</th></tr>
+        </thead>
+        <tbody>
+            <tr>
+                <td><strong>Not landed</strong></td>
+                <td>Nothing to undo in your files. <strong>Discard</strong> drops the work, or archive the agent to keep it.</td>
+            </tr>
+            <tr>
+                <td><strong>Landed, not committed</strong></td>
+                <td>
+                    In <strong>Changes</strong>, pick the agent under <strong>From</strong> and discard its files. A restore point is saved
+                    first. The branch still holds the work, and <strong>Land again</strong> puts it back.
+                </td>
+            </tr>
+            <tr>
+                <td><strong>Committed</strong></td>
+                <td>Revert the commit as you would any other.</td>
+            </tr>
+        </tbody>
+    </table>
+    <p>
+        <strong>Workspace → Restore points</strong> holds a snapshot of your files for every minute agents work, kept 30 days by default.
+    </p>
+
+    <h2 id="finishing-with-an-agent">Finishing with an agent</h2>
+    <table>
+        <thead>
+            <tr><th>Press</th><th>What it costs you</th></tr>
+        </thead>
+        <tbody>
+            <tr>
+                <td><strong>Archive</strong></td>
+                <td>Nothing. The commits and the transcript stay, and only the checkout is freed. A new message brings the agent back.</td>
+            </tr>
+            <tr><td><strong>Restore</strong></td><td>Puts an archived card back on the board as it was.</td></tr>
+            <tr>
+                <td><strong>Discard</strong></td>
+                <td>The agent's branch, its checkout and its work. It cannot be undone, and it is refused while a turn runs.</td>
+            </tr>
+        </tbody>
+    </table>
+    <p>
+        A finished agent stays on the board 3 days by default and is then archived, because each card holds a full checkout of every
+        repository. Change the period under <strong>Sandbox → Privacy &amp; safety → Keeping</strong>.
+    </p>
+
+    <DocsRelated
+        links={[
+            { href: "/docs/guardrails/", title: "Guardrails & approvals", why: "what waits for your yes before the work is even done." },
+            { href: "/docs/automations/", title: "Automations, workflows & loops", why: "agents that finish with nobody watching, and what auto-land does to their work." },
+            { href: "/docs/phone/", title: "On your phone", why: "a push when a card is ready to land, and the diff on a small screen." },
+            { href: "/api/agent/", title: "One agent", why: "start a turn, read its changes and land it from a script." },
+            { href: "/guides/review-ai-generated-code-changes/", title: "Guide: reviewing what an agent wrote", why: "what to read first in a diff, and where a check command earns its keep." },
+        ]}
+    />
+</DocsLayout>
+
+<style>
+    .rv-scene {
+        display: flex;
+        max-inline-size: 26rem;
+        flex-direction: column;
+    }
+    .rv :global(.rv-node) {
+        --node-pad: 0.75rem;
+        --node-gap: 0.5rem;
+        --node-title-size: var(--text-note);
+    }
+</style>

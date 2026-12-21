@@ -363,7 +363,7 @@ const emptyNote = computed<string | undefined>(() => {
             <Icon name="sparkles" class="mr-1 text-subtle" />
             {{ t(`sandbox.extensionsBrowse.builtOnePut`) }} <code class="ui-code">intentic-extension</code>
             {{ t(`sandbox.extensionsBrowse.topicOnRepositoryNightly`) }}
-            <a href="https://intentic.dev/docs/extensions/publish/" target="_blank" rel="noreferrer noopener" class="ml-1 text-link hover:underline">
+            <a href="https://intentic.dev/docs/build/publish/" target="_blank" rel="noreferrer noopener" class="ml-1 text-link hover:underline">
                 {{ t(`sandbox.extensionsBrowse.howPublishingWorks`) }}
             </a>
             <a

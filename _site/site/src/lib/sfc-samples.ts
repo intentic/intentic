@@ -4,7 +4,7 @@
 // written inline fails `astro dev` at the scan, before Astro's own parser ever sees the file. In a `.ts` module the
 // same text is just a string.
 
-/** The Vue view from /developers/build, step 4. */
+/** The Vue view from /docs/build/extension/, step 4. */
 export const incidentsView = `<script setup lang="ts">
 import { useQuery } from "@tanstack/vue-query";
 import { host } from "./host";

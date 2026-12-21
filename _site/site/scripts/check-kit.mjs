@@ -13,9 +13,7 @@ const render = async (path) => {
 };
 
 try {
-    const [html, features, home, about, docs, architecture, sandboxing] = await Promise.all(
-        ["/kit/", "/features/", "/", "/about/", "/docs/", "/docs/architecture/", "/docs/sandboxing/"].map(render),
-    );
+    const [html, features, home, about, architecture] = await Promise.all(["/kit/", "/features/", "/", "/about/", "/docs/architecture/"].map(render));
     for (const section of sections) {
         assert.ok(html.includes(`id="kit-${section}"`), `/kit/ did not render the ${section} section`);
     }
@@ -154,14 +152,15 @@ try {
     assert.ok(html.includes("</main>") && html.includes("</html>"), "/kit/ stopped before the end of the page");
     // The docs' maps: drawn complete in the HTML, their sentence beside them for readers and the Markdown mirror.
     const architectureMap = /<figure\b[^>]*class="arch"[\s\S]*?<\/figure>/;
-    for (const page of [docs, architecture]) {
+    // Architecture & security draws both: the system map, then the sandboxing boxes it absorbed (2026-12-21).
+    for (const page of [architecture]) {
         const map = architectureMap.exec(page)?.[0] ?? "";
         for (const label of ["Your browser", "private tunnel", "sign in", "announces its URL", "intentic platform", "Automations"]) {
             assert.ok(map.includes(label), `The architecture map lost its label: ${label}`);
         }
         assert.match(map, /<figcaption class="sr-only"[^>]*>[^<]*private tunnel/u, "The architecture map lost its text alternative");
     }
-    const boxes = /<figure\b[^>]*class="sb"[\s\S]*?<\/figure>/.exec(sandboxing)?.[0] ?? "";
+    const boxes = /<figure\b[^>]*class="sb"[\s\S]*?<\/figure>/.exec(architecture)?.[0] ?? "";
     for (const label of ["acme-shop", "ffmpeg", "support/", "its own branch", "Nothing crosses"]) {
         assert.ok(boxes.includes(label), `The four boxes lost their label: ${label}`);
     }

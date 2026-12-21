@@ -51,5 +51,5 @@ pnpm test         # needs the build
 - Commit `dist/`: a sandbox runs the commit its owner approved as it is, with no install or build step.
 - Install it in your own sandbox by pinned commit. To list it, keep `intentic-extension.json` at the root of a
   public GitHub repository and add the `intentic-extension` topic: the registry's nightly scan opens the listing
-  pull request. The guides are at <https://intentic.dev/developers/build/> and
-  <https://intentic.dev/developers/publish/>.
+  pull request. The guides are at <https://intentic.dev/docs/build/extension/> and
+  <https://intentic.dev/docs/build/publish/>.

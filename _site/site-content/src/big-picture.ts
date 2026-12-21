@@ -1,6 +1,6 @@
-// The words of /docs/big-picture/: one person, signed in once, reaching a sandbox for each part of their life, and what
-// each of those reaches. `BigPictureFigure.astro` draws it and the page explains it; this file is the only place either
-// is worded, so the drawing and the prose under it cannot drift apart.
+// The words of the widest drawing on /docs/big-picture/ ("How it fits together"): one person, signed in once, reaching
+// a sandbox for each part of their life, and what each of those reaches. `BigPictureFigure.astro` draws it; the closer
+// zooms on the same page are worded in worksite.ts.
 //
 // The drawing says everything at a glance; a reader who wants more selects a part and a peek opens under it. So each
 // part has two registers here: the few words shown in the drawing, and the peek's sentence and facts.
@@ -221,10 +221,10 @@ export const bigPictureScene: BigPictureScene = {
             apart: { yours: "Your Home and Indie game", hers: "Ola's other sandboxes", label: "out of each other's sight" },
         },
         link: {
-            title: "Linked sandboxes trade tasks, never keys",
-            line: "An agent in Home hands the game a task; it runs there, and only the report comes back.",
+            title: "Your sandboxes trade tasks, never keys",
+            line: "An agent in Home hands the game a task. It runs there, and the answer comes back.",
             task: "Task",
-            report: "Report",
+            report: "Answer",
             stays: "Keys stay put",
         },
     },
@@ -236,9 +236,9 @@ export const bigPictureScene: BigPictureScene = {
         outOfReach: "Out of reach",
         runsOn: "Runs on {host}",
         lookInside: "Look inside {name}",
-        linked: "Linked sandboxes",
+        linked: "Tasks between sandboxes",
         close: "Close",
     },
     hint: "Select any part to look inside.",
-    label: "You sign in once, from a browser, the desktop app on your laptop, your phone or Intentic OS. intentic.dev knows where each sandbox is, and its relay carries your screen's traffic to each one and keeps none of it. You are in three sandboxes. Home runs on your laptop and reaches your laptop, your phone and Home Assistant. Indie game runs on a machine intentic hosts and reaches a game server, GitHub and ElevenLabs. Acme portal is owned by your colleague Ola, runs on the office server, and reaches Acme's Google Drive and GitHub. Home and Indie game are linked. Ola signs in with her own account and reaches only the Acme portal. Agents work inside each sandbox.",
+    label: "You sign in once, from a browser, the desktop app on your laptop, your phone or Intentic OS. intentic.dev knows where each sandbox is, and its relay carries your screen's traffic to each one and keeps none of it. You are in three sandboxes. Home runs on your laptop and reaches your laptop, your phone and Home Assistant. Indie game runs on a machine intentic hosts and reaches a game server, GitHub and ElevenLabs. Acme portal is owned by your colleague Ola, runs on the office server, and reaches Acme's Google Drive and GitHub. Home and Indie game hand each other tasks. Ola signs in with her own account and reaches only the Acme portal. Agents work inside each sandbox.",
 };

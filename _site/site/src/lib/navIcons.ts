@@ -136,7 +136,7 @@ const NAV_GLYPHS = {
         jewel: `m15.5 11.6 1.4 1.4-1.4 1.4-1.4-1.4Z`,
     },
 
-    // Developers.
+    // Building on intentic.
     // Code brackets around a set stone: what you write, and the thing it becomes.
     code: {
         line: `m8 5-6 7 6 7 M16 5l6 7-6 7 M12 7.2l4.8 4.8-4.8 4.8L7.2 12Z`,

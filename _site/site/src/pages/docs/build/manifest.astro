@@ -1,8 +1,7 @@
 ---
-import { developersBook } from "@intentic/site-content/developers";
-import DocsCodeBlock from "../../components/docs/DocsCodeBlock.astro";
-import DocsIndexTable, { type DocsIndexRow } from "../../components/docs/DocsIndexTable.astro";
-import DocsLayout from "../../components/docs/DocsLayout.astro";
+import DocsCodeBlock from "../../../components/docs/DocsCodeBlock.astro";
+import DocsIndexTable, { type DocsIndexRow } from "../../../components/docs/DocsIndexTable.astro";
+import DocsLayout from "../../../components/docs/DocsLayout.astro";
 
 /* The field index. */
 const fields: DocsIndexRow[] = [
@@ -75,8 +74,7 @@ const processes = `"processes": [
 ---
 
 <DocsLayout
-    book={developersBook}
-    pageId="manifest"
+    pageId="build/manifest"
     heading="Manifest reference"
     lead="Every field of intentic-extension.json. The manifest is both the approval dialog the owner reads and the gate the host enforces, so what's here is exactly what your extension can do."
     requireAnchors={fields.map((field) => field.anchor)}
@@ -142,7 +140,7 @@ const processes = `"processes": [
     </ul>
     <p>
         The backend API surface includes <code>routes.mount</code>, <code>api.daemon</code> and <code>workspaceRoot</code>. It is documented on the{" "}
-        <a href="/developers/host/#backend">Host API</a> page. A backend requires <code>engines.intentic</code> of{" "}
+        <a href="/docs/build/host/#backend">Host API</a> page. A backend requires <code>engines.intentic</code> of{" "}
         <code>^2.1.0</code> or wider.
     </p>
 

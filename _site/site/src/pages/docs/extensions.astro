@@ -45,7 +45,7 @@ const policies = [
         decision, and one switch that unwires all of it.
     </p>
     <p>
-        Most of the product you already use is extensions: over twenty-five of them. Activity, Automations, Memory, Knowledge, Deployments, Pipelines, the file viewers, the commit graph, the Discord, Slack, Telegram, WhatsApp and IMAP gateways, Google Workspace, the connector catalog. All are built against the same public interface a third-party one uses, so there is no privileged internal path and a third-party extension can be as good as a built-in.
+        Most of the product you already use is extensions: over twenty ship in every sandbox. Activity, Automations, Pipelines, the file viewers, the commit graph, the Discord, Slack, Telegram, WhatsApp and IMAP gateways, Google Workspace, the connector catalog. Others, such as Knowledge and Deployments, install from the registry. All are built against the same public interface a third-party one uses, so there is no privileged internal path and a third-party extension can be as good as a built-in.
     </p>
 
     <h2>Where they come from</h2>
@@ -56,15 +56,16 @@ const policies = [
         </li>
         <li>
             <strong>The gallery.</strong> The <a href="/extensions/">extensions page</a> lists everything published to the official registry,
-            and the same list is browsable inside the app at <strong>Capabilities → Add → Extension</strong>. One click installs from there.
+            and the same list is browsable inside the app at <strong>Sandbox → Extensions → Browse</strong>. One click installs from there.
         </li>
         <li>
-            <strong>A repo URL.</strong> No registry required. Paste a git URL and a commit into the same dialog and it installs, which is how
-            a company runs internal extensions that are published nowhere.
+            <strong>A repo URL.</strong> No registry required. Paste a git URL into <strong>From git</strong> on the Installed tab and it
+            installs, which is how a company runs internal extensions that are published nowhere.
         </li>
         <li>
             <strong>Your own workspace.</strong> A directory you (or your agent) wrote under <code>.intentic/config/workspace-extensions/</code> runs
-            straight from where it sits. No clone, no install, no publishing.
+            straight from where it sits. No clone, no install, no publishing. <a href="/docs/build/#ask-your-agent">What you can build</a> shows
+            how to have your agent write one.
         </li>
     </ul>
     <p>
@@ -100,7 +101,7 @@ const policies = [
 
     <h2>Workspace extensions and landing</h2>
     <p>
-        Importing a sandbox definition leaves workspace extensions switched off. When the owner or a maintainer presses
+        Importing a sandbox definition leaves workspace extensions switched off. When the owner or a maintainer presses{" "}
         <strong>Land</strong>, the extensions under <code>.intentic/config/workspace-extensions/</code> that the work touched turn on, as long
         as the copy in the workspace still asks for the powers the landed one did. The review lists what landing will turn on, and the
         conversation's Activity records what turned on and which powers it gained. Work that lands by itself under a landing rule, a
@@ -132,7 +133,7 @@ const policies = [
         A separate <strong>✓ loads</strong> mark means a nightly job re-checked the pinned commit and it would install. That is evidence, not endorsement: "it loads" and "somebody read it" are different claims, and the gallery keeps them apart. Stars are the source repo's stars.
     </p>
     <p>
-        <a href="/developers/verify/">Verification &amp; trust</a> is precise about what each of those words guarantees, and what none of them do. The short version: installing an extension is trusting its author, like installing an editor plugin. Source-bound automated review and a declaration of host access reduce risk; they do not isolate extension code from the app or sandbox.
+        <a href="/docs/build/verify/">Verification &amp; trust</a> is precise about what each of those words guarantees, and what none of them do. The short version: installing an extension is trusting its author, like installing an editor plugin. Source-bound automated review and a declaration of host access reduce risk; they do not isolate extension code from the app or sandbox.
     </p>
 
     <h2>Living with one</h2>
@@ -202,13 +203,13 @@ const policies = [
     <h2>What it costs</h2>
     <p>
         Nothing. Publishing and installing are free, no cut is taken, and nothing about an extension is metered or telemetered. To list a workspace
-        extension in the gallery, see <a href="/docs/extensions/publish/">Publish an extension</a>.
+        extension in the gallery, see <a href="/docs/build/publish/">Publish &amp; registries</a>.
     </p>
 
     <DocsRelated
         links={[
             { href: "/docs/capabilities/", title: "Connections", why: "many extensions arrive as a connector card; this is what a connector actually gives the agent." },
-            { href: "/developers/", title: "Extension API", why: "build one yourself: a workspace directory is already an extension." },
+            { href: "/docs/build/", title: "What you can build", why: "build one yourself, or have your agent write one into your workspace." },
             { href: "/docs/troubleshooting/", title: "Troubleshooting", why: "an extension that installed but went quiet, and how to tell which half broke." },
         ]}
     />

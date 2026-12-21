@@ -1,7 +1,8 @@
 ---
 import AppIcon from "../AppIcon.astro";
 import { type Book, bookHref, bookNeighbours, bookPage } from "@intentic/site-content/book";
-import { docsBook } from "@intentic/site-content/docs";
+import { docsBook, docsHref } from "@intentic/site-content/docs";
+import { apiGroupLink, docsOfApiGroup, topicOfDocs } from "@intentic/site-content/topics";
 import { assertNoCodeBleed, extractDocsContent } from "../../lib/docs-headings";
 import type { DocsHeading } from "../../lib/docs-headings";
 import BaseLayout from "../../layouts/BaseLayout.astro";
@@ -45,6 +46,13 @@ const breadcrumbs = [
     { name: book.label, path: bookRoot },
     ...(page && pageId ? [{ name: page.title, path: bookHref(book, pageId) }] : []),
 ];
+
+// The topic's other depths, under the title: most readers land on one deep page and read only it, so the page says
+// where the why (feature page) and the exact calls (API groups) are, and an API group says which page explains it.
+const topic = book.id === "docs" ? topicOfDocs(pageId) : undefined;
+const apiLinks = (topic?.api ?? []).map(apiGroupLink);
+const explainedBy = book.id === "api" ? docsOfApiGroup(pageId) : undefined;
+const explainer = explainedBy === undefined ? undefined : bookPage(docsBook, explainedBy);
 
 // Shelf-scoped, so the foot of a page offers the next thing on the same shelf rather than the next of twenty.
 const { section, prev, next } = bookNeighbours(book, pageId);
@@ -114,6 +122,43 @@ const { section, prev, next } = bookNeighbours(book, pageId);
                     <div class="eyebrow">{section?.label ?? book.label}</div>
                     <h1 class="display mt-3 text-3xl font-semibold sm:text-4xl">{heading}</h1>
                     <p class="mt-4 text-base leading-relaxed text-muted">{lead}</p>
+                    {
+                        (topic?.feature || apiLinks.length > 0) && (
+                            <p class="mt-4 flex flex-wrap gap-x-6 gap-y-1 text-sm text-subtle">
+                                {topic?.feature && (
+                                    <span>
+                                        Feature{" "}
+                                        <a href={topic.feature.href} class="text-link hover:underline">
+                                            {topic.feature.label}
+                                        </a>
+                                    </span>
+                                )}
+                                {apiLinks.length > 0 && (
+                                    <span>
+                                        API{" "}
+                                        {apiLinks.map((link, index) => (
+                                            <Fragment>
+                                                {index > 0 && ", "}
+                                                <a href={link.href} class="text-link hover:underline">
+                                                    {link.label}
+                                                </a>
+                                            </Fragment>
+                                        ))}
+                                    </span>
+                                )}
+                            </p>
+                        )
+                    }
+                    {
+                        explainedBy && explainer && (
+                            <p class="mt-4 text-sm text-subtle">
+                                Docs{" "}
+                                <a href={docsHref(explainedBy)} class="text-link hover:underline">
+                                    {explainer.title}
+                                </a>
+                            </p>
+                        )
+                    }
                 </header>
 
                 {/* Show the inline table of contents unless the page provides its own anchored index. */}

@@ -4,7 +4,7 @@ import { defineConfig } from "vite";
 /* @intentic/sandbox-contract and the @intentic packages it brings in: schemas and constants, nothing that runs on import. */
 const SIDE_EFFECT_FREE = /[\\/]node_modules[\\/]@intentic[\\/](?:sandbox-contract|base|constants)[\\/]/;
 
-/* The extension bundle, built exactly as /developers/build/ prescribes. */
+/* The extension bundle, built exactly as /docs/build/extension/ prescribes. */
 export default defineConfig({
     plugins: [vue()],
     build: {

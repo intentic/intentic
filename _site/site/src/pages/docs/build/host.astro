@@ -1,8 +1,7 @@
 ---
-import { developersBook } from "@intentic/site-content/developers";
-import DocsCodeBlock from "../../components/docs/DocsCodeBlock.astro";
-import DocsLayout from "../../components/docs/DocsLayout.astro";
-import DocsRelated from "../../components/docs/DocsRelated.astro";
+import DocsCodeBlock from "../../../components/docs/DocsCodeBlock.astro";
+import DocsLayout from "../../../components/docs/DocsLayout.astro";
+import DocsRelated from "../../../components/docs/DocsRelated.astro";
 
 /* The IntenticApi surface as a reference page. "Build an extension" is the tutorial, and it links here. */
 
@@ -92,8 +91,7 @@ const packages = [
 ---
 
 <DocsLayout
-    book={developersBook}
-    pageId="host"
+    pageId="build/host"
     heading="Host API"
     lead="The same daemon, from inside the app. An extension's activate() is handed one IntenticApi object: the authenticated transport, the workspace facts, and every surface of the shell it may contribute to."
 >
@@ -102,7 +100,7 @@ const packages = [
         There is no ambient global and no client you construct. The API arrives as the argument to{" "}
         <code>activate()</code>, everything you register comes back as a disposable, and every door to the daemon on it is gated by the
         route allowlist in your manifest. If you are writing your first extension, start with{" "}
-        <a href="/developers/build/">Build an extension</a>: this page is the reference it links back to.
+        <a href="/docs/build/extension/">Build an extension</a>: this page is the reference it links back to.
     </p>
 
     <h2>Getting the handle</h2>
@@ -302,9 +300,9 @@ const packages = [
         Pass all of them on the turn you start, beside <code>model</code>: the sandbox fills a pinned entry's knobs in only for a run
         that named no model at all, so a run your caret re-pointed and that dropped them falls back to the provider's defaults.
         The picker offers them only when you ask, <code>pick(&#123; …, chooseRun: true &#125;)</code>: a form that stores a model
-        and none of them would be showing controls whose answers it throws away. <code>useAgentRunPick</code> asks for you, so a surface built on
+        and none of them would be showing controls whose answers it throws away. <code>useAgentRunPick</code> asks for you, so a surface built on{" "}
         <code>AgentRunButton</code> has them already.
-        It also reads <code>allowance</code>: when the model is out of allowance, the button's press shows the time the run will start, and
+        It also reads <code>allowance</code>: when the model is out of allowance, the button's press shows the time the run will start, and{" "}
         <code>picker.booking</code> holds the <code>sendAt</code> and <code>sendAtReopen</code> fields your press should send so the run waits for that time.
         A model picked deliberately while it has no allowance left is how somebody schedules work for later.
     </p>
@@ -338,7 +336,7 @@ const packages = [
             <tr>
                 <td><code>operations.start(key, options)</code></td>
                 <td>
-                    Runs <code>options.task</code> under <code>key</code> in the window, not the view, and answers when it ends:
+                    Runs <code>options.task</code> under <code>key</code> in the window, not the view, and answers when it ends:{" "}
                     <code>ran</code>, <code>joined</code> or <code>refused</code>. A start while a run under the key still goes is
                     refused, waits its turn (<code>busy: "queue"</code>) or joins it (<code>busy: "coalesce"</code>). A run that ends
                     with no view watching raises a receipt from <code>done</code> or <code>failed</code>, whose Show returns to where it
@@ -354,7 +352,7 @@ const packages = [
     <DocsCodeBlock code={operation} lang="typescript" title="A push that outlives its tab" />
     <p>
         Keys are your own. The host files them under <code>ext/&lt;your id&gt;/</code>, so nothing you start can read or stop
-        another extension's runs or the editor's, and they are kept per sandbox. In tests, <code>fakeSessionApi()</code> from
+        another extension's runs or the editor's, and they are kept per sandbox. In tests, <code>fakeSessionApi()</code> from{" "}
         <code>@intentic/extension-api/session-testing</code> stands in for all three.
     </p>
 
@@ -412,8 +410,8 @@ const packages = [
     <DocsRelated
         links={[
             { href: "/api/", title: "Sandbox API", why: "the routes behind <code>api.sandbox.rpc</code>, and how to call them without a browser." },
-            { href: "/developers/build/", title: "Build an extension", why: "the same surface as a walkthrough, ending in a real install." },
-            { href: "/developers/manifest/", title: "Manifest reference", why: "every contribution point these registrations have to match." },
+            { href: "/docs/build/extension/", title: "Build an extension", why: "the same surface as a walkthrough, ending in a real install." },
+            { href: "/docs/build/manifest/", title: "Manifest reference", why: "every contribution point these registrations have to match." },
         ]}
     />
 </DocsLayout>

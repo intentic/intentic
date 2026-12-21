@@ -42,12 +42,36 @@ const MOVED_PAGES: Record<string, string> = {
     "/desk": "/",
     // Self-hosting was a feature page; running it on your own server is one of the hub's four machines now.
     "/features/host": "/where-it-runs/",
-    "/features/host.md": "/where-it-runs.md",
     "/product/delegate": "/where-it-runs/",
+    // The /developers book became the docs' Build shelf (2026-12-21); its overview is the shelf's first page.
+    "/developers": "/docs/build/",
+    "/developers/build": "/docs/build/extension/",
+    "/developers/manifest": "/docs/build/manifest/",
+    "/developers/host": "/docs/build/host/",
+    "/developers/publish": "/docs/build/publish/",
+    "/developers/verify": "/docs/build/verify/",
+    "/developers/maintain": "/docs/build/maintain/",
+    // Merged the same day: the installer's copy of publishing into the author's, the worksite into the big picture
+    // ("How it fits together"), sandboxing into architecture ("Architecture & security"). Their anchors moved along.
+    "/docs/extensions/publish": "/docs/build/publish/",
+    "/docs/worksite": "/docs/big-picture/",
+    "/docs/sandboxing": "/docs/architecture/",
 };
 
+/** A moved page's Markdown mirror moves with it: /a/b.md follows /a/b/, and a section's index /a/ is served as /a.md. */
+function movedMirror(pathname: string): string | undefined {
+    if (!pathname.endsWith(".md")) {
+        return undefined;
+    }
+    const page = MOVED_PAGES[pathname.slice(0, -".md".length)];
+    if (page === undefined) {
+        return undefined;
+    }
+    return page === "/" ? "/index.md" : `${page.replace(/\/$/u, "")}.md`;
+}
+
 function movedPath(pathname: string): string | undefined {
-    const exact = MOVED_PAGES[pathname.replace(/\/$/u, "")];
+    const exact = MOVED_PAGES[pathname.replace(/\/$/u, "")] ?? movedMirror(pathname);
     if (exact !== undefined) {
         return exact;
     }

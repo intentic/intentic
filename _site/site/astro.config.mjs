@@ -1,7 +1,6 @@
 import sitemap from "@astrojs/sitemap";
 import { docsSearch, lastModForUrl, llmsText } from "@intentic/astro-integrations";
 import { ogImages } from "@intentic/astro-integrations/og-images";
-import { developersBook, developersHref, developersPages } from "@intentic/site-content/developers";
 import { bookHref, bookPlacements } from "@intentic/site-content/book";
 import { compareHref, comparePages } from "@intentic/site-content/compare";
 import { docsBook, docsHref, docsPages } from "@intentic/site-content/docs";
@@ -22,6 +21,9 @@ import { demoDevServer } from "./scripts/demo-dev-server.mjs";
 
 // The demo's dev server (_site/demo/vite.config.ts); /demo proxies to it in dev, and demoDevServer starts it on demand.
 const DEMO_DEV_PORT = 47146;
+
+// The docs' Build shelf, by its address: the pages an extension author or an agent building one reads.
+const isBuildPage = (id) => id === "build" || id.startsWith("build/") || id === "network";
 
 // Absent without the Inter TTFs checked out; OG then skips, BaseLayout falls back to the static logo.
 const ogFontFaces = ogFonts();
@@ -141,7 +143,14 @@ export default defineConfig({
                     p === "/docs/quickstart/"
                 ) {
                     item.priority = 0.8;
-                } else if (p.startsWith("/docs/") || p === "/blog/" || p.startsWith("/blog/") || p === "/where-it-runs/" || p === "/download/" || p === "/os/") {
+                } else if (
+                    p.startsWith("/docs/") ||
+                    p === "/blog/" ||
+                    p.startsWith("/blog/") ||
+                    p === "/where-it-runs/" ||
+                    p === "/download/" ||
+                    p === "/os/"
+                ) {
                     item.priority = 0.7;
                 } else if (p.startsWith("/api/")) {
                     item.priority = 0.4;
@@ -173,6 +182,8 @@ export default defineConfig({
                     { label: "Overview", paths: ["/", "/facts/", "/benchmarks/", "/about/", "/pricing/"] },
                     { label: "Guides", paths: [guidesHref(""), ...guidePages.map((page) => guidesHref(page.slug))] },
                     { label: "Start and compare", paths: ["/docs/quickstart/", "/download/", compareHref(""), "/docs/"] },
+                    // What an agent asked to build on intentic reads first: the shelf's overview, the two references, the API.
+                    { label: "Build on it", paths: ["/docs/build/", "/docs/build/manifest/", "/docs/build/host/", "/api/"] },
                 ],
             },
             sections: [
@@ -184,18 +195,18 @@ export default defineConfig({
                 { label: "Compare", paths: [compareHref(""), ...comparePages.map((page) => compareHref(page.slug))] },
                 // The only shelf here whose pages argue a position, not describe the product; named for that reason.
                 { label: "Blog", paths: ["/blog/", ...postPaths()] },
-                { label: "Docs", paths: docsPages.map((page) => docsHref(page.id)) },
-                // Own section, not folded into Docs, so an extension-writing query need not wade through docs pages.
-                { label: "Extension API", paths: developersPages.map((page) => developersHref(page.id)) },
+                // The Build shelf gets its own section, so an extension-writing query need not wade through the rest.
+                { label: "Docs", paths: docsPages.filter((page) => !isBuildPage(page.id)).map((page) => docsHref(page.id)) },
+                { label: "Build on intentic", paths: docsPages.filter((page) => isBuildPage(page.id)).map((page) => docsHref(page.id)) },
                 // Own section after the authoring one: route-group answers no prose derives; last as the most specific.
                 { label: "Sandbox HTTP API", paths: referencePages.map((page) => referenceHref(page.id)) },
                 { label: "Optional", paths: ["/privacy/", "/terms/", "/acceptable-use/", "/dpa/", "/subprocessors/"] },
             ],
         }),
         // Rebuilds the search index from the pages just written, driven by the trees so an unreachable page is never
-        // indexed. All three books feed one index, so a reader doesn't need to know which documents a term.
+        // indexed. Both books feed one index, so a reader doesn't need to know which documents a term.
         docsSearch({
-            pages: [docsBook, developersBook, referenceBook].flatMap((book) =>
+            pages: [docsBook, referenceBook].flatMap((book) =>
                 bookPlacements(book).map(({ page, section }) => ({
                     url: bookHref(book, page.id),
                     title: page.title,

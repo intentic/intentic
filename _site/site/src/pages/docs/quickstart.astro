@@ -1,284 +1,188 @@
 ---
-import { PLATFORM_WEB_ORIGIN } from "@intentic/constants";
-import { setupComposeFile } from "@intentic/sandbox-run/compose";
+import { FREE_TIER } from "@intentic/constants";
+import { hosted, rampSpan } from "@intentic/site-content/hosted";
+import { type RunOptionId, runOptions, WHERE_IT_RUNS_PATH } from "@intentic/site-content/product";
 import { APP_URL } from "@intentic/site-content/site";
 import DocsCodeBlock from "../../components/docs/DocsCodeBlock.astro";
 import DocsLayout from "../../components/docs/DocsLayout.astro";
 
-/* Every path creates the same sandbox container, three named volumes and network, using the same short-lived setup code. */
+/* THE FOUR PLACES A SANDBOX RUNS, as Product > Where it runs offers them: the table and the sections both come from
+   `runOptions`, so this page and the menu cannot offer different sets. Each option's anchor is its own because the app
+   and other pages link to them (`desktop-app`, `setup-command`, `setup-codes`). Docker Compose and plain docker run
+   live on Docker setup, the page for whoever creates the container by hand. */
 
-const connectUnix = `# Linux / macOS. Setup shows this line with your own code filled in.
-curl -fsSL https://intentic.dev/connect | sudo sh -s -- <SETUP_CODE>
+const anchors = {
+    cloud: "cloud",
+    desktop: "desktop-app",
+    server: "setup-command",
+    os: "intentic-os",
+} as const satisfies Record<RunOptionId, string>;
 
-# Already have Docker? Drop the sudo: it is only ever there to install it.
-curl -fsSL https://intentic.dev/connect | sh -s -- <SETUP_CODE>`;
+const away = (option: (typeof runOptions)[number]): string => {
+    const note = option.away.note === undefined ? "" : `. ${option.away.note}`;
+    return option.away.works ? `Yes${note}` : (option.away.note ?? "No");
+};
 
-const connectWin = `# Windows (PowerShell)
-$env:SETUP_CODE='<SETUP_CODE>'; irm https://intentic.dev/connect.ps1 | iex`;
-
-const connectAdvanced = `# Unattended (no terminal to ask): pre-consent to the Docker install.
-curl -fsSL https://intentic.dev/connect | sudo env INSTALL_DOCKER=1 sh -s -- <SETUP_CODE>`;
-
-const composeBootstrap = `# In the folder holding your docker-compose.yml: run once.
-(umask 077 && curl -fsS https://api.intentic.dev/setup/claim -d code=<SETUP_CODE> -o intentic.env.part) && mv -f intentic.env.part intentic.env
-docker compose up -d`;
-
-// Rendered at build time from the run contract (@intentic/sandbox-run/compose), the same function the setup page's
-// Compose tab calls, so this copy cannot drift from what a sandbox actually runs with.
-const composeFile = setupComposeFile({
-    hostname: "<SLUG>.intentic.dev",
-    image: "ghcr.io/intentic/sandbox:stable",
-    googleClientId: "<shown filled in on the setup page>",
-    webOrigin: PLATFORM_WEB_ORIGIN,
-});
-
-const runInline = `IMAGE=ghcr.io/intentic/sandbox:stable
-SLUG='<SLUG>'              # the first label of your sandbox hostname
-SETUP_CODE='<SETUP_CODE>'  # the short-lived code the setup screen shows
-
-# 1 · Redeem the setup code. You get KEY=value lines: CONNECT_TOKEN, SANDBOX_GRANT,
-#     INGRESS_URL, SANDBOX_HOSTNAME, OWNER_EMAIL, LOCAL_PORT.
-#     Every other path does exactly this.
-curl -fsS https://api.intentic.dev/setup/claim -d code=$SETUP_CODE > sandbox.env
-
-# 2 · Add the three the claim does not carry (the setup page's Compose tab shows the
-#     client id filled in).
-cat >> sandbox.env <<EOF
-SANDBOX_PUBLIC_URL=https://$SLUG.intentic.dev
-PLATFORM_URL=https://api.intentic.dev
-GOOGLE_CLIENT_ID=<shown filled in on the setup page>
-EOF
-
-# 3 · The network the sandbox and anything you run beside it share.
-docker network create intentic-workspace-$SLUG
-
-# 4 · Ask the image for its own run command, then read it, then run it.
-docker pull $IMAGE
-RUN=$(tr '\\n' '\\0' < sandbox.env | docker run -i --rm --entrypoint intentic $IMAGE \\
-    sandbox run-command --slug $SLUG --image $IMAGE --base-image $IMAGE \\
-    --channel stable --dns "1.1.1.1 1.0.0.1")
-echo "$RUN"
-eval "$RUN"
-
-# That is all of it. netd inside the sandbox owns its ports and dials the tunnel on boot.`;
+// What the setup screen hands out, with the code in it (_editor/web features/setup/flow/installCommand.ts).
+const commandUnix = `curl -fsSL https://intentic.dev/setup/<SETUP_CODE> | sh`;
+const commandWindows = `irm https://intentic.dev/setup/<SETUP_CODE> | iex`;
 ---
 
 <DocsLayout
     pageId="quickstart"
     heading="Quickstart"
-    lead="Sign in once, then bring a sandbox up on your own machine whichever way you prefer: a desktop app, one setup command, a Compose file you read first, or plain docker run. All four produce the same sandbox."
+    lead="Pick where your sandbox runs and bring it up. Wherever it runs, you open it the same way: at app.intentic.dev, from any browser."
 >
-    <h2>What you need</h2>
-    <ul>
-        <li>A machine that stays on while the agent works: a laptop, a desktop, or a VPS.</li>
-        <li><strong>Docker Engine</strong> on Linux, WSL2 or macOS. The app and the setup command install it if missing, both asking first; the Compose and <code>docker run</code> paths assume you already have it.</li>
-        <li>A <strong>Google account</strong> or <strong>any email address</strong> to sign in with. No card, no repo permissions, no code upload.</li>
-    </ul>
-    <p>
-        No port is exposed to your network. netd inside the sandbox container dials the private tunnel <em>out</em>, so nothing is
-        exposed and nothing is deployed.
-    </p>
-    {/* Link to the hosting choice before presenting installation routes. */}
-    <p>
-        All four paths below put the sandbox on a machine you own. It can also run on a machine we host:
-        <a href="/where-it-runs/">compare the two</a> if you have not chosen yet.
-    </p>
-
-    <h2 id="setup-code">1 · Sign in and get your setup code</h2>
-    <p>
-        Open <a href={APP_URL}>app.intentic.dev</a> and sign in with Google, or with the six-digit code it mails to your address. A sandbox is created as setup opens, named for you and renameable from the same card, so its address under intentic's own domain is ready straight away. No account anywhere else, and nothing to configure.
-    </p>
-    <p>
-        <strong>You never type the setup code, and there is nothing to generate.</strong> The moment your address is ready, the setup
-        screen's <em>Run it</em> step shows a finished command with the code in it, behind a Copy button. One tab per install path, so the line you copy is the one your machine needs:
-    </p>
+    <h2 id="pick">Pick where it runs</h2>
     <table>
         <thead>
             <tr>
-                <th>On the setup screen</th>
-                <th>What Copy gives you</th>
+                <th>Option</th>
+                <th>Whose machine</th>
+                <th>What it asks</th>
+                <th>Runs with laptop shut</th>
             </tr>
         </thead>
         <tbody>
-            <tr>
-                <td><strong>Linux / macOS</strong></td>
-                <td>The <code>curl … | sh -s -- &lt;your code&gt;</code> line, ready to paste into a terminal</td>
-            </tr>
-            <tr>
-                <td><strong>Windows</strong></td>
-                <td>The PowerShell line, with the code already set as an environment variable</td>
-            </tr>
-            <tr>
-                <td><strong>Docker Compose</strong></td>
-                <td>Your two services, plus the bootstrap whose <code>code=…</code> is your setup code</td>
-            </tr>
-            <tr>
-                <td><strong>Run on this computer</strong></td>
-                <td>Nothing to copy: the button hands the code straight to the installed desktop app</td>
-            </tr>
+            {
+                runOptions.map((option) => (
+                    <tr>
+                        <td>
+                            <a href={`#${anchors[option.id]}`}>{option.label}</a>
+                        </td>
+                        <td>{option.whose}</td>
+                        <td>{option.asks}</td>
+                        <td>{away(option)}</td>
+                    </tr>
+                ))
+            }
         </tbody>
     </table>
-    <p>
-        That is the whole of step 1. The code expires 30 minutes after the screen creates it; reopen the setup screen for a fresh one, losing nothing. <a href="#setup-codes">More about setup codes</a> has the rest.
-    </p>
-    <p>
-        Throughout, the platform stores your identity and your sandbox's URL, nothing else: never your code or keys. When you open the sandbox at its intentic address, its traffic passes through our relay, readable in memory while it is routed and never stored; <a href="/privacy/">Privacy</a> has the details.
-    </p>
+    <p>Prices and hour limits are on <a href={WHERE_IT_RUNS_PATH}>Where it runs</a>.</p>
 
-    <h2>2 · Pick how you install it</h2>
-    <p>Four routes to the same result. Pick by how much you want to type, and how much you want to read first.</p>
-    <table>
-        <thead>
-            <tr>
-                <th>Path</th>
-                <th>Choose it when</th>
-                <th>You run</th>
-            </tr>
-        </thead>
-        <tbody>
-            <tr>
-                <td><a href="#desktop-app">Desktop app</a></td>
-                <td>You'd rather not open a terminal at all, and you want updates as a button.</td>
-                <td>An installer, then one click</td>
-            </tr>
-            <tr>
-                <td><a href="#setup-command">Setup command</a></td>
-                <td>You're on a server, a Mac, or anywhere over SSH. The fastest path.</td>
-                <td>One pasted line</td>
-            </tr>
-            <tr>
-                <td><a href="#docker-compose">Docker Compose</a></td>
-                <td>You want to read the whole definition before anything starts, or you already run a Compose stack.</td>
-                <td><code>docker compose up -d</code></td>
-            </tr>
-            <tr>
-                <td><a href="#docker-run">Plain docker run</a></td>
-                <td>You're scripting this into your own tooling and want no intentic script in the loop.</td>
-                <td>Five docker commands</td>
-            </tr>
-        </tbody>
-    </table>
-    <p>
-        Nothing binds you to the one you pick: every path uses the same container, volume and network names, so a sandbox can move between them later without losing <code>/work</code>: see <a href="/docs/docker/">Docker setup</a> for the anatomy they all share.
-    </p>
+    {
+        runOptions.map((option) => (
+            <Fragment>
+                <h2 id={anchors[option.id]}>{option.label}</h2>
 
-    <h3 id="desktop-app">Install with the desktop app</h3>
-    <p>
-        The no-terminal path, and the one that keeps paying off: a sandbox can never recreate its own container, so without the app every update and rebuild is a command you paste on the host. In the app it is a button.
-    </p>
-    <ul>
-        <li><strong>Windows</strong>: <a href="/desktop/windows">Intentic setup .exe</a>, Windows 10 and 11, 64-bit. Installs for your user; no admin rights.</li>
-        <li><strong>Linux</strong>: <a href="/desktop/linux">AppImage</a> (<code>chmod +x</code> and run), or <a href="/desktop/deb">.deb</a> / <a href="/desktop/rpm">.rpm</a>. All three need glibc 2.39 or newer: Ubuntu 24.04, Debian 13, Fedora 40, RHEL 10, openSUSE Tumbleweed or Leap 16, or later. On an older release, use the <a href="#setup-command">setup command</a>.</li>
-        <li><strong>macOS</strong>: no build yet. Use the <a href="#setup-command">setup command</a>; it does the same thing.</li>
-    </ul>
-    <p>Install it, sign in, and click <strong>Run on this computer</strong> on the setup card. There is no code to copy: the click hands the app your setup code, and the app installs Docker if the machine has none, starts the sandbox, and opens your workspace when it answers. netd inside the container owns the ports and dials the tunnel.</p>
-    <p>
-        Afterwards it stays in your tray to start, stop, update, rebuild and remove the sandbox, and to show its logs. It is not a second
-        product: it runs the very same setup script the pasted command runs, and you can still reach the same sandbox from any browser at{" "}
-        <a href={APP_URL}>app.intentic.dev</a>. Removing the app removes only the app; your sandbox, its files and its history stay in Docker until you remove them. More on the <a href="/download/">download page</a>.
-    </p>
+                {option.id === "cloud" && (
+                    <Fragment>
+                        <p>Nothing to install. The sandbox runs on a machine intentic hosts.</p>
+                        <ol>
+                            <li>
+                                Open <a href={option.start.href}>{option.start.label}</a> and sign in with Google.
+                            </li>
+                            <li>
+                                <strong>Intentic machine</strong> is already picked under <em>Where it runs</em>. Press <strong>Create sandbox</strong>.
+                            </li>
+                            <li>The sandbox opens once its machine is ready.</li>
+                        </ol>
+                        <ul>
+                            <li>
+                                The free machine needs a Google account linked to your intentic account. An account that signs in only with an email code
+                                can buy a machine instead.
+                            </li>
+                            <li>
+                                Free gives you {FREE_TIER.monthlyHours} hours a month, {hosted.newAccountHours} in {rampSpan}. The machine sleeps after{" "}
+                                {hosted.idleStopMinutes} idle minutes and wakes when you open the sandbox again.
+                            </li>
+                        </ul>
+                    </Fragment>
+                )}
 
-    <h3 id="setup-command">Install with the setup command</h3>
-    <p>Run it on the machine that should host the sandbox. The setup screen shows the line with your code in it.</p>
-    <DocsCodeBlock code={connectUnix} lang="bash" title="Linux / macOS" />
-    <DocsCodeBlock code={connectWin} lang="powershell" title="Windows · PowerShell" />
-    <p>
-        The <code>sudo</code> is for <strong>installing Docker and nothing else</strong>. Every other step is a docker or curl call your own user can make, so drop it on a machine that already has Docker. That is what the <em>I already have Docker</em> switch on the
-        setup page does to the command it shows you. Run it without <code>sudo</code> on a machine with no Docker and it stops, naming your two options rather than escalating on its own.
-    </p>
-    <p>
-        The script itself is short and readable before you pipe it anywhere:{" "}
-        <a href="https://intentic.dev/connect">intentic.dev/connect</a>. It handles the one step needing a dependency-free start: getting Docker onto the machine, after asking, then fetches the <code>ic</code> CLI and hands over to it. Re-running the same line
-        upgrades that CLI in place.
-    </p>
-    <DocsCodeBlock code={connectAdvanced} lang="bash" title="Variations" />
-    <p>
-        For a scripted install with no setup code at all, pass the values directly instead:{" "}
-        <code>CONNECT_TOKEN=… SANDBOX_GRANT=… ./connect.sh</code>.
-    </p>
+                {option.id === "desktop" && (
+                    <Fragment>
+                        <p>The sandbox runs on your own computer, and the app starts, stops, updates and rolls it back for you.</p>
+                        <ul>
+                            <li>
+                                <strong>Windows</strong> 10 and 11, 64-bit: <a href="/desktop/windows">the .exe installer</a>. It installs for your user, with
+                                no admin rights.
+                            </li>
+                            <li>
+                                <strong>Linux</strong> x86-64: <a href="/desktop/linux">AppImage</a>, <a href="/desktop/deb">.deb</a> or{" "}
+                                <a href="/desktop/rpm">.rpm</a>. All three need glibc 2.39 or newer: Ubuntu 24.04, Debian 13, Fedora 40, RHEL 10, openSUSE
+                                Tumbleweed or Leap 16, or later. On an older release, use <a href="#setup-command">the setup command</a>.
+                            </li>
+                            <li>
+                                <strong>macOS</strong>: no app yet. Use <a href="#setup-command">the setup command</a>.
+                            </li>
+                        </ul>
+                        <ol>
+                            <li>Install the app and open it.</li>
+                            <li>Sign in with Google, or with the code intentic emails you.</li>
+                            <li>
+                                Create a sandbox with <strong>This computer</strong> picked under <em>Where it runs</em>.
+                            </li>
+                        </ol>
+                        <p>
+                            The app gets the computer ready before the sandbox starts. On Windows it turns on WSL2 and installs Intentic's engine: Windows asks
+                            for permission once, and may need one restart. On Linux it installs Docker if the computer has none, after you agree. The same
+                            sandbox also opens in any browser at <a href={APP_URL}>app.intentic.dev</a>.
+                        </p>
+                    </Fragment>
+                )}
 
-    <h3 id="docker-compose">Install with Docker Compose</h3>
-    <p>
-        The path for someone who would rather read a file than run a script: <strong>nothing executes on your machine until you start it
-        yourself</strong>. Setup's <strong>Docker Compose</strong> tab renders this service with your hostname and client id filled in; paste it into your own <code>docker-compose.yml</code>.
-    </p>
-    <DocsCodeBlock code={composeFile} lang="yaml" title="docker-compose.yml" />
-    <p>Then, once, in the same folder: the same tab prints this with your <a href="#setup-code">setup code</a> already in the URL:</p>
-    <DocsCodeBlock code={composeBootstrap} lang="bash" title="Bootstrap" />
-    <p>
-        The first command redeems your setup code into <code>intentic.env</code>, a file of its own that the service reads
-        with <code>env_file:</code> (<code>CONNECT_TOKEN</code>, the <code>SANDBOX_GRANT</code> that makes the box reachable,{" "}
-        <code>INGRESS_URL</code>, <code>OWNER_EMAIL</code>). It is moved into place only once the claim succeeds, and your
-        project's own <code>.env</code> is never touched. A sandbox set up before this read its credentials from{" "}
-        <code>.env</code> instead; it keeps working as it is. After
-        that the sandbox is yours to manage with <code>docker compose up -d</code>, <code>down</code>, and <code>logs</code>. Your workspace
-        lives in the named volumes, so <code>down</code> then <code>up</code> keeps it.
-    </p>
-    <p>
-        Updates go the same way. Compose owns the container, so the sandbox can't swap itself onto a new version, and its
-        update card shows the command instead: <code>docker compose pull &amp;&amp; docker compose up -d</code>, run in that
-        folder. <code>SANDBOX_MANAGER: compose</code> is what tells the sandbox to offer that rather than the
-        <code>ic</code> update a script-started sandbox takes, which would recreate the container behind Compose's back. A
-        file from before that line was added updates the same way; add the line and the card says so too.
-    </p>
-    <p>
-        Two things this path leaves out on purpose. The <strong>docker capability</strong>'s nested engine needs{" "}
-        <code>privileged: true</code>, which stays your own edit: the rebuild flow recreates the sandbox container with <code>docker run</code> and
-        would fight a Compose-managed one. And <strong>desktop sync</strong> isn't connected here; turn it on from its card once your workspace
-        opens.
-    </p>
+                {option.id === "server" && (
+                    <Fragment>
+                        <p>
+                            Any machine that stays on: a VPS, a home server, a desktop. Linux, macOS and Windows all work, and the command installs what is
+                            missing.
+                        </p>
+                        <ol>
+                            <li>
+                                Open <a href={option.start.href}>{option.start.label}</a> and sign in.
+                            </li>
+                            <li>
+                                Under <em>Where it runs</em>, open <strong>More ways</strong>, pick <strong>A command for a server</strong>, and press{" "}
+                                <strong>Create sandbox</strong>.
+                            </li>
+                            <li>Copy the command for the server's shell and run it there. The page follows the run and opens the sandbox when it reports in.</li>
+                        </ol>
+                        <DocsCodeBlock code={commandUnix} lang="bash" title="Linux / macOS" />
+                        <DocsCodeBlock code={commandWindows} lang="powershell" title="Windows (PowerShell)" />
+                        <ul>
+                            <li>
+                                Run it as yourself, without <code>sudo</code>. It asks for your password only to install Docker: Docker Engine on Linux,
+                                Docker Desktop on macOS. On Windows it sets up Intentic's engine, as the desktop app does.
+                            </li>
+                            <li>
+                                Nobody at the terminal to answer? End the Linux / macOS line with <code>| INSTALL_DOCKER=1 sh</code> to agree to the Docker
+                                install in advance.
+                            </li>
+                        </ul>
+                        <p>
+                            The same screen has a <strong>Docker Compose</strong> tab for a file you read before anything runs.{" "}
+                            <a href="/docs/docker/#docker-compose">Docker setup</a> covers it, and plain <code>docker run</code>.
+                        </p>
+                        <h3 id="setup-codes">Setup codes</h3>
+                        <ul>
+                            <li>
+                                The command carries a setup code. It lasts 30 minutes, and if it runs out while the command is on screen, the page puts a
+                                fresh one in its place.
+                            </li>
+                            <li>
+                                Your machine trades the code for the sandbox's own connection token, so no lasting secret lands in your shell history.
+                                Running the same command again is safe.
+                            </li>
+                            <li>On a phone, the page offers to email you the link, to open on the computer that has the terminal.</li>
+                        </ul>
+                    </Fragment>
+                )}
 
-    <h3 id="docker-run">Install with a plain docker run</h3>
-    <p>
-        No intentic script in the loop, which suits folding this into your own provisioning tooling. One rule makes it safe: <strong>ask the image what its run command is instead of writing the flags yourself.</strong> The container's shape (its
-        capability posture, volumes, network alias, environment allowlist) ships <em>with</em> the image and changes with it, so a flag list copied into your scripts today is a sandbox quietly missing something next release.
-    </p>
-    <p>
-        Setup has no tab for this one, so fill in the three values yourself. Your <strong>slug</strong> is the first label of your sandbox's
-        hostname. Your <strong><a href="#setup-code">setup code</a></strong> is the trailing argument of the Linux/macOS command on the setup
-        screen, or the <code>code=</code> value in its Compose bootstrap.
-    </p>
-    <DocsCodeBlock code={runInline} lang="bash" title="Your machine · bash" />
-    <p>
-        Step 4 is the whole idea: <code>sandbox run-command</code> reads your environment on stdin and prints the complete, correctly quoted{" "}
-        <code>docker run</code> line. Print it, read it, run it, and your tooling keeps working against future images unchanged. The line names the container <code>intentic-sandbox-&lt;slug&gt;</code>, mounts the three named volumes, grants{" "}
-        <code>SYS_ADMIN</code> and <code>SYS_PTRACE</code> and nothing else, and publishes only a loopback port. Every field of it is
-        explained on <a href="/docs/docker/">Docker setup</a>.
-    </p>
-    <p>
-        If <code>docker run</code> fails because the loopback port is already taken, re-run step 4 with{" "}
-        <code>--no-local-publish</code>. That port is only a shortcut for a browser on the same machine; the sandbox works over its tunnel without it.
-    </p>
+                {option.id === "os" && (
+                    <p>
+                        An operating system that only hosts sandboxes, for a spare x86-64 PC. You start it from a USB stick, install it (this erases the
+                        PC's disk) and pair it with your account once. <a href="/docs/intentic-os/">Intentic OS</a> has the steps, and{" "}
+                        <a href={option.start.href}>{option.start.label}</a> has the download.
+                    </p>
+                )}
+            </Fragment>
+        ))
+    }
 
-    <h2>3 · Check what came up</h2>
-    <p>Whichever path you took, you now have one container, three named volumes and one network:</p>
-    <ul>
-        <li>the <strong>sandbox</strong>: the daemon, your agent and your workspace, running unprivileged;</li>
-        <li>inside it, <strong>netd</strong> owns the ports and dials the outbound tunnel.</li>
-    </ul>
-    <p>
-        No port is exposed to your network. The daemon announces its URL, netd dials the tunnel, and your browser probes the sandbox until it reports healthy. From then your browser talks to the daemon through intentic's ingress, where TLS ends, and netd; the platform's API is not in that path. A browser on the same machine can use the sandbox's local address and skip the ingress.
-    </p>
-
-    {/* Keep setup-code reference material outside the numbered installation path. */}
-    <h2 id="setup-codes">More about setup codes</h2>
-    <p>
-        Wherever a command above reads <code>&lt;SETUP_CODE&gt;</code>, the real one is filled in on the setup screen. If you are building the command yourself, the <a href="#docker-run">docker run</a> path has no tab of its own. The code is the trailing
-        argument of the Linux/macOS line, or the <code>code=</code> value in the Compose bootstrap.
-    </p>
-    <p>
-        Within its 30 minutes the code is redeemed on your machine for the real connection token. That is why no long-lived secret lands in your shell history, and why re-running the command still works.
-    </p>
-    <p>
-        Setting up on a different machine from the one you're reading this on? On a phone, setup offers to{" "}
-        <strong>email you the link back to this screen</strong>: open it on the target machine and copy the command there.
-    </p>
-
-    <h2>After it's running</h2>
-    <p>
-        You can run several sandboxes at once for different workspaces, roles or trust boundaries, and each sandbox can run many agents. They
-        coexist on the same machine without stepping on each other.{" "}
-        <a href="/docs/docker/">Docker setup</a> covers what was created and how to update, rebuild, and remove it;{" "}
-        <a href="/docs/architecture/">Architecture</a> covers why the pieces are split the way they are.
-    </p>
+    <h2>Next steps</h2>
+    <ol>
+        <li><a href="/docs/models/">Connect your AI plan</a>: Claude, Codex, Gemini or Grok, the account your agents run on.</li>
+        <li><a href="/docs/first-task/">Give an agent its first task</a>: ask, follow its plan, read the diff, land it.</li>
+    </ol>
 </DocsLayout>

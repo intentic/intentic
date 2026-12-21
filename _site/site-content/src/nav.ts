@@ -1,15 +1,15 @@
 import { BENCHMARKS_PATH } from "./benchmarks";
 import { comparePages, compareHref } from "./compare";
-import { developersDestinations, developersHref } from "./developers";
 import { docsDestinations, docsHref } from "./docs";
 import { guidePages, guidesHref } from "./guides";
 import type { ShotImage } from "./landing";
 import { productHref, productPages, runOptions, WHERE_IT_RUNS_PATH } from "./product";
-import { referenceDestinations, referenceHref } from "./reference";
+import { referenceDestinations } from "./reference";
 import { DEMO_PATH, discordUrl } from "./site";
 
-// Site navigation as data: one source for the bar, phone overlay and footer menus. The bar holds only the buyer's path
-// (Product, Docs, Resources, Pricing, About); everything for a builder lives in Developers. Compare is a Resources
+// Site navigation as data: one source for the bar, phone overlay and footer menus. The bar holds Product, Docs,
+// Resources, Pricing and About. Building on intentic is a Docs shelf, not a tab of its own: on a site read almost only by
+// developers, a "Developers" tab separated nobody, and split each topic it held between two books. Compare is a Resources
 // row, not a tab. Download is not a tab of its own: it is one of the four machines under Product, "Where it runs",
 // beside the cloud, a server and Intentic OS, because those are the one decision a reader makes before signing in.
 
@@ -83,17 +83,30 @@ export const navEntries: NavEntry[] = [
     {
         type: "menu",
         label: "Docs",
-        prefixes: ["/docs"],
-        // One unlabelled column of four destinations (not the full docs tree).
-        sections: [{ items: [...docsDestinations] }],
-        // Changelog is a Resources row now; a destination shouldn't sit in two neighbouring menus.
-        action: { label: "Troubleshooting", href: docsHref("troubleshooting") },
+        // The API reference is its own generated book, reached from the Build shelf, so Docs stays current there.
+        prefixes: ["/docs", "/api"],
+        // One row per shelf, in reading order: where a reader is, not how the system is built.
+        sections: [
+            {
+                items: docsDestinations.map((destination) =>
+                    // The Build shelf's row also stands for the API reference, which its Reference group links to.
+                    destination.href === docsHref("build")
+                        ? {
+                              ...destination,
+                              covers: [...destination.covers, ...referenceDestinations.flatMap((entry) => entry.covers ?? [entry.href])],
+                          }
+                        : destination,
+                ),
+            },
+        ],
+        // The most read page after the overview, and the one a new reader came for.
+        action: { label: "Quickstart", href: docsHref("quickstart") },
     },
-    // Resources, ordered as read: guides, blog/compare/benchmarks, changelog, community. No `covers` on blog (markdown).
+    // Resources, ordered as read: guides, blog/compare/benchmarks, the gallery, changelog, community. No `covers` on blog (markdown).
     {
         type: "menu",
         label: "Resources",
-        prefixes: ["/guides", "/blog", "/compare", "/benchmarks", "/changelog"],
+        prefixes: ["/guides", "/blog", "/compare", "/benchmarks", "/changelog", "/extensions"],
         sections: [
             {
                 items: [
@@ -124,6 +137,13 @@ export const navEntries: NavEntry[] = [
                         description: "Measured against Claude Code and 13 ADEs",
                         icon: "benchmarks",
                     },
+                    // A catalog people browse, beside the other things published here; installing one is a Docs page.
+                    {
+                        label: "Extensions gallery",
+                        href: "/extensions/",
+                        description: "What people have published",
+                        icon: "extensions",
+                    },
                     {
                         label: "Changelog",
                         href: "/changelog/",
@@ -142,41 +162,6 @@ export const navEntries: NavEntry[] = [
         ],
         // A page, not a file: the one-page answer to what intentic is, costs and runs on.
         action: { label: "intentic, in facts", href: "/facts/" },
-    },
-    // Everything for someone building on intentic; API and gallery are one row each, with their own rail on /api/.
-    {
-        type: "menu",
-        label: "Developers",
-        prefixes: ["/developers", "/api", "/extensions"],
-        sections: [
-            {
-                items: [
-                    ...developersDestinations,
-                    {
-                        label: "Sandbox API",
-                        href: referenceHref(""),
-                        description: "Every call a sandbox answers",
-                        icon: "api",
-                        covers: referenceDestinations.flatMap((destination) => destination.covers ?? [destination.href]),
-                    },
-                    {
-                        label: "Extensions gallery",
-                        href: "/extensions/",
-                        description: "What people have published",
-                        icon: "extensions",
-                    },
-                    // The protocol sandboxes publish to each other with. A spec with a status, so it sits with what a
-                    // builder reads, not under Product, until a reader can use it end to end.
-                    {
-                        label: "Network protocol",
-                        href: docsHref("network"),
-                        description: "How sandboxes publish to each other",
-                        icon: "network",
-                    },
-                ],
-            },
-        ],
-        action: { label: "Build an extension", href: developersHref("build") },
     },
     // Highest-intent click on a dev-tool site; a visitor who finds no pricing link assumes it's hidden.
     {

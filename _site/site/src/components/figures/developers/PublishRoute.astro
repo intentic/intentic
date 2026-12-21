@@ -1,5 +1,5 @@
 ---
-/* THE ROUTE IN (/developers/publish/): one column, top to bottom, because getting listed is a funnel and not a
+/* THE ROUTE IN (/docs/build/publish/): one column, top to bottom, because getting listed is a funnel and not a
    topology. Two entrances meet at one pull request: the topic (your repo, lit) and, dashed beside it, opening it by
    hand. The pull request faces two reviewers side by side inside one wall, and only through both does it reach the
    outcome, Listed. Every wire drops on one line, the glyphs' own. */
@@ -13,7 +13,7 @@ const checks = [
     { glyph: "agents", title: "An intentic agent (adversarial)", sub: "Every executable surface, running none" },
 ] as const;
 const text =
-    "The route to a listing, as a funnel. Two entrances converge on one pull request: a nightly job opens it for you, at your latest sha, once your repo carries the intentic-extension topic, or you open it by hand, which subdirectories and other git hosts must do. That pull request then faces two independent automated reviewers side by side, both reading its exact source: Trivy, deterministically checking dependencies, committed secrets and deployment configuration, and an intentic agent, adversarially reading every executable surface without running any of it. Both must pass; a finding or an unjudged audit keeps it unmergeable. Merged, you are listed: a row in the registry, installable in one click.";
+    "The route to a listing, as a funnel. Two entrances converge on one pull request: a nightly job opens it for you, at your latest sha, once your repo carries the intentic-extension topic, or you open it by hand, which subdirectories and other git hosts must do. That pull request then faces two independent automated reviewers side by side, both reading its exact source: Trivy, deterministically checking dependencies, committed secrets and deployment configuration, and an intentic agent, adversarially reading every executable surface without running any of it. Both must pass, and a finding or an unjudged audit keeps it unmergeable. Once a maintainer merges it, you are listed: a row in the registry, installable in one click.";
 ---
 
 <DocsFigure name="The route to a listing" text={text} class="pr">
@@ -58,7 +58,7 @@ const text =
         </FigureGroup>
         <p class="pr-drop">
             <FigureWire axis="y" />
-            <span>Both pass</span>
+            <span>Both pass, a maintainer merges</span>
         </p>
         <FigureNode glyph="check" title="Listed" tone="success">
             <span class="pr-sub">A row in the registry · installable in one click</span>
