@@ -6,14 +6,18 @@ import type { HostCrashEvent } from "@intentic/sandbox-contract/schemas/hosts";
 import { type SandboxSettings, SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
 import { HOST_CRASHES_FILE } from "../../system/boot/restarts/restart-record.js";
 import { readHostCrashes } from "../../system/boot/restarts/host-crash-rows.js";
+import type { GpuUseSpan } from "./gpu-use.js";
 import { createCrashWatch, type CrashWatchDeps, HOST_CRASHES_KEPT } from "./host-crashes.js";
 
 const NOW = Date.UTC(2026, 10, 2, 19, 40, 0);
 const reset: HostCrashEvent = { id: "Application:9001", at: new Date(NOW - 10 * 60_000).toISOString(), kind: "gpu-reset", code: "LiveKernelEvent 141" };
 const powerOff: HostCrashEvent = { id: "System:48213", at: new Date(NOW - 5 * 60_000).toISOString(), kind: "host-crash", code: "Kernel-Power 41" };
 
-// A watch over a temp logs dir, the hub's last beats as the test states them, and settings held in memory.
-const watchOf = (beats: Record<string, readonly HostCrashEvent[]>, self: string | undefined) => {
+// Chrome holding the GPU here around the reset.
+const chrome: GpuUseSpan = { from: new Date(NOW - 15 * 60_000).toISOString(), to: new Date(NOW - 9 * 60_000).toISOString(), held: ["chrome"], on: [] };
+
+// A watch over a temp logs dir, the hub's last beats as the test states them, settings held in memory, and the GPU use.
+const watchOf = (beats: Record<string, readonly HostCrashEvent[]>, self: string | undefined, gpuUse: readonly GpuUseSpan[] = [chrome]) => {
     const logsDir = mkdtempSync(join(tmpdir(), "host-crashes-"));
     let settings: SandboxSettings = SandboxSettingsSchema.parse({});
     const lines: string[] = [];
@@ -30,6 +34,7 @@ const watchOf = (beats: Record<string, readonly HostCrashEvent[]>, self: string 
                 settings = next;
             },
         },
+        gpuUse: () => gpuUse,
         log: { warn: (_fields, message) => lines.push(message) },
         now: () => NOW,
     };
@@ -41,7 +46,7 @@ const watchOf = (beats: Record<string, readonly HostCrashEvent[]>, self: string 
     return { pass: createCrashWatch(deps), logsDir, settings: () => settings, resume, lines, listings };
 };
 
-test("a GPU reset on the computer running the sandbox is kept once and pauses GPU work", async () => {
+test("a GPU reset on the computer running the sandbox while it had the GPU is kept once and pauses GPU work", async () => {
     const watch = watchOf({ rog: [reset, powerOff] }, "rog::wsl:archlinux");
     await watch.pass();
     await watch.pass();
@@ -52,7 +57,17 @@ test("a GPU reset on the computer running the sandbox is kept once and pauses GP
     ]);
     expect(watch.settings().gpu.pausedFor).toContain("rog reported a GPU reset at");
     expect(watch.settings().gpu.pausedFor).toContain("LiveKernelEvent 141");
+    expect(watch.settings().gpu.pausedFor).toContain("while chrome in this sandbox had the GPU");
     expect(watch.lines.filter((line) => line.startsWith("host: rog reported"))).toHaveLength(2);
+});
+
+// 2026-12-21: rog reset while it slept, and every sandbox on it waited for its own resume.
+test("a GPU reset with nothing of this sandbox's on the GPU is kept and logged, and GPU work carries on", async () => {
+    const watch = watchOf({ rog: [reset] }, "rog", []);
+    await watch.pass();
+    expect((await readHostCrashes(watch.logsDir)).map((row) => row.id)).toEqual(["Application:9001"]);
+    expect(watch.settings().gpu.pausedFor).toBeUndefined();
+    expect(watch.lines).toContain(`gpu: nothing in this sandbox had the GPU when rog's GPU reset at ${reset.at}, so GPU work here carries on`);
 });
 
 // The owner looked and resumed: the same event on the next beat is no reason to pause again.

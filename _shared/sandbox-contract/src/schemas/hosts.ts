@@ -211,7 +211,8 @@ export type HostMemory = z.infer<typeof HostMemorySchema>;
    PC powered off. All the sandbox could say afterwards was "killed without warning". So the Windows side's agent reads
    Windows' own record of such events (the event log: a GPU timeout or reset, a bluescreen, an unexpected power-off) and
    answers each heartbeat with those of the last day; the daemon keeps every one it has not seen, names them where it
-   explains a restart, and pauses GPU work after a GPU reset until the owner resumes it (`gpu.pausedFor` in settings). */
+   explains a restart, and pauses GPU work after a GPU reset that came while it was using the GPU, until the owner
+   resumes it (`gpu.pausedFor` in settings). */
 export const HostCrashEventSchema = z.object({
     // Stable across heartbeats, so the daemon keeps each once: the log and its record id (`System:48213`), or a WER
     // report's own id (`WER:<guid>`), since Windows logs a queued report again every few minutes.

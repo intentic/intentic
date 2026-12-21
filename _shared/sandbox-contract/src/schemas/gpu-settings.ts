@@ -11,14 +11,15 @@ export const GpuSettingsSchema = z.object({
     shells: GpuShellsSchema.default("on-request").describe(
         "Which of an agent's commands may use this sandbox's GPU. `on-request` (the default): only a command run through `gpu-run`, so a browser, a test run or a build never lands on your display GPU by accident. `all`: every command an agent runs, as if each one went through gpu-run.",
     ),
-    // Written by the daemon when the computer this sandbox runs on reported a GPU reset (hosts/host-crashes.ts); cleared
-    // by the owner, which is the "resume" press. A sentence, so whoever reads the file sees why.
+    // Written by the daemon when the computer this sandbox runs on reported a GPU reset while something in this sandbox
+    // had the GPU (hosts/gpu/host-crashes.ts, gpu-use.ts); cleared by the owner, which is the "resume" press. A sentence,
+    // so whoever reads the file sees why.
     pausedFor: z
         .string()
         .max(400)
         .optional()
         .describe(
-            "Set by the sandbox when the computer it runs on reported that its GPU was reset or hung, naming the event: while it is set, gpu-run refuses, and every command runs without the GPU. Clear it once you have looked, to let agents use the GPU again.",
+            "Set by the sandbox when the computer it runs on reported that its GPU was reset or hung while something in this sandbox was using it, naming the event and what had the GPU: while it is set, gpu-run refuses, and every command runs without the GPU. Clear it once you have looked, to let agents use the GPU again.",
         ),
 });
 export type GpuSettings = z.infer<typeof GpuSettingsSchema>;

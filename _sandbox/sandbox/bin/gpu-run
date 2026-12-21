@@ -20,7 +20,9 @@
 # GPU, unthrottled: the same device and libraries, with no wall limit unless one is set (--timeout).
 #
 # WHAT IT REFUSES. A sandbox with no GPU (exit 69), with what to do. GPU work while it is paused (exit 75): the daemon
-# pauses it when the computer the sandbox runs on reported a GPU reset, and only the owner resumes it. A browser
+# pauses it when the computer the sandbox runs on reported a GPU reset while something in this sandbox had the GPU
+# (src/hosts/gpu/gpu-use.ts: a process holding its device node, or a run `--on` that computer), and only the owner
+# resumes it. A browser
 # flag that overrides the browser's own GPU safety list (exit 64): that is exactly the crash above, and a web page
 # that needs real GPU rendering belongs in the owner's own browser on their device.
 #
@@ -251,6 +253,8 @@ status() {
 
 # --on: the run goes to one of the owner's computers through `devices exec`. While GPU work here is paused after a GPU
 # reset it is refused too, since that computer may be the one that reset; `devices exec` itself is the owner's call.
+# The run carries INTENTIC_GPU_RUN_ON, by which the daemon knows this sandbox has work on that computer's GPU, and a
+# reset there while it runs pauses GPU work here (src/hosts/gpu/gpu-use.ts).
 on_device() {
     local reason
     reason="$(state paused)"
@@ -260,6 +264,7 @@ on_device() {
         exit 75
     fi
     shift
+    export INTENTIC_GPU_RUN_ON="$1"
     exec node "$BIN_DIR/devices" exec "$@"
 }
 

@@ -7,7 +7,7 @@ import { writeFileAtomic } from "@intentic/base/fs";
 import { forkedExec } from "@intentic/base/git";
 import { MARKER_FILE } from "../system/boot/restarts/boot-marker.js";
 import { PERF_ROLLUPS_FILE } from "../system/resources/rollups/perf-rollup.js";
-import { HOST_CRASHES_FILE, RESTART_INTENT_FILE, RESTARTS_FILE } from "../system/boot/restarts/restart-record.js";
+import { GPU_USE_FILE, HOST_CRASHES_FILE, RESTART_INTENT_FILE, RESTARTS_FILE } from "../system/boot/restarts/restart-record.js";
 import { logsRoot } from "../seams/logs-root.js";
 import { resolveWithin } from "../workspace/files/workspace-files-paths.js";
 import { undefinedIfMissing } from "@intentic/base/errors";
@@ -86,9 +86,10 @@ const archivedLogOf = (name: string): string | undefined => {
 
 // The restart record's own files (system/boot/): the previous run's exit marker, the intent a restart's asker left, and
 // the boot log the `restarts` tool reads, which its writer bounds itself, and the host's crashes that explain a restart
-// (also bounded by its writer, hosts/gpu/host-crashes.ts). Read at boot and by `ic`, never cut or evicted, however long
-// the sandbox sat stopped.
-const KEPT = new Set([MARKER_FILE, RESTART_INTENT_FILE, RESTARTS_FILE, HOST_CRASHES_FILE]);
+// (also bounded by its writer, hosts/gpu/host-crashes.ts), with the record of what used the GPU that decides whether a
+// crash pauses GPU work (hosts/gpu/gpu-use.ts, bounded by its writer too). Read at boot and by `ic`, never cut or
+// evicted, however long the sandbox sat stopped.
+const KEPT = new Set([MARKER_FILE, RESTART_INTENT_FILE, RESTARTS_FILE, HOST_CRASHES_FILE, GPU_USE_FILE]);
 
 // Extensions of files that are one document rather than lines: JSON, or a compressed stream a cut would corrupt.
 const WHOLE_FILE = /\.(?:cpuprofile|heapprofile|heapsnapshot|json|gz)$/;

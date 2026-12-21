@@ -23,6 +23,9 @@ export const RESTARTS_FILE = "restarts.jsonl";
 // What the computer this sandbox runs on reported of its own crashes and GPU resets (hosts/gpu/host-crashes.ts), one
 // event per line, by which a run that was killed without warning is explained once the computer is back.
 export const HOST_CRASHES_FILE = "host-crashes.jsonl";
+// What used a GPU from this sandbox and when (hosts/gpu/gpu-use.ts), by which a GPU reset of that computer is laid at
+// this sandbox's door or not.
+export const GPU_USE_FILE = "gpu-use.json";
 // Enough to read months of restarts in, small enough to rewrite whole on each boot.
 export const RESTARTS_KEPT = 500;
 // How long an intent can still explain a stop: a rebuild builds for many minutes after it is asked for, but one that

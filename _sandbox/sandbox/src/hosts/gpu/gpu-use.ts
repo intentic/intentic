@@ -1,0 +1,251 @@
+import { readdir, readFile, readlink } from "node:fs/promises";
+import { join } from "node:path";
+import { errorMessage } from "@intentic/base/errors";
+import { writeFileAtomicSync } from "@intentic/base/fs";
+import { HOST_CRASH_LOOKBACK_MS } from "@intentic/sandbox-contract/schemas/hosts";
+import { z } from "zod";
+import { readJsonMarkerSync } from "../../store/plain-files/json-marker.js";
+import { GPU_USE_FILE } from "../../system/boot/restarts/restart-record.js";
+
+/* WHO HAD THE GPU WHEN IT RESET (2026-12-21). Every sandbox on a computer used to pause GPU work on any GPU reset that
+   computer reported (host-crashes.ts), so one reset on rog paused every sandbox there, and the owner resumed each one in
+   its own Overview. The reset that day (LiveKernelEvent 141 at 08:32 local) came while the laptop slept in Modern
+   Standby with nothing of a sandbox's on the GPU: the processes holding a GPU context in the watchdog dump were Windows'
+   own, Armoury Crate's and an idle Ollama's. A pause keeps a sandbox's own GPU work from hanging the computer again, so
+   it now falls only on a sandbox that was using the GPU when it reset, and this module keeps that record.
+
+   Every GPU_SAMPLE_MS it looks for what uses a GPU from here: a process holding a GPU device node open (/dev/dxg, WSL's
+   shared GPU; /dev/nvidia*, a Linux host's), which is what using the GPU is whoever started it, and a run in flight
+   that `gpu-run --on <device>` sent to one of the owner's computers (bin/gpu-run marks it INTENTIC_GPU_RUN_ON), whose GPU
+   is that computer's. A stretch of samples that found some is one span, kept a day in GPU_USE_FILE: written on every
+   sample that finds use, so a computer that powers off mid-span leaves the span's last moment on disk, still open. The
+   next run reads an open span as the sandbox having gone down while something held the GPU, which is how a bugcheck
+   Windows logs only at the next boot is still laid at this sandbox's door. */
+
+export { GPU_USE_FILE };
+// Often enough that a reset dated to the minute (a WER dump's name) falls inside a span; a scan here is ~20 ms.
+export const GPU_SAMPLE_MS = 15_000;
+// How far an event may sit from a span and still be its: a WER dump is dated to the minute, the driver waits seconds
+// (TdrDelay) before it resets, and WSL's clock can lag Windows' a little after a sleep.
+export const GPU_REACH_MS = 2 * 60_000;
+// How long after the sandbox came back a crash it went down in may be logged: Windows writes a bugcheck's record at boot,
+// and WER's at sign-in, as the sandbox is starting.
+export const GPU_BOOT_REACH_MS = 10 * 60_000;
+// A day of spans answers a day of the host's reports (HOST_CRASH_LOOKBACK_MS), with an hour to spare.
+const KEEP_MS = HOST_CRASH_LOOKBACK_MS + 60 * 60_000;
+const SPANS_KEPT = 200;
+// The names one span keeps of what held the GPU: enough to say what to look at.
+const NAMES_KEPT = 6;
+
+// The device nodes a process uses a GPU through: WSL's shared GPU, and NVIDIA's on Linux (nvidiactl, nvidia0, nvidia-uvm).
+const GPU_NODE = /^\/dev\/(?:dxg|nvidia)/u;
+// The variable bin/gpu-run's `--on` sets before it hands the run to `devices exec`, naming the device.
+export const GPU_RUN_ON_ENV = "INTENTIC_GPU_RUN_ON";
+
+export const GpuUseSpanSchema = z.object({
+    // The first and the last sample that found the GPU in use, ISO 8601.
+    from: z.string(),
+    to: z.string(),
+    // The processes here that held a GPU device node, by name.
+    held: z.array(z.string()).max(NAMES_KEPT),
+    // The devices `gpu-run --on` runs from here were on.
+    on: z.array(z.string()).max(NAMES_KEPT),
+    // Still going: its run has not seen it end. Read at the next boot, it is a run that went down while the GPU was in use.
+    open: z.literal(true).optional(),
+    // For a span its run went down in: when the next run started, so until when a crash logged at boot may be its.
+    downUntil: z.string().optional(),
+});
+export type GpuUseSpan = z.infer<typeof GpuUseSpanSchema>;
+const GpuUseFileSchema = z.object({ spans: z.array(GpuUseSpanSchema).max(SPANS_KEPT) });
+
+/** What one sample found using a GPU from here: process names, and the devices `gpu-run --on` runs are on. */
+export interface GpuSample {
+    readonly held: readonly string[];
+    readonly on: readonly string[];
+}
+
+/** What this sandbox had on the GPU when a computer's GPU reset: names to show, and whether the sandbox was down by then. */
+export interface GpuHold {
+    readonly names: readonly string[];
+    readonly span: GpuUseSpan;
+    readonly down: boolean;
+}
+
+const union = (kept: readonly string[], more: readonly string[]): string[] => [...new Set([...kept, ...more])].slice(0, NAMES_KEPT);
+
+// A device as `devices exec` names it, to the machine card: `rog`, from `rog` or `rog:wsl`.
+const cardOf = (device: string): string => device.split(":")[0] ?? device;
+
+/** What of a span was on the computer `card`: everything held here (this sandbox's GPU is its host's), and its runs sent there. Pure. */
+const namesOn = (span: GpuUseSpan, card: string, self: string): string[] => [
+    ...(card === self ? span.held : []),
+    ...span.on.filter((device) => cardOf(device) === card).map((device) => `gpu-run --on ${device}`),
+];
+
+/**
+ * The span of GPU use from this sandbox that a GPU reset on computer `card` at `at` (epoch ms) falls in, newest first:
+ * one going at that moment, or one this sandbox went down in before it while it was down. `self` is the card of the
+ * computer this sandbox runs on. Pure.
+ */
+export const heldAround = (spans: readonly GpuUseSpan[], card: string, self: string, at: number): GpuHold | undefined => {
+    for (const span of spans.toReversed()) {
+        const names = namesOn(span, card, self);
+        if (names.length === 0) {
+            continue;
+        }
+        const from = Date.parse(span.from);
+        const to = Date.parse(span.to);
+        if (from - GPU_REACH_MS <= at && at <= to + GPU_SAMPLE_MS + GPU_REACH_MS) {
+            return { names, span, down: false };
+        }
+        const downUntil = span.downUntil === undefined ? Number.NaN : Date.parse(span.downUntil);
+        if (to - GPU_REACH_MS <= at && at <= downUntil + GPU_BOOT_REACH_MS) {
+            return { names, span, down: true };
+        }
+    }
+    return undefined;
+};
+
+// One process's argv, split.
+const argvOf = (text: string): string[] => text.split("\0").filter((arg) => arg !== "");
+
+// `node …/devices exec <device> …`, as gpu-run --on runs it.
+const isDevicesExec = (argv: readonly string[]): boolean => argv.some((arg, index) => /(?:^|\/)devices$/u.test(arg) && argv[index + 1] === "exec");
+
+// A file of /proc read whole, or undefined once the process is gone.
+const readProc = async (path: string): Promise<string | undefined> => {
+    try {
+        return await readFile(path, "utf8");
+    } catch {
+        // allow(silent-catch): a process that ended between the listing and the read uses nothing
+        return undefined;
+    }
+};
+
+// Whether one process holds a GPU device node open.
+const holdsGpu = async (fdDir: string): Promise<boolean> => {
+    let fds: string[];
+    try {
+        fds = await readdir(fdDir);
+    } catch {
+        // allow(silent-catch): a process gone, or one this daemon may not look into, holds nothing it can see
+        return false;
+    }
+    for (const fd of fds) {
+        try {
+            if (GPU_NODE.test(await readlink(join(fdDir, fd)))) {
+                return true;
+            }
+        } catch {
+            // allow(silent-catch): a descriptor closed between the listing and the read
+        }
+    }
+    return false;
+};
+
+/**
+ * What uses a GPU from this container now, read from `/proc`: the processes holding a GPU device node open (only where
+ * `devices` says this sandbox has a GPU; a privileged container sees /dev/dxg without being able to drive it), and the
+ * `gpu-run --on` runs in flight.
+ */
+export const sampleGpuUse = async ({ proc = "/proc", devices }: { readonly proc?: string; readonly devices: boolean }): Promise<GpuSample> => {
+    const held = new Set<string>();
+    const on = new Set<string>();
+    const pids = (await readdir(proc)).filter((name) => /^\d+$/u.test(name));
+    for (const pid of pids) {
+        const dir = join(proc, pid);
+        if (devices && (await holdsGpu(join(dir, "fd")))) {
+            const name = ((await readProc(join(dir, "comm"))) ?? "").trim();
+            held.add(name === "" ? pid : name);
+        }
+        const argv = argvOf((await readProc(join(dir, "cmdline"))) ?? "");
+        if (isDevicesExec(argv)) {
+            const device = argvOf((await readProc(join(dir, "environ"))) ?? "")
+                .find((entry) => entry.startsWith(`${GPU_RUN_ON_ENV}=`))
+                ?.slice(GPU_RUN_ON_ENV.length + 1);
+            if (device !== undefined && device !== "") {
+                on.add(device);
+            }
+        }
+    }
+    return { held: [...held], on: [...on] };
+};
+
+export interface GpuUseRecorder {
+    // Samples once and keeps what it found; never called again before the last call settled.
+    readonly tick: () => Promise<void>;
+    // The spans kept, oldest first.
+    readonly spans: () => readonly GpuUseSpan[];
+    // Closes a span going, at a clean stop: only a run that went down unawares leaves one open.
+    readonly stop: () => void;
+}
+
+export interface GpuUseDeps {
+    readonly file: string;
+    readonly sample: () => Promise<GpuSample>;
+    readonly warn: (message: string) => void;
+    readonly now?: () => number;
+}
+
+/** The record of GPU use from here, read from `deps.file` now, where a span the previous run left open is marked down until now. */
+export const createGpuUseRecorder = (deps: GpuUseDeps): GpuUseRecorder => {
+    const now = deps.now ?? Date.now;
+    const startedAt = new Date(now()).toISOString();
+    const spans: GpuUseSpan[] = (readJsonMarkerSync(deps.file, GpuUseFileSchema)?.spans ?? []).map((span) => {
+        if (span.open !== true) {
+            return span;
+        }
+        const { open: _ended, ...rest } = span;
+        return { ...rest, downUntil: startedAt };
+    });
+    const save = (): void => {
+        const cutoff = now() - KEEP_MS;
+        const kept = spans.filter((span) => Date.parse(span.downUntil ?? span.to) >= cutoff).slice(-SPANS_KEPT);
+        spans.splice(0, spans.length, ...kept);
+        try {
+            writeFileAtomicSync(deps.file, `${JSON.stringify({ spans })}\n`);
+        } catch (error) {
+            deps.warn(`gpu: the record of GPU use could not be written, so a GPU reset now may not pause GPU work: ${errorMessage(error)}`);
+        }
+    };
+    const going = (): GpuUseSpan | undefined => {
+        const last = spans.at(-1);
+        return last?.open === true ? last : undefined;
+    };
+    const close = (): boolean => {
+        const span = going();
+        if (span === undefined) {
+            return false;
+        }
+        delete span.open;
+        return true;
+    };
+    return {
+        // Its caller never runs two at once (startPeriodic).
+        tick: async () => {
+            const found = await deps.sample();
+            const at = new Date(now()).toISOString();
+            if (found.held.length === 0 && found.on.length === 0) {
+                if (close()) {
+                    save();
+                }
+                return;
+            }
+            const span = going();
+            if (span === undefined) {
+                spans.push({ from: at, to: at, held: union([], found.held), on: union([], found.on), open: true });
+            } else {
+                span.to = at;
+                span.held = union(span.held, found.held);
+                span.on = union(span.on, found.on);
+            }
+            save();
+        },
+        spans: () => spans,
+        stop: () => {
+            if (close()) {
+                save();
+            }
+        },
+    };
+};

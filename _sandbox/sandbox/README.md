@@ -1852,9 +1852,16 @@ flowchart LR
   runs, `agent/tools/agent-terminals.ts`, whichever loop sent it), so on WSL each carries the driver's libraries on its
   `LD_LIBRARY_PATH` while the owner's own terminal does not; a turn there is told so, and `gpu-run --cpu -- <command>`
   runs one command off the GPU again (2026-12-08: shinobi-society's agents, under "all", typed `env -u
-  LD_LIBRARY_PATH` before the tests that must render on the CPU). The first fresh GPU reset the host reports pauses GPU work
-  (`gpu.pausedFor`, written by `hosts/gpu/host-crashes.ts`): gpu-run refuses with the event's words, the Overview's Host
-  GPU row and the attention list say so, and only the owner's resume clears it. gpu-run reads what it needs from
+  LD_LIBRARY_PATH` before the tests that must render on the CPU). The first fresh GPU reset the host reports while something in
+  this sandbox had the GPU pauses GPU work (`gpu.pausedFor`, written by `hosts/gpu/host-crashes.ts`): gpu-run refuses with
+  the event's words and what had the GPU, the Overview's Host GPU row and the attention list say so, and only the
+  owner's resume clears it. (2026-12-21) Who had it is `hosts/gpu/gpu-use.ts`'s record: every 15 s it looks for a process
+  here holding a GPU device node open (`/dev/dxg`, `/dev/nvidia*`) and for a `gpu-run --on <device>` run in flight
+  (marked `INTENTIC_GPU_RUN_ON`), keeping a day of spans in `/history/logs/gpu-use.json`; a span still open at the next
+  boot is a sandbox that went down holding the GPU, which answers a bugcheck Windows logs only after it. Before, every
+  sandbox on a computer paused on any of its resets, and rog's that day came while the laptop slept with nothing of a
+  sandbox's on the GPU, so the owner resumed each sandbox in turn; a reset nothing here had the GPU for is now kept and
+  logged only, and a pause from before, in a sandbox with no GPU of its own, is lifted at boot. gpu-run reads what it needs from
   `/run/intentic/gpu-state` (`hosts/gpu/gpu-state.ts`, rewritten on every settings write), and refuses browser flags
   that override the GPU safety list. A turn on such a sandbox is told all of this (`agent/prompt/guidance/host-gpu.ts`).
   (2026-11-19) Every other process renders on the CPU by name: the entrypoint exports `gpu-run --software-env`
