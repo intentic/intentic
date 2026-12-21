@@ -58,6 +58,8 @@ export const OBJECT_GLYPHS = {
         solid: `m7 5 1.5 1.5L7 8 5.5 6.5Z m0 11 1.5 1.5L7 19l-1.5-1.5Z`,
     },
     "th-large": { outline: `M3 3h7v7H3Z M14 3h7v7h-7Z M3 14h7v7H3Z M14 14h7v7h-7Z` },
+    // A role: an identity the box acts as outward, so a card with a face on it, not the bare person (`user`) a member is.
+    "id-card": { outline: `M2 5h20v14H2Z M10 10a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z M4 19a4 4 0 0 1 8 0 M14 10h5 M14 14h3` },
     user: { outline: `M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z M4 21v-3l4-4h8l4 4v3` },
     users: { outline: `M13 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z M2 21v-4l3-3h8l3 3v4 M17 4a4 4 0 0 1 0 8 M19 15l3 3v3` },
     wrench: { outline: `m14 3-1 5 3 3 5-1a6 6 0 0 1-8 7l-6 5-4-4 6-6a6 6 0 0 1 5-9Z` },

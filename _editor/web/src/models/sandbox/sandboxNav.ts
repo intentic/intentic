@@ -87,13 +87,13 @@ export const sandboxSectionGroups = (): readonly SandboxSectionGroup[] => [
         key: `reach`,
         label: t(`sandbox.sandboxNav.reach`),
         items: [
-            // Who may use this box: members, invites, roles. `shield`, not `users` (Roles' glyph, one row below).
+            // Who may use this box: members, invites, roles. `shield`, not a person (Roles is a card, one row below).
             // Access stays below maintainer: revoking your own grant is anyone's. Areas, what the folders behind a grant
             // are, was the row below until 2026-10-26; it is a part of Access now, beside the profiles built from it.
             { slug: `access`, label: t(`sandbox.words.access`), icon: `shield` },
             // Who this box acts as outward; not beside `agent` in Configuration, easy to conflate, opposite in stakes.
             // Devices was the last row here until 2026-10-01; it is a rail view of its own now (/devices).
-            { slug: `roles`, label: t(`shared.roles`), icon: `user`, maintainer: true },
+            { slug: `roles`, label: t(`shared.roles`), icon: `id-card`, maintainer: true },
             // This sandbox's identity and whom it blocked; the conversations are the rail's Messages page.
             { slug: `messages`, label: t(`sandbox.sandboxNav.messages`), icon: `envelope`, maintainer: true, route: `GET /s2s/threads` },
             // The whole of the group on one drawing: who gets in, the box, and everything it reaches, each line drawn from

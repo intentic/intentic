@@ -99,6 +99,7 @@ export const ICONS = {
     hammer: OBJECT_GLYPHS[`hammer`],
     history: STATUS_GLYPHS[`history`],
     home: NAVIGATION_GLYPHS[`home`],
+    "id-card": OBJECT_GLYPHS[`id-card`],
     image: OBJECT_GLYPHS[`image`],
     inbox: NAVIGATION_GLYPHS[`inbox`],
     "info-circle": STATUS_GLYPHS[`info-circle`],
@@ -225,10 +226,12 @@ const AREA_ICONS: Readonly<Record<string, IconName>> = {
     agent: `robot`,
     extensions: `extensions`,
     access: `shield`,
-    roles: `user`,
+    // Who the box acts as: a card, so it does not read as Access's people or Messages beside it.
+    roles: `id-card`,
     devices: `desktop`,
-    // The people and sandboxes this one talks with: the Messages page, a messenger's contact list (`chat` is the agent's).
-    messages: `users`,
+    // The people and sandboxes this one talks with. An envelope, as its unread threads are drawn: `users` stood one row
+    // under Roles' `user` in the Sandbox index until 2026-12-21 and read as the same mark (`chat` is the agent's `comments`).
+    messages: `envelope`,
     // A local folder's way to a sandbox of its own (the desktop app's folder windows): the box it goes into.
     "sandbox-setup": `box`,
     // Repair, the desktop app's agent outside every sandbox: on the rail only while it is open or working (LocalShell.vue).
