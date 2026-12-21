@@ -5,11 +5,11 @@
      installer asking a question, an install that failed, an app whose last open failed, a block one press can lift. -->
 <script setup lang="ts">
 import type { AppFit, AppListing } from "@intentic/sandbox-contract/schemas/native-apps";
-import { Button, ConfirmDialog, Icon, Meter, Picker, type PickerOption, Row, toneDot, toneFill } from "@intentic/ui";
+import { Button, ConfirmDialog, Icon, Meter, Picker, type PickerOption, Row, toneDot, toneFill, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import ProgressBar from "primevue/progressbar";
 import { computed, inject, ref } from "vue";
-import { useRouter } from "vue-router";
+import { RouterLink } from "vue-router";
 import { here, page } from "../../../lib/routes/links";
 import { ASKS_VIEW_ID } from "../../../workbench/views/registry";
 import { blockWords, FACT_MARKS, jobWords, liftLabel, osName } from "./appWords";
@@ -17,7 +17,6 @@ import { jobLive, jobShare, type PlaceRow } from "./nativeApps";
 import { APP_PRESSES, pressKey } from "./useNativeApps";
 
 const t = useT();
-const router = useRouter();
 
 const { row, listing, recommended } = defineProps<{
     row: PlaceRow;
@@ -237,14 +236,7 @@ const STRIP = `mt-2 flex flex-wrap items-baseline gap-x-3 gap-y-2 rounded-lg px-
                     :loading="presses.pending(pressKey.lift(fit))"
                     @click="presses.lift(fit)"
                 />
-                <Button
-                    v-else-if="liftTarget !== undefined"
-                    tier="boring"
-                    size="small"
-                    class="ml-auto"
-                    :label="t(`run.apps.liftReview`)"
-                    @click="router.push(liftTarget)"
-                />
+                <RouterLink v-else-if="liftTarget !== undefined" :to="liftTarget" :class="ui.textButton({}, `ml-auto`)">{{ t(`run.apps.liftReview`) }}</RouterLink>
             </div>
         </template>
     </Row>
