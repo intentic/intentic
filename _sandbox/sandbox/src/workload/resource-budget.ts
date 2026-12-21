@@ -1,16 +1,12 @@
-import { readFile } from "node:fs/promises";
 import {
     COST_BYTES,
     costBytesOf,
     countedBytesOf,
     freeBytesOf,
     judge,
-    type HostRoom,
     type MemoryReading,
     PERSON_RESERVE_BYTES,
     type RoomWorkload,
-    READING_FILES,
-    readingFrom,
     RESERVATION_MS,
     type RoomJudgement,
     type RoomSize,
@@ -20,6 +16,7 @@ import {
 } from "@intentic/constants/memory-room";
 import { type Activity, activityCell, anyActive, whileActive } from "../seams/gates/activity.js";
 import { type AgentRoom, type Lease, type LeaseSource, agentRoomOf, leasedTurn, leaseFor, leaseWords, ON_TIME_LEASE_GRACE_MS, steadyHostOf } from "./leases/agent-leases.js";
+import { createReadings, readMemoryReading, type ReadReading, RECENT_MS, REUSE_MS } from "./readings/room-readings.js";
 import { createHolds, heldOff, holdFor, type HoldLedger, type Holds, runningWork, type ShortEnding, type Taken } from "./room-wait-queue.js";
 import type { WorkloadClass } from "./workload-class.js";
 
@@ -43,10 +40,6 @@ const SAMPLE_MS = 10_000;
    So once `follow` hands it an activity (bootstrap/activity/daemon-activity.ts: work running, an editor connected, or
    a conversation held for memory), it samples only while that holds or work is held here, from a reading at once; the
    minute series' own reading (resource-metrics.ts) keeps the last minute from ever being empty. */
-// Readings asked for closer together than this share one, so a burst of admissions costs one read.
-const REUSE_MS = 1_000;
-// How far back a death certificate may look for a short spell.
-const RECENT_MS = 5 * 60_000;
 // Held work is woken by `changed` (something let memory go) and by each sampler reading; this interval is only the floor
 // under those, for a release no event reports (2026-10-20).
 const WAIT_INTERVAL_MS = 5_000;
@@ -228,17 +221,6 @@ interface Reservation {
     ticket: boolean;
 }
 
-// The reading, by the formula, off files read without blocking; `readText` answers one path with its text or undefined.
-export const readMemoryReading = async (
-    readText: (path: string) => Promise<string | undefined> = (path) =>
-        readFile(path, "utf8")
-            // allow(silent-catch): a file this kernel or platform does not have is the absent reading the formula handles
-            .catch(() => undefined),
-): Promise<MemoryReading> => {
-    const texts = new Map(await Promise.all(READING_FILES.map(async (path) => [path, await readText(path)] as const)));
-    return readingFrom((path) => texts.get(path));
-};
-
 // An agent turn's reservation is done once its lease stands for it: the scan has seen the turn, so the reading shows what
 // it holds and the lease what it may still grow into. Gone for good, so a turn that ends inside RESERVATION_MS does not
 // bring it back once its lease is.
@@ -351,34 +333,6 @@ const roomRunSince = (taken: Taken, recent: readonly Taken[], hasRoom: (reading:
 };
 
 
-// (2026-11-02) The sandbox's reading with the machine it runs on beside it, so work nobody waits on also waits for that
-// machine (memory-room.mjs `hostShortOf`). Where the host part comes from is handed over at boot, once the device hub
-// exists (`answerToHost`, from hosts/host-memory.ts); until then, and whenever it answers undefined or fails, the reading
-// is the sandbox's own: no host constraint, never no room. `fresh` asks the machine now rather than reading its last
-// heartbeat (up to HOST_HEARTBEAT_MS old): what a person's "Free memory" measures before and after by
-// (hosts/reclaim/host-reclaim.ts).
-export type HostSource = (options?: { readonly fresh?: boolean }) => Promise<HostRoom | undefined>;
-interface HostAwareReading {
-    readonly read: () => Promise<MemoryReading>;
-    readonly answerToHost: (host: HostSource) => void;
-}
-export const hostAwareReading = (readSandbox: () => Promise<MemoryReading> = () => readMemoryReading()): HostAwareReading => {
-    let host: HostSource | undefined;
-    return {
-        read: async () => {
-            const [reading, room] = await Promise.all([
-                readSandbox(),
-                // allow(silent-catch): a host part that cannot be read is no host constraint, never no room
-                host?.().catch(() => undefined),
-            ]);
-            return room === undefined ? reading : { ...reading, host: room };
-        },
-        answerToHost: (source) => {
-            host = source;
-        },
-    };
-};
-
 export const createResourceBudget = ({
     read = () => readMemoryReading(),
     now = Date.now,
@@ -390,7 +344,7 @@ export const createResourceBudget = ({
     holderCheckMs = HOLDER_CHECK_MS,
 }: {
     // The sandbox's reading; `hostAwareReading` adds the machine it runs on.
-    readonly read?: () => Promise<MemoryReading>;
+    readonly read?: ReadReading;
     readonly now?: () => number;
     // Whether the process an admission named is still running.
     readonly alive?: (pid: number) => boolean;
@@ -407,9 +361,7 @@ export const createResourceBudget = ({
     const reservations = new Map<string, Reservation>();
     const running = runningWork(alive);
     let nextId = 0;
-    // Readings the sampler kept, newest last.
-    const recent: { readonly at: number; readonly reading: MemoryReading }[] = [];
-    let inFlight: Promise<MemoryReading> | undefined;
+    const { recent, take: reading } = createReadings(read, now);
     // Who has been warned this spell; a spell ends at the first reading with room for a person's turn.
     const warned = new Set<string>();
 
@@ -426,30 +378,6 @@ export const createResourceBudget = ({
             live(taken.at).filter((reserved) => reserved.place === "local" && (except === undefined || reserved.owner !== except)),
             countedBytesOf(taken.reading),
         );
-
-    const reading = async (maxAgeMs = REUSE_MS): Promise<{ readonly at: number; readonly reading: MemoryReading }> => {
-        const last = recent.at(-1);
-        if (last !== undefined && now() - last.at < maxAgeMs) {
-            return last;
-        }
-        if (inFlight === undefined) {
-            const pending = read();
-            inFlight = pending;
-            // Cleared beside the awaiting chain rather than in it, so a caller is not held a tick longer for it.
-            const clear = (): void => {
-                if (inFlight === pending) {
-                    inFlight = undefined;
-                }
-            };
-            void pending.then(clear, clear);
-        }
-        const taken = { at: now(), reading: await inFlight };
-        recent.push(taken);
-        while (recent.length > 0 && (recent[0]?.at ?? 0) < taken.at - RECENT_MS) {
-            recent.shift();
-        }
-        return taken;
-    };
 
     const snapshotOf = (taken: { readonly at: number; readonly reading: MemoryReading }): BudgetSnapshot => {
         const held = leases();
@@ -508,7 +436,7 @@ export const createResourceBudget = ({
 
     const sampling = samplingOf(sampleMs, () => sampleOnce(() => reading(), holds));
     const holds = createHolds({
-        take: (fresh) => reading(fresh ? 0 : REUSE_MS),
+        take: (fresh, forHost) => reading(fresh ? 0 : REUSE_MS, forHost),
         decide,
         dropGone: () => {
             const before = reservations.size;
@@ -529,6 +457,25 @@ export const createResourceBudget = ({
         claimShort: () => claim(request, { at: now(), reading: (recent.at(-1) ?? taken).reading }),
     });
 
+    // The first verdict on a request, and the reading it was reached on. One that would hold work on the host's last
+    // heartbeat is taken again on what the host says now (readings/room-readings.ts HOST_HELD_MAX_AGE_MS), after the work
+    // already waiting, which that reading is theirs to judge first.
+    const judgeFirst = async (request: AdmitRequest): Promise<{ readonly taken: Taken; readonly judged: RoomJudgement }> => {
+        const taken = await reading();
+        if (personHasRoom(taken)) {
+            warned.clear();
+        }
+        const judged = decide(request, taken);
+        if (judged.verdict !== "wait" || judged.host !== true) {
+            return { taken, judged };
+        }
+        const asked = await reading(REUSE_MS, true);
+        if (request.wait !== undefined) {
+            await holds.settle();
+        }
+        return { taken: asked, judged: decide(request, asked) };
+    };
+
     const admit = async (request: AdmitRequest): Promise<Admission> => {
         const startedAt = now();
         // Work that runs on a runner takes nothing from this sandbox, so this sandbox has no say in it.
@@ -543,11 +490,7 @@ export const createResourceBudget = ({
         if (request.wait !== undefined) {
             await holds.settle();
         }
-        const taken = await reading();
-        if (personHasRoom(taken)) {
-            warned.clear();
-        }
-        const judged = decide(request, taken);
+        const { taken, judged } = await judgeFirst(request);
         if (judged.verdict === "run") {
             return { verdict: "run", waitedMs: 0 };
         }

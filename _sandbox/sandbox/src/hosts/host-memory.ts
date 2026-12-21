@@ -1,9 +1,10 @@
+import type { HostRoom } from "@intentic/constants/memory-room";
 import { HOST_NATIVE_ENVIRONMENT, hostConnectionKey, parseHostConnection } from "@intentic/sandbox-contract/schemas/hosts";
 import type { Pinged } from "../peers/peer-hub.js";
-import type { HostSource } from "../workload/resource-budget.js";
+import type { HostSource } from "../workload/readings/room-readings.js";
 import type { Services } from "../composition.js";
 import { devices } from "./device-reports.js";
-import { hostRoomFrom } from "./host-room.js";
+import { hostSaidFrom } from "./host-room.js";
 import { hostRunningSelf, ownSlug } from "./self-host.js";
 
 /* THE MEMORY OF THE MACHINE THIS SANDBOX RUNS ON (2026-11-02), for the room gate (workload/resource-budget.ts). The
@@ -14,7 +15,19 @@ import { hostRunningSelf, ownSlug } from "./self-host.js";
 
    It fails open everywhere: no connected machine runs this sandbox, or that machine has nothing fresh to say
    (host-room.ts): each is "no host to answer to", never "no room", so a PC that went to sleep never holds every heavy
-   command. */
+   command.
+
+   A HEARTBEAT IS UP TO HALF A MINUTE OLD, AND WORK HELD ON IT WAITED FOR THE NEXT ONE (2026-12-21). Of the 88 hours
+   this sandbox's heavy commands were held for room in two weeks (perf.jsonl `room.admit`, 2026-12-08..21), 74 were
+   held on rog's figure, and those holds ended on the heartbeat's beat: on 2026-12-21, 107 of the 169 commands admitted
+   after such a hold started within the same six seconds of the half minute, having asked at every second of it.
+   Sampled each second for fifteen minutes that evening, Windows' available memory was a median 0.8 GiB and at worst
+   11.8 GiB from the figure the gate held, and moved a median 1.6 GiB between two heartbeats. Replayed on that sample, a
+   4 GiB command the heartbeat's figure held waited 15.5 s for that figure to show room, and 5.7 s with the machine
+   asked every five seconds: in 14 of those 30 seconds Windows already had the room. So a reader may say how old an
+   answer it accepts (`maxAgeMs`): past that the machine is asked now, one ask shared by everyone asking at once, and
+   its answer stands for every reader until a heartbeat is newer. Only the room gate asks, and only for work the
+   heartbeat's figure would hold (resource-budget.ts HOST_HELD_MAX_AGE_MS). */
 
 // How long the answer to "which connected machine runs me" is kept: it is read off device readings already held, and the
 // budget asks every ten seconds.
@@ -50,11 +63,50 @@ interface SelfDoor {
     readonly door: string | undefined;
 }
 
+// The host part as a door's machine last said it, heartbeat or asked: `fresh` asks the machine now, `maxAgeMs` only
+// where its last answer is older than that, and a door nothing answers for is no host part. Apart from the source below
+// so it can be read without a composed daemon.
+type HostOptions = Parameters<HostSource>[0];
+export const hostRoomReader = (hub: Pick<Services["hostHub"], "client" | "state">, now: () => number = Date.now): ((door: string | undefined, options?: HostOptions) => Promise<HostRoom | undefined>) => {
+    // What the machine answered when asked between heartbeats, by door: read until that door's heartbeat is newer.
+    const asked = new Map<string, Pinged>();
+    let asking: Promise<void> | undefined;
+    const said = (id: string): Pinged | undefined => {
+        const beat = hub.state(id).pinged;
+        const own = asked.get(id);
+        return own !== undefined && (beat === undefined || own.at > beat.at) ? own : beat;
+    };
+    // Asks the machine now; callers arriving while one ask is out share it.
+    const askNow = (door: string): Promise<void> => {
+        asking ??= pingedNow(hub, door, now)
+            .then((answers) => {
+                for (const [id, answer] of answers) {
+                    asked.set(id, answer);
+                }
+            })
+            .finally(() => {
+                asking = undefined;
+            });
+        return asking;
+    };
+    return async (door, options) => {
+        const last = hostSaidFrom(door, said, now());
+        // Nothing to refresh where the machine has never said its memory (any side but Windows): it is not asked for it.
+        const tooOld = options?.maxAgeMs !== undefined && last !== undefined && now() - last.at > options.maxAgeMs;
+        if (door === undefined || !(options?.fresh === true || tooOld)) {
+            return last?.room;
+        }
+        await askNow(door);
+        return hostSaidFrom(door, said, now())?.room;
+    };
+};
+
 // The budget's source of the host part: never throws, and answers undefined until composing has finished (`whole` is
 // read per call for that reason).
 export const hostRoomSource = (whole: () => Services, now: () => number = Date.now): HostSource => {
     let self: SelfDoor = { at: Number.NEGATIVE_INFINITY, door: undefined };
     let listedAt = Number.NEGATIVE_INFINITY;
+    let reader: ReturnType<typeof hostRoomReader> | undefined;
     const selfDoor = async (services: Services): Promise<string | undefined> => {
         if (now() - self.at < SELF_RECHECK_MS) {
             return self.door;
@@ -70,9 +122,8 @@ export const hostRoomSource = (whole: () => Services, now: () => number = Date.n
     return async (options) => {
         try {
             const services = whole();
-            const door = await selfDoor(services);
-            const asked = options?.fresh === true && door !== undefined ? await pingedNow(services.hostHub, door, now) : new Map<string, Pinged>();
-            return hostRoomFrom(door, (id) => asked.get(id) ?? services.hostHub.state(id).pinged, now());
+            reader ??= hostRoomReader(services.hostHub, now);
+            return await reader(await selfDoor(services), options);
         } catch {
             // allow(silent-catch): a host part that cannot be read is no host part, and the sandbox's own reading stands
             return undefined;

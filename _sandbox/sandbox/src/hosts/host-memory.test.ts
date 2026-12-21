@@ -1,3 +1,4 @@
+import { hostRoomReader } from "./host-memory.js";
 import { HOST_MEMORY_STALE_MS, hostAnswering, hostRoomFrom } from "./host-room.js";
 
 const GIB = 1024 ** 3;
@@ -63,4 +64,63 @@ test("the WSL VM's share and its unused part ride along where the agent read the
     });
     const stopped = hostRoomFrom("rog", beats({ rog: { at: NOW, answer: { ok: true, memory: { ...memory, vm: { workingSetBytes: 0, at: NOW } } } } }), NOW);
     expect(stopped).toEqual({ name: "rog", ...memory, reserveBytes: 3.2 * GIB });
+});
+
+// A hub holding one machine's last heartbeat, whose agent answers a ping with what Windows has at that moment.
+const hubOf = (door: string, state: { beat: { at: number; answer: unknown } | undefined; availableGib: number; pings: number; answers: boolean }) => ({
+    state: (id: string) => (id === door && state.beat !== undefined ? { online: true, pinged: state.beat } : { online: id === door }),
+    client: (id: string) =>
+        id === door
+            ? {
+                  ping: async () => {
+                      state.pings += 1;
+                      if (!state.answers) {
+                          throw new Error("no answer");
+                      }
+                      return { ok: true as const, memory: { availableBytes: state.availableGib * GIB, totalBytes: 64 * GIB } };
+                  },
+              }
+            : undefined,
+});
+const available = (room: { readonly availableBytes: number } | undefined): number | undefined => (room === undefined ? undefined : room.availableBytes / GIB);
+
+// (2026-12-21) rog: heavy commands held on the last heartbeat's figure were let go on the next one, up to 30 s later.
+test("a reader that says how old an answer it takes has the machine asked past that, and the answer stands until a heartbeat is newer", async () => {
+    let at = NOW;
+    const state = { beat: { at: NOW - 20_000, answer: { ok: true, memory: { availableBytes: 5 * GIB, totalBytes: 64 * GIB } } }, availableGib: 18, pings: 0, answers: true };
+    const read = hostRoomReader(hubOf("rog", state) as unknown as Parameters<typeof hostRoomReader>[0], () => at);
+    // Whatever its age, the last heartbeat is what a plain read answers, and one young enough is not asked again.
+    expect(available(await read("rog"))).toBe(5);
+    expect(available(await read("rog", { maxAgeMs: 25_000 }))).toBe(5);
+    expect(state.pings).toBe(0);
+    // Too old for this reader: the machine is asked now, and readers asking together share the one ask.
+    const together = await Promise.all([read("rog", { maxAgeMs: 5_000 }), read("rog", { maxAgeMs: 5_000 })]);
+    expect(together.map(available)).toEqual([18, 18]);
+    expect(state.pings).toBe(1);
+    // Its answer is the newest the machine said, for a plain read too, and is young enough for the next five seconds.
+    at += 4_000;
+    state.availableGib = 3;
+    expect(available(await read("rog"))).toBe(18);
+    expect(available(await read("rog", { maxAgeMs: 5_000 }))).toBe(18);
+    expect(state.pings).toBe(1);
+    at += 2_000;
+    expect(available(await read("rog", { maxAgeMs: 5_000 }))).toBe(3);
+    expect(state.pings).toBe(2);
+    // A heartbeat that came since is newer than what was asked for.
+    at += 1_000;
+    state.beat = { at, answer: { ok: true, memory: { availableBytes: 9 * GIB, totalBytes: 64 * GIB } } };
+    expect(available(await read("rog"))).toBe(9);
+});
+
+test("a machine that does not answer the ask is read off its last heartbeat, and one that never said its memory is not asked", async () => {
+    const state = { beat: { at: NOW - 20_000, answer: { ok: true, memory: { availableBytes: 5 * GIB, totalBytes: 64 * GIB } } }, availableGib: 18, pings: 0, answers: false };
+    const read = hostRoomReader(hubOf("rog", state) as unknown as Parameters<typeof hostRoomReader>[0], () => NOW);
+    expect(available(await read("rog", { maxAgeMs: 5_000 }))).toBe(5);
+    expect(state.pings).toBe(1);
+    // A Linux machine's heartbeat carries no memory: there is no host part, at any age, and nothing to ask for.
+    const linux = { beat: { at: NOW - 20_000, answer: { ok: true } }, availableGib: 18, pings: 0, answers: true };
+    const plain = hostRoomReader(hubOf("z440", linux) as unknown as Parameters<typeof hostRoomReader>[0], () => NOW);
+    expect(await plain("z440", { maxAgeMs: 5_000 })).toBeUndefined();
+    expect(linux.pings).toBe(0);
+    expect(await plain(undefined, { fresh: true })).toBeUndefined();
 });

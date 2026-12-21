@@ -86,6 +86,9 @@ export interface RoomJudgement {
     readonly diagnosis?: string;
     // The reading a byte shortfall was decided on; absent on a stall, whose ceiling is not what is wrong.
     readonly memory?: ShortMemory;
+    // The machine under the sandbox is what holds it (`hostShortOf`), not the sandbox's own room. That machine's figure
+    // reaches the daemon a heartbeat at a time, so work held on it is judged on one asked for now (resource-budget.ts).
+    readonly host?: true;
 }
 
 export interface RoomAnswer extends RoomJudgement {

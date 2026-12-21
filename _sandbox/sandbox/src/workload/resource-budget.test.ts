@@ -2,16 +2,8 @@ import { askRoom, COST_BYTES, type MemoryReading } from "@intentic/constants/mem
 import { advanceTimersByTimeAsync, realYield } from "@intentic/testing/bun";
 import { activityCell } from "../seams/gates/activity.js";
 import { ON_TIME_LEASE_GRACE_MS } from "./leases/agent-leases.js";
-import {
-    type Admission,
-    type AdmitRequest,
-    createResourceBudget,
-    heldOff,
-    hostAwareReading,
-    readMemoryReading,
-    type ResourceBudget,
-    WORKLOAD_COST_BYTES,
-} from "./resource-budget.js";
+import { HOST_HELD_MAX_AGE_MS, hostAwareReading, readMemoryReading } from "./readings/room-readings.js";
+import { type Admission, type AdmitRequest, createResourceBudget, heldOff, type ResourceBudget, WORKLOAD_COST_BYTES } from "./resource-budget.js";
 
 const GIB = 1024 ** 3;
 
@@ -320,6 +312,60 @@ test("heavy work waits for the machine the sandbox runs on while it is short, an
         throw new Error("hub gone");
     });
     expect((await budget.admit({ workload: "toolchain", attended: false })).verdict).toBe("run");
+});
+
+// (2026-12-21) rog: the host part of a reading is its agent's last heartbeat, up to 30 s old, and heavy commands held on
+// it were let go on the next heartbeat's beat, whatever Windows had in between. The stub answers a plain read with that
+// heartbeat and a read that names an age with what the machine has now.
+const heartbeatAnd = (heartbeatGib: number, nowGib: () => number) => {
+    const asks: (number | undefined)[] = [];
+    const reading = hostAwareReading(async () => box(40, 16));
+    reading.answerToHost(async (options) => {
+        asks.push(options?.maxAgeMs);
+        return { name: "rog", availableBytes: (options?.maxAgeMs === undefined ? heartbeatGib : nowGib()) * GIB, totalBytes: 64 * GIB, reserveBytes: 6.4 * GIB };
+    });
+    const budget = createResourceBudget({ read: reading.read, now: ticking(), sampleMs: 0, waitIntervalMs: 1, waitDeadlineMs: 600_000 });
+    return { asks, budget };
+};
+const heavy: AdmitRequest = { workload: "toolchain", attended: false, size: "scoped-typecheck" };
+
+test("work the host's last heartbeat would hold is judged on what the host says now, and starts where that has room", async () => {
+    const { asks, budget } = heartbeatAnd(7, () => 18);
+    let short: string | undefined;
+    // 7 GiB less a 4 GiB typecheck is under the 6.4 GiB line; 18 GiB is not, and the command never waits or hears of it.
+    const admitted = await budget.admit({ ...heavy, wait: { onShort: (diagnosis) => (short = diagnosis) } });
+    expect(admitted).toEqual({ verdict: "run", waitedMs: 0 });
+    expect(short).toBeUndefined();
+    expect(asks).toEqual([undefined, HOST_HELD_MAX_AGE_MS]);
+    // The same for work that would be answered `wait` rather than held.
+    expect((await heartbeatAnd(7, () => 18).budget.admit(heavy)).verdict).toBe("run");
+    // A host short by its own word still holds it, named by that word.
+    const stillShort = await heartbeatAnd(7, () => 8).budget.admit(heavy);
+    expect(stillShort).toMatchObject({ verdict: "wait", message: expect.stringContaining("it has 8.0 GiB available of 64.0 GiB") });
+});
+
+test("work held for the host reads what the host says now at every look, and starts on the first that has room", async () => {
+    let looks = 0;
+    // Short for the first three asks, then Windows has its memory back: no heartbeat came in between.
+    const { asks, budget } = heartbeatAnd(7, () => ((looks += 1) > 3 ? 18 : 8));
+    const admitted = await budget.admit({ ...heavy, wait: {} });
+    expect(admitted.verdict).toBe("run");
+    expect(admitted.waitedMs).toBeGreaterThan(0);
+    expect(looks).toBe(4);
+    // Every reading taken while it was held asked the machine; only the first, before anything was held, did not.
+    expect(asks).toEqual([undefined, ...Array.from({ length: 4 }, () => HOST_HELD_MAX_AGE_MS)]);
+});
+
+test("work the host has room for, a person's turn, and work short of the sandbox's own room never have the machine asked", async () => {
+    const roomy = heartbeatAnd(18, () => 18);
+    expect((await roomy.budget.admit(heavy)).verdict).toBe("run");
+    expect((await roomy.budget.admit(person("ada"))).verdict).toBe("run");
+    // 30 GiB fits a host with 40 GiB available, and not the 24 GiB the sandbox has free.
+    const full = heartbeatAnd(40, () => 40);
+    expect(await full.budget.admit({ ...heavy, size: "30720m" })).toMatchObject({ verdict: "wait", message: "Sandbox memory is low: 16.0 GiB of 40.0 GiB used" });
+    const tight = heartbeatAnd(7, () => 7);
+    expect((await tight.budget.admit(person("ada"))).verdict).toBe("run");
+    expect([...roomy.asks, ...full.asks, ...tight.asks]).toEqual([undefined, undefined, undefined, undefined]);
 });
 
 // (2026-11-19) The shinobi-society subagents sat "Waiting for memory" for hours with 2.5 to 3.7 GiB free on a 32 GB laptop

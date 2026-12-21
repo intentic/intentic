@@ -1,7 +1,8 @@
 import type { MemoryReading } from "@intentic/constants/memory-room";
 import { advanceTimersByTimeAsync, realYield } from "@intentic/testing/bun";
 import { type AgentLeases, leaseFor, leaseSlot, steadyHostOf } from "./agent-leases.js";
-import { type Admission, createResourceBudget, hostAwareReading } from "../resource-budget.js";
+import { hostAwareReading } from "../readings/room-readings.js";
+import { type Admission, createResourceBudget } from "../resource-budget.js";
 import { fairOrder } from "../room-wait-queue.js";
 
 const GIB = 1024 ** 3;

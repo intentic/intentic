@@ -1526,6 +1526,12 @@ flowchart LR
   share. The VM's page cache and its stranded free memory are charged to Windows already, so work that would take
   nothing is never held: on rog, whose VM keeps its 22 GiB while Windows sits under its line, 698 of 743 heavy commands
   had waited the whole two minutes and then started anyway. Without the guest's figures the whole cost is charged.
+  (2026-12-21) The last heartbeat is up to 30 s old, and work held on it was let go on the next one: 74 of the 88 hours
+  heavy commands here were held for room in two weeks were held on rog's figure, and on one day 107 of the 169 commands
+  admitted after such a hold started within the same six seconds of the half minute. So a verdict that would hold work
+  for the host is taken again on a figure asked from the machine then, and while work is held for the host each look
+  asks again, at most once in five seconds (`workload/readings/room-readings.ts`, `HOST_HELD_MAX_AGE_MS`); the answer
+  stands for every reader until a heartbeat is newer. Work the heartbeat's figure admits is admitted on it as before.
 - (2026-11-26) While that host reading is under the same line, the daemon also gives memory back from its own cgroup
   (`hosts/reclaim/host-reclaim.ts`, ticked every 10 s from `bootstrap/boot-schedulers.ts` while one of the owner's
   computers is connected, the only source of that reading: `hosts/connected/while-hosts.ts`) by writing a byte target to

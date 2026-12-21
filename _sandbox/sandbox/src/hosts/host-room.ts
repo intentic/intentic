@@ -31,7 +31,16 @@ export const hostAnswering = (door: string | undefined, pinged: (door: string) =
 // The host part of a reading, from a door (a hub key: a card, or `<card>::wsl:<distro>`) and each door's last heartbeat.
 // That door's own answer first; a distro's door has none, so its machine's Windows side (the card's native door) is
 // asked next, since the distro and Docker Desktop's VM live in the same Windows.
-export const hostRoomFrom = (door: string | undefined, pinged: (door: string) => Pinged | undefined, now: number): HostRoom | undefined => {
+export const hostRoomFrom = (door: string | undefined, pinged: (door: string) => Pinged | undefined, now: number): HostRoom | undefined =>
+    hostSaidFrom(door, pinged, now)?.room;
+
+// The same host part with when its machine said it: how old the figure is, for a reader that asks the machine again
+// rather than judge on an old one (host-memory.ts).
+export const hostSaidFrom = (
+    door: string | undefined,
+    pinged: (door: string) => Pinged | undefined,
+    now: number,
+): { readonly room: HostRoom; readonly at: number } | undefined => {
     if (door === undefined) {
         return undefined;
     }
@@ -44,7 +53,7 @@ export const hostRoomFrom = (door: string | undefined, pinged: (door: string) =>
         const parsed = DevicePingSchema.safeParse(beat.answer);
         const memory = parsed.success ? parsed.data.memory : undefined;
         if (memory !== undefined) {
-            return roomOf(card, memory);
+            return { room: roomOf(card, memory), at: beat.at };
         }
     }
     return undefined;

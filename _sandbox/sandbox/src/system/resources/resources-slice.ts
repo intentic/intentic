@@ -1,6 +1,7 @@
 import type { MemoryReclaimResult } from "@intentic/sandbox-contract/schemas/metrics";
 import { type LeaseSource, leaseSlot } from "../../workload/leases/agent-leases.js";
-import { createResourceBudget, hostAwareReading, type HostSource, type ResourceBudget } from "../../workload/resource-budget.js";
+import { hostAwareReading, type HostSource } from "../../workload/readings/room-readings.js";
+import { createResourceBudget, type ResourceBudget } from "../../workload/resource-budget.js";
 import { createLiveMetrics, type LiveMetrics } from "./live-metrics.js";
 import type { PerfTracker } from "./perf.js";
 

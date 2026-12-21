@@ -222,8 +222,9 @@ const holderWatch = (holderCheckMs: number, dropGone: () => boolean, look: (fres
     };
 };
 
-// The queue of held work. `take` reads (fresh, or one a second old), `decide` judges and claims, `dropGone` forgets
-// reservations whose holder exited or aged out and says whether any went.
+// The queue of held work. `take` reads (fresh, or one a second old; `forHost` while any of the work is held for the
+// machine under the sandbox, whose figure is then asked for rather than read off its last heartbeat), `decide` judges and
+// claims, `dropGone` forgets reservations whose holder exited or aged out and says whether any went.
 export const createHolds = ({
     take,
     decide,
@@ -231,7 +232,7 @@ export const createHolds = ({
     holderCheckMs,
     onHeld,
 }: {
-    readonly take: (fresh: boolean) => Promise<Taken>;
+    readonly take: (fresh: boolean, forHost: boolean) => Promise<Taken>;
     readonly decide: (request: AdmitRequest, taken: Taken) => RoomJudgement;
     readonly dropGone: () => boolean;
     readonly holderCheckMs: number;
@@ -249,7 +250,10 @@ export const createHolds = ({
             // Taken before the read, so a change told during it asks the next read fresh rather than being cleared.
             const wantFresh = fresh;
             fresh = false;
-            const taken = await take(wantFresh);
+            const taken = await take(
+                wantFresh,
+                queue.some((waiter) => waiter.judged.verdict !== "run" && waiter.judged.host === true),
+            );
             for (const waiter of fairOrder(queue, (held) => held.request.group)) {
                 if (waiter.judged.verdict !== "run") {
                     waiter.judged = decide(waiter.request, taken);

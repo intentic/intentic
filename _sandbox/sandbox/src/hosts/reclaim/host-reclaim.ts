@@ -8,7 +8,7 @@ import type { MemoryReclaimRefusal, MemoryReclaimResult } from "@intentic/sandbo
 import type { Logger } from "pino";
 import type { PressureSnapshot } from "../../system/resources/cgroup.js";
 import { opt } from "../../opt.js";
-import type { HostSource } from "../../workload/resource-budget.js";
+import type { HostSource } from "../../workload/readings/room-readings.js";
 
 /* TARGETED CGROUP RECLAIM UNDER HOST PRESSURE (2026-11-26). When the host (the Windows PC this sandbox runs on) is
    under its low line, each sandbox reclaims from its own cgroup via `memory.reclaim` instead of waiting for the

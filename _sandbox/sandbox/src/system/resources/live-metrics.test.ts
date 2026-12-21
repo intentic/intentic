@@ -1,7 +1,8 @@
 import { WORKSPACE_ROOT } from "@intentic/constants";
 import { countedBytesOf } from "@intentic/constants/memory-room";
 import { DAEMON_OWNER, DETACHED_ENV, type DetachedKind, ONE_SHOT_OWNER, WORKLOAD_ENV } from "../../seams/workload-stamp.js";
-import { createResourceBudget, readMemoryReading, type ResourceBudget } from "../../workload/resource-budget.js";
+import { readMemoryReading } from "../../workload/readings/room-readings.js";
+import { createResourceBudget, type ResourceBudget } from "../../workload/resource-budget.js";
 import { readCgroup } from "./cgroup.js";
 import {
     createLiveMetrics,

@@ -350,7 +350,7 @@ const hostWait = (reading, { workload, attended, reservedBytes, size, costBytes 
     const diagnosis = attended ? undefined : hostShortOf(reading.host, costBytes ?? costBytesOf(workload, size), reservedBytes);
     return diagnosis === undefined
         ? undefined
-        : { verdict: "wait", needBytes: need, freeBytes: unreserved === undefined ? undefined : Math.max(0, unreserved - reservedBytes), reservedBytes, diagnosis };
+        : { verdict: "wait", needBytes: need, freeBytes: unreserved === undefined ? undefined : Math.max(0, unreserved - reservedBytes), reservedBytes, diagnosis, host: true };
 };
 
 // Why work nobody is waiting on should wait for the disk, or undefined while it need not (the `disk` clause).
