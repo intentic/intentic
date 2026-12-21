@@ -21,15 +21,11 @@ const dateline = (iso: string): string =>
         <section class="below-bar mx-auto max-w-3xl px-6 pb-12">
             <div class="eyebrow">Changelog</div>
             <h1 class="display mt-3 text-3xl font-semibold sm:text-4xl">What's new</h1>
-            <p class="mt-4 max-w-copy text-lg leading-relaxed text-muted">
-                Every release that changed something you'd notice, newest first. Releases that only moved things
-                around under the hood aren't listed: there are a lot of those, and none of them are news.
-            </p>
+            <p class="mt-4 max-w-copy text-lg leading-relaxed text-muted">Every release that changed something you'd notice, newest first.</p>
             <p class="mt-4 max-w-copy text-sm leading-relaxed text-subtle">
-                Every release, including the ones that aren't here, is on{" "}
-                <a href={githubReleasesUrl} class="underline hover:text-content" rel="noopener" target="_blank">GitHub</a>{" "}
-                with its full commit list and downloads. Read{" "}
-                <a href="/docs/updates/" class="underline hover:text-content">what we promise never breaks</a>.
+                <a href={githubReleasesUrl} class="underline hover:text-content" rel="noopener" target="_blank">Every release on GitHub</a>
+                {" · "}
+                <a href="/docs/updates/" class="underline hover:text-content">What we promise never breaks</a>
             </p>
         </section>
 

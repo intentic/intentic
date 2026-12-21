@@ -13,18 +13,20 @@ The [site kit](src/pages/kit/%5B...kit%5D.astro) shows current components and re
 
 ## Words
 
-[Copy budgets](src/lib/design/copy-budgets.ts) apply to the marketing kit. Each component checks its slots during rendering. A long string fails the render in development and the build for public pages. Shorten it or move secondary details into the linked page. Docs prose keeps its own reading measure, and so does a long-form page's head: a guide's question or a comparison's summary passes `prose` to `PageHero`, which sets it wider and does not count its words.
+Visitors read the heading and one tight sentence. They skip a second sentence and anything set small ([the text audit](../../docs/marketing/site-text-audit.md), 2026-12-21).
+
+[Copy budgets](src/lib/design/copy-budgets.ts) apply to the marketing kit. Each component checks its slots during rendering, in words and, for a lede, a line and a caption, in sentences. A long string or a second sentence fails the render in development and the build for public pages. Shorten it, draw it, or move it into a Tip or the linked page. Docs prose keeps its own reading measure, and so does a long-form page's head: a guide's question or a comparison's summary passes `prose` to `PageHero`, which sets it wider and does not count its words.
 
 | Slot | Ceiling (aim) | What it is |
 | --- | --- | --- |
 | eyebrow | 3 (2) | Names the band's subject. Never a sentence. |
 | heading | 10 (7) | The band's claim, at most two lines at display size. |
-| lede | 20 (14) | One sentence under the heading. |
+| lede | 16 (12), one sentence | The sentence under the heading. |
 | title | 4 (3) | A tile, node or step name. |
-| line | 12 (8) | The one line under a title. |
+| line | 12 (8), one sentence | The line under a title. |
 | label | 4 (2) | A stat's label, a chip, a node's mono sub-label. |
 | action | 4 (2) | A button or a link. Starts with a verb. |
-| caption | 14 (10) | The line under an exhibit. |
+| caption | 14 (10), one sentence | The line under an exhibit. |
 | tipTitle | 3 (2) | A Tip's heading. Same limit as the app's tooltip title. |
 | tipBody | 40 (25) | The detail the surface left out. |
 | tipRow | 2 (1) | The label of one of a Tip's label/value rows. |
@@ -32,6 +34,11 @@ The [site kit](src/pages/kit/%5B...kit%5D.astro) shows current components and re
 - Keep shared claims and product examples in `@intentic/site-content`. A term with a Tip counts toward its sentence. Labels include a stat's prefix, suffix or word value.
 - Use a measured value with a source when one is available. Start an action with a verb. A reader should be able to predict what pressing it does.
 - Put each explanation in one place. A Tip is optional. Do not repeat a visible sentence in an info button.
+- One home per fact. A price, a size or a pitch shown on its own page is linked from the others, not restated. A chip that would repeat on every row of a list says nothing.
+- No sentence under 14px. Small type is for labels of four words or fewer, figures and mono literals. A footnote either goes, becomes a Tip, or becomes a label.
+- Steps are a title and a line of eight words or fewer. The full procedure lives in the docs.
+- Search pages (comparisons, guides, facts) fold instead of cutting: secondary prose goes in a native `<details>`, which the HTML and the Markdown mirror keep.
+- Measure a page with `node _site/site/scripts/audit-words.mjs --origin=<dev server> --marketing --long`: the words it shows, how many are under 15px, and its blocks of more than one sentence.
 
 ## Grounds
 

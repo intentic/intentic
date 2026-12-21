@@ -2,31 +2,39 @@
 import BaseLayout from "../../layouts/BaseLayout.astro";
 import Footer from "../../components/Footer.astro";
 import Nav from "../../components/Nav.astro";
+import DeviceReach from "../../components/devices/DeviceReach.astro";
 import SetupSteps from "../../components/devices/SetupSteps.astro";
+import Point from "../../components/Point.astro";
 import PageHero from "../../components/content/PageHero.astro";
+import Tip from "../../components/kit/Tip.astro";
 
 /* INTENTIC DEVICE: the Android app that lets the agent in your sandbox work on your own phone. Where the Android
    phone card's install link and its QR code's fallback both lead. */
 
+const reach = [
+    { glyph: "screen", label: "Screen" },
+    { glyph: "mobile", label: "Apps you allow" },
+    { glyph: "folder", label: "Folders you pick" },
+    { glyph: "bell", label: "Notifications, if allowed" },
+] as const;
+
 const steps = [
-    {
-        title: "Add your phone in the sandbox",
-        body: "Open Capabilities, add an Android phone and choose what the agent may do there. A QR code appears.",
-    },
+    { title: "Add your phone in the sandbox", line: "In Capabilities, choose what the agent may do." },
     {
         title: "Install the app",
-        body: "Download the app below and open it. Android asks you to allow installs from your browser once; that is Android's own check for an app from outside a store.",
+        line: "Allow installs from your browser once.",
+        tip: {
+            title: "Android 13+",
+            body: "Before you turn on the app's accessibility service, open its info screen and choose Allow restricted settings. The app walks you through it.",
+        },
     },
-    {
-        title: "Scan the code",
-        body: "Point the phone's camera at the QR code. The app opens on its pairing screen, shows which sandbox it is joining, and asks you to confirm.",
-    },
+    { title: "Scan the code", line: "Use the phone's camera, then confirm the sandbox." },
 ];
 
 const promises = [
-    "The phone connects out to your sandbox. Nothing is opened on your network.",
-    "A notification shows whenever the agent is connected, and a Quick Settings tile pauses it.",
-    "The agent only works in the apps and folders you allow on the phone itself.",
+    "The phone connects out; nothing opens on your network.",
+    "A notification shows while the agent is connected.",
+    "A Quick Settings tile pauses the agent.",
     "Every action is listed in the app's activity log.",
 ];
 ---
@@ -39,40 +47,36 @@ const promises = [
             heading="Let your agent work on your phone"
             sub="Intentic Device connects your Android phone to your sandbox, the way a connected PC does."
         >
-            <p class="mt-4 max-w-copy text-base leading-relaxed text-muted">
-                The agent can see the screen, use the apps you allow, read the folders you pick and, if you let it, the notifications
-                where one-time codes arrive.
-            </p>
+            <DeviceReach items={[...reach]} class="mt-6" />
 
-            <div class="mt-8 flex flex-wrap items-center gap-4">
+            <div class="mt-8 flex flex-wrap items-center gap-x-4 gap-y-2">
                 <a href="/phone/apk" data-download-cta class="btn btn-primary">Download for Android</a>
-                <span class="text-xs text-subtle">Android 8 or newer · .apk, signed by intentic</span>
+                <span class="text-sm text-subtle">
+                    Android 8 or newer · signed .apk ·{" "}
+                    <Tip
+                        trigger="term"
+                        term="Why not Google Play?"
+                        title="Google Play"
+                        body="Tapping and typing in other apps uses Android's accessibility service, and Google Play does not allow an AI agent to act through it."
+                        where="/phone/ Google Play"
+                    />
+                </span>
             </div>
 
             <SetupSteps steps={steps} />
         </PageHero>
 
-        <section class="mx-auto max-w-(--shell-max) px-(--shell-gutter) pb-16">
-            <div class="max-w-5xl">
-                <div class="card p-6">
-                    <h2 class="text-lg font-semibold text-content">You stay in charge of the phone</h2>
-                    <ul class="mt-3 grid gap-x-10 gap-y-2 sm:grid-cols-2">
-                        {promises.map((promise) => <li class="max-w-copy text-sm text-muted">{promise}</li>)}
-                    </ul>
-                </div>
-            </div>
-        </section>
-
-        <section class="mx-auto max-w-(--shell-max) px-(--shell-gutter) pb-24">
-            <div class="max-w-5xl">
-                <h2 class="text-lg font-semibold text-content">Why it is not in Google Play</h2>
-                <p class="mt-3 max-w-copy text-sm text-muted">
-                    Tapping and typing in other apps uses Android's accessibility service, and Google Play does not allow an AI agent to act
-                    through it. So the full app is downloaded from here. Before turning on its accessibility service, Android 13 and later ask
-                    you to open the app's info screen and choose <strong class="text-content">Allow restricted settings</strong>; the app walks
-                    you through it.
-                </p>
-            </div>
+        <section class="mx-auto max-w-(--shell-max) px-(--shell-gutter) pb-24" aria-labelledby="in-charge">
+            <h2 id="in-charge" class="text-lg font-semibold text-content">You stay in charge of the phone</h2>
+            <ul class="mt-4 grid max-w-5xl gap-x-10 gap-y-2 md:grid-cols-2">
+                {
+                    promises.map((promise) => (
+                        <Point mark="lotus" class="text-base text-muted">
+                            {promise}
+                        </Point>
+                    ))
+                }
+            </ul>
         </section>
     </main>
     <Footer />

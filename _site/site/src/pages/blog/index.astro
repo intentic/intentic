@@ -7,6 +7,9 @@ import Nav from "../../components/Nav.astro";
 /* THE BLOG'S FRONT DOOR: every post, newest first, and nothing else. */
 
 const feedPath = "/blog/rss.xml";
+
+// The index shows each post's first sentence; the whole description stays the post's meta description and feed summary.
+const firstSentence = (text: string): string => text.split(/(?<=[.!?])\s+(?=\S)/u)[0] ?? text;
 ---
 
 <BaseLayout>
@@ -16,12 +19,10 @@ const feedPath = "/blog/rss.xml";
             <div class="below-bar relative mx-auto w-full max-w-3xl px-6 pb-14">
                 <p class="eyebrow">Writing</p>
                 <h1 class="display mt-3 text-3xl font-semibold sm:text-4xl">The intentic blog</h1>
-                <p class="mt-5 text-lg text-[var(--color-muted)]">
-                    What we have worked out about running a fleet of coding agents, and what we got wrong on the way. Releases live on the{" "}
-                    <a class="text-link hover:underline" href="/changelog/">changelog</a>.
-                </p>
-                <p class="mt-4 text-sm text-[var(--color-subtle)]">
+                <p class="mt-5 text-lg text-[var(--color-muted)]">What we worked out running a fleet of coding agents, and what we got wrong.</p>
+                <p class="mt-4 flex flex-wrap gap-x-4 text-sm">
                     <a class="text-link hover:underline" href={feedPath}>Subscribe by RSS</a>
+                    <a class="text-link hover:underline" href="/changelog/">Read the changelog</a>
                 </p>
             </div>
         </section>
@@ -33,14 +34,14 @@ const feedPath = "/blog/rss.xml";
                 ) : (
                     <ol class="not-prose flex list-none flex-col gap-px border-t border-[var(--color-line)] p-0">
                         {posts.map((post) => (
-                            <li class="border-b border-[var(--color-line)]">
-                                <a class="group block py-7 no-underline" href={blogHref(post.slug)}>
-                                    <time class="text-xs text-subtle" datetime={post.frontmatter.date}>
-                                        {formatPostDate(post.frontmatter.date)}
-                                    </time>
-                                    <h2 class="mt-2 text-2xl text-[var(--color-content)] group-hover:text-[var(--color-link)]">{post.frontmatter.title}</h2>
-                                    <p class="mt-2 text-[var(--color-muted)]">{post.frontmatter.description}</p>
-                                </a>
+                            <li class="group relative border-b border-[var(--color-line)] py-7">
+                                <time class="text-xs text-subtle" datetime={post.frontmatter.date}>
+                                    {formatPostDate(post.frontmatter.date)}
+                                </time>
+                                <h2 class="mt-2 text-2xl text-[var(--color-content)] group-hover:text-[var(--color-link)]">
+                                    <a class="no-underline after:absolute after:inset-0" href={blogHref(post.slug)}>{post.frontmatter.title}</a>
+                                </h2>
+                                <p class="mt-2 text-[var(--color-muted)]">{firstSentence(post.frontmatter.description)}</p>
                             </li>
                         ))}
                     </ol>

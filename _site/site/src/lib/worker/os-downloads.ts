@@ -50,8 +50,8 @@ export type OsManifest = z.infer<typeof osManifestSchema>;
 
 const OS_MANIFEST_KEY = "os/stable.json";
 const OS_LATEST_PATH = "/os/latest.json";
-/** Where a download link lands when there is nothing to hand over: the page's own Intentic OS section. */
-export const OS_FALLBACK_PATH = "/download/#os";
+/** Where a download link lands when there is nothing to hand over: the installer on /os/. */
+export const OS_FALLBACK_PATH = "/os/#installer";
 const MANIFEST_TTL_MS = 5 * 60 * 1000;
 
 const FILE_PATH = /^\/os\/(?<version>\d+\.\d+\.\d+)\/(?<file>[A-Za-z0-9][A-Za-z0-9._-]*)$/u;

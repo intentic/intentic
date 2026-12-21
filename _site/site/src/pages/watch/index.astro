@@ -2,32 +2,50 @@
 import BaseLayout from "../../layouts/BaseLayout.astro";
 import Footer from "../../components/Footer.astro";
 import Nav from "../../components/Nav.astro";
+import DeviceReach from "../../components/devices/DeviceReach.astro";
 import SetupSteps from "../../components/devices/SetupSteps.astro";
+import DocsCodeBlock from "../../components/docs/DocsCodeBlock.astro";
+import Bullet from "../../components/Bullet.astro";
+import Point from "../../components/Point.astro";
 import PageHero from "../../components/content/PageHero.astro";
 
 /* INTENTIC DEVICE ON WEAR OS: the same app as /phone/, on a watch. Where the Wear OS watch card's install link and its
    QR code's fallback both lead. A watch has no browser and no camera, so the page leads with the two things that are
    different: how the app gets onto the watch, and how the pairing code reaches it. */
 
-const steps = [
-    {
-        title: "Add your watch in the sandbox",
-        body: "Open Capabilities, add a Wear OS watch and choose what the agent may do there. A QR code appears.",
+const reach = [
+    { glyph: "screen", label: "Screen" },
+    { glyph: "list-check", label: "Tiles" },
+    { glyph: "mobile", label: "Apps you allow" },
+] as const;
+
+const notHandedOver = {
+    glyph: "eye-slash",
+    label: "No files or notifications",
+    tip: {
+        title: "Wear OS limits",
+        body: "Wear OS has no folder picker and no notification access. Codes and messages arrive on your phone anyway: connect the phone too if the agent needs them.",
     },
+} as const;
+
+const steps = [
+    { title: "Add your watch in the sandbox", line: "In Capabilities, choose what the agent may do." },
     {
         title: "Put the app on the watch",
-        body: "A watch has no browser. Turn on wireless debugging on the watch and install the app from a computer, or let your agent do it through a computer you connected to your sandbox.",
+        line: "A watch has no browser: install it from a computer.",
+        link: { label: "How to install it", href: "#install" },
     },
-    {
-        title: "Scan the code with your phone",
-        body: "A watch has no camera. Scan the code with the phone the watch is paired with: Intentic Device on the phone sends it to the watch, which shows the sandbox and asks you to confirm.",
-    },
+    { title: "Scan the code with your phone", line: "The phone's app sends it on; confirm on the watch." },
 ];
 
+const adb = `adb pair <ip>:<port> <code>
+adb connect <ip>:<port>
+adb install intentic-device.apk`;
+
 const promises = [
-    "The watch connects out to your sandbox. Nothing is opened on your network.",
-    "An icon on the watch face shows whenever the agent is connected, and a tile beside it pauses the agent.",
-    "The agent only works in the apps you allow on the watch itself.",
+    "The watch connects out; nothing opens on your network.",
+    "An icon on the watch face shows while it's connected.",
+    "A tile beside it pauses the agent.",
     "Every action is listed in the app's activity log.",
 ];
 ---
@@ -40,67 +58,123 @@ const promises = [
             heading="Let your agent work on your watch"
             sub="Intentic Device connects your Wear OS watch to your sandbox, the way it connects a phone."
         >
-            <p class="mt-4 max-w-copy text-base leading-relaxed text-muted">
-                The agent can see the watch's screen, read its tiles and use the apps you allow: useful when you build a watch app, or
-                when something lives only on your wrist.
-            </p>
+            <DeviceReach items={[...reach]} quiet={{ ...notHandedOver }} class="mt-6" />
 
-            <div class="mt-8 flex flex-wrap items-center gap-4">
+            <div class="mt-8 flex flex-wrap items-center gap-x-4 gap-y-2">
                 <a href="/watch/apk" data-download-cta class="btn btn-primary">Download the APK</a>
-                <span class="text-xs text-subtle">Wear OS 3 or newer · the same .apk as the phone app, signed by intentic</span>
+                <span class="text-sm text-subtle">Wear OS 3 or newer · the phone app's .apk</span>
             </div>
 
             <SetupSteps steps={steps} />
         </PageHero>
 
-        <section class="mx-auto max-w-(--shell-max) px-(--shell-gutter) pb-16">
-            <div class="max-w-5xl">
-                <h2 class="text-lg font-semibold text-content">Installing it from a computer</h2>
-                <ol class="mt-3 flex max-w-copy list-decimal flex-col gap-2 pl-5 text-sm text-muted">
-                    <li>
-                        On the watch, open Settings, then System, then About, then Versions, and tap Build number seven times. Developer options
-                        appear under Settings.
+        {/* How step 2 is done: real instructions, folded so they do not outweigh the three steps. Step 2's link opens it. */}
+        <section class="mx-auto max-w-(--shell-max) px-(--shell-gutter) pb-14">
+            <details id="install" class="faq-item install scroll-mt-28">
+                <summary>
+                    <Bullet><span class="faq-chevron" aria-hidden="true" /></Bullet>
+                    <h2 class="text-lg font-semibold text-content">Install it from a computer</h2>
+                </summary>
+                <ol class="mt-4 max-w-3xl list-none space-y-4 p-0">
+                    <li class="flex gap-4">
+                        <span class="step-plate">1</span>
+                        <p class="text-base text-muted">On the watch, tap Settings › System › About › Versions › Build number seven times.</p>
                     </li>
-                    <li>
-                        In Developer options turn on <strong class="text-content">ADB debugging</strong> and
-                        <strong class="text-content">Wireless debugging</strong>, then choose <strong class="text-content">Pair new device</strong>.
-                        The watch and the computer have to be on the same Wi-Fi network. Keep the watch on its charger with Wi-Fi on: a watch turns
-                        Wi-Fi off to save its battery.
+                    <li class="flex gap-4">
+                        <span class="step-plate">2</span>
+                        <p class="text-base text-muted">
+                            In Developer options, turn on <strong class="text-content">ADB debugging</strong>{" and "}
+                            <strong class="text-content">Wireless debugging</strong>, then choose <strong class="text-content">Pair new device</strong>.
+                        </p>
                     </li>
-                    <li>
-                        On the computer, with Android's platform tools installed: <code>adb pair &lt;ip&gt;:&lt;port&gt; &lt;code&gt;</code> with what
-                        the watch shows, then <code>adb connect &lt;ip&gt;:&lt;port&gt;</code> and
-                        <code>adb install intentic-device.apk</code>.
+                    <li class="flex gap-4">
+                        <span class="step-plate">3</span>
+                        <p class="text-base text-muted">Keep the watch on its charger, on the same Wi-Fi as the computer.</p>
+                    </li>
+                    <li class="flex gap-4">
+                        <span class="step-plate">4</span>
+                        <div class="min-w-0 flex-1">
+                            <p class="text-base text-muted">With Android's platform tools, run these with what the watch shows:</p>
+                            <DocsCodeBlock code={adb} lang="bash" />
+                        </div>
+                    </li>
+                    <li class="flex gap-4">
+                        <span class="step-plate">5</span>
+                        <p class="text-base text-muted">To let the agent tap and type, turn on the app's service under Settings › Accessibility.</p>
                     </li>
                 </ol>
-                <p class="mt-3 max-w-copy text-sm text-muted">
-                    If that computer is connected to your sandbox, your agent can do the installing for you once the watch is paired with the
-                    computer for wireless debugging: ask it to install Intentic Device on your watch.
-                </p>
-            </div>
+                <p class="mt-6 max-w-3xl text-base text-muted">With that computer connected to your sandbox, your agent can run these for you.</p>
+            </details>
         </section>
 
-        <section class="mx-auto max-w-(--shell-max) px-(--shell-gutter) pb-16">
-            <div class="max-w-5xl">
-                <div class="card p-6">
-                    <h2 class="text-lg font-semibold text-content">You stay in charge of the watch</h2>
-                    <ul class="mt-3 grid gap-x-10 gap-y-2 sm:grid-cols-2">
-                        {promises.map((promise) => <li class="max-w-copy text-sm text-muted">{promise}</li>)}
-                    </ul>
-                </div>
-            </div>
-        </section>
-
-        <section class="mx-auto max-w-(--shell-max) px-(--shell-gutter) pb-24">
-            <div class="max-w-5xl">
-                <h2 class="text-lg font-semibold text-content">What a watch does not hand over</h2>
-                <p class="mt-3 max-w-copy text-sm text-muted">
-                    Wear OS has no folder picker and no screen for notification access, so on a watch the agent reads no files and no
-                    notifications. Codes and messages arrive on your phone anyway: connect the phone too if the agent needs them. Tapping and
-                    typing on the watch uses its accessibility service, which you switch on in the watch's Settings, under Accessibility.
-                </p>
-            </div>
+        <section class="mx-auto max-w-(--shell-max) px-(--shell-gutter) pb-24" aria-labelledby="in-charge">
+            <h2 id="in-charge" class="text-lg font-semibold text-content">You stay in charge of the watch</h2>
+            <ul class="mt-4 grid max-w-5xl gap-x-10 gap-y-2 md:grid-cols-2">
+                {
+                    promises.map((promise) => (
+                        <Point mark="lotus" class="text-base text-muted">
+                            {promise}
+                        </Point>
+                    ))
+                }
+            </ul>
         </section>
     </main>
     <Footer />
 </BaseLayout>
+
+<script>
+    // A link to #install opens the folded instructions before the page scrolls to them.
+    const openInstall = (): void => {
+        const install = document.getElementById("install");
+        if (install instanceof HTMLDetailsElement && window.location.hash === "#install") {
+            install.open = true;
+        }
+    };
+    openInstall();
+    window.addEventListener("hashchange", openInstall);
+    for (const link of document.querySelectorAll<HTMLAnchorElement>('a[href="#install"]')) {
+        link.addEventListener("click", () => {
+            const install = document.getElementById("install");
+            if (install instanceof HTMLDetailsElement) {
+                install.open = true;
+            }
+        });
+    }
+</script>
+
+<style>
+    .install summary {
+        display: flex;
+        align-items: flex-start;
+        gap: 0.85rem;
+        cursor: pointer;
+        list-style: none;
+        padding: 0.25rem 0;
+        /* The chevron's box is one line of the heading's own size. */
+        font-size: 1.125rem;
+        line-height: calc(1.75 / 1.125);
+    }
+    .install summary:hover h2 {
+        color: var(--color-gold-bright);
+    }
+    .install[open] summary {
+        margin-bottom: 0.5rem;
+    }
+    /* A step's number on the app's tile plate, as SetupSteps and NumberedSteps draw it. */
+    .step-plate {
+        display: flex;
+        flex: none;
+        align-items: center;
+        justify-content: center;
+        width: 1.75rem;
+        height: 1.75rem;
+        border-radius: var(--radius-md);
+        background-image: var(--ui-plate);
+        box-shadow: var(--ui-plate-shadow);
+        font-size: 0.875rem;
+        font-weight: var(--font-weight-semibold);
+        font-variant-numeric: tabular-nums;
+        color: var(--role-niche-ink);
+    }
+</style>

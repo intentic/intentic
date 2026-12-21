@@ -14,7 +14,7 @@ interface Door {
 }
 
 const doors: Door[] = [
-    { glyph: "desktop", title: "Desktop app", sub: "Click Run on this computer" },
+    { glyph: "desktop", title: "Desktop app", sub: "Press Run" },
     { glyph: "command", title: "One-line install", sub: "Paste one command", href: "/docs/quickstart/" },
 ];
 
@@ -46,7 +46,7 @@ const appHost = new URL(APP_URL).host;
         <span class="node-glyph" set:html={glyphSvg("sandbox", "h-6 w-6")} />
         <div class="min-w-0">
             <p class="font-sans text-lg leading-snug text-content">The same sandbox</p>
-            <p class="text-xs text-muted">Same script, same Docker containers, same private connection</p>
+            <p class="text-xs text-muted">Same containers, same connection</p>
         </div>
     </div>
 

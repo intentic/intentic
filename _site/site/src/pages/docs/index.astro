@@ -1,4 +1,5 @@
 ---
+import { developersPages } from "@intentic/site-content/developers";
 import { docsHref, docsSections } from "@intentic/site-content/docs";
 import ArchitectureFigure from "../../components/figures/ArchitectureFigure.astro";
 import DocsLayout from "../../components/docs/DocsLayout.astro";
@@ -58,38 +59,29 @@ const contentsOf = (label: string): string[] => {
 <DocsLayout
     pageId=""
     heading="Overview"
-    lead="intentic runs coding agents in a sandbox on hardware you choose. These docs cover setup, connections and everyday use."
+    lead="intentic runs coding agents in a sandbox on hardware you choose."
 >
     <h2>The mental model</h2>
-    <p>
-        An intentic <strong>sandbox is a Docker container that runs on hardware you choose.</strong> It holds the agent, code, tools,
-        credentials and instructions needed for a job. You control it from a browser, but the work continues inside the container when the
-        browser closes.
-    </p>
+    <p>An intentic <strong>sandbox is a Docker container on hardware you choose</strong>, and its work goes on after you close the browser.</p>
     {/* Keep the product overview before its explanatory prose. */}
     <div class="docs-embed my-8">
         <ArchitectureFigure />
     </div>
-    <p>The sandbox stores your work. The platform API and ingress have different jobs:</p>
+    <p>Three parts, and only the sandbox stores your work:</p>
     <ul>
-        <li><strong>The platform API</strong> handles your account and the sandbox's URL. It does not relay ordinary agent turns or connect to the daemon.</li>
-        <li>
-            <strong>The ingress</strong> carries browser requests to the sandbox. TLS ends there, so it can read request contents in memory while routing them; it stores no traffic.
-        </li>
-        <li>
-            <strong>Your sandbox</strong> runs the agent and stores its repositories, credentials and tools. A browser on the same machine can use its local address to skip ingress.
-        </li>
+        <li><strong>The platform API</strong> handles your account and the sandbox's URL, and neither relays ordinary agent turns nor connects to the daemon.</li>
+        <li><strong>The ingress</strong> carries browser requests to the sandbox and ends TLS, so it can read them in memory, but stores no traffic.</li>
+        <li><strong>Your sandbox</strong> runs the agent and stores its repositories, credentials and tools; on the same machine, its local address skips the ingress.</li>
     </ul>
     <p>
-        <a href="/docs/big-picture/">The big picture</a> draws the whole of it for one person: the screens you sign in from, your account, a
-        sandbox for each part of your life, and what each one reaches. <a href="/docs/worksite/">The worksite</a> puts the four words the
-        rest of these docs spend (machine, sandbox, role, project) into one picture. <a href="/docs/architecture/">Architecture</a> is the same thing as a system map. Or bring one up now.
+        <a href="/docs/big-picture/">The big picture</a> draws this for one person, <a href="/docs/worksite/">The worksite</a> for one machine{" "}
+        and <a href="/docs/architecture/">Architecture</a> as a system map.
     </p>
 
     <h2>Get one running</h2>
     <p>
-        First, <a href="/docs/quickstart/#setup-code">sign in to get a setup command with your code already included</a>. Every setup method
-        creates the same Docker container and volumes. The only difference is whether the desktop app, Docker Compose or you run the commands.
+        <a href="/docs/quickstart/#setup-code">Sign in for a setup command with your code in it</a>; every route below creates the same Docker
+        container and volumes.
     </p>
     <table>
         <thead>
@@ -113,11 +105,7 @@ const contentsOf = (label: string): string[] => {
             }
         </tbody>
     </table>
-    <p>
-        <a href="/docs/quickstart/">Quickstart</a> explains all four methods with commands you can copy. <a href="/docs/docker/">Docker setup</a>
-        explains what each method creates, where your data lives and how to update or remove it. To use the installer now, go to the{" "}
-        <a href="/download/">download page</a>.
-    </p>
+    <p><a href="/docs/docker/">Docker setup</a> covers what each route creates, where your data lives and how to update or remove it.</p>
 
     <h2>What's in a sandbox</h2>
     <p>Everything an agent needs to do real work lives in the sandbox:</p>
@@ -130,9 +118,6 @@ const contentsOf = (label: string): string[] => {
     </ul>
 
     <h2>Find your way</h2>
-    <p>
-        These docs are grouped by four tasks. Use the list on the left for individual pages, or choose the group that matches your task below.
-    </p>
     <div class="docs-embed mt-6 flex flex-col gap-3">
         {
             docsSections.map((section) => (
@@ -157,12 +142,8 @@ const contentsOf = (label: string): string[] => {
                 <span class="text-sm font-semibold text-content transition-colors group-hover:text-link">Building on it →</span>
                 <span class="text-sm text-muted">"I want to extend it, or drive it from my own code."</span>
             </div>
-            <p class="mt-2 text-xs leading-relaxed text-subtle">
-                Developer documentation for building and publishing extensions, writing a manifest and using the host or sandbox API.
-            </p>
+            <p class="mt-2 text-xs leading-relaxed text-subtle">{developersPages.map((page) => page.title).join(` · `)}</p>
         </a>
     </div>
-    <p class="mt-6">
-        Looking for one specific thing? Press <kbd>/</kbd> anywhere in the documentation to search every page of both books at once.
-    </p>
+    <p class="mt-6">Press <kbd>/</kbd> anywhere in the docs to search every page of both books.</p>
 </DocsLayout>

@@ -265,22 +265,12 @@
     padding: 1.9rem;
 }
 .home .compare-head {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: 0.25rem 0.85rem;
-}
-.home .compare-head h3 {
     margin: 0;
     font-size: 1.25rem;
     color: var(--color-content);
 }
-.home .compare-chat .compare-head h3 {
+.home .compare-chat .compare-head {
     color: var(--color-muted);
-}
-.home .compare-head span {
-    font-size: 0.8125rem;
-    color: var(--color-subtle);
 }
 .home .compare ul {
     margin: 1.4rem 0 0;
@@ -298,27 +288,10 @@
 .home .compare-chat li {
     color: var(--color-muted);
 }
-.home .compare-missing {
-    margin: 1.4rem 0 0;
-    border-top: 1px solid var(--color-line);
-    padding-top: 1.3rem;
-    font-size: 0.9375rem;
-    color: var(--color-subtle);
-}
 .home .compare-foot {
     display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 0.75rem 2rem;
+    justify-content: flex-end;
     margin-top: 1.5rem;
-}
-.home .compare-foot p {
-    margin: 0;
-    max-width: 60ch;
-    font-size: 0.8125rem;
-    line-height: 1.65;
-    color: var(--color-subtle);
 }
 .home .compare-foot a {
     font-size: 0.9375rem;
@@ -332,6 +305,8 @@
 /* Getting started spans the browser and machine stages. */
 .home .flow {
     display: grid;
+    /* One shrinkable column on a phone: the command's <pre> scrolls inside itself instead of widening the band. */
+    grid-template-columns: minmax(0, 1fr);
     gap: 2.5rem;
     margin-top: 3rem;
 }
@@ -441,11 +416,6 @@
 .home .prompt {
     color: var(--color-primary-500);
 }
-.home .command-note {
-    margin: 0.9rem 0 0;
-    font-size: 0.8125rem;
-    color: var(--color-subtle);
-}
 /* 8 · FAQ THREE REGISTERS SIDE BY SIDE, rather than three stacked down one column. */
 .home .faq {
     display: grid;
@@ -464,21 +434,10 @@
 }
 /* A rubric is a heading with its gloss under it, not a heading with a sentence run on beside it. */
 .home .faq-group-head {
-    padding-bottom: 0.7rem;
-}
-.home .faq-group-head p {
-    margin-top: 0.35rem;
-    line-height: 1.55;
-}
-.home .faq-group-head h3 {
     margin: 0;
+    padding-bottom: 0.7rem;
     font-size: 1.0625rem;
     color: var(--color-content);
-}
-.home .faq-group-head p {
-    margin: 0;
-    font-size: 0.8125rem;
-    color: var(--color-subtle);
 }
 /* The closing band returns the plate at the artwork's foot. */
 .home .final {

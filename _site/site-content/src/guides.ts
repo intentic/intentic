@@ -14,7 +14,7 @@ const PUBLISHED_OCTOBER = "2026-10-06";
 export const guidesIndex = {
     eyebrow: "Guides",
     heading: "Straight answers about running AI coding agents",
-    sub: "What people ask before they know intentic exists. Each guide opens with a direct answer, weighs the approaches on the table, and says which one to actually pick.",
+    sub: "Direct answers to what people ask before they know intentic exists.",
     meta: {
         title: "Guides · Running AI coding agents",
         description:
@@ -28,7 +28,7 @@ export const guidePages: GuidePage[] = [
         slug: "run-multiple-coding-agents-in-parallel",
         question: "Can several AI coding agents work on the same repository at once?",
         navLabel: "Agents in parallel",
-        blurb: "Give each agent its own checkout so they cannot edit the same file, then pick how much isolation the work needs.",
+        blurb: "Give each agent its own checkout, then pick how much isolation the work needs.",
         answer: "Give every agent its own checkout, so two can never edit the same file at once. Git worktrees do this on one machine for free. Containers go further, giving each agent its own processes, ports and installed tools. Then run each on its own branch and merge one at a time, reviewing each.",
         facts: [
             "The failure mode is shared state, not model quality: two agents in one working tree overwrite each other's edits and produce a build that neither of them broke.",
@@ -161,7 +161,7 @@ export const guidePages: GuidePage[] = [
         slug: "keep-a-coding-agent-running-after-you-close-your-laptop",
         question: "Will a coding agent keep working after you close your laptop?",
         navLabel: "Agents that persist",
-        blurb: "Move the agent off the thing that sleeps. A detached session survives a disconnect; only another machine survives a lid close.",
+        blurb: "Move the agent off the thing that sleeps: only another machine survives a lid close.",
         answer: "Run the agent somewhere that does not sleep. A multiplexer such as tmux keeps it alive when your SSH connection drops, but not when the machine suspends. To survive a closed laptop the agent has to be on a machine that stays awake: a desktop, a home server, a VPS. Everything else is a workaround.",
         facts: [
             "Closing a laptop lid suspends the CPU by default on macOS, Windows and most Linux desktops, which stops the agent process wherever it is running locally.",
@@ -274,7 +274,7 @@ export const guidePages: GuidePage[] = [
         slug: "give-an-ai-agent-database-and-api-access-safely",
         question: "Should an AI coding agent ever hold your database password?",
         navLabel: "Credentials for agents",
-        blurb: "Keep the secret out of the conversation. The agent should operate a tool that holds the credential, never read the credential itself.",
+        blurb: "Let the agent operate a tool that holds the credential, never read the credential itself.",
         answer: "Keep the credential out of the model's context. The agent should run a tool that already holds the secret, not be told the secret and asked to use it. That means a secret store the process reads, credentials scoped to the narrowest rights the job needs, and separate keys per task.",
         facts: [
             "Anything in the model's context can be repeated in its output, quoted into a log, or included in a message to another service. A pasted key is a disclosed key.",
@@ -397,7 +397,7 @@ export const guidePages: GuidePage[] = [
         slug: "review-ai-generated-code-changes",
         question: "Is an AI agent's summary of its own diff enough to merge on?",
         navLabel: "Reviewing agent work",
-        blurb: "Read the diff, not the summary. Make the agent's work land somewhere that requires a decision to merge.",
+        blurb: "Read the diff, not the summary, and land the work where merging needs a decision.",
         answer: "Make the agent's work land somewhere that cannot merge itself, then read the diff rather than the agent's description of it. That means a branch per agent, every hunk reviewed before merge, and tests on the branch. The summary is a claim about the change; the diff is the change.",
         facts: [
             "An agent's summary and its diff can disagree, without dishonesty, because the summary is generated from intent rather than from the final state of the files.",
@@ -619,7 +619,7 @@ export const guidePages: GuidePage[] = [
         slug: "run-claude-code-in-a-docker-sandbox",
         question: "How do you run Claude Code in a Docker sandbox?",
         navLabel: "Claude Code in Docker",
-        blurb: "The container becomes the permission boundary. Decide what it can see, reach and hold before you turn the prompts off.",
+        blurb: "Decide what the container can see, reach and hold before you turn the prompts off.",
         answer: "Run Claude Code in a container that sees only the repository you mount, holds only the credentials the task needs, and can reach only the hosts you allow. The container then becomes the boundary, which is what makes --dangerously-skip-permissions reasonable. Anthropic publishes a reference devcontainer with a default-deny firewall; Docker Sandboxes and managed workspaces package the same idea.",
         facts: [
             "Anthropic's docs say to run --dangerously-skip-permissions sessions only inside a container, a VM or its sandbox runtime. The CLI refuses the flag when it runs as root.",
@@ -764,7 +764,7 @@ export const guidePages: GuidePage[] = [
         slug: "self-hosted-alternative-to-claude-code-on-the-web",
         question: "Is there a self-hosted alternative to Claude Code on the web or Codex cloud?",
         navLabel: "Self-hosted web agents",
-        blurb: "Keep the agent and the checkout on a machine you run, then add a way in from the browser. Uptime becomes your job.",
+        blurb: "Run the agent on your own machine, reach it from a browser, and own the uptime.",
         answer: "Yes. Run the same agent CLI on a machine you control and add a way to reach it: SSH and tmux, Anthropic's Remote Control, an open-source web UI, or a self-hosted workspace. The checkout and credentials stay on your hardware, and turns still use your subscription. What you take on is the part the cloud products sell: a machine that stays on, and its environment.",
         facts: [
             "Claude Code on the web runs each session in an Anthropic-managed VM on Pro, Max, Team and eligible Enterprise seats, with no separate compute charge; sessions share your plan's rate limits. Codex cloud runs each task in a VM on OpenAI's side and is listed from ChatGPT Plus up.",
@@ -898,7 +898,7 @@ export const guidePages: GuidePage[] = [
         slug: "self-hosted-background-coding-agents",
         question: "How do you run coding agents in the background on your own hardware?",
         navLabel: "Background agents",
-        blurb: "Decide what wakes the agent, where it runs, and where its work lands. Choosing the model is the easy part.",
+        blurb: "Decide what wakes the agent, where it runs, and where its work lands.",
         answer: "Put the agent on a machine that stays on, give it a trigger (a schedule, a webhook or an event), run each job in a fresh checkout or container, and have every run end as a branch you review rather than a merge. Cap what each run may spend before the first one fires, because nobody is watching when it does.",
         facts: [
             "A background agent is the same CLI run without a terminal. Claude Code's claude -p and Codex's codex exec take a task, work, print the result and exit, which is what a scheduler or a webhook handler needs.",
@@ -1041,7 +1041,7 @@ export const guidePages: GuidePage[] = [
         slug: "best-tools-for-running-parallel-coding-agents",
         question: "Which tools actually help you run coding agents in parallel?",
         navLabel: "Parallel agent tools",
-        blurb: "Ten options, from plain worktrees to cloud agents, checked against each tool's own site in October 2026, with what each is best for and where it stops.",
+        blurb: "Ten options, from plain worktrees to cloud agents, checked against each tool's site in October 2026.",
         answer: "Choose by isolation first and interface second. Worktree tools such as Claude Squad, Conductor, Superset, Sculptor and Nimbalyst keep agents out of each other's files. Docker Sandboxes and intentic also separate processes, ports and credentials. Codex cloud, Claude Code on the web and Devin run on the vendor's machines. Plain git worktrees and tmux are still a valid answer.",
         facts: [
             "This roundup is as of October 2026, checked against each tool's own website, docs or repository. The category moves monthly: Windsurf is now called Devin Desktop, Docker Sandboxes moved to a standalone sbx command, and the company behind Vibe Kanban shut down in April 2026.",

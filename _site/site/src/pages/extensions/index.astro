@@ -9,7 +9,9 @@ import PageHero from "../../components/content/PageHero.astro";
 import ExtensionShape from "../../components/figures/developers/ExtensionShape.astro";
 import Lifecycle from "../../components/figures/developers/Lifecycle.astro";
 import NumberedSteps from "../../components/content/NumberedSteps.astro";
+import Tip from "../../components/kit/Tip.astro";
 import type { RegistryEntry } from "@intentic/registry";
+import { cardLine } from "../../lib/extensions/card-line";
 import { loadGallery, markArtUrl, markInitials, markLogoUrl, sourceHref } from "../../lib/registry";
 
 /* Extension gallery renders the official registry. */
@@ -19,17 +21,26 @@ const { entries, scannedAt, stale } = await loadGallery();
 const verified = entries.filter((entry) => entry.trust === "verified");
 const listed = entries.filter((entry) => entry.trust !== "verified");
 
+// Each group names how far its listings were checked; the sentence that says how is its Tip.
 const groups = [
     {
         key: "verified",
         heading: "Verified",
-        blurb: "Automated checks and an AI agent's code review passed. Someone from intentic also read the source at the listed commit.",
+        label: "Read by a person",
+        tip: {
+            title: "How it's checked",
+            body: "Automated checks and an AI agent's code review passed. Someone from intentic also read the source at the listed commit.",
+        },
         entries: verified,
     },
     {
         key: "listed",
         heading: "Everything the community has published",
-        blurb: "Automated checks and an AI agent's code review passed for the listed commit. It has not been reviewed by a person at intentic.",
+        label: "Automated and AI review",
+        tip: {
+            title: "How it's checked",
+            body: "Automated checks and an AI agent's code review passed for the listed commit. It has not been reviewed by a person at intentic.",
+        },
         entries: listed,
     },
 ].filter((group) => group.entries.length > 0);
@@ -42,13 +53,11 @@ const loadsProblem = (entry: RegistryEntry): string | undefined => {
 };
 const loadsOk = (entry: RegistryEntry): boolean => entry.checks !== undefined && loadsProblem(entry) === undefined;
 
-// Scanned notes stay one string so template whitespace cannot alter them.
+// A label, not a sentence: when the star counts were read, and whether from the vendored copy (the registry was down).
 const scannedNote =
     scannedAt === undefined
         ? undefined
-        : `Star counts last read ${new Date(scannedAt).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })}${
-              stale ? ", from a vendored snapshot, because the registry was unreachable at build time" : ""
-          }.`;
+        : `★ read ${new Date(scannedAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}${stale ? " (snapshot)" : ""}`;
 
 
 const publishSteps = [
@@ -64,7 +73,7 @@ const publishSteps = [
 >
     <Nav />
     <main class="flex-1">
-        <PageHero eyebrow="Extensions" heading="Add tools and views to intentic." sub="Extensions can add pages, panels, file viewers, connections and automations. Even built-in features use the same extension system.">
+        <PageHero eyebrow="Extensions" heading="Add tools and views to intentic." sub="Extensions add pages, panels, file viewers, connections and automations.">
             <div class="mt-7 flex flex-wrap gap-3">
                 <a class="btn btn-primary" href={developersHref("build")}>Build one</a>
                 <a class="btn btn-secondary" href={developersHref("publish")}>Get listed</a>
@@ -87,11 +96,15 @@ const publishSteps = [
             }
 
             {
-                groups.map((group) => (
+                groups.map((group, at) => (
                     <section>
                         <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
                             <h2 class="text-lg font-semibold tracking-tight text-content">{group.heading}</h2>
-                            <p class="text-xs text-subtle">{group.blurb}</p>
+                            <p class="flex items-baseline gap-1 text-xs text-subtle">
+                                {group.label}
+                                <Tip {...group.tip} where={`/extensions/ ${group.key}`} />
+                            </p>
+                            {at === 0 && scannedNote && <p class="ml-auto text-2xs text-subtle">{scannedNote}</p>}
                         </div>
                         <div class="mt-6 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
                             {group.entries.map((entry) => (
@@ -124,7 +137,12 @@ const publishSteps = [
                                             {entry.stars !== undefined && <span class="ml-auto shrink-0 text-2xs text-subtle">★ {entry.stars}</span>}
                                         </div>
                                     </div>
-                                    {entry.description && <p class="text-sm leading-relaxed text-muted">{entry.description}</p>}
+                                    {/* The line says what it does; the whole description is on its source page, linked below. */}
+                                    {entry.description && (
+                                        <p class="line-clamp-2 text-sm leading-relaxed text-muted" title={entry.description}>
+                                            {cardLine(entry.description, entry.name)}
+                                        </p>
+                                    )}
                                     <div class="mt-auto flex flex-wrap items-center gap-x-3 gap-y-1 pt-1 text-2xs">
                                         {loadsOk(entry) && (
                                             <span class="text-success" title="Nightly scan">
@@ -162,7 +180,6 @@ const publishSteps = [
                 <div class="mt-4">
                     <ExtensionShape />
                 </div>
-                {scannedNote && <p class="mt-6 text-2xs text-subtle">{scannedNote}</p>}
             </section>
 
             <section aria-labelledby="lifecycle-heading">
@@ -182,10 +199,7 @@ const publishSteps = [
         <section class="border-t band-rule">
             <div class="mx-auto max-w-(--shell-max) px-6 py-14 text-center">
                 <h2 class="text-xl font-semibold tracking-tight text-content">Extend it yourself.</h2>
-                <p class="mx-auto mt-3 max-w-copy text-sm leading-relaxed text-muted">
-                    The first-party views ship against the same public API a third-party bundle uses. Nothing here is a privileged path you can't
-                    take.
-                </p>
+                <p class="mx-auto mt-3 max-w-copy text-base leading-relaxed text-muted">First-party views use the same public API yours would.</p>
                 <div class="mt-6 flex flex-wrap justify-center gap-3">
                     <a class="btn btn-primary" href={developersHref("build")}>Build an extension</a>
                     <a class="btn btn-secondary" href={APP_URL}>Open the app</a>

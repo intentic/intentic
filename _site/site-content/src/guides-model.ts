@@ -46,9 +46,9 @@ export interface GuidePage {
     question: string;
     /** Nav and card label: the question, shortened, still a question. */
     navLabel: string;
-    /** One line of scent in listings. */
+    /** One sentence of scent: the card's line on /guides/, and the sentence shown under the h1 with `answer` folded under it. */
     blurb: string;
-    /** Under 70 words, stands alone, names the mechanism; rendered under the h1 and reused as the meta description. */
+    /** Under 70 words, stands alone, names the mechanism; folded under `blurb` beneath the h1, and kept whole in the HTML. */
     answer: string;
     /** Checkable specifics: the things a reader or a model can be right about after reading. */
     facts: string[];

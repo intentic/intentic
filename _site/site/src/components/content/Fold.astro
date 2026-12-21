@@ -1,0 +1,84 @@
+---
+/* A FOLD (DESIGN.md, "Detail on demand"): one sentence at rest, the rest of its paragraph a press away. A native
+   disclosure whose summary IS the sentence a visitor reads, so a long-form page (a comparison, a guide, /facts/) keeps
+   its full text in the HTML for search, AI readers and the Markdown mirror, which prints the summary in bold and the
+   rest after it. The chevron is FaqList's, closing the sentence's last word, so the sentence keeps its column's left
+   edge under a heading; it turns down as the fold opens.
+     text            a paragraph: its first sentence shows and the rest folds. One sentence draws a plain paragraph.
+     summary + slot  the sentence at rest, and whatever folds under it.
+   `summaryClass` and `bodyClass` set the two halves' size and ink; the fold sets neither. */
+interface Props {
+    text?: string;
+    summary?: string;
+    id?: string;
+    summaryClass?: string;
+    bodyClass?: string;
+    class?: string;
+}
+
+const { text, summary, id, summaryClass, bodyClass, class: className } = Astro.props;
+
+// The first sentence ends at a stop followed by more words; "e.g.", "i.e." and "vs." do not end one.
+const SENTENCE_END = /(?<!\b(?:e\.g|i\.e|vs|etc))[.!?…]["”’)]?\s+(?=\S)/u;
+const split = (paragraph: string): [string, string] => {
+    const match = SENTENCE_END.exec(paragraph);
+    if (match === null) {
+        return [paragraph.trim(), ""];
+    }
+    const end = match.index + match[0].trimEnd().length;
+    return [paragraph.slice(0, end).trim(), paragraph.slice(end).trim()];
+};
+
+const [lead, rest] = text === undefined ? [summary ?? "", ""] : split(text);
+const folds = text === undefined ? Astro.slots.has("default") : rest !== "";
+// The chevron rides on the last word, so a line break never leaves it alone on a line.
+const lastSpace = lead.lastIndexOf(" ");
+const head = lastSpace < 0 ? "" : lead.slice(0, lastSpace + 1);
+const tail = lead.slice(lastSpace + 1);
+---
+
+{
+    folds ? (
+        <details id={id} class:list={["faq-item fold", className]}>
+            <summary class:list={["fold-summary", summaryClass]}>
+                {head}
+                <span class="fold-tail">
+                    {tail}
+                    <span class="faq-chevron fold-chevron" aria-hidden="true" />
+                </span>
+            </summary>
+            <div class:list={["fold-body", bodyClass]}>{text === undefined ? <slot /> : <p>{rest}</p>}</div>
+        </details>
+    ) : (
+        <p id={id} class:list={[className, summaryClass]}>{lead}</p>
+    )
+}
+
+<style>
+    .fold-summary {
+        cursor: pointer;
+        list-style: none;
+        transition: color 0.2s ease;
+    }
+    .fold-summary:hover {
+        color: var(--color-gold-bright);
+    }
+    .fold-tail {
+        white-space: nowrap;
+    }
+    /* FaqList's chevron, sized in the sentence's own em so it sits on that sentence's line at any size: its box stands
+       on the baseline and is lifted by its own overhang, putting its centre on the middle of the lowercase letters. */
+    .fold-chevron {
+        display: inline-block;
+        width: 0.42em;
+        height: 0.42em;
+        margin-left: 0.45em;
+        vertical-align: 0.08em;
+    }
+    .fold-body {
+        margin-top: 0.6rem;
+    }
+    .fold-body :global(p + p) {
+        margin-top: 0.7rem;
+    }
+</style>

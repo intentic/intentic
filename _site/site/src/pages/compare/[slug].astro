@@ -5,6 +5,7 @@ import BaseLayout from "../../layouts/BaseLayout.astro";
 import Footer from "../../components/Footer.astro";
 import Nav from "../../components/Nav.astro";
 import FaqList from "../../components/content/FaqList.astro";
+import Fold from "../../components/content/Fold.astro";
 import PageHero from "../../components/content/PageHero.astro";
 import PageNext from "../../components/content/PageNext.astro";
 import ResponsiveTable from "../../components/content/ResponsiveTable.astro";
@@ -24,9 +25,10 @@ const family = compareFamilies.find((entry) => entry.id === page.family);
 const index = comparePages.indexOf(page);
 const next = comparePages[(index + 1) % comparePages.length] ?? page;
 
-const theirRows = page.table.filter((row) => row.theirs).length;
 // The questions keep the anchors they have always had (`#faq-1`), which the FAQPage schema's answers stand beside.
 const faqItems = page.faq.map((entry, i) => ({ id: `faq-${i + 1}`, question: entry.question, answer: [entry.answer] }));
+// The differences fold the same way, each heading its own question.
+const differenceItems = page.differences.map((section, i) => ({ id: `difference-${i + 1}`, question: section.title, answer: [section.body] }));
 const host = new URL(page.url).host;
 
 // Keep source-review dates separate from the page's publication and git modification dates.
@@ -42,47 +44,44 @@ const verifiedLabel = new Date(`${verifiedOn}T00:00:00Z`).toLocaleDateString("en
 <BaseLayout faq={page.faq} breadcrumbs={[{ name: "Comparisons", path: compareHref("") }, { name: page.name, path: compareHref(page.slug) }]}>
     <Nav />
     <main class="flex-1">
-        <!-- Hero: the choice and a checked product summary -->
-        <PageHero prose heading={page.heading} sub={page.sub} class="lg:pb-16">
+        <!-- Hero: the choice in one sentence; the full verdict, the page's scope and a checked product summary fold under it -->
+        <PageHero prose heading={page.heading} class="lg:pb-16">
             <div slot="eyebrow" class="flex flex-wrap items-center gap-3">
                 <a href={compareHref("")} class="eyebrow transition-colors hover:text-link">Comparisons</a>
                 {family && <span class="chip bg-primary-500/12 text-primary-400">{family.label} · {family.verdict}</span>}
             </div>
-            {/* A checked product summary, not a quotation attributed to the vendor. */}
-            <figure class="mt-7">
-                <p class="max-w-copy text-sm leading-relaxed text-muted">{page.theirPitch}</p>
-                <figcaption class="mt-2 text-2xs text-subtle">
-                    {page.name} ·
-                    <a href={page.url} target="_blank" rel="noopener nofollow" class="transition-colors hover:text-link">{host}</a>
-                </figcaption>
-            </figure>
+            <div class="mt-7">
+                <div class="eyebrow text-primary-400">The short answer</div>
+                <Fold summary={page.shortAnswer} class="mt-2 max-w-copy" summaryClass="text-lg leading-relaxed text-content sm:text-xl" bodyClass="space-y-3 text-base leading-relaxed text-muted">
+                    {page.verdict.map((paragraph) => <p>{paragraph}</p>)}
+                    <p>{page.sub}</p>
+                    {/* A checked product summary, not a quotation attributed to the vendor. */}
+                    <figure>
+                        <p>{page.theirPitch}</p>
+                        <figcaption class="mt-1 text-sm text-subtle">
+                            <a href={page.url} target="_blank" rel="noopener nofollow" class="transition-colors hover:text-link">{page.name} · {host}</a>
+                        </figcaption>
+                    </figure>
+                </Fold>
+            </div>
 
-            <div class="mt-7 flex flex-wrap gap-3">
+            <div class="mt-8 flex flex-wrap gap-3">
                 <a class="btn btn-primary" href={APP_URL}>Try intentic free</a>
                 <a class="btn btn-secondary" href="/features/">See how intentic works</a>
             </div>
         </PageHero>
 
         <div class="mx-auto max-w-(--shell-max) px-(--shell-gutter)">
-            <!-- The answer, in one or two lines, before anything that could read as a scorecard -->
-            <section class="border-b band-rule py-14 lg:py-16">
-                <div class="eyebrow">The short answer</div>
-                <div class="mt-4 space-y-3">
-                    {page.verdict.map((paragraph) => <p class="max-w-copy text-lg leading-relaxed text-content sm:text-xl">{paragraph}</p>)}
-                </div>
-            </section>
-
-<!-- Head to head: the centrepiece. -->
+            <!-- Head to head: the centrepiece. -->
             <section class="fade-in border-b band-rule py-14 lg:py-16">
                 <div class="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
                     <h2 class="text-xl font-semibold tracking-tight text-content">{page.name} vs intentic: at a glance</h2>
-                    <p class="text-2xs text-subtle">
-                        <span class="text-primary-400">▸</span> marks {page.name}'s strengths ({theirRows} rows)
-                    </p>
+                    <p class="text-sm text-subtle"><span class="text-primary-400">▸</span> marks {page.name}'s strengths</p>
                 </div>
-                <p class="mt-3 max-w-copy text-sm leading-relaxed text-subtle">
-                    <span class="font-medium text-muted">{page.overlap.title} · </span>{page.overlap.body}
-                </p>
+                {/* What the two share: its title at rest, the caveats folded. */}
+                <Fold summary={page.overlap.title} class="mt-3 max-w-copy" summaryClass="text-base text-muted" bodyClass="text-base leading-relaxed text-muted">
+                    <p>{page.overlap.body}</p>
+                </Fold>
                 <ResponsiveTable variant="comparison" class="cmp mt-7 w-full">
                     <thead>
                         <tr>
@@ -98,7 +97,7 @@ const verifiedLabel = new Date(`${verifiedOn}T00:00:00Z`).toLocaleDateString("en
                                     <th scope="row">{row.label}</th>
                                     <td data-side={ORG_NAME}>{row.intentic}</td>
                                     <td data-side={page.name} class:list={{ theirs: row.theirs }}>
-                                        {row.theirs && <span class="mark" aria-label={`Advantage: ${page.name}`}>▸</span>}
+                                        {row.theirs && <span class="strength" aria-label={`Advantage: ${page.name}`}>▸</span>}
                                         {row.them}
                                     </td>
                                 </tr>
@@ -108,18 +107,11 @@ const verifiedLabel = new Date(`${verifiedOn}T00:00:00Z`).toLocaleDateString("en
                 </ResponsiveTable>
             </section>
 
-<!-- What it comes down to: the one or two distinctions that survive the table. -->
+            <!-- What it comes down to: the distinctions that survive the table, each heading a disclosure. -->
             <section class="fade-in border-b band-rule py-14 lg:py-16">
                 <h2 class="text-xl font-semibold tracking-tight text-content">The main differences</h2>
-                <div class:list={["mt-6 grid gap-4", page.differences.length >= 3 ? "md:grid-cols-3" : "md:grid-cols-2"]}>
-                    {
-                        page.differences.map((section) => (
-                            <div class="card p-6">
-                                <h3 class="font-sans text-title font-semibold text-content">{section.title}</h3>
-                                <p class="mt-2 max-w-copy text-sm leading-relaxed text-muted">{section.body}</p>
-                            </div>
-                        ))
-                    }
+                <div class="mt-6 max-w-3xl">
+                    <FaqList items={differenceItems} groupId="compare-differences" />
                 </div>
             </section>
 
@@ -129,7 +121,12 @@ const verifiedLabel = new Date(`${verifiedOn}T00:00:00Z`).toLocaleDateString("en
                         <div class="card card-picked p-7 lg:p-9">
                             <div class="eyebrow text-primary-400">Not either/or</div>
                             <h2 class="mt-2 text-xl font-semibold tracking-tight text-content">{page.together.title}</h2>
-                            <p class="mt-3 max-w-copy text-base leading-relaxed text-muted">{page.together.body}</p>
+                            <Fold text={page.together.body} class="mt-3 max-w-copy" summaryClass="text-base leading-relaxed text-content" bodyClass="text-base leading-relaxed text-muted" />
+                            {page.together.link && (
+                                <a href={page.together.link.href} class="link mt-4 inline-block text-sm">
+                                    {page.together.link.label} →
+                                </a>
+                            )}
                         </div>
                     </section>
                 )
@@ -138,7 +135,7 @@ const verifiedLabel = new Date(`${verifiedOn}T00:00:00Z`).toLocaleDateString("en
             <!-- The case for them, last and at full weight. If this is soft the whole page reads as marketing. -->
             <section class="fade-in py-14 lg:py-16">
                 <h2 class="text-xl font-semibold tracking-tight text-content">When to choose {page.name}</h2>
-                <p class="mt-4 max-w-copy text-lg leading-relaxed text-content">{page.pickThem}</p>
+                <Fold text={page.pickThem} class="mt-4 max-w-copy" summaryClass="text-lg leading-relaxed text-content" bodyClass="text-base leading-relaxed text-muted" />
             </section>
 
             <section id="faq" class="border-t band-rule py-14 lg:py-16" aria-labelledby="faq-heading">
@@ -149,11 +146,10 @@ const verifiedLabel = new Date(`${verifiedOn}T00:00:00Z`).toLocaleDateString("en
             </section>
 
             <section class="border-t band-rule py-10">
-                <h2 class="text-sm font-semibold tracking-tight text-content">Sources and last checked date</h2>
-                <p class="mt-3 max-w-copy text-sm leading-relaxed text-subtle">
-                    Product facts were checked against these official sources on{" "}
-                    <time datetime={verifiedOn}>{verifiedLabel}</time>. Prices and features can change.{" "}
-                    <a href={githubIssuesUrl} target="_blank" rel="noopener" class="text-link hover:underline">Report a mistake</a>.
+                <h2 class="text-sm font-semibold tracking-tight text-content">Sources</h2>
+                <p class="mt-2 text-sm text-subtle">
+                    Checked <time datetime={verifiedOn}>{verifiedLabel}</time> ·{" "}
+                    <a href={githubIssuesUrl} target="_blank" rel="noopener" class="text-link hover:underline">Report a mistake</a>
                 </p>
                 <ul class="mt-4 flex flex-wrap gap-2">
                     <li>
@@ -161,7 +157,7 @@ const verifiedLabel = new Date(`${verifiedOn}T00:00:00Z`).toLocaleDateString("en
                             href={page.url}
                             target="_blank"
                             rel="noopener nofollow"
-                            class="rounded-md border border-line px-3 py-1.5 text-2xs text-muted transition-colors hover:border-primary-600/40 hover:text-link"
+                            class="rounded-md border border-line px-3 py-1.5 text-xs text-muted transition-colors hover:border-primary-600/40 hover:text-link"
                         >
                             {page.name} · {host}
                         </a>
@@ -173,7 +169,7 @@ const verifiedLabel = new Date(`${verifiedOn}T00:00:00Z`).toLocaleDateString("en
                                     href={source.url}
                                     target="_blank"
                                     rel="noopener nofollow"
-                                    class="rounded-md border border-line px-3 py-1.5 text-2xs text-muted transition-colors hover:border-primary-600/40 hover:text-link"
+                                    class="rounded-md border border-line px-3 py-1.5 text-xs text-muted transition-colors hover:border-primary-600/40 hover:text-link"
                                 >
                                     {source.label} · {new URL(source.url).host}
                                 </a>
@@ -206,7 +202,8 @@ const verifiedLabel = new Date(`${verifiedOn}T00:00:00Z`).toLocaleDateString("en
             color: var(--color-content);
         }
 
-        .mark {
+        /* The strength glyph sits inline before the cell's words (global .mark is the Bullet's box, a different thing). */
+        .strength {
             color: var(--color-primary-400);
             margin-right: 6px;
         }

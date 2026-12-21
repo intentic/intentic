@@ -1,14 +1,16 @@
 ---
-/* THE AI PLANS AGENTS RUN ON, AND WHAT THAT COSTS (`landingContent.economics`): the providers as rows of one card, each
-   with its mark, and the flat terms beside them. One rendering for the home page's "What it costs" and /pricing/, so
-   the two cannot list different plans or draw them differently. */
+/* THE AI PLANS AGENTS RUN ON, AND WHAT THAT COSTS (`landingContent.economics`): one tile per provider, its mark, its name
+   and the plan you pay for, then the flat terms as a single row of checks. One rendering for the home page's "What it
+   costs" and /pricing/, so the two cannot list different plans or draw them differently. The plans read at a glance:
+   no chip repeated on every row, no card restating the heading (docs/marketing/site-text-audit.md). */
 import { landingContent } from "@intentic/site-content/landing";
-import Bullet from "../Bullet.astro";
 import Point from "../Point.astro";
 import ProviderMark from "../ProviderMark.astro";
 
 interface Props {
+    /** The tiles' accessible name. */
     accountsLabel: string;
+    /** The terms row's accessible name. */
     flatLabel: string;
 }
 
@@ -17,103 +19,75 @@ const { accounts, points } = landingContent.economics;
 ---
 
 <div class="econ">
-    <div class="card accounts">
-        <div class="accounts-head"><span class="eyebrow">{accountsLabel}</span></div>
-        <ul>
-            {
-                accounts.map((account) => (
-                    <li>
-                        <Bullet>
-                            <ProviderMark brand={account.logo} size={18} />
-                        </Bullet>
-                        <span class="account-name">{account.name}</span>
-                        <span class="account-detail">{account.detail}</span>
-                        <span class="account-tag">subscription</span>
-                    </li>
-                ))
-            }
-        </ul>
-    </div>
+    <ul class="plans" aria-label={accountsLabel}>
+        {
+            accounts.map((account) => (
+                <li class="card plan">
+                    <ProviderMark brand={account.logo} size={22} />
+                    <span class="plan-words">
+                        <span class="plan-name">{account.name}</span>
+                        <span class="plan-on">{account.plan}</span>
+                    </span>
+                </li>
+            ))
+        }
+    </ul>
 
-    <div class="card flat">
-        <div class="eyebrow">{flatLabel}</div>
-        <ul>
-            {points.map((point) => <Point>{point}</Point>)}
-        </ul>
-    </div>
+    <ul class="terms" aria-label={flatLabel}>
+        {points.map((point) => <Point>{point}</Point>)}
+    </ul>
 </div>
 
 <style>
-    .econ {
+    .plans {
         display: grid;
-        align-items: start;
-        gap: 1.4rem;
-    }
-    @media (min-width: 60rem) {
-        .econ {
-            grid-template-columns: repeat(2, minmax(0, 1fr));
-        }
-    }
-    .accounts-head {
-        border-bottom: 1px solid var(--color-line);
-        padding: 0.9rem 1.3rem;
-    }
-    .accounts ul {
+        gap: 0.75rem;
         margin: 0;
         padding: 0;
         list-style: none;
     }
-    /* Hung from the row's first line, not centred in it. */
-    .accounts li {
+    @media (min-width: 30rem) {
+        .plans {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+    }
+    @media (min-width: 60rem) {
+        .plans {
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+        }
+    }
+    .plan {
         display: flex;
-        flex-wrap: wrap;
-        align-items: flex-start;
-        gap: 0.85rem;
-        border-bottom: 1px solid var(--color-line);
-        padding: 0.95rem 1.3rem;
+        align-items: center;
+        gap: 0.9rem;
+        padding: 0.95rem 1.15rem;
         color: var(--color-content);
     }
-    .accounts li:last-child {
-        border-bottom: 0;
+    .plan-words {
+        display: flex;
+        flex-direction: column;
+        gap: 0.1rem;
+        min-width: 0;
     }
-    .account-name {
-        font-family: var(--font-sans);
+    .plan-name {
         font-size: 1rem;
-        font-weight: var(--font-weight-semibold);
-    }
-    .account-detail {
-        flex: 1;
-        min-width: 10rem;
-        font-size: 0.75rem;
-        color: var(--color-subtle);
-    }
-    /* The app's pill: a tint with the accent's ink. */
-    .account-tag {
-        display: inline-flex;
-        align-items: center;
-        align-self: center;
-        line-height: 1;
-        border-radius: 999px;
-        background: var(--role-chip-fill);
-        padding: 0.3rem 0.65rem;
-        font-size: 0.75rem;
         font-weight: var(--font-weight-medium);
-        color: var(--color-gold-bright);
     }
-    .flat {
-        padding: 1.5rem;
+    .plan-on {
+        font-size: 0.875rem;
+        color: var(--color-muted);
     }
-    .flat ul {
-        display: grid;
-        gap: 0.9rem;
-        margin: 1.2rem 0 0;
+    .terms {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.75rem 2.25rem;
+        margin: 1.75rem 0 0;
         padding: 0;
         list-style: none;
     }
-    .flat :global(li) {
-        --point-gap: 0.75rem;
-        font-size: 0.9375rem;
-        line-height: 1.6;
-        color: var(--color-muted);
+    .terms :global(li) {
+        --point-gap: 0.6rem;
+        font-size: 1rem;
+        color: var(--color-content);
     }
 </style>

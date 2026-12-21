@@ -89,8 +89,6 @@ export interface AccessMapScene {
     heading: string;
     sub: string;
     cta: { label: string; href: string };
-    /** Under the figure: that the sandbox is a sample, and where the reader's own is drawn. */
-    footnote: string;
     /** The sandbox's name on the drawing, and what it is. */
     sandbox: string;
     box: string;
@@ -142,9 +140,8 @@ const EVERY_TURN = (how: AccessHow) => ({ "port:3000": how, outbox: how, "model:
 export const accessMapScene: AccessMapScene = {
     eyebrow: "Who reaches what",
     heading: "Share the agents, not the keys.",
-    sub: "Invite a teammate, a client or a CI job. Each one gets in through its own door and reaches only what its grant allows. The daemon checks every line you see here.",
+    sub: "Each teammate, client or CI job reaches only what its grant allows.",
     cta: { label: "How access works", href: "/docs/access/" },
-    footnote: "The sandbox above is a sample. The app draws the same map of your own sandbox, under Sandbox ▸ Access map.",
     sandbox: "acme-shop",
     box: "This sandbox",
     columns: { in: "Who gets in", out: "What it reaches" },
@@ -162,7 +159,7 @@ export const accessMapScene: AccessMapScene = {
             role: "Customer Care",
             home: "area:support",
             allows: ["cap:zendesk", "cap:stripe", "cap:gmail"],
-            note: "Lives in Support desk. Her turns may use Zendesk, Stripe and the support inbox, and nothing else.",
+            note: "Lives in Support desk, and may use only Zendesk, Stripe and the inbox.",
         },
         {
             id: "role:owen",
@@ -170,7 +167,7 @@ export const accessMapScene: AccessMapScene = {
             role: "Growth",
             home: "area:storefront",
             allows: ["cap:posthog", "cap:x"],
-            note: "Lives in Storefront. His turns may use PostHog and the shop's X account, and nothing else.",
+            note: "Lives in Storefront, and may use only PostHog and the shop's X account.",
         },
     ],
     secrets: {
@@ -233,7 +230,7 @@ export const accessMapScene: AccessMapScene = {
             line: "Owns it",
             hue: 32,
             title: "You own acme-shop.",
-            body: "Every folder, every role, every key. Ownership is bound at your first sign-in and can never be granted to anyone else.",
+            body: "Every folder, role and key, bound to you at first sign-in.",
             reach: { ...EVERY_AREA, "role:maya": "use", "role:owen": "use", secrets: "use", ...EVERY_OUTWARD("use") },
         },
         {
@@ -243,7 +240,7 @@ export const accessMapScene: AccessMapScene = {
             line: "Edits Support desk",
             hue: 200,
             title: "Ada changes files only in Support desk.",
-            body: "She is a writer on one area. Her agents carry just the three keys her grant lists, so Stripe, the machines and every secret stay out of her reach.",
+            body: "Her agents carry only the three keys her grant lists.",
             // A writer: edits where she sees, wears the roles homed there, and her credential reach names three.
             reach: {
                 "area:support": "edit",
@@ -262,7 +259,7 @@ export const accessMapScene: AccessMapScene = {
             hue: 145,
             actsAs: "role:maya",
             title: "Kai talks to Maya, and only to Maya.",
-            body: "A guest sees no files and no other conversations. Kai can reach only what Maya's turns may use, and the owner kept the secrets back.",
+            body: "A guest sees no files, and reaches only what Maya's turns may use.",
             // A guest on Support desk: acts only through the role homed there, with the secrets left out of the grant.
             reach: {
                 "area:support": "through",
@@ -279,7 +276,7 @@ export const accessMapScene: AccessMapScene = {
             name: "nightly CI",
             line: "Drives agents",
             title: "nightly CI starts agents and edits nothing by hand.",
-            body: "A control token carries no identity, so its scope is its whole limit. This one starts and steers turns, and cannot land their work.",
+            body: "A control token that steers turns and cannot land their work.",
             reach: {
                 "area:support": "see",
                 "area:storefront": "see",
@@ -296,7 +293,7 @@ export const accessMapScene: AccessMapScene = {
             name: "status board",
             line: "Reads",
             title: "status board watches and starts nothing.",
-            body: "A read token sees the whole workspace and runs no turn, so nothing outside the box is ever reached on its behalf.",
+            body: "A read token that sees the workspace and runs no turn.",
             reach: { "area:support": "see", "area:storefront": "see", rest: "see" },
         },
         {
@@ -306,7 +303,7 @@ export const accessMapScene: AccessMapScene = {
             line: "Runs tasks as Maya",
             actsAs: "role:maya",
             title: "helpdesk hands its tasks over, and they run as Maya.",
-            body: "Another sandbox, linked to this one. Its tasks work inside the folders Maya's access allows, through Maya's connections, and change no file by hand.",
+            body: "A linked sandbox whose tasks stay inside Maya's folders and connections.",
             // A link pinned to a role: the folders its access allows, its connections, read-only by hand.
             reach: {
                 "area:support": "see",
@@ -320,7 +317,7 @@ export const accessMapScene: AccessMapScene = {
         },
     ],
     start: "kai",
-    hint: "Point at anyone or anything to light its reach. Click to keep it lit.",
+    hint: "Point at anything to light its reach.",
     reachedBy: {
         title: "Who reaches {name}",
         nobody: "Nothing that gets in reaches it.",

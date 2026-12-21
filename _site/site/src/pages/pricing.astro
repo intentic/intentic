@@ -1,6 +1,7 @@
 ---
 /* /pricing: the two places agents can run, side by side; the three sizes of our machine; the AI plans either one runs
-   on; the questions. Every condition on a price stays on the page, never behind a Tip. */
+   on; the questions. Every condition on a price stays on the page at reading size, in the size cards' rows, never in a
+   footnote or behind a Tip. */
 import { pricingContent } from "@intentic/site-content/pricing";
 import BaseLayout from "../layouts/BaseLayout.astro";
 import Footer from "../components/Footer.astro";
@@ -38,14 +39,13 @@ const faq = content.faq.map((item) => ({ question: item.question, answer: item.a
                             </header>
                             <ul class="flex flex-col gap-3">
                                 {column.includes.map((item) => (
-                                    <Point class="text-sm text-muted">{item}</Point>
+                                    <Point class="text-base text-muted">{item}</Point>
                                 ))}
                             </ul>
                             <div class="mt-auto">
                                 <a class:list={["btn", column.cta.primary ? "btn-primary" : "btn-secondary"]} href={column.cta.href}>
                                     {column.cta.label}
                                 </a>
-                                <p class="mt-3.5 max-w-copy text-2xs leading-relaxed text-subtle">{column.note}</p>
                             </div>
                         </article>
                     ))
@@ -66,17 +66,15 @@ const faq = content.faq.map((item) => ({ question: item.question, answer: item.a
                                     <span class="text-sm text-muted">{machine.priceNote}</span>
                                 </p>
                             </header>
-                            <dl class="flex flex-col gap-2 border-t border-line pt-4 text-sm">
-                                <div class="flex flex-col gap-0.5">
-                                    <dt class="text-2xs text-subtle">Machine</dt>
-                                    <dd class="text-muted">{machine.shape}</dd>
-                                </div>
-                                <div class="flex flex-col gap-0.5">
-                                    <dt class="text-2xs text-subtle">Hours</dt>
-                                    <dd class="text-muted">{machine.hours}</dd>
-                                </div>
+                            {/* Every condition on the price is a row at reading size, never a footnote. */}
+                            <dl class="flex flex-col gap-2.5 border-t border-line pt-4 text-sm">
+                                {machine.rows.map((row) => (
+                                    <div class="flex flex-col gap-0.5">
+                                        <dt class="text-2xs text-subtle">{row.label}</dt>
+                                        <dd class="text-muted">{row.value}</dd>
+                                    </div>
+                                ))}
                             </dl>
-                            <p class="mt-auto max-w-copy text-2xs leading-relaxed text-subtle">{machine.note}</p>
                         </li>
                     ))
                 }

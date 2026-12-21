@@ -1,6 +1,7 @@
 ---
 import { scorecard } from "@intentic/astro-integrations";
 import DocsCodeBlock from "./docs/DocsCodeBlock.astro";
+import Tip from "./kit/Tip.astro";
 import { githubUrl } from "@intentic/site-content/site";
 
 /* The one claim on this site that does not ask the reader to trust anybody. */
@@ -16,13 +17,18 @@ gh attestation verify oci://ghcr.io/intentic/sandbox:stable --repo intentic/inte
 npm audit signatures`;
 ---
 
-<div class="card p-6 sm:p-8">
+<div class="card p-6 sm:p-8 [&>.code-window]:mb-0">
     <div class="flex flex-wrap items-start justify-between gap-6">
         <div>
             <div class="eyebrow">Verify it yourself</div>
             <h3 class="mt-3 text-xl font-semibold tracking-tight text-content">Don't trust us. Check.</h3>
-            <p class="mt-3 max-w-copy text-sm leading-relaxed text-muted">
-                Every download is built publicly and has a verifiable signature. Use the commands below to confirm where your copy came from.
+            <p class="mt-3 max-w-copy text-base leading-relaxed text-muted">
+                Every download is signed by its public build: check where yours came from.&nbsp;<Tip
+                    title="What it proves"
+                    body="A signature proves where a download came from, not whether its source code is safe. All of that code is public to read."
+                    link={{ label: "Read the source", href: githubUrl }}
+                    where="VerifyDownload"
+                />
             </p>
         </div>
 
@@ -46,9 +52,4 @@ npm audit signatures`;
     </div>
 
     <DocsCodeBlock code={commands} lang="bash" title="needs the GitHub CLI: no account" />
-
-    <p class="max-w-copy text-sm leading-relaxed text-muted">
-        A signature proves where a download came from, not whether its source code is safe. You can inspect that code because{" "}
-        <a href={githubUrl} target="_blank" rel="noopener" class="text-link hover:underline">all of it is public</a>.
-    </p>
 </div>

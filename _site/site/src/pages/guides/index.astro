@@ -1,55 +1,55 @@
 ---
 import { guidePages, guidesHref, guidesIndex } from "@intentic/site-content/guides";
-import { APP_URL, HOSTED_START_LABEL, DEMO_PATH } from "@intentic/site-content/site";
+import { APP_URL, HOSTED_START_LABEL, DEMO_PATH, SITE_URL } from "@intentic/site-content/site";
 import BaseLayout from "../../layouts/BaseLayout.astro";
 import Footer from "../../components/Footer.astro";
 import Nav from "../../components/Nav.astro";
 import PageHero from "../../components/content/PageHero.astro";
 import Band from "../../components/kit/Band.astro";
 
-/* The guides hub. */
+/* The guides hub: each guide's question and its one line. The answer lives on the guide (one home per fact), so the
+   hub's structured data is the list of guides, not a FAQPage of answers this page no longer shows. */
 
-const faqEntries = guidePages.map((page) => ({ question: page.question, answer: page.answer }));
+const guideList = {
+    "@type": "ItemList",
+    "@id": `${SITE_URL}${guidesHref("")}#guides`,
+    itemListElement: guidePages.map((page, i) => ({
+        "@type": "ListItem",
+        position: i + 1,
+        name: page.question,
+        url: `${SITE_URL}${guidesHref(page.slug)}`,
+    })),
+};
 ---
 
-<BaseLayout breadcrumbs={[{ name: "Guides", path: guidesHref("") }]} faq={faqEntries}>
+<BaseLayout breadcrumbs={[{ name: "Guides", path: guidesHref("") }]} extraJsonLd={[guideList]}>
     <Nav />
     <main class="flex-1">
-        <PageHero prose eyebrow={guidesIndex.eyebrow} heading={guidesIndex.heading} sub={guidesIndex.sub}
-            jumpLinks={{ label: "Jump to one", links: guidePages.map((page) => ({ href: guidesHref(page.slug), label: page.navLabel })) }}>
+        {/* No jump strip: the list below is the ten guides, a screen long, so a strip of their names would repeat it. */}
+        <PageHero prose eyebrow={guidesIndex.eyebrow} heading={guidesIndex.heading} sub={guidesIndex.sub}>
             <div class="mt-8 flex flex-wrap gap-3">
                 <a class="btn btn-primary" href={APP_URL}>{HOSTED_START_LABEL}</a>
                 <a class="btn btn-secondary" href={DEMO_PATH}>Open the live workspace</a>
             </div>
         </PageHero>
 
-        <!-- Question and answer per row. The hub carries the substance rather than pointing at it. -->
+        <!-- A question and its one line per row; the whole row opens the guide. -->
         <Band ground="plain" label="Guides">
+            <ul class="grid gap-x-14 lg:grid-cols-2">
                 {
-                    guidePages.map((page, i) => (
-                        <article class:list={["fade-in", i === 0 ? "pb-12 last:pb-0" : "border-t border-line py-12 last:pb-0"]}>
-                            <div class="grid gap-6 lg:grid-cols-[minmax(0,20rem)_minmax(0,1fr)] lg:gap-14">
-                                <div>
-                                    <h2 class="text-lg font-semibold tracking-tight text-content">
-                                        <a href={guidesHref(page.slug)} class="transition-colors hover:text-link">
-                                            {page.question}
-                                        </a>
-                                    </h2>
-                                    <p class="mt-3 max-w-copy text-sm leading-relaxed text-subtle">{page.blurb}</p>
-                                </div>
-                                <div>
-                                    <p class="max-w-copy text-base leading-relaxed text-muted">{page.answer}</p>
-                                    <a
-                                        href={guidesHref(page.slug)}
-                                        class="mt-4 inline-flex text-sm font-medium text-link transition-opacity hover:opacity-80"
-                                    >
-                                        Read the whole answer →
-                                    </a>
-                                </div>
-                            </div>
-                        </article>
+                    guidePages.map((page) => (
+                        <li class="fade-in group relative border-t border-line py-7">
+                            <h2 class="text-lg font-semibold tracking-tight text-content">
+                                {/* The link stretches over the row; the question stays the heading, the line stays a paragraph. */}
+                                <a href={guidesHref(page.slug)} class="transition-colors group-hover:text-link after:absolute after:inset-0">
+                                    {page.question} <span aria-hidden="true" class="text-subtle group-hover:text-link">→</span>
+                                </a>
+                            </h2>
+                            <p class="mt-2 max-w-copy text-base leading-relaxed text-muted">{page.blurb}</p>
+                        </li>
                     ))
                 }
+            </ul>
         </Band>
     </main>
 

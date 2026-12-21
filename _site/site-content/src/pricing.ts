@@ -7,29 +7,29 @@ import { HOSTED_START_URL } from "./site";
 // /pricing: the product is free, a machine of ours is the only paid thing; every figure comes from the ladder in
 // `@intentic/constants` or from hosted.ts, none typed here. Columns split on whose machine the agents run on, because
 // that is the first question and the only one money answers. The ladder below them is three sizes of our machine, not
-// three editions of the product: no feature, capability or automation is ever behind a rung. Both column notes say
-// "your AI accounts", since AI plans are the reader's own either way.
+// three editions of the product: no feature, capability or automation is ever behind a rung. Each fact has one home:
+// the columns say what holds on each side, the size cards carry every condition on a price, and the providers band
+// says the AI plans are the reader's own either way.
 
 export interface PricingColumn {
     eyebrow: string;
     name: string;
     price: string;
     priceNote: string;
+    /** Short bullets, seven words at most: what the column has that the size cards below do not say. */
     includes: string[];
     // `primary` is on the Free column: the emphasised call is the one that costs nothing.
     cta: { label: string; href: string; primary?: boolean };
-    note: string;
 }
 
-/** One rung of the machine ladder as the page states it; derived from the ladder, never typed twice. */
+/** One rung of the machine ladder as the page states it; derived from the ladder, never typed twice. Every condition
+ * on its price is a row here, at reading size: never a footnote, never behind a Tip. */
 export interface PricingMachine {
     id: string;
     name: string;
     price: string;
     priceNote: string;
-    shape: string;
-    hours: string;
-    note: string;
+    rows: { label: string; value: string }[];
 }
 
 // The cheapest thing that is sold, named once here so the column and the FAQ cannot quote different entry prices.
@@ -42,44 +42,49 @@ const columns: PricingColumn[] = [
         price: "$0",
         priceNote: "MIT on GitHub, platform included",
         includes: [
-            "As many sandboxes as your hardware will run",
+            "As many sandboxes as your hardware runs",
             "Every capability, extension and automation",
-            "Shared workspaces: teammates by email",
-            "The desktop app, the sandbox API and the whole source tree",
-            "Unlimited hours. Nothing of ours is running, so nothing is metered",
+            "Shared workspaces, teammates by email",
+            "Desktop app, sandbox API and source",
+            "Unlimited hours, nothing metered",
         ],
         cta: { label: "Set up on my computer", href: "/where-it-runs/", primary: true },
-        note: "Your machine, your AI accounts. Nothing to pay us.",
     },
     {
         eyebrow: "Our machine",
         name: "Hosted",
         price: "Free to start",
-        priceNote: `Upgrade when you choose, from $${entry.priceUsd} a month per hosted sandbox`,
+        priceNote: `Paid from $${entry.priceUsd} a month per sandbox`,
+        // The sizes, hours and removal rule are the size cards' below; these are what holds on every size.
         includes: [
-            `Free: one sandbox on ${hostedShapeLine(FREE_TIER)}, ${FREE_TIER.monthlyHours} awake hours a month (${hosted.newAccountHours} in ${rampSpan}), removed after ${idleWeeks} weeks unopened, for an account with Google linked`,
-            `Paid: a bigger machine and more hours, from $${entry.priceUsd} a month, and never removed`,
-            "Every feature on every size. What money changes is the machine, never what an agent can do",
-            `Sleeps after ${hosted.idleStopMinutes} minutes away; a sleeping machine spends no hours`,
-            "Change size whenever you like: the workspace, the address and the disk stay as they are",
+            `Sleeps after ${hosted.idleStopMinutes} idle minutes`,
+            "Resize anytime; address and disk stay",
+            "Move to your own machine anytime",
         ],
         cta: { label: "Start a cloud sandbox", href: HOSTED_START_URL },
-        note: "Our machine, your AI accounts. Move the workspace to your own whenever you like; the plan is the only thing you cancel.",
     },
 ];
 
-const machines: PricingMachine[] = HOSTED_TIERS.map((tier) => ({
-    id: tier.id,
-    name: tier.name,
-    price: tier.priceUsd === 0 ? "$0" : `$${tier.priceUsd}`,
-    priceNote: tier.priceUsd === 0 ? "no card" : "a month",
-    shape: hostedShapeLine(tier),
-    hours: `${tier.monthlyHours} awake hours a month`,
-    note:
-        tier.priceUsd === 0
-            ? `One sandbox, ${hosted.newAccountHours} hours in ${rampSpan}, removed after ${idleWeeks} weeks unopened.`
-            : `Kept for as long as you keep it. Another sandbox is another machine at its own price.`,
-}));
+const machines: PricingMachine[] = HOSTED_TIERS.map((tier) => {
+    const free = tier.priceUsd === 0;
+    return {
+        id: tier.id,
+        name: tier.name,
+        price: free ? "$0" : `$${tier.priceUsd}`,
+        priceNote: free ? "no card" : "a month",
+        rows: [
+            { label: "Machine", value: hostedShapeLine(tier) },
+            {
+                label: "Hours",
+                value: free
+                    ? `${tier.monthlyHours} awake hours a month, ${hosted.newAccountHours} in ${rampSpan}`
+                    : `${tier.monthlyHours} awake hours a month`,
+            },
+            ...(free ? [{ label: "Needs", value: "One sandbox, Google linked" }] : []),
+            { label: "Removed", value: free ? `After ${idleWeeks} weeks unopened` : "Never" },
+        ],
+    };
+});
 
 const faq: FaqItem[] = [
     {
@@ -117,11 +122,11 @@ export const pricingContent = {
     eyebrow: "Pricing",
     heading: "intentic is free. We sell one thing: a machine.",
     // No metering or markup is the providers band's first point, under the plans it is about.
-    sub: "Every feature, on as many sandboxes as your hardware runs, using AI plans you already pay for.",
+    sub: "Every feature on every sandbox, using AI plans you already pay for.",
     columns,
     machines: {
         heading: "Three sizes of our machine. Same product on every one.",
-        sub: "A sleeping machine spends no hours, and the hours reset on the first of the month.",
+        sub: "Hours reset on the first of the month; a sleeping machine spends none.",
         rows: machines,
     },
     // The economics band's own provider list, so the two cannot disagree about which plans work.

@@ -264,11 +264,6 @@ const { steps: appSteps, alternatives } = content.connect;
                             <div class="command-head"><span class="command-where">your terminal</span></div>
                             <pre><code><span class="prompt">$ </span>curl -fsSL https://intentic.dev/connect | sh</code></pre>
                         </div>
-                        <p class="command-note">{alternatives.command.note}</p>
-                        <p class="command-note">
-                            {alternatives.command.compare.lead}{" "}
-                            <a href="/where-it-runs/" class="text-link hover:underline">{alternatives.command.compare.cta}</a>
-                        </p>
 
                         <Station step={alternatives.hosted} class="mt-8">
                             <p class="mt-3">
@@ -285,10 +280,7 @@ const { steps: appSteps, alternatives } = content.connect;
                     {
                         faqGroups.map((group) => (
                             <div class="faq-group" id={group.id}>
-                                <div class="faq-group-head">
-                                    <h3>{group.label}</h3>
-                                    <p>{group.blurb}</p>
-                                </div>
+                                <h3 class="faq-group-head">{group.label}</h3>
                                 <FaqList items={group.items} groupId={group.id} />
                             </div>
                         ))

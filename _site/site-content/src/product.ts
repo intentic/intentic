@@ -29,8 +29,12 @@ export type ProductFigure =
     | "teammate";
 
 export interface ProductBlock {
+    /** An anchor another page links to (`/features/connect/#platform`). */
+    id?: string;
     title: string;
+    /** One sentence, sixteen words at most (DESIGN.md, "Words"). */
     body: string;
+    /** Ten words at most each. A lead before ": " is set as the bullet's name. */
     bullets?: string[];
     shot?: ProductShot;
     figure?: ProductFigure;
@@ -75,7 +79,7 @@ export const productPages: ProductPage[] = [
         menuBlurb: "Many agents, one board",
         icon: "agents",
         heading: "Run many agents. See which one needs you.",
-        sub: "A chat window works for one agent. The board shows the status, changes and cost of every agent at once.",
+        sub: "One board shows every agent's status, changes and cost at once.",
         menuShot: {
             name: "menu-run",
             alt: "The agents board: one agent asking a question, three at work and three finished.",
@@ -90,15 +94,12 @@ export const productPages: ProductPage[] = [
         blocks: [
             {
                 title: "See what needs your attention first",
-                body: "An agent that needs a decision stops and moves to the Attention lane. You get one short list of the agents waiting for you.",
-                bullets: [
-                    "Question for you · Approval needed · Merge conflict, each with the one action that clears it",
-                    "Everything else keeps running while you answer",
-                ],
+                body: "An agent that needs a decision waits in the Attention lane.",
+                bullets: ["Question, approval or merge conflict: one action clears each", "Everything else keeps running while you answer"],
             },
             {
                 title: "See status and cost at a glance",
-                body: "Each card shows the model, branch, turns, tokens, cost and current diff. You do not need to open the full transcript.",
+                body: "Each card shows model, branch, turns, tokens, cost and the current diff.",
                 shot: {
                     name: "mobile-fleet",
                     alt: "The same fleet board on a phone: agent cards stacked in one column with model, branch, cost and diff stats.",
@@ -107,15 +108,12 @@ export const productPages: ProductPage[] = [
             },
             {
                 title: "Fan out across models and machines",
-                body: "A turn can start full child agents on any connected provider, each as an isolated conversation you can watch and review. Connect runner containers on your other devices and the fleet spreads those children across ready capacity while their transcript and land door stay here.",
-                bullets: [
-                    "Cross-provider meta-harness: Claude can delegate to Cursor, Codex to Claude, or any other connected pair",
-                    "Remote runners replicate the approved environment and return git branches, not a second control plane",
-                ],
+                body: "A turn can start child agents on any provider, each a conversation you review.",
+                bullets: ["Claude can hand work to Cursor, Codex to Claude", "Runners on your other machines return git branches here"],
             },
             {
                 title: "Isolated by construction",
-                body: "Each agent works in its own git worktree, so they never collide and no change is merged without your approval.",
+                body: "Each agent works in its own git worktree, so no two collide.",
                 figure: "worktrees",
             },
         ],
@@ -133,7 +131,7 @@ export const productPages: ProductPage[] = [
         menuBlurb: "Wire in outside systems",
         icon: "integrations",
         heading: "Connect agents to the systems they need.",
-        sub: "Connect GitHub, Postgres, Stripe, Discord or any MCP server. Every key stays in your sandbox.",
+        sub: "Connect GitHub, Postgres, Stripe, Discord or any MCP server.",
         menuShot: {
             name: "menu-connect",
             alt: "The capability catalog: GitHub, GitLab, npm, Sentry, PostHog and more, grouped by what each is for.",
@@ -145,14 +143,14 @@ export const productPages: ProductPage[] = [
             label: "acme-shop · /capabilities",
         },
         facts: [
-            { value: "25", label: "capabilities and connectors in the catalog today" },
-            { value: "0", label: "credentials the platform can read" },
-            { value: "Any MCP", label: "server or Claude Code plugin, by URL or git repo" },
+            { value: "25", label: "capabilities in the catalog" },
+            { value: "0", label: "credentials the platform reads" },
+            { value: "Any MCP", label: "server or Claude Code plugin" },
         ],
         blocks: [
             {
                 title: "See what a connection adds before you save it",
-                body: "Before you paste a token, the card shows what it adds: a skill, a secret, a tool.",
+                body: "Before you paste a token, see the skill, secret and tool it adds.",
                 shot: {
                     name: "capability-add",
                     alt: "The GitLab capability before it is connected: a name, the instance URL, an access token and a Git access switch, and beside them what it will add to the sandbox: a skill the agent loads next turn and a secret injected into its environment, never written to disk.",
@@ -161,26 +159,28 @@ export const productPages: ProductPage[] = [
                 },
             },
             {
+                id: "platform",
                 title: "The credential never leaves the sandbox",
-                body: "Secrets live in your sandbox and are injected each turn. The platform has no path to them.",
+                body: "Secrets stay in your sandbox and are injected into each turn.",
                 figure: "platform-boundary",
             },
             {
                 title: "The systems around one sandbox",
-                body: "A specialized agent is a few capabilities from a real job: repo, database, error tracker, chat.",
+                body: "A few capabilities turn an agent into a specialist for a real job.",
                 figure: "integrations",
             },
             {
                 title: "Talk to it where your team already works",
-                body: "Connect Discord or Slack, then @mention the agent and get its reply in the same place.",
+                body: "@mention the agent in Discord or Slack and it replies in the thread.",
                 figure: "teammate",
             },
             {
                 title: "Put it on your own website",
-                body: "One script tag adds a chat bubble answered by your agent. Every chat opens on your board.",
+                body: "One script tag adds a chat bubble your agent answers.",
                 bullets: [
-                    "A read-only toolbox by default: it can read, search and fetch, nothing else.",
-                    "Each visitor thread runs in its own throwaway git worktree, behind a bot check.",
+                    "Read-only by default: read, search and fetch",
+                    "Each visitor: a throwaway worktree behind a bot check",
+                    "Every chat opens on your board",
                 ],
                 shot: {
                     name: "visitor-chat",
@@ -204,7 +204,7 @@ export const productPages: ProductPage[] = [
         menuBlurb: "On a pipeline, issue or schedule",
         icon: "automations",
         heading: "Start an agent automatically.",
-        sub: "Choose a schedule or event. Add an optional check command that decides whether each run should start.",
+        sub: "Choose a schedule or an event, and an optional check decides each run.",
         // Explains the mechanism itself; a screenshot of results only shows the result. Same drawing as automate.ts.
         heroFigure: "automate",
         menuShot: {
@@ -212,9 +212,9 @@ export const productPages: ProductPage[] = [
             alt: "The Automations screen: two code chores, one woken when work lands and one on a nightly schedule, each with when it last ran and its switch.",
         },
         facts: [
-            { value: "6 events", label: "push, alert, payment, email, chat or cron" },
-            { value: "1 check", label: "an optional command approves or skips each run" },
-            { value: "Fresh session", label: "each run gets its own transcript and isolated checkout" },
+            { value: "6 events", label: "push, alert, payment, email, chat, cron" },
+            { value: "1 check", label: "approves or skips each run" },
+            { value: "Fresh session", label: "its own transcript and checkout" },
         ],
         blocks: [
             // Jobs before mechanism: a reader asks what to automate before how. Triggers here match /docs/automations/.
@@ -222,25 +222,21 @@ export const productPages: ProductPage[] = [
                 title: "Six jobs you could automate today",
                 body: "Each is a trigger, a prompt and the choices about who runs it.",
                 bullets: [
-                    "A pipeline fails: an agent reads the log, fixes the build and leaves the change on its branch",
-                    "A webhook fires on a new issue: an agent reproduces it, labels it and proposes the change",
-                    "A nightly schedule: a dependency audit, filed as a chore",
-                    "A weekly schedule: release notes drafted from what landed",
-                    "A Discord message mentions the agent: it answers with the repository open",
-                    "A Visitor chat visitor asks: an agent answers, and holds what it should not answer alone",
+                    "A pipeline fails: an agent fixes the build on a branch",
+                    "A new issue: it reproduces, labels and proposes a fix",
+                    "Nightly: a dependency audit, filed as a chore",
+                    "Weekly: release notes drafted from what landed",
+                    "A Discord mention: it answers with the repository open",
+                    "A site visitor asks: it answers, or holds it for you",
                 ],
             },
             {
                 title: "Control what starts and what it can do",
-                body: "Each run uses the identity, model, permissions and limits you set. An optional check command can skip the run before it uses any tokens.",
-                bullets: [
-                    "Wake on a GitHub push, a Sentry alert, a Stripe payment, inbound email, a Discord message, or cron",
-                    "The check is your own code. It decides whether a specific event needs an agent",
-                ],
+                body: "Each run uses the identity, model, permissions and limits you set.",
             },
             {
                 title: "See every automated run on the board",
-                body: "An automatically started agent appears like any other, with its own card, diff and review.",
+                body: "An automated agent appears like any other: its own card, diff and review.",
                 shot: {
                     name: "hero-agents",
                     alt: "The intentic agents board over a misty forest: one agent in Attention, three in Active, and three in Finished, among them a nightly dependency audit an automation started from a Discord message. Every card shows model, branch, cost and diff stats.",
@@ -250,7 +246,7 @@ export const productPages: ProductPage[] = [
             },
             {
                 title: "One run can wake the next",
-                body: "Work hands down a chain: triage wakes the fixer, the fixer wakes the reviewer.",
+                body: "Triage wakes the fixer, and the fixer wakes the reviewer.",
             },
         ],
         guide: {
@@ -270,7 +266,7 @@ export const productPages: ProductPage[] = [
         menuBlurb: "Approve every change first",
         icon: "approvals",
         heading: "It proposes. You approve. Nothing merges unread.",
-        sub: "Every agent plans first, then waits. Review each file before you accept the change.",
+        sub: "Review every file of a change before you accept it.",
         menuShot: {
             name: "menu-review",
             alt: "A finished agent's work under review: its four files grouped by repository and the users route's diff, with Land now.",
@@ -281,27 +277,27 @@ export const productPages: ProductPage[] = [
             frame: "bare",
         },
         facts: [
-            { value: "Plan first", label: "every agent reads, proposes, then waits for you" },
-            { value: "Permission dial", label: "how much it may do unattended, per turn" },
-            { value: "Accept or discard", label: "one button each; no change is accepted by surprise" },
+            { value: "Plan first", label: "it proposes, then waits for you" },
+            { value: "Permission dial", label: "how far it goes unattended" },
+            { value: "Accept or discard", label: "one button each" },
         ],
         blocks: [
             {
                 title: "The plan is the contract",
-                body: "Before editing, it shows which files it will touch. Approve, and the plan becomes a to-do list you watch.",
+                body: "Before editing, it names the files it will touch; approved, the plan becomes a to-do list.",
                 bullets: [
-                    "Thinking, tool calls and to-dos stream as they happen, never summarised after the fact",
-                    "Steer mid-turn: a message lands in the running turn instead of queuing behind it",
-                    "Continue the same conversation on your phone and unblock an agent with one tap",
+                    "Thinking, tool calls and to-dos stream live",
+                    "Steer mid-turn: your message joins the running turn",
+                    "Unblock an agent from your phone with one tap",
                 ],
             },
             {
                 title: "Permission is a dial, not a switch",
-                body: "A pill sets how far the agent may go each turn: strict for a migration, loose for a changelog.",
+                body: "Set each turn's freedom: strict for a migration, loose for a changelog.",
             },
             {
                 title: "Reviewed by file, not by wall of text",
-                body: "Work is grouped by file, so a 400-line change reads as six decisions. Unread files stay marked until you look.",
+                body: "A 400-line change reads as six files, each marked until you look.",
                 shot: {
                     name: "workspace-changes",
                     alt: "The workspace Changes tab: six uncommitted files grouped by repo with their line counts, and CheckoutPanel.tsx open beside the list as a side-by-side diff.",
@@ -316,12 +312,12 @@ export const productPages: ProductPage[] = [
             },
             {
                 title: "Steer it by what it knows, not by nagging",
-                body: "You can't make the model smarter, but you can equip it: better context and tools each turn.",
+                body: "Equip the model with better context and tools each turn.",
                 figure: "prompt-vs-environment",
             },
             {
                 title: "One workspace, two operators",
-                body: "You and the agent share one workspace. You open the same editor, files and terminal it uses.",
+                body: "You open the same editor, files and terminal the agent uses.",
                 figure: "shared-surfaces",
             },
         ],
@@ -339,7 +335,8 @@ export const productPage = (slug: string): ProductPage | undefined => productPag
 
 // THE FOUR MACHINES a workspace can run on, as data: one source for the Product menu's strip, the footer and the
 // /where-it-runs/ hub, so a name or a price cannot say one thing in the bar and another on the page. Each option
-// answers the same four questions in the same order, which is what lets the hub set them side by side.
+// answers the same questions, which is what lets the hub set them as one table: the questions once, as its column
+// heads, and a short value in each cell (five words or so; the detail is on the option's own page).
 
 export const WHERE_IT_RUNS_PATH = "/where-it-runs/";
 
@@ -358,11 +355,14 @@ export interface RunOption {
     icon: string;
     /** Where the menu sends a reader to read about it. */
     href: string;
-    /** The hub's answers, one per row. */
+    /** The hub's answers, one per column of its table. */
     whose: string;
-    cost: string;
+    price: string;
+    /** The ceiling on awake hours, or "None". */
+    hours: string;
     asks: string;
-    away: string;
+    /** Whether it keeps working with the reader's laptop shut, and the condition where there is one. */
+    away: { works: boolean; note?: string };
     start: { label: string; href: string };
 }
 
@@ -373,10 +373,11 @@ export const runOptions: readonly RunOption[] = [
         blurb: "No install",
         icon: "cloud",
         href: `${WHERE_IT_RUNS_PATH}#cloud`,
-        whose: "Our servers",
-        cost: `Free for ${FREE_TIER.monthlyHours} hours a month. Bigger machines from $${PAID_TIERS[0]?.priceUsd}.`,
-        asks: "A sign-in. No card for the free machine.",
-        away: `Yes. It sleeps after ${hosted.idleStopMinutes} idle minutes.`,
+        whose: "Ours",
+        price: `Free, or from $${PAID_TIERS[0]?.priceUsd}`,
+        hours: `${FREE_TIER.monthlyHours} a month free`,
+        asks: "A sign-in, no card",
+        away: { works: true, note: `Sleeps after ${hosted.idleStopMinutes} idle minutes` },
         start: { label: "Start a cloud sandbox", href: HOSTED_START_URL },
     },
     {
@@ -385,10 +386,11 @@ export const runOptions: readonly RunOption[] = [
         blurb: "Windows, Linux",
         icon: "desktop",
         href: "/download/",
-        whose: "Your laptop or desktop",
-        cost: "Free. No hour limit.",
-        asks: "An installer. It offers to install Docker if it is missing. On a Mac, one pasted command.",
-        away: "Only while the computer is awake.",
+        whose: "Your computer",
+        price: "Free",
+        hours: "None",
+        asks: "An installer; on a Mac, a command",
+        away: { works: false, note: "Only while it is awake" },
         start: { label: "Download the app", href: "/download/" },
     },
     {
@@ -398,9 +400,10 @@ export const runOptions: readonly RunOption[] = [
         icon: "server",
         href: `${WHERE_IT_RUNS_PATH}#server`,
         whose: "A server you own or rent",
-        cost: "Free. No hour limit.",
-        asks: "One pasted command. It installs Docker if it is missing.",
-        away: "Yes.",
+        price: "Free",
+        hours: "None",
+        asks: "One pasted command",
+        away: { works: true },
         start: { label: "Get the command", href: MINE_SETUP_URL },
     },
     {
@@ -409,10 +412,11 @@ export const runOptions: readonly RunOption[] = [
         blurb: "A spare PC",
         icon: "os",
         href: "/os/",
-        whose: "A spare PC, given over to it",
-        cost: "Free. No hour limit.",
-        asks: "A USB stick. Installing erases the machine's disk.",
-        away: "Yes.",
+        whose: "A spare PC",
+        price: "Free",
+        hours: "None",
+        asks: "A USB stick; erases its disk",
+        away: { works: true },
         start: { label: "Get Intentic OS", href: "/os/" },
     },
 ];

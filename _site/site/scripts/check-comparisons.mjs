@@ -93,9 +93,10 @@ if (!contentOnly) {
                 description: document.querySelector('meta[name="description"]')?.getAttribute("content"),
                 canonical: [...document.querySelectorAll('link[rel="canonical"]')].map((node) => node.getAttribute("href")),
                 h1: [...document.querySelectorAll("main h1")].map((node) => node.textContent.trim()),
-                faq: [...document.querySelectorAll("#faq h3")].map((node) => ({
-                    question: node.textContent.trim(),
-                    answer: node.nextElementSibling?.textContent.trim(),
+                // FaqList: each question a <details>, its <summary> the question, its paragraphs the answer.
+                faq: [...document.querySelectorAll("#faq details")].map((node) => ({
+                    question: node.querySelector("summary")?.textContent.trim(),
+                    answer: [...node.querySelectorAll(".faq-answer > p")].map((paragraph) => paragraph.textContent.trim()).join(" "),
                 })),
                 graph: JSON.parse(document.querySelector('script[type="application/ld+json"]').textContent)["@graph"],
                 comparisonLinks: [...document.querySelectorAll('main a[href^="/compare/"]')].map((node) => node.getAttribute("href")),

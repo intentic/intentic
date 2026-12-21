@@ -17,7 +17,7 @@ interface Props {
     /** What intentic's whisker means, behind an (i) on its row. */
     oursTip?: TipContent;
     caption?: string;
-    /** Where the field's figures come from, linked after the caption: CC BY asks for the link. */
+    /** Where the field's figures come from, linked at the end of the caption's line: CC BY asks for the link. */
     source?: { label: string; href: string };
     /** The result's own page, where it is shared from: a link at the end of the chart's head. */
     share?: { label: string; href: string };
@@ -83,7 +83,7 @@ const spoken = (bar: FieldStanding["bars"][number]) =>
                 {caption}
                 {source && (
                     <>
-                        {" "}
+                        {" · "}
                         <a href={source.href} class="link" target="_blank" rel="noopener">
                             {source.label}
                         </a>

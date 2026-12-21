@@ -33,11 +33,11 @@ try {
         assert.ok(examples.includes(source), `Automations lost its ${source} source`);
     }
     for (const explanation of [
-        "No check? The event starts a session directly.",
+        "No check: every event starts a session.",
         "exit 0",
         "anything else",
         "Run skipped",
-        "No agent turn, nothing spent.",
+        "Recorded, with nothing spent.",
     ]) {
         assert.ok(examples.includes(explanation), `Automations lost the explanation: ${explanation}`);
     }

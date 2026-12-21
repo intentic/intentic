@@ -50,7 +50,8 @@ const { variant = "options", class: className } = Astro.props;
     .responsive-table :global(tbody th),
     .responsive-table :global(tbody td) {
         padding: var(--cell-padding) 18px var(--cell-padding) 0;
-        font-size: 0.875rem;
+        /* Reading size, as FaqList's answers: a cell is a sentence a visitor reads, not a footnote. */
+        font-size: 0.9375rem;
         line-height: 1.55;
         vertical-align: top;
         border-bottom: 1px solid var(--color-line);

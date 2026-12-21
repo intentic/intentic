@@ -84,19 +84,23 @@ const portraitHero = heroImage ? heroImage.height > heroImage.width : false;
                         // A landscape shot and a prose-only block both span the column instead: the shot because it is
                         // real interface at full size, the prose-only block so it isn't halved against an empty gutter.
                         const sideVisual = narrowShot !== undefined || block.figure !== undefined;
+                        // A bullet's lead (the words before ": ") is its name: a trigger, a mode, a rule.
                         const bullets = block.bullets && (
-                            <ul class:list={["mt-4", sideVisual ? "space-y-2" : "grid gap-2 sm:grid-cols-2"]}>
-                                {block.bullets.map((bullet) => (
-                                    <Point mark="lozenge" class="text-sm leading-relaxed text-subtle">
-                                        {bullet}
-                                    </Point>
-                                ))}
+                            <ul class:list={["mt-4", sideVisual ? "space-y-2" : "grid gap-x-8 gap-y-2 sm:grid-cols-2"]}>
+                                {block.bullets.map((bullet) => {
+                                    const at = bullet.indexOf(": ");
+                                    return (
+                                        <Point mark="lozenge" class="text-sm leading-relaxed text-muted">
+                                            {at === -1 ? bullet : <><span class="font-medium text-content">{bullet.slice(0, at)}</span>{bullet.slice(at)}</>}
+                                        </Point>
+                                    );
+                                })}
                             </ul>
                         );
 
                         if (!sideVisual) {
                             return (
-                                <div class="fade-in">
+                                <div class="fade-in scroll-mt-28" id={block.id}>
                                     {/* The paragraph is capped; the bullet grid uses the full box width. */}
                                     <div class="max-w-3xl">
                                         <h2 class="text-xl font-semibold tracking-tight text-content">{block.title}</h2>
@@ -109,7 +113,7 @@ const portraitHero = heroImage ? heroImage.height > heroImage.width : false;
                         }
 
                         return (
-                            <div class="fade-in grid items-center gap-8 lg:grid-cols-2 lg:gap-14">
+                            <div class="fade-in grid scroll-mt-28 items-center gap-8 lg:grid-cols-2 lg:gap-14" id={block.id}>
                                 <div class={i % 2 === 0 ? "lg:order-2" : "lg:order-1"}>
                                     <h2 class="text-xl font-semibold tracking-tight text-content">{block.title}</h2>
                                     <p class="mt-3 max-w-md text-base leading-relaxed text-muted">{block.body}</p>
@@ -132,9 +136,6 @@ const portraitHero = heroImage ? heroImage.height > heroImage.width : false;
                 <a href={guidesHref(page.guide.slug)} class="group card block max-w-3xl p-6 transition-colors hover:border-primary-600/40">
                     <div class="eyebrow">Guide</div>
                     <div class="mt-2 text-lg font-medium tracking-tight text-content group-hover:text-link">{page.guide.question}</div>
-                    <p class="mt-2 max-w-copy text-sm leading-relaxed text-muted">
-                        A straight answer, the approaches that are not this product included.
-                    </p>
                 </a>
             </div>
         </section>

@@ -337,7 +337,7 @@ owner key, below).
 Raw and qcow2 disks bypass the installer. Both are unencrypted. Protect their storage separately.
 
 Each release's ISO and qcow2 disk (server edition) are published by [publish-download.sh](publish-download.sh) to the
-`intentic-os` R2 bucket, and downloaded from [intentic.dev/download](https://intentic.dev/download/#os) through
+`intentic-os` R2 bucket, and downloaded from [intentic.dev/os](https://intentic.dev/os/#installer) through
 `intentic.dev/os/iso` and `/os/qcow2`. `os.yml` runs it only after `install-test.sh` passed, with an R2 access key in
 the `R2_OS_ACCESS_KEY_ID` and `R2_OS_SECRET_ACCESS_KEY` secrets.
 

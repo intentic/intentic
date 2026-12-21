@@ -4,13 +4,12 @@ import AccessMapFigure from "../figures/AccessMapFigure.astro";
 import IntroBand from "./IntroBand.astro";
 
 /* Who reaches what: the hero promises shared agents, and this band shows how sharing stays safe. */
-const { eyebrow, heading, sub, cta, footnote } = accessMapScene;
+const { eyebrow, heading, sub, cta } = accessMapScene;
 ---
 
 <IntroBand id="access" intro={{ eyebrow, heading, sub }}>
     <AccessMapFigure />
     <div class="compare-foot">
-        <p>{footnote}</p>
         <a href={cta.href} class="link">{cta.label} →</a>
     </div>
 </IntroBand>

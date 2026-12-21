@@ -14,10 +14,7 @@ const { content, cta = { href: "/features/review/", label: "How reviewing agent 
 <IntroBand id="workspace" intro={content} ground="wall">
     <div class="compare">
         <div class="card compare-ours">
-            <div class="compare-head">
-                <h3>{content.comparison.ours.label}</h3>
-                <span>{content.comparison.ours.note}</span>
-            </div>
+            <h3 class="compare-head">{content.comparison.ours.label}</h3>
             <ul>
                 {
                     content.comparison.ours.items.map((item) => <Point>{item}</Point>)
@@ -26,10 +23,7 @@ const { content, cta = { href: "/features/review/", label: "How reviewing agent 
         </div>
 
         <div class="compare-chat">
-            <div class="compare-head">
-                <h3>{content.comparison.chat.label}</h3>
-                <span>{content.comparison.chat.note}</span>
-            </div>
+            <h3 class="compare-head">{content.comparison.chat.label}</h3>
             <ul>
                 {
                     content.comparison.chat.items.map((item) => (
@@ -39,12 +33,10 @@ const { content, cta = { href: "/features/review/", label: "How reviewing agent 
                     ))
                 }
             </ul>
-            <p class="compare-missing">{content.comparison.chat.missing}</p>
         </div>
     </div>
 
     <div class="compare-foot">
-        <p>{content.comparison.footnote}</p>
         <a href={cta.href} class="link">{cta.label} →</a>
     </div>
 </IntroBand>

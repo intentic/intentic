@@ -11,12 +11,12 @@ import DevicePairing from "../../../components/devices/DevicePairing.astro";
 <DevicePairing
     product={{ name: "Intentic Device for Wear OS", path: "/watch/" }}
     heading="Connect your watch"
-    hasCode="Open this one-time code in Intentic Device on this phone. It sends the code to your watch, which asks before it connects."
+    hasCode="Open this one-time code in Intentic Device on this phone to send it to your watch."
     noCode="Scan the QR code on your watch's card in the sandbox with this phone to get a code."
     openLabel="Send to my watch"
     downloadLabel="Download the Android app (.apk)"
     scheme="watch"
 >
-    The watch needs Intentic Device too: <a href="/watch/" class="text-link hover:underline">how to put it on a watch</a>. The code
-    works once, for about ten minutes.
+    The code works once, for about ten minutes, and the watch needs
+    <a href="/watch/#install" class="text-link hover:underline">Intentic Device too</a>.
 </DevicePairing>

@@ -1,53 +1,26 @@
 ---
-import { APP_URL } from "@intentic/site-content/site";
-import { glyphSvg, type DiagramGlyphName } from "../../lib/diagram-glyphs";
+import { glyphSvg } from "../../lib/diagram-glyphs";
+import SectionHead from "../kit/SectionHead.astro";
 
-const isOsPage = Astro.url.pathname === "/os" || Astro.url.pathname === "/os/";
-
-/* INTENTIC OS, THE INSTALLER: a whole machine for sandboxes, from a USB stick. The links never carry a version; the
-   worker's /os/ routes (src/lib/worker/os-downloads.ts) hand over what os.yml last published to R2, and the script
-   below fills the version, size and checksum from /os/latest.json. Until a first build is published it says so and
-   the button stays off, rather than sending anyone to a download that would only bring them back here. */
+/* INTENTIC OS, THE INSTALLER: a whole machine for sandboxes, from a USB stick. Set on /os/, its one home (/download/
+   and /where-it-runs/ link there). The links never carry a version; the worker's /os/ routes
+   (src/lib/worker/os-downloads.ts) hand over what os.yml last published to R2, and the script below fills the version,
+   size and checksum from /os/latest.json. Until a first build is published it says so and the button stays off, rather
+   than sending anyone to a download that would only bring them back here. */
 
 /* Every claim below is what the shipped image does by default (_hosts/README.md, _hosts/os-image/README.md), not what
-   it can do at best: a TPM unlock needs Secure Boot too, and the setup page on the network is off unless turned on. */
+   it can do at best. What the machine is (disk, updates, rollback) is the page's spec sheet; these are the steps. */
 const steps: { title: string; body: string }[] = [
     { title: "Download the ISO", body: "About a gigabyte; a dropped download resumes." },
     { title: "Write it to a USB stick", body: "With Fedora Media Writer, balenaEtcher, or Rufus in DD mode." },
-    {
-        title: "Boot the machine from the stick",
-        body: "It installs in about a minute and restarts. Without a TPM 2.0 and Secure Boot, it first asks for a disk passphrase.",
-    },
-    { title: "Pair it with your account", body: "Type the setup code from your account on its screen. From then on, you reach it from anywhere." },
-];
-
-const traits: { glyph: DiagramGlyphName; text: string }[] = [
-    { glyph: "sandbox", text: "Docker and the sandbox runtime built in, nothing to set up" },
-    { glyph: "update", text: "Updates download in the background and apply when you restart; a release that fails rolls back" },
-    { glyph: "shield", text: "The disk is always encrypted; with a TPM 2.0 and Secure Boot it unlocks by itself" },
+    { title: "Boot the machine from the stick", body: "It installs in about a minute, then restarts." },
+    { title: "Pair it with your account", body: "Type the setup code on its screen, then reach it anywhere." },
 ];
 ---
 
 <div class="grid gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:gap-16">
     <div class="min-w-0">
-        <p class="eyebrow">Intentic OS</p>
-        <h2 class="display mt-2 text-2xl sm:text-3xl">Give your sandboxes a machine of their own</h2>
-        <p class="mt-3 max-w-copy text-sm leading-relaxed text-muted">
-            A spare PC or a small server becomes a dedicated host for sandboxes. It needs a screen and keyboard once, to pair; after
-            that you reach it from <a href={APP_URL} class="text-link hover:underline">your browser</a> and the phone app, from anywhere.{!isOsPage && (
-                <> <a href="/os/" class="text-link hover:underline">More about Intentic OS</a></>
-            )}
-        </p>
-        <ul class="mt-6 flex flex-col gap-3 text-sm text-muted">
-            {
-                traits.map((trait) => (
-                    <li class="flex items-start gap-3">
-                        <span set:html={glyphSvg(trait.glyph, "mt-0.5 h-4 w-4 shrink-0 text-gold")} />
-                        {trait.text}
-                    </li>
-                ))
-            }
-        </ul>
+        <SectionHead heading="Install it in four steps" id="installer-heading" />
 
         <div class="mt-8 flex flex-wrap items-center gap-x-6 gap-y-3" data-os>
             <a href="/os/iso" class="btn btn-primary" data-os-cta>
@@ -56,8 +29,15 @@ const traits: { glyph: DiagramGlyphName; text: string }[] = [
             </a>
             <a href="/os/qcow2" class="text-sm text-link hover:underline" data-os-vm>Or a VM disk (qcow2)</a>
         </div>
-        <p class="mt-4 text-xs text-subtle" data-os-meta>x86-64 · UEFI · 4 GB of memory or more</p>
+        {/* The version, filled from /os/latest.json; what the machine needs is the spec sheet's "Needs" row. */}
+        <p class="mt-4 hidden text-xs text-subtle" data-os-meta></p>
         <p class="mt-1.5 hidden font-mono text-2xs break-all text-subtle" data-os-sha title="SHA-256 of the ISO"></p>
+        <p class="mt-8 flex gap-2.5 text-sm text-muted">
+            <span class="mark" set:html={glyphSvg("warning", "h-4 w-4 text-warning")} />
+            <span>
+                Installing <strong class="font-medium text-content">erases the first internal disk</strong>; unplug any disk you keep.
+            </span>
+        </p>
     </div>
 
     <div class="min-w-0">
@@ -74,13 +54,6 @@ const traits: { glyph: DiagramGlyphName; text: string }[] = [
                 ))
             }
         </ol>
-        <p class="mt-4 flex gap-2.5 text-xs leading-relaxed text-subtle">
-            <span class="shrink-0" set:html={glyphSvg("warning", "h-4 w-4 text-warning")} />
-            <span>
-                Installing <strong class="font-medium text-muted">erases the machine's first internal disk</strong>, everything on it. It never touches
-                the USB stick it booted from. With two internal disks, unplug the one you keep.
-            </span>
-        </p>
     </div>
 </div>
 
@@ -131,7 +104,8 @@ const traits: { glyph: DiagramGlyphName; text: string }[] = [
                     label.textContent = `Download the ISO (${gigabytes(latest.files.iso.size)})`;
                 }
                 if (meta) {
-                    meta.textContent = `Version ${latest.version} · x86-64 · UEFI · 4 GB of memory or more`;
+                    meta.textContent = `Version ${latest.version}`;
+                    meta.classList.remove("hidden");
                 }
                 if (sha) {
                     sha.textContent = `SHA-256 ${latest.files.iso.sha256}`;

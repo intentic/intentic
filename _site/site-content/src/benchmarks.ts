@@ -151,7 +151,7 @@ export const measuredBand = (f: BenchFigures) => ({
     action: { label: "See every run", href: BENCHMARKS_PATH },
     chartTitle: "Tokens sent for “hi”",
     chartNote: "fewest first",
-    caption: "ADEMark v1 figures under CC BY 4.0, unchanged. intentic's row is our run.",
+    caption: "ADEMark v1 figures · CC BY 4.0, unchanged · intentic's row is our run",
     source: { label: "ademark.dev", href: benchLinks.ademark },
 });
 
@@ -190,7 +190,7 @@ const tokenSections = (f: BenchFigures) => ({
     hello: {
         eyebrow: "B1 · Hello Tax",
         heading: `A “hi”: ${standing(f.hello.field, "fewest tokens", false)}.`,
-        lede: "What an app sends before it has done any work: its system prompt, its tools and the word “hi”.",
+        lede: "What an app sends before any work: its system prompt, its tools and “hi”.",
         tip: {
             title: "Placing intentic",
             body: `ADEMark measured on a Mac, we on Linux, so we show intentic's ratio to Claude Code ${f.claudeCode.version} times ADEMark's control. The bar's whisker is the same ratio taken against Claude Code ${f.claudeCode.controlVersion}, their control's version.`,
@@ -205,7 +205,7 @@ const tokenSections = (f: BenchFigures) => ({
     real: {
         eyebrow: "B3 · Real prompt",
         heading: `A real prompt: ${standing(f.real.usdField, "cheapest")}.`,
-        lede: `One read-only question about the arena repo: ${tokensK(f.real.field.ours.value)} tokens on ADEMark's scale, ${standing(f.real.field, "fewest")}.`,
+        lede: `One read-only question: ${tokensK(f.real.field.ours.value)} tokens on ADEMark's scale, ${standing(f.real.field, "fewest")}.`,
         tokensTitle: "Tokens for one read-only question",
         tokensNote: "fewest first",
         usdTitle: "Dollars at ADEMark's prices",
@@ -214,14 +214,14 @@ const tokenSections = (f: BenchFigures) => ({
     anatomy: {
         eyebrow: "B2 · Request anatomy",
         heading: "Fewer tool definitions ride on every request.",
-        lede: `The first request of a “hi”, split the way ADEMark splits it. Claude Code alone sends ${tokensK(f.anatomy.claudeCode["tools"] ?? 0)} of tool definitions.`,
+        lede: `In the first request of a “hi”, Claude Code alone sends ${tokensK(f.anatomy.claudeCode["tools"] ?? 0)} of tool definitions.`,
         tip: {
             title: "Why it's smaller",
             body: "intentic sends a small set of tools and finds the rest by search when a turn needs one. Tool definitions ride on every request, so each later request is lighter too.",
         },
         segments: { system: "System prompt", tools: "Tools", "mcp-tools": "MCP tools", injected: "Injected text" } satisfies Record<string, string>,
         rows: { ours: "intentic", claudeCode: `Claude Code ${f.claudeCode.version}` },
-        chartTitle: "Tokens in the first request of a “hi”",
+        chartTitle: "Tokens per segment, as ADEMark splits them",
     },
 });
 
@@ -239,13 +239,13 @@ const buildSection = (f: BenchFigures) => ({
               ? "The orchestrated build: faster, at a higher cost."
               : "Where we are behind: the orchestrated build.",
     lede:
-        `${allPassed(f) ? "Both passed every test group. " : ""}At the median: intentic ${minutes(f.c1.oursMedian.minutes)} and ` +
-        `${dollars(f.c1.oursMedian.usd)}, Claude Code alone ${minutes(f.c1.claudeCodeMedian.minutes)} and ${dollars(f.c1.claudeCodeMedian.usd)}.`,
+        `Medians: intentic ${minutes(f.c1.oursMedian.minutes)} and ${dollars(f.c1.oursMedian.usd)}, ` +
+        `Claude Code alone ${minutes(f.c1.claudeCodeMedian.minutes)} and ${dollars(f.c1.claudeCodeMedian.usd)}${allPassed(f) ? ", every run passing" : ""}.`,
     tip: {
         title: "Why",
         body:
             "The slowest worker sets the time. intentic's workers think as hard as the lead and get the task in the person's own words, so they start sooner. " +
-            "They write less test code than Claude Code's. Our own tests grade it.",
+            "They write less test code than Claude Code's.",
         link: { label: "Read the grading", href: benchLinks.readme },
     },
     minutesTitle: "Minutes, first request to last token",
@@ -253,38 +253,38 @@ const buildSection = (f: BenchFigures) => ({
     rows: { ours: "intentic", claudeCode: `Claude Code ${f.claudeCode.version}` },
 });
 
-/** The ways these runs differ from ADEMark's own, one label and value each. */
-const methodRows = (f: BenchFigures, measured: string): { label: string; value: string; href?: string | undefined }[] => [
+/** The ways these runs differ from ADEMark's own, one label and a short value each: a row the reader scans, not a paragraph. */
+const methodRows = (f: BenchFigures): { label: string; value: string; href?: string | undefined }[] => [
     {
         label: "Benchmark",
-        value: `ADEMark v1's prompts, arena, capture addon and scoring code, pinned at commit ${f.field.commit.slice(0, 7)}.`,
+        value: `ADEMark v1's prompts, arena, capture addon and scoring code at ${f.field.commit.slice(0, 7)}.`,
         href: benchLinks.ademarkAt(f.field.commit),
     },
-    { label: "Model", value: "Claude Opus 5.5 at high effort, full access, for both arms: ADEMark's pin." },
+    { label: "Model", value: "Claude Opus 5.5, high effort, full access, both arms: ADEMark's pin." },
     {
         label: "intentic",
-        value: `${f.build.label}, measured ${measured}${f.build.after === undefined ? "" : `. It is in the first release after ${f.build.after}`}.`,
+        value: `${f.build.label}${f.build.after === undefined ? "" : `, in the first release after ${f.build.after}`}.`,
         href: f.build.commit === undefined ? undefined : benchLinks.commit(f.build.commit),
     },
     ...(f.build.experiments
-        ? [{ label: "Experiments", value: "Tools loaded on demand and guidance read on demand were on for every conversation. In normal use each is on for half." }]
+        ? [{ label: "Experiments", value: "Tools and guidance loaded on demand: on for every conversation, not half as in normal use." }]
         : []),
     {
         label: "C1 build",
-        value: `${f.c1.build.label}${f.c1.build.after === undefined ? "" : `, after ${f.c1.build.after}`}: workers think as hard as the lead, and spawns can quote the task. ADEMark's hidden C1 tests are private, so our own grade these runs.`,
+        value: `${f.c1.build.label}${f.c1.build.after === undefined ? "" : `, after ${f.c1.build.after}`}: workers think as hard as the lead and can quote the task.`,
         href: f.c1.build.commit === undefined ? undefined : benchLinks.commit(f.c1.build.commit),
     },
+    { label: "C1 grading", value: "Our own tests, since ADEMark's hidden C1 tests are private." },
+    { label: "Claude Code", value: `${f.claudeCode.version}, the version intentic runs, alone in a terminal on the same machine.` },
+    { label: "Also run", value: `Claude Code ${f.claudeCode.controlVersion}, the version of ADEMark's control.` },
+    { label: "Machine", value: "A Linux container, not ADEMark's Mac mini M4, so we compare ratios." },
+    { label: "Runs", value: "Three per arm for B1 and B3, quoted as medians." },
     {
-        label: "Claude Code",
-        value: `${f.claudeCode.version}, the version intentic runs, alone in a terminal on the same machine. Also ${f.claudeCode.controlVersion}, the version of ADEMark's control.`,
-    },
-    { label: "Machine", value: "A Linux container. ADEMark's field ran on a Mac mini M4, so absolute counts differ and we compare ratios." },
-    {
-        label: "Runs",
-        value: `Three per arm for B1 and B3. For C1, ${f.c1.ours.length} for intentic and ${f.c1.claudeCode.length} for Claude Code alone, three of them interleaved with intentic's on the same day. Medians, and every run published.`,
+        label: "C1 runs",
+        value: `${f.c1.ours.length} for intentic, ${f.c1.claudeCode.length} for Claude Code alone, three of them interleaved with intentic's on the same day.`,
     },
     { label: "AGENTS.md", value: `Reached the agent and was obeyed in ${f.agentsMd.obeyed} of ${f.agentsMd.of} token runs (B4).` },
-    { label: "Status", value: "Self-run and not verified by ADEMark. intentic is not in its field: v1 admits only macOS desktop apps." },
+    { label: "ADEMark's field", value: "intentic is not in it: v1 admits only macOS desktop apps." },
 ];
 
 const receiptsSection = (f: BenchFigures, published: string) => ({
@@ -297,12 +297,18 @@ const receiptsSection = (f: BenchFigures, published: string) => ({
         { title: "The bench", line: "The code that drove both arms and scored them.", href: benchLinks.code },
         { title: "ADEMark's figures", line: `Their v1 data at the commit we copied it from.`, href: benchLinks.ademarkData(f.field.commit) },
         { title: "ADEMark's method", line: "What each test measures, in their words.", href: benchLinks.ademarkMethod },
-        { title: "A wrong number?", line: "Open an issue with the test, the figure and your evidence.", href: benchLinks.wrongNumber },
+        { title: "A wrong number", line: "Open an issue with the test, the figure and your evidence.", href: benchLinks.wrongNumber },
     ],
     commandLabel: "Run the token tests",
     command: "CLAUDE_CODE_OAUTH_TOKEN=… pnpm --filter @intentic/sandbox bench:ademark --arms intentic,bare-2.1.332 --tests B1,B3 --reps 3",
-    creditLinks: { site: { label: "ademark.dev", href: benchLinks.ademark }, license: { label: "CC BY 4.0", href: benchLinks.license } },
-    credit: `Field figures: ADEMark v1, run ${f.field.run}, published ${published} at ademark.dev under CC BY 4.0. We copied them unchanged and added intentic's row from our own runs. ADEMark is not affiliated with intentic and has not reviewed this page.`,
+    /** ADEMark's figures are CC BY 4.0: the source, its date, the license and what we changed, one fact a row. */
+    credit: [
+        { label: "Field figures", value: `ADEMark v1, run ${f.field.run}` },
+        { label: "Published", value: `${published}, ademark.dev`, href: benchLinks.ademark },
+        { label: "License", value: "CC BY 4.0, copied unchanged", href: benchLinks.license },
+        { label: "intentic's row", value: "Our own runs" },
+        { label: "ADEMark", value: "Not affiliated; has not reviewed this page" },
+    ] satisfies { label: string; value: string; href?: string }[],
 });
 
 // ---------- results worth sharing ----------
@@ -494,7 +500,7 @@ export const resultPage = (f: BenchFigures, id: ResultId) => {
         more: {
             eyebrow: "The whole run",
             heading: c1Faster(f) ? "Every test, with every run behind it." : "Every test, including the one we lose.",
-            lede: "The same build and method on each of ADEMark's tests, with every run and request log published.",
+            lede: "The same build and method on each of ADEMark's tests, every run published.",
             action: { label: "Check every receipt", href: `${BENCHMARKS_PATH}#receipts` },
             tiles: [
                 ...results.filter((each) => each.id !== id).map((each) => ({ eyebrow: each.eyebrow, figure: each.figure, claim: each.claim, href: each.path, behind: false })),
@@ -519,7 +525,7 @@ export const benchmarksPage = (f: BenchFigures, { measured, published }: { measu
     hero: {
         eyebrow: "Benchmarks",
         heading: "Fewer tokens than Claude Code, measured in the open.",
-        lede: "ADEMark's prompts and scoring, run by us beside Claude Code alone, with every run and request log published.",
+        lede: "ADEMark's prompts and scoring, run by us beside Claude Code alone, every log published.",
         facts: [
             { label: "Measured", value: measured },
             { label: "intentic", value: `${f.build.label}${f.build.after === undefined ? "" : `, after ${f.build.after}`}`, href: f.build.commit === undefined ? undefined : benchLinks.commit(f.build.commit) },
@@ -533,7 +539,7 @@ export const benchmarksPage = (f: BenchFigures, { measured, published }: { measu
     share: { label: "Share result", path: (id: ResultId) => resultPath(id) },
     ...tokenSections(f),
     build: buildSection(f),
-    method: { eyebrow: "Method", heading: "How these runs differ from ADEMark's.", rows: methodRows(f, measured), open: "Open" },
+    method: { eyebrow: "Method", heading: "How these runs differ from ADEMark's.", rows: methodRows(f), open: "Open" },
     release: {
         heading: `What ${f.release.label} scored`,
         note: "The release before these changes, measured the same way on 30 November.",

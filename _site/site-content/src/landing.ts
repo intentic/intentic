@@ -50,11 +50,10 @@ export interface VerbTourItem {
     figure?: "automate";
 }
 
-/** Workspace surfaces vs. */
+/** What you review with here, against what a chat box gives you: two lists, the chat's visibly shorter. */
 export interface WorkspaceComparison {
-    ours: { label: string; note: string; items: string[] };
-    chat: { label: string; note: string; items: string[]; missing: string };
-    footnote: string;
+    ours: { label: string; items: string[] };
+    chat: { label: string; items: string[] };
 }
 
 /** A provider named in the hero's subhead, drawn with its own mark (paths live in @intentic/constants). */
@@ -89,7 +88,8 @@ export interface LandingContent {
     // The Product menu's four features, then where it runs; no `sub` (showcase). Its old branch claim now closes `workspace`.
     verbs: Omit<LandingSectionIntro, "sub" | "heading"> & { heading?: string; items: VerbTourItem[]; cta: string };
     workspace: LandingSectionIntro & { comparison: WorkspaceComparison };
-    economics: LandingSectionIntro & { accounts: { name: string; logo: ProviderBrand; detail: string }[]; points: string[] };
+    // `plan` is what a tile shows (the plan you pay for); `detail` adds the models, for /facts/ and the temple roster.
+    economics: LandingSectionIntro & { accounts: { name: string; logo: ProviderBrand; plan: string; detail: string }[]; points: string[] };
     // The claims live in about.ts (`trustClaims`), shared with /about/; counts come from git at build and must never render zero.
     trust: { eyebrow: string; cta: string };
     // The app is the primary path; `alternatives` are labelled as such (the one-command route and the hosted workspace).
@@ -98,7 +98,7 @@ export interface LandingContent {
         appCta: string;
         alternatives: {
             heading: string;
-            command: { title: string; body: string; note: string; compare: { lead: string; cta: string } };
+            command: { title: string; body: string };
             hosted: { title: string; body: string };
         };
     };
@@ -142,7 +142,7 @@ export const landingContent: LandingContent = {
             expandLabel: "Full screen",
             closeLabel: "Back to the page",
             skipLabel: "Skip the live demo",
-            note: "The real app, live, on a recorded workspace. Approve a plan, answer an agent, read a diff.",
+            note: "The real app, live: approve a plan or read a diff.",
         },
     },
     // Five rows, one screenful each: the Product menu's four features in its order, then the hub of the four machines.
@@ -154,7 +154,7 @@ export const landingContent: LandingContent = {
             {
                 label: "Agent Workspace",
                 href: productHref("run"),
-                line: "One board shows every agent you have running, and puts the one that needs you first.",
+                line: "One board for every agent, the one that needs you first.",
                 shot: {
                     name: "stage-run",
                     alt: "The intentic workspace on the agents board, over a misty forest: an agent asking a question in Attention, three at work in Active, and in Finished a change offering Land now above two already done. Every card carries its model, its branch, what it has cost and its diff stats. The chat docked beside the board holds the plan the Stripe checkout agent wrote, with Approve under it.",
@@ -164,7 +164,7 @@ export const landingContent: LandingContent = {
             {
                 label: "Integrations",
                 href: productHref("connect"),
-                line: "Connect an agent to GitHub, Postgres, Stripe, Discord or any MCP server. Your keys stay on your machine.",
+                line: "Give an agent GitHub, Postgres, Stripe, Discord or any MCP server.",
                 shot: {
                     name: "stage-connect",
                     alt: "The capability catalogue, grouped by what each is for: Docker, GitHub, GitLab, npm, Sentry, PostHog, PostgreSQL, MySQL, Discord, Slack, Notion and Stripe among them, the connected ones marked with a check.",
@@ -175,7 +175,7 @@ export const landingContent: LandingContent = {
                 label: "Automations",
                 href: productHref("automate"),
                 // Two real jobs before the mechanism: the drawing beside this line is already abstract.
-                line: "Start an agent on a failing pipeline, a new issue or a schedule. Every run opens on your board.",
+                line: "Start an agent on a failing pipeline, a new issue or a schedule.",
                 // Only stage with no screenshot: the diagram carries it. An event does not start an agent, your check
                 // does.
                 figure: "automate",
@@ -183,7 +183,7 @@ export const landingContent: LandingContent = {
             {
                 label: "Approvals",
                 href: productHref("review"),
-                line: "The agent writes a plan and waits for your yes. Finished work sits on its branch until you read the diff.",
+                line: "Nothing lands until you approve the plan and read the diff.",
                 shot: {
                     name: "stage-review",
                     alt: "A finished agent's work waiting for a yes: its branch, its four files grouped by repository, the users route as a diff in which the delete becomes an update, and a Land now button not yet pressed. Beside it, the agent's own report: four files, +210 / −55, held on agent/soft-deletes, and the one thing left to decide.",
@@ -193,7 +193,7 @@ export const landingContent: LandingContent = {
             {
                 label: "Where it runs",
                 href: WHERE_IT_RUNS_PATH,
-                line: "Move the workspace to a server so it runs without your laptop, and invite your team into the same one.",
+                line: "Run it on a server, and invite your team into it.",
                 shot: {
                     name: "stage-host",
                     alt: "The Devices page: the three machines this account's sandboxes run on, a Windows desktop, an Ubuntu build server with 128 GiB and 32 cores, and a Mac, each live, with the sandboxes each one runs and the ports it mirrors to localhost.",
@@ -207,11 +207,10 @@ export const landingContent: LandingContent = {
     workspace: {
         eyebrow: "Why a workspace",
         heading: "You cannot approve what you cannot read.",
-        sub: "Agents write a lot of code, quickly. Checking it is the real work, so the tools for checking it are the product.",
+        sub: "Checking agent work is the real job, so that is what we built for.",
         comparison: {
             ours: {
                 label: "Here",
-                note: "What you get to look at.",
                 items: [
                     "The diff of every file, before any of it lands",
                     "The editor and the file tree, to look anywhere yourself",
@@ -220,40 +219,34 @@ export const landingContent: LandingContent = {
                     "What every run cost, agent by agent",
                 ],
             },
-            // Two items and a short closing line: keep this card visibly shorter than `ours`.
+            // Two items: keep this card visibly shorter than `ours`.
             chat: {
                 label: "In a chat box",
-                note: "What you get instead.",
                 items: ["A wall of text", "An assurance that it worked"],
-                missing: "Nothing to open, and nothing to check.",
             },
-            footnote: "Every agent works on its own branch, so nothing it writes touches the files you have open.",
         },
     },
     economics: {
         eyebrow: "What it costs",
         // "intentic" stays lowercase even at a sentence start, per messaging.md.
         heading: "intentic is free. Agents use AI plans you already pay for.",
-        sub: "You bring the AI plans and your machine does the work. There is nothing to pay us, unless you would rather rent a machine of ours.",
+        sub: "Nothing to pay us, unless you rent a machine of ours.",
         // `logo` is the provider's brand mark; paths live in @intentic/constants so this can't drift from the app.
         accounts: [
-            { name: "Claude", logo: "claude", detail: "Opus, Sonnet and Haiku, on your Claude plan" },
-            { name: "Codex", logo: "codex", detail: "on your ChatGPT plan" },
-            { name: "Grok", logo: "grok", detail: "on your SuperGrok plan" },
-            { name: "Kimi Code", logo: "kimi", detail: "on your Kimi Membership" },
-            { name: "Google", logo: "gemini", detail: "Gemini, Claude and GPT-OSS, free on a Google sign-in" },
+            { name: "Claude", logo: "claude", plan: "Claude plan", detail: "Opus, Sonnet and Haiku, on your Claude plan" },
+            { name: "Codex", logo: "codex", plan: "ChatGPT plan", detail: "on your ChatGPT plan" },
+            { name: "Grok", logo: "grok", plan: "SuperGrok plan", detail: "on your SuperGrok plan" },
+            { name: "Kimi Code", logo: "kimi", plan: "Kimi Membership", detail: "on your Kimi Membership" },
+            { name: "Google", logo: "gemini", plan: "Free Google sign-in", detail: "Gemini, Claude and GPT-OSS, free on a Google sign-in" },
             // Named for the plan, not the account: a free Cursor sign-in still cannot run a turn without the paid tier.
-            { name: "Cursor", logo: "cursor", detail: "Composer and the frontier models, on your Cursor Pro plan" },
-            { name: "Devin", logo: "devin", detail: "SWE and the frontier models, on your Devin plan" },
+            { name: "Cursor", logo: "cursor", plan: "Cursor Pro plan", detail: "Composer and the frontier models, on your Cursor Pro plan" },
+            { name: "Devin", logo: "devin", plan: "Devin plan", detail: "SWE and the frontier models, on your Devin plan" },
             // These two rows connect by pasting a key, not signing in; the detail line says which, before clicking.
-            { name: "Z.ai", logo: "zai", detail: "GLM, on your Coding Plan key" },
-            { name: "Meta", logo: "meta", detail: "Muse Spark, on your Model API key" },
+            { name: "Z.ai", logo: "zai", plan: "Coding Plan key", detail: "GLM, on your Coding Plan key" },
+            { name: "Meta", logo: "meta", plan: "Model API key", detail: "Muse Spark, on your Model API key" },
         ],
-        points: [
-            "We never meter your tokens or add a markup.",
-            "No cloud compute to rent. Agents run on the machine you start them on.",
-            "Everything is included. No feature tiers, no card.",
-        ],
+        // The flat terms, as short as a chip: the heading and lede already say it is free.
+        points: ["No token markup", "No compute to rent", "No feature tiers"],
     },
     // Name, bio, links and cards live in about.ts, shared with /about/; only this band's framing is here.
     trust: {
@@ -268,17 +261,17 @@ export const landingContent: LandingContent = {
         steps: [
             {
                 title: "Install the app",
-                body: "For Windows or Linux, about 1.9 GB and about 15 minutes. On Windows, setup installs intentic's own container engine; if Docker Desktop is already on the PC, intentic moves your existing sandboxes over and Docker Desktop keeps its copy for 7 days. On Linux, sandboxes run on your own Docker, installed if it's missing.",
+                body: "Windows or Linux, about 1.9 GB and 15 minutes.",
             },
             {
                 title: "Sign in with Google or email",
-                body: "Google, or a code mailed to an address on any domain. No password and no card. We keep your email address and your workspace's address, and nothing else.",
+                body: "No password and no card.",
             },
             {
                 title: "Click Run on this computer",
                 // Defines "sandbox" (not "container") in plain words: the product's only noun for the thing, first used
                 // here.
-                body: "The app starts your sandbox: the private room your agents live and work in, on your own machine. It gets its own web address, no Cloudflare account needed.",
+                body: "Your sandbox, the room your agents work in, starts on your machine.",
             },
         ],
         appCta: "Download the app",
@@ -286,13 +279,11 @@ export const landingContent: LandingContent = {
             heading: "No app? Two other ways in.",
             command: {
                 title: "On any machine, with one command",
-                body: "Sign in at app.intentic.dev, then paste this in a terminal. It starts the same sandbox on your own computer. If Docker is missing, it offers to install that first.",
-                note: "Nothing is deployed anywhere and no ports are opened.",
-                compare: { lead: "Your own machine is one of two places it can run.", cta: "Compare them" },
+                body: "Sign in at app.intentic.dev, then paste this in a terminal.",
             },
             hosted: {
                 title: "In your browser, on a machine we host",
-                body: "Nothing to install. Sign in and start a hosted workspace.",
+                body: "Nothing to install.",
             },
         },
     },

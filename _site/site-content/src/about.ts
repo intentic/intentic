@@ -1,4 +1,4 @@
-import { WHERE_IT_RUNS_PATH } from "./product";
+import { productHref } from "./product";
 import { githubProfileUrl, githubUrl, linkedinProfileUrl, personalSiteUrl } from "./site";
 
 // Who builds this, as data, shared by the landing page's trust band and /about/. Every claim here must be checkable:
@@ -66,13 +66,13 @@ export const creatorLinks: AboutLink[] = [
 
 export const creatorRole = "Full-stack engineer, DevOps, and 15+ years of shipping production systems.";
 
-export const creatorBio = "Developer's job has changed. We're now AI operators. It requires different toolset.";
+export const creatorBio = "Developer's job has changed: we're now AI operators.";
 
 // Leads with the claim, not the name, since the band a reader just left already led with the name.
 export const aboutHero = {
     eyebrow: "About the creator",
     headline: "Built in the open, by one engineer and his agents.",
-    lede: "intentic has no investors, growth team or usage data to sell. One engineer builds it with a fleet of agents.",
+    lede: "intentic has no investors, growth team or usage data to sell.",
     portraitAlt: `${CREATOR_NAME}, the creator of intentic`,
 };
 
@@ -83,8 +83,8 @@ export const trustClaims: TrustClaim[] = [
         glyph: "self-hosting",
         title: "Self-hosted",
         line: "The platform never holds your code or keys.",
-        tip: { title: "What it holds", body: "The platform holds only your identity and your sandbox URL." },
-        evidence: { label: "See what it holds", href: `${WHERE_IT_RUNS_PATH}#platform` },
+        tip: { title: "What it holds", body: "Your identity, your sandbox's name and URL, billing state and teammates' grants." },
+        evidence: { label: "See what it holds", href: `${productHref("connect")}#platform` },
     },
     {
         glyph: "code",
@@ -142,8 +142,8 @@ export const aboutBands = {
         /** `installs` is npm's monthly total for all of them, rounded to thousands; absent when npm did not answer for every one. */
         lede: (installs?: string): string =>
             installs === undefined
-                ? "They predate intentic, and people who have never heard of it still install them."
-                : `The easiest thing here to check: roughly ${installs} installs a month, counted by npm rather than by me.`,
+                ? "People who have never heard of intentic still install them."
+                : `Roughly ${installs} installs a month, counted by npm, not by me.`,
         perMonth: "downloads a month",
     },
     close: { heading: "Run it on your own machine.", action: "Download the app" },
@@ -172,10 +172,11 @@ export const openSource: OpenSourceProject[] = [
     },
 ];
 
-export const whyIntentic = [
-    "Agents became capable of real work, but still lacked the tools and access to finish it.",
-    "intentic gives them real tools, useful context and access to your systems, all under your control.",
-];
+/** /about/'s "Why intentic exists", in one sentence. */
+export const whyIntentic = "intentic gives agents the tools, context and access to finish real work, under your control.";
+
+/** The names intentic is confused with, as /about/ says it. The full statement, for search engines, is `ORG_DISAMBIGUATION`. */
+export const notRelated = "intentic.dev is not related to Augment Code's Intent or to Intentic Technologies.";
 
 export const aboutMeta = {
     title: `About · ${CREATOR_NAME}, the creator of intentic`,

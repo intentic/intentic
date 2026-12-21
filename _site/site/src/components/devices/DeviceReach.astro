@@ -1,0 +1,76 @@
+---
+/* WHAT THE AGENT CAN USE ON A DEVICE, as chips: a glyph in its one-line `.mark` box and the thing's name. A `quiet` chip is what the device does not
+   hand over, dashed like the figures' missing node; its words are a term whose Tip says why. */
+import type { DiagramGlyphName } from "../../lib/diagram-glyphs";
+import DiagramGlyph from "../figures/DiagramGlyph.astro";
+import type { TipContent } from "../kit/kit";
+import Tip from "../kit/Tip.astro";
+
+interface Props {
+    /** Four words at most each: the thing, not a sentence about it. */
+    items: { glyph: DiagramGlyphName; label: string }[];
+    quiet?: { glyph: DiagramGlyphName; label: string; tip: TipContent };
+    class?: string;
+}
+
+const { items, quiet, class: className } = Astro.props;
+---
+
+<div class:list={["flex flex-wrap items-center gap-x-3 gap-y-2", className]}>
+    <span class="text-sm text-subtle">The agent can use</span>
+    <ul class="flex flex-wrap gap-2">
+        {
+            items.map((item) => (
+                <li class="reach">
+                    <span class="flex items-start gap-2">
+                        <span class="mark reach-glyph">
+                            <DiagramGlyph name={item.glyph} />
+                        </span>
+                        {item.label}
+                    </span>
+                </li>
+            ))
+        }
+        {
+            quiet && (
+                <li class="reach reach-quiet">
+                    <span class="flex items-start gap-2">
+                        <span class="mark reach-glyph">
+                            <DiagramGlyph name={quiet.glyph} />
+                        </span>
+                        <Tip trigger="term" term={quiet.label} {...quiet.tip} where={`DeviceReach "${quiet.label}"`} />
+                    </span>
+                </li>
+            )
+        }
+    </ul>
+</div>
+
+<style>
+    /* The app's chip: the node's fill and edge, rounded to a pill, at the note's size. */
+    .reach {
+        display: flex;
+        align-items: center;
+        min-height: 2rem;
+        padding: 0.3rem 0.8rem 0.3rem 0.65rem;
+        border: 1px solid var(--role-node-line);
+        border-radius: 999px;
+        background: var(--role-node-fill);
+        font-size: var(--text-note);
+        line-height: var(--text-note--line-height);
+        color: var(--color-content);
+    }
+    .reach-glyph {
+        --node-glyph-size: 1rem;
+        color: var(--role-niche-ink);
+    }
+    /* What it does not get: no fill, a dashed edge, quiet ink (DESIGN.md, "Figure grammar": quiet). */
+    .reach-quiet {
+        border-style: dashed;
+        background: none;
+        color: var(--color-muted);
+    }
+    .reach-quiet .reach-glyph {
+        color: var(--color-subtle);
+    }
+</style>

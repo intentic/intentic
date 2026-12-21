@@ -34,7 +34,7 @@ export const sections = {
     drawings: {
         eyebrow: "Drawings",
         heading: "Every drawing that is not the editor's.",
-        lede: "Each has a reason. Review a new one against these before adding it.",
+        lede: "Each has a reason; review a new one against these first.",
     },
     tips: { eyebrow: "Tip", heading: "Detail on demand.", lede: "Hover, focus or tap a term, a tile or an info button." },
     heads: { eyebrow: "SectionHead", heading: "Heads, start and centre.", lede: "Eyebrow, display-2 heading, one sentence, the (i), one action." },
@@ -79,7 +79,7 @@ export const headSamples = {
     start: {
         eyebrow: "Automate",
         heading: "Start an agent from an event.",
-        lede: "A push, an alert or a schedule wakes a fresh session that works on its own branch.",
+        lede: "A push, an alert or a schedule wakes a fresh session on its own branch.",
         terms: { "fresh session": { title: "A fresh session", body: "A new agent with an empty context, its own transcript and its own checkout." } },
         tip: sampleTip,
         action: { label: "See automations", href: "/features/automate/" },

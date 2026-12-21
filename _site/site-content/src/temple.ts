@@ -45,7 +45,7 @@ export const templeScene: TempleScene = {
         label: "The site",
         // "Keeps the yard in order" is the whole of the machinery a first-time reader needs: work happens, and
         // something is keeping it from becoming a mess.
-        line: "Agents do the work. intentic keeps the yard in order.",
+        line: "Agents build, and intentic keeps the yard in order.",
         controls: [
             { label: "Save 38% on tokens", icon: "tokens" },
             { label: "Stay safe", icon: "safety" },

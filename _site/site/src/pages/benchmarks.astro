@@ -165,12 +165,24 @@ const buildRows = (pick: "minutes" | "usd") => [
                 <p class="eyebrow">{copy.receipts.commandLabel}</p>
                 <pre><code>{copy.receipts.command}</code></pre>
             </div>
-            <p class="bench-credit">
-                {copy.receipts.credit}{" "}
-                <a href={copy.receipts.creditLinks.site.href} class="link" target="_blank" rel="noopener">{copy.receipts.creditLinks.site.label}</a>
-                {" · "}
-                <a href={copy.receipts.creditLinks.license.href} class="link" target="_blank" rel="noopener">{copy.receipts.creditLinks.license.label}</a>
-            </p>
+            <dl class="bench-facts bench-credit">
+                {
+                    copy.receipts.credit.map((fact) => (
+                        <div>
+                            <dt>{fact.label}</dt>
+                            <dd>
+                                {fact.href === undefined ? (
+                                    fact.value
+                                ) : (
+                                    <a href={fact.href} class="link" target="_blank" rel="noopener">
+                                        {fact.value}
+                                    </a>
+                                )}
+                            </dd>
+                        </div>
+                    ))
+                }
+            </dl>
         </Band>
     </main>
     <Footer />
@@ -299,12 +311,8 @@ const buildRows = (pick: "minutes" | "usd") => [
         font-size: 0.8125rem;
         color: var(--color-content);
     }
-    .bench-credit {
-        max-width: var(--container-copy);
-        margin: 2rem 0 0;
-        font-size: var(--text-note);
-        line-height: 1.6;
-        color: var(--color-subtle);
+    .bench-facts.bench-credit {
+        margin-top: 2.5rem;
     }
 
     @media (max-width: 64rem) {

@@ -11,7 +11,7 @@ export const phoneGuide: GuidePage = {
     slug: "control-coding-agents-from-your-phone",
     question: "How do you control Claude Code or Codex from your phone?",
     navLabel: "Agents from your phone",
-    blurb: "The phone is the remote, not the computer. Keep the agent on a machine that stays on, then choose how the phone reaches it.",
+    blurb: "Keep the agent on a machine that stays on; the phone is only the remote.",
     answer: "Keep the agent on a machine that stays on and use the phone as the remote. For Claude Code, Anthropic's Remote Control connects the Claude app to a session on your computer. For Codex, the ChatGPT app reaches the ChatGPT desktop app. SSH and tmux over Tailscale work with any CLI. Open-source apps such as Happy, or a self-hosted workspace, add notifications and a phone interface.",
     facts: [
         "The agent never runs on the phone. It runs on a desktop, home server or VPS, or in a vendor's cloud VM, and every option here except the cloud stops when that machine sleeps or its process exits.",

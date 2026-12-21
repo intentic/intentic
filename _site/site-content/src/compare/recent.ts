@@ -1,4 +1,4 @@
-import type { ComparePage } from "./compare";
+import type { ComparePage } from "../compare";
 
 // The comparison pages added most recently, from Agentor (2026-10-06) on. compare.ts appends them to `comparePages`, so
 // the shelf keeps the order pages were added in; they live here to keep compare.ts within its size budget. A new page
@@ -9,9 +9,10 @@ export const recentComparePages: ComparePage[] = [
         name: "Agentor",
         url: "https://github.com/lonetis/agentor",
         navLabel: "intentic vs Agentor",
-        menuBlurb: "Two MIT, self-hosted alternatives to Claude Code on the web: compare containers, remote access and review.",
+        menuBlurb: "A self-hosted web dashboard of agent workers in Docker containers.",
         family: "orchestrators",
         heading: "Self-hosted Claude Code web alternatives: Agentor vs intentic",
+        shortAnswer: "Choose Agentor for a desktop and VS Code per worker, intentic for review and tunnel access.",
         sub: "Agentor and intentic both run Claude Code and Codex in Docker on hardware you own and put them in a browser. Compare isolation, remote access, review and teams.",
         theirPitch: "Agentor is a self-hosted web dashboard that spawns Claude Code, Codex and Gemini CLI workers in Docker containers, each with a terminal, VS Code in the browser and a virtual desktop.",
         verdict: [
@@ -55,9 +56,10 @@ export const recentComparePages: ComparePage[] = [
         name: "Emdash",
         url: "https://emdash.com/",
         navLabel: "intentic vs Emdash",
-        menuBlurb: "Compare Emdash's free desktop app for parallel agent CLIs with a browser workspace that keeps agents in a sandbox.",
+        menuBlurb: "A free, open-source desktop app for parallel agent CLIs.",
         family: "orchestrators",
         heading: "Emdash vs intentic: open-source desktop app or browser workspace",
+        shortAnswer: "Choose Emdash for a desktop app with issues and CI, intentic for a sandbox reachable anywhere.",
         sub: "Compare Emdash, the YC-backed agentic development environment, on agents, isolation, remote work, issue trackers and review. This is Emdash the coding app, not the punctuation mark.",
         theirPitch: "Emdash is a free, open-source agentic development environment for macOS, Windows and Linux: run coding agents such as Claude Code and Codex in parallel, schedule agent work and review changes in one place.",
         verdict: [
@@ -106,9 +108,10 @@ export const recentComparePages: ComparePage[] = [
         name: "Orca",
         url: "https://www.onorca.dev/",
         navLabel: "intentic vs Orca",
-        menuBlurb: "Compare Orca's free desktop IDE for agent fleets with a browser workspace that runs agents in a sandbox.",
+        menuBlurb: "A free desktop IDE for parallel CLI agents, with a phone app.",
         family: "orchestrators",
         heading: "Orca vs intentic: agent IDE or a sandboxed browser workspace",
+        shortAnswer: "Choose Orca for a dense agent IDE, intentic for a Docker sandbox you open from any browser.",
         sub: "Compare Orca, Stably AI's open-source agent development environment at onorca.dev, on agents, platforms, mobile apps, permission defaults and review.",
         theirPitch: "Orca is a free, open-source agent development environment for macOS, Windows and Linux. It runs Claude Code, Codex, Gemini, Cursor CLI and other CLI agents in parallel across isolated worktrees, with a phone app to steer them.",
         verdict: [
@@ -155,9 +158,10 @@ export const recentComparePages: ComparePage[] = [
         name: "Paseo",
         url: "https://paseo.sh/",
         navLabel: "intentic vs Paseo",
-        menuBlurb: "Compare Paseo's daemon and native apps with a browser workspace that runs each agent in a sandbox.",
+        menuBlurb: "A daemon for many agents, with desktop, mobile, web and CLI clients.",
         family: "orchestrators",
         heading: "Paseo vs intentic: agents on your machine, from every device",
+        shortAnswer: "Choose Paseo for native apps and an encrypted relay, intentic for sandboxed agents and review.",
         sub: "Compare Paseo, the open-source agentic development environment at paseo.sh, on clients, relay encryption, isolation, agents and team triggers.",
         theirPitch: "Paseo runs many coding agents at once, on any machine, from your desk and from your phone. A daemon manages Claude Code, Codex, OpenCode, Pi and 30+ more agents, and desktop, mobile, web and CLI clients connect to it.",
         verdict: [
@@ -206,9 +210,10 @@ export const recentComparePages: ComparePage[] = [
         name: "Pane",
         url: "https://runpane.com/",
         navLabel: "intentic vs Pane",
-        menuBlurb: "Compare RunPane's terminal-first agent manager for Windows, macOS and Linux with a sandboxed browser workspace.",
+        menuBlurb: "A terminal-first, open-source agent manager for every coding CLI.",
         family: "orchestrators",
         heading: "Pane vs intentic: terminal-first agent manager or sandboxed workspace",
+        shortAnswer: "Choose Pane for a fast terminal-first manager, intentic for a Docker sandbox in any browser.",
         sub: "Compare Pane, also called RunPane, on Windows and WSL, agents, permission defaults, remote hosts and review. This is the open-source agent manager at runpane.com.",
         theirPitch: "Pane is a terminal-first, open-source agent manager for every coding CLI on Windows, macOS and Linux. It runs Claude Code, Codex, Aider or any CLI agent in parallel, one worktree per pane.",
         verdict: [
@@ -254,9 +259,10 @@ export const recentComparePages: ComparePage[] = [
         name: "Warp",
         url: "https://www.warp.dev/",
         navLabel: "intentic vs Warp",
-        menuBlurb: "Compare Warp's terminal, Oz and Warp Factories cloud agents with agents that run on your own machine.",
+        menuBlurb: "A terminal, an agent CLI and cloud agents in Warp Factories.",
         family: "cloud",
         heading: "Warp vs intentic: Oz, Warp Factories or agents on your machine",
+        shortAnswer: "Choose Warp for managed cloud agents, intentic to keep agents, code and keys on your machine.",
         sub: "Warp now spans an open-source terminal, an agent CLI and a cloud agent platform. Oz is becoming a legacy interface as Warp Factories takes over. Compare where agents run, review and team controls.",
         theirPitch: "Warp offers an open-source terminal built for AI-assisted development, an agent CLI that works in any terminal, and Warp Factories: open infrastructure for cloud software factories, defined in code, on Warp-hosted or your own runners.",
         verdict: [
@@ -306,9 +312,10 @@ export const recentComparePages: ComparePage[] = [
         name: "Factory",
         url: "https://factory.com/",
         navLabel: "intentic vs Factory",
-        menuBlurb: "Compare Factory's Droid agent and Droid Computers with free software that runs your own agents on your hardware.",
+        menuBlurb: "Factory's Droid agents, on managed Droid Computers or your own.",
         family: "cloud",
         heading: "Factory vs intentic: Droids or your own agents on your machine",
+        shortAnswer: "Choose Factory for Droid and enterprise controls, intentic to run the agents you already pay for.",
         sub: "Compare Factory's Droid agent, Droid Computers, Missions and enterprise controls with a free, self-hosted workspace. factory.ai now redirects to factory.com.",
         theirPitch: "Factory is the foundation for your software factory: plan, build, review and ship software with autonomous agents, called Droids, across desktop, terminal, web and CLI.",
         verdict: [
@@ -360,9 +367,10 @@ export const recentComparePages: ComparePage[] = [
         name: "Intent",
         url: "https://intentapp.dev/",
         navLabel: "intentic vs Intent",
-        menuBlurb: "Not the same product: compare Intent's spec-driven agent coordination with intentic's sandboxed browser workspace.",
+        menuBlurb: "Not the same product: Intent coordinates agents from a shared spec.",
         family: "orchestrators",
         heading: "intentic vs Intent (Augment Code): unrelated agent workspaces compared",
+        shortAnswer: "Unrelated products: choose Intent for spec-driven coordination, intentic for agents in a Docker sandbox.",
         sub: "intentic and Intent are unrelated products from different companies. Intent began as Augment Code's multi-agent workspace and now lives at intentapp.dev. Compare specs, agents, isolation and remote work.",
         theirPitch: "Intent is a free desktop app for large-scale agent coordination: plan tasks in a shared living spec, let a coordinator delegate to specialist agents, review code and diffs, and manage workspaces across your computers and mobile devices.",
         verdict: [

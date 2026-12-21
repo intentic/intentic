@@ -17,8 +17,6 @@ export interface FaqGroup {
     /** Anchor id for the topic nav; prefixed so it can never collide with a question's id. */
     id: string;
     label: string;
-    /** One line under the label: what this band answers. */
-    blurb: string;
     items: FaqItem[];
 }
 
@@ -27,7 +25,6 @@ export const faqGroups: FaqGroup[] = [
     {
         id: "faq-what-it-is",
         label: "What it is",
-        blurb: "The product, how it differs, and what it runs alongside.",
         items: [
             {
                 id: "close-the-browser",
@@ -83,7 +80,6 @@ export const faqGroups: FaqGroup[] = [
     {
         id: "faq-getting-started",
         label: "Getting started",
-        blurb: "What you need, what it costs, what it can touch.",
         items: [
             {
                 id: "what-do-i-need",
@@ -128,7 +124,6 @@ export const faqGroups: FaqGroup[] = [
     {
         id: "faq-ownership",
         label: "Ownership & privacy",
-        blurb: "Where your code, secrets and data actually sit.",
         items: [
             {
                 id: "where-does-my-code-live",

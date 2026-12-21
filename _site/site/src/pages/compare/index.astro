@@ -5,6 +5,7 @@ import BaseLayout from "../../layouts/BaseLayout.astro";
 import Footer from "../../components/Footer.astro";
 import Nav from "../../components/Nav.astro";
 import FaqList from "../../components/content/FaqList.astro";
+import Fold from "../../components/content/Fold.astro";
 import PageHero from "../../components/content/PageHero.astro";
 import Band from "../../components/kit/Band.astro";
 import SectionHead from "../../components/kit/SectionHead.astro";
@@ -30,7 +31,7 @@ const faqItems = compareIndex.faq.map((entry, i) => ({ id: `faq-${i + 1}`, quest
             </div>
         </PageHero>
 
-        <!-- The frame. Two factual axes, not a quadrant: they are the same two the landing page argues. -->
+        <!-- The frame: two decisions as rows to scan, not essays. The first points at its family below. -->
         <Band ground="plain" labelledby="axes-heading" reveal={false}>
             <SectionHead slot="head" id="axes-heading" heading={compareIndex.axes.heading} />
             <div class="grid gap-(--tile-gap) lg:grid-cols-2">
@@ -38,7 +39,22 @@ const faqItems = compareIndex.faq.map((entry, i) => ({ id: `faq-${i + 1}`, quest
                     compareIndex.axes.items.map((item) => (
                         <div class="card p-7">
                             <h3 class="font-sans text-title font-semibold text-content">{item.title}</h3>
-                            <p class="mt-3 max-w-copy text-sm leading-relaxed text-muted">{item.body}</p>
+                            <dl class="choice mt-4">
+                                {item.rows.map((row) => (
+                                    <div class="choice-row">
+                                        <dt class="text-sm text-muted">{row.when}</dt>
+                                        <dd class="text-base text-content">
+                                            {row.family === undefined ? (
+                                                row.then
+                                            ) : (
+                                                <a href={`#family-${row.family}`} class="transition-colors hover:text-link">
+                                                    {row.then} <span aria-hidden="true" class="text-subtle">↓</span>
+                                                </a>
+                                            )}
+                                        </dd>
+                                    </div>
+                                ))}
+                            </dl>
                         </div>
                     ))
                 }
@@ -51,8 +67,9 @@ const faqItems = compareIndex.faq.map((entry, i) => ({ id: `faq-${i + 1}`, quest
                 {
                     compareFamilies.map((family, i) => (
                         <div
+                            id={`family-${family.id}`}
                             class:list={[
-                                "fade-in grid gap-8 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)] lg:gap-14",
+                                "fade-in grid scroll-mt-28 gap-8 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)] lg:gap-14",
                                 i === 0 ? "pb-14 last:pb-0" : "border-t border-line py-14 last:pb-0",
                             ]}
                         >
@@ -61,16 +78,19 @@ const faqItems = compareIndex.faq.map((entry, i) => ({ id: `faq-${i + 1}`, quest
                                     <h2 class="text-xl font-semibold tracking-tight text-content">{family.label}</h2>
                                     <span class="chip bg-primary-500/12 text-primary-400">{family.verdict}</span>
                                 </div>
-                                <p class="mt-4 max-w-copy text-sm leading-relaxed text-muted">{family.body}</p>
+                                {/* One sentence at rest; the full note folds under it for search and the Markdown mirror. */}
+                                <Fold summary={family.line} class="mt-4 max-w-copy" summaryClass="text-base leading-relaxed text-muted" bodyClass="text-base leading-relaxed text-muted">
+                                    <p>{family.body}</p>
+                                </Fold>
                                 <div class="mt-5 flex flex-wrap gap-1.5">
                                     {family.examples.map((name) => {
                                         const page = pageByName.get(name);
                                         return page === undefined ? (
-                                            <span class="rounded-md border border-line px-2 py-1 text-2xs text-subtle">{name}</span>
+                                            <span class="rounded-md border border-line px-2 py-1 text-xs text-subtle">{name}</span>
                                         ) : (
                                             <a
                                                 href={compareHref(page.slug)}
-                                                class="rounded-md border border-line px-2 py-1 text-2xs text-muted transition-colors hover:border-primary-600/40 hover:text-link"
+                                                class="rounded-md border border-line px-2 py-1 text-xs text-muted transition-colors hover:border-primary-600/40 hover:text-link"
                                             >
                                                 {name} →
                                             </a>
@@ -79,14 +99,17 @@ const faqItems = compareIndex.faq.map((entry, i) => ({ id: `faq-${i + 1}`, quest
                                 </div>
                             </div>
 
-                            {/* A lone comparison uses the full column. */}
+                            {/* A lone comparison uses the full column. The title's link stretches over its card: a title and one line. */}
                             <div class:list={["grid gap-4 lg:content-start", { "sm:grid-cols-2": familyPages(family.id).length > 1 }]}>
                                 {familyPages(family.id).map((page) => (
-                                    <a href={compareHref(page.slug)} class="card group p-6 transition-colors hover:border-primary-600/40">
-                                        <h3 class="text-base font-medium text-content group-hover:text-link">{page.navLabel}</h3>
-                                        <p class="mt-2 max-w-copy text-sm leading-relaxed text-muted">{page.menuBlurb}</p>
-                                        <p class="mt-4 text-2xs text-subtle">Read the comparison →</p>
-                                    </a>
+                                    <div class="card group relative p-6 transition-colors hover:border-primary-600/40">
+                                        <h3 class="text-base font-medium text-content group-hover:text-link">
+                                            <a href={compareHref(page.slug)} class="after:absolute after:inset-0">
+                                                {page.navLabel} <span aria-hidden="true" class="text-subtle group-hover:text-link">→</span>
+                                            </a>
+                                        </h3>
+                                        <p class="mt-2 max-w-copy text-base leading-relaxed text-muted">{page.menuBlurb}</p>
+                                    </div>
                                 ))}
                             </div>
                         </div>
@@ -106,7 +129,7 @@ const faqItems = compareIndex.faq.map((entry, i) => ({ id: `faq-${i + 1}`, quest
             <div class="mx-auto flex max-w-(--shell-max) flex-col gap-6 px-(--shell-gutter) py-14 sm:flex-row sm:items-center sm:justify-between">
                 <div>
                     <h2 class="text-base font-medium text-content">{compareIndex.correction.title}</h2>
-                    <p class="mt-2 max-w-copy text-sm leading-relaxed text-muted">{compareIndex.correction.body}</p>
+                    <p class="mt-2 max-w-copy text-base leading-relaxed text-muted">{compareIndex.correction.body}</p>
                 </div>
                 <a class="btn btn-secondary shrink-0" href={githubIssuesUrl} target="_blank" rel="noopener">
                     {compareIndex.correction.cta}
@@ -117,4 +140,24 @@ const faqItems = compareIndex.faq.map((entry, i) => ({ id: `faq-${i + 1}`, quest
 
     <Footer />
 
+    <style>
+        /* A decision as rows: the situation on the left, what to pick on the right; a phone stacks them. */
+        .choice-row {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+            gap: 0.35rem 1.25rem;
+            align-items: baseline;
+            padding: 0.7rem 0;
+            border-top: 1px solid var(--color-line);
+        }
+        .choice-row:first-child {
+            border-top: 0;
+            padding-top: 0;
+        }
+        @media (max-width: 30rem) {
+            .choice-row {
+                grid-template-columns: minmax(0, 1fr);
+            }
+        }
+    </style>
 </BaseLayout>

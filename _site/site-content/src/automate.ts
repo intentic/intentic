@@ -53,9 +53,9 @@ export const automateMachine: AutomateMachine = {
     check: {
         eyebrow: "Your check",
         title: "Your own command reads the event first",
-        body: "One line, run in your workspace, that decides whether this particular event is worth waking an agent for.",
+        body: "One line in your workspace decides if the event is worth an agent.",
         optional: "optional",
-        direct: "No check? The event starts a session directly.",
+        direct: "No check: every event starts a session.",
         // Keep short: this sets on one line in a narrow panel; a wrapped command stops reading as an example.
         example: { caption: "a nightly sweep", command: 'test -n "$(git diff)"' },
         pass: { code: "exit 0", note: "wake an agent" },
@@ -66,7 +66,7 @@ export const automateMachine: AutomateMachine = {
         title: "A fresh agent session",
         points: ["Opens on your board, with its own transcript", "Its own branch and checkout", "Nothing lands until you have read the diff"],
     },
-    skip: { title: "Run skipped", body: "Recorded on the automation. No agent turn, nothing spent." },
+    skip: { title: "Run skipped", body: "Recorded, with nothing spent." },
     label:
         "How an automation runs: a push, an alert, a payment, an email, a message or a schedule wakes it. " +
         "An optional command of yours reads the event first: exit 0 and an agent wakes, anything else is recorded as skipped and costs nothing. " +

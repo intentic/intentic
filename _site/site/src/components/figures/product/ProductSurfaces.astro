@@ -11,7 +11,6 @@ const surfaces = [
     { surface: "Files", you: "the tree and the editor", agent: "Read and Edit" },
     { surface: "Network", you: "the VPN panel", agent: "/usr/local/bin/vpn" },
 ];
-const shared = "You and the agent use the same search, terminal, files and network connection, so both always see the current state.";
 ---
 
 <DocsFigure name="The surfaces you and the agent share" class="ps" data-figure="shared-surfaces">
@@ -47,7 +46,6 @@ const shared = "You and the agent use the same search, terminal, files and netwo
             }
         </tbody>
     </table>
-    <p class="ps-shared">{shared}</p>
 </DocsFigure>
 
 <style>
@@ -91,13 +89,6 @@ const shared = "You and the agent use the same search, terminal, files and netwo
     .ps-table tbody tr:last-child :is(th, td) {
         border-bottom: 0;
     }
-    .ps-shared {
-        margin-top: 0.75rem;
-        font-size: var(--text-xs);
-        line-height: var(--text-xs--line-height);
-        color: var(--color-subtle);
-    }
-
     @container figure-flow (max-width: 30rem) {
         .ps-table :is(th, td) {
             padding-inline: 0.5rem;

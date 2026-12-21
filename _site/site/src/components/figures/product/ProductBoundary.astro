@@ -27,10 +27,12 @@ const platform = {
         { glyph: "payment", name: "Billing state" },
         { glyph: "users", name: "Grants to invited teammates" },
     ] satisfies Held[],
-    sealed: "Stored records use AES-256-GCM encryption. The product has no feature that can decrypt them.",
+    /** The label the node shows; `sealedText` is the whole fact, in the figure's text equivalent. */
+    sealed: "Sealed with AES-256-GCM",
+    sealedText: "Stored records use AES-256-GCM encryption. The product has no feature that can decrypt them.",
 };
 const list = (items: Held[]): string => items.map((item) => item.name.charAt(0).toLowerCase() + item.name.slice(1)).join(", ");
-const text = `${inside.title}: ${list(inside.items)}. ${platform.title}: ${list(platform.items)}. ${platform.sealed}`;
+const text = `${inside.title}: ${list(inside.items)}. ${platform.title}: ${list(platform.items)}. ${platform.sealedText}`;
 ---
 
 <DocsFigure name="What stays in your sandbox and what the platform holds" text={text} class="pb" data-figure="platform-boundary">

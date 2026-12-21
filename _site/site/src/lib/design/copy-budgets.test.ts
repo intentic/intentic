@@ -1,4 +1,4 @@
-import { COPY_BUDGETS, CopyBudgetError, countWords, held } from "./copy-budgets";
+import { COPY_BUDGETS, CopyBudgetError, countSentences, countWords, held } from "./copy-budgets";
 
 describe("countWords", () => {
     test("counts runs that carry a letter or a digit", () => {
@@ -14,6 +14,19 @@ describe("countWords", () => {
     test("an empty string is no words", () => {
         expect(countWords("")).toBe(0);
         expect(countWords("   ")).toBe(0);
+    });
+});
+
+describe("countSentences", () => {
+    test("a stop followed by more words starts a sentence", () => {
+        expect(countSentences("Install the app. Sign in.")).toBe(2);
+        expect(countSentences("Is it free? Yes.")).toBe(2);
+    });
+
+    test("decimals, addresses and a closing stop are one sentence", () => {
+        expect(countSentences("About 1.9 GB, from app.intentic.dev.")).toBe(1);
+        expect(countSentences("Free and open source")).toBe(1);
+        expect(countSentences("")).toBe(0);
     });
 });
 
@@ -48,6 +61,16 @@ describe("held", () => {
         expect(failure.words).toBe(countWords(lede));
         expect(failure.message).toContain("Kit/SectionHead");
         expect(failure.message).toContain("Tip");
+    });
+});
+
+describe("one sentence", () => {
+    test("a lede of two short sentences fails although its words fit", () => {
+        expect(() => held("lede", "Install and sign in. You get the same sandbox.", "test")).toThrow(/2 sentences/u);
+    });
+
+    test("a title has no sentence limit", () => {
+        expect(held("title", "Free. Open.", "test")).toBe("Free. Open.");
     });
 });
 

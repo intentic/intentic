@@ -1,32 +1,35 @@
 ---
 import { installScriptUrl } from "@intentic/constants";
 import { DEMO_PATH } from "@intentic/site-content/site";
-import { type ProductShot, runOptions, type RunOption, type RunOptionId, WHERE_IT_RUNS_PATH } from "@intentic/site-content/product";
+import { type ProductShot, runOptions, type RunOptionId, WHERE_IT_RUNS_PATH } from "@intentic/site-content/product";
 import BaseLayout from "../layouts/BaseLayout.astro";
 import Footer from "../components/Footer.astro";
 import Nav from "../components/Nav.astro";
 import PageHero from "../components/content/PageHero.astro";
-import ProductFigure from "../components/figures/ProductFigure.astro";
 import ProductShotFigure from "../components/figures/ProductShotFigure.astro";
 import Band from "../components/kit/Band.astro";
 import Glyph from "../components/kit/Glyph.astro";
 import SectionHead from "../components/kit/SectionHead.astro";
+import { glyphSvg, type DiagramGlyphName } from "../lib/diagram-glyphs";
 import type { GlyphName } from "../lib/navIcons";
 import { COLUMN_SIZES } from "../lib/shots";
 
-/* THE HUB FOR ONE DECISION: which machine a workspace runs on, made before the sign-in. Four machines side by side,
-   each answering the same four questions on the same line, then what holds on all of them. It took in the old
-   self-hosting feature page (/features/host/ redirects here): a server of yours is one of the four, not a feature. */
+/* THE HUB FOR ONE DECISION: which machine a workspace runs on, made before the sign-in. Four machines in one table,
+   the questions once as its column heads and a short answer in each cell, then what holds on all of them. It took in
+   the old self-hosting feature page (/features/host/ redirects here): a server of yours is one of the four, not a
+   feature. What our platform holds is drawn once, on /features/connect/, and linked from here. */
 
 const glyphOf = { cloud: "cloud", desktop: "desktop", server: "server", os: "os" } as const satisfies Record<RunOptionId, GlyphName>;
 
-// The four questions, in the order a reader asks them. One line each across all four columns (CSS subgrid).
-const questions: { key: keyof Pick<RunOption, "whose" | "cost" | "asks" | "away">; label: string }[] = [
-    { key: "whose", label: "Whose machine" },
-    { key: "cost", label: "What it costs" },
-    { key: "asks", label: "What it asks" },
-    { key: "away", label: "Works with your laptop shut" },
-];
+// The table's columns, in the order a reader asks them. The last answer is a yes or a no (✓ or —) with its condition.
+// `short` columns hold a figure and never wrap; the others wrap on balanced lines.
+const columns = [
+    { key: "whose", label: "Whose machine", short: false },
+    { key: "price", label: "Price", short: true },
+    { key: "hours", label: "Hour limit", short: true },
+    { key: "asks", label: "What it asks", short: false },
+] as const;
+const awayLabel = "Runs with laptop shut";
 
 const devices: ProductShot = {
     name: "stage-host",
@@ -35,26 +38,27 @@ const devices: ProductShot = {
     label: "acme-shop · /sandbox/devices",
 };
 
-// True on all four machines: the sandbox is the same container wherever it runs.
-const everywhere: { title: string; line: string; href?: string }[] = [
-    { title: "You approve what is installed", line: "Its software is a Dockerfile. An agent's change to it waits for your yes." },
+// True on all four machines: the sandbox is the same container wherever it runs. One line each.
+const everywhere: { glyph: DiagramGlyphName; title: string; line: string; href?: string }[] = [
+    { glyph: "approvals", title: "You approve what is installed", line: "An agent's change to its Dockerfile waits for your yes." },
     {
+        glyph: "file",
         title: "Reproducible",
-        line: "Download its shape as sandbox.toml: commit it, compare for drift, seed another.",
+        line: "Download it as sandbox.toml: commit it, diff it, seed another.",
         href: "/docs/sandbox-definitions/",
     },
-    { title: "Usage stays with you", line: "Each turn's tokens and cost are kept in the sandbox, against your own AI plan." },
-    { title: "Several people, one sandbox", line: "Invite teammates by email. The sandbox enforces their access.", href: "/docs/access/" },
-    { title: "Moves between machines", line: "Move it later and keep its address, its name and its history.", href: "/docs/move-sandbox/" },
-    { title: "No open ports", line: "The sandbox dials out over a private tunnel. Nothing dials in." },
+    { glyph: "credits", title: "Usage stays with you", line: "Each turn's tokens and cost stay in the sandbox." },
+    { glyph: "users", title: "Several people, one sandbox", line: "Teammates join by email; the sandbox enforces their access.", href: "/docs/access/" },
+    { glyph: "server", title: "Moves between machines", line: "It keeps its address, name and history.", href: "/docs/move-sandbox/" },
+    { glyph: "lock", title: "No open ports", line: "Outbound only, over a private tunnel." },
 ];
 
-/* WHAT THE INSTALL DOES on a machine of yours, as consequences rather than components. */
+/* WHAT THE INSTALL DOES on a machine of yours, as consequences rather than components: the whole inventory. */
 const consequences = [
-    { title: "Installs Docker, if it is missing", body: "The only step that needs administrator rights, and it asks first." },
-    { title: "Starts one container and three volumes", body: "Your files, your history and the container's own storage. Nothing else is touched." },
-    { title: "Opens one outbound connection", body: "No port is opened to the internet and no firewall rule is added." },
-    { title: "One command removes all of it", body: "The container, the volumes and the connection." },
+    { title: "Installs Docker if missing", body: "It asks first: the only step needing admin rights." },
+    { title: "One container, three volumes", body: "Your files, your history and its storage; nothing else." },
+    { title: "One outbound connection", body: "No port opened, no firewall rule added." },
+    { title: "One command removes it", body: "The container, the volumes and the connection." },
 ];
 ---
 
@@ -64,38 +68,62 @@ const consequences = [
         <PageHero
             eyebrow="Where it runs"
             heading="Pick the machine your agents work on"
-            sub="Your agents work in a sandbox, a private machine with your code. Switching later keeps its address and history."
+            sub="Your agents work in a sandbox, a private machine holding your code."
         />
 
         <section class="mx-auto max-w-(--shell-max) px-(--shell-gutter) pb-20" aria-labelledby="machines-heading">
             <h2 id="machines-heading" class="sr-only">Four machines</h2>
-            {/* Equal columns, no recommendation: the right machine depends on what the reader has. From lg each column is a
-                subgrid of six row tracks, so every question sits on one line across all four however long the answer
-                above it runs. Hairlines between the columns, no boxes. */}
-            <div class="grid gap-x-8 gap-y-12 sm:grid-cols-2 lg:grid-cols-4 lg:grid-rows-[repeat(6,auto)] lg:gap-x-0">
-                {
-                    runOptions.map((option) => (
-                        <article
-                            id={option.id}
-                            class="grid scroll-mt-28 gap-y-4 lg:row-span-6 lg:grid-rows-subgrid lg:border-l lg:border-line lg:px-6 lg:first:border-l-0 lg:first:pl-0 lg:last:pr-0"
-                        >
-                            <header class="flex items-center gap-3">
-                                <Glyph name={glyphOf[option.id]} size="md" />
-                                <h3 class="font-sans text-lg font-semibold text-content">{option.label}</h3>
-                            </header>
-                            {questions.map((question) => (
-                                <div>
-                                    <p class="text-xs text-subtle">{question.label}</p>
-                                    <p class="mt-1 text-sm text-content">{option[question.key]}</p>
-                                </div>
-                            ))}
-                            <a class="btn btn-secondary btn-sm self-end justify-self-start" href={option.start.href}>
-                                {option.start.label}
-                            </a>
-                        </article>
-                    ))
-                }
-            </div>
+            {/* Equal rows, no recommendation: the right machine depends on what the reader has. A table from 80rem; below
+                it each row stands alone as a block, its cells labelled from the column heads. */}
+            <table class="machines">
+                <thead>
+                    <tr>
+                        <th scope="col"><span class="sr-only">Machine</span></th>
+                        {columns.map((column) => <th scope="col">{column.label}</th>)}
+                        <th scope="col">{awayLabel}</th>
+                        <th scope="col"><span class="sr-only">Start</span></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {
+                        runOptions.map((option) => (
+                            <tr id={option.id}>
+                                <th scope="row">
+                                    <span class="flex items-center gap-3">
+                                        <Glyph name={glyphOf[option.id]} size="sm" />
+                                        {option.label}
+                                    </span>
+                                </th>
+                                {columns.map((column) => (
+                                    <td data-label={column.label} class:list={[column.short && "machines-short"]}>
+                                        {option[column.key]}
+                                    </td>
+                                ))}
+                                <td data-label={awayLabel}>
+                                    <span class="flex gap-2">
+                                        {option.away.works ? (
+                                            <span class="mark" set:html={glyphSvg("check", "h-4 w-4 text-success")} />
+                                        ) : (
+                                            <span class="text-subtle" aria-hidden="true">
+                                                —
+                                            </span>
+                                        )}
+                                        <span>
+                                            <span class="sr-only">{option.away.works ? "Yes" : "No"}</span>
+                                            {option.away.note !== undefined && <span class="text-muted">{option.away.note}</span>}
+                                        </span>
+                                    </span>
+                                </td>
+                                <td class="machines-start">
+                                    <a class="btn btn-secondary btn-sm" href={option.start.href}>
+                                        {option.start.label}
+                                    </a>
+                                </td>
+                            </tr>
+                        ))
+                    }
+                </tbody>
+            </table>
         </section>
 
         <Band ground="lamp" labelledby="devices-heading">
@@ -103,19 +131,28 @@ const consequences = [
                 slot="head"
                 id="devices-heading"
                 heading="Every machine on one page"
-                lede="Each machine shows up on your Devices page, with the sandboxes it runs and the ports it mirrors."
+                lede="Your Devices page lists each machine, its sandboxes and the ports it mirrors."
             />
             <ProductShotFigure shot={devices} sizes={COLUMN_SIZES} class="mx-auto max-w-5xl" />
         </Band>
 
         <Band ground="plain" labelledby="everywhere-heading">
-            <SectionHead slot="head" id="everywhere-heading" heading="The same sandbox on all four" />
-            <dl class="grid max-w-5xl gap-x-10 gap-y-7 sm:grid-cols-2 lg:grid-cols-3">
+            <SectionHead
+                slot="head"
+                id="everywhere-heading"
+                heading="The same sandbox on all four"
+                action={{ label: "See what we hold", href: "/features/connect/#platform" }}
+            />
+            <dl class="grid max-w-5xl gap-x-10 gap-y-8 sm:grid-cols-2 lg:grid-cols-3">
                 {
                     everywhere.map((item) => (
                         <div>
-                            <dt class="text-sm font-semibold text-content">{item.title}</dt>
-                            <dd class="mt-1 text-sm text-muted">
+                            <dt class="flex gap-3 text-base font-semibold text-content">
+                                <span class="mark text-gold" set:html={glyphSvg(item.glyph, "h-[1.1rem] w-[1.1rem]")} />
+                                {item.title}
+                            </dt>
+                            {/* Indented by the mark and its gap, so the line starts under the title's first letter. */}
+                            <dd class="mt-1 pl-[1.85rem] text-sm text-muted">
                                 {item.line}
                                 {item.href && (
                                     <>
@@ -132,36 +169,25 @@ const consequences = [
             </dl>
         </Band>
 
-        <Band ground="plain" id="platform" labelledby="platform-heading" class="scroll-mt-24">
-            <SectionHead
-                slot="head"
-                id="platform-heading"
-                heading="What our platform holds"
-                lede="Who you are, where your sandbox is and who may open it. Never your code, keys or transcripts."
-            />
-            <div class="max-w-5xl">
-                <ProductFigure figure="platform-boundary" />
-            </div>
-        </Band>
-
         <Band ground="plain" labelledby="install-heading">
             <SectionHead
                 slot="head"
                 id="install-heading"
                 heading="What the install does on a machine of yours"
-                lede="The desktop app and the pasted command run the same script. This is all of it."
+                lede="The desktop app and the pasted command run the same script."
             />
-            <div class="grid max-w-5xl gap-x-10 gap-y-6 sm:grid-cols-2">
+            {/* The whole inventory in one row, each a rule and its words: a different shape from the grid above. */}
+            <ol class="grid max-w-6xl gap-x-8 gap-y-6 sm:grid-cols-2 lg:grid-cols-4">
                 {
                     consequences.map((item) => (
-                        <div>
-                            <h3 class="text-sm font-semibold text-content">{item.title}</h3>
+                        <li class="border-t border-line-strong pt-4">
+                            <h3 class="text-base font-semibold text-content">{item.title}</h3>
                             <p class="mt-1 text-sm text-muted">{item.body}</p>
-                        </div>
+                        </li>
                     ))
                 }
-            </div>
-            <p class="mt-8 flex max-w-5xl flex-wrap gap-x-6 gap-y-2 border-t border-line pt-4 text-sm">
+            </ol>
+            <p class="mt-10 flex max-w-6xl flex-wrap gap-x-6 gap-y-2 text-sm">
                 <a href={installScriptUrl("sh")} class="text-link hover:underline">Read the install script</a>
                 <a href={installScriptUrl("cleanup")} class="text-link hover:underline">Read the removal script</a>
                 <a href="/docs/docker/" class="text-link hover:underline">Everything it creates, named</a>
@@ -171,3 +197,101 @@ const consequences = [
     </main>
     <Footer />
 </BaseLayout>
+
+<style>
+    /* THE FOUR MACHINES: one table from 80rem, questions once as column heads, hairlines between rows, no boxes. */
+    .machines {
+        width: 100%;
+        border-collapse: collapse;
+        text-align: left;
+    }
+    .machines thead th {
+        padding: 0 1.25rem 0.75rem 0;
+        font-size: var(--text-sm);
+        font-weight: var(--font-weight-medium);
+        color: var(--color-subtle);
+        vertical-align: bottom;
+        border-bottom: 1px solid var(--color-line-strong);
+    }
+    .machines tbody th,
+    .machines tbody td {
+        padding: 1.1rem 1.25rem 1.1rem 0;
+        font-size: var(--text-base);
+        line-height: 1.45;
+        color: var(--color-content);
+        text-wrap: balance;
+        vertical-align: middle;
+        border-bottom: 1px solid var(--color-line);
+    }
+    .machines tbody th,
+    .machines tbody td.machines-short {
+        white-space: nowrap;
+    }
+    .machines tbody th {
+        font-weight: var(--font-weight-semibold);
+    }
+    .machines tbody td[data-label] .text-muted {
+        font-size: var(--text-sm);
+    }
+    .machines .machines-start {
+        padding-right: 0;
+        text-align: right;
+    }
+    .machines tr {
+        scroll-margin-top: 7rem;
+    }
+
+    /* Below 80rem the table cannot hold seven columns: each machine stands as a block, each cell a label and its value
+       on the block's two columns (subgrid), two blocks across from 40rem. */
+    @media (max-width: 79.999rem) {
+        .machines thead {
+            display: none;
+        }
+        .machines {
+            display: block;
+        }
+        .machines tbody {
+            display: grid;
+            gap: 2.5rem 2rem;
+        }
+        .machines tr {
+            display: grid;
+            grid-template-columns: minmax(7rem, auto) minmax(0, 1fr);
+            gap: 0.6rem 1rem;
+            padding-top: 1rem;
+            border-top: 1px solid var(--color-line-strong);
+        }
+        .machines tbody th,
+        .machines tbody td {
+            display: grid;
+            grid-template-columns: subgrid;
+            grid-column: 1 / -1;
+            padding: 0;
+            border: 0;
+        }
+        .machines tbody th > span {
+            grid-column: 1 / -1;
+            margin-bottom: 0.4rem;
+            font-size: var(--text-lg);
+        }
+        .machines tbody td[data-label]::before {
+            content: attr(data-label);
+            font-size: var(--text-sm);
+            line-height: 1.6;
+            color: var(--color-subtle);
+        }
+        .machines .machines-start {
+            text-align: left;
+        }
+        .machines .machines-start > a {
+            grid-column: 1 / -1;
+            justify-self: start;
+            margin-top: 0.6rem;
+        }
+    }
+    @media (min-width: 40rem) and (max-width: 79.999rem) {
+        .machines tbody {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+    }
+</style>

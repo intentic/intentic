@@ -5,6 +5,8 @@ import BaseLayout from "../../layouts/BaseLayout.astro";
 import Footer from "../../components/Footer.astro";
 import Nav from "../../components/Nav.astro";
 import Point from "../../components/Point.astro";
+import FaqList from "../../components/content/FaqList.astro";
+import Fold from "../../components/content/Fold.astro";
 import PageHero from "../../components/content/PageHero.astro";
 import PageNext from "../../components/content/PageNext.astro";
 import ResponsiveTable from "../../components/content/ResponsiveTable.astro";
@@ -23,8 +25,16 @@ const { page } = Astro.props;
 const index = guidePages.indexOf(page);
 const next = guidePages[(index + 1) % guidePages.length] ?? page;
 
-// FAQ body and structured data share one list.
+// FAQ body and structured data share one list; each question keeps its anchor.
 const faqEntries = page.faq.map((entry) => ({ question: entry.question, answer: entry.answer }));
+const faqItems = page.faq.map((entry) => ({ id: entry.id, question: entry.question, answer: [entry.answer] }));
+
+// A fact past two sentences shows its first and folds the rest.
+const SENTENCE_END = /(?<!\b(?:e\.g|i\.e|vs|etc))[.!?…]["”’)]?\s+(?=\S)/gu;
+const longFact = (fact: string): boolean => (fact.match(SENTENCE_END)?.length ?? 0) >= 2;
+
+// "As of August 2026": the month the guide was written against.
+const asOf = new Date(`${page.meta.datePublished}T00:00:00Z`).toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" });
 ---
 
 <BaseLayout
@@ -35,10 +45,12 @@ const faqEntries = page.faq.map((entry) => ({ question: entry.question, answer: 
     <main class="flex-1">
         <!-- Guide question stays directly above its answer. -->
         <PageHero prose heading={page.question} eyebrow="Guides" eyebrowHref={guidesHref("")} class="lg:pb-16">
-            {/* Flush with the question: its own eyebrow names it the answer, so no rule down its left. */}
+            {/* Flush with the question: one sentence at rest, the whole direct answer folded under it and kept in the HTML. */}
             <div class="mt-7">
                 <div class="eyebrow text-primary-400">The short answer</div>
-                <p class="mt-2 max-w-copy text-lg leading-relaxed text-content sm:text-xl">{page.answer}</p>
+                <Fold summary={page.blurb} class="mt-2 max-w-copy" summaryClass="text-lg leading-relaxed text-content sm:text-xl" bodyClass="text-base leading-relaxed text-muted sm:text-lg">
+                    <p>{page.answer}</p>
+                </Fold>
             </div>
 
             <div class="mt-8 flex flex-wrap gap-3">
@@ -54,8 +66,8 @@ const faqEntries = page.faq.map((entry) => ({ question: entry.question, answer: 
                 <ul class="mt-6 grid gap-x-10 gap-y-4 md:grid-cols-2">
                     {
                         page.facts.map((fact) => (
-                            <Point mark="lozenge" class="max-w-copy text-sm leading-relaxed text-muted">
-                                {fact}
+                            <Point mark="lozenge" class="max-w-copy text-base leading-relaxed text-muted">
+                                {longFact(fact) ? <Fold text={fact} bodyClass="text-muted" /> : fact}
                             </Point>
                         ))
                     }
@@ -80,7 +92,7 @@ const faqEntries = page.faq.map((entry) => ({ question: entry.question, answer: 
                                     <th scope="row">
                                         {/* Strong text preserves the Markdown mirror's name boundary. */}
                                         <strong class="block font-medium text-content">{option.name}</strong>
-                                        <span class="mt-1 block text-2xs leading-relaxed font-normal text-subtle">{option.what}</span>
+                                        <span class="mt-1 block text-sm leading-relaxed font-normal text-subtle">{option.what}</span>
                                     </th>
                                     <td data-side="Good for">{option.goodFor}</td>
                                     <td data-side="Breaks when">{option.breaksWhen}</td>
@@ -112,7 +124,7 @@ const faqEntries = page.faq.map((entry) => ({ question: entry.question, answer: 
                         {section.points && (
                             <ul class="mt-6 space-y-3">
                                 {section.points.map((point) => (
-                                    <Point mark="lozenge" class="max-w-copy text-sm leading-relaxed text-muted">
+                                    <Point mark="lozenge" class="max-w-copy text-base leading-relaxed text-muted">
                                         {point}
                                     </Point>
                                 ))}
@@ -122,22 +134,11 @@ const faqEntries = page.faq.map((entry) => ({ question: entry.question, answer: 
                 ))
             }
 
-<!-- Related questions cover the remaining variants. -->
+            <!-- Related questions cover the remaining variants: each a disclosure under its own anchor. -->
             <section class="fade-in border-b band-rule py-14 lg:py-16">
                 <h2 class="text-xl font-semibold tracking-tight text-content">Related questions</h2>
-                <div class="mt-7 space-y-7">
-                    {
-                        page.faq.map((entry) => (
-                            <div id={entry.id} class="scroll-mt-28">
-                                <h3 class="max-w-3xl text-base font-medium text-content">
-                                    <a href={`#${entry.id}`} class="transition-colors hover:text-link">
-                                        {entry.question}
-                                    </a>
-                                </h3>
-                                <p class="mt-2 max-w-copy text-sm leading-relaxed text-muted">{entry.answer}</p>
-                            </div>
-                        ))
-                    }
+                <div class="mt-7 max-w-3xl">
+                    <FaqList items={faqItems} groupId="guide-faq" />
                 </div>
             </section>
 
@@ -155,11 +156,9 @@ const faqEntries = page.faq.map((entry) => ({ question: entry.question, answer: 
                         ))
                     }
                 </div>
-                <p class="mt-7 max-w-copy text-sm leading-relaxed text-subtle">
-                    Written against the state of the field in {page.meta.datePublished.slice(0, 7)}. This area moves fast. Spot
-                    something out of date or wrong?{" "}
-                    <a href={githubIssuesUrl} target="_blank" rel="noopener" class="text-link hover:underline">Open an issue</a>{" "}
-                    and it is fixed in the next build.
+                <p class="mt-7 text-sm text-subtle">
+                    As of {asOf} ·{" "}
+                    <a href={githubIssuesUrl} target="_blank" rel="noopener" class="text-link hover:underline">Report a mistake</a>
                 </p>
             </section>
         </div>
