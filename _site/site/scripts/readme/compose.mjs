@@ -27,7 +27,7 @@ const TOKENS = {
         --gold: #c9a05c; --gold-bright: #e5c489; --ember: #e07b27; --ember-ink: #f59b3f;
         --ember-wash: rgba(224, 123, 39, 0.14);
         --line: rgba(201, 160, 92, 0.16); --line-strong: rgba(201, 160, 92, 0.32); --line-bright: rgba(201, 160, 92, 0.55);
-        --window: #0f0b08; --rail: linear-gradient(180deg, #261c13, #130e0a);
+        --window: #0f0b08; --rail: #171411;
         --panel: #110c08; --card: #1a130d; --card-2: #22180f;
         --shadow: 0 2px 0 rgba(201, 160, 92, 0.06), 0 30px 70px -18px rgba(0, 0, 0, 0.95), 0 0 0 1px rgba(0, 0, 0, 0.4);
         --glow: 0 0 60px -20px rgba(224, 123, 39, 0.55);
@@ -38,7 +38,7 @@ const TOKENS = {
         --gold: oklch(44% 0.115 46); --gold-bright: oklch(50% 0.135 48); --ember: #e07b27; --ember-ink: oklch(56% 0.16 50);
         --ember-wash: rgba(224, 123, 39, 0.1);
         --line: #eadfd5; --line-strong: #dccbbd; --line-bright: #c99f7d;
-        --window: #fffcf9; --rail: linear-gradient(180deg, #f5ece3, #fffbf7);
+        --window: #fffcf9; --rail: #ebe1dc;
         --panel: #fbf6f0; --card: #fffdfa; --card-2: #f6eee6;
         --shadow: 0 2px 4px rgb(61 40 22 / 0.07), 0 24px 56px -16px rgb(61 40 22 / 0.32), 0 0 0 1px rgb(61 40 22 / 0.04);
         --glow: 0 0 60px -24px rgba(224, 123, 39, 0.45);
@@ -63,7 +63,8 @@ body { font-family: "Public Sans", sans-serif; color: var(--ink); -webkit-font-s
 .finial { position: absolute; top: 0; left: 50%; width: 30px; height: 30px; transform: translate(-50%, -58%); z-index: 4;
   filter: drop-shadow(0 0 10px rgba(224, 123, 39, 0.45)); }
 .win { position: relative; background: var(--window); border: 1px solid var(--line-strong); box-shadow: var(--shadow); }
-.win .rail { height: 10px; border-bottom: 1px solid var(--line); background: var(--rail); }
+/* Intentic OS's bar (_editor/web/src/shell/os/OsBar.vue): 30px of the app's, the icon rail's material, the page's shade on it. */
+.win .rail { background: var(--rail); box-shadow: inset 0 -6px 10px -6px rgb(0 0 0 / 0.3); }
 .win .view { position: relative; overflow: hidden; }
 .win .view img { display: block; }
 .win .view.fade::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 70px;
@@ -86,7 +87,7 @@ const phoneShot = async (rawDir, name, look, width) =>
     phoneFrame({ src: img(rawDir, name, look), width, ...(await edge(rawFile(rawDir, name, look))) });
 
 /**
- * A screenshot in the site's window: hairline, turned corners, a thin bare rail. `source` is the
+ * A screenshot in the site's window: hairline, turned corners, Intentic OS's bare bar. `source` is the
  * capture's CSS size; `area` (CSS pixels of the capture) keeps only that part of it, so a frame can close in on what
  * the paragraph beside it is about.
  */
@@ -95,7 +96,7 @@ export const windowFrame = ({ src, width, source, area, fade = false, finial = f
     const scale = width / w;
     return `<div class="win" style="width:${width}px">
         ${corners()}${finial ? `<span class="finial lotus">${LOTUS}</span>` : ""}
-        <div class="rail"></div>
+        <div class="rail" style="height:${Math.round(30 * scale)}px"></div>
         <div class="view${fade ? " fade" : ""}" style="height:${Math.round(h * scale)}px"><img src="${src}" style="width:${Math.round(source.width * scale)}px; margin:${-Math.round(y * scale)}px 0 0 ${-Math.round(x * scale)}px"></div>
     </div>`;
 };

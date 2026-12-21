@@ -106,6 +106,8 @@ html:root {
     --ui-room-light: radial-gradient(1400px 900px at 0% 0%, rgb(255 255 255 / 0.7), rgb(255 255 255 / 0.25) 55%, transparent 85%);
     /* The app's light body is the canvas alone: the room's light is on the plates, not the window. */
     --role-window-light: none;
+    --role-shot-bar: #ebe1dc;
+    --role-shot-bar-cast: rgb(var(--desk-shadow-tint) / 0.16);
     --role-window-grain: none;
     --ui-overlay-fill: var(--color-card);
     --ui-overlay-line: var(--color-line);

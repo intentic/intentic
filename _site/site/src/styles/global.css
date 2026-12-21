@@ -174,6 +174,11 @@
     --role-window-fill: var(--color-canvas);
     --role-window-shadow: var(--ui-edge), var(--ui-drop-lg);
     --role-rail-fill: var(--color-card);
+    /* The screenshot window's top bar: the app's icon rail as the dark shots paint it, so the bar and the rail in the
+       picture are one frame round the page, as Intentic OS's bar and rail are (_editor/web/src/shell/os/OsBar.vue). The
+       page casts its shade up onto it. */
+    --role-shot-bar: #171411;
+    --role-shot-bar-cast: rgb(0 0 0 / 0.3);
     --role-plinth-fill: color-mix(in oklab, var(--color-card) 55%, transparent);
     /* What a picked plate is ringed in (the app's selection edge), and the ink on a solid accent. */
     --role-picked-ring: color-mix(in oklab, var(--color-gold) 60%, transparent);
@@ -564,7 +569,10 @@
 
 /* THE WINDOW: every screenshot on the site, in the app's own window shape: rounded, lit, and dropped deep. */
     .window {
-        --window-rail: 0.625rem;
+        /* Intentic OS's bar is 30px over an app 1440px wide (OsBar.vue), and the shots are taken 1440 wide: the same
+           share of whatever width the window is drawn at. */
+        --window-rail: calc(100cqw * 30 / 1440);
+        container-type: inline-size;
         position: relative;
         overflow: hidden;
         border-radius: var(--radius-xl);
@@ -575,11 +583,11 @@
     a.window:hover {
         box-shadow: var(--ui-lip-bright), var(--ui-edge), var(--ui-drop-lg);
     }
-/* The window's title strip: a thin bare band and a hairline, nothing written on it. */
+/* The window's top bar: Intentic OS's, bare. The rail's material with no rule under it, the page's shade on it. */
     .window-rail {
         height: var(--window-rail);
-        border-bottom: 1px solid var(--ui-edge-line);
-        background: var(--role-rail-fill);
+        background: var(--role-shot-bar);
+        box-shadow: inset 0 -6px 10px -6px var(--role-shot-bar-cast);
     }
     .window-full {
         display: block;
