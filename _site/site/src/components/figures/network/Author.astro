@@ -17,7 +17,7 @@ const { name, size = 20, class: className } = Astro.props;
 
 <span class:list={["author", className]}>
     <span class="mark"><Avatar name={name} hue={HUES[name]} size={size} /></span>
-    <span class="author-name">{name}</span>
+    <span class="author-name">{name}</span>{" "}
     <slot />
 </span>
 

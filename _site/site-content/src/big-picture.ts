@@ -1,4 +1,4 @@
-// The words of the widest drawing on /docs/big-picture/ ("How it fits together"): one person, signed in once, reaching
+// The words of the widest drawing on the docs home, /docs/ ("One account, many sandboxes"): one person, signed in once, reaching
 // a sandbox for each part of their life, and what each of those reaches. `BigPictureFigure.astro` draws it; the closer
 // zooms on the same page are worded in worksite.ts.
 //

@@ -1,15 +1,25 @@
 ---
 import { FREE_TIER } from "@intentic/constants";
 import { hosted, rampSpan } from "@intentic/site-content/hosted";
-import { type RunOptionId, runOptions, WHERE_IT_RUNS_PATH } from "@intentic/site-content/product";
-import { APP_URL } from "@intentic/site-content/site";
+import { type ProductShot, type RunOptionId, runOptions, WHERE_IT_RUNS_PATH } from "@intentic/site-content/product";
 import DocsCodeBlock from "../../components/docs/DocsCodeBlock.astro";
 import DocsLayout from "../../components/docs/DocsLayout.astro";
+import DocsRelated from "../../components/docs/DocsRelated.astro";
+import DocsShot from "../../components/docs/DocsShot.astro";
+import DocsFigure from "../../components/figures/DocsFigure.astro";
+import FigureBox from "../../components/figures/FigureBox.astro";
+import FigureGroup from "../../components/figures/FigureGroup.astro";
+import FigureNode from "../../components/figures/FigureNode.astro";
+import FigureWire from "../../components/figures/FigureWire.astro";
+import type { DiagramGlyphName } from "../../lib/diagram-glyphs";
 
-/* THE FOUR PLACES A SANDBOX RUNS, as Product > Where it runs offers them: the table and the sections both come from
-   `runOptions`, so this page and the menu cannot offer different sets. Each option's anchor is its own because the app
-   and other pages link to them (`desktop-app`, `setup-command`, `setup-codes`). Docker Compose and plain docker run
-   live on Docker setup, the page for whoever creates the container by hand. */
+/* THE FIRST LOOP ON ONE PAGE: where the sandbox runs, the form that makes it, the AI plan, and a first task landed.
+   The places come from `runOptions` (Product > Where it runs), so this page and the menu cannot offer different sets.
+   Kept anchors, linked from the app, worker.ts and other pages: pick, cloud, desktop-app, setup-command, setup-codes,
+   intentic-os and first-task (the old /docs/first-task/ redirects there). Compose and plain docker run live on Docker
+   setup. Words are the editor's (app/i18n/locales/en.json: setup.addSandbox, sandbox.mode, sandbox.guardrails.posture,
+   gettingStarted, chat.catalog); a new agent on its own branch starts in Auto and one in the shared workspace in Plan
+   (models/conversations/run/turnDefaults.ts startingMode). */
 
 const anchors = {
     cloud: "cloud",
@@ -18,30 +28,137 @@ const anchors = {
     os: "intentic-os",
 } as const satisfies Record<RunOptionId, string>;
 
+const glyphs = { cloud: "cloud", desktop: "desktop", server: "server", os: "os" } as const satisfies Record<RunOptionId, DiagramGlyphName>;
+
 const away = (option: (typeof runOptions)[number]): string => {
     const note = option.away.note === undefined ? "" : `. ${option.away.note}`;
     return option.away.works ? `Yes${note}` : (option.away.note ?? "No");
 };
 
+const start = (id: RunOptionId): { label: string; href: string } => {
+    const option = runOptions.find((candidate) => candidate.id === id);
+    if (option === undefined) {
+        throw new Error(`No run option "${id}" in product.ts runOptions.`);
+    }
+    return option.start;
+};
+
 // What the setup screen hands out, with the code in it (_editor/web features/setup/flow/installCommand.ts).
 const commandUnix = `curl -fsSL https://intentic.dev/setup/<SETUP_CODE> | sh`;
 const commandWindows = `irm https://intentic.dev/setup/<SETUP_CODE> | iex`;
+
+// The loop inside the sandbox, left to right: the figure's four steps.
+const loop: { glyph: DiagramGlyphName; title: string; label?: string; note: string; lit?: boolean }[] = [
+    { glyph: "pencil", title: "You ask", note: "a task, in the chat" },
+    { glyph: "agents", title: "An agent works", label: "agent/<id>", note: "on its own branch" },
+    { glyph: "eye", title: "You read the diff", note: "Ready to land ▸ Review" },
+    { glyph: "folder", title: "Land", label: "/work", note: "uncommitted changes in your workspace", lit: true },
+];
+
+const loopText =
+    "You pick a machine: a cloud machine intentic hosts, your computer through the desktop app, your own server, or a PC running Intentic OS. " +
+    "The sandbox runs on it, and you open it at app.intentic.dev. Inside the sandbox, you ask for a task, an agent works on its own branch " +
+    "(agent/<conversation-id>), you read the diff once its card says Ready to land, and Land applies the work to your workspace as uncommitted changes.";
+
+// The New sandbox dialog's questions (features/setup/add/AddSandboxForm.vue), in its order, with what each starts on.
+const questions = [
+    { question: "Who handles the code?", answers: "<strong>I do</strong>: you review and land. <strong>Intentic does</strong>: finished work ships by itself.", starts: "I do" },
+    { question: "How careful should agents be?", answers: "<strong>Comfort</strong>: only risky steps wait for you. <strong>Secure</strong>: agents ask before each guarded step.", starts: "Comfort" },
+    {
+        question: "Where it runs",
+        answers: "<strong>Intentic machine</strong>, <strong>This computer</strong>, a computer you connected, or under <strong>More ways</strong>: <strong>A command for a server</strong>, <strong>One already running</strong>.",
+        starts: "Your pick from step 1",
+    },
+];
+
+const platforms = [
+    {
+        system: "Windows 10 and 11, 64-bit",
+        get: '<a href="/desktop/windows">.exe installer</a>',
+        needs: "No admin rights. It turns on WSL2 and installs Intentic's engine: Windows asks once and may need one restart.",
+    },
+    {
+        system: "Linux, x86-64",
+        get: '<a href="/desktop/linux">AppImage</a>, <a href="/desktop/deb">.deb</a>, <a href="/desktop/rpm">.rpm</a>',
+        needs: "glibc 2.39 or newer: Ubuntu 24.04, Debian 13, Fedora 40, RHEL 10, openSUSE Tumbleweed or Leap 16, or later. Installs Docker if missing, after you agree.",
+    },
+    { system: "macOS", get: "No app yet", needs: 'Use <a href="#setup-command">the setup command</a>.' },
+];
+
+const modes = [
+    { name: "Auto", does: "Runs everything without asking. A new agent on its own branch starts here." },
+    { name: "Plan", does: "Proposes a plan and waits for your approval before running. An agent working in the shared workspace starts here." },
+    { name: "Manual", does: "Asks before each edit and command." },
+];
+
+const planShot: ProductShot = {
+    name: "chat-plan",
+    alt: "The docked chat: the task as the person wrote it, the agent's four-step plan for adding Stripe checkout, and the bar over the composer with Keep planning and Approve.",
+    frame: "bare",
+};
+
+const shelves = [
+    { shelf: "Agents", what: "several tasks at once, reviewing, models and roles", href: "/docs/parallel-agents/", page: "Parallel agents" },
+    { shelf: "Connections", what: "your accounts, secrets, computers and browser", href: "/docs/capabilities/", page: "Connections" },
+    { shelf: "Automations", what: "work started by a schedule, a webhook or a message", href: "/docs/automations/", page: "Automations" },
+    { shelf: "Guardrails & access", what: "what agents do alone, and who else gets in", href: "/docs/guardrails/", page: "Guardrails & asks" },
+    { shelf: "Sandboxes", what: "install by hand, update, move and fix", href: "/docs/docker/", page: "Docker setup" },
+    { shelf: "Build on intentic", what: "extensions and programs against the API", href: "/docs/build/", page: "What you can build" },
+];
 ---
 
 <DocsLayout
     pageId="quickstart"
     heading="Quickstart"
-    lead="Pick where your sandbox runs and bring it up. Wherever it runs, you open it the same way: at app.intentic.dev, from any browser."
+    lead="Bring up a sandbox, connect your AI plan and land an agent's first change. Wherever the sandbox runs, you open it at app.intentic.dev from any browser."
 >
-    <h2 id="pick">Pick where it runs</h2>
+    <Fragment slot="gist">
+        <li><strong>Four places to run it.</strong> A cloud sandbox, the desktop app on Windows or Linux, one command on your server, or Intentic OS on a spare PC.</li>
+        <li><strong>One form makes it.</strong> A name, who handles the code, how careful agents are and where it runs.</li>
+        <li><strong>The free trial runs first.</strong> Agents run on a daily allowance of free steps until you connect your own plan on <strong>Sandbox ▸ Models</strong>.</li>
+        <li><strong>Each agent works on its own branch.</strong> Your files change only when you press <strong>Land now</strong>, and committing is yours.</li>
+        <li><strong>Use Plan for a first task.</strong> The agent proposes before it edits, and waits for <strong>Approve</strong>.</li>
+    </Fragment>
+
+    <DocsFigure name="The first loop" text={loopText} class="qs-figure">
+        <div aria-hidden="true">
+            <FigureGroup ground="zone" glyph="server" title="A machine you pick">
+                <ul class="bare qs-places">
+                    {
+                        runOptions.map((option) => (
+                            <li>
+                                <FigureBox glyph={glyphs[option.id]}>{option.label}</FigureBox>
+                            </li>
+                        ))
+                    }
+                </ul>
+                <FigureGroup ground="wall" glyph="sandbox" title="Your sandbox" detail="opened at app.intentic.dev">
+                    <div class="qs-loop">
+                        {
+                            loop.map((step, index) => (
+                                <Fragment>
+                                    {index > 0 && (
+                                        <span class="qs-wire">
+                                            <FigureWire axis="x" class="qs-across" tone={step.lit ? "lit" : "rest"} />
+                                            <FigureWire axis="y" class="qs-down" tone={step.lit ? "lit" : "rest"} />
+                                        </span>
+                                    )}
+                                    <FigureNode class="qs-node" glyph={step.glyph} title={step.title} label={step.label} tone={step.lit ? "lit" : "default"}>
+                                        <span class="qs-note">{step.note}</span>
+                                    </FigureNode>
+                                </Fragment>
+                            ))
+                        }
+                    </div>
+                </FigureGroup>
+            </FigureGroup>
+        </div>
+    </DocsFigure>
+
+    <h2 id="pick">1. Pick where it runs</h2>
     <table>
         <thead>
-            <tr>
-                <th>Option</th>
-                <th>Whose machine</th>
-                <th>What it asks</th>
-                <th>Runs with laptop shut</th>
-            </tr>
+            <tr><th>Option</th><th>Whose machine</th><th>What it asks</th><th>Runs with laptop shut</th></tr>
         </thead>
         <tbody>
             {
@@ -60,129 +177,229 @@ const commandWindows = `irm https://intentic.dev/setup/<SETUP_CODE> | iex`;
     </table>
     <p>Prices and hour limits are on <a href={WHERE_IT_RUNS_PATH}>Where it runs</a>.</p>
 
-    {
-        runOptions.map((option) => (
-            <Fragment>
-                <h2 id={anchors[option.id]}>{option.label}</h2>
+    <h2 id="create">2. Create the sandbox</h2>
+    <p>
+        In the app, <strong>Home ▸ Add sandbox</strong> opens <strong>New sandbox</strong>: a name and three questions, then <strong>Create sandbox</strong>. The
+        first two can be changed later on the sandbox's <strong>Overview</strong>.
+    </p>
+    <table>
+        <thead>
+            <tr><th>Question</th><th>Answers</th><th>Starts on</th></tr>
+        </thead>
+        <tbody>
+            {
+                questions.map((row) => (
+                    <tr>
+                        <td>{row.question}</td>
+                        <td set:html={row.answers} />
+                        <td>{row.starts}</td>
+                    </tr>
+                ))
+            }
+        </tbody>
+    </table>
 
-                {option.id === "cloud" && (
-                    <Fragment>
-                        <p>Nothing to install. The sandbox runs on a machine intentic hosts.</p>
-                        <ol>
-                            <li>
-                                Open <a href={option.start.href}>{option.start.label}</a> and sign in with Google.
-                            </li>
-                            <li>
-                                <strong>Intentic machine</strong> is already picked under <em>Where it runs</em>. Press <strong>Create sandbox</strong>.
-                            </li>
-                            <li>The sandbox opens once its machine is ready.</li>
-                        </ol>
-                        <ul>
-                            <li>
-                                The free machine needs a Google account linked to your intentic account. An account that signs in only with an email code
-                                can buy a machine instead.
-                            </li>
-                            <li>
-                                Free gives you {FREE_TIER.monthlyHours} hours a month, {hosted.newAccountHours} in {rampSpan}. The machine sleeps after{" "}
-                                {hosted.idleStopMinutes} idle minutes and wakes when you open the sandbox again.
-                            </li>
-                        </ul>
-                    </Fragment>
-                )}
-
-                {option.id === "desktop" && (
-                    <Fragment>
-                        <p>The sandbox runs on your own computer, and the app starts, stops, updates and rolls it back for you.</p>
-                        <ul>
-                            <li>
-                                <strong>Windows</strong> 10 and 11, 64-bit: <a href="/desktop/windows">the .exe installer</a>. It installs for your user, with
-                                no admin rights.
-                            </li>
-                            <li>
-                                <strong>Linux</strong> x86-64: <a href="/desktop/linux">AppImage</a>, <a href="/desktop/deb">.deb</a> or{" "}
-                                <a href="/desktop/rpm">.rpm</a>. All three need glibc 2.39 or newer: Ubuntu 24.04, Debian 13, Fedora 40, RHEL 10, openSUSE
-                                Tumbleweed or Leap 16, or later. On an older release, use <a href="#setup-command">the setup command</a>.
-                            </li>
-                            <li>
-                                <strong>macOS</strong>: no app yet. Use <a href="#setup-command">the setup command</a>.
-                            </li>
-                        </ul>
-                        <ol>
-                            <li>Install the app and open it.</li>
-                            <li>Sign in with Google, or with the code intentic emails you.</li>
-                            <li>
-                                Create a sandbox with <strong>This computer</strong> picked under <em>Where it runs</em>.
-                            </li>
-                        </ol>
-                        <p>
-                            The app gets the computer ready before the sandbox starts. On Windows it turns on WSL2 and installs Intentic's engine: Windows asks
-                            for permission once, and may need one restart. On Linux it installs Docker if the computer has none, after you agree. The same
-                            sandbox also opens in any browser at <a href={APP_URL}>app.intentic.dev</a>.
-                        </p>
-                    </Fragment>
-                )}
-
-                {option.id === "server" && (
-                    <Fragment>
-                        <p>
-                            Any machine that stays on: a VPS, a home server, a desktop. Linux, macOS and Windows all work, and the command installs what is
-                            missing.
-                        </p>
-                        <ol>
-                            <li>
-                                Open <a href={option.start.href}>{option.start.label}</a> and sign in.
-                            </li>
-                            <li>
-                                Under <em>Where it runs</em>, open <strong>More ways</strong>, pick <strong>A command for a server</strong>, and press{" "}
-                                <strong>Create sandbox</strong>.
-                            </li>
-                            <li>Copy the command for the server's shell and run it there. The page follows the run and opens the sandbox when it reports in.</li>
-                        </ol>
-                        <DocsCodeBlock code={commandUnix} lang="bash" title="Linux / macOS" />
-                        <DocsCodeBlock code={commandWindows} lang="powershell" title="Windows (PowerShell)" />
-                        <ul>
-                            <li>
-                                Run it as yourself, without <code>sudo</code>. It asks for your password only to install Docker: Docker Engine on Linux,
-                                Docker Desktop on macOS. On Windows it sets up Intentic's engine, as the desktop app does.
-                            </li>
-                            <li>
-                                Nobody at the terminal to answer? End the Linux / macOS line with <code>| INSTALL_DOCKER=1 sh</code> to agree to the Docker
-                                install in advance.
-                            </li>
-                        </ul>
-                        <p>
-                            The same screen has a <strong>Docker Compose</strong> tab for a file you read before anything runs.{" "}
-                            <a href="/docs/docker/#docker-compose">Docker setup</a> covers it, and plain <code>docker run</code>.
-                        </p>
-                        <h3 id="setup-codes">Setup codes</h3>
-                        <ul>
-                            <li>
-                                The command carries a setup code. It lasts 30 minutes, and if it runs out while the command is on screen, the page puts a
-                                fresh one in its place.
-                            </li>
-                            <li>
-                                Your machine trades the code for the sandbox's own connection token, so no lasting secret lands in your shell history.
-                                Running the same command again is safe.
-                            </li>
-                            <li>On a phone, the page offers to email you the link, to open on the computer that has the terminal.</li>
-                        </ul>
-                    </Fragment>
-                )}
-
-                {option.id === "os" && (
-                    <p>
-                        An operating system that only hosts sandboxes, for a spare x86-64 PC. You start it from a USB stick, install it (this erases the
-                        PC's disk) and pair it with your account once. <a href="/docs/intentic-os/">Intentic OS</a> has the steps, and{" "}
-                        <a href={option.start.href}>{option.start.label}</a> has the download.
-                    </p>
-                )}
-            </Fragment>
-        ))
-    }
-
-    <h2>Next steps</h2>
+    <h3 id="cloud">Cloud sandbox</h3>
     <ol>
-        <li><a href="/docs/models/">Connect your AI plan</a>: Claude, Codex, Gemini or Grok, the account your agents run on.</li>
-        <li><a href="/docs/first-task/">Give an agent its first task</a>: ask, follow its plan, read the diff, land it.</li>
+        <li>Open <a href={start("cloud").href}>{start("cloud").label}</a> and sign in with Google.</li>
+        <li><strong>Intentic machine</strong> is already picked under <strong>Where it runs</strong>. Press <strong>Create sandbox</strong>. It opens once its machine is ready.</li>
     </ol>
+    <ul>
+        <li>The free machine needs a Google account linked to your intentic account. An account that signs in only with an emailed code can buy a machine instead.</li>
+        <li>
+            Free gives you {FREE_TIER.monthlyHours} hours a month, {hosted.newAccountHours} in {rampSpan}. The machine sleeps after {hosted.idleStopMinutes} idle minutes
+            and wakes when you open the sandbox.
+        </li>
+    </ul>
+
+    <h3 id="desktop-app">Desktop app</h3>
+    <p>The sandbox runs on your computer, and the app starts, stops, updates and rolls it back.</p>
+    <table>
+        <thead>
+            <tr><th>System</th><th>Download</th><th>Needs</th></tr>
+        </thead>
+        <tbody>
+            {
+                platforms.map((platform) => (
+                    <tr>
+                        <td>{platform.system}</td>
+                        <td set:html={platform.get} />
+                        <td set:html={platform.needs} />
+                    </tr>
+                ))
+            }
+        </tbody>
+    </table>
+    <p>Install it, sign in with Google or an emailed code, and add a sandbox with <strong>This computer</strong> picked under <strong>Where it runs</strong>.</p>
+
+    <h3 id="setup-command">Your server</h3>
+    <p>Any machine that stays on, such as a VPS or a home server, on Linux, macOS or Windows.</p>
+    <ol>
+        <li>Open <a href={start("server").href}>{start("server").label}</a> and sign in.</li>
+        <li>Under <strong>Where it runs</strong>, open <strong>More ways</strong>, pick <strong>A command for a server</strong> and press <strong>Create sandbox</strong>.</li>
+        <li>Run the command in the server's shell, as yourself, without <code>sudo</code>. The page opens the sandbox when it reports in.</li>
+    </ol>
+    <DocsCodeBlock code={commandUnix} lang="bash" title="Linux / macOS" />
+    <DocsCodeBlock code={commandWindows} lang="powershell" title="Windows (PowerShell)" />
+    <ul>
+        <li>
+            It asks for your password only to install Docker (Docker Engine on Linux, Docker Desktop on macOS). End the Linux / macOS line with <code>| INSTALL_DOCKER=1 sh</code>{" "}
+            to agree in advance. On Windows it sets up Intentic's engine.
+        </li>
+        <li>On a phone, the page offers to email you the link.</li>
+        <li>
+            The <strong>Docker Compose</strong> tab gives you a file to read before anything runs. <a href="/docs/docker/">Docker setup</a> covers it, and plain{" "}
+            <code>docker run</code>.
+        </li>
+    </ul>
+
+    <h3 id="setup-codes">Setup codes</h3>
+    <ul>
+        <li>The command's setup code lasts 30 minutes. If it runs out while the command is on screen, the page puts in a fresh one.</li>
+        <li>Your machine trades it once for the sandbox's own token, so no lasting secret lands in your shell history. Running the command again is safe.</li>
+    </ul>
+
+    <h3 id="intentic-os">Intentic OS</h3>
+    <p>
+        An operating system that only hosts sandboxes, for a spare x86-64 PC. Start it from a USB stick, install it (this erases the PC's disk) and pair it with
+        your account. <a href="/docs/intentic-os/">Intentic OS</a> has the steps, and <a href={start("os").href}>{start("os").label}</a> the download.
+    </p>
+
+    <h2 id="ai-plan">3. Connect your AI plan</h2>
+    <p>Until you connect one, agents run on the <strong>free trial</strong>: a daily allowance of free agent steps, served through intentic's servers.</p>
+    <ol>
+        <li>Open <strong>Sandbox ▸ Models</strong>.</li>
+        <li>Pick a provider and sign in with the Claude, ChatGPT or Gemini plan you already pay for, or add an API key.</li>
+    </ol>
+    <p>
+        New agents run on it from then on, spending your plan's allowance with no markup from intentic. The desktop app lists AI tools already signed in on that
+        computer under <strong>On this computer</strong>, one press each. <a href="/docs/models/">Models & AI plans</a> covers the rest.
+    </p>
+
+    <h2 id="first-task">4. Your first task</h2>
+    <p>The app's <strong>Getting started</strong> checklist walks the same steps.</p>
+    <ol>
+        <li>
+            <strong>Bring your code in.</strong> In <strong>Workspace</strong>, paste a repository address and press <strong>Clone</strong> (a private one needs{" "}
+            <strong>Connect an account first</strong>), press <strong>Upload files</strong>, or press <strong>Start from scratch</strong>.
+        </li>
+        <li>
+            <strong>Ask.</strong> Press <strong>New agent</strong> at the top of the chat panel. Write the task and how to check it, such as the test to run. Set{" "}
+            <strong>More composer settings ▸ Agent mode</strong> to <strong>Plan</strong>, then press <strong>Send</strong>.
+        </li>
+        <li>
+            <strong>Follow the plan.</strong> The agent stops with a plan, and its card waits in <strong>Attention</strong>. Press <strong>Approve</strong>, or
+            type notes and press <strong>Keep planning</strong>.
+            <DocsShot shot={planShot} />
+        </li>
+        <li><strong>Let it work.</strong> Its card moves to <strong>Active</strong>. Type to steer it. Closing the tab does not stop it.</li>
+        <li>
+            <strong>Read the diff.</strong> When the turn ends, the bar reads <strong>Ready to land</strong>. Press <strong>Review</strong> for every changed file
+            and its diff. Your workspace has not changed yet.
+        </li>
+        <li>
+            <strong>Land it.</strong> Press <strong>Land now</strong>. The work arrives as uncommitted changes under <strong>Workspace ▸ Changes</strong>, and the bar
+            offers <strong>Commit</strong> with a drafted message.
+        </li>
+    </ol>
+
+    <h3>Agent modes</h3>
+    <table>
+        <thead>
+            <tr><th>Mode</th><th>What it does</th></tr>
+        </thead>
+        <tbody>
+            {
+                modes.map((mode) => (
+                    <tr>
+                        <td><strong>{mode.name}</strong></td>
+                        <td>{mode.does}</td>
+                    </tr>
+                ))
+            }
+        </tbody>
+    </table>
+
+    <h3>Good to know</h3>
+    <ul>
+        <li><strong>A land is all or nothing.</strong> On a conflict nothing is written, and a card names the files.</li>
+        <li><strong>Without Full access</strong> the press reads <strong>Request land</strong>, and someone with Full access lands the work.</li>
+        <li><strong>A hands-off sandbox</strong> (<em>Intentic does</em>) lands, saves and backs up finished work by itself, and says <strong>Accept</strong> for Land.</li>
+    </ul>
+
+    <h2 id="next">5. Where next</h2>
+    <ul>
+        {
+            shelves.map((row) => (
+                <li>
+                    <strong>{row.shelf}</strong>: {row.what}. <a href={row.href}>{row.page}</a>
+                </li>
+            ))
+        }
+    </ul>
+
+    <DocsRelated
+        links={[
+            { href: "/docs/review/", title: "Review & land", why: "the diff, the checks on it, conflicts and taking a land back out." },
+            { href: "/docs/models/", title: "Models & AI plans", why: "every provider, engine and local model, and which one each job runs on." },
+            { href: "/docs/docker/", title: "Docker setup", why: "Docker Compose and plain <code>docker run</code>, for a container you create yourself." },
+            { href: "/docs/glossary/", title: "Glossary", why: "every intentic word in one line." },
+        ]}
+    />
 </DocsLayout>
+
+<style>
+    .qs-figure {
+        margin-block: 1.25rem 1.5rem;
+    }
+    .qs-places {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.4rem;
+    }
+    /* The four steps across while the figure is wide, stacked below 46rem; the wire that fits the direction is drawn. */
+    .qs-loop {
+        display: flex;
+        align-items: stretch;
+    }
+    .qs-wire {
+        display: flex;
+        flex: none;
+        align-items: center;
+        width: 1.75rem;
+    }
+    .qs-figure :global(.qs-across) {
+        --wire-length: 1.75rem;
+    }
+    .qs-figure :global(.qs-down) {
+        display: none;
+    }
+    .qs-figure :global(.qs-node) {
+        --node-pad: 0.75rem;
+        --node-gap: 0.5rem;
+        --node-title-size: var(--text-note);
+        flex: 1 1 0;
+    }
+    .qs-note {
+        display: block;
+        font-size: var(--text-xs);
+        line-height: var(--text-xs--line-height);
+        color: var(--color-subtle);
+    }
+    @container figure-flow (max-width: 46rem) {
+        .qs-loop {
+            flex-direction: column;
+        }
+        .qs-wire {
+            width: auto;
+            padding-inline-start: 1.25rem;
+        }
+        .qs-figure :global(.qs-across) {
+            display: none;
+        }
+        .qs-figure :global(.qs-down) {
+            --wire-length: 1.25rem;
+            display: block;
+        }
+    }
+</style>

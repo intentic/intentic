@@ -1,290 +1,266 @@
 ---
 import DocsLayout from "../../components/docs/DocsLayout.astro";
 import DocsRelated from "../../components/docs/DocsRelated.astro";
+import DocsFigure from "../../components/figures/DocsFigure.astro";
+import FigureBox from "../../components/figures/FigureBox.astro";
+import FigureGroup from "../../components/figures/FigureGroup.astro";
+import FigureNode from "../../components/figures/FigureNode.astro";
+import FigureWire from "../../components/figures/FigureWire.astro";
 
-/* The provider/engine/account axes, which are three different questions the UI asks in one picker and which nothing outside the code explained. The code calls the engine a harness. */
+/* Which AI runs a turn: a provider's account, an engine (the code calls it the harness) and a model. Sources: the
+   provider table (_shared/sandbox-contract/src/models/provider-specs.ts, its `loops`), the model ladder
+   (contract models/model-setups.ts, the editor's Agent ▸ Jobs words in en.json sandbox.agentModels), automations on
+   the ladder since 2026-12-20 (contract schemas/automations.ts `setup`), and the intentic skill's roles-and-models.md. */
 
-const providers = [
+const providers: { name: string; connect: string; engines: string }[] = [
+    { name: "Claude Code", connect: "A Claude subscription", engines: "Claude Code" },
+    { name: "Codex", connect: "A ChatGPT subscription", engines: "Codex, Claude Code, OpenCode" },
+    { name: "Grok", connect: "A SuperGrok subscription, signed in with xAI's device code", engines: "OpenCode, Claude Code, Codex, Grok Build" },
+    { name: "Kimi Code", connect: "A Kimi Code subscription", engines: "Claude Code, Codex, OpenCode, Kimi CLI" },
+    { name: "Google", connect: "A Google sign-in, no subscription. Gemini's models beside Claude and GPT-OSS", engines: "OpenCode" },
+    { name: "Z.ai", connect: "A GLM Coding Plan. Say first whether it is international or BigModel: a key made for one is refused by the other", engines: "Claude Code, Codex, OpenCode" },
+    { name: "Meta", connect: "A Muse Code subscription", engines: "Muse Code, Claude Code" },
+    { name: "Cursor", connect: "A Cursor Pro subscription", engines: "Cursor's own agent" },
+    { name: "Devin", connect: "A Devin account, free or paid. The picker lists the models your plan offers", engines: "Devin's own agent" },
+    { name: "A model endpoint", connect: "Any OpenAI-compatible server you run", engines: "Claude Code, Codex, OpenCode, Muse Code" },
+    { name: "An ACP agent", connect: "Any agent speaking the Agent Client Protocol, added as a connection", engines: "The agent's own" },
+];
+
+const profiles = [
+    { name: "Full", who: "Signed-in subscriptions", gets: "Everything." },
     {
-        name: `Claude Code`,
-        connect: `A Claude subscription`,
-        note: `The sandbox owns the credential: you sign in to Anthropic, not to intentic.`,
-    },
-    { name: `Codex`, connect: `A ChatGPT subscription`, note: `Runs on your ChatGPT plan through the bundled translator.` },
-    { name: `Grok`, connect: `A SuperGrok subscription`, note: `Signs in with xAI's device-code flow; there is no key to paste.` },
-    { name: `Kimi Code`, connect: `A Kimi Code subscription`, note: `Served under Claude Code by default, and under Codex, OpenCode or Kimi's own CLI where you pick them.` },
-    {
-        name: `Google`,
-        connect: `A Google sign-in: no subscription`,
-        note: `Labelled for the account rather than the model family: this one channel vends Gemini's models alongside Claude and GPT-OSS. The useful answer for anyone who has connected nothing yet.`,
-    },
-    {
-        name: `Z.ai`,
-        connect: `A GLM Coding Plan`,
-        note: `Sign in and the sandbox mints the plan's key itself. Say which plan you hold first — international, or BigModel for a mainland one — because a key made for one is refused by the other. Pointed straight at Z.ai's own Anthropic endpoint: nothing translates it, so a GLM turn is an ordinary Claude Code turn against a different host.`,
-    },
-    {
-        name: `Meta`,
-        connect: `A Muse Code subscription`,
-        note: `Sign in with a code on Meta's page and the sandbox mints the key. Muse Spark, in Meta's own Muse Code agent by default, which the sandbox installs when you connect.`,
+        name: "Standard",
+        who: "A model endpoint hosted elsewhere, Z.ai and Kimi",
+        gets: "intentic's prompt, guidance read on demand, a shorter skill index, no tool search.",
     },
     {
-        name: "Cursor",
-        connect: "A Cursor Pro subscription",
-        note: "Runs Cursor's own agent engine and model catalog through the SDK installed into your sandbox after you connect it.",
-    },
-    {
-        name: "Devin",
-        connect: "A Devin account, free or paid",
-        note: "Runs Devin's own agent through its CLI, which the sandbox installs when you connect. You sign in on Devin's page, and the sign-in finishes on its own wherever Intentic runs on your computer or browser; elsewhere you paste back what the page gives you. The picker lists the models your Devin plan offers: SWE, Claude, GPT, Gemini and the rest on a paid plan, fewer on the free one.",
+        name: "Lean",
+        who: "A model on your own computer or network, or one under 64,000 tokens of context, or one that failed the tool-call test",
+        gets: "A short prompt, the file tools, the shell, skills and the question card. It runs on Pi where it can.",
     },
 ];
 
-// One row per provider, the engines it runs on today, default first: the provider table's `loops` in words.
-const loops: { provider: string; loops: string; note?: string }[] = [
-    { provider: `Claude Code`, loops: `Claude Code.` },
-    {
-        provider: `Codex`,
-        loops: `Codex (its app-server), Claude Code, OpenCode.`,
-        note: `Claude Code is outside the apps OpenAI lists for a ChatGPT plan. OpenCode is listed, but through its own sign-in; here it reaches the plan through the translator.`,
-    },
-    {
-        provider: `Grok`,
-        loops: `OpenCode, Claude Code, Codex, Grok Build.`,
-        note: `Claude Code and Codex need a second sign-in of their own, since OpenCode holds the first, and are outside the apps xAI lists for SuperGrok. Grok Build is xAI's own CLI, with its own device sign-in.`,
-    },
-    {
-        provider: `Kimi Code`,
-        loops: `Claude Code, Codex, OpenCode, Kimi CLI.`,
-        note: `Kimi documents Codex and OpenCode with a Kimi Code API key; here they reach your plan through the translator's sign-in instead. Kimi CLI is Kimi's own client, with its own device sign-in.`,
-    },
-    { provider: `Google`, loops: `OpenCode.`, note: `Google refuses any request announcing Claude Code, and its terms don't allow OpenCode either.` },
-    { provider: `Cursor`, loops: `Cursor's own agent, through its SDK.` },
-    { provider: `Devin`, loops: `Devin's own agent, through its CLI.` },
-    {
-        provider: `Meta`,
-        loops: `Muse Code, Claude Code.`,
-        note: `Muse Code is the agent Meta's subscription is for. Claude Code stays on offer, outside Meta's terms, which keep a Muse Code key for Muse Code.`,
-    },
-    {
-        provider: `Z.ai`,
-        loops: `Claude Code, Codex, OpenCode.`,
-        note: `Each on the plan's own key, aimed at Z.ai's own endpoint for that engine (Anthropic Messages, Responses, Chat Completions), as the GLM Coding Plan documents.`,
-    },
-    {
-        provider: `A model endpoint`,
-        loops: `Claude Code, Codex, OpenCode, Muse Code.`,
-        note: `OpenCode calls the endpoint itself in its own protocol. Codex and Muse Code speak OpenAI's Responses API, which the translator serves for an OpenAI-compatible endpoint; an Anthropic one can't run on either. The free trial runs on Claude Code only.`,
-    },
-    { provider: `Pi`, loops: `Pi's own engine.` },
-    { provider: `An ACP agent`, loops: `The agent's own engine.` },
-];
-
-const others = [
-    {
-        name: `A local model`,
-        detail: `The sandbox downloads the weights at a pinned revision, checks them against the published checksum, and serves them itself: pick a model on the Local model card and it appears in the picker. Nothing to install, nothing leaves the machine. It runs on the sandbox's CPU, and the connect page offers the largest model that fits in the memory free right now. For a GPU, run Ollama or LM Studio on the computer that hosts the sandbox and add it as a model endpoint (below). Small models shine on the one-shot jobs (free commit messages, free session titles) and on work that must stay local. The smallest, the one ready in a minute, is kept for those jobs and is not offered for chat.`,
-    },
-    {
-        name: `A model endpoint`,
-        detail: `Point the sandbox at any OpenAI-compatible API you already run: Ollama or LM Studio on the computer that hosts the sandbox (the Local models panel finds them by itself), vLLM on the GPU box, a gateway. A server on the hosting computer counts as local, so the privacy shield leaves its traffic alone. Its catalog is read from the server itself, so the picker offers what that server actually serves. A model whose server says its chat template cannot call tools (llama.cpp reports this) is kept for one-shot jobs and is not offered for chat, because an agent turn is made of tool calls.`,
-    },
-    { name: `An ACP agent`, detail: `Any agent speaking the Agent Client Protocol, added as a capability. Adding one needs no update to intentic.` },
-];
+const sceneText =
+    "A turn runs on one provider, such as Codex. Within it you pick three things: the account whose plan pays, such as a work seat; " +
+    "the engine, the agentic loop that drives the model, such as Codex, Claude Code or OpenCode; and the model with its effort. " +
+    "The turn's transcript and the Usage ledger record which account, engine and model actually served it.";
 ---
 
 <DocsLayout
     pageId="models"
-    heading="Your AI plan & models"
-    lead="Which model serves a turn is four questions, not one: the provider, the account, the engine it runs in, and the model itself. The picker asks all four; this is what each of them changes."
+    heading="Models & AI plans"
+    lead="Every turn runs on a plan you connected: an account, an engine that drives the model, and the model itself. intentic never resells inference, so turns spend your own allowance."
 >
-    <h2>Whose credentials these are</h2>
-    <p>
-        Every credential here belongs to your sandbox. You connect your own subscription and turns spend{" "}
-        <em>your</em> allowance. intentic never resells inference, and the platform never holds the token.
-    </p>
+    <Fragment slot="gist">
+        <li><strong>Your plans.</strong> Connect subscriptions on <strong>Sandbox ▸ Models</strong> by signing in. The credential belongs to the sandbox, and intentic itself is free.</li>
+        <li><strong>Three choices a turn.</strong> The composer's model pill picks the account, the engine and the model. A conversation reopens on what its last turn ran with.</li>
+        <li><strong>The engine is its own choice.</strong> The same model behaves differently under Claude Code, Codex or OpenCode, and engines differ in features.</li>
+        <li><strong>Jobs run on a ladder.</strong> <strong>Sandbox ▸ Agent ▸ Jobs</strong> puts commit messages, titles, the safety judge, fixes and automations on rungs: ordered lists of models, tried top to bottom.</li>
+        <li><strong>Local models work too.</strong> The sandbox can serve a model on its own CPU, or call Ollama, LM Studio, vLLM or any OpenAI-compatible server.</li>
+        <li><strong>Spend is recorded.</strong> <strong>Records ▸ Usage</strong> shows what each provider, account, model, conversation and job spent.</li>
+    </Fragment>
 
-    <h2>Providers</h2>
+    <DocsFigure name="Which AI runs a turn" text={sceneText} class="md-figure">
+        <div class="md-scene" aria-hidden="true">
+            <FigureGroup ground="wall" glyph="sparkles" title="One provider" name="Codex">
+                <ul class="bare md-three">
+                    <li>
+                        <FigureNode glyph="user" title="Account">
+                            <span class="md-what">whose plan pays</span>
+                            <span class="md-boxes"><FigureBox tone="lit">Work seat</FigureBox><FigureBox tone="quiet">Personal</FigureBox></span>
+                        </FigureNode>
+                    </li>
+                    <li>
+                        <FigureNode glyph="cog" title="Engine">
+                            <span class="md-what">the agentic loop that drives the model</span>
+                            <span class="md-boxes"><FigureBox tone="lit">Codex</FigureBox><FigureBox tone="quiet">Claude Code</FigureBox><FigureBox tone="quiet">OpenCode</FigureBox></span>
+                        </FigureNode>
+                    </li>
+                    <li>
+                        <FigureNode glyph="sparkles" title="Model">
+                            <span class="md-what">and its effort</span>
+                            <span class="md-boxes"><FigureBox tone="lit">GPT-5.2 Codex</FigureBox><FigureBox>high</FigureBox></span>
+                        </FigureNode>
+                    </li>
+                </ul>
+            </FigureGroup>
+            <div class="wire-run" data-tone="lit">
+                <FigureWire axis="y" tone="lit" />
+                <span class="wire-words">all three, picked on the model pill</span>
+            </div>
+            <FigureNode glyph="agents" title="The turn" tone="lit">
+                <span class="md-what">its transcript and Usage record the account, engine and model that served it</span>
+            </FigureNode>
+        </div>
+    </DocsFigure>
+
+    <h2 id="connect">Connect a plan</h2>
+    <p>
+        Open <strong>Sandbox ▸ Models</strong> and pick a provider. A subscription connects by signing in, so there is no API key to rotate by
+        hand. The engines below are the ones each provider runs on, its default first.
+    </p>
     <table>
         <thead>
-            <tr><th>Provider</th><th>What you connect</th></tr>
+            <tr><th>Provider</th><th>What you connect</th><th>Engines</th></tr>
         </thead>
         <tbody>
             {
-                providers.map((provider) => (
+                providers.map((row) => (
                     <tr>
-                        <td><strong>{provider.name}</strong></td>
-                        <td>
-                            {provider.connect}. <span class="text-subtle">{provider.note}</span>
-                        </td>
+                        <td><strong>{row.name}</strong></td>
+                        <td>{row.connect}</td>
+                        <td>{row.engines}</td>
                     </tr>
                 ))
             }
         </tbody>
     </table>
-    <p>Two more sources are open-ended rather than built in:</p>
-    <table>
-        <thead>
-            <tr><th>Also</th><th>What it is</th></tr>
-        </thead>
-        <tbody>
-            {
-                others.map((other) => (
-                    <tr>
-                        <td><strong>{other.name}</strong></td>
-                        <td>{other.detail}</td>
-                    </tr>
-                ))
-            }
-        </tbody>
-    </table>
-    <p>Connect them on <strong>Sandbox → Agent</strong>. A subscription connects by signing in; nothing asks you for an API key you'd have to rotate by hand.</p>
-
-    <h2>Several accounts of one provider</h2>
-    <p>
-        A sandbox can hold more than one account per provider: a work Claude and a personal one, two ChatGPT
-        seats, and a turn can name which serves it. Absent, it takes the provider's first.
-    </p>
-    <p>
-        Naming one matters most where nobody is watching. When an automation's first account runs out of headroom, or belongs to an organisation that switched the plan off, every unattended run errors against it until somebody reads the row. That is why an automation can pin an account and a chat rarely bothers.
-    </p>
-    <p>
-        An account belongs to a provider, so an automation can only pin one while every model on its ladder is on that same provider. Spread the ladder across providers and the pin goes: the daemon then serves each fire from whichever connected account has the most headroom, which is what you wanted from the pin anyway.
-    </p>
-
-    <h2>What an automation runs on</h2>
-    <p>
-        <strong>An automation names its own models, in order, and it cannot be saved without them.</strong> It is the one thing here that
-        spends an allowance with nobody in the room, on a schedule you set once and rarely re-read — so nothing is chosen for it. There is no
-        sandbox-wide tier behind an automation and no inheriting whatever your chat happens to be set to this week.
-    </p>
-    <p>
-        The list is tried in order for the same reason every other model list in this product is, only more so: a chat refuses in front of
-        somebody who can retry it, while a wake at 3am against a spent allowance simply does not happen and nobody finds out until morning.
-        Each entry carries its own model, reasoning tier, speed and engine; the daemon walks them at fire time and takes the first one this
-        sandbox can actually start. An automation whose every provider has since been disconnected records the fire as an error saying so,
-        rather than quietly spending something else.
-    </p>
-
-    <h2>The engine</h2>
-    <p>
-        The engine is the <strong>agentic loop</strong> that serves the turn (the code calls it the harness), and it is a different axis
-        from the provider: the same model behaves differently under each, which is why the picker asks separately. Each provider runs on the
-        engines below, its default first; where there is more than one, the picker shows one chip per engine.
-    </p>
-    <table>
-        <thead>
-            <tr><th>Provider</th><th>Engines</th></tr>
-        </thead>
-        <tbody>
-            {
-                loops.map((row) => (
-                    <tr>
-                        <td><strong>{row.provider}</strong></td>
-                        <td>
-                            {row.loops}
-                            {row.note === undefined ? null : <span class="text-subtle"> {row.note}</span>}
-                        </td>
-                    </tr>
-                ))
-            }
-        </tbody>
-    </table>
-    <p>
-        The picker remembers the engine per provider, so choosing Claude Code for Codex says nothing about Grok. A request naming an engine
-        the provider doesn't offer runs the provider's own, and is recorded that way: the conversation, its transcript and the usage
-        ledger name the engine that actually served the turn.
-    </p>
-    <p>
-        The choice matters because the engines support different features, and the app tells you before you find out mid-turn. An engine lacking mid-turn steering, clarifying questions, per-tool approvals, MCP tools or reasoning-effort control lists those limits, names another engine of the same provider that lifts them where there is one, and the composer hides the controls it would ignore. The composer's model pill names the engine whenever it isn't the provider's default.
-    </p>
-    <h3>Local agents on your computer</h3>
-    <p>
-        The desktop app and VS Code can also run a local agent in an open folder. It has no container and runs with your computer account's
-        permissions. It uses the provider sign-in already stored by the selected CLI harness on that computer; workspaces using that harness
-        share its sign-in. This local agent runs outside the sandbox.
-    </p>
-
-    <h2>What each vendor allows</h2>
-    <p>
-        Some routes work but sit outside what the vendor allows. They stay available, and the picker marks them quietly: a small
-        icon beside the provider and on that engine's chip, and a <em>Vendor terms</em> row whose hover card says what the vendor allows.
-    </p>
     <ul>
-        <li>
-            <strong>Google</strong>: the{" "}
-            <a href="https://antigravity.google/terms/">Antigravity terms</a> don't allow its sign-in in third-party clients such as
-            OpenCode, and Google has suspended accounts for it.
-        </li>
-        <li>
-            <strong>Meta</strong>: a Muse Code subscription key is{" "}
-            <a href="https://dev.meta.ai/docs/muse-code/subscriptions">for use with Muse Code only</a>. Muse Code is Meta's default engine
-            here; choosing Claude Code instead runs the key outside those terms.
-        </li>
-        <li>
-            <strong>Codex and Grok under Claude Code</strong>: OpenAI and xAI{" "}
-            <a href="https://help.openai.com/en/articles/20001542">list</a> the{" "}
-            <a href="https://x.ai/news/grok-opencode">apps</a> a plan may run in, and Claude Code, reached through the bundled
-            translator, isn't one of them. Nothing on record forbids it.
-        </li>
+        <li><strong>Several accounts per provider.</strong> A work Claude and a personal one, two ChatGPT seats: a turn can name which serves it, and otherwise takes the provider's first.</li>
+        <li><strong>Problems show on the account.</strong> When a provider refuses a turn because an allowance is spent or a plan is off, the last refusal is shown beside the account.</li>
+        <li><strong>Keys can travel.</strong> A static key (Cursor, Devin, Z.ai, Meta, an endpoint) can be kept on your computer and taken into your other sandboxes. A subscription that renews its sign-in is signed in on each sandbox.</li>
     </ul>
 
-    <h2>Per-turn controls</h2>
+    <h2 id="the-engine">The engine</h2>
     <p>
-        Beyond the model there is reasoning effort, extended thinking, and a fast-speed request: each offered only where the engine
-        actually honours it. A conversation remembers what its last turn ran with, so opening it again seeds the composer from{" "}
-        <em>that</em> conversation rather than from whatever another tab last picked.
+        The engine is the agentic loop that serves the turn, which the code calls the harness. Where a provider has more than one, the picker
+        shows a chip for each and remembers your pick per provider.
     </p>
-    <p>
-        Permission modes are the other half. An engine that reports the full axis gets per-tool approval cards; one that does not gets propose-then-approve or run, nothing between. There the container is the isolation boundary and every tool call inside it is pre-approved.
-    </p>
-
-    <h2>Models for work you didn't start</h2>
-    <p>
-        <strong>Sandbox → Agent → Jobs</strong> puts each <em>job</em> (commit messages, conversation titles, the safety judge, loop
-        verdicts, pipeline fixes, deployment fixes, maintenance chores, documentation runs, acceptance runs, automation wakes and the rest)
-        on a rung of the <em>model ladder</em>: Low, Medium, High, or one you add. Each rung is an ordered list tried top to bottom, so one
-        spent account doesn't take a job down, and each entry carries how its model runs (effort, thinking, speed, engine) as well as which
-        model it is.
-    </p>
-    <p>A row you haven't touched falls back to its own default, and the two defaults are genuinely different:</p>
     <ul>
-        <li>
-            <strong>One-shot helpers</strong> — a commit message, a conversation title, a verdict — default to <strong>Auto</strong>: the
-            cheapest rung of every connected provider, best first, resolved at the moment it's read. So it can never name a provider you
-            have no credential for, and it improves by itself when you connect one. Nothing stops you pinning a frontier model to your
-            commit subjects instead; that's a preference, and it's yours to have. A model kept for one-shot jobs, one that cannot call
-            tools or the small local one, can be pinned here and nowhere else.
-        </li>
-        <li>
-            <strong>Whole sessions</strong> — an automation's wake, a chore, an acceptance run, the fix a refused push proposes —
-            fall back to whatever your own chat is set to. Nothing can judge what a session is worth, and a wrong guess is billed in whole
-            sessions, so the honest default is a model you already chose.
-        </li>
+        <li><strong>Features differ.</strong> An engine without mid-turn steering, clarifying questions, per-tool approvals, MCP tools or effort control says so, names one of the same provider that has them, and the composer hides the controls it would ignore.</li>
+        <li><strong>Per-turn controls.</strong> Reasoning effort, extended thinking and fast speed are offered only where the engine honours them.</li>
+        <li><strong>Approvals.</strong> An engine that reports each tool call gets per-tool approval cards. Others get propose-then-approve or run, with the container as the boundary.</li>
+        <li><strong>What ran is recorded.</strong> A request for an engine the provider does not offer runs its own engine, and the transcript and usage ledger name the one that served the turn.</li>
     </ul>
 
-    <h2>What it costs</h2>
-    {/* Distinguish provider usage from intentic's free service before describing costs. */}
+    <h3 id="vendor-terms">What each vendor allows</h3>
+    <p>Some routes work but sit outside a vendor's terms. They stay available, marked with a small icon and a <em>Vendor terms</em> row in the picker.</p>
+    <ul>
+        <li><strong>Google:</strong> the <a href="https://antigravity.google/terms/">Antigravity terms</a> do not allow its sign-in in third-party clients such as OpenCode, and Google has suspended accounts for it.</li>
+        <li><strong>Meta:</strong> a Muse Code key is <a href="https://dev.meta.ai/docs/muse-code/subscriptions">for Muse Code only</a>. Choosing Claude Code runs it outside those terms.</li>
+        <li><strong>Codex and Grok under Claude Code:</strong> OpenAI and xAI <a href="https://help.openai.com/en/articles/20001542">list</a> the <a href="https://x.ai/news/grok-opencode">apps</a> a plan may run in, and Claude Code is not one of them.</li>
+    </ul>
+
+    <h2 id="jobs">Models for jobs</h2>
     <p>
-        Two different kinds of money, and only one of them is a bill. <strong>intentic itself is free</strong>: every sandbox, every
-        capability and team sharing, with no tiers and no card. What a turn costs is <em>your</em> provider subscription being spent, because
-        the credential is yours and intentic never resells inference. The one optional charge anywhere is a hosted sandbox, described on{" "}
-        <a href="/pricing/">Pricing</a>.
+        Work you did not start yourself runs on <strong>Sandbox ▸ Agent ▸ Jobs</strong>, the <em>model ladder</em>. Each rung is an ordered list of
+        models, tried top to bottom, so one spent account does not stop a job. <strong>Low</strong>, <strong>Medium</strong> and{" "}
+        <strong>High</strong> are always there and follow your connected accounts until you edit them. <strong>New rung</strong> adds your own.
+        Drag a job onto a rung.
     </p>
+    <ul>
+        <li><strong>An entry</strong> carries its model, effort, thinking, speed and engine, and can name the account that pays, or <em>Any account</em> for the one with the most room.</li>
+        <li><strong>Helpers</strong> are one-shot jobs: commit messages, conversation titles, the safety judge, loop verdicts, new chat routing and the like. On no rung, a helper does not run.</li>
+        <li><strong>Runs</strong> are whole sessions: fixes, the approvals queue, loop iterations, and extensions' jobs such as pipeline fixes. On no rung, a run opens on your chat's model.</li>
+        <li><strong>Automations</strong> that start an agent are jobs here too. A new one goes on Medium unless you pick another rung.</li>
+        <li><strong>Until you place jobs</strong>, each runs on the rung suggested for it.</li>
+        <li>A model kept for one-shot jobs, one that cannot call tools or the smallest local one, can be placed here and nowhere else.</li>
+    </ul>
+    <p>A <a href="/docs/roles/">role</a> can name its own models too: a chat that picks the role opens on the first one connected.</p>
+
+    <h2 id="local">Local models and endpoints</h2>
+    <table>
+        <thead>
+            <tr><th></th><th>A local model</th><th>A model endpoint</th></tr>
+        </thead>
+        <tbody>
+            <tr><td><strong>Runs on</strong></td><td>The sandbox's CPU</td><td>Your server: Ollama or LM Studio on the computer that hosts the sandbox, vLLM on a GPU box, a gateway</td></tr>
+            <tr>
+                <td><strong>Add it</strong></td>
+                <td>Pick a model on the <strong>Local model</strong> card. The sandbox downloads the weights at a pinned revision, checks the published checksum and serves them.</td>
+                <td>The <strong>Local models</strong> panel finds Ollama and LM Studio on the hosting computer by itself. For any other server, add a <strong>Model endpoint</strong> with its address.</td>
+            </tr>
+            <tr><td><strong>The picker offers</strong></td><td>The largest model that fits in the memory free now</td><td>What that server serves, read from its own catalog</td></tr>
+            <tr><td><strong>Privacy</strong></td><td>Nothing leaves the machine.</td><td>A server on the hosting computer counts as local, so the privacy shield leaves its traffic alone.</td></tr>
+            <tr><td><strong>Kept for one-shot jobs</strong></td><td>The smallest model</td><td>A model whose server says it cannot call tools</td></tr>
+        </tbody>
+    </table>
+    <p>How much of the engine a model gets depends on where it runs. A turn on anything but Full says so in its transcript.</p>
+    <table>
+        <thead>
+            <tr><th>Runs as</th><th>For</th><th>Gets</th></tr>
+        </thead>
+        <tbody>
+            {
+                profiles.map((row) => (
+                    <tr>
+                        <td><strong>{row.name}</strong></td>
+                        <td>{row.who}</td>
+                        <td>{row.gets}</td>
+                    </tr>
+                ))
+            }
+        </tbody>
+    </table>
+    <ul>
+        <li>Change it with <strong>Runs as</strong> (Auto, Full, Standard, Lean) on an endpoint's card, a local model's card or a role's Runs on tab. A role's answer wins over a model's.</li>
+        <li>A model declaring under 32,000 tokens of context is refused before anything is sent: raise the server's context size.</li>
+        <li>A CPU can take minutes before the first word. A turn waits up to 15 minutes for each word.</li>
+    </ul>
+
+    <h2 id="costs">What it costs</h2>
     <p>
-        <strong>Sandbox → Usage</strong> reports the durable spend ledger: a row appended when a turn ends, grouped by day, provider, account, model, conversation and job, with cache hit rates alongside. A run an extension started, or one of a job an extension declares, is counted under that extension, so <strong>Cost by job</strong> shows what each extension spent beside your own chats. Rows are written daemon-side and never edited, so it records what was spent rather than estimating it. Agent cards carry their own cost, and a workflow step can be capped in dollars: the one resource you cannot recover after an unattended fan-out.
+        intentic is free: every sandbox, every connection and team sharing, with no tiers. A turn spends your provider's allowance, because the
+        credential is yours. The one optional charge is a hosted sandbox (<a href="/pricing/">Pricing</a>).
     </p>
-    <p>
-        When a provider refuses a turn because an allowance is spent or a plan is off, the last refusal is kept and shown beside the
-        account, so a fleet that has quietly stopped working says why.
-    </p>
+    <ul>
+        <li><strong>Records ▸ Usage</strong> is the spend ledger: a row written when each turn ends, grouped by day, provider, account, model, conversation and job, with cache hit rates. A run an extension started counts under that extension.</li>
+        <li>Agent cards carry their own cost when <strong>Geek metrics</strong> is on, and a workflow step can be capped in dollars.</li>
+        <li>Subagents leave 10 points in 100 of each allowance window for your own chats (<a href="/docs/parallel-agents/#when-an-agent-delegates">Subagents</a>).</li>
+    </ul>
+
+    <h2>For agents</h2>
+    <ul>
+        <li><code>agents providers</code> lists what a subagent can run on now, and how much allowance each account has left.</li>
+        <li><code>capabilities request endpoint --set baseUrl=… --why "…"</code> asks the owner to add a model server. Connecting a plan is the owner's.</li>
+    </ul>
 
     <DocsRelated
         links={[
-            { href: "/docs/automations/", title: "Automations, workflows & loops", why: "where pinning an account and a model actually pays off." },
-            { href: "/docs/parallel-agents/#full-child-agents-the-meta-harness", title: "Full child agents", why: "children that choose a provider and engine independently." },
-            { href: "/docs/remote-runners/#credentials-and-capabilities", title: "Remote runners", why: "which model credentials can serve a turn on another machine." },
-            { href: "/docs/access/", title: "Access & sharing", why: "who else may spend this sandbox's allowance." },
+            { href: "/docs/parallel-agents/", title: "Parallel agents", why: "subagents that name their own provider, engine and model." },
+            { href: "/docs/roles/", title: "Roles", why: "a role's own model list, and the AI accounts its access allows." },
+            { href: "/docs/automations/", title: "Automations", why: "jobs that run with nobody watching, on a rung of the ladder." },
+            { href: "/docs/remote-runners/", title: "Remote runners", why: "which model credentials can serve a turn on another machine." },
+            { href: "/docs/data-protection/", title: "Data protection", why: "what a model provider gets to read, and the privacy shield." },
         ]}
     />
 </DocsLayout>
+
+<style>
+    .md-figure {
+        margin-block: 1.25rem 1.5rem;
+    }
+    .md-scene {
+        display: flex;
+        flex-direction: column;
+    }
+    .md-three {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+        gap: 0.5rem;
+    }
+    .md-three > li {
+        display: flex;
+    }
+    .md-three :global(.diagram-node) {
+        --node-pad: 0.75rem;
+        --node-gap: 0.5rem;
+        --node-title-size: var(--text-note);
+        flex: 1;
+    }
+    .md-what {
+        display: block;
+        font-size: var(--text-xs);
+        line-height: var(--text-xs--line-height);
+        color: var(--color-muted);
+    }
+    .md-boxes {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.3rem;
+        margin-top: 0.5rem;
+    }
+    .md-scene > .wire-run {
+        padding-inline-start: 1.5rem;
+    }
+</style>

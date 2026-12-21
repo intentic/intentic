@@ -1,14 +1,17 @@
 ---
-import DocsFigure from "../../components/figures/DocsFigure.astro";
-import FigureNode from "../../components/figures/FigureNode.astro";
-import FigureWire from "../../components/figures/FigureWire.astro";
 import DocsLayout from "../../components/docs/DocsLayout.astro";
 import DocsRelated from "../../components/docs/DocsRelated.astro";
 import DocsShot from "../../components/docs/DocsShot.astro";
+import DocsFigure from "../../components/figures/DocsFigure.astro";
+import FigureBox from "../../components/figures/FigureBox.astro";
+import FigureNode from "../../components/figures/FigureNode.astro";
+import FigureWire from "../../components/figures/FigureWire.astro";
 import type { ProductShot } from "@intentic/site-content/product";
 
-/* REVIEWING AND LANDING ONE CONVERSATION'S WORK: the docs half of Features > Approvals. The section ids are the ones these
-   sections had on Parallel agents, where they lived until 2026-12-21, so links into them keep working. */
+/* Reading and landing one conversation's work. Section ids are kept from the earlier page, since other pages and the
+   editor link into them. Words: the editor's vocabulary (workbench/views/vocabulary.ts, hands-on and hands-off), the
+   card menu's Fresh session on this work (models/fleet/presses/agentMenu.ts), and the intentic skill's
+   land-save-rebuild.md. */
 
 const reviewShot: ProductShot = {
     name: "stage-review",
@@ -21,49 +24,46 @@ const changesShot: ProductShot = {
     frame: "browser",
 };
 
-const whereText =
-    "The agent's work stays on its branch, agent/<conversation>, in its own checkout. Land now writes it into your files as " +
-    "uncommitted changes, listed under Changes. Your commit puts it in your history.";
+const path = [
+    { glyph: "branch", title: "Its branch", note: "agent/<id>, in its own checkout", press: "Review" },
+    { glyph: "eye", title: "The review", note: "the diff, and the checks run on it", press: "Land now" },
+    { glyph: "folder", title: "Your files", note: "uncommitted, listed under Changes", press: "Commit" },
+    { glyph: "keep", title: "Your history", note: "a commit of yours", press: undefined },
+] as const;
+
+const pathText =
+    "The agent's work stays on its branch, agent/<conversation>, in its own checkout. Review opens it: the diff and the checks run on it. " +
+    "Land now writes it into your files as uncommitted changes, listed under Changes. Your commit puts it in your history.";
+
+const words = [
+    ["Ready to land", "Ready to accept"],
+    ["View & land", "Look & accept"],
+    ["Land now", "Accept"],
+    ["Land again", "Accept again"],
+    ["Request land", "Ask to accept"],
+    ["Have the agent resolve it", "Ask the assistant to redo it"],
+    ["Commit", "Save N changes"],
+    ["Push", "Back up"],
+    ["Discard", "Throw away"],
+    ["Restore points", "History"],
+    ["branch, uncommitted", "draft, unsaved"],
+];
 
 const checks = [
-    {
-        name: "Self-check",
-        who: "The agent: the command it ran after its last edit.",
-        starts: "By itself. A turn that changed code and ran nothing leaves no badge.",
-    },
-    {
-        name: "Code review",
-        who: "A fresh session that sees the work but not the conversation.",
-        starts: "Code review on the card, or Code review after this turn while it still works.",
-    },
-    {
-        name: "Test",
-        who: "A fresh session that runs the tests and tries the change.",
-        starts: "Test on the card.",
-    },
+    { name: "Self-check", who: "The agent: the command it ran after its last edit.", starts: "By itself. A turn that changed code and ran nothing leaves no badge." },
+    { name: "Code review", who: "A fresh session that sees the work, not the conversation.", starts: "Fresh session on this work ▸ Code review." },
+    { name: "Test", who: "A fresh session that runs the tests and tries the change.", starts: "Fresh session on this work ▸ Test." },
     {
         name: "Repository checks",
-        who: "Commands the repository declares, once you turn them on.",
-        starts: "After each edit, or once as an isolated turn ends. What they find goes back to the agent, which fixes it or says why not.",
+        who: "Commands a repository declares in .intentic/checks.json.",
+        starts: "After each edit, or as a turn that works in its own checkout ends, once turned on under Sandbox ▸ Agent ▸ Tools ▸ Checks after edits.",
     },
 ];
 
 const causes = [
-    {
-        cause: "Changed in your workspace",
-        means: "The file changed in your files after the agent started.",
-        clears: "The agent. Have the agent resolve it merges in its own checkout and lands once that succeeds.",
-    },
-    {
-        cause: "Your uncommitted edits",
-        means: "You have uncommitted edits in the file.",
-        clears: "You. Commit or discard them, then land again.",
-    },
-    {
-        cause: "Binary file",
-        means: "Git cannot merge it.",
-        clears: "The agent, by recreating the file or picking a side.",
-    },
+    { cause: "Changed in your workspace", means: "The file changed in your files after the agent started.", clears: "Have the agent resolve it: it merges in its own checkout and lands once that succeeds." },
+    { cause: "Your uncommitted edits", means: "You have uncommitted edits in the file.", clears: "You: commit or discard them, then land again." },
+    { cause: "Binary file", means: "Git cannot merge it.", clears: "The agent, by recreating the file or picking a side." },
 ];
 ---
 
@@ -72,43 +72,51 @@ const causes = [
     heading="Review & land"
     lead="An agent's work stays on its own branch until you land it. Read the diff and the checks on it, then land it into your files as uncommitted changes, or discard it."
 >
-    <DocsFigure name="Where the work is" text={whereText} class="rv">
-        <div class="rv-scene" aria-hidden="true">
-            <FigureNode class="rv-node" glyph="branch" title="Its branch" label="agent/<conversation>" />
-            <div class="wire-run" data-tone="lit">
-                <FigureWire axis="y" tone="lit" />
-                <span class="wire-words">Land now</span>
-            </div>
-            <FigureNode class="rv-node" glyph="folder" title="Your files" label="uncommitted, under Changes" tone="lit" />
-            <div class="wire-run">
-                <FigureWire axis="y" />
-                <span class="wire-words">Your commit</span>
-            </div>
-            <FigureNode class="rv-node" glyph="keep" title="Your history" />
-        </div>
+    <Fragment slot="gist">
+        <li><strong>Land writes, it does not merge.</strong> <strong>Land now</strong> applies the work to your files as uncommitted changes. Your branch does not move, and your commit is the review boundary.</li>
+        <li><strong>All or nothing.</strong> If one file cannot apply, nothing lands in any repository and the card moves to the board's Attention lane, where work that needs you waits.</li>
+        <li><strong>Land or Accept.</strong> A hands-on sandbox uses git's words (Land now, Commit, Push). A hands-off one uses plain words (Accept, Save, Back up) and does all three by itself for each clean turn. Accept is for the rest.</li>
+        <li><strong>A second look.</strong> <strong>Fresh session on this work</strong> starts a code review or a test in a session that sees the work but not the conversation.</li>
+        <li><strong>Checks never gate.</strong> Every check reports on the work. None blocks a land, a commit or a push.</li>
+    </Fragment>
+
+    <DocsFigure name="From the agent's branch to your history" text={pathText} class="rv-figure">
+        <ol class="bare rv-path" aria-hidden="true">
+            {
+                path.map((step, index) => (
+                    <Fragment>
+                        <li class="rv-stop">
+                            <FigureNode glyph={step.glyph} title={step.title} tone={step.title === "Your files" ? "lit" : "default"}>
+                                <span class="rv-note">{step.note}</span>
+                            </FigureNode>
+                        </li>
+                        {index < path.length - 1 && (
+                            <li class="rv-step">
+                                {step.press === undefined ? <span class="rv-press-gap" /> : <FigureBox tone="lit">{step.press}</FigureBox>}
+                                <FigureWire tone={step.press === "Land now" ? "lit" : "rest"} />
+                            </li>
+                        )}
+                    </Fragment>
+                ))
+            }
+        </ol>
     </DocsFigure>
 
-    <h2 id="reviewing-the-work">Reading the diff</h2>
+    <h2 id="reviewing-the-work">Read the diff</h2>
     <p>
         Press <strong>Review</strong> on the chat's <strong>Ready to land</strong> bar, <strong>View changes</strong> on the card, or open the
         card. The review lists everything the conversation changed since its branch was cut, grouped by repository, each file with its lines
-        added and removed and whether it has landed. It is one cumulative change set, with no staged and unstaged halves.
+        added and removed and whether it has landed.
     </p>
     <DocsShot shot={reviewShot} />
-    <p>
-        Move between files with <kbd>↑</kbd> <kbd>↓</kbd> or <kbd>j</kbd> <kbd>k</kbd>. Press <kbd>v</kbd> to mark a file reviewed and move
-        to the next, or <kbd>Shift+V</kbd> for its whole group.
-    </p>
-    <p>
-        A file that changes after you marked it reads <strong>Changed since reviewed</strong>. Filters above the list narrow it to code, tests,
-        files not landed yet or conflicts.
-    </p>
+    <ul>
+        <li>Move between files with <kbd>↑</kbd> <kbd>↓</kbd> or <kbd>j</kbd> <kbd>k</kbd>. <kbd>v</kbd> marks a file reviewed and moves on, <kbd>Shift+V</kbd> marks its whole group.</li>
+        <li>A file that changes after you marked it reads <strong>Changed since reviewed</strong>.</li>
+        <li>Filters above the list narrow it to code, tests, files not landed yet, or conflicts.</li>
+    </ul>
 
     <h2 id="checks-on-the-work">Checks on the work</h2>
-    <p>
-        Each check that ran leaves a badge on the card. Hover the badges to read each result, open the chat a check ran in, or run it again
-        with <strong>Again</strong>.
-    </p>
+    <p>Each check that ran leaves a badge on the card. Hover it to read the result, open the chat it ran in, or run it again with <strong>Again</strong>.</p>
     <table>
         <thead>
             <tr><th>Check</th><th>Run by</th><th>Starts</th></tr>
@@ -125,52 +133,83 @@ const causes = [
             }
         </tbody>
     </table>
-    <p>
-        A repository declares its checks in <code>.intentic/checks.json</code>, and none of them runs until you turn them on under{" "}
-        <strong>Sandbox → Agent → Tools → Checks after edits</strong>. A code review's findings come with{" "}
-        <strong>Fix in the original</strong>, which hands them to the agent that did the work. No check blocks a land. CI checks what you push.
-    </p>
+    <p>What a repository check finds goes back to the agent, which fixes it or says why not. No check blocks a land. CI checks what you push.</p>
 
-    <h2 id="landing">Landing</h2>
+    <h3 id="fresh-session">A fresh session on the work</h3>
     <p>
-        <strong>Land now</strong> is on the chat's bar, on the card and at the top of the review. It applies the agent's work to your files as{" "}
-        <strong>uncommitted changes</strong>, so your own commit is the review boundary.
+        A card's menu offers <strong>Fresh session on this work</strong>: <strong>Code review</strong>, <strong>Test</strong>, or{" "}
+        <strong>Own ask</strong> with your own words. It starts a new chat from a copy of the agent's work, without its conversation, so it reads
+        the change cold.
     </p>
     <ul>
-        <li><strong>Your history does not move.</strong> Nothing is merged into your branch, and its last commit stays where it was.</li>
-        <li><strong>Landing twice is safe.</strong> Each land applies only what is new since the last one, so an agent you keep talking to delivers increments.</li>
-        <li><strong>The branch keeps everything.</strong> What the agent's checkout still held is committed to its branch before anything is written.</li>
+        <li>On a turn still running it reads <strong>Code review after this turn</strong> and starts when that turn ends, not after a question or a failure.</li>
+        <li>A review's findings come with <strong>Fix in the original</strong> and <strong>Fix all in the original</strong>, which hand them to the agent that did the work.</li>
+        <li>A card whose work has all landed does not offer it.</li>
+    </ul>
+
+    <h2 id="landing">Land it</h2>
+    <p>
+        <strong>Land now</strong> is on the chat's bar, on the card and at the top of the review. It writes the agent's work into your files as{" "}
+        <strong>uncommitted changes</strong>.
+    </p>
+    <ul>
+        <li><strong>Your history does not move.</strong> Nothing is merged into your branch.</li>
+        <li><strong>Landing twice is safe.</strong> Each land applies only what is new since the last, so an agent you keep talking to delivers increments.</li>
+        <li><strong>The branch keeps everything.</strong> What the agent's checkout held is committed to its branch before anything is written.</li>
         <li><strong>Mid-turn, it asks first.</strong> <strong>Land anyway</strong> takes the work exactly as it stands, half-finished edits included.</li>
     </ul>
     <p>
-        <strong>Workspace → Changes</strong> then lists the files, each marked with the agent that landed it. The chat's bar offers{" "}
-        <strong>Commit</strong> with a message drafted from the work and only this agent's files in it, then the push.
+        <strong>Workspace ▸ Changes</strong> then lists the files, each marked with the agent that landed it. The chat's bar offers{" "}
+        <strong>Commit</strong>, with a message drafted from the work and only this agent's files in it, then the push.
     </p>
     <DocsShot shot={changesShot} />
 
-    <h3 id="landing-automatically">Landing automatically</h3>
+    <h3 id="landing-automatically">Land automatically</h3>
     <p>
-        <strong>Sandbox → Agent → Finishing → Land finished work automatically</strong> lands each agent's work when its turn ends. It is off on
-        a hands-on sandbox. Each chat can answer for itself with the composer's <strong>Holds on branch</strong> or{" "}
-        <strong>Lands when done</strong> toggle. The rows below it commit what landed and push each commit.
-    </p>
-    <p>
-        A sandbox set to hands-off when it was made keeps all three on. A full child agent's work goes into its parent's checkout, and the
-        switch judges the parent's land. The switch belongs to the sandbox, not your browser, so agents started by an automation with nobody
-        watching follow it too.
+        <strong>Sandbox ▸ Agent ▸ Finishing ▸ Land finished work automatically</strong> lands each clean turn's work as the turn ends. A failed or
+        stopped turn never lands by itself. Below it, <strong>Commit landed work</strong> and <strong>Push each commit</strong> take the work on
+        to your remote. One chat can answer for itself with the composer's <strong>Holds on branch</strong> or <strong>Lands when done</strong>.
+        The switch belongs to the sandbox, so agents an automation started follow it too.
     </p>
 
-    <h3 id="asking-for-a-land">Asking for a land</h3>
+    <h3 id="asking-for-a-land">Ask for a land</h3>
     <p>
-        Below maintainer, the press reads <strong>Request land</strong>. The ask rides the card, so every maintainer sees who is waiting, and a
-        land or a discard clears it. <a href="/docs/access/">Access &amp; sharing</a> sets who is a maintainer.
+        Below maintainer the press reads <strong>Request land</strong>. The ask rides the card, so every maintainer sees who is waiting, and a land
+        or a discard clears it. <a href="/docs/access/">People & access</a> sets who is a maintainer.
     </p>
+
+    <h2 id="hands-on-hands-off">Hands-on or hands-off</h2>
+    <p>
+        A sandbox runs one way for everyone in it, set under <strong>Overview ▸ How it runs</strong>. Hands-on shows git's words and waits for
+        your press. Hands-off shows plain words, and each clean turn's work is accepted, saved and backed up by itself.
+    </p>
+    <p>
+        Hands-off does it by switching on the three Finishing switches (<a href="#landing-automatically">Land automatically</a>) and holding them
+        on while the sandbox runs hands-off. Hands-on leaves them to you. Either way, a chat's own <strong>Holds on branch</strong> wins for that
+        chat. <strong>Accept</strong>, like <strong>Land now</strong>, is for work that did not land by itself: a failed or stopped turn, a chat
+        holding on its branch, or a land that conflicted.
+    </p>
+    <table>
+        <thead>
+            <tr><th>Hands-on</th><th>Hands-off</th></tr>
+        </thead>
+        <tbody>
+            {
+                words.map(([on, off]) => (
+                    <tr>
+                        <td>{on}</td>
+                        <td>{off}</td>
+                    </tr>
+                ))
+            }
+        </tbody>
+    </table>
 
     <h2 id="when-it-conflicts">When it conflicts</h2>
     <p>
         Landing checks every repository the conversation spans before it writes anything. If one file cannot apply,{" "}
-        <strong>nothing lands anywhere</strong>: the card moves to Attention, and the review says how many files conflict. <strong>Show</strong>{" "}
-        narrows the list to them, each with its cause.
+        <strong>nothing lands anywhere</strong>: the card moves to the Attention lane of the <strong>Agents</strong> board with <strong>Couldn't land</strong>, and the review counts the
+        conflicting files. <strong>Show</strong> narrows the list to them, each with its cause.
     </p>
     <table>
         <thead>
@@ -191,37 +230,25 @@ const causes = [
     <ul>
         <li><strong>Land with conflict markers</strong> lands everything now and leaves the clashes in the files for you to finish.</li>
         <li><strong>Already merged</strong> marks the work landed and writes nothing, for work you brought in by hand.</li>
+        <li>When a land that ran by itself conflicts, the agent gets one turn of its own to resolve it. A second conflict waits for you.</li>
+        <li>Work that reached your files another way, such as a branch you merged yourself, counts as already there.</li>
     </ul>
-    <p>
-        Work that reached your files another way, such as a branch you merged yourself, counts as already there rather than as a conflict.
-    </p>
 
-    <h2 id="taking-it-back">Taking it back</h2>
+    <h2 id="taking-it-back">Take it back</h2>
     <table>
         <thead>
             <tr><th>Where the work is</th><th>How to take it back</th></tr>
         </thead>
         <tbody>
-            <tr>
-                <td><strong>Not landed</strong></td>
-                <td>Nothing to undo in your files. <strong>Discard</strong> drops the work, or archive the agent to keep it.</td>
-            </tr>
+            <tr><td><strong>Not landed</strong></td><td><strong>Discard</strong> drops it, or archive the agent to keep it.</td></tr>
             <tr>
                 <td><strong>Landed, not committed</strong></td>
-                <td>
-                    In <strong>Changes</strong>, pick the agent under <strong>From</strong> and discard its files. A restore point is saved
-                    first. The branch still holds the work, and <strong>Land again</strong> puts it back.
-                </td>
+                <td>In <strong>Changes</strong>, pick the agent under <strong>From</strong> and discard its files. A restore point is saved first, and <strong>Land again</strong> puts the work back.</td>
             </tr>
-            <tr>
-                <td><strong>Committed</strong></td>
-                <td>Revert the commit as you would any other.</td>
-            </tr>
+            <tr><td><strong>Committed</strong></td><td>Revert the commit as you would any other.</td></tr>
         </tbody>
     </table>
-    <p>
-        <strong>Workspace → Restore points</strong> holds a snapshot of your files for every minute agents work, kept 30 days by default.
-    </p>
+    <p><strong>Workspace ▸ Restore points</strong> keeps a snapshot of your files for every minute agents work, 30 days by default.</p>
 
     <h2 id="finishing-with-an-agent">Finishing with an agent</h2>
     <table>
@@ -229,42 +256,85 @@ const causes = [
             <tr><th>Press</th><th>What it costs you</th></tr>
         </thead>
         <tbody>
-            <tr>
-                <td><strong>Archive</strong></td>
-                <td>Nothing. The commits and the transcript stay, and only the checkout is freed. A new message brings the agent back.</td>
-            </tr>
+            <tr><td><strong>Archive</strong></td><td>Nothing. The commits and the transcript stay, and only the checkout is freed. A new message brings the agent back.</td></tr>
             <tr><td><strong>Restore</strong></td><td>Puts an archived card back on the board as it was.</td></tr>
-            <tr>
-                <td><strong>Discard</strong></td>
-                <td>The agent's branch, its checkout and its work. It cannot be undone, and it is refused while a turn runs.</td>
-            </tr>
+            <tr><td><strong>Discard</strong></td><td>The agent's branch, checkout and work. It cannot be undone, and it is refused while a turn runs.</td></tr>
         </tbody>
     </table>
     <p>
-        A finished agent stays on the board 3 days by default and is then archived, because each card holds a full checkout of every
-        repository. Change the period under <strong>Sandbox → Privacy &amp; safety → Keeping</strong>.
+        A finished agent stays on the board 3 days by default, then is archived, since each card holds a full checkout. Change it under{" "}
+        <strong>Sandbox ▸ Privacy & safety ▸ Keeping</strong>. The Finished lane's <strong>Open the archive</strong> lists archived agents.
     </p>
 
     <DocsRelated
         links={[
-            { href: "/docs/guardrails/", title: "Guardrails & approvals", why: "what waits for your yes before the work is even done." },
-            { href: "/docs/automations/", title: "Automations, workflows & loops", why: "agents that finish with nobody watching, and what auto-land does to their work." },
-            { href: "/docs/phone/", title: "On your phone", why: "a push when a card is ready to land, and the diff on a small screen." },
+            { href: "/docs/parallel-agents/", title: "Parallel agents", why: "where an agent's branch and checkout come from, and how subagents' work joins it." },
+            { href: "/docs/guardrails/", title: "Guardrails & asks", why: "what waits for your yes before the work is even done." },
+            { href: "/docs/automations/", title: "Automations", why: "agents that finish with nobody watching, and what auto-land does to their work." },
+            { href: "/docs/phone/", title: "From your phone", why: "a push when a card is ready, and landing from a small screen." },
             { href: "/api/agent/", title: "One agent", why: "start a turn, read its changes and land it from a script." },
-            { href: "/guides/review-ai-generated-code-changes/", title: "Guide: reviewing what an agent wrote", why: "what to read first in a diff, and where a check command earns its keep." },
         ]}
     />
 </DocsLayout>
 
 <style>
-    .rv-scene {
-        display: flex;
-        max-inline-size: 26rem;
-        flex-direction: column;
+    .rv-figure {
+        margin-block: 1.25rem 1.5rem;
     }
-    .rv :global(.rv-node) {
+    /* Four stops left to right, each press named over the wire it starts; a column where the figure is under 40rem. */
+    .rv-path {
+        display: flex;
+        align-items: stretch;
+    }
+    .rv-stop {
+        display: flex;
+        min-width: 0;
+        flex: 1 1 0;
+    }
+    .rv-stop :global(.diagram-node) {
         --node-pad: 0.75rem;
         --node-gap: 0.5rem;
         --node-title-size: var(--text-note);
+        flex: 1;
+    }
+    .rv-note {
+        display: block;
+        font-size: var(--text-xs);
+        line-height: var(--text-xs--line-height);
+        color: var(--color-muted);
+    }
+    .rv-step {
+        display: flex;
+        flex: 0 0 4.75rem;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 0.25rem;
+    }
+    .rv-step :global(.figure-wire) {
+        flex: none;
+        inline-size: 100%;
+    }
+    .rv-press-gap {
+        block-size: 1.375rem;
+    }
+    @container figure-flow (max-width: 40rem) {
+        .rv-path {
+            flex-direction: column;
+        }
+        .rv-step {
+            --wire-length: 1.5rem;
+            flex: none;
+            flex-direction: row-reverse;
+            justify-content: flex-end;
+            gap: 0.5rem;
+            padding-inline-start: 1.25rem;
+        }
+        .rv-step :global(.figure-wire) {
+            inline-size: 0.75rem;
+        }
+        .rv-press-gap {
+            display: none;
+        }
     }
 </style>

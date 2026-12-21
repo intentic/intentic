@@ -4,6 +4,8 @@ export interface LlmsTextSection {
     label: string;
     /** Canonical pathnames, in reading order. */
     paths: string[];
+    /** A shorter title and line per pathname, in place of the page's <title> and meta description. */
+    short?: Record<string, { title: string; line: string }>;
 }
 
 export interface LlmsTextOptions {

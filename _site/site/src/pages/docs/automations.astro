@@ -3,204 +3,360 @@ import DocsCodeBlock from "../../components/docs/DocsCodeBlock.astro";
 import DocsLayout from "../../components/docs/DocsLayout.astro";
 import DocsRelated from "../../components/docs/DocsRelated.astro";
 import DocsShot from "../../components/docs/DocsShot.astro";
-import AutomateFigure from "../../components/figures/AutomateFigure.astro";
+import DocsFigure from "../../components/figures/DocsFigure.astro";
+import FigureBox from "../../components/figures/FigureBox.astro";
+import FigureNode from "../../components/figures/FigureNode.astro";
+import FigureWire from "../../components/figures/FigureWire.astro";
+import type { DiagramGlyphName } from "../../lib/diagram-glyphs";
 import type { ProductShot } from "@intentic/site-content/product";
 
-/* Three mechanisms that get confused for each other, on one page precisely so the differences are visible. */
+/* Every kind of automation in the one grammar the editor uses: When, Runs, Lasts (contract schemas/automation-axes.ts,
+   the Automations extension's axes words, docs/architecture/automations.md). Watches and loops from the agent's side:
+   the seed skill's automations-and-extensions.md, `automations --help`, `agents loop --help`, agent/verification/watchers.ts. */
 
 const screen: ProductShot = {
     name: "menu-automate",
-    alt: "The Automations screen: two code chores, one woken when work lands and one on a nightly schedule, each with when it last ran and its switch.",
+    alt: "The Automations view: shelves of automations filed by group and role, a week calendar of what wakes when, and the New automation button.",
     frame: "browser",
 };
 
-// The token is a query parameter and the BODY is the payload, verbatim: the daemon reads it as text and hands
-// it to the guard and the prompt, so it does not have to be JSON.
+interface Choice {
+    name: string;
+    what: string;
+    lit?: boolean;
+}
+
+// The three axes, in the extension's words (axesWords.ts), each with one example. The lit path is a conversation's watch.
+const axes: { glyph: DiagramGlyphName; title: string; choices: Choice[] }[] = [
+    {
+        glyph: "clock",
+        title: "When",
+        choices: [
+            { name: "A schedule", what: "a cron, or one moment" },
+            { name: "An event", what: "a webhook, work lands" },
+            { name: "An arrival", what: "mail, a chat message, a visitor" },
+            { name: "A condition", what: "a check passes, no model", lit: true },
+            { name: "Until done", what: "a loop's rounds" },
+        ],
+    },
+    {
+        glyph: "play",
+        title: "Runs",
+        choices: [
+            { name: "A new agent", what: "a fresh conversation" },
+            { name: "This conversation", what: "woken with what was seen", lit: true },
+            { name: "A chain of steps", what: "a designed workflow" },
+            { name: "A notification", what: "no model runs" },
+        ],
+    },
+    {
+        glyph: "restart",
+        title: "Lasts",
+        choices: [
+            { name: "Once", what: "a one-time wake, a loop" },
+            { name: "Until it fires", what: "then it disarms", lit: true },
+            { name: "Forever", what: "until switched off" },
+        ],
+    },
+];
+
+const axesText =
+    "Every automation answers three questions. When: a schedule, an event, an arrival through a connection, a condition a check waits on, or until done. " +
+    "Runs: a new agent, this conversation, a chain of steps, or only a notification. Lasts: once, until it fires, or forever. " +
+    "The highlighted path is a conversation's watch: a condition wakes this conversation, until it fires.";
+
+// The kinds, read on the three axes (docs/architecture/automations.md, "The kinds, read in that grammar").
+const kinds = [
+    { kind: "Saved automation", when: "A schedule, an event or an arrival", runs: "A new agent, a conversation, or a notification", lasts: "Once, until it fires, forever, or until a date", start: "Automations ▸ New automation, or `automations propose`" },
+    { kind: "Saved watch", when: "A condition, checked on a clock", runs: "The same", lasts: "Usually until it fires", start: "The same, with a check" },
+    { kind: "Conversation's watch", when: "A condition", runs: "This conversation", lasts: "Until it fires, a day at most", start: "An agent, with `mcp__watch__start`" },
+    { kind: "Loop", when: "Until done", runs: "This conversation, round after round", lasts: "Until its goal is met or a ceiling stops it", start: "The composer, or `agents loop`" },
+    { kind: "Chain of steps", when: "By hand, or a pipeline calling its gate", runs: "A chain of steps", lasts: "Once per run", start: "The Workflows extension" },
+];
+
+// The When tabs on an automation (fields/triggerKinds.ts), with their captions shortened.
+const triggers = [
+    { name: "Schedule", what: "A cron, read on the sandbox's clock unless you pick another zone for this one. The view composes it from days and times." },
+    { name: "Once", what: "One moment, then it switches itself off. A sandbox asleep at that moment fires it when it is back, and says how late." },
+    { name: "Webhook", what: "A POST to its address with its token, from anything: a pipeline, a monitor, another service. The address is shown once it is created." },
+    { name: "Live", what: "A connected service sends something: a Slack or Discord message, an e-mail, a failed CI run, a visitor's chat. Shown once a connection can deliver events." },
+    { name: "Workspace", what: "Work lands, or an agent's turn settles. Nothing outside the sandbox can fire it." },
+];
+
 const fire = `curl -X POST "$SANDBOX/automations/nightly-sweep/fire?token=…" \\
   -H "content-type: application/json" \\
   -d '{"release":"v2.4.0"}'
 
-{ "ok": true }`;
+{ "ok": true, "receipt": "queued" }`;
 
-// The one step a GitHub workflow adds to wait on a gate. The URL is a repository secret because it carries its
-// own token; the action fills in the commit and branch it's running for, so there is nothing else to write.
 const gate = `- uses: intentic/gate-action@v1
   with:
     url: \${{ secrets.INTENTIC_GATE_URL }}`;
 
-const triggers = [
-    {
-        name: `Schedule`,
-        detail: `A cron expression. A nightly cleanup, a morning report, a weekly release note.`,
-    },
-    {
-        name: `Webhook`,
-        detail: `An address anything can POST to, with a token minted when you save it. The caller has no sign-in, which is the point: a pipeline, a monitor, a cron box elsewhere.`,
-    },
-    {
-        name: `Listener`,
-        detail: `A connected provider's own events: a Discord or Slack message, an email arriving, a pipeline failing, a Visitor chat visitor. Narrow it by channel, by event type, or to messages that mention the agent.`,
-    },
-    {
-        name: `Workspace`,
-        detail: `Something happened in the sandbox itself: a turn settled, an agent landed, dependencies broke or were fixed. Optionally scoped to one repo.`,
-    },
-];
+const propose = `automations propose morning-brief --cron '0 9 * * *' --guard 'true' --target new \\
+  --prompt "Summarise what landed yesterday and what is still open" --why "a brief waiting at 09:00 each day"
+
+automations propose inbox-triage --on google --event mail --from boss@example.com \\
+  --prompt "Sort the new mail and draft replies" --why "so urgent mail gets a draft within a minute"
+
+automations propose bun-1-4 --watch npm --with package=bun --with 'range=>=1.4.3' \\
+  --until first-fire --prompt "Upgrade bun and run the checks" --why "the fix we need ships in 1.4.3"`;
 ---
 
 <DocsLayout
     pageId="automations"
-    heading="Automations, workflows & loops"
-    lead="Three ways an agent does work you aren't sitting there for: something outside wakes it, a design runs several agents in order, or one agent repeats until the goal is actually met."
+    heading="Automations"
+    lead="An automation is work the sandbox starts by itself, without anyone sending a message. Each one says when it acts, what runs, and how long it lasts."
 >
-    {/* Keep this heading so the comparison table appears in the docs table of contents. */}
-    <h2>Automation, workflow or loop?</h2>
-    <p>They get mistaken for each other, so the distinction first:</p>
+    <Fragment slot="gist">
+        <li><strong>Three questions.</strong> When (a schedule, an event, an arrival, a condition, until done), Runs (a new agent, this conversation, a chain of steps, a notification) and Lasts (once, until it fires, forever).</li>
+        <li><strong>One list.</strong> The <strong>Automations</strong> view holds the saved ones, and on its Conversations shelf the watches and loops conversations set on themselves.</li>
+        <li><strong>A check costs no model.</strong> An optional command or page check runs first, and only a pass wakes anything.</li>
+        <li><strong>You can hold every run.</strong> <em>Before it runs</em> is Runs on its own, Asks you first, or Waits, then runs. Held runs wait on Asks.</li>
+        <li><strong>Agents propose.</strong> <code>automations propose</code> raises a card, and a person's yes switches it on. Under Comfort the guardrails give that yes at once, unless the turn read outside content.</li>
+    </Fragment>
+
+    <DocsFigure name="When, Runs, Lasts" text={axesText} class="au-figure">
+        <div class="au-flow">
+            {
+                axes.map((axis, index) => (
+                    <>
+                        {index > 0 && <FigureWire tone="lit" />}
+                        <FigureNode glyph={axis.glyph} title={axis.title}>
+                            <ul class="bare au-choices">
+                                {axis.choices.map((choice) => (
+                                    <li>
+                                        <FigureBox tone={choice.lit ? "lit" : "default"}>{choice.name}</FigureBox>
+                                        <span class="sr-only">{": "}</span>
+                                        <span class="au-note">{choice.what}</span>
+                                    </li>
+                                ))}
+                            </ul>
+                        </FigureNode>
+                    </>
+                ))
+            }
+        </div>
+        <p class="lane au-trace">Highlighted: a conversation's watch, one path through the three.</p>
+    </DocsFigure>
+
+    <h2 id="automation-workflow-or-loop">Automation, watch, loop or workflow?</h2>
     <table>
         <thead>
-            <tr><th>Use</th><th>When</th></tr>
+            <tr><th>Kind</th><th>When</th><th>Runs</th><th>Lasts</th><th>Started with</th></tr>
         </thead>
         <tbody>
-            <tr><td><strong>An automation</strong></td><td>Something outside should start the work: a clock, a webhook, a message, a change in the workspace.</td></tr>
-            <tr><td><strong>A workflow</strong></td><td>The work is several agents in a particular order, each handing on to the next. You author it once and run it repeatedly.</td></tr>
-            <tr><td><strong>A loop</strong></td><td>One agent should keep going until a goal is met, rather than stopping after one turn.</td></tr>
+            {
+                kinds.map((row) => (
+                    <tr>
+                        <td><strong>{row.kind}</strong></td>
+                        <td>{row.when}</td>
+                        <td>{row.runs}</td>
+                        <td>{row.lasts}</td>
+                        <td>{row.start.split("`").map((part, i) => (i % 2 === 1 ? <code>{part}</code> : part))}</td>
+                    </tr>
+                ))
+            }
         </tbody>
     </table>
-
-    <h2>Automations</h2>
     <p>
-        An automation is a trigger, a prompt, and the choices about who runs it. When it fires, the agent wakes with your prompt and whatever
-        the trigger carried.
+        Saved automations live in <code>.intentic/config/automations.json</code>. A conversation's watches and loop live with that conversation and
+        end with it.
     </p>
+
+    <h2>Create an automation</h2>
+    <ol>
+        <li>Open <strong>Automations ▸ New automation</strong>. A draft opens at the top of the list.</li>
+        <li>Name it, add a one-line note, and write its <strong>Instructions</strong> as you would ask in a chat. Or pick <strong>Start from a template</strong>.</li>
+        <li>Set <strong>When</strong>, <strong>Runs</strong> and <strong>Lasts</strong> in the settings column, then press <strong>Create</strong>.</li>
+    </ol>
     <DocsShot shot={screen} />
     <table>
         <thead>
-            <tr><th>Trigger</th><th>Fires on</th></tr>
+            <tr><th>When</th><th>Fires on</th></tr>
         </thead>
         <tbody>
             {
                 triggers.map((trigger) => (
                     <tr>
                         <td><strong>{trigger.name}</strong></td>
-                        <td>{trigger.detail}</td>
+                        <td>{trigger.what}</td>
                     </tr>
                 ))
             }
         </tbody>
     </table>
+    <p>
+        The sandbox's clock is the zone of the first browser that opened the workspace, and UTC until one did. Change it under{" "}
+        <strong>Sandbox ▸ Agent ▸ Finishing ▸ Clock</strong>. A schedule that names no zone of its own moves with it.
+    </p>
     <DocsCodeBlock code={fire} lang="bash" title="Firing a webhook automation" />
-
-    <h3>Deciding not to run</h3>
     <p>
-        A <strong>guard</strong> is a shell one-liner run in the workspace before the wake. Exit 0 and the agent wakes; anything else is recorded as skipped. It is the cheap way to stop a schedule spending a turn to discover there was nothing to do: is the queue empty, did the branch move, does yesterday's report already exist.
+        The body reaches the agent as the payload, verbatim. Each call answers <code>queued</code> (taken: the run starts, or waits on Asks if it is
+        held for your yes), <code>duplicate</code> (a redelivery) or <code>ignored</code> (a provider's ping). This <code>queued</code> is only the
+        webhook's receipt, not a guardrail's Queue. The token also works as <code>Authorization: Bearer</code>.
     </p>
-    <div class="automate-figure">
-        <AutomateFigure />
-    </div>
-
-    <h3>Who serves the wake</h3>
     <p>
-        An automation can pin its provider, model, <a href="/docs/glossary/">harness</a> and <strong>account</strong>. The account matters more here than anywhere else, because nobody is watching. A sandbox holds several side by side, and the first can run out of headroom or belong to an organisation that turned the plan off. Every fire then errors until somebody reads the row. Pinning is the difference between a quiet nightly sweep and a Visitor chat that turned visitors away all day.
+        <strong>Calendar</strong> shows a week of scheduled and one-time wakes. <strong>List</strong> shows every automation, on shelves by group or role.
     </p>
 
-    <h3>Approving a fire</h3>
-    <p>Two ways to keep a hand on the wheel, and they are different promises:</p>
+    <h2>Check before it runs</h2>
+    <p>
+        The <strong>If</strong> row decides whether a fire goes ahead, with no model involved: <strong>Always</strong>, a <strong>Command</strong> run in the workspace (exit 0 goes ahead, and what it prints goes with the wake), or a <strong>Web page</strong>, its whole text or the
+        part a pattern picks out. Extensions add their own checks, such as an npm version or a GitHub release.
+    </p>
     <ul>
+        <li><strong>Fires on</strong>: every passing check, or only a change in what the check sees.</li>
+        <li><strong>Check now</strong> runs the check once and shows what it sees. Nothing is saved.</li>
+        <li>A command may keep state between runs in the file <code>$AUTOMATION_STATE</code>.</li>
+    </ul>
+
+    <h2>Hold runs for your yes</h2>
+    <table>
+        <thead>
+            <tr><th>Before it runs</th><th>What happens</th></tr>
+        </thead>
+        <tbody>
+            <tr><td><strong>Runs on its own</strong></td><td>Starts the moment it fires.</td></tr>
+            <tr><td><strong>Asks you first</strong></td><td>Waits on <strong>Asks</strong> until you say yes.</td></tr>
+            <tr><td><strong>Waits, then runs</strong></td><td>Shows on Asks for the seconds you set, then starts by itself. A window to cancel or start early.</td></tr>
+        </tbody>
+    </table>
+    <ul>
+        <li>A held run keeps the payload that fired it, so your yes runs exactly that, even after a restart.</li>
         <li>
-            <strong>Require approval</strong> holds every fire in a queue until you approve it. Nothing runs on its own.
-        </li>
-        <li>
-            <strong>Hold for a while</strong> puts the fire in the same visible queue and runs it once the hold elapses and no turn is live: a window to cancel or start early, with silence as consent. That is what a "checks broke, a fix is about to start" notice wants.
+            On Slack, Discord, Telegram, WhatsApp or e-mail, <strong>Decide per person who it answers</strong> names people by the id the service vouches for, never a display name, and gives each rule a role. Everyone else is ignored, held for you, or answered.
         </li>
     </ul>
-    <p>
-        An explicit "ask me" always wins over a hold. A held fire snapshots the payload that caused it, so approving it later replays exactly what fired, and it survives a restart. The snapshot keeps its conversation too, so a visitor's chat stays one thread.
-    </p>
 
-    <h3>Who may talk to it</h3>
-    <p>
-        Approval answers "should this run?" by asking you every time. On a source that knows who is writing (Discord, Slack, Telegram, WhatsApp, e-mail) an automation can answer it by <strong>who sent the message</strong> instead. Switch on <em>Decide per person who it answers</em> and name people by the id the service vouches for, never by a display name, which anyone can change to; on Discord a role id names everyone who holds it. Each rule says which role those people get: a support desk for the customers, no role at all for the boss, which is the full agent you talk to yourself. Everyone else is ignored, held for you, or answered as configured.
-    </p>
-    <p>
-        People it answers as different agents never share a conversation, so the boss's thread and the customers' thread in one channel are two threads with two memories. Everyone who reaches the automation, admitted or not, is listed under <em>seen recently</em>, so naming a stranger after the fact is one click rather than a copied id.
-    </p>
+    <h2>Which models and accounts it uses</h2>
+    <ul>
+        <li>
+            An automation that starts a new agent is a job, <code>automation-&lt;id&gt;</code>, on <strong>Sandbox ▸ Agent ▸ Jobs</strong>. It runs
+            on a rung of the model ladder, falling back down the rung as other jobs do. A new one goes on Medium.
+        </li>
+        <li><strong>Speaks as</strong> picks the role its wakes wear, and so which of your signed-in accounts they reach. With no accounts, it reaches none.</li>
+        <li>An automation that keeps failing is switched off by the sandbox and listed under <strong>Errors</strong> until someone switches it back on.</li>
+    </ul>
 
-    <h3>Chores</h3>
-    <p>
-        An automation can be marked a <strong>chore</strong>: maintenance of this codebase rather than a reaction to the outside world. It fires like any other automation; the flag only decides which shelf it sits on, because a nightly dependency audit and a nightly Stripe poll are both "schedule" and are not the same kind of thing.
-    </p>
+    <h2>Watches and loops</h2>
+    <p>A conversation can set these on itself. They show on the Automations view's <strong>Conversations</strong> shelf, each with Open and Stop.</p>
+    <ul>
+        <li>
+            <strong>A watch</strong> runs a check command on an interval (every minute by default) and wakes its conversation when the check
+            passes, or at its deadline (two hours by default, a day at most). A conversation holds up to eight.
+        </li>
+        <li>
+            <strong>A loop</strong> sends one prompt in fresh sessions, round after round, until a round says it is done, or a check you gave it
+            passes. It also stops at its ceilings: 10 rounds, 2 rounds in a row that changed nothing, or a spend limit. Each round's work lands, or
+            stays on its branch, as any finished turn's does (<a href="/docs/review/#landing-automatically">Land automatically</a>).
+        </li>
+        <li>Start a loop from the composer's <strong>Loop or chain of steps</strong> menu. <strong>Make this round the last</strong> lets the round in flight finish.</li>
+    </ul>
 
     <h2>Workflows</h2>
     <p>
-        A workflow is a <strong>design</strong>: named steps, each declaring which must finish before it starts. That makes it a graph rather than a list, so independent steps run at once: two models on one task, or three reviewers on one diff. The design is checked when you save. A cycle, a dependency naming a missing step, or a step with no way to know it is finished is refused with the sentence the editor shows you while you type.
-    </p>
-    <p>
-        Every step is an ordinary isolated agent: it appears on the fleet board, you can read its transcript, and it lands like anything else. Nothing fires a workflow on its own; somebody runs it, or an automation's prompt does.
-    </p>
-    <p>
-        Every sandbox runs workflows, their gates and their runs on the fleet board, where a run can also be stopped. The page where you design them, and keep saved loops beside them, is the <strong>Workflows</strong> extension: install it from <a href="/docs/extensions/">Sandbox → Extensions → Browse</a>. Until it is installed, the composer's run-through menu still runs the designs you have and offers the install where it would open the page.
+        A workflow is a designed <strong>chain of steps</strong>. Each step is a session of its own that hands its declared output to the next,
+        and steps that do not depend on each other run at once. Every sandbox runs and stops them from the board. Designing them, and saving
+        loops, takes the <strong>Workflows</strong> extension from <strong>Sandbox ▸ Extensions ▸ Browse</strong>.
     </p>
     <table>
         <thead>
             <tr><th>Per step</th><th>What it decides</th></tr>
         </thead>
         <tbody>
-            <tr><td><strong>Goal</strong></td><td>What "done" means, in your words: the sentence the step is measured against. Leave it out and the step is measured against whatever was asked of the run this time, which is usually what you meant.</td></tr>
-            <tr><td><strong>Instruction</strong></td><td>What the step is told to <em>do</em>, which is a different sentence: "the suite passes" is a goal, "run the tests, take the top failure, fix it" is an instruction. Leave it out and the request is handed over verbatim.</td></tr>
-            <tr><td><strong>Handoff</strong></td><td>Whether this step starts fresh or continues from the one before it.</td></tr>
-            <tr><td><strong>Output</strong></td><td>Nothing, a structured claim (<code>done</code> plus a reason), or JSON matching fields you declare.</td></tr>
-            <tr><td><strong>Checks</strong></td><td>What else has to be true: a shell command that must exit 0, or a judge given a rubric. ANDed with the output above.</td></tr>
-            <tr><td><strong>Spend cap</strong></td><td>A dollar ceiling. The one resource you cannot recover after an unattended fan-out.</td></tr>
+            <tr><td><strong>Goal</strong></td><td>What done means. Left out, the step is measured against the run's request.</td></tr>
+            <tr><td><strong>Instruction</strong></td><td>What the step is told to do. Left out, the request is handed over verbatim.</td></tr>
+            <tr><td><strong>Handoff</strong></td><td>Start fresh, or continue from the step before.</td></tr>
+            <tr><td><strong>Output</strong></td><td>Nothing, a claim (<code>done</code> and a reason), or JSON with fields you declare.</td></tr>
+            <tr><td><strong>Checks</strong></td><td>A command that must exit 0, or a judge with a rubric. A command check outranks the step's own claim.</td></tr>
+            <tr><td><strong>Spend cap</strong></td><td>A dollar ceiling for the step.</td></tr>
         </tbody>
     </table>
-    <p>
-        A step's own word for it is advisory, which is why a command check outranks everything else. "The suite passes" is a fact; "I believe I am done" is a self-assessment, and it exists because plenty of goals have no command to check them.
-    </p>
 
     <h3>Gates</h3>
     <p>
-        A <strong>gate</strong> turns a finished run into a release decision, for a pipeline that cannot sign in. It reads one declared field off one named step and compares it against the values that mean ship it: an allowlist, never a blocklist. A model answering "mostly-pass" must not ship, and nobody should have to enumerate the ways it can hedge. The gate's webhook carries its own token, minted on save.
-    </p>
-    <p>
-        Keeping the gate separate from the design is the point. What a run does stays the graph's business, so today's release check can be an acceptance sweep and next month's a security review, without the gate learning what either is.
-    </p>
-    <p>
-        On GitHub it's one step. Paste the gate's URL into a repository secret and add the <strong>Intentic Agent Gate</strong> action, from
-        the GitHub Marketplace, to your workflow. The build then waits for the verdict: it <strong>passes</strong> when the gate passes,{" "}
-        <strong>fails</strong> when the gate fails, and is <strong>left alone</strong> when the gate couldn't reach a decision because a check that
-        breaks is not the same as a product that broke. The reason shows up right on the run.
+        A <strong>gate</strong> turns a finished run into a release decision. It reads one declared field of one step and passes only on the values
+        you list. On GitHub, put the gate's URL (it carries its own token) in a repository secret and add the <strong>Intentic Agent Gate</strong> action. The build passes, fails, or is left alone when the gate could not decide.
     </p>
     <DocsCodeBlock code={gate} lang="yaml" title="A release gate in GitHub Actions" />
-    <p>
-        Any other CI system calls the same URL with one command. The action is also the tidy way to fire a webhook automation from a workflow: point the step at an automation's address instead, and it hands over what just happened without you keeping any <code>curl</code> around.
-    </p>
 
-    <h2>Loops</h2>
-    <p>
-        A loop is started <em>against a conversation</em>: "keep going until this is true". It has no editor and no id, because it is not a thing you maintain: it converges or gives up, and then it is history. The conversation need not exist yet, which lets "run this until it passes" be the first thing you say to a new agent.
-    </p>
-    <p>
-        It uses the same fields as a workflow step: a goal, an output and checks. It also asks whether each iteration
-        starts <strong>fresh</strong> or <strong>continues</strong> the last one. Long-running work wants fresh, so context doesn't rot; a
-        keep-refining-this loop wants continue.
-    </p>
-    <p>
-        <strong>Stopping a loop does not stop the turn.</strong> Stop means "don't start another iteration" and leaves work in flight alone, so you can call the last one while watching iteration six do something good. Killing the running turn is the agent's own Stop; press both to abandon a loop outright.
-    </p>
-    <p>Every loop that has run is kept, with its iteration history because "why did it stop at four?" is the question a loop gets read for.</p>
+    <h2>For agents</h2>
+    <ul>
+        <li><code>automations</code> lists what runs; <code>automations show &lt;id&gt;</code> one, with its recent runs.</li>
+        <li>
+            <code>automations propose &lt;id&gt; …</code> asks the owner on a card. Under Comfort it is switched on at once, unless your turn read
+            outside content. Never write <code>automations.json</code> yourself. <code>automations sources</code> lists what can wake an agent on arrival, <code>automations kinds</code> the ready-made checks.
+        </li>
+        <li>
+            A schedule is <code>--cron '&lt;expr&gt;'</code>, read on the sandbox's clock, or <code>--tz &lt;Zone/Name&gt;</code> for another.{" "}
+            <code>--every 1d</code> fires between 09:00 and 09:59, at a minute the id picks. A schedule needs a check, so a plain one takes{" "}
+            <code>--guard 'true'</code>, which always passes. <code>--target new</code> starts a new agent each time instead of waking this conversation.
+        </li>
+        <li>Something arriving (mail, chat, CI) wants a listener (<code>--on</code>), not a <code>--guard</code> that polls the same service.</li>
+        <li><code>--webhook --signed github:SECRET_NAME</code> also requires the sender's signature. Ask for the secret with <code>secrets ask</code> first.</li>
+        <li>For something inside a day (a CI run, a deploy), use <code>mcp__watch__start</code> with a cheap check, then end the turn.</li>
+        <li><code>agents loop '&lt;prompt&gt;' [--until '&lt;cmd&gt;'] [--max n] [--spend usd]</code> starts a loop; <code>agents loop --stop &lt;handle&gt;</code> makes the current round the last.</li>
+    </ul>
+    <DocsCodeBlock code={propose} lang="bash" title="Proposing a daily run, a listener and a watch" />
 
     <DocsRelated
         links={[
-            { href: "/docs/parallel-agents/", title: "Parallel agents", why: "what each of these opens: an isolated conversation you review and land." },
-            { href: "/docs/visitor-chat/", title: "Visitor chat", why: "a listener automation with a chat widget on the front of it." },
-            { href: "/docs/capabilities/", title: "Connections", why: "connect the system whose events you want to wake on." },
-            { href: "/guides/keep-a-coding-agent-running-after-you-close-your-laptop/", title: "Guide: keeping an agent running unattended", why: "what actually survives a closed laptop, and the limits to set before it runs." },
+            { href: "/docs/guardrails/", title: "Guardrails & asks", why: "where held runs wait, and what an automation may do without you." },
+            { href: "/docs/roles/", title: "Roles", why: "the role a run wears, and which accounts it reaches." },
+            { href: "/docs/capabilities/", title: "Connections", why: "connect the service whose events you want to wake on." },
+            { href: "/docs/visitor-chat/", title: "Visitor chat", why: "an automation with a chat widget in front of it." },
+            { href: "/docs/remote-runners/", title: "Remote runners", why: "where heavy work and extra agents can run." },
         ]}
     />
 </DocsLayout>
 
 <style>
-    .automate-figure {
-        margin: 1.75rem 0 2rem;
+    .au-figure {
+        margin-block: 1.25rem 1.5rem;
+    }
+    /* When, Runs, Lasts: across on a wide column, down on a narrow one (FigureWire turns with it). */
+    .au-flow {
+        display: flex;
+        align-items: stretch;
+    }
+    .au-flow > :global(.diagram-node) {
+        flex: 1 1 0;
+    }
+    .au-flow > :global(.figure-wire) {
+        flex: 0 0 2rem;
+    }
+    .au-choices {
+        display: flex;
+        flex-direction: column;
+        gap: 0.4rem;
+        margin-top: 0.5rem;
+    }
+    .au-choices > li {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 0.1rem;
+    }
+    .au-note {
+        font-size: var(--text-2xs);
+        line-height: var(--text-2xs--line-height);
+        color: var(--color-subtle);
+    }
+    .au-trace {
+        margin-top: 0.75rem;
+    }
+    @container figure-flow (max-width: 40rem) {
+        .au-flow {
+            --wire-align: center;
+            flex-direction: column;
+        }
+        /* Down a narrow column, each choice and its example share a line. */
+        .au-choices > li {
+            flex-direction: row;
+            flex-wrap: wrap;
+            align-items: baseline;
+            column-gap: 0.5rem;
+        }
     }
 </style>

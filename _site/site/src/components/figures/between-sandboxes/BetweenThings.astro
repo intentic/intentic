@@ -17,7 +17,7 @@ import { THING_GLYPHS } from "./thing-glyphs";
                 <span class="bt-words">
                     <span class="bt-name">{thing.name}</span>
                     <span class="bt-line">{thing.line}</span>
-                </span>
+                </span>{" "}
                 {thing.automatic === true ? <span class="bt-auto">{thing.how}</span> : <code class="bt-how">{thing.how}</code>}
             </li>
         ))

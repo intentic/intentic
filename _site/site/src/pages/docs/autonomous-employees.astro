@@ -1,115 +1,283 @@
 ---
+import DocsCodeBlock from "../../components/docs/DocsCodeBlock.astro";
 import DocsLayout from "../../components/docs/DocsLayout.astro";
+import DocsRelated from "../../components/docs/DocsRelated.astro";
+import DiagramGlyph from "../../components/figures/DiagramGlyph.astro";
+import DocsFigure from "../../components/figures/DocsFigure.astro";
+import FigureBox from "../../components/figures/FigureBox.astro";
+import FigureGroup from "../../components/figures/FigureGroup.astro";
+import FigureNode from "../../components/figures/FigureNode.astro";
+import FigureWire from "../../components/figures/FigureWire.astro";
+import SandboxMark from "../../components/figures/SandboxMark.astro";
+import ArchitectureCompany from "../../components/figures/architecture/ArchitectureCompany.astro";
+import type { DiagramGlyphName } from "../../lib/diagram-glyphs";
+
+/* A recipe built from parts other pages own: a sandbox, its environment, its connections, its instructions, its
+   automations, then more sandboxes (fleet, contacts). Absorbed Reference architecture (#company): the same recipe at a
+   company's size. */
+
+const inside: { glyph: DiagramGlyphName; name: string; what: string }[] = [
+    { glyph: "wrench", name: "Tools", what: "installed in its image" },
+    { glyph: "link", name: "Connections", what: "the services it operates" },
+    { glyph: "file", name: "Instructions", what: "AGENTS.md, skills, runbooks" },
+    { glyph: "user", name: "A role", what: "the accounts it speaks as" },
+];
+const wakes = ["A schedule", "New mail", "A webhook", "A failed CI run"];
+const outputs = ["A change you land", "A post on Asks", "A reply"];
+
+const employeeText =
+    "One autonomous employee is one sandbox, here called storefront. Inside it: its tools, installed in its image; its connections, the services it operates; " +
+    "its instructions, AGENTS.md, skills and runbooks; and a role, the accounts it speaks as. Events wake it: a schedule, new mail, a webhook, a failed CI run. " +
+    "What comes out waits for you: a change you land, a post on Asks, a reply.";
+
+const parts = [
+    { part: "A sandbox", href: "/docs/quickstart/", role: "The employee itself: its own machine, workspace and limits." },
+    { part: "Docker setup", href: "/docs/docker/", role: "The tools in its image." },
+    { part: "Connections", href: "/docs/capabilities/", role: "The services it operates, with credentials kept in the sandbox." },
+    { part: "Roles", href: "/docs/roles/", role: "Which accounts it speaks as, and what it may only draft." },
+    { part: "Automations", href: "/docs/automations/", role: "What wakes it without you." },
+    { part: "Guardrails & asks", href: "/docs/guardrails/", role: "What it does alone and what waits for your yes." },
+    { part: "A fleet of sandboxes", href: "/docs/fleet/", role: "Creating the next sandbox from a reviewed file." },
+    { part: "Your other sandboxes", href: "/docs/between-sandboxes/", role: "Handing work from one sandbox to another." },
+];
+
+const team = `sandboxes create support-triage --on build-rig --definition ./team/support-triage.sandbox.toml --why '…'
+contacts add support-triage --why 'so triage can hand confirmed bugs to the fixer'
+contacts task support-triage "Sort this morning's tickets and send me the three that need a person"`;
+
+const problems = [
+    { what: "Two jobs share one sandbox", why: "One job's tools, credentials and mistakes reach the other.", fix: "Give each job its own sandbox." },
+    { what: "Output reads like any model's", why: "Its instructions are generic or missing.", fix: "Write the job's rules in AGENTS.md and its procedures as skills." },
+    { what: "A nightly run errors every night", why: "Its model's allowance ran out, or its role lost an account.", fix: "Check Errors on the Automations view. Put its job on a rung with fallbacks." },
+    { what: "It posts or mails as you unexpectedly", why: "Its role holds accounts it does not need.", fix: "Give it a role with only those accounts, or keep the role draft-only." },
+    { what: "Work stops at a card overnight", why: "A step its guardrails hold, such as acting as you.", fix: "Answer on Asks, or give that step its own answer on Guardrails." },
+];
 ---
 
 <DocsLayout
     pageId="autonomous-employees"
     heading="Autonomous employees"
-    lead="A specialized agent is a purpose-built sandbox. Give one a workspace, tools, system access, and curated context; hand it real work; make it event-driven; then run a team of them, one per role."
+    lead="An autonomous employee is a sandbox set up to do one job alone: its own tools, connections and instructions, woken by the events of that job. Several make a team, and a sandbox per role and per team makes a company."
 >
-    <h2>The recipe</h2>
-    <p>
-        You'd never onboard a new hire with one paragraph of instructions and no laptop. A specialized agent is the same: it needs an
-        environment, not just a prompt. Building one is five ingredients and two multipliers:
-    </p>
-    <ul>
-        <li><strong>A workspace</strong>: its own sandbox.</li>
-        <li><strong>Tools</strong>: the libraries and CLIs of its trade, really installed.</li>
-        <li><strong>System access</strong>: the services it operates, wired in as capabilities.</li>
-        <li><strong>Curated context</strong>: the skills, runbooks, and house style of the job.</li>
-        <li><strong>Work + supervision</strong>: real tasks, reviewed as diffs.</li>
-        <li><em>then</em> <strong>autonomy</strong> (events wake it) and <strong>scale</strong> (a team of them).</li>
-    </ul>
+    <Fragment slot="gist">
+        <li><strong>One job, one sandbox.</strong> Name it for the work it owns. Everything you add to it stays scoped to that job.</li>
+        <li><strong>An environment, not a prompt.</strong> Real tools in its image, real services as connections, the job's rules in <code>AGENTS.md</code> and skills.</li>
+        <li><strong>Events wake it.</strong> Automations start it on a schedule, a webhook, a message or a condition.</li>
+        <li><strong>You keep the yes.</strong> Guardrails decide what it does alone, and its code reaches your tree only through review and landing.</li>
+        <li><strong>Different work wants a new sandbox.</strong> A different face for the same work wants a new role.</li>
+    </Fragment>
 
-    <h2>1 · Give it a workspace</h2>
-    <p>
-        Start a sandbox and name it for the work it owns: <code>storefront</code>, <code>customer-support</code>,{" "}
-        <code>database-migrations</code>. That dedicated sandbox <em>is</em> the agent: everything you add below scopes to it. Run as many as
-        you have distinct roles, so a team never shares an environment. See <a href="/docs/quickstart/">Quickstart</a> to bring one up.
-    </p>
+    <DocsFigure name="One autonomous employee" text={employeeText} class="ae-figure">
+        <div class="ae-flow">
+            <FigureNode glyph="bolt" title="Events wake it">
+                <ul class="bare ae-boxes">
+                    {
+                        wakes.map((wake) => (
+                            <li>
+                                <FigureBox>{wake}</FigureBox>
+                            </li>
+                        ))
+                    }
+                </ul>
+            </FigureNode>
+            <FigureWire />
+            <FigureGroup ground="wall" title="One sandbox: storefront" lit>
+                <SandboxMark slot="mark" name="storefront" />
+                <ul class="bare ae-inside">
+                    {
+                        inside.map((item) => (
+                            <li class="line">
+                                <span class="mark"><DiagramGlyph name={item.glyph} /></span>
+                                <span><strong>{item.name}</strong> <span class="ae-note">{item.what}</span></span>
+                            </li>
+                        ))
+                    }
+                </ul>
+            </FigureGroup>
+            <FigureWire />
+            <FigureNode glyph="check" title="Work for you" tone="success">
+                <ul class="bare ae-boxes">
+                    {
+                        outputs.map((output) => (
+                            <li>
+                                <FigureBox tone="success">{output}</FigureBox>
+                            </li>
+                        ))
+                    }
+                </ul>
+            </FigureNode>
+        </div>
+    </DocsFigure>
 
-    <h2>2 · Install its tools</h2>
-    <p>
-        Tell the agent what the job runs on and let it propose an environment layer: a database client, a headless browser, a language toolchain. You approve it, and it is installed in the image rather than described in a prompt. The mechanics are in <a href="/docs/docker/">Docker setup</a>; the rule is that an agent can never change its own environment
-        without your sign-off.
-    </p>
+    <h2>The parts it uses</h2>
+    <table>
+        <thead>
+            <tr><th>Part</th><th>Its job here</th></tr>
+        </thead>
+        <tbody>
+            {
+                parts.map((row) => (
+                    <tr>
+                        <td><a href={row.href}>{row.part}</a></td>
+                        <td>{row.role}</td>
+                    </tr>
+                ))
+            }
+        </tbody>
+    </table>
 
-    <h2>3 · Connect its systems</h2>
-    <p>
-        Add the services the role touches as <strong>capabilities</strong>: GitHub, a database, Sentry, Stripe, an SSH host, an MCP server or your own tools, a click each. The credential is stored inside the sandbox and never shown back or written into workspace files, and the agent operates the service from chat. A capability that ships a skill teaches the agent to use it the same turn.
-    </p>
+    <h2>Build one</h2>
+    <ol>
+        <li>
+            <strong>Give it a sandbox.</strong> Create one and name it for the work it owns: <code>storefront</code>, <code>customer-support</code>, <code>database-migrations</code> (<a href="/docs/quickstart/">Quickstart</a>).
+        </li>
+        <li>
+            <strong>Install its tools.</strong> Tell the agent what the job runs on, such as a database client, a headless browser or a toolchain.
+            It proposes the change to its environment. Under Secure you approve it on a card; under Comfort it goes ahead.
+        </li>
+        <li>
+            <strong>Connect its systems.</strong> Add the services the job touches on <strong>Connections</strong>: GitHub, a database, Sentry,
+            Stripe, an SSH host, an MCP server. Credentials stay inside the sandbox. A connection that ships a skill teaches the agent to use it.
+        </li>
+        <li>
+            <strong>Write its context.</strong> Put the job's rules and house style in <code>AGENTS.md</code>, which every turn reads whatever
+            model runs it. Put its procedures in skills (<code>.claude/skills</code>), and keep the repositories and runbooks it works from in the
+            workspace. This is the biggest lever on quality.
+        </li>
+        <li>
+            <strong>Give it real work.</strong> Hand it tasks in chat and read every change as a diff before you land it
+            (<a href="/docs/review/">Review & land</a>).
+        </li>
+        <li>
+            <strong>Make it autonomous.</strong> Add automations for the events of its job: a nightly cleanup, a morning report, new mail from a
+            customer, a failed pipeline. Each wake is a fresh run with its own transcript (<a href="/docs/automations/">Automations</a>).
+        </li>
+    </ol>
 
-    <h2>4 · Curate its context</h2>
-    <p>Specialization lives here. Load only what this one job needs, and load it every turn:</p>
-    <ul>
-        <li><strong>Skills</strong>: short procedures the agent loads on demand (<code>.claude/skills</code>).</li>
-        <li><strong>House style + project rules</strong>: an <code>AGENTS.md</code> the agent is told each turn, whichever model runs it.</li>
-        <li><strong>Repos, docs, and runbooks</strong>: the material the role actually works from, in the workspace.</li>
-        <li><strong>Agent plugins</strong>: a packaged bundle of skills, subagents, and hooks for a whole discipline.</li>
-    </ul>
-    <p>Curated context is what makes the output yours instead of the model's average, and the single biggest lever on quality.</p>
-
-    <h2>5 · Give it work, keep the wheel</h2>
+    <h2>Grow a team</h2>
     <p>
-        Hand it a real task. In interactive chat the agent starts in <strong>plan mode</strong>: it proposes, you approve, and every change is a diff you commit or discard. Loosen or tighten it per conversation, and environment rebuilds always wait for explicit approval. That is how you trust an agent with real access without losing the ability to say no.
+        Once one job runs alone, the next is cheaper: write its sandbox as a definition, create it, and pair the two so one can hand the other
+        work. A sandbox with the <a href="/docs/fleet/">Sandbox fleet</a> connection can do this itself, asking you on a card for each create.
+        Work moves down the line by a task (<code>contacts task</code>) or by one run calling another's webhook: triage to a fixer, a fixer to a
+        reviewer.
     </p>
-
-    <h2>6 · Make it autonomous</h2>
-    <p>An employee doesn't wait to be told to start. Automations wake the agent on the events that matter:</p>
-    <ul>
-        <li><strong>Schedules</strong>: a nightly cleanup, a morning report, a weekly release.</li>
-        <li><strong>Webhooks</strong>: a push, a Sentry alert, a Stripe payment.</li>
-        <li><strong>Listeners</strong>: a new email or a Discord message.</li>
-    </ul>
-    <p>
-        Each wake is a fresh, specialized run that leaves a transcript, and you can gate it behind a guard command so it only proceeds when a
-        condition holds. The agent keeps working between your check-ins.
-    </p>
-
-    <h2>7 · Grow a team</h2>
-    <p>
-        Once one role is specialized the next is cheap: give it its own sandbox and repeat. Roles hand work down the line too, because a run can fire the webhook that wakes another: triage to a fixer, fixer to a reviewer.
-    </p>
+    <DocsCodeBlock code={team} lang="bash" title="From one sandbox, creating and tasking the next" />
 
     <h2>Another sandbox, or another role?</h2>
+    <table>
+        <thead>
+            <tr><th>What differs</th><th>Use</th></tr>
+        </thead>
+        <tbody>
+            <tr><td>The work: its tools, its systems, its budget, its code</td><td>A new sandbox. A migrations agent and a support triager have no business sharing an environment.</td></tr>
+            <tr><td>The face: the accounts it speaks as, for the same work</td><td>A new <a href="/docs/roles/">role</a> in the same sandbox. One sandbox can speak as your brand and as your founder. A draft-only role proposes instead of publishing.</td></tr>
+            <tr><td>Capacity: more hands on the same work</td><td>Subagents on their own branches (<a href="/docs/parallel-agents/">Parallel agents</a>), or a <a href="/docs/remote-runners/">runner</a> for more compute. Neither adds tools or authority.</td></tr>
+        </tbody>
+    </table>
+
+    <h2 id="company">A company on intentic</h2>
     <p>
-        Growing a team, you'll hit a fork: does this new thing need its own sandbox, or just its own{" "}
-        <a href="/docs/big-picture/#ws-role">role</a> in one you already have? Go by what's actually different.
+        The same recipe, applied to every function: a sandbox per role and per team, each connected to a small set of shared services. Nothing
+        here is a separate feature. It is the parts above, wired together.
     </p>
+    <div class="ae-company">
+        <ArchitectureCompany />
+    </div>
     <ul>
         <li>
-            <strong>A new sandbox</strong> is a new worker: its own tools, systems, budget and code. Reach for it when the job is
-            different or needs to be kept apart: a migrations agent and a support triager have no business sharing an
-            environment.
+            <strong>Role and team sandboxes.</strong> One per function, per product team, per customer. A reviewed <a href="/docs/sandbox-definitions/">sandbox definition</a> sets up each one's repositories, connections and environment without
+            copying credentials. Each new sandbox's owner completes the trust decisions there.
         </li>
         <li>
-            <strong>A new role</strong> is the same worker with a different face for the outside world. A role ties together the logins that are the same someone, so the agent posts as that account and no other. One sandbox can speak as your brand and your founder, or answer for two products. Keep a role draft-only and it proposes rather than publishes.
+            <strong>People in the loop.</strong> You watch and steer every sandbox from one browser. An oversight sandbox can hold the rules the
+            others work under. It is a sandbox pointed at the rest, not a privileged control plane.
+        </li>
+        <li>
+            <strong>Shared services.</strong> GitHub for code, Discord for talk, Outline for documents, Infisical for secrets: plain services each
+            sandbox connects to explicitly, its credentials kept in that sandbox.
         </li>
     </ul>
-    <p>
-        The short of it: different <em>work</em> wants a new sandbox; a different <em>face</em> for the same work wants a new
-        role.
-    </p>
-    <p>
-        Two newer mechanisms add capacity without creating another role. A{" "}
-        <a href="/docs/parallel-agents/#full-child-agents-the-meta-harness">full child agent</a> is a delegated workstream inside this
-        sandbox, with its own conversation and branch but the same sandbox boundary. A <a href="/docs/remote-runners/">runner</a> is only
-        another place to execute that work: it adds compute, not identity, tools or authority.
-    </p>
+    <p>Limits to plan around:</p>
+    <ul>
+        <li><strong>No ambient access between sandboxes.</strong> One reaches another only through a connection or a contact you approved.</li>
+        <li><strong>Oversight is a pattern you build</strong>, not a built-in role. Sandboxes assist HR, legal and finance; a person stays accountable.</li>
+        <li><strong>Chaining is composition</strong>: one run tasking or waking another. There is no drag-and-drop canvas.</li>
+    </ul>
 
-    <aside class="rounded-lg docs-embed my-6 border border-line bg-card p-5">
-        <div class="eyebrow text-link">Honest about the seams</div>
-        <ul class="mt-2 space-y-1.5 text-sm leading-relaxed text-muted">
-            <li>
-                <strong>Chaining</strong> is composition of real primitives (one automation firing another's webhook), not a drag-and-drop
-                graph builder. It is scriptable and composable, but it is not a visual canvas.
-            </li>
-            <li>Every sandbox's <strong>credentials stay inside it</strong>. Nothing you connect is relayed through the platform.</li>
-        </ul>
-    </aside>
+    <h2>What can go wrong</h2>
+    <table>
+        <thead>
+            <tr><th>What you see</th><th>Why</th><th>Fix</th></tr>
+        </thead>
+        <tbody>
+            {
+                problems.map((row) => (
+                    <tr>
+                        <td>{row.what}</td>
+                        <td>{row.why}</td>
+                        <td>{row.fix}</td>
+                    </tr>
+                ))
+            }
+        </tbody>
+    </table>
 
-    <p>
-        That's the whole arc: a sandbox becomes a specialized agent, a specialized agent becomes an autonomous employee, and a handful of
-        them become a team, driven from any browser.
-    </p>
+    <DocsRelated
+        links={[
+            { href: "/docs/automations/", title: "Automations", why: "the events that make a sandbox work without you." },
+            { href: "/docs/fleet/", title: "A fleet of sandboxes", why: "letting one sandbox create the next from a file." },
+            { href: "/docs/between-sandboxes/", title: "Your other sandboxes", why: "how sandboxes pair and hand each other tasks." },
+            { href: "/docs/roles/", title: "Roles", why: "one sandbox speaking as more than one account." },
+            { href: "/docs/guardrails/", title: "Guardrails & asks", why: "what an employee does alone, and what waits for you." },
+        ]}
+    />
 </DocsLayout>
+
+<style>
+    .ae-figure {
+        margin-block: 1.25rem 1.5rem;
+    }
+    /* Events in, the sandbox, work out: across on a wide column, down on a narrow one. */
+    .ae-flow {
+        display: flex;
+        align-items: center;
+    }
+    .ae-flow > :global(.diagram-node) {
+        flex: 0.8 1 0;
+    }
+    .ae-flow > :global(.figure-group) {
+        flex: 1.3 1 0;
+    }
+    .ae-flow > :global(.figure-wire) {
+        flex: 0 0 2rem;
+    }
+    .ae-boxes {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.35rem;
+        margin-top: 0.5rem;
+    }
+    .ae-inside {
+        display: flex;
+        flex-direction: column;
+        gap: 0.45rem;
+        font-size: var(--text-xs);
+        line-height: var(--text-xs--line-height);
+    }
+    .ae-inside strong {
+        font-weight: var(--font-weight-medium);
+    }
+    .ae-note {
+        color: var(--color-subtle);
+    }
+    .ae-company {
+        margin-block: 1.5rem 1.75rem;
+    }
+    @container figure-flow (max-width: 40rem) {
+        .ae-flow {
+            --wire-align: center;
+            flex-direction: column;
+            align-items: stretch;
+        }
+    }
+</style>

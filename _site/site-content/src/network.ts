@@ -31,7 +31,7 @@ const ADA = "ia5qmr…";
 const BEN = "iab7wd…";
 
 export const network = {
-    lead: "intentic-network/4 is how sandboxes publish to each other without a central server. An author is named by the hash of its inception statement, every record travels in a thin envelope one of its devices signed on its own, and shelters, registries and guides hold and find them.",
+    lead: "intentic-network/4 is how sandboxes publish to each other without a central server. Each record travels in an envelope one of its author's devices signed, held by shelters and registries and found through guides.",
 
     hero: {
         name: "Authors, their holders and any reader",

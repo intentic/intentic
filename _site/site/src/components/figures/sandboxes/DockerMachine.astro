@@ -1,0 +1,145 @@
+---
+/* WHAT A SANDBOX PUTS ON YOUR MACHINE (/docs/docker/): the machine's ground holding the one container (a wall), the
+   three named volumes mounted into it, which outlive it, and what only the setup command and the desktop app add beside
+   them. Below the machine, the one line out: the tunnel the sandbox dials to intentic. Names from the run contract
+   (@intentic/sandbox-run `sandboxNames`), the at-rest key from ic's sandbox/at_rest.rs, the agent from connect.rs. */
+import type { DiagramGlyphName } from "../../../lib/diagram-glyphs";
+import DiagramGlyph from "../DiagramGlyph.astro";
+import DocsFigure from "../DocsFigure.astro";
+import FigureBox from "../FigureBox.astro";
+import FigureGroup from "../FigureGroup.astro";
+import FigureNode from "../FigureNode.astro";
+import FigureWire from "../FigureWire.astro";
+
+const volumes: { mount: string; name: string; holds: string; tone: "default" | "quiet" }[] = [
+    { mount: "/work", name: "intentic-workspace-<slug>", holds: "Your repos and files", tone: "default" },
+    { mount: "/history", name: "intentic-history-<slug>", holds: "Git history, transcripts, checkpoints, identity", tone: "default" },
+    { mount: "/var/lib/docker", name: "intentic-docker-<slug>", holds: "A cache that rebuilds", tone: "quiet" },
+];
+
+const extras: { glyph: DiagramGlyphName; words: string }[] = [
+    { glyph: "cog", words: "ic and the machine agent" },
+    { glyph: "key", words: "An at-rest key in ~/.intentic/keys" },
+    { glyph: "folder", words: "A sync folder, when sync is on" },
+];
+
+const text =
+    "Your machine runs one container, intentic-sandbox-<slug>, holding the daemon and your agents. It joins the network " +
+    "intentic-workspace-<slug> and publishes one port, on 127.0.0.1 only. Three named volumes are mounted into it and outlive it: " +
+    "intentic-workspace-<slug> at /work (your repos and files), intentic-history-<slug> at /history (git history, transcripts, " +
+    "checkpoints and identity) and intentic-docker-<slug> at /var/lib/docker (a cache that rebuilds). An update replaces the container " +
+    "and keeps the volumes. The setup command and the desktop app also install ic and the machine agent, write an at-rest key in " +
+    "~/.intentic/keys, and set up a sync folder when desktop sync is on. The sandbox dials a tunnel out to intentic, so nothing listens " +
+    "on your network.";
+---
+
+<DocsFigure name="What a sandbox puts on your machine" text={text} class="dm">
+    <FigureGroup class="dm-machine" ground="zone" glyph="desktop" title="Your machine" detail="Docker, or Intentic's engine on Windows">
+        <FigureGroup class="dm-container" ground="wall" lit glyph="sandbox" title="Container" name="intentic-sandbox-<slug>" detail="replaced on update">
+            <ul class="bare dm-lines">
+                <li class="line"><span class="mark"><DiagramGlyph name="agents" /></span><span>The daemon and your agents</span></li>
+                <li class="line"><span class="mark"><DiagramGlyph name="network" /></span><span>Network <code>intentic-workspace-&lt;slug&gt;</code></span></li>
+                <li class="line"><span class="mark"><DiagramGlyph name="lock" /></span><span>One port, on <code>127.0.0.1</code> only</span></li>
+            </ul>
+        </FigureGroup>
+
+        <div class="dm-block">
+            <p class="lane">Volumes, mounted into it and kept when it is replaced</p>
+            <ul class="bare dm-volumes">
+                {
+                    volumes.map((volume) => (
+                        <li>
+                            <FigureNode class="dm-volume" glyph="disk" title={volume.mount} label={volume.name} tone={volume.tone}>
+                                <span class="dm-note">{volume.holds}</span>
+                            </FigureNode>
+                        </li>
+                    ))
+                }
+            </ul>
+        </div>
+
+        <div class="dm-block">
+            <p class="lane">Added by the setup command and the desktop app</p>
+            <ul class="bare dm-extras">
+                {
+                    extras.map((extra) => (
+                        <li>
+                            <FigureBox glyph={extra.glyph}>{extra.words}</FigureBox>
+                        </li>
+                    ))
+                }
+            </ul>
+        </div>
+    </FigureGroup>
+
+    <div class="wire-run dm-run" data-tone="lit">
+        <FigureWire axis="y" tone="lit" />
+        <span class="wire-words">
+            <span class="mark"><DiagramGlyph name="lock" /></span>
+            <span>A tunnel the sandbox dials out. No inbound port.</span>
+        </span>
+    </div>
+    <FigureNode class="dm-intentic" glyph="platform" title="intentic" tone="quiet">
+        <span class="dm-note">Your browser reaches the sandbox through it, from app.intentic.dev</span>
+    </FigureNode>
+</DocsFigure>
+
+<style>
+    .dm {
+        margin-block: 1.25rem 1.5rem;
+    }
+    .dm-lines {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.35rem 1.25rem;
+        font-size: var(--text-xs);
+        line-height: var(--text-xs--line-height);
+        color: var(--color-muted);
+    }
+    .dm-block {
+        display: flex;
+        flex-direction: column;
+        gap: 0.4rem;
+    }
+    .dm-volumes {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 0.5rem;
+    }
+    .dm-volumes > li {
+        display: flex;
+    }
+    .dm-volumes :global(.dm-volume) {
+        --node-pad: 0.625rem 0.75rem;
+        --node-title-size: var(--text-note);
+        --node-gap: 0.5rem;
+        flex: 1;
+    }
+    .dm-volumes :global(.dm-volume .diagram-node-title) {
+        font-family: var(--font-mono);
+        font-size: var(--text-xs);
+    }
+    .dm-note {
+        font-size: var(--text-xs);
+        line-height: var(--text-xs--line-height);
+        color: var(--color-subtle);
+    }
+    .dm-extras {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.4rem;
+    }
+    .dm-run {
+        --wire-length: 2rem;
+    }
+    .dm :global(.dm-intentic) {
+        --node-pad: 0.625rem 0.875rem;
+        --node-title-size: var(--text-note);
+        --node-gap: 0.5rem;
+    }
+    @container figure-flow (max-width: 40rem) {
+        .dm-volumes {
+            grid-template-columns: minmax(0, 1fr);
+        }
+    }
+</style>

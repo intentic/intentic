@@ -3,205 +3,197 @@ import DocsCodeBlock from "../../components/docs/DocsCodeBlock.astro";
 import DocsLayout from "../../components/docs/DocsLayout.astro";
 import DocsRelated from "../../components/docs/DocsRelated.astro";
 import DocsShot from "../../components/docs/DocsShot.astro";
-import ProductWorktrees from "../../components/figures/product/ProductWorktrees.astro";
+import DiagramGlyph from "../../components/figures/DiagramGlyph.astro";
+import DocsFigure from "../../components/figures/DocsFigure.astro";
+import FigureBox from "../../components/figures/FigureBox.astro";
+import FigureGroup from "../../components/figures/FigureGroup.astro";
+import FigureNode from "../../components/figures/FigureNode.astro";
+import FigureWire from "../../components/figures/FigureWire.astro";
 import type { ProductShot } from "@intentic/site-content/product";
 
-/* The mechanics behind the fleet board. */
+/* Isolated conversations, subagents and the board. Sources: the `agents` command's own help, the subagent bounds in
+   _sandbox/sandbox/src/agent/subagents/starting/limits.ts (fixed since 2026-12-19, no longer settings), the board's lanes
+   and menus (_editor/web/src/features/agents/), and the intentic skill's roles-and-models.md and agents-board.md. */
 
-const layout = `/work                     the shared tree: what you see in the Workspace view
-  api/                    a repo
-  web/                    another repo
+const inside = `/work                  # this conversation's worktree, on agent/<conversation>
+/mnt/intentic-main     # the shared tree, still reachable on purpose`;
 
-# and, for one isolated conversation, its own checkout of the same thing:
-/history/worktrees/<conversation>/
-  api/                    on branch agent/<conversation>
-  web/                    on branch agent/<conversation>`;
+const cli = `agents ls [--unlanded]                 # every conversation, most recently active first
+agents show <handle>                   # one conversation: task, progress, branch, diff
+agents find '<text>'                   # which conversations said or ran this
+agents message <handle> '<text>'       # write into another conversation, as a peer
+agents loop '<prompt>' --until '<cmd>' # fresh rounds until the work is done
 
-const mount = `/work                     THIS conversation's worktree, mounted over the workspace root
-/mnt/intentic-main        the shared tree, still reachable on purpose`;
-
-const childCli = [
-    "agents providers                        # what is connected, and what allowance is left",
-    "",
-    "agents spawn --provider cursor --model composer-2.5 --description \"Port the parser\" \\",
-    "  'Port packages/parser, update its tests, and report the files you changed'",
-    "",
-    "agents wait <child-id>                  # until it needs input or finishes",
-    "agents answer <child-id> 'Use TOML 1.0' # factual questions only",
-    "agents send <child-id> 'Also cover CRLF input'",
-    "agents cancel <child-id>                # stop it, or a re-run booked for it",
-    "agents list",
-].join("\n");
+agents providers                       # what a subagent can run on now
+agents spawn --provider <id> --model <id> --description "Port the parser" '<task>'
+agents wait [<id>]                     # until one needs input or finishes
+agents send <id> '<message>'           # steer it, or start a follow-up turn
+agents answer <id> '<text>'            # its question, never a permission or plan
+agents cancel <id>|all                 # stop it and everything below it
+agents merge <id>                      # bring in work held on its branch
+agents list                            # the subagents this conversation started`;
 
 const board: ProductShot = {
     name: "hero-agents",
-    alt: "The intentic agents board: one agent in Attention with a question for you, three in Active, and three in Finished, where a soft-delete migration offers Land now above release notes already landed and a nightly dependency audit started from Discord. Every card shows model, branch, cost and diff stats.",
+    alt: "The agents board: one agent in Attention with a question for you, three in Active, and two in Finished, where a soft-delete of the users table offers Land now. Every card shows its model, account, branch and lines changed.",
     frame: "browser",
 };
 
-const lanes = [
+const kinds: { aspect: string; runtime: string; child: string }[] = [
     {
-        name: `Attention`,
-        holds: `Agents that stopped and need you: a plan to approve, a question to answer, a tool permission to grant, a land that hit a conflict.`,
+        aspect: "Started by",
+        runtime: "The engine's own tool: Claude Code's Agent tool, Codex's multi-agent tools, OpenCode's and Cursor's task tools",
+        child: "intentic: the spawn tool, or <code>agents spawn</code> from any engine with a shell",
     },
-    { name: `Active`, holds: `Turns that are running, or conversations you have open and are working in.` },
-    { name: `Finished`, holds: `Everything that ran to completion: landed, or holding work that is ready for you to land.` },
+    { aspect: "Runs on", runtime: "The parent's provider and engine", child: "Any connected provider and engine the parent names" },
+    {
+        aspect: "Works in",
+        runtime: "The parent's checkout, inside the parent's turn",
+        child: "A conversation of its own: its own session, branch and worktree, cut from the parent's current work",
+    },
+    { aspect: "Outlives the parent's turn", runtime: "No. It ends with that turn", child: "Yes" },
+    { aspect: "Its own chat and branch to review", runtime: "No", child: "Yes" },
+    {
+        aspect: "Its work",
+        runtime: "Edits the parent's checkout directly",
+        child: "Comes back into the parent's checkout when it finishes. Where it clashes with the parent's own edits, it is held on its branch",
+    },
 ];
+
+const lanes = [
+    { name: "Attention", holds: "Agents that stopped for you: a plan to approve, a question, a permission, a land that hit a conflict." },
+    { name: "Active", holds: "Turns running now, and conversations you have open." },
+    { name: "Finished", holds: "Work that ran to the end: landed, or ready for you to land." },
+];
+
+const sceneText =
+    "Each conversation works on its own branch, agent/<conversation>, in its own worktree of every repository, which it sees as /work. " +
+    "Before each turn its branch is rebased onto the main line. A runtime subagent works inside its parent's turn and checkout. " +
+    "A full child agent is a conversation of its own, on its own branch and on any connected provider, and its finished work comes back " +
+    "into the parent's checkout. Nothing reaches your files until you land a conversation's work, one conversation at a time.";
 ---
 
 <DocsLayout
     pageId="parallel-agents"
     heading="Parallel agents"
-    lead="Several agents working at once, each in its own checkout of your repos, none of them able to overwrite another's edits, and a review step before any of it reaches the tree you work in."
+    lead="Every conversation is an agent with its own branch and its own checkout of your repositories. Many run at once without touching each other's edits, and none of it reaches your files until you land it."
 >
-    <h2>One sandbox, many conversations</h2>
-    <p>
-        Press <strong>New agent</strong> and you get a fresh <em>isolated</em> conversation: it runs in its own git worktree of every repo in your workspace, on its own branch. That default is what makes five agents at once a normal afternoon rather than a merge disaster.
-    </p>
-    <ProductWorktrees />
+    <Fragment slot="gist">
+        <li><strong>One branch each.</strong> <strong>New agent</strong> opens a conversation on <code>agent/&lt;conversation&gt;</code>, in its own worktree of every repository, which it sees as <code>/work</code>.</li>
+        <li><strong>Rebased before every turn.</strong> Its branch moves onto the main line before each turn starts. A rebase that would conflict is rolled back.</li>
+        <li><strong>Two kinds of subagent.</strong> A runtime subagent works inside its parent's turn and checkout. A full child agent is a conversation of its own, on any connected provider.</li>
+        <li><strong>One land for the family.</strong> Subagents' work comes back into the parent's checkout and reaches your files with the parent's land.</li>
+        <li><strong>The board shows where you are needed.</strong> <strong>Agents</strong> holds every conversation in three lanes: Attention, Active and Finished.</li>
+    </Fragment>
 
-    <h2>What an isolated conversation gets</h2>
+    <DocsFigure name="One sandbox, many conversations" text={sceneText} class="pa-figure">
+        <div class="pa-scene" aria-hidden="true">
+            <ul class="bare pa-convos">
+                <li>
+                    <FigureGroup ground="wall" glyph="agents" title="A conversation" name="agent/soft-deletes">
+                        <span class="line pa-note"><span class="mark"><DiagramGlyph name="branch" /></span><span>its own worktree, seen as /work</span></span>
+                        <FigureBox glyph="agents">Runtime subagent</FigureBox>
+                        <span class="pa-note">inside its turn and checkout</span>
+                    </FigureGroup>
+                </li>
+                <li>
+                    <FigureGroup ground="wall" glyph="agents" title="A conversation" name="agent/checkout-stripe">
+                        <span class="line pa-note"><span class="mark"><DiagramGlyph name="branch" /></span><span>its own worktree, seen as /work</span></span>
+                        <FigureGroup ground="lane" glyph="agents" title="Full child agent" name="agent/<child>">
+                            <span class="pa-note">its own worktree, any provider. Its work comes back here.</span>
+                        </FigureGroup>
+                    </FigureGroup>
+                </li>
+                <li>
+                    <FigureGroup ground="wall" glyph="agents" title="A conversation" name="agent/latency-p99">
+                        <span class="line pa-note"><span class="mark"><DiagramGlyph name="branch" /></span><span>its own worktree, seen as /work</span></span>
+                        <span class="line pa-note"><span class="mark"><DiagramGlyph name="message" /></span><span>its own chat and card on the board</span></span>
+                    </FigureGroup>
+                </li>
+            </ul>
+            <div class="pa-wires">
+                <div class="wire-run" data-tone="lit">
+                    <FigureWire axis="y" tone="lit" />
+                    <span class="wire-words">Land: one conversation at a time, once you have read it</span>
+                </div>
+                <div class="wire-run">
+                    <FigureWire axis="y" class="pa-up" />
+                    <span class="wire-words">Each branch is rebased onto the main line before each turn</span>
+                </div>
+            </div>
+            <FigureNode glyph="folder" title="Your files" label="/work, the tree you see" tone="lit" />
+        </div>
+    </DocsFigure>
+
+    <h2 id="isolated">One conversation, one branch</h2>
     <p>
-        On its first turn, the conversation is given one worktree per repo, laid out exactly like your workspace so that monorepo-relative
-        paths, <code>.claude/</code> config resolution and the agent's own habits all work unmodified. Each sits on a branch named{" "}
-        <code>agent/&lt;conversation&gt;</code>.
+        Press <strong>New agent</strong>. On its first turn the conversation gets one git worktree per repository, laid out like your workspace,
+        each on the branch <code>agent/&lt;conversation&gt;</code>. Its turns run in a mount namespace where that worktree is <code>/work</code>,
+        so every path it inherits from a memory, an <code>AGENTS.md</code> or your message still points at its own copy.
     </p>
-    <DocsCodeBlock code={layout} lang="bash" title="One conversation's checkout" />
+    <DocsCodeBlock code={inside} lang="bash" title="Inside an isolated turn" />
+    <ul>
+        <li><strong>Out of your way.</strong> The worktrees live outside your <code>/work</code>, so they never show in your file tree, search or history.</li>
+        <li><strong>Cheap.</strong> Git object stores are shared, so a worktree costs a checkout, not a clone. Installed dependency trees and the daemon's state (transcripts, attachments) are shared too.</li>
+        <li><strong>Fixed at creation.</strong> A repository you clone later does not join a conversation already running.</li>
+        <li><strong>Current.</strong> Before each turn the branch is rebased onto the main line, so a conversation resumed after hours reads today's code. If the rebase would conflict, it is rolled back and the turn runs from where it was.</li>
+    </ul>
+
+    <h3>Conversations without a branch</h3>
     <p>
-        The checkouts live outside <code>/work</code>, so they never show up in your file tree, your search or the workspace history. Object stores are shared, so a worktree costs a checkout rather than a clone. The composition is frozen at creation: a repo you clone later does not join a conversation already running.
+        A chat you restore from the History menu works in the shared <code>/work</code> itself. Its tab reads <strong>New chat</strong>, not New
+        agent. Its edits are your working tree, so there is nothing to land or discard. Use it to work <em>with</em> the agent on what is in front
+        of you. Use an isolated conversation for work you want to read first, or for several agents at once.
     </p>
 
-    <h3>The agent sees its worktree as /work</h3>
-    <p>
-        Every absolute path an agent inherits: from a memory, an <code>AGENTS.md</code>, a message you wrote quoting a file, its own earlier
-        turn: says <code>/work</code>. So the turn runs in its own mount namespace where its worktree <em>is</em> the workspace root:
-    </p>
-    <DocsCodeBlock code={mount} lang="bash" title="Inside an isolated turn" />
-    <p>
-        The agent cannot wander into the shared tree by accident, and nothing has to be remembered or refused. Writing to the main tree is still possible when it needs to compare against main or read a sibling repo. It no longer happens by mistake. Two things are shared rather than copied: daemon state (transcripts, attachments) and the installed dependency trees, without which a worktree could not resolve an import.
-    </p>
-
-    <h3>It is rebased before every turn</h3>
-    <p>
-        A conversation can sit for hours between turns while the main line moves under it, so before a turn starts the daemon rebases the branch onto it. If the rebase would conflict it is rolled back and the turn runs from where it was. This is why a resumed conversation reads today's code instead of writing a delta against a base that no longer exists.
-    </p>
-
-    <h2>When an agent delegates</h2>
-    <p>
-        Parallel agents do not have to be opened by a person. A turn may split its own work into children, and intentic follows two different
-        mechanisms on one roster of subagents:
-    </p>
+    <h2 id="when-an-agent-delegates">Subagents</h2>
+    <p>A turn can split its work across subagents. There are two kinds, and the editor shows both the same way.</p>
     <table>
         <thead>
-            <tr><th>Child</th><th>Execution</th><th>Isolation</th><th>Provider</th></tr>
+            <tr>
+                <th></th>
+                <th id="runtime-subagents">Runtime subagent</th>
+                <th id="full-child-agents-the-meta-harness">Full child agent</th>
+            </tr>
         </thead>
         <tbody>
-            <tr>
-                <td><strong>Runtime subagent</strong></td>
-                <td>Created inside the current harness, such as Claude Code's Agent tool.</td>
-                <td>Part of the parent turn, sharing its working tree.</td>
-                <td>The parent's provider and harness.</td>
-            </tr>
-            <tr>
-                <td><strong>Full child agent</strong></td>
-                <td>Created by intentic's cross-runtime meta-harness.</td>
-                <td>Its own conversation, session, branch and isolated worktree.</td>
-                <td>Any connected provider and harness the parent names.</td>
-            </tr>
+            {
+                kinds.map((row) => (
+                    <tr>
+                        <td><strong>{row.aspect}</strong></td>
+                        <td>{row.runtime}</td>
+                        <td set:html={row.child} />
+                    </tr>
+                ))
+            }
         </tbody>
     </table>
     <p>
-        The mechanism is the only difference. Either way the child is a subagent, and the editor shows it one way: the call that started it
-        becomes its card in the parent's chat, with what it was asked, how it is going, what it has spent and what it reported, kept current
-        after the parent's turn ends. On the board it hangs under the parent's card as a row, whichever way it was started. A full child
-        agent also offers what only a conversation of its own has: its own chat, a branch you can review, and a place on the board. Its
-        code lands the way a runtime subagent's does: a runtime subagent edits the parent's checkout directly, and a full child agent's
-        worktree is cut from the parent's current work and its finished changes go back into the parent's checkout, so the whole family
-        reaches your workspace with the parent's one land. Where a child's changes clash with the parent's own edits, nothing is written.
-        The parent is told which files clash and can bring them in with conflict markers to resolve.
+        Either way, the call that started it becomes a card in the parent's chat: what it was asked, how it is going, what it spent and what it
+        reported. On the board it rides in a tray under the parent's card. A full child agent can also run on a{" "}
+        <a href="/docs/remote-runners/">remote runner</a>. With no machine named, the fleet spreads children across ready runners and falls back
+        to this sandbox.
     </p>
 
-    <h3>Runtime subagents</h3>
-    <p>
-        A runtime-native child stays inside the provider's own agent loop: Claude Code's Agent tool, Codex's multi-agent tools, and the
-        task tools of OpenCode and Cursor. The daemon follows each one through what its runtime reports (Claude Code's task events, the
-        thread Codex opens for it, the session OpenCode opens for it, Cursor's task updates), nests its thinking and tool calls under the
-        call that started it, and ends it with the parent's turn if the runtime never did. This is the lightest way to research or divide
-        a task when every child should work in the same checkout.
-    </p>
-
-    <h3>Full child agents: the meta-harness</h3>
-    <p>
-        The meta-harness sits above vendor runtimes. A Claude turn can start Cursor, a Codex turn can start Claude, and a shell-capable ACP
-        agent can start either, because the child enters through the daemon's ordinary conversation engine rather than through the parent's
-        SDK. It is watchable from another window, stoppable like any agent, independently reviewable, and allowed to outlive the turn that
-        started it.
-    </p>
-    <p>
-        Claude Code receives <strong>spawn</strong> and <strong>wait</strong> as agent tools, Cursor receives equivalent custom tools, and
-        every runtime with a shell receives the same service through the <code>agents</code> command:
-    </p>
-    <DocsCodeBlock code={childCli} lang="bash" title="One service, available from every harness" />
-    <p>
-        A child sees none of the parent's chat, so its task must carry the paths, requirements and constraints it needs. Spawn returns as soon
-        as the child is running. Wait sleeps until a child needs input or finishes instead of making the parent poll, and hands the turn back
-        early when something is said into it, so a message from you does not sit behind a half-hour wait. It returns the child's whole closing
-        report, not only the head its row shows, and a report the parent already heard is not handed over a second time. Send steers a live child or starts a
-        follow-up turn on a settled one, continuing that child's session. A follow-up that meets a turn somebody else started on the child (you
-        writing in its chat, a land conflict) runs once that turn ends.
-    </p>
-    <p>
-        A child's report, and the answer wait gives when it finishes, say where its work went: into the parent's checkout already, or held on
-        the child's branch because it clashed with the parent's own edits, which <code>merge</code> brings in with conflict markers. The parent
-        sequences its next step on that instead of polling.
-    </p>
-    <p>
-        <strong>A spawn names its provider and its model.</strong> Neither is optional and nothing is chosen for you: a child is a whole agent
-        session against a real allowance, started by a model rather than by you, and one parent can start twenty of them in a turn. Providers
-        answers what that spawn may name: every connected provider, its models, and how much allowance each still has, with the ones whose
-        every account is at its cap left out, so what it lists is what can actually run. Each figure names the account it was read from and
-        how old that reading is, a reading the sandbox can no longer refresh is marked stale, and a provider that just refused a turn with
-        "try again at …" is listed as spent until then, whatever its usage page still says.
-    </p>
-
-    <h3>Supervision stays above the tree</h3>
-    <p>
-        <strong>Sandbox → Agent → Subagents</strong> sets three ceilings: children running at once, child turns per parent, and spawn depth.
-        Native runtimes receive those limits through their harness. For full child agents the daemon enforces them at the spawn door rather
-        than writing them into a prompt, so a child that can spawn another child cannot route around them. Role and action rules decide
-        which conversations receive the spawn doors at all.
-    </p>
-    <p>
-        A parent may answer a child's factual question. It may not approve the child's permission request or plan: those cards remain yours,
-        because letting a model approve its own held action through another model would erase the approval boundary. The same guard that
-        protects other agent actions can hold delegation after a turn has consumed untrusted outside content unless you explicitly allow it.
-        A held start shows you the child before you answer: its task, model, effort, account and machine. The model line opens the same
-        picker as Fix with agent, so you can move the child to another model, account or effort, and it starts on your pick. The parent is
-        told what you changed.
-    </p>
-    <p>
-        A held move does not stop the parent. It comes back at once as held, and the parent carries on: a held start waits on its card as a
-        child, and a held message goes once you allow it. <strong>Allow for the rest of this turn</strong> lets every later move on that
-        provider through without asking again, until the parent's turn ends. The parent is told why the move was held, a rule of yours or the
-        outside content its turn took in, and that the card lasts as long as its turn. If you decline, or the turn ends before you answer, the
-        move never runs, and a parent still in its turn is told. An unanswered card is not a refusal, so the parent may ask again later.
-    </p>
-    <p>
-        When the sandbox will re-run a child's failed turn by itself, after its allowance reopens or when it stopped short, the child is{" "}
-        <strong>paused</strong>, not failed: wait reports it as paused with when the re-run comes, and the parent is told again when it starts
-        if its turn is live, so it does not hand the same task to another agent meanwhile. A parent that would rather do the work another way
-        cancels the child first, which drops the booked re-run. A pause whose re-run never comes ends as failed. Child turns are journalled
-        like any turn the sandbox starts, so a child working through a container restart picks up again and still reports to its parent.
-    </p>
-    <p>
-        Full children can also run on <a href="/docs/remote-runners/">remote runners</a>. When no machine is named, the fleet scheduler spreads
-        them across ready capacity and falls back to this sandbox when every runner is busy.
-    </p>
+    <h3>Limits, and what stays yours</h3>
+    <ul>
+        <li><strong>Fixed bounds.</strong> 20 subagents at once per conversation (one more waits for a sibling to end), 200 in all, and 3 levels deep. They bound an engine's own subagents too.</li>
+        <li><strong>Room first.</strong> A spawn starts only where an account has allowance, leaving 10 points in 100 of each window for your own chats, and once the sandbox has memory for it. It waits, pending, up to six hours.</li>
+        <li><strong>Your cards stay yours.</strong> A parent may answer a child's question. A child's permission or plan card waits for you.</li>
+        <li>
+            <strong>After outside content.</strong> Once the parent's turn has read outside content, the guardrail <em>Another agent, after outside
+            content</em> decides (Comfort allows, Secure asks). The <strong>Start a subagent?</strong> card shows the task, model, account and
+            machine, and <strong>Change run</strong> moves it to another model first. The parent carries on meanwhile.
+        </li>
+        <li><strong>Paused, not failed.</strong> When the sandbox will run a child's turn again by itself, after its allowance reopens or when it stopped short, the child reads <em>paused</em>.</li>
+        <li><strong>Same role.</strong> A subagent wears its parent's <a href="/docs/roles/">role</a>, whatever the spawn asked for. A role whose access lacks the Subagents shelf gets neither kind.</li>
+        <li><strong>Stop them all.</strong> <strong>Stop everything</strong>, in a card's menu, stops its turn, its fan-outs and every agent below it.</li>
+    </ul>
 
     <h2>The board</h2>
     <p>
-        <strong>Agents</strong> is a kanban of every conversation, attention leftmost because the board's whole job is to tell you where you
-        are needed.
+        <strong>Agents</strong> is a board of every conversation in this sandbox, Attention leftmost. Filter by <strong>Everyone</strong>,{" "}
+        <strong>Mine</strong> or one person, or search with <strong>Filter by your messages or id…</strong>, which matches titles and messages.
     </p>
     <DocsShot shot={board} />
     <table>
@@ -220,30 +212,71 @@ const lanes = [
         </tbody>
     </table>
     <p>
-        The lanes are projections of what each agent is actually doing, not a status you set. So dragging a card doesn't assign a lane, it
-        runs the action that would cause one. Dropping onto <strong>Finished</strong> lands a card that is ready, stops one that is running, or opens conflict resolution on one that is stuck. A drop with no action behind it is refused and the card springs back: there is no way to make an agent "be running" without sending it a message. A discard zone appears while a card is in flight.
+        A lane is what the agent is doing, not a status you set. Dragging a card runs the action that would move it: dropped on{" "}
+        <strong>Finished</strong>, a ready card lands, a running one stops, and a stuck one opens its conflict. A drop with no action behind it
+        springs back. Finished cards are archived after 3 days (<a href="/docs/review/#finishing-with-an-agent">Finishing with an agent</a>).
     </p>
 
-    <h2 id="reviewing-and-landing">Reviewing and landing</h2>
-    <p>Reading an agent's diff, landing it, conflicts and archiving: <a href="/docs/review/">Review &amp; land</a>.</p>
-
-    <h2>Conversations that aren't isolated</h2>
-    <p>
-        Not every conversation wants a branch. A chat you restore from the History menu runs on the shared <code>/work</code> tree, in the tree you are looking at: its tab reads "New chat" rather than "New agent". These have no branch, so there is nothing to land or discard. Their edits are your working tree, as an agent in a terminal would work.
-    </p>
-    <p>
-        Reach for isolation when you want work you can review before it touches anything, or when you want more than one agent going at once.
-        Reach for the shared tree when you are working <em>with</em> the agent on what is in front of you.
-    </p>
+    <h2>For agents</h2>
+    <DocsCodeBlock code={cli} lang="bash" title="The agents command" />
+    <ul>
+        <li><code>--provider</code> and <code>--model</code> are required on a spawn: a subagent spends a real allowance, so nothing is chosen for you. <code>agents providers</code> lists what can run.</li>
+        <li>A subagent sees none of the parent's chat. Its task carries every path, requirement and constraint. The sandbox adds its own note on where its work lands and how to report.</li>
+        <li><code>wait</code> returns the whole report and where the work went: into your checkout, or held on its branch for <code>merge</code>.</li>
+        <li><code>agents ls --touching &lt;path&gt;</code> names the conversations changing a file and not yet landed: who else is changing what you are about to change.</li>
+        <li><code>--after &lt;id&gt;,&lt;id&gt;</code> starts a subagent once those have finished and their work is in your checkout.</li>
+        <li><code>cancel</code> a subagent before handing its task to another agent, so the first one never resumes.</li>
+    </ul>
 
     <DocsRelated
         links={[
             { href: "/docs/review/", title: "Review & land", why: "reading one agent's work, landing it, and what happens on a conflict." },
-            { href: "/docs/guardrails/", title: "Guardrails & approvals", why: "what a fleet of agents may do while nobody watches." },
-            { href: "/docs/automations/", title: "Automations, workflows & loops", why: "agents that start themselves, and multi-step runs." },
-            { href: "/docs/remote-runners/", title: "Remote runners", why: "placing isolated conversations and child agents on another machine." },
-            { href: "/docs/models/", title: "Your AI plan & models", why: "the provider and harness a full child may choose independently." },
-            { href: "/guides/run-multiple-coding-agents-in-parallel/", title: "Guide: running agents in parallel", why: "the same problem without assuming intentic, worktrees and containers weighed against each other." },
+            { href: "/docs/models/", title: "Models & AI plans", why: "the providers and engines a full child agent can name." },
+            { href: "/docs/roles/", title: "Roles", why: "the accounts, folder and access a conversation and its subagents work under." },
+            { href: "/docs/automations/", title: "Automations", why: "agents that start themselves, and loops that run to the end." },
+            { href: "/docs/remote-runners/", title: "Remote runners", why: "placing conversations and child agents on another machine." },
         ]}
     />
 </DocsLayout>
+
+<style>
+    .pa-figure {
+        margin-block: 1.25rem 1.5rem;
+    }
+    .pa-scene {
+        display: flex;
+        flex-direction: column;
+    }
+    .pa-convos {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+        gap: 0.625rem;
+    }
+    .pa-convos > li {
+        display: flex;
+    }
+    .pa-convos :global(.figure-group) {
+        flex: 1;
+        align-items: flex-start;
+    }
+    .pa-convos :global(.figure-group .figure-group) {
+        align-self: stretch;
+    }
+    .pa-note {
+        font-size: var(--text-xs);
+        line-height: var(--text-xs--line-height);
+        color: var(--color-muted);
+    }
+    .pa-wires {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+        column-gap: 1.5rem;
+    }
+    .pa-wires > .wire-run {
+        padding-inline-start: 1.5rem;
+    }
+    /* The rebase runs the other way: from the main line up into each branch. */
+    .pa-wires :global(.pa-up) {
+        transform: scaleY(-1);
+    }
+</style>

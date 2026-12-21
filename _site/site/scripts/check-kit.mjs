@@ -164,7 +164,7 @@ try {
     assert.match(boxes, /<figcaption class="sr-only"/u, "The four boxes lost their text alternative");
     // The docs pages drawn scene by scene: every picture renders, named, and none of the drawing it replaced is left.
     for (const [path, pictures] of [
-        ["/docs/between-sandboxes/", 7],
+        ["/docs/between-sandboxes/", 8],
         ["/docs/network/", 23],
     ]) {
         const page = await render(path);

@@ -1,4 +1,4 @@
-// The words of the camp drawing on /docs/big-picture/ ("How it fits together"): one machine, the sandboxes on it, the
+// The words of the camp drawing on /docs/ ("How intentic works", One machine, up close): one machine, the sandboxes on it, the
 // roles that scope a turn and the projects agents are put on. `WorksiteFigure.astro` draws them, and the page reads the
 // machine's and the sandbox's definitions from here too, so this file is the only place the four are worded.
 //
@@ -45,7 +45,7 @@ export const worksiteScene: WorksiteScene = {
             literal:
                 "One workspace, kept for one project or one part of your life: its repositories, tools, keys, connections and agents, in a Docker container that keeps running after you close the screen. Two sandboxes share no files and no keys, and a sandbox reaches only what you connected to it.",
             href: "/docs/architecture/",
-            page: "Architecture & security",
+            page: "Security model",
         },
         {
             id: "role",
@@ -53,8 +53,8 @@ export const worksiteScene: WorksiteScene = {
             drawnAs: "the board in each bay",
             literal:
                 "A card you write for one kind of work: which accounts a conversation on it signs in as, which folder it opens in, which repositories it carries, what it is told and which models it runs on. An account the card does not name is not in the turn at all. Which tools and folders the turn may touch is set in access, not on the card.",
-            href: "/docs/autonomous-employees/#another-sandbox-or-another-role",
-            page: "Another sandbox, or another role?",
+            href: "/docs/roles/",
+            page: "Roles",
         },
         {
             id: "project",

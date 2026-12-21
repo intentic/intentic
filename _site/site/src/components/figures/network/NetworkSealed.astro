@@ -22,10 +22,10 @@ const holders = network.hero.holders.slice(0, 2);
                     {
                         sealed.steps.map((step, index) => (
                             <li class="nl-step">
-                                <span class="nl-n">{index + 1}</span>
+                                <span class="nl-n" aria-hidden="true">{index + 1}</span>
                                 <span class="nl-step-words">
                                     <span class="nl-step-name">{step.name}</span>
-                                    <span class="nl-sub">{step.line}</span>
+                                    <span class="nl-sub">{step.line}</span>{" "}
                                     {"how" in step && <code class="nl-how">{step.how}</code>}
                                 </span>
                             </li>

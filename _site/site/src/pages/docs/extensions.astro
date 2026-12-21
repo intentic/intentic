@@ -1,216 +1,254 @@
 ---
 import DocsLayout from "../../components/docs/DocsLayout.astro";
 import DocsRelated from "../../components/docs/DocsRelated.astro";
+import DiagramGlyph from "../../components/figures/DiagramGlyph.astro";
+import DocsFigure from "../../components/figures/DocsFigure.astro";
+import FigureNode from "../../components/figures/FigureNode.astro";
+import FigureWire from "../../components/figures/FigureWire.astro";
+import type { DiagramGlyphName } from "../../lib/diagram-glyphs";
 
-/* THE INSTALLER'S HALF of the extension lifecycle: discover and install, and a page that did not exist. */
+/* THE INSTALLER'S HALF of an extension's life: find, read, install, update, remove. The editor's Sandbox ▸ Extensions
+   (features/sandbox/extensions/, words in en.json sandbox.sandboxExtensions.*, extensionRow.*, extensionUpdatePolicy.*,
+   extensionRemoveDialog.*) and the sandbox's update loop (_sandbox/sandbox/src/extensions/extension-updates.ts, its
+   policy extension-update-policy.ts: automatic unless the owner says otherwise). Publishing is the Build shelf's. */
 
-const contributions = [
-    { line: `Adds a tile to your rail`, means: `A screen of its own, in the left-hand strip, alongside the built-in ones.` },
-    { line: `Reads your workspace logs`, means: `A specific daemon route it may call. Anything not on the list is refused at runtime.` },
-    { line: `Runs a background process`, means: `Something that keeps running while the sandbox does, supervised and restartable.` },
-    { line: `Puts a tool on your agent's PATH`, means: `A command the agent can run in its shell, the same way it runs git.` },
-    { line: `Adds a connector`, means: `A card in your Capabilities catalog, with its own config form and credential.` },
-    { line: `Bakes layers into your image`, means: `Real packages installed in the sandbox, applied when you rebuild the environment.` },
+// The lifecycle, one node a stage (the figure).
+const stages: { glyph: DiagramGlyphName; title: string; note: string }[] = [
+    { glyph: "search", title: "Find", note: "Browse, From git or your workspace" },
+    { glyph: "eye", title: "Read", note: "one line per power it asks for" },
+    { glyph: "download", title: "Install", note: "pinned to one commit" },
+    { glyph: "update", title: "Update", note: "by itself, unless it asks for more" },
+    { glyph: "minus", title: "Off or remove", note: "off unwires it, remove deletes its data" },
 ];
 
-const policies = [
-    {
-        policy: `Notify`,
-        what: `The badge waits for you. Nothing changes until you click.`,
-        who: `The default, and the right setting for anything touching real credentials.`,
-    },
-    {
-        policy: `Agent-prepared`,
-        what: `Your own agent reads the diff between the two commits the moment a release is listed.`,
-        who: `Deciding then means opening a finished review instead of starting one.`,
-    },
-    {
-        policy: `Auto`,
-        what: `Applied unattended, but only when four things hold at once, and it reverts itself when they stop.`,
-        who: `Extensions you'd rather not think about, from listings somebody has actually read.`,
-    },
+// What an extension can add, in the words its row and install dialog use (extensionFacets).
+const powers = [
+    { adds: "A rail tile, a sandbox tab, a workspace panel, a file viewer", means: "Screens of its own in the editor." },
+    { adds: "Offers a connection", means: "A card on Connections, with its own form and credential." },
+    { adds: "Agent CLI", means: "Commands on the agent's PATH, from the next turn." },
+    { adds: "Comes with instructions", means: "Skills, subagents, hooks and MCP servers, loaded each turn." },
+    { adds: "Background service", means: "A process that runs while the sandbox does, supervised and restartable." },
+    { adds: "Image layer", means: "Packages in the sandbox image, applied at the next environment rebuild." },
+    { adds: "Sandbox access", means: "The sandbox API routes it may call, each marked Reads or Changes. Anything else is refused." },
 ];
+
+// Where an extension comes from.
+const sources = [
+    { from: "Built into the sandbox image", how: "Already there: Activity, Automations, the file viewers, the Discord, Slack, Telegram and WhatsApp gateways and more. They update with the sandbox and cannot be removed." },
+    { from: "The registry", how: '<strong>Sandbox ▸ Extensions ▸ Browse</strong>, or the <a href="/extensions/">extensions gallery</a>. Install in a click.' },
+    { from: "A git repository", how: "<strong>From git</strong> on the Installed tab: an intentic extension or a Claude plugin, including one published nowhere." },
+    { from: "Your workspace", how: "A folder under <code>.intentic/config/workspace-extensions/</code>, run from where it sits. Nothing to install." },
+];
+
+const figureText =
+    "An extension's life in five steps. Find it: Browse the registry, paste a git repository into From git, or write one in your workspace. " +
+    "Read what it asks for: the install dialog shows one line per power. Install it: it is pinned to one exact commit. " +
+    "Update: a release with the same powers installs by itself, and one that asks for more waits for you. " +
+    "Switch it off, which unwires everything it added, or remove it, which also deletes its settings and secrets.";
 ---
 
 <DocsLayout
     pageId="extensions"
     heading="Extensions"
-    lead="Most of what your sandbox can do arrives as an extension: including the parts that shipped with it. This is how to find one, read what it may touch before you say yes, and stay in control of it afterwards."
+    lead="An extension adds views, connections, agent tools, skills and background jobs to a sandbox, as one package with one switch. Much of intentic itself ships as extensions."
 >
-    <h2>What you're installing</h2>
-    <p>
-        An extension is one package that can add several kinds of thing at once: a screen in your rail, a connector card in your
-        capabilities, a command-line tool for the agent, a background process, or all of them together. They belong together because you install a{" "}
-        <em>product</em> ("deployments", "knowledge", "Reddit research"), not a skill here and a view there, so it is one identity, one trust
-        decision, and one switch that unwires all of it.
-    </p>
-    <p>
-        Most of the product you already use is extensions: over twenty ship in every sandbox. Activity, Automations, Pipelines, the file viewers, the commit graph, the Discord, Slack, Telegram, WhatsApp and IMAP gateways, Google Workspace, the connector catalog. Others, such as Knowledge and Deployments, install from the registry. All are built against the same public interface a third-party one uses, so there is no privileged internal path and a third-party extension can be as good as a built-in.
-    </p>
+    <Fragment slot="gist">
+        <li><strong>One page.</strong> <strong>Sandbox ▸ Extensions</strong>: <strong>Installed</strong> with a switch on each, <strong>Browse</strong> for the registry, <strong>From git</strong> for a repository.</li>
+        <li><strong>Read before you approve.</strong> The install dialog lists every power the extension asks for. The sandbox refuses what it did not declare.</li>
+        <li><strong>Pinned to a commit.</strong> An install from the registry or git runs one exact commit, never a moving branch.</li>
+        <li><strong>Updates install themselves by default.</strong> A release with no new powers installs, is watched for a minute and is put back if it breaks. One that asks for more waits for you.</li>
+        <li><strong>Not a sandbox of its own.</strong> Its UI runs in the editor and its backend beside the sandbox. Install what you would trust as an editor plugin.</li>
+    </Fragment>
 
-    <h2>Where they come from</h2>
-    <ul>
-        <li>
-            <strong>Already there.</strong> First-party extensions ship inside the image. You can switch them off; you can't remove them, and
-            they don't need installing.
-        </li>
-        <li>
-            <strong>The gallery.</strong> The <a href="/extensions/">extensions page</a> lists everything published to the official registry,
-            and the same list is browsable inside the app at <strong>Sandbox → Extensions → Browse</strong>. One click installs from there.
-        </li>
-        <li>
-            <strong>A repo URL.</strong> No registry required. Paste a git URL into <strong>From git</strong> on the Installed tab and it
-            installs, which is how a company runs internal extensions that are published nowhere.
-        </li>
-        <li>
-            <strong>Your own workspace.</strong> A directory you (or your agent) wrote under <code>.intentic/config/workspace-extensions/</code> runs
-            straight from where it sits. No clone, no install, no publishing. <a href="/docs/build/#ask-your-agent">What you can build</a> shows
-            how to have your agent write one.
-        </li>
-    </ul>
-    <p>
-        All four land in the same list on <strong>Sandbox → Extensions</strong>, with one on/off switch each. So "what is running in here" is
-        one screen regardless of how any of it arrived.
-    </p>
+    <DocsFigure name="An extension's life" text={figureText} class="ex-figure">
+        <ol class="bare ex-flow">
+            {
+                stages.map((stage, index) => (
+                    <>
+                        {index > 0 && <FigureWire />}
+                        <li class="ex-stage">
+                            <FigureNode glyph={stage.glyph} title={stage.title} tone={index === 1 ? "lit" : "default"}>
+                                <span class="ex-note">{stage.note}</span>
+                            </FigureNode>
+                        </li>
+                    </>
+                ))
+            }
+        </ol>
+    </DocsFigure>
 
-    <h2>What the install dialog is telling you</h2>
-    <p>
-        An enabled extension is not isolated: its UI code runs in the editor's origin in each member's browser, and its backend runs beside
-        the daemon in the sandbox. Approving or landing an extension means trusting its code in those environments. The install makes its
-        declared host integrations legible{" "}
-        <em>before</em> approval. The dialog is the extension's manifest rendered as plain English: one line per thing it declared, with the
-        exact daemon routes it may call through the extension API spelled out underneath:
-    </p>
+    <h2>Find one</h2>
     <table>
         <thead>
-            <tr><th>A line like this</th><th>Means</th></tr>
-        </thead>
-        <tbody>
-            {contributions.map((row) => (<tr><td>{row.line}</td><td>{row.means}</td></tr>))}
-        </tbody>
-    </table>
-    <p>The host enforces those declarations, and the three sentences worth remembering are:</p>
-    <ul>
-        <li>An extension that declared no routes <strong>cannot call the daemon through the extension API</strong>.</li>
-        <li>An extension that declared no badge <strong>cannot interrupt you</strong> from a screen you aren't looking at.</li>
-        <li>An extension that registers a view its manifest never declared is <strong>refused at runtime</strong>, not warned about.</li>
-    </ul>
-    <p>
-        The extension API injects transport authorization, and a secret setting reads back as "still set" rather than its value. Those controls describe declared access; they do not confine extension code. A browser bundle shares the app's JavaScript realm and can reach its DOM, storage and network APIs, and process code runs on the sandbox machine.
-    </p>
-
-    <h2>Workspace extensions and landing</h2>
-    <p>
-        Importing a sandbox definition leaves workspace extensions switched off. When the owner or a maintainer presses{" "}
-        <strong>Land</strong>, the extensions under <code>.intentic/config/workspace-extensions/</code> that the work touched turn on, as long
-        as the copy in the workspace still asks for the powers the landed one did. The review lists what landing will turn on, and the
-        conversation's Activity records what turned on and which powers it gained. Work that lands by itself under a landing rule, a
-        member landing their own home conversation, and a land asked for by a control token or a panel turn nothing on: the extensions
-        they carry wait for <strong>Approve</strong> under <strong>Sandbox → Extensions</strong>, and the Activity says so. An extension
-        written directly into the workspace, or edited there since to ask for more, waits for approval too.
-    </p>
-
-    <h3>You approve a commit, not a project</h3>
-    <p>
-        Installing from anywhere but your own workspace pins a full 40-character commit sha, never a branch. You pick a release or a branch and the app resolves it to the commit it points at right then; from that moment the code you read about is the code that runs, and if the author force-pushes tomorrow nothing on your machine changes. An update is always an explicit, visible act.
-    </p>
-    <p>
-        Your own workspace extensions are pinned to nothing, for the same reason your own repositories aren't: there is no upstream that could
-        change them behind your back, only files you can read.
-    </p>
-
-    <h2>Reading a listing before you install</h2>
-    <p>
-        Every listing carries one word about how much anybody has actually checked it, and the difference between them matters more than any
-        other signal on the card:
-    </p>
-    <ul>
-        <li><strong>Listed</strong>: in the official registry, the exact source passed the deterministic scan and adversarial agent audit. No human source review is claimed.</li>
-        <li><strong>Verified</strong>: somebody read the source at that exact commit. A newer commit is unverified again until re-read.</li>
-        <li><strong>Blocked</strong>: known-malicious or known-broken, with the reason recorded for installed-extension advisories.</li>
-    </ul>
-    <p>
-        A separate <strong>✓ loads</strong> mark means a nightly job re-checked the pinned commit and it would install. That is evidence, not endorsement: "it loads" and "somebody read it" are different claims, and the gallery keeps them apart. Stars are the source repo's stars.
-    </p>
-    <p>
-        <a href="/docs/build/verify/">Verification &amp; trust</a> is precise about what each of those words guarantees, and what none of them do. The short version: installing an extension is trusting its author, like installing an editor plugin. Source-bound automated review and a declaration of host access reduce risk; they do not isolate extension code from the app or sandbox.
-    </p>
-
-    <h2>Living with one</h2>
-    <p>
-        <strong>Sandbox → Extensions</strong> is the whole management surface. Each row has a switch, and switching one off unwires it everywhere at once: no view, no command, no PATH entry, no connector card, no environment variable, no background process. Nothing is left half-connected, so "turn it off and see" is a reasonable first move.
-    </p>
-    <p>
-        The daemon stores settings, secrets and requested environment variables under the
-        extension's identity rather than inside its checkout. They survive an update, a revert, and even a remove followed by a re-add.
-    </p>
-
-    <h2>Updates</h2>
-    <p>
-        Because what you installed is a commit and a listing carries one, "there's a newer version" is a comparison your sandbox makes itself: daily, and whenever the Extensions tab is open. A newer pinned commit badges the row. What happens when you click depends on one thing: whether the new version wants more than the old one:
-    </p>
-    <ul>
-        <li>
-            <strong>Same powers, new code</strong>: one click. The new version is cloned into staging and validated first, the outgoing processes are stopped, and the swap happens only if the new one is sound. A broken release cannot replace a working install.
-        </li>
-        <li>
-            <strong>It wants more than before.</strong> A new route, process, PATH entry or badge means the update{" "}
-            <strong>asks again</strong>. The dialog computes the difference and states every addition as a plain sentence, and approval never transfers to powers you did not approve. You can also ask your own agent to read the code diff first.
-        </li>
-    </ul>
-    <p>
-        After a swap the daemon watches for a minute that what the new version declared actually came up. The version it replaced is kept one
-        back, so <strong>revert is one click</strong>: after a failed health check, or because the update made things worse.
-    </p>
-
-    <h3>Nothing updates itself unless you say so</h3>
-    <p>
-        Silently changing the code that runs against your repos and credentials is not a convenience. So nothing moves without you by default, and you raise individual extensions up a ladder as you come to trust them:
-    </p>
-    <table>
-        <thead>
-            <tr><th>Policy</th><th>What it does</th><th>When it fits</th></tr>
+            <tr><th>From</th><th>How</th></tr>
         </thead>
         <tbody>
             {
-                policies.map((row) => (
+                sources.map((row) => (
                     <tr>
-                        <td><strong>{row.policy}</strong></td>
-                        <td>{row.what}</td>
-                        <td>{row.who}</td>
+                        <td><strong>{row.from}</strong></td>
+                        <td set:html={row.how} />
                     </tr>
                 ))
             }
         </tbody>
     </table>
+    <p>All of them land in one list on the <strong>Installed</strong> tab, so what runs in a sandbox is one screen however it arrived.</p>
+
+    <h3>Read a listing</h3>
+    <ul>
+        <li><strong>Listed</strong>: in the official registry, its exact source passed the automated scan and an agent's audit. No person read it.</li>
+        <li><strong>Verified</strong>: a person read the source at that commit. A newer commit is unverified until read again.</li>
+        <li><strong>Blocked</strong>: known to be malicious or broken, with the reason recorded.</li>
+        <li><strong>✓ loads</strong>: a nightly job installed the pinned commit. Evidence that it works, not that anyone read it.</li>
+    </ul>
+    <p><a href="/docs/build/verify/">Verification & trust</a> says exactly what each word guarantees.</p>
+
+    <h2>Read what it may touch</h2>
+    <p>Before you approve, the install dialog renders the extension's manifest as plain lines, one per power:</p>
+    <table>
+        <thead>
+            <tr><th>It adds</th><th>Means</th></tr>
+        </thead>
+        <tbody>
+            {
+                powers.map((row) => (
+                    <tr>
+                        <td><strong>{row.adds}</strong></td>
+                        <td>{row.means}</td>
+                    </tr>
+                ))
+            }
+        </tbody>
+    </table>
+    <ul>
+        <li>An extension that declared no routes cannot call the sandbox through the extension API.</li>
+        <li>A view its manifest never declared is refused when it loads.</li>
+        <li>A secret setting reads back as set, never as its value.</li>
+        <li>Its row keeps counting the calls it makes to each route, so <strong>Sandbox access</strong> shows what it uses as well as what it may.</li>
+    </ul>
     <p>
-        The four conditions for <strong>Auto</strong>, all required together: the listing is human-verified, the powers didn't grow, validation
-        passes, and the health watch keeps passing afterwards. Any one of them failing stops the update, or undoes it.
+        Those controls describe its reach. They do not confine its code: a browser bundle shares the editor's JavaScript, and a process runs on the sandbox
+        machine.
     </p>
 
-    <h3>When a listing is withdrawn</h3>
+    <h2>Install</h2>
+    <ol>
+        <li>Open <strong>Sandbox ▸ Extensions ▸ Browse</strong> and pick one, or paste a repository URL into <strong>From git</strong> on the Installed tab.</li>
+        <li>Pick a release or a branch. It resolves to the commit it points at now, and the install pins that commit.</li>
+        <li>Read the dialog, then approve. Its connection cards appear on Connections, and its agent tools and skills from the next turn.</li>
+    </ol>
+
+    <h3>Workspace extensions</h3>
     <p>
-        The same daily comparison protects existing installs as well as people browsing. A listing marked{" "}
-        <strong>blocked</strong> raises an advisory on your installed row carrying the registry's recorded reason, and by default the extension
-        is <strong>switched off</strong>. That is the one thing that happens without asking you, because disabling runs no new code and reverses
-        with a click.
+        One under <code>.intentic/config/workspace-extensions/</code> is pinned to nothing: it is files you can read. When the owner or a maintainer presses <strong>Land</strong>, the workspace extensions that work touched turn on, if they ask for no more than the landed copy did. The review lists what
+        landing turns on.
     </p>
+    <ul>
+        <li>Work that lands by itself under a landing rule, a member landing their own conversation, or a land asked for by a token turns nothing on. Those wait for <strong>Approve</strong>.</li>
+        <li>So does one written straight into the workspace, or edited there to ask for more. They are listed under <strong>Waiting for your approval</strong>.</li>
+        <li>One that declares a route on the sandbox's API waits for <strong>Approve</strong> even under Comfort.</li>
+        <li>Importing a sandbox definition leaves its workspace extensions off.</li>
+    </ul>
+
+    <h2>Updates</h2>
     <p>
-        The mirror case: a release flagged as a <strong>security fix</strong> promotes its update badge from ambient to loud. There the version
-        you already have is the dangerous one, so waiting is the risky choice rather than the safe one.
+        The sandbox checks its registry every six hours, and when you open Extensions after that (<strong>Check now</strong> does it at once). What happens
+        to a newer commit is <strong>Update automatically</strong>, over the lists, which starts on:
+    </p>
+    <table>
+        <thead>
+            <tr><th>The new release</th><th>Update automatically on</th><th>Off</th></tr>
+        </thead>
+        <tbody>
+            <tr><td>Same powers, fits this sandbox's version</td><td>Installs by itself, watched for a minute, put back if it breaks</td><td>Badges the row and waits</td></tr>
+            <tr><td>Asks for more powers, or a newer app</td><td>Waits for you, with the reason on its row</td><td>Waits for you</td></tr>
+            <tr><td>A security fix</td><td>As above, with a loud badge</td><td>A loud badge: the version you have is the risky one</td></tr>
+        </tbody>
+    </table>
+    <ul>
+        <li>An update that asks for more lists every new power as a sentence. Approval never carries over to powers you did not approve.</li>
+        <li>A new version is staged and checked before the old one stops, so a broken release cannot replace a working install.</li>
+        <li>The previous version is kept: <strong>Revert to</strong> it is one press.</li>
+        <li>
+            On the Advanced side, each extension's <strong>Updates</strong> can follow the setting for all or answer for itself: <strong>Notify</strong>, <strong>Agent-prepared</strong> (an agent reads the diff the moment a release is listed) or <strong>Auto</strong>.
+        </li>
+        <li>An extension built into the image updates with the sandbox.</li>
+    </ul>
+
+    <h3>When a listing is blocked</h3>
+    <p>
+        A blocked listing raises an advisory on your row with the registry's reason, and <strong>Switch off if flagged</strong>, on by default, switches the
+        extension off. That is the one change made without asking, since switching off runs no new code and one press undoes it.
     </p>
 
-    <h2>What it costs</h2>
-    <p>
-        Nothing. Publishing and installing are free, no cut is taken, and nothing about an extension is metered or telemetered. To list a workspace
-        extension in the gallery, see <a href="/docs/build/publish/">Publish &amp; registries</a>.
-    </p>
+    <h2>Switch off or remove</h2>
+    <ul>
+        <li>The switch on its row unwires everything at once: views, commands, PATH entries, connection cards, variables, processes. Its connections keep their config but leave Connections.</li>
+        <li>Its settings and secrets are stored under the extension's name, outside its code, so they survive an update and a revert.</li>
+        <li>
+            <strong>Remove…</strong> lists what goes before you confirm: its settings and stored credentials (deleted for good), its connections, background
+            services, and which automations stop firing.
+        </li>
+        <li>Its skills, hooks, MCP servers and CLIs leave the agent from the next turn. What it added to the image goes at the next environment rebuild.</li>
+    </ul>
+
+    <h2>For agents</h2>
+    <ul>
+        <li><code>extension list</code>: installed extensions, their pinned commits and where each runs from.</li>
+        <li>To change one, edit its source checkout under <code>/work/extensions/&lt;name&gt;</code>, never the installed copy, then <code>extension dev &lt;name&gt;</code>. <code>extension reload &lt;name&gt;</code> after a rebuild, <code>extension dev &lt;name&gt; --off</code> to go back.</li>
+        <li>Pushing to an extension's repository publishes it: ask first.</li>
+    </ul>
 
     <DocsRelated
         links={[
-            { href: "/docs/capabilities/", title: "Connections", why: "many extensions arrive as a connector card; this is what a connector actually gives the agent." },
-            { href: "/docs/build/", title: "What you can build", why: "build one yourself, or have your agent write one into your workspace." },
-            { href: "/docs/troubleshooting/", title: "Troubleshooting", why: "an extension that installed but went quiet, and how to tell which half broke." },
+            { href: "/docs/build/", title: "What you can build", why: "write an extension, or have your agent write one into your workspace." },
+            { href: "/docs/build/publish/", title: "Publish & registries", why: "list yours in the gallery, or run a registry of your own." },
+            { href: "/docs/build/verify/", title: "Verification & trust", why: "what Listed, Verified and Blocked each guarantee." },
+            { href: "/docs/capabilities/", title: "Connections", why: "what a connection card an extension adds gives the agent." },
+            { href: "/docs/guardrails/", title: "Guardrails & asks", why: "when an extension's powers wait for your yes." },
         ]}
     />
 </DocsLayout>
+
+<style>
+    .ex-figure {
+        margin-block: 1.25rem 1.5rem;
+    }
+    /* Five stages across a wide column, the wires short so the width goes to the words; down a narrow one. */
+    .ex-flow {
+        display: flex;
+        align-items: stretch;
+    }
+    .ex-stage {
+        display: flex;
+        flex: 1 1 0;
+        min-width: 0;
+    }
+    .ex-stage > :global(.diagram-node) {
+        --node-direction: column;
+        --node-gap: 0.4rem;
+        --node-pad: 0.75rem;
+        --node-title-size: var(--text-note);
+        flex: 1;
+    }
+    .ex-flow > :global(.figure-wire) {
+        --wire-length: 1rem;
+        flex: 0 0 1rem;
+    }
+    .ex-note {
+        display: block;
+        font-size: var(--text-xs);
+        line-height: var(--text-xs--line-height);
+        color: var(--color-subtle);
+    }
+    @container figure-flow (max-width: 40rem) {
+        .ex-flow {
+            --wire-align: center;
+            flex-direction: column;
+        }
+        .ex-stage > :global(.diagram-node) {
+            --node-direction: row;
+        }
+    }
+</style>

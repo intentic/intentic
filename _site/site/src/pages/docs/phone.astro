@@ -9,22 +9,8 @@ import FigureWire from "../../components/figures/FigureWire.astro";
 
 /* STEERING FROM A PHONE. The phone runs the web editor (an installable web app, `_editor/web/public/manifest.webmanifest`),
    push is web push from the sandbox (`_sandbox/sandbox/src/push/`), and every notification's words are in
-   `push/notifications.ts`. A watch has no steering app: Intentic Device on Wear OS gives the agent the watch instead. */
-
-const surfaces = [
-    {
-        what: `Steer agents`,
-        desk: `The whole app`,
-        phone: `The whole app, one screen at a time`,
-        watch: `No`,
-    },
-    {
-        what: `Get a push`,
-        desk: `Yes`,
-        phone: `Android in the browser, iPhone from the Home Screen`,
-        watch: `Not from intentic`,
-    },
-] as const;
+   `push/notifications.ts`. A watch has no steering app: Intentic Device on Wear OS gives the agent the watch instead,
+   and the Android app gives it the phone (a Connection, documented on /phone/ and /watch/). */
 
 const board: ProductShot = {
     name: "mobile-fleet",
@@ -33,53 +19,50 @@ const board: ProductShot = {
 };
 
 const tasks = [
-    { task: `See what needs you`, how: `The board opens first, Attention on top. Only lanes with something in them show.` },
-    { task: `Answer a question, approve a plan, allow a command`, how: `Tap the card. What it waits on is at the foot of the chat, over the composer.` },
-    { task: `Read the diff`, how: `Changes, beside Chat at the top of the conversation.` },
-    { task: `Land`, how: `Land on the board card once the work is ready, or under the Changes tab.` },
-    { task: `Steer a running agent`, how: `Write in the composer mid-turn, or dictate with the mic.` },
-    { task: `Start an agent`, how: `New agent, floating at the board's corner.` },
-    { task: `Archive a card`, how: `Swipe it aside. Undo stays at the foot for a moment.` },
-    { task: `Switch sandbox`, how: `The sandbox bar along the board's foot, or the Menu behind the sandbox's logo.` },
-    { task: `Everything else`, how: `The rail down the left. More holds the terminal, the Sandbox hub and the other sections.` },
+    { task: "See what needs you", how: "The board opens first, Attention on top. Only lanes with something in them show." },
+    { task: "Answer a question, approve a plan, allow a command", how: "Tap the card. What it waits on is at the foot of the chat, over the composer." },
+    { task: "Read the diff", how: "Changes, beside Chat at the top of the conversation." },
+    { task: "Land", how: "Land on the board card once the work is ready, or under the Changes tab." },
+    { task: "Steer a running agent", how: "Write in the composer mid-turn, or dictate with the mic." },
+    { task: "Start an agent", how: "New agent, floating at the board's corner." },
+    { task: "Archive a card", how: "Swipe it aside. Undo stays at the foot for a moment." },
+    { task: "Switch sandbox", how: "The sandbox bar along the board's foot, or the Menu behind the sandbox's logo." },
+    { task: "Everything else", how: "The rail down the left. More holds the terminal, the Sandbox hub and the other sections." },
 ] as const;
 
 const conversationNews = [
-    { says: `Turn finished, or Turn failed`, when: `A turn ends in a conversation you take part in.` },
+    { says: "Turn finished, or Turn failed", when: "A turn ends in a conversation you take part in." },
     {
-        says: `Fix the login redirect: permission needed`,
-        when: `An agent stops on a card that waits for a person: a question, a plan, a permission, a payment, its browser or terminal needing a hand. It stays on the lock screen until tapped.`,
+        says: "Fix the login redirect: permission needed",
+        when: "An agent stops on a card that waits for a person: a question, a plan, a permission, a payment, its browser or terminal needing a hand. It stays on the lock screen until tapped.",
     },
-    { says: `Fix the login redirect needs: NPM_TOKEN`, when: `An agent raised a need, such as a secret or a connection.` },
-    { says: `Ada mentioned you in Fix the login redirect`, when: `Someone named you with @ in a conversation.` },
+    { says: "Fix the login redirect needs: NPM_TOKEN", when: "An agent raised a need, such as a secret or a connection." },
+    { says: "Ada mentioned you in Fix the login redirect", when: "Someone named you with @ in a conversation." },
 ] as const;
 
 const sandboxNews = [
-    { says: `Push failed`, when: `A git push you started from Workspace was refused or timed out.`, opens: `Workspace` },
-    { says: `The sandbox's disk is getting full`, when: `Under 10% free, and again under 5%.`, opens: `Sandbox settings` },
-    { says: `A conversation's work was never landed`, when: `Work sat unlanded for a day. Once a day at most.`, opens: `The board` },
-    { says: `ada-air disconnected from this sandbox`, when: `One of your computers left, or has been away for hours. Its return replaces it.`, opens: `Devices` },
-    { says: `Automation needs approval, and other automation news`, when: `An automation waits for your yes, a watch fired or ended, or repeated failures switched an automation off.`, opens: `Automations` },
+    { says: "Push failed", when: "A git push you started from Workspace was refused or timed out.", opens: "Workspace" },
+    { says: "The sandbox's disk is getting full", when: "Under 10% free, and again under 5%.", opens: "Sandbox settings" },
+    { says: "A conversation's work was never landed", when: "Work sat unlanded for a day. Once a day at most.", opens: "The board" },
+    { says: "ada-air disconnected from this sandbox", when: "One of your computers left, or has been away for hours. Its return replaces it.", opens: "Devices" },
+    { says: "Automation needs approval, and other automation news", when: "An automation waits for your yes, a watch fired or ended, or repeated failures switched an automation off.", opens: "Automations" },
 ] as const;
 
 const fixes = [
-    {
-        see: `Can't receive push notifications until the app is added to your Home Screen`,
-        fix: `On an iPhone or iPad, open intentic from its Home Screen icon and turn the switch on there.`,
-    },
-    { see: `Blocked for this app`, fix: `Allow notifications for app.intentic.dev in the browser's site settings, then reload.` },
-    { see: `Brave refuses to register`, fix: `Turn on Use Google services for push messaging in brave://settings/privacy, then restart Brave.` },
-    { see: `The browser's push service refused`, fix: `Usually a VPN or firewall blocking the browser's own push connection.` },
-    { see: `Sent to 1 device, nothing showed`, fix: `Check Do Not Disturb, and the phone's notification settings for the browser or the installed app.` },
-    { see: `No device is registered`, fix: `Turn Notify this device off and on again.` },
-    { see: `Nothing arrives while you work`, fix: `Expected: your devices stay quiet while one of your intentic windows is on screen.` },
+    { see: "Can't receive push notifications until the app is added to your Home Screen", fix: "On an iPhone or iPad, open intentic from its Home Screen icon and turn the switch on there." },
+    { see: "Blocked for this app", fix: "Allow notifications for app.intentic.dev in the browser's site settings, then reload." },
+    { see: "Brave refuses to register", fix: "Turn on Use Google services for push messaging in brave://settings/privacy, then restart Brave." },
+    { see: "The browser's push service refused", fix: "Usually a VPN or firewall blocking the browser's own push connection." },
+    { see: "Sent to 1 device, nothing showed", fix: "Check Do Not Disturb, and the phone's notification settings for the browser or the installed app." },
+    { see: "No device is registered", fix: "Turn Notify this device off and on again." },
+    { see: "Nothing arrives while you work", fix: "Expected: your devices stay quiet while one of your intentic windows is on screen." },
 ] as const;
 
 const flow = [
-    { glyph: `agents`, title: `An agent stops for you`, sub: `A question, a plan, a permission` },
-    { glyph: `sandbox`, title: `Your sandbox`, sub: `Skips it while you're at a screen` },
-    { glyph: `lock`, title: `Push service`, sub: `Encrypted for your browser` },
-    { glyph: `mobile`, title: `Your lock screen`, sub: `A tap opens the conversation`, tone: `lit` },
+    { glyph: "agents", title: "An agent stops for you", sub: "A question, a plan, a permission" },
+    { glyph: "sandbox", title: "Your sandbox", sub: "Skips it while you're at a screen" },
+    { glyph: "lock", title: "Push service", sub: "Encrypted for your browser" },
+    { glyph: "mobile", title: "Your lock screen", sub: "A tap opens the conversation", tone: "lit" },
 ] as const;
 
 const flowText =
@@ -88,60 +71,52 @@ const flowText =
 
 <DocsLayout
     pageId="phone"
-    heading="On your phone"
+    heading="From your phone"
     lead="Your phone opens the same intentic as your desk, in its browser. Turn on push, and an agent that stops for you or finishes reaches your lock screen."
 >
-    <table>
-        <thead>
-            <tr><th></th><th>Desktop browser</th><th>Phone</th><th>Watch</th></tr>
-        </thead>
-        <tbody>
+    <Fragment slot="gist">
+        <li><strong>The whole app, in the phone's browser.</strong> Open <code>app.intentic.dev</code> and sign in with your usual account. There is nothing to pair.</li>
+        <li><strong>Push, per device and sandbox.</strong> <strong>Settings ▸ Notifications ▸ Notify this device</strong>. On an iPhone, only from the Home Screen icon.</li>
+        <li><strong>Pushed when it needs you.</strong> A question, a plan, a permission, a need or a mention, and a turn that ends. Each conversation's <strong>Notify me</strong> narrows it.</li>
+        <li><strong>Quiet while you are at a screen.</strong> No push reaches any of your devices while one of your intentic windows is on screen, apart from a few urgent ones.</li>
+        <li><strong>A yes on the phone counts.</strong> Answering, approving and landing there are as binding as at the desk.</li>
+    </Fragment>
+
+    <DocsFigure name="How a waiting card reaches your phone" text={flowText} class="ph-figure">
+        <div class="ph-flow" aria-hidden="true">
             {
-                surfaces.map((row) => (
-                    <tr>
-                        <td><strong>{row.what}</strong></td>
-                        <td>{row.desk}</td>
-                        <td>{row.phone}</td>
-                        <td>{row.watch}</td>
-                    </tr>
+                flow.map((step, index) => (
+                    <Fragment>
+                        <FigureNode glyph={step.glyph} title={step.title} tone={"tone" in step ? step.tone : "default"}>
+                            <span class="ph-sub">{step.sub}</span>
+                        </FigureNode>
+                        {index < flow.length - 1 && <FigureWire axis="turn" />}
+                    </Fragment>
                 ))
             }
-            <tr>
-                <td><strong>Let the agent use it</strong></td>
-                <td><a href="/docs/your-machine/">Your own machine</a></td>
-                <td><a href="/phone/">Intentic Device</a> for Android</td>
-                <td><a href="/watch/">Intentic Device</a> for Wear OS</td>
-            </tr>
-        </tbody>
-    </table>
+        </div>
+    </DocsFigure>
 
-    <h2>Set up your phone</h2>
+    <h2 id="set-up">Set up your phone</h2>
     <ol>
+        <li>Open <code>app.intentic.dev</code> in the phone's browser and sign in with the account you use at your desk, by Google or by a code sent to your email.</li>
         <li>
-            Open <code>app.intentic.dev</code> in the phone's browser and sign in with the account you use at your desk, by Google or by
-            a code sent to your email. There is nothing to pair.
+            Add it to the Home Screen. On an iPhone or iPad: <strong>Share ▸ Add to Home Screen</strong>, then always open it from that icon, since
+            iOS only lets an app opened from there receive push. On Android, Chrome offers to install it, and a long press on the icon offers Chat
+            and Agents.
         </li>
         <li>
-            Add it to the Home Screen. On an iPhone or iPad: <strong>Share → Add to Home Screen</strong>, then always open it from that
-            icon, since iOS only lets an app opened from there receive push. On Android, Chrome offers to install it, and a long press on
-            the icon offers Chat and Agents.
-        </li>
-        <li>
-            Open <strong>Settings → Notifications</strong> from the avatar at the foot of the rail, and turn on{" "}
-            <strong>Notify this device</strong>. Press <strong>Send test</strong>: a notification titled "intentic" arrives.
+            From the avatar at the foot of the rail, open <strong>Settings ▸ Notifications</strong> and turn on <strong>Notify this device</strong>.{" "}
+            <strong>Send test</strong> sends a notification titled "intentic".
         </li>
     </ol>
     <p>
-        The switch covers this device and the sandbox you have open. Switch to each other sandbox you want to hear from and turn it on
-        there too. While it is off, the Menu shows <strong>Get notified when an agent needs you</strong>.
-    </p>
-    <p>
-        A sandbox on your own computer answers the phone only while that computer is awake. The phone reaches it through the same
-        outbound tunnel your desk browser uses, so nothing opens on your network. <a href="/docs/architecture/">Architecture &amp;
-        security</a> has the route.
+        The switch covers this device and the sandbox you have open: turn it on in each sandbox you want to hear from. While it is off, the Menu
+        shows <strong>Get notified when an agent needs you</strong>. A sandbox on your own computer answers the phone only while that computer is
+        awake, through the same outbound tunnel your desk browser uses (<a href="/docs/architecture/">Security model</a>).
     </p>
 
-    <h2>What you do from the phone</h2>
+    <h2 id="from-the-phone">What you do from the phone</h2>
     <DocsShot shot={board} />
     <table>
         <thead>
@@ -158,29 +133,10 @@ const flowText =
             }
         </tbody>
     </table>
-    <p>
-        An approval on a lock screen is as binding as one at a desk. Read the diff before you land, and let{" "}
-        <a href="/docs/guardrails/">guardrails</a> decide what waits for you.
-    </p>
+    <p>Read the diff before you land, and let <a href="/docs/guardrails/">guardrails</a> decide what waits for you.</p>
 
-    <h2>Push notifications</h2>
-    <DocsFigure name="How a waiting card reaches your phone" text={flowText}>
-        <div class="ph-flow" aria-hidden="true">
-            {
-                flow.map((step, index) => (
-                    <Fragment>
-                        <FigureNode glyph={step.glyph} title={step.title} tone={"tone" in step ? step.tone : "default"}>
-                            <span class="ph-sub">{step.sub}</span>
-                        </FigureNode>
-                        {index < flow.length - 1 && <FigureWire axis="turn" />}
-                    </Fragment>
-                ))
-            }
-        </div>
-    </DocsFigure>
-
+    <h2 id="push">Push notifications</h2>
     <h3>About a conversation</h3>
-    <p>A tap opens the conversation.</p>
     <table>
         <thead>
             <tr><th>Says</th><th>Sent when</th></tr>
@@ -196,22 +152,15 @@ const flowText =
             }
         </tbody>
     </table>
-    <p>
-        These go to the people who took part: whoever started the conversation, answers for it or wrote to it. Each picks{" "}
-        <strong>Notify me</strong> in the agent's menu: <strong>About everything</strong>, <strong>Only when it needs me</strong> or{" "}
-        <strong>Never</strong>. Anyone else hears nothing unless they pick it. A subagent's finished turn pushes nothing, since it reports to its
-        parent, and its cards reach the parent's people. A card nobody would hear of goes to the owner and maintainers.
-    </p>
-    <p>
-        Once a card stops waiting, answered here or anywhere else, its notification turns into <strong>No longer waiting</strong>. A
-        card answered before its push left sends none.
-    </p>
+    <ul>
+        <li><strong>Who hears.</strong> The people who took part: whoever started the conversation, answers for it or wrote to it. A card nobody would hear of goes to the owner and maintainers.</li>
+        <li><strong>How much.</strong> Each person picks <strong>Notify me</strong> in the agent's menu: <strong>About everything</strong>, <strong>Only when it needs me</strong> or <strong>Never</strong>.</li>
+        <li><strong>Subagents.</strong> A subagent's finished turn pushes nothing, since it reports to its parent. Its cards reach the parent's people.</li>
+        <li><strong>Answered elsewhere.</strong> Once a card stops waiting, its notification turns into <strong>No longer waiting</strong>. A card answered before its push left sends none.</li>
+    </ul>
 
     <h3>Other news</h3>
-    <p>
-        A failed push goes to whoever pressed it, and an automation's news to whoever made it. The rest goes to the owner and
-        maintainers.
-    </p>
+    <p>A failed push goes to whoever pressed it, and an automation's news to whoever made it. The rest goes to the owner and maintainers.</p>
     <table>
         <thead>
             <tr><th>Says</th><th>Sent when</th><th>A tap opens</th></tr>
@@ -229,23 +178,21 @@ const flowText =
         </tbody>
     </table>
 
-    <h3>When your devices stay quiet</h3>
-    <p>
-        While one of your intentic windows is on screen, on any device, your devices get no push. A few reach you anyway:
-    </p>
+    <h3 id="quiet">When your devices stay quiet</h3>
+    <p>While one of your intentic windows is on screen, on any device, your devices get no push. These reach you anyway:</p>
     <ul>
-        <li>A mention</li>
-        <li>A disk under 5% free</li>
-        <li>A computer of yours uninstalled or disconnected</li>
-        <li>An automation watch whose answer is a notification</li>
-        <li>A card your own hard rule raised for a command on your computer</li>
+        <li>a mention</li>
+        <li>a disk under 5% free</li>
+        <li>a computer of yours uninstalled or disconnected</li>
+        <li>an automation watch whose answer is a notification</li>
+        <li>a card your own hard rule raised for a command on your computer</li>
     </ul>
     <p>
-        Web push is encrypted for your browser alone. The browser's push service carries it and cannot read it. The{" "}
+        Web push is encrypted for your browser alone: the browser's push service carries it and cannot read it. The{" "}
         <a href="/api/push/">Push notifications API</a> has the calls behind the switch and the test.
     </p>
 
-    <h3>If nothing arrives</h3>
+    <h3 id="nothing-arrives">If nothing arrives</h3>
     <table>
         <thead>
             <tr><th>You see</th><th>Do this</th></tr>
@@ -262,29 +209,26 @@ const flowText =
         </tbody>
     </table>
 
-    <h2>Before you sleep</h2>
+    <h2 id="night">Before you sleep</h2>
     <p>Press the moon at the top of the board, then <strong>Good night</strong>. Until morning, while nobody is at the editor:</p>
     <ul>
-        <li>
-            A question no longer stops an agent. It goes with the option it recommends, or saves the question for the morning, as the
-            sandbox's Night hours setting says.
-        </li>
+        <li>A question no longer stops an agent. It goes with the option it recommends, or saves the question for the morning, as the sandbox's Night hours setting says.</li>
         <li>Permissions, held commands and plans you asked to review still wait for you, and still reach your phone.</li>
     </ul>
     <p>Set nightly hours in that setting, and the night begins by itself.</p>
 
-    <h2>Your watch</h2>
+    <h2 id="device">Your phone or watch as a tool</h2>
     <p>
-        intentic has no watch app to steer agents from. What runs on a watch is Intentic Device, and it works the other way round: it
-        lets your agent use the watch, its screen, tiles and the apps you allow, within the switches you set. The same app does this for
-        an Android phone. <a href="/watch/">Intentic Device for Wear OS</a> and <a href="/phone/">for Android</a> say how to install and
-        connect it.
+        There is no watch app for steering agents. Intentic Device works the other way round: it lets an agent use your Android phone or Wear OS
+        watch (its screen, its apps, its tiles) within the switches you set. It is a connection, not a way to follow your agents.{" "}
+        <a href="/phone/">Intentic Device for Android</a> and <a href="/watch/">for Wear OS</a> say how to install and connect it.
     </p>
 
     <DocsRelated
         links={[
             { href: "/docs/review/", title: "Review & land", why: "what to read in a diff before you land it." },
-            { href: "/docs/guardrails/", title: "Guardrails & approvals", why: "which actions wait for you, and so which ones reach your phone." },
+            { href: "/docs/guardrails/", title: "Guardrails & asks", why: "which actions wait for you, and so which ones reach your phone." },
+            { href: "/docs/your-machine/", title: "Your computers", why: "letting an agent use a computer of yours, as Intentic Device does for a phone." },
             { href: "/api/push/", title: "Push notifications", why: "register a device and send a test from a script." },
             {
                 href: "/guides/control-coding-agents-from-your-phone/",
@@ -296,6 +240,9 @@ const flowText =
 </DocsLayout>
 
 <style>
+    .ph-figure {
+        margin-block: 1.25rem 1.5rem;
+    }
     /* Four steps left to right, turning to a column where the figure is under 40rem, as the wires do. Each wire drops
        from one node's glyph to the next one's. */
     .ph-flow {

@@ -1,0 +1,279 @@
+---
+import DocsCodeBlock from "../../components/docs/DocsCodeBlock.astro";
+import DocsLayout from "../../components/docs/DocsLayout.astro";
+import DocsRelated from "../../components/docs/DocsRelated.astro";
+import DiagramGlyph from "../../components/figures/DiagramGlyph.astro";
+import DocsFigure from "../../components/figures/DocsFigure.astro";
+import FigureBox from "../../components/figures/FigureBox.astro";
+import FigureGroup from "../../components/figures/FigureGroup.astro";
+import FigureNode from "../../components/figures/FigureNode.astro";
+import FigureWire from "../../components/figures/FigureWire.astro";
+
+/* The kind of work a conversation does. Split out of How it fits together (2026-12-21). Sources: the editor's Roles page
+   (_editor/web/src/features/sandbox/roles/, words in en.json sandbox.roleForm, sandboxRoles, builtInRoles, roleAccess),
+   the role kit (_sandbox/sandbox/src/roles/role-kit.ts, roles-store.ts), the `grants` command's help, and the intentic
+   skill's roles-and-models.md. */
+
+const wearers = [
+    { who: "A chat", how: "the role you pick, or the one its first message matches" },
+    { who: "An automation", how: "the role it names" },
+    { who: "A subagent", how: "its parent's role" },
+];
+
+const card = [
+    { glyph: "globe", tab: "Speaks through", what: "the accounts it signs in as" },
+    { glyph: "folder", tab: "Starts in", what: "its folder" },
+    { glyph: "sparkles", tab: "Runs on", what: "its models and repositories" },
+    { glyph: "pencil", tab: "What it is told", what: "its system prompt and skills" },
+] as const;
+
+const reach = [
+    { glyph: "wrench", what: "tool shelves" },
+    { glyph: "key", what: "connections and secrets" },
+    { glyph: "sparkles", what: "AI accounts" },
+    { glyph: "folder", what: "folders" },
+] as const;
+
+const files = `.intentic/config/roles.json             # the cards: one entry per role
+.intentic/config/roles/<id>/PROMPT.md    # its own system prompt, when it has one
+.intentic/config/roles/<id>/skills/      # skills only its turns can reach`;
+
+const sceneText =
+    "A role is worn by a chat (the role you pick, or the one its first message matches), by an automation (the role it names) and by a subagent (its parent's role). " +
+    "The role card says who the conversation is: the accounts it speaks through, the folder it starts in, its models and repositories, and its system prompt and skills. " +
+    "Its access, which only people can change, says what it may reach: tool shelves, connections and secrets, AI accounts and folders. " +
+    "The turn reaches the role's accounts, within its access and within what the person it works for may. A tool the access withholds is not mounted.";
+---
+
+<DocsLayout
+    pageId="roles"
+    heading="Roles"
+    lead="A role is the kind of work a conversation does: the accounts it speaks through, the folder it starts in, its model, its system prompt and its skills. Any number of conversations can wear one at once."
+>
+    <Fragment slot="gist">
+        <li><strong>Every turn wears a role.</strong> A chat started without one wears <strong>All accounts</strong>. Anything that runs with nobody watching and names none wears <strong>No accounts</strong>.</li>
+        <li><strong>The card says who; access says how far.</strong> The role card holds its accounts, folder, models, prompt and skills. What it may reach is the access that holds it.</li>
+        <li><strong>Withheld means absent.</strong> A tool shelf (a group of tools, such as Files or Commands) the access withholds is not mounted, and an account the role does not speak through is never loaded.</li>
+        <li><strong>Never past the person.</strong> A conversation reaches no more than its role's access and the person or bot it works for both allow.</li>
+        <li><strong>Picked per message.</strong> The composer's <strong>Acts as</strong> pill or <code>@role:</code> sets it. Otherwise a new chat can be matched to a role by its first message.</li>
+    </Fragment>
+
+    <DocsFigure name="What a role decides" text={sceneText} class="rl-figure">
+        <div class="rl-scene" aria-hidden="true">
+            <div>
+                <p class="lane">Worn by</p>
+                <ul class="bare rl-wearers">
+                    {
+                        wearers.map((row) => (
+                            <li>
+                                <FigureBox glyph="agents">{row.who}</FigureBox>
+                                <span class="rl-note">{row.how}</span>
+                            </li>
+                        ))
+                    }
+                </ul>
+            </div>
+            <FigureWire axis="y" class="rl-wire" />
+            <div class="rl-pair">
+                <FigureGroup ground="wall" glyph="user" title="The role card" name="writer" lit>
+                    <ul class="bare rl-lines">
+                        {
+                            card.map((row) => (
+                                <li class="line">
+                                    <span class="mark"><DiagramGlyph name={row.glyph} /></span>
+                                    <span><strong>{row.tab}</strong>: {row.what}</span>
+                                </li>
+                            ))
+                        }
+                    </ul>
+                </FigureGroup>
+                <FigureGroup ground="wall" glyph="shield" title="Its access" detail="only people change it">
+                    <ul class="bare rl-lines">
+                        {
+                            reach.map((row) => (
+                                <li class="line">
+                                    <span class="mark"><DiagramGlyph name={row.glyph} /></span>
+                                    <span>{row.what}</span>
+                                </li>
+                            ))
+                        }
+                    </ul>
+                </FigureGroup>
+            </div>
+            <FigureWire axis="y" class="rl-wire" />
+            <FigureNode glyph="agents" title="The turn">
+                <span class="rl-note">the role's accounts, within its access and within what the person it works for may. A withheld tool is not mounted.</span>
+            </FigureNode>
+        </div>
+    </DocsFigure>
+
+    <h2 id="built-in">The two built-in roles</h2>
+    <p>
+        Every sandbox has them, listed read-only at the top of <strong>Sandbox ▸ Roles</strong>, with the ids <code>full-access</code> and{" "}
+        <code>no-accounts</code>. Neither is held to an access of its own.
+    </p>
+    <table>
+        <thead>
+            <tr><th>Role</th><th>Speaks through</th><th>Worn by</th></tr>
+        </thead>
+        <tbody>
+            <tr>
+                <td><strong>All accounts</strong></td>
+                <td>Every signed-in account, within what the person or bot it works for may reach</td>
+                <td>A chat you start without picking a role, and <strong>New agent</strong></td>
+            </tr>
+            <tr>
+                <td><strong>No accounts</strong></td>
+                <td>None of your signed-in accounts (site accounts, identities, your own browser), so it cannot post or browse as you. Connector credentials stay.</td>
+                <td>Anything that runs while nobody watches and names no role: an automation, a task another sandbox sends, a subagent of such a run</td>
+            </tr>
+        </tbody>
+    </table>
+
+    <h2 id="make-one">Make a role</h2>
+    <p>
+        On <strong>Sandbox ▸ Roles</strong> press <strong>Add a role</strong> and name it (Work, Studio, Reddit Writer). It starts with the full
+        toolbox, the whole workspace and the sandbox's own prompt. Change any of that in its four tabs:
+    </p>
+    <table>
+        <thead>
+            <tr><th>Tab</th><th>What you set</th></tr>
+        </thead>
+        <tbody>
+            <tr>
+                <td><strong>Speaks as</strong></td>
+                <td>Its name, <strong>What it's for</strong> (the one line new chats are matched against) and <strong>Speaks through</strong>, the accounts it signs in as.</td>
+            </tr>
+            <tr>
+                <td><strong>Access</strong></td>
+                <td><strong>Starts in</strong>, its folder, and <strong>What it may reach</strong>. <strong>Limit it</strong> gives it an access of its own.</td>
+            </tr>
+            <tr>
+                <td><strong>Runs on</strong></td>
+                <td>
+                    Its models, in order. <strong>Carries</strong>: which repositories each of its conversations gets a copy of. <strong>Runs as</strong>: how
+                    much of intentic's instructions and tools the model gets, Auto, Full, Standard or Lean (<a href="/docs/models/#local">Models</a>).
+                </td>
+            </tr>
+            <tr><td><strong>What it is told</strong></td><td>Its system prompt (the sandbox's, a built-in one, or its own words) and its own skills.</td></tr>
+        </tbody>
+    </table>
+    <p>The card and its kit are files in the workspace:</p>
+    <DocsCodeBlock code={files} lang="bash" title="Where a role lives" />
+
+    <h2 id="access">What a role may reach</h2>
+    <p>
+        A new role holds no access of its own and reaches what the people it works for may. Once limited, its access answers the tool shelves
+        (Files, Commands, Scripts, Web, Browser, Subagents, Sandbox settings, and each extension's tools), the connections and secrets it may
+        spend, the AI accounts it may run on, and its folders (<strong>Whole workspace</strong> or <strong>Only these folders</strong>).
+    </p>
+    <ul>
+        <li><strong>Enforced by absence.</strong> A withheld shelf's tools are not mounted. A connection out of reach has its credentials stripped from the turn.</li>
+        <li><strong>Kept out of agents' hands.</strong> The link between a role and its access is kept on the access, outside the workspace, so a conversation that edits <code>roles.json</code> cannot widen its own role. Only someone who manages people and access changes it.</li>
+        <li><strong>Shared.</strong> An access can hold several roles, and people too. The Access tab names who else holds it, since a change reaches them.</li>
+        <li><strong>Folders for people.</strong> Someone given only some folders can use a role that starts in one of them. Their conversation works only where their folders and the role's overlap.</li>
+    </ul>
+    <p>
+        <strong>To fence a role into one project:</strong> set <strong>Starts in</strong> to the project folder, carry only the repositories it
+        needs, then <strong>Limit it</strong> and pick <strong>Only these folders</strong>. A folder fence stops mistakes, not a shell: turn
+        Commands off for a role that must stay inside.
+    </p>
+
+    <h2 id="getting-a-role">How a conversation gets its role</h2>
+    <table>
+        <thead>
+            <tr><th>Conversation</th><th>Its role</th></tr>
+        </thead>
+        <tbody>
+            <tr><td><strong>A chat</strong></td><td>The <strong>Acts as</strong> pill or <code>@role:</code> in the composer. The pick travels with each message.</td></tr>
+            <tr>
+                <td><strong>A new chat, unpicked</strong></td>
+                <td>With <strong>Match new chats to a role</strong> on and a model on the <em>New chat routing</em> job, its first message is read against each role's one line. The chat says which role it landed on.</td>
+            </tr>
+            <tr>
+                <td><strong>An automation</strong></td>
+                <td>
+                    The one its <strong>Speaks as</strong> names, else No accounts. The New automation form fills in All accounts for you when nothing from
+                    outside reaches the prompt (a schedule, a one-time wake or a workspace moment, with no check), and leaves it empty, so No accounts, for
+                    a webhook, a listener or a check. <code>automations propose</code> names none unless given <code>--as</code>.
+                </td>
+            </tr>
+            <tr><td><strong>A subagent</strong></td><td>Its parent's, whatever the spawn asked for.</td></tr>
+        </tbody>
+    </table>
+    <p>
+        Picking a role moves the composer's model to the first model on its list whose provider is connected. A role whose card was deleted
+        gives its turns no accounts and no tools, so a role an automation still wears cannot be removed until the automation points elsewhere.
+    </p>
+
+    <h2>For agents</h2>
+    <ul>
+        <li><code>grants request capability|folder|shelf &lt;what&gt; --why "…"</code> asks for what the role withholds. Shelves: <code>files</code>, <code>shell</code>, <code>code</code>, <code>web</code>, <code>browser</code>, <code>delegate</code>, <code>sandbox</code>.</li>
+        <li>The card offers the roles whose access has it. A pick switches the conversation from its next turn.</li>
+        <li>What the person or bot the conversation works for was never given is refused with no card.</li>
+    </ul>
+
+    <DocsRelated
+        links={[
+            { href: "/docs/access/", title: "People & access", why: "the access a role is held to, and who may change it." },
+            { href: "/docs/models/", title: "Models & AI plans", why: "the models a role runs on, and Runs as." },
+            { href: "/docs/capabilities/", title: "Connections", why: "the accounts a role speaks through." },
+            { href: "/docs/automations/", title: "Automations", why: "naming the role an unattended run wears." },
+            { href: "/docs/autonomous-employees/", title: "Autonomous employees", why: "roles and sandboxes put together into a team." },
+        ]}
+    />
+</DocsLayout>
+
+<style>
+    .rl-figure {
+        margin-block: 1.25rem 1.5rem;
+    }
+    .rl-scene {
+        display: flex;
+        flex-direction: column;
+    }
+    .rl-scene > :global(.rl-wire) {
+        --wire-align: flex-start;
+        margin-inline-start: 1.25rem;
+    }
+    .rl-wearers {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+        gap: 0.5rem 0.75rem;
+        margin-top: 0.375rem;
+    }
+    .rl-wearers > li {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 0.25rem;
+    }
+    .rl-note {
+        display: block;
+        font-size: var(--text-xs);
+        line-height: var(--text-xs--line-height);
+        color: var(--color-muted);
+    }
+    .rl-pair {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 0.75rem;
+    }
+    @container figure-flow (max-width: 30rem) {
+        .rl-pair {
+            grid-template-columns: minmax(0, 1fr);
+        }
+    }
+    .rl-lines {
+        display: flex;
+        flex-direction: column;
+        gap: 0.35rem;
+        font-size: var(--text-xs);
+        line-height: var(--text-xs--line-height);
+        color: var(--color-muted);
+    }
+    .rl-lines strong {
+        font-weight: var(--font-weight-medium);
+        color: var(--color-content);
+    }
+</style>

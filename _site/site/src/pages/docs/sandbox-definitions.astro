@@ -2,8 +2,13 @@
 import DocsCodeBlock from "../../components/docs/DocsCodeBlock.astro";
 import DocsLayout from "../../components/docs/DocsLayout.astro";
 import DocsRelated from "../../components/docs/DocsRelated.astro";
+import DefinitionTrip from "../../components/figures/sandboxes/DefinitionTrip.astro";
 
-/* THE REPRODUCIBLE HALF OF A SANDBOX. */
+/* THE REPRODUCIBLE HALF OF A SANDBOX. Sources: _sandbox/sandbox/src/definition/ (definition.ts derives, emits and parses;
+   apply-definition.ts lands), the Export and Import cards on Sandbox ▸ Environment's Advanced side (_editor/web
+   features/sandbox/access/MoveOutPanel.vue, ArrivalPanel.vue), the boot seed (SANDBOX_DEFINITION_SEED in
+   @intentic/sandbox-run) and the in-sandbox `sandboxes create --definition`. Keep the anchor `definition-not-snapshot`:
+   the glossary links to it. */
 
 const example = [
     "# Intentic sandbox definition: safe to review and publish.",
@@ -40,188 +45,153 @@ const example = [
     'config = { url = "https://mcp.linear.app/sse" }',
 ].join("\n");
 
-const contents = [
-    {
-        item: "The workspace",
-        definition: "The clone remote and branch of /work itself.",
-        arrival: "Preflighted, made inert, then checked out into a daemon-marked empty workspace before the repositories.",
-    },
-    { item: "Repositories", definition: "Workspace id, clone remote and optional branch.", arrival: "Cloned through the sandbox's ordinary repo path." },
-    { item: "Connections", definition: "Capability id, kind and non-secret configuration.", arrival: "Listed as unauthenticated until this owner connects it." },
-    { item: "Secrets", definition: "Names only.", arrival: "Shown as values this owner still needs to provide." },
-    { item: "Environment", definition: "Base-image note and the approved custom Dockerfile source.", arrival: "Parked as a proposal at the target owner's approval gate." },
-    { item: "Agent settings", definition: "Only choices that differ from schema defaults.", arrival: "Merged through the ordinary settings store." },
+const create = `sandboxes create storefront --on build-rig --definition ./team/storefront.sandbox.toml`;
+
+const contents: { item: string; travels: string; arrives: string }[] = [
+    { item: "[workspace]", travels: "The remote and branch of /work itself", arrives: "Checked out, inert, only into a fresh empty workspace" },
+    { item: "[[repositories]]", travels: "Path, clone remote, optional branch", arrives: "Cloned the ordinary way" },
+    { item: "[[capabilities]]", travels: "Connection id, kind, non-secret settings", arrives: "Listed, not signed in, until this owner connects it" },
+    { item: "secrets", travels: "Names only", arrives: "Listed as values this owner still has to fill" },
+    { item: "[environment]", travels: "Base image and the approved Dockerfile layer", arrives: "A proposal waiting for this owner's yes" },
+    { item: "[settings]", travels: "Only settings that differ from the defaults", arrives: "Merged into this sandbox's settings" },
+];
+
+const buttons: { button: string; card: string; does: string }[] = [
+    { button: "Download sandbox.toml", card: "Export", does: "Derives the file now and lists anything it could not express." },
+    { button: "Compare sandbox.toml", card: "Export", does: "Pick a file. Writes nothing: one line per difference, or in agreement." },
+    { button: "Export environment…", card: "Export", does: "A bundle instead: the definition plus the state no reference can name." },
+    { button: "Choose a file", card: "Import", does: "Reads a definition into a checklist. Nothing changes until you bring it in." },
 ];
 ---
 
 <DocsLayout
     pageId="sandbox-definitions"
     heading="Sandbox definitions"
-    lead="A sandbox.toml is the reproducible shape of an environment: the workspace and its code by reference, connections without credentials, an owner-reviewed overlay recipe, and the agent settings that matter. It is designed to be committed, diffed and handed to somebody else."
+    lead="A sandbox.toml describes a sandbox's shape as references: its repos and workspace, its connections without credentials, its approved environment and the settings you changed. You can commit it, review it, and bring it into another sandbox."
 >
-    <h2>Definition, not snapshot</h2>
-    <p>
-        Some parts of a sandbox have a source that can be named again: a repo has a remote and branch, the workspace itself is a repo with a
-        remote, a connection has a kind and non-secret configuration, and an environment overlay is source code. Other parts exist only here:
-        transcripts, unpushed branches, checkpoints, account sessions and ledgers. A definition carries the first set as references. A{" "}
-        <strong>bundle</strong> carries the definition plus the irreplaceable state.
-    </p>
+    <Fragment slot="gist">
+        <li><strong>Shape, not state.</strong> It names what can be fetched again. Credentials, sessions, transcripts, unpushed work and checkpoints never go in it.</li>
+        <li><strong>Derived every time.</strong> A download reads the live sandbox. Equal state gives a byte-identical file, so a diff is a real comparison.</li>
+        <li><strong>Beside, never over.</strong> Bringing one in adds what is missing. Repos and connections already there are marked <em>already here</em> and left alone.</li>
+        <li><strong>Consent does not travel.</strong> The environment change waits for the new owner's yes. Connections arrive signed out, secrets as names, automations and extensions off.</li>
+        <li><strong>Export and Import cards.</strong> On <strong>Sandbox ▸ Environment</strong>, with the page switched to Advanced.</li>
+    </Fragment>
+
+    <DefinitionTrip />
+
+    <h2 id="definition-not-snapshot">Definition or bundle</h2>
     <table>
         <thead>
-            <tr><th>Use</th><th>Sandbox definition</th><th>Sandbox bundle</th></tr>
+            <tr><th></th><th>Sandbox definition</th><th>Sandbox bundle</th></tr>
         </thead>
         <tbody>
-            <tr>
-                <td><strong>Purpose</strong></td>
-                <td>Reproduce or review an environment.</td>
-                <td>Move or restore this sandbox's state.</td>
-            </tr>
-            <tr>
-                <td><strong>Format</strong></td>
-                <td>Small deterministic TOML.</td>
-                <td>Manifest plus an archive of carried files.</td>
-            </tr>
-            <tr>
-                <td><strong>Safe to publish</strong></td>
-                <td>Yes: no credential values or identity.</td>
-                <td>No: treat it as a private backup.</td>
-            </tr>
-            <tr>
-                <td><strong>Good for</strong></td>
-                <td>Code review, drift checks, templates and stamping out a fleet.</td>
-                <td>Continuity, migration and disaster recovery.</td>
-            </tr>
+            <tr><td><strong>For</strong></td><td>Reproducing or reviewing an environment</td><td>Moving or restoring this sandbox's state</td></tr>
+            <tr><td><strong>Format</strong></td><td>A small TOML file</td><td>A manifest plus an archive of files</td></tr>
+            <tr><td><strong>Safe to publish</strong></td><td>Yes: no credential values or identity</td><td>No: treat it as a private backup</td></tr>
+            <tr><td><strong>Good for</strong></td><td>Code review, drift checks, templates, a fleet</td><td>Continuity, migration, disaster recovery</td></tr>
         </tbody>
     </table>
 
-    <h2>What the TOML describes</h2>
+    <h2 id="contents">What the file holds</h2>
     <DocsCodeBlock code={example} lang="toml" title="sandbox.toml" />
     <table>
         <thead>
-            <tr><th>Section</th><th>What travels</th><th>What happens on arrival</th></tr>
+            <tr><th>Section</th><th>What travels</th><th>On arrival</th></tr>
         </thead>
         <tbody>
             {
-                contents.map((entry) => (
+                contents.map((row) => (
                     <tr>
-                        <td><strong>{entry.item}</strong></td>
-                        <td>{entry.definition}</td>
-                        <td>{entry.arrival}</td>
+                        <td><code>{row.item}</code></td>
+                        <td>{row.travels}</td>
+                        <td>{row.arrives}</td>
                     </tr>
                 ))
             }
         </tbody>
     </table>
-    <p>
-        The file does not include credentials, browser or provider sessions, owner identity, transcripts, unpushed git data, checkpoints or
-        the built image. An export also lists anything it could not express — a repository with no remote, or a workspace nobody has
-        published — instead of quietly leaving it out.
-    </p>
-
-    <p>
-        The file is <strong>derived, never kept as a second copy</strong>. Downloading one reads the live repo remotes, capability manifests,
-        overlay and settings each time, and equal state produces byte-identical output. There is no stored sandbox.toml that can drift from
-        the sandbox it describes, which is also what makes a drift comparison a computation rather than bookkeeping.
-    </p>
-    <p>
-        The format version is exact: this build accepts <code>schemaVersion = 1</code>. Unknown keys are errors rather than being discarded,
-        so a misspelled field cannot look as though it applied successfully.
-    </p>
-
-    <h2>The workspace itself</h2>
-    <p>
-        <code>/work</code> is a git repository. It tracks everything in the workspace that is not a project repository, reference material or
-        internal daemon state — which in practice is the sandbox's way of working: notes, authored skills, roles, automations, workflow
-        and loop designs, drafts and workspace extensions. Credentials, browser profiles and provider sessions sit outside that repository by
-        construction, which is what makes publishing it safe to offer.
-    </p>
-    <p>
-        Publish it from the same card and a private repository is created on your connected GitHub or GitLab account. From then on the
-        definition carries a <code>[workspace]</code> section, and a target that applies the file gets the way you work, not only the code you
-        work on. Until then the export says so in its omissions, because the difference is too large to leave for someone to discover.
-    </p>
-    <p>
-        A workspace only lands on the exact clean baseline this daemon created, or during its marked first-boot window. A one-commit repository
-        is not assumed to be empty. A changed baseline, visible file change, or existing workspace remote marks the item “already here”.
-        Before checkout, the fetched tree is inspected away from <code>/work</code>. Private or ignored state, nested repositories, symlinks,
-        gitlinks, the reference shelf and the public outbox are refused; an ignored credential already on disk is never exposed to checkout.
-    </p>
-
-    <h3>What arrives switched off</h3>
-    <p>
-        The sections above can guarantee their own safety — a connection has nowhere to put a credential, an overlay is written as a proposal.
-        A raw checkout cannot, because whatever is in the tree is what lands. Intentic therefore builds an inert tree in a temporary checkout
-        first, and only that tree can touch the live workspace. Three things arrive off, each named on the report:
-    </p>
     <ul>
-        <li><strong>The environment overlay</strong> goes to the approval gate as a proposal instead of arriving already approved.</li>
-        <li><strong>Automations</strong> arrive disabled, because the scheduler fires enabled ones unattended.</li>
-        <li><strong>Workspace extensions</strong> arrive switched off, because an extension's code runs in the sandbox once it is on.</li>
+        <li><strong>Not in it:</strong> credentials, browser or provider sessions, owner identity, transcripts, unpushed git data, checkpoints, the built image.</li>
+        <li><strong>Omissions are named.</strong> A repo with no remote, or a workspace nobody published, is listed beside the download instead of quietly left out.</li>
+        <li><strong>Strict format.</strong> This build accepts <code>schemaVersion = 1</code>. An unknown key is an error, so a misspelled field cannot look applied.</li>
     </ul>
-    <p>
-        Files represented by their own checklist sections — capabilities, settings and the approved overlay source — keep the target's bytes
-        during workspace checkout. They change only if their own item is selected. A malformed active manifest or a failed safety write fails
-        the workspace item; the report never claims something was switched off when it was not.
-    </p>
-    <p>Everything else — designs, drafts, roles, skills, notes — waits for a person to open it, so it lands as it is.</p>
 
-    <h2>Download, bring in, or compare</h2>
+    <h2 id="export">Export, compare, bring in</h2>
+    <p>Open <strong>Sandbox ▸ Environment</strong> and switch the page to <strong>Advanced</strong>. Export and Import are at the bottom.</p>
+    <table>
+        <thead>
+            <tr><th>Button</th><th>Card</th><th>What it does</th></tr>
+        </thead>
+        <tbody>
+            {
+                buttons.map((row) => (
+                    <tr>
+                        <td><strong>{row.button}</strong></td>
+                        <td>{row.card}</td>
+                        <td>{row.does}</td>
+                    </tr>
+                ))
+            }
+        </tbody>
+    </table>
+
+    <h3 id="bring-in">Bring one in</h3>
+    <ol>
+        <li>On <strong>Import</strong>, press <strong>Choose a file</strong>. The same picker takes a bundle or a packed Hermes or OpenClaw folder, and says which it found.</li>
+        <li>Review the checklist. Items that apply start selected. Repos and connections this sandbox already has are marked <em>already here</em>.</li>
+        <li>Press <strong>Bring in</strong>. The sandbox applies exactly the file you reviewed, held since you chose it.</li>
+        <li>Read the report. It names everything switched off and every manual step left.</li>
+    </ol>
+
+    <h2 id="workspace">Publish the workspace</h2>
     <p>
-        Open <strong>Sandbox → Environment</strong> and find <strong>Export</strong> and <strong>Import</strong>. One card per direction, so a
-        definition is not a card of its own: it is one of the things you can take out, and one of the things you can bring in.
+        <code>/work</code> is a git repository. Apart from project repos, it holds the way you work: notes, skills, roles, automations,
+        workflow designs, drafts and workspace extensions. Credentials, browser profiles and provider sessions sit outside it.
     </p>
     <ul>
         <li>
-            <strong>Export → Download sandbox.toml</strong> derives the current file and names anything omitted from it. The
-            button beside it exports a bundle instead, which is the same document plus the bytes nothing can reference; it asks, before it
-            starts packing, whether to write the secret values into the file. The answer is per export and starts at no.
+            On the Export card, press <strong>Publish</strong> on the <em>Not published</em> row. It creates a private repository on your
+            connected GitHub or GitLab account and pushes <code>/work</code>. Secrets and <code>.env</code> files stay behind.
         </li>
-        <li>
-            <strong>Export → Compare sandbox.toml</strong> writes nothing. It returns one line per difference, or says the sandbox
-            is in agreement.
-        </li>
-        <li>
-            <strong>Import → Choose a file</strong> takes the definition and parses it into a checklist. Applicable items start
-            selected; existing repo paths and connection ids are marked “already here” and are never overwritten. The same picker takes an
-            environment bundle or a packed Hermes/OpenClaw folder — you do not tell it which you have, it reads the file and says.
-        </li>
+        <li>From then on the definition carries a <code>[workspace]</code> section, so a new sandbox gets your way of working, not only your code.</li>
+        <li>A workspace lands only on a fresh, empty one. A workspace with any change of its own, or a remote already, counts as <em>already here</em>.</li>
+        <li>The fetched tree is checked away from <code>/work</code> first. Private or ignored files, nested repos, symlinks and gitlinks are refused.</li>
+    </ul>
+
+    <h2 id="switched-off">What arrives switched off</h2>
+    <p>Anything that could act on its own arrives inert, and the report names each one:</p>
+    <ul>
+        <li><strong>The environment change</strong> waits at the new owner's approval, like one an agent proposed.</li>
+        <li><strong>Automations</strong> arrive disabled, since the scheduler would run them unattended.</li>
+        <li><strong>Workspace extensions</strong> arrive off, since an extension's code runs once it is on.</li>
     </ul>
     <p>
-        Bringing one in is preview-first, whatever it was. The daemon holds the exact artifact behind a short-lived plan token, then
-        re-derives the selected items from those held bytes when you confirm. The browser cannot alter the reviewed plan on the way back.
+        Connections, settings and the environment recipe change only through their own checklist items, never through the workspace
+        checkout. To resolve a conflicting repo or connection, use <strong>Compare sandbox.toml</strong> and change it by hand: a definition
+        never forces the target to match.
     </p>
 
-    <h2>Consent does not travel</h2>
-    <p>
-        A shared file may name an overlay that installs packages, but it does not carry the source owner's approval. Applying it writes an
-        environment proposal; the target owner reviews and rebuilds it through the same gate as an agent-proposed change. Connections arrive
-        without authentication and secret names arrive without values. The apply report repeats every manual step that remains.
-    </p>
-    <p>
-        Existing things are protected by the same rule: a definition lands <strong>beside, never over</strong>. It is an additive arrival
-        mechanism, not a force-convergence command. Use Compare to measure drift and make an explicit local change when the target already has
-        a conflicting repo or connection.
-    </p>
+    <h2 id="new-sandboxes">Start new sandboxes from one</h2>
+    <ul>
+        <li><strong>From another sandbox:</strong> <code>sandboxes create</code> with <code>--definition</code> asks you on a card, then brings the new sandbox up on the machine you name.</li>
+        <li><strong>On your own machine:</strong> the run contract seeds an empty workspace from the file on first boot (<code>SANDBOX_DEFINITION_SEED</code>, base64). A later rebuild replays it harmlessly, because the workspace is no longer empty.</li>
+        <li><strong>By hand:</strong> create the sandbox, then bring the file in from Import.</li>
+        <li><strong>Remote runners</strong> receive the parent's approved environment and a settings-only definition. Repos travel through git; connections and secrets do not travel.</li>
+    </ul>
+    <DocsCodeBlock code={create} lang="bash" title="From a sandbox" />
 
-    <h2>One definition, many sandboxes</h2>
-    <p>
-        The sandbox run contract can seed an empty workspace from the TOML on first boot. The workspace is checked out, repositories are
-        cloned, connection cards are created unauthenticated, settings are applied, and the overlay waits for its new owner. Replaying the
-        same container environment on a later rebuild is inert because the workspace is no longer empty. That makes one reviewed definition a
-        fleet recipe — every sandbox in the fleet with the same skills, roles and designs, not merely the same code — without turning boot
-        into an unreviewed configuration executor.
-    </p>
-    <p>
-        <a href="/docs/remote-runners/">Runners</a> reuse the same definition contract more narrowly. They receive the parent's approved image
-        overlay and a settings-only definition; repos still travel through the conversation's git branches, and capabilities and secrets do
-        not travel at all.
-    </p>
+    <h2 id="agents">For agents</h2>
+    <ul>
+        <li><code>sandboxes create &lt;name&gt; [--on &lt;device&gt;] --definition &lt;path&gt; --why "…"</code> raises a card. Nothing is created until the owner says yes.</li>
+        <li>A definition is not a way to grant yourself an environment change: it arrives as a proposal like any other.</li>
+    </ul>
 
     <DocsRelated
         links={[
-            { href: "/docs/docker/", title: "Docker setup", why: "the replaceable image and durable volumes a definition describes." },
-            { href: "/docs/remote-runners/", title: "Remote runners", why: "how the definition keeps execution environments in step." },
-            { href: "/docs/architecture/", title: "Architecture & security", why: "why reproducible shape and irreplaceable state are separate." },
+            { href: "/docs/docker/", title: "Docker setup", why: "the replaceable image and the volumes that hold the state a definition leaves out." },
+            { href: "/docs/fleet/", title: "A fleet of sandboxes", why: "creating sandboxes from inside one, and the card that approves it." },
+            { href: "/docs/remote-runners/", title: "Remote runners", why: "how a runner keeps its environment in step with its parent." },
+            { href: "/docs/move-sandbox/", title: "Move to another computer", why: "moving the state itself, when a definition is not enough." },
         ]}
     />
 </DocsLayout>

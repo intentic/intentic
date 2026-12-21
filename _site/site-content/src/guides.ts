@@ -256,7 +256,7 @@ export const guidePages: GuidePage[] = [
         ],
         related: [
             { label: "Where it runs", href: WHERE_IT_RUNS_PATH },
-            { label: "Your own machine, in the docs", href: docsHref("your-machine") },
+            { label: "Your computers, in the docs", href: docsHref("your-machine") },
             { label: "Automations", href: docsHref("automations") },
             { label: "Background agents on your own hardware", href: guidesHref("self-hosted-background-coding-agents") },
             { label: "Quickstart", href: docsHref("quickstart") },
@@ -600,7 +600,7 @@ export const guidePages: GuidePage[] = [
         ],
         related: [
             { label: "Where it runs", href: WHERE_IT_RUNS_PATH },
-            { label: "Your own machine, in the docs", href: docsHref("your-machine") },
+            { label: "Your computers, in the docs", href: docsHref("your-machine") },
             { label: "Which models it uses", href: docsHref("models") },
             { label: "Self-hosting instead of Claude Code on the web", href: guidesHref("self-hosted-alternative-to-claude-code-on-the-web") },
             { label: "Quickstart", href: docsHref("quickstart") },

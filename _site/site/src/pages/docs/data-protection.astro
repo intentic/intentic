@@ -1,81 +1,370 @@
 ---
 import DocsLayout from "../../components/docs/DocsLayout.astro";
+import DocsRelated from "../../components/docs/DocsRelated.astro";
+import DiagramGlyph from "../../components/figures/DiagramGlyph.astro";
+import DocsFigure from "../../components/figures/DocsFigure.astro";
+import FigureBox from "../../components/figures/FigureBox.astro";
+import FigureGroup from "../../components/figures/FigureGroup.astro";
+import FigureNode from "../../components/figures/FigureNode.astro";
+import FigureWire from "../../components/figures/FigureWire.astro";
+
+/* What leaves a sandbox and how long it keeps what stays, as the editor's Sandbox ▸ Privacy & safety sets it: Data protection
+   (features/sandbox/data-protection/, en.json sandbox.dataProtection.*), Privacy shield (features/sandbox/privacy-shield/,
+   sandbox.agentPrivacyShield.*) and Keeping (features/sandbox/retention/). Defaults: sandbox-contract schemas/data-protection.ts;
+   the office preset: _sandbox compliance/preset.ts. */
+
+// The places a sandbox can send data, in the Data protection page's words (en.json sandbox.dataProtection.kind and .data).
+const places = [
+    { place: "AI model provider, or an external AI model", receives: "Conversations, instructions and parts of documents the agent works on" },
+    { place: "AI model on this server", receives: "The same, and it stays on this server" },
+    { place: "Incoming and sending mail", receives: "Messages, senders, recipients and attachments" },
+    { place: "Messaging app bot", receives: "Messages, people's names and attachments" },
+    { place: "Chat on your website", receives: "What visitors write, their name if asked for, and their IP address" },
+    { place: "Connected service", receives: "Whatever the agent reads from or writes to it" },
+    { place: "Web search, web pages, the agent's browser", receives: "Search queries (through the AI provider), page addresses, and what is typed into forms" },
+    { place: "Reading replies aloud", receives: "The text of the replies" },
+    { place: "Intentic account and sign-in", receives: "Members' e-mail addresses and sign-ins. Not the work itself." },
+    { place: "Access from the internet", receives: "Everything between people's browsers and the sandbox" },
+    { place: "Update checks, model downloads", receives: "The software version, or the model's name. No personal data." },
+    { place: "Product analytics", receives: "Clicks and screen recordings in the editor from people who agreed to them, and a daily count of which parts the sandbox used" },
+    { place: "Push notifications", receives: "The short text of a notification" },
+];
+
+const modes = [
+    { mode: "Off", reads: "Everything as it is. Nothing is read on the way." },
+    { mode: "Report", reads: "Everything as it is. The shield records what it would have masked." },
+    {
+        mode: "On",
+        reads: "Tokens like ⟦PERSON_3⟧ in place of personal data, turned back into the real values in its answers, on this machine. A turn the shield cannot read runs only where its provider is trusted.",
+    },
+];
+
+// Keeping's periods: the schema's defaults, and what the office preset proposes (it never lengthens one).
+const keeping = [
+    { record: "Conversations", what: "Messages and uploads, from the last message", now: "Forever", office: "90 days" },
+    { record: "Restore points", what: "Workspace copies for bringing back lost files", now: "30 days", office: "30 days" },
+    { record: "Privacy shield memory", what: "Personal values the shield found and covered", now: "Forever", office: "90 days" },
+    { record: "Converted documents", what: "Text read from PDFs, scans and office files", now: "30 days", office: "30 days" },
+    { record: "Full command output", what: "Untrimmed output and terminal recordings", now: "14 days", office: "30 days at most" },
+    { record: "Finished agents", what: "Days on the board, then archived. Nothing is deleted.", now: "3 days", office: "" },
+    { record: "Idle agents' files", what: "Then saved to their branch and freed", now: "7 days", office: "" },
+    { record: "Audit trail", what: "At least 30 days, deleted a month at a time", now: "365 days", office: "730 days" },
+];
+
+const documents = [
+    { name: "Record of processing activities", basis: "GDPR Art. 30", holds: "This system's entry: recipients, transfers outside the EEA, deletion periods" },
+    {
+        name: "Data protection impact assessment",
+        basis: "GDPR Art. 35, AI Act",
+        holds: "The data flows, the risks of using AI with the protections switched on here, and a note on the AI Act",
+    },
+    { name: "Technical and organisational measures", basis: "GDPR Art. 32", holds: "Every protection, whether it is on, and where it is changed" },
+];
+
+const providers = [
+    { tone: "success", glyph: "eye-slash", who: "Untrusted provider", what: "reads ⟦PERSON_3⟧" },
+    { tone: "default", glyph: "eye", who: "Trusted provider", what: "reads real data" },
+    { tone: "success", glyph: "server", who: "Model on this server", what: "keeps it here" },
+] as const;
+
+const others = [
+    "Mail",
+    "Messaging app bots",
+    "Chat on your website",
+    "Connected services",
+    "Web search and browser",
+    "Your intentic account",
+    "Access from the internet",
+    "Update checks",
+    "Push notifications",
+    "Product analytics",
+];
+
+const figureText =
+    "Data stays in your sandbox, kept for as long as its Keeping settings say, until something sends it out. On its way to an AI model provider it passes the privacy shield. " +
+    "With the shield on, a provider you don't trust reads tokens such as ⟦PERSON_3⟧ in place of personal data, a trusted provider reads it as it is, and a model on this server keeps it there. " +
+    "The other places a sandbox can send data are mail, messaging app bots, the chat on your website, connected services, web search and the agent's browser, your intentic account, " +
+    "access from the internet, update checks, push notifications and product analytics. The Data protection page lists each one in use.";
 ---
 
 <DocsLayout
     pageId="data-protection"
-    heading="Data protection · protections, data flows and GDPR documents"
-    lead="Before a sandbox handles anyone's personal data, a data protection officer needs to know where that data can go and what protects it. The Data protection page answers both from the sandbox's live setup, and drafts the documents they file."
+    heading="Data protection"
+    lead="Data protection shows where a sandbox's data can go and what protects it, read from its live setup, and drafts the documents a data protection officer files. The privacy shield keeps personal data from AI providers you don't trust."
+    requireAnchors={["privacy-shield"]}
 >
-    <h2>Where it is</h2>
-    <p>
-        Open <strong>Sandbox ▸ Data protection</strong>. Owners and maintainers see it; everyone else does not. The page is three steps, in
-        the order they are done: <strong>Protections</strong>, <strong>Where data goes</strong> and <strong>Documents</strong>. Each
-        step's tile says how it stands before you open it: how many protections are on and how many recommended changes are left, how many
-        places data goes and how many are outside the European Economic Area, and whether the documents would be better downloaded later.
-        Reading the page changes nothing. Only the Apply button in the first step changes settings, and only the owner can press it.
-    </p>
+    <Fragment slot="gist">
+        <li><strong>Every place data can go is listed.</strong> <strong>Sandbox ▸ Privacy & safety ▸ Data protection</strong> names each one in use, what it receives, and whether it is outside the EEA.</li>
+        <li><strong>The privacy shield masks personal data.</strong> Set to On, a provider you don't trust reads tokens like ⟦PERSON_3⟧ in place of names and ID numbers. Report only records what it would mask.</li>
+        <li><strong>Keeping is set per record.</strong> Conversations and the shield's memory are kept forever unless you set days. Restore points and converted documents go after 30 days, full command output after 14.</li>
+        <li><strong>One Apply for an office.</strong> The settings GDPR, Poland's KRI rules and the AI Act usually want, applied by the owner or Full access, and never looser than what you have.</li>
+        <li><strong>Three drafts for your officer.</strong> Record of processing, impact assessment and measures, filled in from the settings at download.</li>
+    </Fragment>
 
-    <h2>1. Protections</h2>
+    <DocsFigure name="Where data goes" text={figureText} class="dp-figure">
+        <div class="dp-scene" aria-hidden="true">
+            <div class="dp-flow">
+                <FigureGroup ground="wall" glyph="sandbox" title="Your sandbox" class="dp-box">
+                    <ul class="bare dp-lines">
+                        <li class="line"><span class="mark"><DiagramGlyph name="folder" /></span><span>repositories, conversations, secrets</span></li>
+                        <li class="line"><span class="mark"><DiagramGlyph name="clock" /></span><span>kept as long as Keeping says</span></li>
+                    </ul>
+                </FigureGroup>
+                <FigureWire />
+                <FigureNode glyph="eye-slash" title="Privacy shield" tone="lit">
+                    <span class="dp-note">On: personal data becomes tokens</span>
+                </FigureNode>
+                <FigureWire />
+                <ul class="bare dp-providers">
+                    {
+                        providers.map((provider) => (
+                            <li>
+                                <FigureBox tone={provider.tone} glyph={provider.glyph}>
+                                    {provider.who}
+                                </FigureBox>
+                                <span class="dp-note">{provider.what}</span>
+                            </li>
+                        ))
+                    }
+                </ul>
+            </div>
+            <div class="dp-others">
+                <p class="lane">Other places it can send to</p>
+                <ul class="bare dp-chips">
+                    {
+                        others.map((place) => (
+                            <li>
+                                <FigureBox>{place}</FigureBox>
+                            </li>
+                        ))
+                    }
+                </ul>
+            </div>
+        </div>
+    </DocsFigure>
+
+    <h2>Check where data goes</h2>
     <p>
-        Every technical and organisational measure the sandbox offers: the privacy shield, local models, roles and areas, guest isolation,
-        sign-in, approvals before the agent sends anything, approval of work started from outside, the command judge, credential gates,
-        deletion periods, the audit trail, encryption at rest and in transit, product analytics, the AI notice for staff and the visitor
-        chat's AI disclosure. They are sorted by what you can do about each one.
+        Open <strong>Sandbox ▸ Privacy & safety ▸ Data protection</strong>, which the owner and Full access see. Its three steps are <strong>Protections</strong>, <strong>Where data goes</strong> and <strong>Documents</strong>. Reading it changes nothing.
     </p>
+    <table>
+        <thead>
+            <tr><th>Place</th><th>Receives</th></tr>
+        </thead>
+        <tbody>
+            {
+                places.map((row) => (
+                    <tr>
+                        <td><strong>{row.place}</strong></td>
+                        <td>{row.receives}</td>
+                    </tr>
+                ))
+            }
+        </tbody>
+    </table>
+    <ul>
+        <li>For each place in use, the page says whether it can receive personal data, what the shield does on the way, and where the data is processed.</li>
+        <li>A place outside the European Economic Area is marked: that transfer needs a legal basis of its own. A place not in use is listed apart, one switch away.</li>
+        <li>Access from the internet ends its TLS at intentic's ingress, in Ashburn (US) and Frankfurt (<a href="/docs/architecture/">Security model</a>).</li>
+    </ul>
+
+    <h2 id="privacy-shield">The privacy shield</h2>
+    <p>
+        <strong>Sandbox ▸ Privacy & safety ▸ Privacy shield</strong> sets what an AI provider reads. It starts On in a sandbox made from November 2026. The
+        owner, Full access, or someone given <strong>Privacy shield</strong> changes it.
+    </p>
+    <table>
+        <thead>
+            <tr><th>Mode</th><th>A provider you don't trust reads</th></tr>
+        </thead>
+        <tbody>
+            {
+                modes.map((row) => (
+                    <tr>
+                        <td><strong>{row.mode}</strong></td>
+                        <td>{row.reads}</td>
+                    </tr>
+                ))
+            }
+        </tbody>
+    </table>
     <ul>
         <li>
-            <strong>Recommended</strong>: what an office working under GDPR, Poland's KRI rules and the AI Act usually wants, where this
-            sandbox is not set that way yet. Each change is listed under the protection it switches, with its value now beside the value
-            proposed, and starts ticked.
+            <strong>What it looks for:</strong> names, national ID numbers (PESEL), tax numbers (NIP), ID cards and passports, bank accounts, payment cards, e-mail
+            addresses, phone numbers and postal addresses.
         </li>
-        <li><strong>More you can switch on</strong>: optional protections, each with a link to where it is set.</li>
-        <li><strong>Already in place</strong>: folded away, and opened on asking.</li>
+        <li>
+            <strong>Trusted providers</strong> read personal data as it is. A model on this server is always trusted. One conversation can be let read unmasked from
+            its own composer.
+        </li>
+        <li>
+            <strong>Images</strong> to an untrusted provider are read on this machine, and personal data in them is painted over with tokens. Without an image
+            reader installed, images are held back.
+        </li>
+        <li>
+            <strong>Names</strong> are found by name lists, plus a local model where one is installed. Add <strong>Never masked</strong> values, your own lists
+            and rules, and test a sample in <strong>Try the shield</strong>.
+        </li>
+        <li>In a chat, a value put back from a token has a dashed underline, <em>Hidden from model</em>.</li>
+        <li>
+            <strong>Leaks:</strong> report a value that should have been masked, or <strong>Scan</strong> recent conversations. A confirmed leak is masked from
+            then on, and <strong>Harden from leaks</strong> has an agent propose rules.
+        </li>
     </ul>
-    <p>Intentic's defaults suit developers and individuals. The recommended settings are:</p>
+
+    <h2>How long things are kept</h2>
+    <p>
+        <strong>Sandbox ▸ Privacy & safety ▸ Keeping</strong> sets a period per record. Past it, the record is deleted for good, not archived, unless the
+        table says otherwise. Forever keeps it.
+    </p>
+    <table>
+        <thead>
+            <tr><th>Record</th><th>Default</th><th>Office setting</th></tr>
+        </thead>
+        <tbody>
+            {
+                keeping.map((row) => (
+                    <tr>
+                        <td>
+                            <strong>{row.record}</strong>
+                            <span class="dp-what">{row.what}</span>
+                        </td>
+                        <td>{row.now}</td>
+                        <td>{row.office === "" ? "Unchanged" : row.office}</td>
+                    </tr>
+                ))
+            }
+        </tbody>
+    </table>
+    <p>Backups are made outside the sandbox, so your office describes and protects them.</p>
+
+    <h2>Apply the settings an office needs</h2>
+    <p>
+        The <strong>Protections</strong> step lists every measure the sandbox offers, sorted by what you can do: <strong>Recommended</strong>, <strong>More you can switch on</strong> (each linked to where it is set) and <strong>Already in place</strong>. Recommended is what an office under GDPR,
+        Poland's KRI rules and the AI Act usually wants:
+    </p>
     <ul>
-        <li>the privacy shield on, with images masked and names found by the local model where it is installed;</li>
-        <li>conversations deleted after 90 days, restore points, converted documents and full command output after 30, and the shield's memory after 90;</li>
-        <li>the audit trail kept for two years, and recording who opened what;</li>
+        <li>the privacy shield On, with images masked, and names found by the local model where one is installed;</li>
+        <li>the office periods in the table above, and recording who opened what in the audit trail;</li>
         <li>product analytics off, and the AI notice shown to staff;</li>
-        <li>every message, reaction and mail the agent sends, and every further agent it starts, waiting for a person's approval;</li>
-        <li>work started by a webhook, a chat message, a website visitor or a bug report waiting for approval;</li>
-        <li>the command judge on.</li>
+        <li>each message, reaction and mail an agent sends, and each further agent it starts after outside content, waiting for a person's approval;</li>
+        <li>work started by a webhook, a chat message or a stranger waiting for approval;</li>
+        <li>commands checked by the safety judge before they run.</li>
     </ul>
     <p>
-        Untick what you do not want, then press Apply; you see the list once more before anything changes. The recommendations never loosen
-        a setting that is already stricter, and each one can be changed back later where it is set. Backups happen outside the sandbox, so
-        the page leaves them for your office to describe.
+        Each starts ticked. Untick what you don't want, press <strong>Apply</strong> and confirm (owner or Full access). A stricter setting is left as it is,
+        and each can be changed back where it is set.
     </p>
 
-    <h2>2. Where data goes</h2>
-    <p>
-        Every place the sandbox sends data to as it is set up right now: the AI model providers and endpoints you connected, mail, team-chat
-        bots, the visitor chat, connected services, cloud voices, web search and the agent's browser, your Intentic account, the access point
-        people reach the sandbox through, update checks, model downloads and the editor's product analytics. For each one it says what the
-        place receives, whether that can be personal data, what the privacy shield does on the way, and where the data is processed, marking
-        a place outside the European Economic Area, since a transfer to a third country needs a legal basis of its own. A place not in use is
-        listed apart, because one switch would open it.
-    </p>
-    <p>
-        The public sandbox address uses Intentic's ingress on Fly in IAD and FRA. TLS ends at ingress, which reads request contents in memory
-        to route them and stores no traffic. Fly routes the browser to the nearest edge, while a sandbox tunnel stays attached to one edge,
-        so requests may cross regions. The platform API does not relay ordinary agent turns. A browser on the sandbox's own machine can use{" "}
-        <code>https://local-&lt;id&gt;.&lt;zone&gt;</code>, which resolves to loopback and skips ingress; the{" "}
-        <a href="/api/calls/#where-it-is">API address reference</a> describes that route.
-    </p>
-
-    <h2>3. Documents</h2>
-    <p>Three drafts, in Polish or English, as a Word document or Markdown:</p>
+    <h2>Download the documents</h2>
+    <p>The <strong>Documents</strong> step drafts three, in Polish or English, as Word or Markdown:</p>
+    <table>
+        <thead>
+            <tr><th>Document</th><th>Basis</th><th>Holds</th></tr>
+        </thead>
+        <tbody>
+            {
+                documents.map((row) => (
+                    <tr>
+                        <td><strong>{row.name}</strong></td>
+                        <td>{row.basis}</td>
+                        <td>{row.holds}</td>
+                    </tr>
+                ))
+            }
+        </tbody>
+    </table>
     <ul>
-        <li><strong>Record of processing activities</strong> (GDPR Art. 30): the entry for this system, with its recipients, transfers outside the EEA and deletion periods.</li>
-        <li><strong>Data protection impact assessment</strong> (Art. 35): the system and its data flows, prompts for necessity and proportionality, and the main risks of using AI with the protections actually switched on. It ends with a note on the AI Act: helping to draft letters is not high-risk in itself, while deciding who gets public benefits would be (Annex III, point 5(a)).</li>
-        <li><strong>Technical and organisational measures</strong> (Art. 32): every measure, whether it is on, and where it is changed.</li>
+        <li>Each is written from the settings as you download it, and the step says so while recommended changes are unapplied.</li>
+        <li>What only your office knows, such as the controller, the purpose and the legal basis, is a marked blank (✎).</li>
+        <li>They are drafts for your officer, not legal advice.</li>
     </ul>
-    <p>
-        Each is written from the sandbox's settings at the moment you download it, which is why it is the last step: while recommended
-        changes are left unapplied, the step says so, with the way back to the first. Everything the sandbox knows is filled in. What only
-        your office knows, such as who the controller is, the purpose and legal basis, whose data is processed and the officer's contact
-        details, is left as a marked blank (✎). The drafts are a starting point for your officer, not legal advice.
-    </p>
+
+    <h2>For agents</h2>
+    <ul>
+        <li><code>privacy</code> says whether the shield is on and which providers are trusted.</li>
+        <li>Write a token exactly as given wherever its value belongs. It turns back into the value before anything runs.</li>
+        <li>
+            Before working through a dataset of people, teach it: <code>privacy learn people.csv --column first_name+last_name --column pesel:national-id</code>.
+            The values go to the sandbox and are never printed.
+        </li>
+        <li><code>privacy scan</code>, <code>privacy try</code> and <code>privacy propose</code> harden it against leaks. Turning it off or trusting a provider is the owner's.</li>
+    </ul>
+
+    <DocsRelated
+        links={[
+            { href: "/docs/guardrails/", title: "Guardrails & asks", why: "what agents may send or do without your yes." },
+            { href: "/docs/architecture/", title: "Security model", why: "where TLS ends, and what each part of intentic holds." },
+            { href: "/docs/access/", title: "People & access", why: "who sees which folders, and who may change these settings." },
+            { href: "/docs/models/", title: "Models & AI plans", why: "connecting a model that runs on your own server." },
+        ]}
+    />
 </DocsLayout>
+
+<style>
+    .dp-figure {
+        margin-block: 1.25rem 1.5rem;
+    }
+    .dp-scene {
+        display: flex;
+        flex-direction: column;
+        gap: 1rem;
+    }
+    /* The sandbox, the shield, the three readers: across on a wide column, down on a narrow one. */
+    .dp-flow {
+        display: flex;
+        align-items: center;
+    }
+    .dp-flow > :global(.figure-group),
+    .dp-flow > :global(.diagram-node) {
+        flex: 1 1 0;
+    }
+    .dp-flow > :global(.figure-wire) {
+        flex: 0 0 2.5rem;
+    }
+    .dp-lines {
+        display: flex;
+        flex-direction: column;
+        gap: 0.35rem;
+        font-size: var(--text-xs);
+        line-height: var(--text-xs--line-height);
+        color: var(--color-muted);
+    }
+    .dp-note {
+        display: block;
+        font-size: var(--text-xs);
+        line-height: var(--text-xs--line-height);
+        color: var(--color-subtle);
+    }
+    .dp-providers {
+        display: flex;
+        flex: 1.1 1 0;
+        flex-direction: column;
+        gap: 0.5rem;
+    }
+    .dp-providers > li {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 0.15rem;
+    }
+    .dp-chips {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.4rem;
+        margin-top: 0.4rem;
+    }
+    @container figure-flow (max-width: 40rem) {
+        .dp-flow {
+            --wire-align: center;
+            flex-direction: column;
+            align-items: stretch;
+        }
+    }
+    .dp-what {
+        display: block;
+        font-size: var(--text-xs);
+        line-height: var(--text-xs--line-height);
+        color: var(--color-subtle);
+    }
+</style>

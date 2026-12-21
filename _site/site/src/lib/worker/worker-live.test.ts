@@ -33,6 +33,11 @@ test("assets bypass live content while pages and downloads share the pending rea
             ["/features/connect/", "/docs/capabilities/"],
             ["/features/review.md", "/docs/review.md"],
             ["/features/chat/", "/"],
+            // A page folded into another lands on its section; the query string rides before the hash, the mirror on the page.
+            ["/docs/first-task/", "/docs/quickstart/#first-task"],
+            ["/docs/joining?from=invite", "/docs/access/?from=invite#joining"],
+            ["/docs/joining.md", "/docs/access.md"],
+            ["/docs/big-picture/", "/docs/"],
         ];
         for (const [path, location] of moved) {
             const response = await request(path!);

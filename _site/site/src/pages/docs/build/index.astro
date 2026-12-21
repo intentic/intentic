@@ -4,14 +4,20 @@ import DocsLayout from "../../../components/docs/DocsLayout.astro";
 import DocsRelated from "../../../components/docs/DocsRelated.astro";
 import Lifecycle from "../../../components/figures/developers/Lifecycle.astro";
 
-/* THE BUILD SHELF'S FRONT: everything a builder can make, each with where it starts. The builder is often the reader's
-   own agent, so that route comes first after the picker. */
+/* THE BUILD SHELF'S FRONT: which kind of thing to build, and where each starts. The builder is often the reader's own
+   agent, so that route comes first after the picker. Facts: the New extension dialog (editor features/sandbox/extensions/
+   NewExtensionDialog.vue, words sandbox.newExtensionDialog.*), a land as the yes to workspace extensions (daemon
+   extensions/landed-extensions.ts), the `extension` CLI (`extension --help`). */
 
-const paths = [
-    { want: `A view, skill, connector or tool in your own sandbox`, build: `A workspace extension, written by your agent`, href: `#ask-your-agent` },
-    { want: `The same, installable in other people's sandboxes`, build: `An extension in a git repository`, href: `/docs/build/extension/` },
-    { want: `A script, CI job or app that starts agents and reads what they did`, build: `A program against the Sandbox API`, href: `/api/` },
-    { want: `Your own software that publishes and checks signed records`, build: `An implementation of the network protocol`, href: `/docs/network/` },
+// What the reader wants, what that is, and the page that starts it. One row per kind, as the brief's router.
+const kinds = [
+    { want: `The agent to know a tool or a process`, build: `A skill pack: the manifest's agent section. No code runs.`, href: `/docs/build/manifest/#contributes-agent-bin-and-tools` },
+    { want: `The agent to use a service with your credentials`, build: `A connector: a card, a config form, env vars and a skill, all data.`, href: `/docs/build/manifest/#contributes-capabilities` },
+    { want: `A screen in the rail, a panel or a tab`, build: `A UI extension: an entry bundle and its views.`, href: `/docs/build/extension/` },
+    { want: `A service's events to wake an agent`, build: `A gateway: a process and a listener, as the Discord and IMAP ones are.`, href: `/docs/build/manifest/#contributes-processes-and-contributes-listener` },
+    { want: `Any of these, in your own sandbox only`, build: `A workspace extension, written by your agent.`, href: `#ask-your-agent` },
+    { want: `A script, CI job or app that starts agents and reads what they did`, build: `A program against the Sandbox API.`, href: `#api` },
+    { want: `Your own software that publishes and checks signed records`, build: `An implementation of the network protocol.`, href: `#network` },
 ];
 
 const workspace = `.intentic/config/workspace-extensions/
@@ -33,140 +39,112 @@ curl -X POST "$SANDBOX/agent" \\
 <DocsLayout
     pageId="build"
     heading="What you can build"
-    lead="Extensions that add to a sandbox, programs that drive one over HTTP, and software that speaks the network protocol. For your own sandbox, your agent can build the extension for you."
+    lead="You can add to a sandbox with an extension, drive one from a program over its API, or implement the network protocol. For something only your sandbox needs, ask your agent to build the extension."
 >
-    <h2>Pick a starting point</h2>
+    <Fragment slot="gist">
+        <li><strong>Ask your agent first.</strong> For your own sandbox, an agent writes a workspace extension that runs with no repository, no build and no publishing.</li>
+        <li><strong>An extension is a manifest.</strong> A directory with <code>intentic-extension.json</code> at its root. The sections you fill in make it a skill pack, a connector, a view or a whole product.</li>
+        <li><strong>Installed code is pinned.</strong> From git it runs at one 40-character commit, and an update is a new commit. A workspace extension runs as its files are.</li>
+        <li><strong>The manifest bounds it, nothing isolates it.</strong> The host refuses anything undeclared, but the code runs in your browser and your sandbox. Installing one means trusting its author.</li>
+        <li><strong>Programs use the Sandbox API.</strong> A control token in the <code>x-intentic-control</code> header makes the same calls the app does.</li>
+    </Fragment>
+
+    <div class="docs-embed my-6">
+        <Lifecycle />
+    </div>
+
+    <h2>Pick what to build</h2>
     <table>
         <thead>
             <tr><th>You want</th><th>Build</th></tr>
         </thead>
         <tbody>
             {
-                paths.map((path) => (
+                kinds.map((kind) => (
                     <tr>
-                        <td>{path.want}</td>
+                        <td>{kind.want}</td>
                         <td>
-                            <a href={path.href}>{path.build}</a>
+                            <a href={kind.href}>{kind.build}</a>
                         </td>
                     </tr>
                 ))
             }
         </tbody>
     </table>
-
-    <h2 id="ask-your-agent">Ask your agent</h2>
     <p>
-        The builder does not have to be you. Your agent can write an extension into your workspace, where it runs with no repository, no
-        build step and no publishing.
+        The first four are one kind of thing: an extension, whose manifest sections decide what it adds. Fill in several and it is a whole
+        product, with its screen, its backend, its skills and its CLI. The id is <code>publisher.name</code> from the manifest, and installs,
+        settings and registry listings all key off it.
     </p>
+
+    <h2 id="ask-your-agent">Ask your agent to build one</h2>
+    <p>The builder does not have to be you. On <strong>Sandbox ▸ Extensions ▸ Installed</strong>:</p>
     <ol>
-        <li>Open <strong>Sandbox → Extensions</strong>, the <strong>Installed</strong> tab, and press <strong>New extension</strong>.</li>
-        <li>Give it a name. The publisher starts as <code>workspace</code>, and the extension's id is <code>publisher.name</code>.</li>
+        <li>Press <strong>New extension</strong>.</li>
+        <li>Give it a name. The publisher starts as <code>workspace</code>, a placeholder to replace before you publish.</li>
         <li>
-            Under <strong>What should it do?</strong>, say what you want. An agent starts on it in a chat you can watch and correct. Leave
-            it empty to get a working stub you edit yourself.
+            Under <strong>What should it do?</strong>, say what you want. An agent starts on it in a chat you can watch and correct. Leave it
+            empty for a working stub: one rail view, no permissions, switched on.
         </li>
+        <li>Press <strong>Create and start</strong>.</li>
     </ol>
     <DocsCodeBlock code={workspace} lang="bash" title="What it writes" />
     <p>
-        The stub is one rail view with no permissions, switched on. Edit the files, then press <strong>Reload extensions</strong> on the
-        Extensions tab.
-    </p>
-    <p>
         You can also ask in any chat: "Build me a rail view that lists our open incidents." The extension turns on when the owner or a
-        maintainer presses <strong>Land</strong> on that work. Landed any other way, or written straight into the workspace, it waits for{" "}
-        <strong>Approve</strong> on{" "}
-        <strong>Sandbox → Extensions</strong>.
+        maintainer presses <strong>Land</strong> on that work. Landed any other way (by a landing rule, or by a token), or written straight into
+        the workspace, it waits for <strong>Approve</strong> on <strong>Sandbox ▸ Extensions</strong>.
     </p>
-    <p>If you are the agent building one with no build step, three rules keep it loadable:</p>
-    <ul>
-        <li>
-            Keep <code>extension.js</code> one file, importing only <code>vue</code>, <code>@intentic/extension-api</code>,{" "}
-            <code>@intentic/extension-ui</code>, <code>@intentic/extension-manifest</code> and <code>@tanstack/vue-query</code>. A relative
-            import does not resolve.
-        </li>
-        <li>Build components with <code>h()</code>. The shell's Vue has no template compiler.</li>
-        <li>Declare every view and command in the manifest as well as registering it in code. The host refuses one it does not name.</li>
-    </ul>
     <p>
-        After a reload, a broken one shows under <strong>Not loadable</strong> with the reason.{" "}
-        <a href="/docs/build/extension/#workspace">Build an extension</a> has the rest of the workspace loop.
+        After you edit the files, press <strong>Reload extensions</strong> (the refresh button on the Advanced side). A broken one shows under{" "}
+        <strong>Not loadable</strong> with the reason. <a href="/docs/build/extension/#workspace">Build an extension</a> has the rest of the loop.
     </p>
 
-    <h2 id="extension">An extension</h2>
+    <h2 id="extension">Share it with other sandboxes</h2>
     <p>
-        A directory with an <code>intentic-extension.json</code> at its root. Every section of the manifest is optional, and the sections
-        you fill in decide what you made:
+        Move the directory into a git repository, commit the built bundle, and install it from <strong>From git ▸ Intentic extension</strong>{" "}
+        on the same tab. Its id, switch and settings survive the move. To be installable in one click from <strong>Browse</strong>, list it:{" "}
+        <a href="/docs/build/publish/">Publish &amp; registries</a>.
     </p>
     <table>
-        <thead><tr><th>You fill in</th><th>You made</th></tr></thead>
+        <thead>
+            <tr><th>Source</th><th>Runs from</th><th>Pinned to</th></tr>
+        </thead>
         <tbody>
-            <tr><td><code>agent</code></td><td>A skill pack. The agent learns something, and no code runs.</td></tr>
-            <tr><td><code>capabilities</code></td><td>A connector: a card, a config form, env vars and a cheatsheet for the agent.</td></tr>
-            <tr><td><code>entry</code> + <code>views</code></td><td>A UI extension: a screen in the rail, a panel or a tab.</td></tr>
-            <tr><td><code>processes</code> + <code>listener</code></td><td>A realtime gateway that wakes the agent, the way the Discord and IMAP ones do.</td></tr>
-            <tr><td><code>entry</code> + <code>server</code> + <code>agent</code> + <code>bin</code></td><td>A whole product: its screen, its backend, its skills and its CLI.</td></tr>
+            <tr><td>Baked into the image</td><td>Every sandbox. It can be switched off, not removed.</td><td>The sandbox's version</td></tr>
+            <tr><td>Installed from git</td><td><code>.intentic/<wbr />local/<wbr />extensions/</code></td><td>A full commit sha</td></tr>
+            <tr><td>Written in the workspace</td><td><code>.intentic/<wbr />config/<wbr />workspace-extensions/</code>, in place</td><td>Nothing: its files are what runs</td></tr>
         </tbody>
     </table>
     <p>
-        The id is <code>publisher.name</code>, read from the manifest. Installs, settings and registry listings all key off it.{" "}
-        <a href="/docs/build/manifest/">Manifest reference</a> lists every field.
-    </p>
-
-    <h3>From your repository to other sandboxes</h3>
-    <div class="docs-embed mt-6">
-        <Lifecycle />
-    </div>
-
-    <h3>What bounds it</h3>
-    <ul>
-        <li>
-            Code installed from git is pinned to a full 40-character commit sha. An update is an explicit act. A workspace extension is pinned
-            to nothing, since there is no upstream to change it.
-        </li>
-        <li>
-            The host refuses any view, command, viewer, setting or process the manifest did not declare, and any daemon route the UI or the
-            backend calls through the extension API without declaring it.
-        </li>
-        <li>
-            A manifest cannot grant itself privilege. Capabilities that run the sandbox privileged, join a private network or install other
-            extensions stay in the core.
-        </li>
-        <li>
-            None of this isolates code. The UI runs in the editor's origin in each member's browser, and the backend runs beside the daemon
-            in the sandbox. Installing an extension means trusting its author.
-        </li>
-    </ul>
-    <p><a href="/docs/build/verify/">Verification &amp; trust</a> covers what review a listed extension gets.</p>
-
-    <h3>Where an installed one lives</h3>
-    <table>
-        <thead><tr><th>Source</th><th>Where it runs from</th></tr></thead>
-        <tbody>
-            <tr><td>Baked into the image</td><td>Every sandbox. It can be switched off, not removed.</td></tr>
-            <tr><td>Installed from git</td><td>A sha-pinned clone in <code>.intentic/local/extensions/</code></td></tr>
-            <tr><td>Written in the workspace</td><td><code>.intentic/config/workspace-extensions/</code>, in place</td></tr>
-        </tbody>
-    </table>
-    <p>
-        All three are rows on <strong>Sandbox → Extensions</strong>, one switch each. Switching one off removes its views, commands, PATH
+        All three are rows on <strong>Sandbox ▸ Extensions</strong>, one switch each. Switching one off removes its views, commands, PATH
         entries, connector cards, env vars and processes together.
     </p>
 
-    <h3>First-party extensions use the same API</h3>
-    <p>
-        Over twenty ship in every sandbox: Activity, Automations, Pipelines, the file viewers, the commit graph, and the Discord, Slack,
-        Telegram and IMAP gateways among them. They compile against the same <code>@intentic/extension-api</code> yours does, and a lint
-        rule fails the build if one imports app internals. Others, such as Knowledge, Deployments, Issues and Workflows, live in their own
-        repositories and install from the registry the way yours would.
-    </p>
+    <h2>What bounds an extension</h2>
+    <ul>
+        <li>
+            <strong>Declared or refused.</strong> The host refuses any view, command, viewer, setting or process the manifest does not declare, and any
+            daemon route called through the extension API without declaring it.
+        </li>
+        <li>
+            <strong>No privilege from a manifest.</strong> Capabilities that run the sandbox privileged, join a private network or install other
+            extensions stay in the core.
+        </li>
+        <li>
+            <strong>Not isolated.</strong> The UI runs in the editor's origin in each member's browser, and the backend runs beside the daemon.{" "}
+            <a href="/docs/build/verify/">Verification &amp; trust</a> says what review a listed extension gets.
+        </li>
+        <li>
+            <strong>Same API as first-party.</strong> Over twenty extensions ship in every sandbox, among them Activity, Automations, the file viewers
+            and the Discord, Slack, Telegram and IMAP gateways. They compile against the same <code>@intentic/extension-api</code> yours does.
+        </li>
+    </ul>
 
-    <h2 id="api">A program that drives a sandbox</h2>
+    <h2 id="api">Drive a sandbox from a program</h2>
     <p>
-        The app talks to your sandbox's daemon over HTTP, and a program can make the same calls. Mint a control token under{" "}
-        <strong>Sandbox → Access → API tokens</strong>, then send it in the <code>x-intentic-control</code> header.
+        Mint a control token under <strong>Sandbox ▸ Access ▸ API tokens</strong>, then send it in the <code>x-intentic-control</code> header.
     </p>
-    <DocsCodeBlock code={call} lang="bash" title="Drive an agent from a script" />
+    <DocsCodeBlock code={call} lang="bash" title="Start an agent from a script" />
     <p>The <a href="/api/">Sandbox API</a> reference is generated from the daemon's own contract. Start with:</p>
     <ul>
         <li><a href="/api/auth/">Authorising a call</a>: control tokens, scopes, and running an agent from CI.</li>
@@ -176,18 +154,37 @@ curl -X POST "$SANDBOX/agent" \\
     </ul>
     <p>The same contract is served as OpenAPI 3.1 at <a href="/api/openapi.json">/api/openapi.json</a>, for a client generator.</p>
 
-    <h2 id="network">Software that speaks the network protocol</h2>
+    <h2 id="network">Implement the network protocol</h2>
     <p>
-        intentic-network/4 is how sandboxes publish to each other without a central server: records signed by their author's devices, held
-        by shelters and found through registries and guides. <a href="/docs/network/">Network protocol</a> marks what nodes run today and
-        links the full specification.
+        intentic-network/4 is how sandboxes publish to each other without a central server: records signed by their author's devices, held by
+        shelters and found through registries and guides. <a href="/docs/network/">Network protocol</a> marks what nodes run today and links the
+        full specification.
     </p>
+
+    <h2>For agents</h2>
+    <p>Building a workspace extension with no build step, three rules keep it loadable:</p>
+    <ul>
+        <li>
+            Keep <code>extension.js</code> one file, importing only <code>vue</code>, <code>@intentic/extension-api</code>,{" "}
+            <code>@intentic/extension-ui</code>, <code>@intentic/extension-manifest</code> and <code>@tanstack/vue-query</code>. A relative import does
+            not resolve.
+        </li>
+        <li>Build components with <code>h()</code>. The shell's Vue has no template compiler.</li>
+        <li>Declare every view and command in the manifest as well as registering it in code.</li>
+    </ul>
+    <p>Changing an extension that is already installed from git goes through its source checkout, never the installed copy:</p>
+    <ul>
+        <li><code>extension list</code>: each installed extension, its pinned commit, and where it runs from.</li>
+        <li><code>extension dev &lt;name&gt;</code>: run it from its checkout. <code>extension reload &lt;name&gt;</code> after a rebuild, <code>extension dev &lt;name&gt; --off</code> to go back.</li>
+        <li>Pushing to the extension's repository publishes it, so ask first.</li>
+    </ul>
 
     <DocsRelated
         links={[
             { href: "/docs/build/extension/", title: "Build an extension", why: "a rail view from an empty directory to an install, and the workspace path." },
-            { href: "/docs/build/host/", title: "Host API", why: "the <code>api</code> object your extension's code is handed." },
+            { href: "/docs/build/manifest/", title: "Manifest reference", why: "every section that decides what kind of extension you made." },
             { href: "/docs/build/publish/", title: "Publish & registries", why: "list your extension so others install it in one click." },
+            { href: "/docs/extensions/", title: "Extensions", why: "installing, approving and updating, from the installer's side." },
         ]}
     />
 </DocsLayout>

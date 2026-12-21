@@ -1,149 +1,439 @@
 ---
 import DocsLayout from "../../components/docs/DocsLayout.astro";
 import DocsRelated from "../../components/docs/DocsRelated.astro";
+import DocsFigure from "../../components/figures/DocsFigure.astro";
+import FigureBox from "../../components/figures/FigureBox.astro";
+import type { DiagramGlyphName } from "../../lib/diagram-glyphs";
 
-/* Tier names summarize access answers; they do not prescribe a fixed set of permissions. */
+/* Who gets into a sandbox and what each person may do there, from both sides: the owner's (the editor's Sandbox ▸ Access,
+   features/sandbox/access/, its tabs People, Bots, Shared access, Sign-in, Programs and Allowed, words in en.json
+   sandbox.sandboxAccess.*) and the invited person's (#joining, which absorbed the old Joining page). Tiers are what a
+   person's answers add up to (sandbox-contract schemas/members.ts `tierOf`), not presets. Other pages link #areas. */
 
-const roles = [
+type Tone = "quiet" | "default" | "success";
+interface Cell {
+    word: string;
+    tone: Tone;
+    glyph: DiagramGlyphName;
+}
+
+const hidden: Cell = { word: "hidden", tone: "quiet", glyph: "eye-slash" };
+const reads: Cell = { word: "reads", tone: "default", glyph: "eye" };
+const edits: Cell = { word: "edits", tone: "success", glyph: "pencil" };
+const handed: Cell = { word: "parts handed over", tone: "quiet", glyph: "lock" };
+
+const columns = ["Files", "Conversations", "Agents", "Running the sandbox"];
+
+// Each tier, the answer that makes it (tierOf), and what it reaches in each column.
+const tiers: { name: string; answer: string; cells: Cell[] }[] = [
     {
-        name: `Guest`,
-        can: `Chat through the roles available in their folders, or use only their home conversation.`,
-        why: `The label means agents are set to chat or home; access answers still set folders, connections, secrets and AI accounts.`,
+        name: "Guest",
+        answer: "Chat with roles, or Assistant only",
+        cells: [hidden, { word: "their own", tone: "default", glyph: "message" }, { word: "talks to roles", tone: "default", glyph: "message" }, { word: "nothing", tone: "quiet", glyph: "times" }],
+    },
+    { name: "Viewer", answer: "Agents off", cells: [reads, reads, { word: "watches", tone: "quiet", glyph: "eye" }, handed] },
+    { name: "Collaborator", answer: "Run agents", cells: [reads, reads, { word: "runs", tone: "success", glyph: "play" }, handed] },
+    { name: "Writer", answer: "Can edit by hand", cells: [edits, reads, { word: "on or off", tone: "default", glyph: "agents" }, handed] },
+    {
+        name: "Maintainer",
+        answer: "Full access",
+        cells: [edits, reads, { word: "runs and lands", tone: "success", glyph: "play" }, { word: "settings, secrets, terminal", tone: "success", glyph: "cog" }],
+    },
+];
+
+const figureText =
+    "What each tier reaches. A guest's files are hidden: they see only their own conversations and talk to the roles in their folders, and run nothing of the sandbox. " +
+    "A viewer reads files and conversations and watches agents. A collaborator reads both and runs agents. A writer edits files by hand, with agents on or off. " +
+    "Below Full access, the sandbox itself is closed apart from the parts handed over. A maintainer, which is Full access, edits files, runs agents and lands their work, " +
+    "and manages settings, secrets and the terminal. Below Full access, everything is inside the folders the person's access names. The owner has everything Full access has.";
+
+// The answers on a person's panel (PersonPanel.vue, en.json sandbox.sandboxAccess.*), and what a new invite starts with.
+const answers = [
+    { answer: "Agents", choices: "Off (they watch), Chat with roles, Assistant only, Run agents", starts: "Off" },
+    { answer: "Folders", choices: "Whole workspace, or Only these folders", starts: "Whole workspace" },
+    { answer: "Can edit by hand", choices: "Nothing, Everything, or some folders", starts: "Nothing" },
+    { answer: "Connections and secrets", choices: "All, or Only these", starts: "None" },
+    { answer: "AI accounts", choices: "All, or only the ones ticked", starts: "All" },
+    { answer: "Can also manage", choices: "People and access, Secrets, Privacy shield, Their own AI accounts", starts: "None" },
+    { answer: "Full access", choices: "Manages the sandbox: lands work, publishes, every setting and connection, a terminal", starts: "Off" },
+    { answer: "Sign in with an emailed code", choices: "On or off. Google and passkeys always work.", starts: "On, outside Gmail" },
+];
+
+const tierRows = [
+    {
+        name: "Guest",
+        can: "Talks to the roles that start in their folders, or to one assistant of their own that hands work to agents. Sees only their own conversations. Holds at least one folder and manages nothing.",
+    },
+    { name: "Viewer", can: "Reads the files and conversations their access covers, and watches agents work." },
+    { name: "Collaborator", can: "Starts and steers agents. Their work lands when someone with Full access lands it (they press Request land)." },
+    { name: "Writer", can: "Edits files by hand where their access allows. Their agents may be on or off." },
+    {
+        name: "Maintainer",
+        can: "Full access: lands work, publishes, changes every setting and connection, reveals secrets, opens a terminal and invites people. Cannot be narrowed to folders.",
     },
     {
-        name: `Viewer`,
-        can: `View the folders and conversations their access allows. They cannot start agent turns or hand-edit files.`,
-        why: `The label means agents are off and hand editing is off; their access can cover the whole workspace or selected folders.`,
+        name: "Owner",
+        can: "Everything, plus the passkey rule and its recovery codes, and opening a private conversation without asking. Exactly one, bound at first sign-in.",
     },
+];
+
+// Control token scopes (sandbox-contract policy/control-scopes.ts).
+const scopes = [
+    { scope: "editor", reach: "One conversation: run a turn, answer its cards, read transcripts, search the tree. For an editor bridge." },
+    { scope: "read", reach: "Everything a viewer sees. Changes nothing." },
+    { scope: "drive", reach: "Read, plus what a collaborator does: start, answer, steer and stop turns." },
+    { scope: "land", reach: "Drive, plus landing a conversation's work into your files as uncommitted changes, or discarding it." },
+];
+
+const signIns = [
+    { way: "Google", who: "Always", platform: "Nothing. The sandbox checks Google's token itself." },
     {
-        name: `Collaborator`,
-        can: `Start and steer agent turns. Their folders, connections, secrets and AI accounts come from their access answers.`,
-        why: `The label means agents can run and hand editing is off.`,
+        way: "Emailed code",
+        who: "For addresses allowed it, the default outside Gmail",
+        platform: "Sign in as those people. On a machine intentic hosts, as anyone on the roster.",
     },
-    {
-        name: `Writer`,
-        can: `Hand-edit the files their access allows. They may also have agents turned off or allowed to run.`,
-        why: `The label means hand editing is on; it does not determine their folders or what their agents may spend.`,
-    },
-    {
-        name: `Maintainer`,
-        can: `Manage and operate the sandbox, including using its terminal and revealing secrets.`,
-        why: `Limits on a maintainer's agent turns are rules for a trusted operator, not a boundary; a maintainer can reach past them.`,
-    },
-    {
-        name: `Owner`,
-        can: `Everything, including owner-only controls such as identity, control tokens and image rebuild approval.`,
-        why: `Exactly one identity, bound at first sign-in. It cannot be granted.`,
-    },
+    { way: "Passkey", who: "For anyone who added one to this sandbox", platform: "Nothing. Passkeys work while app.intentic.dev is down." },
+];
+
+// Who reads a conversation (sandbox auth/fleet-scope.ts `listedTo`, `visibleTo`; conversations/home/home-conversation.ts).
+const readers = [
+    { who: "The owner", shared: "Reads it", sealed: "Its card only", home: "Reads it, unless it is private" },
+    { who: "Full access", shared: "Reads it", sealed: "Its card only", home: "Not shown" },
+    { who: "Other members", shared: "Reads it, if it is inside their folders", sealed: "Its card only", home: "Not shown" },
+    { who: "Guests", shared: "Not shown", sealed: "Not shown", home: "Not shown" },
 ];
 ---
 
 <DocsLayout
     pageId="access"
-    heading="Access & sharing"
-    lead="A sandbox has one owner and any number of invited people. Each person's access answers control what they may do and reach; the daemon enforces them and derives a tier label from those answers."
+    heading="People & access"
+    lead="A sandbox has one owner. Everyone else comes in by an e-mail invite, with the access the owner sets, and the sandbox checks that access on every request."
 >
-    <h2>How the owner is decided</h2>
-    <p>
-        Trust on first use. The first verified identity to reach a new sandbox becomes its owner, and the daemon remembers it. The platform cannot name one for you: it holds your identity and your sandbox's address, and has no way to reach in.
-    </p>
-    <p>
-        With Google, sign-in is directly against Google: your browser presents an ID token and your sandbox verifies it against Google's published keys. The platform never holds or signs that credential.
-    </p>
-    <p>
-        An address that no identity provider vouches for, on your own domain or a company mail server, signs in with a code the platform mails to it. The platform then signs a short-lived assertion that you control the address, for one sandbox, and the sandbox checks that signature. On a sandbox on your own machine it accepts one only for an owner who first signed in to it by email, or for a person you allowed to sign in by email when you invited them. So a platform compromise can reach only those people's access, never an owner or member who signs in with Google. On a machine we host, the platform already holds the machine, and an assertion is accepted for anyone on the roster.
-    </p>
-    <p>
-        A passkey removes the platform from the path. Passkeys belong to the sandbox, keep working while the platform is down, and are suggested right after a first email sign-in. Turn on <strong>Require a passkey to open this sandbox</strong> and the platform's word alone opens nothing.
-    </p>
+    <Fragment slot="gist">
+        <li><strong>One owner.</strong> The first verified identity to reach a new sandbox. Ownership cannot be granted.</li>
+        <li><strong>Invites start read-only.</strong> <strong>Add person</strong> on <strong>Sandbox ▸ Access ▸ People</strong>: they see the workspace, run no agents and spend no connection or secret until you change their answers.</li>
+        <li><strong>Answers, not presets.</strong> Agents, folders, editing by hand, connections and secrets, AI accounts and Full access. The tier, Guest to Maintainer, is what the answers add up to.</li>
+        <li><strong>Full access is trust.</strong> It includes a terminal, which gets around every limit.</li>
+        <li><strong>Passkeys belong to the sandbox.</strong> They open it while app.intentic.dev is down, and with <strong>Require a passkey to open this sandbox</strong> the platform's word alone opens nothing.</li>
+        <li><strong>Share links are read-only.</strong> A Live or Snapshot link shows a file, a conversation or an app. Nobody drives the sandbox through one.</li>
+    </Fragment>
 
-    <h2>Access labels</h2>
-    <p>The editor derives one of five tier labels from access answers. The owner is separate and cannot be granted. These labels are not preset permission bundles: access separately sets agent use, folders, hand editing, connections and secrets, AI accounts, and any management rights.</p>
+    <DocsFigure name="What each tier reaches" text={figureText} class="ac-figure">
+        <div class="ac-grid" aria-hidden="true">
+            <span></span>
+            {columns.map((column) => <span class="lane ac-col">{column}</span>)}
+            {
+                tiers.map((tier) => (
+                    <div class="ac-row">
+                        <div class="ac-who">
+                            <span class="ac-tier">{tier.name}</span>
+                            <span class="ac-answer">{tier.answer}</span>
+                        </div>
+                        {tier.cells.map((cell, index) => (
+                            <div class="ac-cell">
+                                <span class="lane ac-cell-col">{columns[index]}</span>
+                                <FigureBox tone={cell.tone} glyph={cell.glyph}>
+                                    {cell.word}
+                                </FigureBox>
+                            </div>
+                        ))}
+                    </div>
+                ))
+            }
+            <p class="ac-foot">Below Full access, all of it inside the folders their access names. The owner has everything Full access has.</p>
+        </div>
+    </DocsFigure>
+
+    <h2>Invite someone</h2>
+    <p><strong>Sandbox ▸ Access ▸ People ▸ Add person</strong></p>
+    <ol>
+        <li>Type their e-mail address and press Enter. The invite goes out at once, works for that address only, and lasts 7 days.</li>
+        <li>
+            Their panel opens. <strong>Simple</strong> asks Access, Shared access, Agents and Folders. <strong>Advanced</strong> shows every answer. Each
+            change saves as you make it.
+        </li>
+        <li>Press <strong>Resend</strong> in the panel's header for an expired invite, or <strong>Remove</strong> to take their access away.</li>
+    </ol>
     <table>
         <thead>
-            <tr><th>Label</th><th>Can</th></tr>
+            <tr><th>Answer</th><th>Choices</th><th>A new invite</th></tr>
         </thead>
         <tbody>
             {
-                roles.map((role) => (
+                answers.map((row) => (
                     <tr>
-                        <td><strong>{role.name}</strong></td>
-                        <td>
-                            {role.can} <span class="text-subtle">{role.why}</span>
-                        </td>
+                        <td><strong>{row.answer}</strong></td>
+                        <td>{row.choices}</td>
+                        <td>{row.starts}</td>
                     </tr>
                 ))
             }
         </tbody>
     </table>
-    <p>They draw real fences rather than mirroring the navigation:</p>
     <ul>
-        <li><strong>A guest sees only their own conversations.</strong> The fleet, the files and every other transcript are refused to it by the daemon, and each of its turns wears one of its cards.</li>
-        <li><strong>Credentials follow access.</strong> A person below Full access can open the Secrets page, view its inventory and reveal values only if given the <strong>Secrets</strong> management right; the owner and Full access can do so. Their agents can spend only the connections and secrets their access allows; a new invite starts with none. Fenced and jailed turns cannot reach the vault or <code>/history</code>; unfenced owner and Full access turns run as root and can. A permitted database credential and a Claude account token do enter the turn, where the agent can read them. The daemon adds brokered HTTP credentials through its gateway. It stores ordinary SSH keys and signs through its SSH agent; passphrase-protected key files and password-auth <code>.pass</code> files can be readable by the turn.</li>
-        <li><strong>What leaves the sandbox needs a maintainer.</strong> <a href="/docs/glossary/">Landing</a> into the main tree, publishing, the raw terminal.</li>
-        <li><strong>Collaborators can drive agents.</strong> Viewers can watch the <a href="/docs/glossary/">fleet</a> and read files and transcripts.</li>
-        <li><strong>A writer changes only the files their access allows.</strong> The edit answer may cover selected folders or everything they can see; each file request is checked against it.</li>
+        <li>The owner, Full access, or someone given <strong>People and access</strong> invites people and changes access. Only the owner or Full access grants Full access.</li>
+        <li>If the mail cannot be sent, the panel gives you the link. An answer the sandbox would refuse stays as <strong>Not saved</strong>, with the reason.</li>
+        <li>A change applies on the person's next action.</li>
+        <li>A member who meets a closed page can press <strong>Ask for access</strong>. The request waits on People, with <strong>Review</strong>.</li>
     </ul>
 
-    <h2 id="areas">Areas: giving someone part of the workspace</h2>
+    <h2>What each tier can do</h2>
+    <p>Members see their own tier on their card under <strong>Access</strong>.</p>
+    <table>
+        <thead>
+            <tr><th>Tier</th><th>Can</th></tr>
+        </thead>
+        <tbody>
+            {
+                tierRows.map((row) => (
+                    <tr>
+                        <td><strong>{row.name}</strong></td>
+                        <td>{row.can}</td>
+                    </tr>
+                ))
+            }
+        </tbody>
+    </table>
+
+    <h3 id="areas">Give someone part of the workspace</h3>
     <p>
-        Access answers say what someone may <em>do</em>; the tier label summarizes those answers. An <strong>area</strong> says <em>where</em>: a set of folders chosen on that person's access row. The editor stores the selection as area entries in tracked <code>areas.json</code>. Someone holding areas sees only those folders in the file tree,
-        in search and in the conversations they can open, and can use only the roles homed inside them. Their agents inherit exactly that:
-        a conversation keeps the areas of the person who started it, and each of its turns runs with nothing else of the tree on disk.
-    </p>
-    <p>
-        Holding no area means the whole workspace. A guest must hold at least one; a viewer, collaborator or writer may be given areas or the whole workspace.
-        A maintainer cannot be narrowed to areas because that tier holds operating authority. <a href="/docs/architecture/#area">Architecture &amp; security</a> draws how areas
-        sit inside a sandbox, and when someone needs a sandbox of their own instead.
+        Set <strong>Folders</strong> to <strong>Only these folders</strong> and pick them off the tree. That person then sees only those folders, the
+        conversations started inside them and the roles that start there. Their agents get nothing else on disk. The <a href="/docs/architecture/#area">Security model</a> shows what enforces it.
     </p>
 
-    <h2>Inviting someone</h2>
+    <h2>Shared access and bots</h2>
+    <ul>
+        <li>
+            <strong>Access ▸ Shared access ▸ New access</strong> names a set of answers once, say Interns, for people, bots and <a href="/docs/roles/">roles</a> to hold.
+            Change it and every holder follows. Full access and the Can also manage rights go to a person, never into shared access.
+        </li>
+        <li>
+            <strong>Access ▸ Bots ▸ New bot</strong> is who work runs as when nobody is watching: automations, messages and tokens name one. A bot acts for a
+            person on the roster, holds a shared access or none, and never reaches more than its person.
+        </li>
+    </ul>
+
+    <h2 id="sign-in">Sign-in and passkeys</h2>
+    <table>
+        <thead>
+            <tr><th>Sign-in</th><th>Works</th><th>What the platform could do with it</th></tr>
+        </thead>
+        <tbody>
+            {
+                signIns.map((row) => (
+                    <tr>
+                        <td><strong>{row.way}</strong></td>
+                        <td>{row.who}</td>
+                        <td>{row.platform}</td>
+                    </tr>
+                ))
+            }
+        </tbody>
+    </table>
+    <p>On <strong>Sandbox ▸ Access ▸ Sign-in</strong>:</p>
+    <ul>
+        <li><strong>Passkeys</strong>: add your own. The editor suggests one after a first e-mail sign-in.</li>
+        <li>
+            <strong>Require a passkey to open this sandbox</strong>, owner only, off by default. Save the <strong>Recovery codes</strong> it shows once: if every
+            passkey is lost, one code plus your Google sign-in opens the sandbox. Each code works once.
+        </li>
+        <li>
+            <strong>Sign out everywhere</strong>, for a lost laptop, revokes every session but this browser's. API tokens are revoked separately.
+        </li>
+        <li><strong>Previews</strong>: whether an app preview or a forwarded port opens for anyone with its address or asks for a member's sign-in.</li>
+    </ul>
+
+    <h2>Programs and API tokens</h2>
     <p>
-        <strong>Sandbox → Access</strong>, owner only. Add an email address and the new person starts with agents off, no hand-editing,
-        visibility of the whole workspace, and no connections or secrets they can spend. AI account access starts set to all, subject to
-        any organisation limit, but no turn can start until you enable agents. Change the answers on their row to allow agent use, narrow folders, permit edits, choose what their
-        turns may spend, or grant management rights. The tier label follows those answers.
+        A script, a CI job or an editor uses an API token instead of a sign-in. On <strong>Sandbox ▸ Access ▸ Programs</strong>, the owner or Full access presses <strong>New token</strong> and picks a scope and an expiry (90 days unless changed). The token is shown once, and its row revokes it. <strong>Other ways in</strong> counts
+        webhooks, gated chains of steps, CI and paired devices and runners. See <a href="/api/auth/#scopes">scopes</a>.
     </p>
+    <table>
+        <thead>
+            <tr><th>Scope</th><th>Reaches</th></tr>
+        </thead>
+        <tbody>
+            {
+                scopes.map((row) => (
+                    <tr>
+                        <td><code>{row.scope}</code></td>
+                        <td>{row.reach}</td>
+                    </tr>
+                ))
+            }
+        </tbody>
+    </table>
     <p>
-        A grant is written to your daemon <em>first</em> and recorded on the platform second, so a grant the enforcer never received is never
-        recorded anywhere. It fails closed. Removing someone is the same list.
-    </p>
-    <p>
-        Roles are resolved on every request instead of only at sign-in, so a role change or removal applies on that person's next
-        action, not whenever they next open the app.
+        <strong>Access ▸ Allowed</strong> lists each conversation you let past its role or folders, and each yes you gave the whole sandbox from a card, to take back.
     </p>
 
-    <h2>What people see about each other</h2>
+    <h2>Share a file, a conversation or an app</h2>
     <p>
-        Everyone sees who is here now: a live roster of connected browsers with the view each is on, the conversation they have active, and whether they have gone idle. Presence is per tab and lasts as long as its connection, so there is nothing to time out. Each person's tier label is on the roster; their access answers determine their specific permissions. A tab knows its own role without asking a question only the owner may ask.
+        Press <strong>Share…</strong> in the menu of a file, a folder or a chat, or <strong>Share</strong> on a running app's row. Then pick how:
+    </p>
+    <table>
+        <thead>
+            <tr><th></th><th>Live</th><th>Snapshot</th></tr>
+        </thead>
+        <tbody>
+            <tr><td><strong>What it is</strong></td><td>Served from this sandbox, from <code>public/</code> or an app's port</td><td>An encrypted copy intentic's platform keeps</td></tr>
+            <tr><td><strong>Opens</strong></td><td>Only while the sandbox runs</td><td>Even while the sandbox is off</td></tr>
+            <tr>
+                <td><strong>Who can open it</strong></td>
+                <td>Anyone with the link</td>
+                <td>Anyone with the link, Link and password, or Only people I invite (they sign in with Google or a mailed code)</td>
+            </tr>
+            <tr><td><strong>Later changes</strong></td><td>Show at once</td><td>Reach it when you press <strong>Update</strong></td></tr>
+            <tr><td><strong>A running app</strong></td><td>Yes</td><td>No, it can't be copied</td></tr>
+        </tbody>
+    </table>
+    <p>
+        A link can expire. <strong>Email me when it's opened</strong> tells intentic the title. A conversation shares <strong>Messages only</strong> or <strong>Everything</strong>,
+        and the turns you tick. The dialog lists what is <strong>Shared already</strong>, each with <strong>Stop sharing</strong>.
     </p>
 
-    <h2>When a member is refused</h2>
+    <h2>Who reads whose conversations</h2>
     <p>
-        The daemon answers a member below a route's tier with a refusal that <em>names</em> the tier required, so the app can say "ask a maintainer" rather than failing blankly. An unlisted read defaults to viewer and an unlisted change to maintainer, so an unclassified route can under-serve a collaborator but never hand one a power by accident.
+        The house rule is on <strong>Access ▸ People</strong>, under <strong>Who reads whose conversations</strong>: <strong>Everyone</strong> (the default, nothing
+        can be private), <strong>The author chooses</strong>, or <strong>Private by default</strong>. Under the last two, each person's assistant is private to them.
     </p>
+    <table>
+        <thead>
+            <tr><th>Reader</th><th>Shared</th><th>Private</th><th>Your assistant</th></tr>
+        </thead>
+        <tbody>
+            {
+                readers.map((row) => (
+                    <tr>
+                        <td><strong>{row.who}</strong></td>
+                        <td>{row.shared}</td>
+                        <td>{row.sealed}</td>
+                        <td>{row.home}</td>
+                    </tr>
+                ))
+            }
+        </tbody>
+    </table>
+    <ul>
+        <li>Others see a private conversation's card: whose it is, where it stands, its changes. What lands is the team's.</li>
+        <li>Set it with <strong>Who reads this</strong> at the top of a chat: <strong>Private · only you</strong>, then add people. Someone may ask to read it: <strong>Show for a day</strong>, add them, or <strong>Decline</strong>.</li>
+        <li>
+            Only the owner can <strong>Open without asking</strong>, with a reason and their passkey: read-only, for one day. The author is told, and the opening
+            stays on the conversation.
+        </li>
+        <li>On a sandbox on the owner's own computer, a shell on that computer can read the files on disk, private conversations included.</li>
+    </ul>
 
-    <h2>Programs, not people</h2>
-    <p>
-        Programs without a sign-in, such as CI jobs, editor bridges and scripts, use a <strong>control token</strong> instead of a role. The
-        owner mints them under <strong>API tokens</strong> on this same tab, choosing a scope that maps onto the tiers above (<code>read</code>{" "}
-        sees what a viewer sees, <code>drive</code> does what a collaborator does, <code>land</code> may also merge) and how long the token
-        lives. The tab lists every token with its scope, expiry, last use and who minted it, and revokes them one at a time. Under it,{" "}
-        <strong>Other ways in</strong> counts the sandbox's remaining doors that are in use, webhooks, release gates, CI notifications and
-        paired devices and runners, and names where each is managed; a door nothing uses is left off. See <a href="/api/auth/">authorising a call</a>.
-    </p>
+    <h2 id="joining">Invited to someone's sandbox</h2>
+    <p>You open it in a browser, signed in as the invited address. Nothing to install.</p>
+    <ol>
+        <li>Open the link in the invite mail. It works for 7 days. For an expired one, ask the owner to press <strong>Resend</strong>.</li>
+        <li>Sign in as that address, with Google or a code mailed to it. Signed in as someone else, press <strong>Switch account</strong>.</li>
+        <li>Press <strong>Accept invitation</strong>. The sandbox opens and joins your sandbox switcher.</li>
+    </ol>
+    <ul>
+        <li>Your first sign-in creates your intentic account, which is free. Add a passkey under <strong>Sandbox ▸ Access ▸ Sign-in</strong>.</li>
+        <li>While the owner's machine is off, the sandbox shows as asleep.</li>
+        <li>You start as a viewer. Where your access stops, the page says it isn't shared with you and offers <strong>Ask for access</strong>.</li>
+        <li>
+            Your agents run on the sandbox's AI accounts, usually the owner's subscription, and spend its allowance. Accounts not shared with you are under <strong>Models not shared with you</strong>. Given <strong>Their own AI accounts</strong>, you can connect yours under <strong>Sandbox ▸ Models</strong>.
+            A conversation several people wrote in runs only on accounts all of them may use.
+        </li>
+        <li>Below Full access, only the Claude Code engine runs your turns so far. A model on another engine is refused.</li>
+        <li>
+            To leave, press <strong>Leave</strong> on <strong>Sandbox ▸ Overview</strong>, on its <strong>Advanced</strong> side. Your conversations stay. A guest
+            asks the owner to remove them, then <strong>Leave this sandbox</strong> clears it from the switcher.
+        </li>
+    </ul>
 
-    <h2>If you lose a laptop</h2>
-    <p>
-        <strong>Sign out everywhere</strong> re-keys the session signer, so every session stops verifying at once, including your own, which re-establishes from the sign-in your browser still holds. That is what makes it a button rather than a support procedure. Control tokens are revoked separately, per token, because programs hold them.
-    </p>
+    <h2>For agents</h2>
+    <ul>
+        <li>
+            <code>grants request folder &lt;path&gt;</code>, <code>grants request capability &lt;id&gt;</code> and <code>grants request shelf &lt;name&gt;</code> ask
+            for reach this conversation's role leaves out. The card offers the roles that have it.
+        </li>
+        <li>What the people the conversation works for were not given is refused with no card. No role has more than they do.</li>
+        <li>A turn reads other conversations only as the people it acts for, so a private conversation stays sealed to it.</li>
+    </ul>
 
     <DocsRelated
         links={[
-            { href: "/docs/architecture/", title: "Architecture & security", why: "machine, sandbox, area and agent, from the outside in." },
-            { href: "/docs/parallel-agents/", title: "Parallel agents", why: "why a collaborator driving an agent can't disturb your tree." },
-            { href: "/docs/your-machine/", title: "Your own machine", why: "connecting a computer, and the editor bridge." },
-            { href: "/guides/review-ai-generated-code-changes/", title: "Guide: reviewing what an agent wrote", why: "what to read first in a diff, and where a check command earns its keep." },
+            { href: "/docs/architecture/", title: "Security model", why: "what enforces folders and tiers, from the machine to the agent's own box." },
+            { href: "/docs/roles/", title: "Roles", why: "who a conversation speaks as, and the shared access a role holds." },
+            { href: "/docs/guardrails/", title: "Guardrails & asks", why: "what agents do alone, and Approve with passkey." },
+            { href: "/docs/review/", title: "Review & land", why: "what happens to a collaborator's work after Request land." },
+            { href: "/docs/quickstart/#first-task", title: "Quickstart", why: "your first task, once you can run agents." },
         ]}
     />
 </DocsLayout>
+
+<style>
+    .ac-figure {
+        margin-block: 1.25rem 1.5rem;
+    }
+    /* Tiers down, what they reach across. Each row is a subgrid, so its cells line up under the column names. */
+    .ac-grid {
+        display: grid;
+        grid-template-columns: minmax(8.5rem, auto) repeat(4, minmax(0, 1fr));
+        align-items: center;
+        gap: 0.5rem 0.75rem;
+    }
+    .ac-row {
+        display: grid;
+        grid-column: 1 / -1;
+        grid-template-columns: subgrid;
+        align-items: center;
+        border-top: 1px solid var(--color-line);
+        padding-top: 0.5rem;
+    }
+    .ac-who {
+        display: flex;
+        flex-direction: column;
+    }
+    .ac-tier {
+        font-weight: var(--font-weight-medium);
+    }
+    .ac-answer,
+    .ac-foot {
+        font-size: var(--text-xs);
+        line-height: var(--text-xs--line-height);
+        color: var(--color-subtle);
+    }
+    .ac-foot {
+        grid-column: 1 / -1;
+        margin: 0.25rem 0 0;
+    }
+    /* The column's name repeats in each cell only once the columns are gone. */
+    .ac-cell-col {
+        display: none;
+    }
+    @container figure-flow (max-width: 40rem) {
+        .ac-grid {
+            grid-template-columns: minmax(0, 1fr);
+        }
+        .ac-col,
+        .ac-grid > span:first-child {
+            display: none;
+        }
+        .ac-row {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 0.5rem 0.75rem;
+            padding-top: 0.625rem;
+        }
+        .ac-who {
+            grid-column: 1 / -1;
+            flex-direction: row;
+            align-items: baseline;
+            gap: 0.5rem;
+        }
+        .ac-cell {
+            display: flex;
+            flex-direction: column;
+            align-items: flex-start;
+            gap: 0.2rem;
+        }
+        .ac-cell-col {
+            display: block;
+        }
+    }
+</style>

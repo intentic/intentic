@@ -61,9 +61,22 @@ const MOVED_PAGES: Record<string, string> = {
     // Merged the same day: the installer's copy of publishing into the author's, the worksite into the big picture
     // ("How it fits together"), sandboxing into architecture ("Architecture & security"). Their anchors moved along.
     "/docs/extensions/publish": "/docs/build/publish/",
-    "/docs/worksite": "/docs/big-picture/",
+    "/docs/worksite": "/docs/",
     "/docs/sandboxing": "/docs/architecture/",
+    // The docs re-shelved by the product's own parts (2026-12-21): four pages folded into the page that now holds their
+    // subject, each landing on its section. How it fits together became the docs' front door, the map.
+    "/docs/big-picture": "/docs/",
+    "/docs/first-task": "/docs/quickstart/#first-task",
+    "/docs/joining": "/docs/access/#joining",
+    "/docs/reference-architecture": "/docs/autonomous-employees/#company",
 };
+
+/** A moved address split at its fragment: a page merged into another lands on its section, so the hash rides after
+ *  the query string rather than inside the path. */
+function splitMoved(moved: string): { path: string; hash: string } {
+    const at = moved.indexOf("#");
+    return at === -1 ? { path: moved, hash: "" } : { path: moved.slice(0, at), hash: moved.slice(at) };
+}
 
 /** A moved page's Markdown mirror moves with it: /a/b.md follows /a/b/, and a section's index /a/ is served as /a.md. */
 function movedMirror(pathname: string): string | undefined {
@@ -74,7 +87,8 @@ function movedMirror(pathname: string): string | undefined {
     if (page === undefined) {
         return undefined;
     }
-    return page === "/" ? "/index.md" : `${page.replace(/\/$/u, "")}.md`;
+    const { path } = splitMoved(page);
+    return path === "/" ? "/index.md" : `${path.replace(/\/$/u, "")}.md`;
 }
 
 function movedPath(pathname: string): string | undefined {
@@ -218,7 +232,14 @@ function httpsRedirect(url: URL): Response | undefined {
     if (www) {
         secure.hostname = url.hostname.slice("www.".length);
     }
-    secure.pathname = movedPath(url.pathname) ?? url.pathname;
+    const moved = movedPath(url.pathname);
+    if (moved === undefined) {
+        secure.pathname = url.pathname;
+    } else {
+        const { path, hash } = splitMoved(moved);
+        secure.pathname = path;
+        secure.hash = hash;
+    }
     return Response.redirect(secure.href, 301);
 }
 
@@ -307,7 +328,8 @@ async function route(request: Request, url: URL, env: WorkerEnv): Promise<Respon
     // Checked before the asset layer, so a moved path never hits its would-be 404; the query string rides along.
     const moved = movedPath(url.pathname);
     if (moved !== undefined) {
-        return Response.redirect(new URL(`${moved}${url.search}`, url).href, 301);
+        const { path, hash } = splitMoved(moved);
+        return Response.redirect(new URL(`${path}${url.search}${hash}`, url).href, 301);
     }
 
     if (url.pathname === LATEST_JSON_PATH) {

@@ -2,6 +2,7 @@
 import DocsCodeBlock from "../../../components/docs/DocsCodeBlock.astro";
 import DocsLayout from "../../../components/docs/DocsLayout.astro";
 import DocsRelated from "../../../components/docs/DocsRelated.astro";
+import ExtensionPaths from "../../../components/figures/build/ExtensionPaths.astro";
 // Imported rather than written here: a sample holding a script tag breaks vite's dep scan of an .astro file.
 import { incidentsView } from "../../../lib/sfc-samples";
 
@@ -48,12 +49,19 @@ const manifest = `{
     }
 }`;
 
+const hostFile = `import { hostSlot } from "@intentic/extension-api";
+
+// The API handle your components read. activate() binds it before anything renders.
+export const { bindHost, host } = hostSlot("acme.incidents");`;
+
 const activate = `import type { ExtensionContext, IntenticApi } from "@intentic/extension-api";
+import { bindHost } from "./host";
 
 // Module state, not view state: the badge has to keep working while the view is unmounted.
 let openCount = 0;
 
 export const activate = (api: IntenticApi, context: ExtensionContext): void => {
+    bindHost(api);
     context.subscriptions.push(
         api.views.register({
             id: \`incidents\`,
@@ -123,168 +131,170 @@ const workspace = `.intentic/config/workspace-extensions/
 <DocsLayout
     pageId="build/extension"
     heading="Build an extension"
-    lead="A rail view that reads from the daemon, badges when something needs attention, and installs into a real sandbox, start to finish."
+    lead="An extension is a folder with a manifest at its root, installed from a git repository or run from your workspace. A UI, when it has one, is a single prebuilt bundle. This page builds a rail view that reads from the daemon and shows a badge, then installs it."
 >
-    <h2>1 · Start a package</h2>
-    <p>
-        An extension is an ordinary npm package that happens to hold a manifest. Nothing about the layout is prescribed except where the
-        manifest lives: the repo root.
-    </p>
+    <Fragment slot="gist">
+        <li><strong>Manifest first.</strong> <code>intentic-extension.json</code> declares everything the extension adds. The host refuses a registration it does not name.</li>
+        <li><strong>One committed bundle for a UI.</strong> <code>entry</code> points at a single-file ESM bundle you build and commit. An extension with no UI leaves it out. Nothing is built at install, so the approved commit is the code that runs.</li>
+        <li><strong>The API is an argument.</strong> <code>activate(api, context)</code> receives it. Push every registration onto <code>context.subscriptions</code> so switching off unwinds it.</li>
+        <li><strong>Style with the host's classes.</strong> Name colour roles such as <code>text-muted</code> and size against the container. One-off values such as <code>w-[37px]</code> render as nothing.</li>
+        <li><strong>Two ways to run it.</strong> Install a pushed commit with <strong>From git</strong>, or put the directory under <code>.intentic/config/workspace-extensions/</code> and it runs where it sits.</li>
+    </Fragment>
+
+    <ExtensionPaths />
+
+    <h2>1. Start a package</h2>
     <DocsCodeBlock code={install} lang="bash" title="Your machine" />
     <p>
-        <code>@intentic/extension-api</code> is the one SDK you program against: the manifest schema, the host API types, and the detection
-        facts. <code>@intentic/sandbox-contract</code> is optional. It holds the zod schemas for the daemon routes you call, so your
-        responses are typed and validated instead of cast.
+        <code>@intentic/extension-api</code> is the SDK you program against: the manifest schema, the host API types and the detection facts.{" "}
+        <code>@intentic/sandbox-contract</code> is optional: the zod schemas for the daemon routes you call, so answers are typed and validated.
     </p>
 
-    <h2>2 · Declare what it contributes</h2>
-    <p>
-        Write the manifest before the code. It's the approval dialog the owner reads, and the host enforces it at runtime: a registration
-        that isn't declared here is refused, so this file is the honest description of what your extension can do.
-    </p>
+    <h2>2. Declare what it contributes</h2>
+    <p>Write the manifest before the code. It is what the owner reads before approving, and what the host enforces at runtime.</p>
     <DocsCodeBlock code={manifest} lang="json" title="intentic-extension.json" />
-    <p>
-        Three fields are doing real work. <code>engines.intentic</code> is a semver range over the host's API version, checked before your
-        code is loaded. <code>entry</code> points at a <strong>prebuilt, committed</strong> bundle. There is no install-time build step, so
-        the commit the owner approves is literally the code that runs. <code>permissions.sandbox</code> is the complete list of daemon routes
-        you may call; <code>*</code> matches one path segment.
-    </p>
+    <table>
+        <thead>
+            <tr><th>Field</th><th>What it does</th></tr>
+        </thead>
+        <tbody>
+            <tr><td><code>engines.intentic</code></td><td>A semver range over the host's API version, checked before your code loads.</td></tr>
+            <tr><td><code>entry</code></td><td>The prebuilt, committed UI bundle. Leave it out for an extension with no UI. There is no install-time build step.</td></tr>
+            <tr><td><code>permissions.sandbox</code></td><td>Every daemon route the UI may call. <code>*</code> matches one path segment.</td></tr>
+            <tr><td><code>contributes.views[].badge</code></td><td>Lets the tile show a count. The owner approves it like any other power.</td></tr>
+        </tbody>
+    </table>
+    <p><a href="/docs/build/manifest/">Manifest reference</a> has every field.</p>
 
-    <h2>3 · Write activate()</h2>
-    <p>
-        There is no ambient global. The host API arrives as the argument to <code>activate()</code>, and everything you register comes back
-        as a disposable you push onto <code>context.subscriptions</code> so switching the extension off unwinds it cleanly.
-    </p>
+    <h2>3. Write activate()</h2>
     <DocsCodeBlock code={activate} lang="typescript" title="src/extension.ts" />
     <p>
-        <code>detect()</code> decides when your view appears, and it runs against <strong>facts, not names</strong>: it receives the repos found in the workspace and the capabilities the owner connected, and returns one activation per sidebar element. Activating on "the repo contains a test runner config" survives a rename; "the repo is called api" does not.
+        Components reach the API through a small module of your own. <code>activate()</code> binds it, and <code>host()</code> returns it
+        anywhere after that (<a href="/docs/build/host/">Host API</a>).
     </p>
-    <p>
-        A <code>badge</code> is the one thing your tile can say without being opened, so treat it as a claim on attention: it must mean
-        "something happened here you don't know about", never "here is a statistic". It also has to be declared with{" "}
-        <code>"badge": true</code> in the manifest: a tile that can interrupt the user is a contribution the owner approves.
-    </p>
+    <DocsCodeBlock code={hostFile} lang="typescript" title="src/host.ts" />
+    <ul>
+        <li>
+            <strong><code>detect()</code> decides where the view appears.</strong> It receives the repos found in the workspace and the connected
+            capabilities, and returns one activation per sidebar element. Match on facts ("has a test runner config"), not names, so a rename does
+            not break it.
+        </li>
+        <li>
+            <strong>A badge means something happened you do not know about.</strong> Never a statistic. Keep its state at module level so it works
+            while the view is closed.
+        </li>
+    </ul>
 
-    <h2>4 · Render the view</h2>
+    <h2>4. Render the view</h2>
     <p>
-        Views are ordinary Vue components. The host binds <code>repo</code> and any props from the activation, and provides its own Vue,
-        vue-query and design-system instances, so your component joins the shell's single query cache and re-themes with it.
+        Views are Vue components. The host binds <code>repo</code> and the activation's props, and supplies its own Vue, vue-query and design
+        system, so your component joins the shell's query cache and theme.
     </p>
     <DocsCodeBlock code={incidentsView} lang="typescript" title="src/IncidentsView.vue" />
-    <p>
-        Two rules make caching behave. Prefix every query key with <code>api.sandbox.key(...)</code> so a sandbox switch can't serve you
-        another box's data, and gate fetches on <code>api.sandbox.reachable()</code> so a sleeping sandbox doesn't produce a wall of errors.
-    </p>
-    <p>
-        If your view reads workspace files that the agent edits, declare them under <code>contributes.files</code>. The daemon watches the
-        filesystem and pushes an invalidation to the query keys you name, which is how you stay live without polling.
-    </p>
+    <ul>
+        <li>
+            Scope every query key: <code>api.sandbox.readKey(procedure, input)</code> for a read of a sandbox call such as <code>logs.list</code>,{" "}
+            <code>api.sandbox.key(...)</code> for anything else, so a sandbox switch never serves another sandbox's data.
+        </li>
+        <li>Gate fetches on <code>api.sandbox.reachable()</code>, so a sleeping sandbox does not produce a wall of errors.</li>
+        <li>
+            For workspace files the agent edits, declare them under <code>contributes.files</code>. The daemon pushes an invalidation to the query
+            keys you name, so you stay live without polling.
+        </li>
+    </ul>
 
-    <h2>5 · Bundle it</h2>
+    <h2>5. Bundle it</h2>
     <p>
-        Ship a <strong>single-file ESM bundle</strong> with the host-provided modules marked external. The host serves your bundle over an
-        authenticated fetch and imports it from a blob URL, so relative chunk imports have no base to resolve against.
+        Ship one ESM file with the host's modules marked external. The host imports your bundle from a blob URL, so relative chunk imports have
+        nothing to resolve against.
     </p>
     <DocsCodeBlock code={viteConfig} lang="typescript" title="vite.config.ts" />
     <p>
         <code>@intentic/extension-ui</code> is the shell's own buttons, inputs, cards, rows and icons. Install it for the types and mark it
-        external: the components themselves come from the running app, so your view is built from the same parts the rest of the app is and
-        follows the reader's theme without being told. Marking it external is the tidier route; if you forget, the package's own entry
-        forwards to the host anyway rather than bundling a second, unthemed copy.
+        external: the components come from the running app and follow the reader's theme.
     </p>
 
-    <h2>6 · Style it</h2>
+    <h2>6. Style it</h2>
     <p>
-        The classes for layout, typography, spacing and colour are <strong>provided by the host</strong>, and they are a promise rather than
-        a side effect: the whole spacing scale, every step of the type scale and every colour role exist whether or not anything is currently
-        using one. Nothing scans your bundle for class names (nobody builds it but you), so a class only works if the host promised it.
+        The host provides the classes for layout, type, spacing and colour: the whole spacing scale, every type step and every colour role.
+        Nothing scans your bundle for class names, so only those classes work.
     </p>
     <DocsCodeBlock code={styling} lang="typescript" title="src/IncidentsView.vue" />
-    <p>
-        Two rules follow from that, and they are the whole of it. <strong>Name a colour role</strong> (<code>text-muted</code>,{" "}
-        <code>bg-card</code>, <code>border-line</code>, <code>text-danger</code>) rather than a literal colour, so your view reads correctly
-        in light and dark and picks up the reader's accent. And <strong>size against the container</strong>, with{" "}
-        <code>@container</code> and <code>@lg:</code> rather than <code>lg:</code>, because your view renders into a pane that can be dragged,
-        popped out or stacked under a chat, and the window's width is not the question.
-    </p>
-    <p>
-        What the promise cannot cover is one-off values: <code>w-[37px]</code>, <code>max-w-[64ch]</code>, <code>text-[0.65rem]</code>. They
-        are infinite, so no promise reaches them, and they render as nothing. Use the scale, reach for a kit component (<code>Page</code>{" "}
-        already owns the reading column, <code>SplitView</code> the index-beside-body layout), or ship the rule in your own stylesheet,
-        added by <code>activate()</code> and removed when your extension is switched off.
-    </p>
+    <ul>
+        <li><strong>Name a colour role</strong> (<code>text-muted</code>, <code>bg-card</code>, <code>border-line</code>, <code>text-danger</code>), never a literal colour, so light, dark and the reader's accent all work.</li>
+        <li><strong>Size against the container</strong> with <code>@container</code> and <code>@lg:</code>, not <code>lg:</code>. Your view renders in a pane that can be dragged narrow, popped out or stacked under a chat.</li>
+        <li>
+            <strong>One-off values render as nothing:</strong> <code>w-[37px]</code>, <code>max-w-[64ch]</code>, <code>text-[0.65rem]</code>. Use the
+            scale, a kit component (<code>Page</code> owns the reading column, <code>SplitView</code> the index-beside-body layout), or a stylesheet
+            of your own that <code>activate()</code> adds and removes.
+        </li>
+    </ul>
 
-    <h2>7 · Install it</h2>
-    <p>Commit the built bundle. The sha you push is the identity your extension installs under.</p>
+    <h2>7. Install it</h2>
     <DocsCodeBlock code={ship} lang="bash" title="Your machine" />
+    <ol>
+        <li>On <strong>Sandbox ▸ Extensions ▸ Installed</strong>, press <strong>From git ▸ Intentic extension</strong>.</li>
+        <li>Give the repository URL, and a token for a private one.</li>
+        <li>Pick a branch or release. The form pins it to the commit it points at.</li>
+    </ol>
     <p>
-        In the app, go to <strong>Sandbox → Extensions → From git</strong> and give it the repo URL (plus a token for a private repo). The
-        form asks your remote what it offers and pins whichever branch or release is picked to the commit it points at, so nobody installing
-        your extension has to copy a sha out of your commit list. The daemon clones into a staging directory, validates the manifest and
-        checks that the entry bundle really exists <em>before</em> anything goes live, so a broken push can't replace a working install.
-    </p>
-    <p>
-        Reload the app and your view is in the rail. Agent-side contributions (<code>agent</code>, <code>bin</code>) apply from the next
-        turn; an <code>environment</code> fragment applies at the next image rebuild.
+        The daemon clones into a staging directory, validates the manifest and checks the entry bundle exists before anything goes live, so a
+        broken push cannot replace a working install. Reload the app and the view is in the rail.
     </p>
 
-    <h2>Optional: give it a backend</h2>
+    <h2>Give it a backend</h2>
     <p>
-        Sometimes the view needs more than the daemon's routes offer: a client for somebody else's API, or work that outlives the tab. Add a
-        second bundle and name it in the manifest as <code>"server": "dist/server.js"</code>, with{" "}
-        <code>"engines": &#123; "intentic": "^2.1.0" &#125;</code>. It exports one function:
+        When the view needs more than the daemon's routes (a client for another service's API, work that outlives the tab), add a second bundle,{" "}
+        <code>"server": "dist/server.js"</code>, and raise <code>engines.intentic</code> to the version that added the newest backend API you use.
     </p>
     <DocsCodeBlock code={server} lang="typescript" title="src/server.ts" />
-    <p>
-        Your UI half calls its own namespace with <code>api.sandbox</code> and no extra permission: the backend is your own code from the
-        same approved checkout. The backend's reach the <em>other</em> way, into the daemon's routes via <code>api.daemon</code>, is the
-        manifest's <code>permissions.daemon</code> allowlist. Bundle the server self-contained: everything except node builtins goes in,
-        because the installed checkout has no <code>node_modules</code>. The{" "}
-        <a href="/docs/build/host/#backend">Host API page</a> documents the whole server surface.
-    </p>
+    <ul>
+        <li>Your UI calls its own backend through <code>api.backend</code>, by paths relative to its namespace, with no extra permission.</li>
+        <li>The backend's calls into the daemon's routes go through <code>api.daemon</code> and need <code>permissions.daemon</code>.</li>
+        <li>Bundle everything except node builtins. The installed checkout has no <code>node_modules</code>.</li>
+    </ul>
+    <p><a href="/docs/build/host/#backend">Host API</a> documents the whole backend surface.</p>
 
-    <h2 id="workspace">Skip all of that: write it in the workspace</h2>
+    <h2 id="workspace">Run it from the workspace</h2>
     <p>
-        Steps 1 to 6 are the path for an extension other people will install. For one that only has to work in <em>your</em> sandbox, there
-        is a shorter one: put the directory under <code>.intentic/config/workspace-extensions/</code> and it runs from where it sits. No repo, no
-        commit, no sha, no install dialog.
+        For an extension only your sandbox needs, skip the repository: put the directory under <code>.intentic/config/workspace-extensions/</code>{" "}
+        and it runs from there. No commit, no sha, no install dialog. The manifest, <code>activate()</code> and the row on{" "}
+        <strong>Sandbox ▸ Extensions</strong> are the same.
     </p>
     <DocsCodeBlock code={workspace} lang="bash" title="Inside your sandbox" />
     <p>
-        Everything else stays the same: the manifest, <code>activate()</code>, contribution points, and the
-        same row on <strong>Sandbox → Extensions</strong> with the same on/off switch and settings form. A workspace extension is not a
-        lesser kind of extension; it is the same kind that skipped the courier.
+        This is the path to hand your agent (<a href="/docs/build/#ask-your-agent">Ask your agent to build one</a>). Under Comfort the guardrails
+        approve workspace code for you, apart from the cases <a href="/docs/guardrails/">Guardrails & asks</a> lists; under Secure it needs a
+        person's yes. When the owner or a maintainer presses <strong>Land</strong> on the work, the workspace extensions it touched turn on, if they
+        ask for no more than the landed copy did. Work that lands by itself (<a href="/docs/review/#landing-automatically">Land automatically</a>), or a land a
+        token asks for, leaves them waiting for <strong>Approve</strong>.
     </p>
+    <table>
+        <thead>
+            <tr><th>You do</th><th>What happens</th></tr>
+        </thead>
+        <tbody>
+            <tr><td>Edit the files</td><td>Press <strong>Reload extensions</strong>. The new code runs, with no page refresh.</td></tr>
+            <tr><td>Create or delete the directory</td><td>The extension appears or goes. The tab follows the filesystem.</td></tr>
+            <tr>
+                <td>Break the manifest</td>
+                <td>It shows under <strong>Not loadable</strong> with the reason, including a <code>publisher.name</code> something else already owns. It never shadows a baked or installed one.</td>
+            </tr>
+            <tr><td>Change <code>agent</code> or <code>bin</code></td><td>Applies from the agent's next turn.</td></tr>
+            <tr><td>Change <code>environment</code></td><td>Applies at the next image rebuild.</td></tr>
+        </tbody>
+    </table>
     <p>
-        This is the path to hand your <strong>agent</strong>, and the reason it exists. "Build me a rail view that lists our incidents" is something you can ask for and have five minutes later: the agent writes files into the workspace and the sandbox picks them up. No publish, no install, nothing to clone.
-    </p>
-    <p>
-        Workspace code still needs approval to run. When the owner or a maintainer presses <strong>Land</strong>, the workspace extensions the
-        work touched turn on, as long as the copy in the workspace still asks for the powers the landed one did. A land that happens by itself
-        under a landing rule, or that anyone else asks for, leaves them waiting for <strong>Approve</strong> in{" "}
-        <strong>Sandbox → Extensions</strong>.
-    </p>
-
-    <h3>The loop</h3>
-    <ul>
-        <li><strong>Edit, then reload.</strong> A workspace extension's identity is its bytes, not a commit, so rebuilding the bundle is the whole update. Press the reload button on the Extensions tab and the new code is running; there is nothing to re-add and no page refresh.</li>
-        <li><strong>Appearing and disappearing are just files.</strong> Creating the directory installs it and deleting the directory removes it. The tab follows the filesystem live.</li>
-        <li><strong>Mistakes are named.</strong> An invalid extension directory appears under <em>Not loadable</em> with the reason. This includes a missing or unreadable manifest and a <code>publisher.name</code> that something else already owns. Nothing here can shadow a baked or installed extension.</li>
-        <li><strong>The usual timing applies.</strong> Views, viewers, commands, settings and connector cards land at once; <code>agent</code> and <code>bin</code> from the agent's next turn; an <code>environment</code> fragment at the next image rebuild.</li>
-    </ul>
-
-    <h3>Graduating it</h3>
-    <p>
-        When it turns out to be good, move the directory into a repository, commit the built bundle, and install it the sha-pinned way from
-        step 6. Its identity, its switch and its stored settings all key off <code>publisher.name</code> rather than where the code came
-        from, so they survive the move, and every other sandbox can have it too.
+        <strong>Graduating it:</strong> move the directory into a repository, commit the built bundle and install it from step 7. Its id, switch and
+        settings key off <code>publisher.name</code>, so they survive the move.
     </p>
 
     <DocsRelated
         links={[
-            { href: "/docs/build/manifest/", title: "Manifest reference", why: "the contribution points this page didn't use, capability cards, processes, listeners, agent plugins, image fragments." },
-            { href: "/docs/build/host/", title: "Host API", why: "every member of the <code>api</code> object above: the typed daemon client, workspace files and diffs, documents, models, routing." },
-            { href: "/docs/build/publish/", title: "Publish & registries", why: "list it so other people can install it in one click." },
+            { href: "/docs/build/manifest/", title: "Manifest reference", why: "the contribution points this page did not use: capability cards, processes, listeners, agent plugins, image fragments." },
+            { href: "/docs/build/host/", title: "Host API", why: "every member of the <code>api</code> object: the typed daemon client, workspace files, documents, models, routing." },
+            { href: "/docs/build/publish/", title: "Publish & registries", why: "list it so other people install it in one click." },
+            { href: "/docs/build/#for-agents", title: "What you can build", why: "the three rules an agent follows for a workspace extension with no build step." },
         ]}
     />
 </DocsLayout>

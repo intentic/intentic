@@ -2,32 +2,34 @@
 import DocsCodeBlock from "../../../components/docs/DocsCodeBlock.astro";
 import DocsIndexTable, { type DocsIndexRow } from "../../../components/docs/DocsIndexTable.astro";
 import DocsLayout from "../../../components/docs/DocsLayout.astro";
+import DocsRelated from "../../../components/docs/DocsRelated.astro";
+import ManifestMap from "../../../components/figures/build/ManifestMap.astro";
 
-/* The field index. */
+/* Every field of intentic-extension.json. The source is the schema itself: _shared/extension-manifest/src (manifest.ts,
+   permissions.ts, points/), published as /intentic-extension.schema.json with each field's description. The API version
+   is extensionApiVersion in _shared/extension-api/src/version.ts. Change a row only with those in hand. */
+
 const fields: DocsIndexRow[] = [
-    { anchor: `top-level`, label: `Top level`, code: false, what: `Identity, the API range you build against, how you're listed.` },
-    { anchor: `permissions`, label: `permissions`, what: `The daemon routes each half may call: the allowlist a reviewer reads.` },
-    { anchor: `backend`, label: `server`, what: `The backend half: its own route namespace, and its reach into the daemon.` },
-    { anchor: `contributes-views`, label: `contributes.views`, what: `Surfaces in the sidebar, the rail and the workspace.` },
-    { anchor: `contributes-files`, label: `contributes.files`, what: `Files your extension owns, and who may read them.` },
-    { anchor: `contributes-viewers`, label: `contributes.viewers`, what: `Custom renderers for a file type the editor opens.` },
+    { anchor: `top-level`, label: `Top level`, code: false, what: `Identity, the API range you build against, the mark, the bundles.` },
+    { anchor: `permissions`, label: `permissions`, what: `Daemon routes each half may call, and what the backend may hear, hold, run and sign.` },
+    { anchor: `backend`, label: `server`, what: `The backend half: its own route namespace and its reach into the daemon.` },
+    { anchor: `contributes-views`, label: `contributes.views`, what: `Tiles in the rail, panels in the Workspace tree, tabs on the Sandbox hub.` },
+    { anchor: `contributes-side-views`, label: `contributes.sideViews`, what: `Things shown in the side panel for one input, and links that open there.` },
+    { anchor: `contributes-files`, label: `contributes.files`, what: `Workspace files behind your views, so changes are pushed instead of polled.` },
+    { anchor: `contributes-viewers`, label: `contributes.viewers`, what: `Renderers and editors for a file type.` },
     { anchor: `contributes-documents`, label: `contributes.documents`, what: `A document family that opens as a tab beside the code.` },
-    { anchor: `contributes-commands`, label: `contributes.commands`, what: `Actions in the command palette, and their keybindings.` },
-    { anchor: `contributes-settings`, label: `contributes.settings`, what: `Typed configuration, rendered as a settings form for you.` },
-    { anchor: `contributes-capabilities`, label: `contributes.capabilities`, what: `A connector: its catalog entry, credential fields and env.` },
-    {
-        anchor: `contributes-processes-and-contributes-listener`,
-        label: `contributes.processes`, // and .listener: the heading covers both; the row names the one people look up.
-        what: `Long-running processes, and the events that wake an agent.`,
-    },
-    { anchor: `contributes-agent-and-contributes-bin`, label: `contributes.agent`, what: `Agent plugins with skills and MCP servers, plus CLIs on its PATH.` },
-    { anchor: `contributes-environment`, label: `contributes.environment`, what: `Packages and toolchains baked into the sandbox image.` },
-    {
-        anchor: `when-each-contribution-takes-effect`,
-        label: `When each takes effect`,
-        code: false,
-        what: `Which contributions are live on install, and which need a rebuild.`,
-    },
+    { anchor: `contributes-commands`, label: `contributes.commands`, what: `Command palette entries and their shortcuts.` },
+    { anchor: `contributes-settings`, label: `contributes.settings`, what: `Typed settings the host draws and stores for you.` },
+    { anchor: `contributes-capabilities`, label: `contributes.capabilities`, what: `Connection cards: a form, stored credentials, env vars, a skill, a credential gateway.` },
+    { anchor: `contributes-processes-and-contributes-listener`, label: `contributes.processes`, what: `Long-running processes, and the event source that wakes automations.` },
+    { anchor: `contributes-agent-bin-and-tools`, label: `contributes.tools`, what: `Tools for every agent runtime, CLIs on the agent's PATH, a Claude Code plugin.` },
+    { anchor: `contributes-model-roles`, label: `contributes.modelRoles`, what: `The jobs your extension starts agent runs for.` },
+    { anchor: `contributes-automation-templates`, label: `contributes.automationTemplates`, what: `Ready-made automations offered in the composer.` },
+    { anchor: `contributes-watch-kinds`, label: `contributes.watchKinds`, what: `Checks an automation can watch, answered by your backend.` },
+    { anchor: `contributes-public-routes`, label: `contributes.publicRoutes`, what: `Routes anyone on the internet may call, behind the sandbox's protections.` },
+    { anchor: `contributes-app-sources`, label: `contributes.appSources`, what: `Programs with a window your backend offers in the Apps view.` },
+    { anchor: `contributes-environment`, label: `contributes.environment`, what: `Packages baked into the sandbox image.` },
+    { anchor: `when-each-contribution-takes-effect`, label: `When each takes effect`, code: false, what: `At once, from the next turn, or at the next rebuild.` },
 ];
 
 const permissions = `"permissions": {
@@ -76,267 +78,509 @@ const processes = `"processes": [
 <DocsLayout
     pageId="build/manifest"
     heading="Manifest reference"
-    lead="Every field of intentic-extension.json. The manifest is both the approval dialog the owner reads and the gate the host enforces, so what's here is exactly what your extension can do."
+    lead="Every field of intentic-extension.json. The manifest is what the owner approves at install and what the host enforces at runtime: an extension can do what it declares here, and nothing it does not."
     requireAnchors={fields.map((field) => field.anchor)}
 >
-    <DocsIndexTable
-        caption="Every field group, and what it's for. If you know the shape you want but not its name, scan the right-hand column."
-        rows={fields}
-    />
+    <Fragment slot="gist">
+        <li><strong>Four fields are required.</strong> <code>publisher</code>, <code>name</code>, <code>version</code> and <code>engines.intentic</code>. The sections you fill in decide what the extension is.</li>
+        <li><strong>The id is <code>publisher.name</code>.</strong> Installs, settings, approvals and registry listings key off it, not off the repository.</li>
+        <li><strong>Every power is a sentence.</strong> The install dialog reads each declared power out, and a release that adds one waits for the owner's yes.</li>
+        <li><strong>Undeclared is refused.</strong> A view, command, viewer, setting, process or daemon route the manifest does not name is refused at runtime.</li>
+        <li><strong>Most contributions apply at once.</strong> <code>agent</code>, <code>bin</code> and <code>tools</code> from the next turn. <code>environment</code> and a card's <code>fragment</code> or <code>pack</code> at the next image rebuild.</li>
+        <li><strong>The schema is published.</strong> Set <code>$schema</code> to <code>https://intentic.dev/intentic-extension.schema.json</code> for completion, validation and every field's description in your editor.</li>
+    </Fragment>
 
-    <h2>Top level</h2>
+    <ManifestMap />
+
+    <DocsIndexTable caption="Every section, and what it covers." rows={fields} />
+
+    <h2 id="top-level">Top level</h2>
     <table>
         <thead>
             <tr><th>Field</th><th>Required</th><th>Meaning</th></tr>
         </thead>
         <tbody>
-            <tr><td><code>publisher</code></td><td>yes</td><td>Lowercase slug. With <code>name</code> it derives the extension id, <code>acme.incidents</code>.</td></tr>
+            <tr><td><code>$schema</code></td><td>no</td><td>The authoring schema, for your editor. Nothing at runtime reads it.</td></tr>
+            <tr><td><code>publisher</code></td><td>yes</td><td>Lowercase slug (letters, digits, hyphens). With <code>name</code> it makes the id, <code>acme.incidents</code>.</td></tr>
             <tr><td><code>name</code></td><td>yes</td><td>Lowercase slug, unique within the publisher.</td></tr>
-            <tr><td><code>version</code></td><td>yes</td><td>Your semver, for display. The <em>code</em> identity is always the installed commit sha.</td></tr>
-            <tr><td><code>engines.intentic</code></td><td>yes</td><td>Semver range over the host's extension-API version, checked before activation. Current API: <strong>2.1.0</strong>.</td></tr>
-            <tr><td><code>category</code></td><td>no</td><td>The section your extension sits under in the sandbox's Extensions tab: <code>work</code>, <code>workspace</code>, <code>connections</code>, <code>knowledge</code> or <code>sandbox</code>. Anything else (or nothing) lists it under <em>Other</em>; it installs and runs either way.</td></tr>
-            <tr><td><code>logo</code></td><td>no</td><td>A <a href="https://simpleicons.org/" rel="noopener">simple-icons</a> slug such as <code>"linear"</code> or <code>"notion"</code>, drawn wherever your extension is listed. Add <code>"/&lt;hex&gt;"</code> (<code>"github/f5f5f5"</code>) to force a colour for a mark that would otherwise vanish against the surface.</td></tr>
-            <tr><td><code>icon</code></td><td>no</td><td>A glyph from the app's own icon set, drawn when there is no brand to use and when an offline sandbox cannot reach the icon CDN. Neither field is required and neither can break the page: a slug that 404s, an unknown glyph, or nothing at all falls through to your extension's initials.</td></tr>
-            <tr><td><code>entry</code></td><td>no</td><td>Checkout-relative path of the prebuilt single-file ESM bundle exporting <code>activate()</code>. Omit for an extension with no UI.</td></tr>
-            <tr><td><code>server</code></td><td>no</td><td>Checkout-relative path of the prebuilt node ESM bundle exporting <code>activateServer()</code>: the extension's <a href="#backend">backend half</a>. Omit for an extension with no backend.</td></tr>
-            <tr><td><code>permissions.sandbox</code></td><td>no</td><td>The daemon routes the <strong>UI half</strong> may call. Omit if it calls none.</td></tr>
-            <tr><td><code>permissions.daemon</code></td><td>no</td><td>The daemon routes the <strong>backend half</strong> may call. Omit if it calls none.</td></tr>
-            <tr><td><code>contributes</code></td><td>no</td><td>Everything below.</td></tr>
+            <tr><td><code>version</code></td><td>yes</td><td>Your semver, for display. The code's identity is the installed commit sha.</td></tr>
+            <tr>
+                <td><code>engines.<wbr />intentic</code></td>
+                <td>yes</td>
+                <td>Semver range over the host's extension API version, checked before activation. Current API: <strong>2.88.0</strong>. Its floor must be the version that added the newest field or API you use.</td>
+            </tr>
+            <tr>
+                <td><code>category</code></td>
+                <td>no</td>
+                <td>The section of the Extensions tab it sits under: <code>work</code>, <code>workspace</code>, <code>connections</code>, <code>knowledge</code> or <code>sandbox</code>. Anything else, or nothing, lists it under <em>Other</em>. It installs and runs either way.</td>
+            </tr>
+            <tr>
+                <td><code>art</code></td>
+                <td>no</td>
+                <td>Your own mark as a complete inline SVG document, at most 4 KB, drawn as the tile. Kept as readable SVG and drawn inert. One that does not parse falls back to <code>logo</code>.</td>
+            </tr>
+            <tr>
+                <td><code>logo</code></td>
+                <td>no</td>
+                <td>A <a href="https://simpleicons.org/" rel="noopener">simple-icons</a> slug such as <code>"linear"</code>, fetched from a CDN. Add <code>"/&lt;hex&gt;"</code> (<code>"github/f5f5f5"</code>) to force a colour. Unreachable offline, so it falls back to <code>icon</code>.</td>
+            </tr>
+            <tr><td><code>icon</code></td><td>no</td><td>A glyph from the app's own icon set. An unknown name, or no mark at all, falls back to your extension's initials.</td></tr>
+            <tr><td><code>entry</code></td><td>no</td><td>Checkout-relative path of the prebuilt single-file ESM bundle exporting <code>activate()</code>. Omit it for an extension with no UI.</td></tr>
+            <tr><td><code>server</code></td><td>no</td><td>Checkout-relative path of the prebuilt node ESM bundle exporting <code>activateServer()</code>: the <a href="#backend">backend half</a>. Omit it for no backend.</td></tr>
+            <tr><td><code>permissions</code></td><td>no</td><td>How far it reaches into the daemon: <a href="#permissions">below</a>.</td></tr>
+            <tr><td><code>contributes</code></td><td>no</td><td>Everything it adds: the sections from <a href="#contributes-views">views</a> on.</td></tr>
         </tbody>
     </table>
 
-    <h2>permissions</h2>
+    <h2 id="permissions">permissions</h2>
     <p>
-        Each entry is <code>"&lt;METHOD&gt; &lt;path-glob&gt;"</code>, where <code>*</code> matches exactly one path segment, one grammar for both halves, because the install dialog, the gate and the usage ledger all read it. The lists are separate because the halves run as different principals: the UI acts with the owner's session, the backend with a token minted for this extension, and a grant to one must never widen the other.
+        Route entries are <code>"&lt;METHOD&gt; &lt;path-glob&gt;"</code>. A <code>*</code> matches exactly one path segment. The two halves have
+        separate lists because they run as different principals: the UI with the member's session, the backend with a token minted for this
+        extension.
     </p>
-    <ul>
-        <li>
-            <code>sandbox</code>: the routes the <strong>UI half</strong> may call. Every door in <code>api.sandbox</code> is checked against
-            it, so a call to anything not covered throws. That includes the typed <code>rpc</code> client, which resolves to a method and a
-            concrete path and is gated on that exactly as <code>request</code> and <code>json</code> are. This constrains use of the published
-            extension API; a browser bundle still shares the app's DOM, storage, globals and network access.
-        </li>
-        <li><code>daemon</code>: the routes the <strong>backend half</strong> may call through <code>api.daemon</code>, enforced daemon-side against its minted token.</li>
-    </ul>
     <DocsCodeBlock code={permissions} lang="json" title="A route allowlist" />
-    <p>
-        Keep both as narrow as the feature needs. These lists are what a reviewer reads to understand declared daemon API use, not a complete
-        confinement boundary for browser or process code. The{" "}
-        <a href="/api/">Sandbox API</a> page is what the routes are. An extension's <em>own</em> namespace, <code>/x/&lt;id&gt;/…</code>,
-        needs no entry on either list: its backend is its own code from the same approved checkout.
-    </p>
+    <table>
+        <thead><tr><th>Key</th><th>Values</th><th>What it allows</th></tr></thead>
+        <tbody>
+            <tr><td><code>sandbox</code></td><td>route entries</td><td>Daemon routes the <strong>UI half</strong> may call through <code>api.sandbox</code>, typed <code>rpc</code> calls included. Anything else throws.</td></tr>
+            <tr><td><code>daemon</code></td><td>route entries</td><td>Daemon routes the <strong>backend half</strong> may call through <code>api.daemon</code>, checked daemon-side against its token. <code>POST /agent</code> is put to the owner as "starts agent runs on your models and subscriptions".</td></tr>
+            <tr>
+                <td><code>events</code></td>
+                <td><code>run</code>, <code>activity</code>, <code>ci</code>, <code>devices</code></td>
+                <td>What the backend hears through <code>api.events</code>: a turn ending in a conversation it started, whether any agent turn is running, each CI run and job the workspace's forges report, which of the owner's computers are connected.</td>
+            </tr>
+            <tr><td><code>work</code></td><td><code>true</code></td><td>The backend may hold work in flight with <code>api.<wbr />work.<wbr />hold(label)</code>: the sandbox stays awake and a restart or update waits.</td></tr>
+            <tr>
+                <td><code>exec</code></td>
+                <td><code>command</code>, <code>toolchain</code></td>
+                <td>The backend may run commands through <code>api.exec</code>: <code>command</code> admitted like an agent's shell command, <code>toolchain</code> a heavy tool that queues with the sandbox's builds and tests.</td>
+            </tr>
+            <tr><td><code>fires</code></td><td>handler names</td><td>Backend handlers an automation may fire (<code>api.<wbr />automations.<wbr />onFire</code>), with no agent.</td></tr>
+            <tr>
+                <td><code>turn</code></td>
+                <td><code>browser</code>, <code>owner-<wbr />browser</code>, <code>jobs</code></td>
+                <td>What your agent tools may do with the calling turn's grants: drive a sandbox browser account the turn holds, use the owner's own browser the turn holds, start a background job in that conversation. Never more than the turn holds.</td>
+            </tr>
+            <tr><td><code>identity</code></td><td><code>sign</code></td><td>The daemon signs a JSON record as this sandbox for the backend (<code>api.<wbr />identity.<wbr />sign</code>). The key never reaches your code.</td></tr>
+        </tbody>
+    </table>
+    <ul>
+        <li><strong>Methods:</strong> <code>GET</code>, <code>HEAD</code>, <code>POST</code>, <code>PUT</code>, <code>PATCH</code>, <code>DELETE</code>, <code>OPTIONS</code>.</li>
+        <li><strong>Refused at parse:</strong> a path not starting with <code>/</code>, <code>**</code>, a <code>*</code> inside a segment, a <code>.</code> or <code>..</code> segment, and <code>?</code>, <code>#</code> or <code>\</code> in the path.</li>
+        <li><strong>No entry needed:</strong> your own namespace, <code>/x/&lt;id&gt;/…</code>, and the backend's doors about itself (its settings, its event stream, the doors <code>work</code>, <code>exec</code>, <code>turn</code> and <code>identity</code> open, which check their own declaration).</li>
+        <li>
+            <strong>Not a sandbox.</strong> These lists bound use of the extension API. A browser bundle still shares the app's DOM, storage and network,
+            and the backend runs as the daemon's user. The <a href="/api/">Sandbox API</a> lists the routes.
+        </li>
+    </ul>
 
     <h2 id="backend">server: the backend half</h2>
     <p>
-        A manifest <code>server</code> entry names a prebuilt, self-contained node ESM bundle exporting{" "}
-        <code>activateServer(api, context)</code>. That is the extension's backend: real server code of its own, for the features a browser
-        bundle can't carry: a client library for somebody else's API, work that must outlive the tab, state assembled from workspace files.
+        <code>server</code> names a prebuilt, self-contained node ESM bundle exporting <code>activateServer(api, context)</code>: server code for what
+        a browser bundle cannot carry, such as a client for another service's API or work that outlives the tab.
     </p>
     <ul>
-        <li><strong>Its own route namespace.</strong> The backend serves <code>/x/&lt;id&gt;/…</code>, proxied by the daemon through its ordinary auth, so it never receives the caller's session credential. It does receive its own extension token and workspace root, and that reach is part of the source audit. The UI calls its own namespace freely because both halves come from the same approved checkout.</li>
-        <li><strong>One supervised host process.</strong> Every enabled backend runs in the daemon's single backend-host process, not in the daemon itself. Loaded code can't be unloaded, so the off switch, an update and a live edit all work the same way: the host restarts. The restart <em>is</em> the reload.</li>
-        <li><strong>Declared reach back into the daemon.</strong> The backend's calls into the daemon's own routes go through <code>api.daemon</code> and are gated by <code>permissions.daemon</code>, with a per-extension token: the same honesty rule as the UI half, enforced against a different principal.</li>
-        <li><strong>Self-contained by construction.</strong> The installed checkout has no <code>node_modules</code> and the host provides no import map, so everything except node builtins must be bundled in.</li>
+        <li><strong>Its own namespace.</strong> It serves <code>/x/&lt;id&gt;/…</code>, proxied by the daemon through its ordinary auth, so it never receives the caller's session credential. Your UI reaches it through <code>api.backend</code>.</li>
+        <li><strong>One supervised host process.</strong> Every enabled backend runs in the daemon's backend-host process, not in the daemon. A backend whose <code>activateServer</code> returns a <code>deactivate</code> is reloaded alone; one that does not restarts the whole host.</li>
+        <li><strong>Declared reach back.</strong> Calls into the daemon's routes go through <code>api.daemon</code>, gated by <code>permissions.daemon</code>.</li>
+        <li><strong>Self-contained.</strong> The installed checkout has no <code>node_modules</code>, so bundle everything except node builtins.</li>
+        <li><strong>Needed by</strong> <code>watchKinds</code>, <code>appSources</code>, <code>publicRoutes</code>, and <code>tools</code> unless a process serves them.</li>
     </ul>
-    <p>
-        The backend API surface includes <code>routes.mount</code>, <code>api.daemon</code> and <code>workspaceRoot</code>. It is documented on the{" "}
-        <a href="/docs/build/host/#backend">Host API</a> page. A backend requires <code>engines.intentic</code> of{" "}
-        <code>^2.1.0</code> or wider.
-    </p>
+    <p><a href="/docs/build/host/#backend">Host API</a> documents the whole backend surface.</p>
 
-    <h2>contributes.views</h2>
+    <h2 id="contributes-views">contributes.<wbr />views</h2>
+    <p>Sidebar elements your code may register with <code>api.views.register</code>. The host refuses a registration this list does not cover.</p>
     <table>
         <thead><tr><th>Field</th><th>Meaning</th></tr></thead>
         <tbody>
-            <tr><td><code>id</code></td><td>Kebab-case slug; must match the id your code registers.</td></tr>
-            <tr><td><code>label</code></td><td>The view family's human name.</td></tr>
-            <tr><td><code>surface</code></td><td><code>rail</code> (always-visible left column), <code>directory</code> (a per-repo panel in the Workspace tree), or <code>sandbox</code> (a tab on the Sandbox hub).</td></tr>
-            <tr><td><code>badge</code></td><td>Whether the tile may show a count. Without it the host drops any badge you register.</td></tr>
+            <tr><td><code>id</code></td><td>Kebab-case slug, matching the id your code registers.</td></tr>
+            <tr><td><code>label</code></td><td>The name on the tile or tab. The manifest's value wins over the one passed at registration.</td></tr>
+            <tr>
+                <td><code>surface</code></td>
+                <td><code>rail</code>, a tile in the left rail. <code>directory</code>, a panel opened from a repository in the Workspace tree. <code>sandbox</code>, a tab on the Sandbox hub, for a view about the sandbox rather than the work.</td>
+            </tr>
+            <tr><td><code>badge</code></td><td>Lets the tile say something: a count, a glyph, or that work is running. Without it the host drops any badge you register.</td></tr>
         </tbody>
     </table>
-    <p>
-        Pick the surface by what the view is <em>about</em>. The rail is a place people act from and its slots are permanent, so earn one.
-        A view about the box itself (its logs, its consumption) belongs on the Sandbox hub, where things are inspected occasionally rather
-        than worked in.
-    </p>
+    <p>The rail is where people act from and its slots are permanent. A view about the sandbox itself, such as its logs, belongs on the Sandbox hub.</p>
 
-    <h2>contributes.files</h2>
-    <p>
-        An intentic workspace is file-first: the agent edits files directly, out of band from every HTTP route. Declaring the files behind
-        your view is what gets you into the daemon's change push instead of polling for it.
-    </p>
+    <h2 id="contributes-side-views">contributes.<wbr />sideViews</h2>
+    <p>Things shown in the editor's side panel, one input at a time, beside whatever the reader is doing. Your code registers them with <code>api.sideViews.register</code> and opens one with <code>api.sideViews.open</code>.</p>
     <table>
         <thead><tr><th>Field</th><th>Meaning</th></tr></thead>
         <tbody>
-            <tr><td><code>path</code></td><td>Workspace-root-relative, forward-slash, matched by <strong>prefix</strong>, not a glob. Keep a trailing slash on directories so <code>.intentic/config/approvals/</code> can't match a sibling file.</td></tr>
-            <tr><td><code>invalidates</code></td><td>The query keys those contents feed: the first parts of your own <code>api.sandbox.key(...)</code> keys. At least one.</td></tr>
+            <tr><td><code>id</code></td><td>Kebab-case slug, matching your registration.</td></tr>
+            <tr><td><code>label</code></td><td>What one of these is called (<code>"CI run"</code>), in the install dialog and on a tab whose own title could not be read.</td></tr>
+            <tr><td><code>links</code></td><td>Lets a link the chat renders, one your registration claims, open beside the chat instead of in a new browser tab. Approved on its own.</td></tr>
         </tbody>
     </table>
-    <p>
-        Narrow paths matter. A broad prefix costs every connected browser a refetch on every matching write, and a write-heavy path turns
-        that into a request storm.
-    </p>
 
-    <h2>contributes.viewers</h2>
-    <p>A renderer for a file type. The host resolves the open file, fetches its content, and renders your component with it.</p>
+    <h2 id="contributes-files">contributes.<wbr />files</h2>
+    <p>The workspace files behind your views. The agent edits files directly, so the daemon's watcher pushes an invalidation to your query keys instead of you polling.</p>
     <table>
         <thead><tr><th>Field</th><th>Meaning</th></tr></thead>
         <tbody>
-            <tr><td><code>id</code></td><td>Kebab-case slug, matched to your runtime registration.</td></tr>
+            <tr><td><code>path</code></td><td>Workspace-root-relative, forward slashes, matched by <strong>prefix</strong>, not a glob. Keep a trailing slash on a directory (<code>.intentic/config/approvals/</code>) so it cannot match a sibling file.</td></tr>
+            <tr><td><code>invalidates</code></td><td>The query keys the path makes stale: the first parts of your own <code>api.sandbox.key(...)</code> keys. At least one.</td></tr>
+        </tbody>
+    </table>
+    <p>Keep both narrow. A broad prefix costs every connected browser a refetch on every matching write.</p>
+
+    <h2 id="contributes-viewers">contributes.<wbr />viewers</h2>
+    <p>Renderers for a file type. The host resolves the opened file to your viewer, fetches it and renders your component. You keep none of the fetch and none of the credentials.</p>
+    <table>
+        <thead><tr><th>Field</th><th>Meaning</th></tr></thead>
+        <tbody>
+            <tr><td><code>id</code></td><td>Kebab-case slug, matching your registration.</td></tr>
             <tr><td><code>extensions</code></td><td>Bare file extensions, no dot: <code>["docx", "xlsx"]</code>.</td></tr>
             <tr>
                 <td><code>fetch</code></td>
                 <td>
-                    How the host hands you the file. <code>"text"</code> is decoded utf8, as a <code>text</code> prop.{" "}
-                    <code>"blob"</code> is the whole file's bytes, as <code>blob</code>, for a format that must be parsed end to end.{" "}
-                    <code>"url"</code> is a streaming URL to point an element at, as <code>src</code>, for audio and video, which
-                    range-read gigabytes and should never be held in memory. The host mints a credentialed URL and hands the URL to your
-                    component; treat it as a short-lived bearer value and never log or persist it.
+                    How the host hands you the file. <code>"text"</code>: decoded text, as a <code>text</code> prop. <code>"blob"</code>: the whole file's
+                    bytes, as <code>blob</code>, for a format parsed end to end. <code>"url"</code>: a streaming URL, as <code>src</code>, for audio and video;
+                    treat it as a short-lived credential and never log or keep it. <code>"path"</code>: the workspace path and scope (and{" "}
+                    <code>readOnly</code>), for a viewer whose own backend reads and writes the file; emit <code>dirty</code> while you hold unsaved edits.
                 </td>
+            </tr>
+            <tr><td><code>edit</code></td><td>This viewer writes the file back. An editing viewer wins over a render-only one for the same extension.</td></tr>
+            <tr><td><code>compare</code></td><td>It also draws two versions as one marked document, from <code>before</code> and <code>after</code> blobs. Only with <code>fetch: "blob"</code>.</td></tr>
+        </tbody>
+    </table>
+
+    <h2 id="contributes-documents">contributes.<wbr />documents</h2>
+    <p>
+        A per-directory document family: your provider marks the Workspace tree rows it has something to say about, and the host opens your
+        component as a tab beside the code. The commit graph on every repository row is one.
+    </p>
+    <table>
+        <thead><tr><th>Field</th><th>Meaning</th></tr></thead>
+        <tbody>
+            <tr><td><code>id</code></td><td>Kebab-case slug, matching your registration.</td></tr>
+            <tr><td><code>label</code></td><td>The family's name, in the install dialog. Each row's wording stays with your provider.</td></tr>
+        </tbody>
+    </table>
+
+    <h2 id="contributes-commands">contributes.<wbr />commands</h2>
+    <p>Commands your code may register handlers for, in the command palette. Title, icon and shortcut come from here, because this is what the owner approved.</p>
+    <table>
+        <thead><tr><th>Field</th><th>Meaning</th></tr></thead>
+        <tbody>
+            <tr><td><code>command</code></td><td>Dotted slug with at least two segments: <code>incidents.acknowledge</code>.</td></tr>
+            <tr><td><code>title</code></td><td>What the palette shows. The manifest's value wins over the registration's.</td></tr>
+            <tr><td><code>category</code></td><td>Drawn ahead of the title as "Category: Title" and searched with it. Use your extension's name so its commands group.</td></tr>
+            <tr><td><code>icon</code></td><td>A glyph from the host's icon set.</td></tr>
+            <tr><td><code>keybinding</code></td><td>A global shortcut in chord notation, <code>"Mod+Shift+K"</code>, where <code>Mod</code> is ⌘ on Apple and Ctrl elsewhere. Approved at install.</td></tr>
+            <tr><td><code>mac</code></td><td>A different chord for a Mac, approved as a power of its own. Without one, a Mac uses <code>keybinding</code>. Since 2.35.0.</td></tr>
+            <tr><td><code>when</code></td><td>Where the shortcut applies, as a condition over the shell's context keys: <code>tabSurface == 'chat'</code>, <code>!editableTarget</code>. Without one the chord is claimed everywhere. The palette ignores it.</td></tr>
+        </tbody>
+    </table>
+
+    <h2 id="contributes-settings">contributes.<wbr />settings</h2>
+    <p>Typed settings the host draws on the Settings page and stores daemon-side, keyed by <code>publisher.name</code>, so they outlive a re-clone, an update, or a remove and re-add. Read one with <code>api.settings.get(key)</code>.</p>
+    <table>
+        <thead><tr><th>Field</th><th>Meaning</th></tr></thead>
+        <tbody>
+            <tr><td><code>key</code></td><td>Slug, camelCase allowed.</td></tr>
+            <tr><td><code>type</code></td><td><code>boolean</code>, <code>string</code>, <code>number</code> or <code>enum</code>.</td></tr>
+            <tr><td><code>title</code>, <code>description</code></td><td>The label, and the line under the control.</td></tr>
+            <tr><td><code>default</code></td><td>The initial value.</td></tr>
+            <tr><td><code>enum</code></td><td>The choices, for <code>enum</code>.</td></tr>
+            <tr><td><code>enumItemLabels</code></td><td>What each choice is called, by position. Since 2.36.0.</td></tr>
+            <tr><td><code>enumDescriptions</code></td><td>One line under each choice, by position. With these the page lists the choices instead of a dropdown. Since 2.36.0.</td></tr>
+            <tr><td><code>secret</code></td><td>Masks the value and strips it from reads: a set secret reads back as "still set", never as itself.</td></tr>
+            <tr><td><code>env</code></td><td>Puts the stored value in the <strong>agent's</strong> shell under this name (<code>UPPER_SNAKE</code>), every turn.</td></tr>
+        </tbody>
+    </table>
+
+    <h2 id="contributes-capabilities">contributes.<wbr />capabilities</h2>
+    <p>
+        Connection cards for the <strong>+</strong> grid on Connections, as data: a form, credentials stored as secrets, environment variables and a
+        skill for the agent. You contribute the card, never a handler: the machinery that acts on a capability stays in the daemon, so a card names one
+        of six kinds and any other is refused at install.
+    </p>
+    <DocsCodeBlock code={connector} lang="json" title="A CLI connector" />
+
+    <h3>Kinds</h3>
+    <table>
+        <thead><tr><th><code>kind</code></th><th>The card is</th><th>Fields of its own</th></tr></thead>
+        <tbody>
+            <tr><td><code>cli</code></td><td>A command-line tool the agent drives with the stored credential.</td><td><code>env</code>, <code>skill</code> (required), and the <a href="#cli-cards">cli fields</a> below.</td></tr>
+            <tr>
+                <td><code>browser</code></td>
+                <td>A site the agent acts on as the owner, through a signed-in browser profile.</td>
+                <td><code>skill</code>, rendered once per site with its accounts in <code set:text="${accounts}" /> and the tool note in <code set:text="${tools}" />. <code>loginUrl</code>: what the sign-in window opens. <code>homeUrl</code>: where the signed-in profile opens. Pin them or declare fields that supply them.</td>
+            </tr>
+            <tr><td><code>device</code></td><td>An operating-system guide for a connected computer.</td><td><code>skill</code>: the machine's shell.</td></tr>
+            <tr><td><code>webext</code></td><td>A browser family the owner connects their own copy of.</td><td><code>skill</code>, and <code>install</code>: where its extension is installed from.</td></tr>
+            <tr><td><code>phone</code></td><td>A phone the owner connects.</td><td><code>skill</code>, and <code>install</code>: where its app is installed from.</td></tr>
+            <tr><td><code>agent</code></td><td>A preset for another agent runtime.</td><td><code>pack</code>: a sandbox feature pack holding its CLI (<code>pi</code>, <code>opencode</code>), added to the image.</td></tr>
+        </tbody>
+    </table>
+
+    <h3>Every kind</h3>
+    <table>
+        <thead><tr><th>Field</th><th>Meaning</th></tr></thead>
+        <tbody>
+            <tr><td><code>id</code></td><td>Slug the card is keyed by, unique within its kind. It becomes the card's URL and ties each connection back to it.</td></tr>
+            <tr><td><code>catalog.name</code>, <code>catalog.category</code></td><td>The card's name, and the grid section it sits in.</td></tr>
+            <tr><td><code>catalog.description</code></td><td>One line, about 60 characters. The grid clamps it at two lines.</td></tr>
+            <tr><td><code>catalog.hint</code></td><td>The paragraph under the add form, searched from the catalog: put the words people hunt with here.</td></tr>
+            <tr><td><code>catalog.art</code>, <code>catalog.logo</code>, <code>catalog.icon</code></td><td>The card's mark, with the same fallbacks as the top-level fields.</td></tr>
+            <tr><td><code>catalog.guide</code></td><td>The walkthrough for getting the credential: <code>url</code> (or <code>urlFromField</code>), <code>path</code>, <code>linkLabel</code>, <code>scopes</code>, <code>steps</code>.</td></tr>
+            <tr><td><code>catalog.links</code></td><td>Links a connected card offers (<code>label</code>, <code>url</code>), for a step on the service's own site. Templated over non-secret fields only.</td></tr>
+            <tr><td><code>fields</code></td><td>The config form: <a href="#card-fields">below</a>.</td></tr>
+            <tr><td><code>channel</code></td><td>Facts about the platform the card reaches: <code>messageLimit</code> (one message's longest length), <code>publish.target</code> (your backend publishes approved posts to targets matching this pattern), <code>posting</code> (what a publishing turn should know). Since 2.54.0.</td></tr>
+            <tr>
+                <td><code>processors</code></td>
+                <td>Where the card sends people's data, for the Data protection page: <code>flow</code> (<code>team-chat</code>, <code>email-imap</code>, <code>email-smtp</code>, <code>connector</code>), <code>operator</code>, <code>region</code>, <code>thirdCountry</code>, <code>hosts</code>, <code>hostField</code>, <code>when</code>. Since 2.54.0.</td>
             </tr>
         </tbody>
     </table>
 
-    <h2>contributes.documents</h2>
-    <p>
-        A per-directory document family: your provider marks the Workspace-tree rows it can explain, and the host opens your component as a tab beside the code. That is how the commit graph sits on every repository row, and a package's architecture page on the packages that have one.
-    </p>
+    <h3 id="card-fields">Form fields</h3>
     <table>
         <thead><tr><th>Field</th><th>Meaning</th></tr></thead>
         <tbody>
-            <tr><td><code>id</code></td><td>Kebab-case slug, matched to your runtime registration.</td></tr>
-            <tr><td><code>label</code></td><td>The family's human name, shown in the install dialog.</td></tr>
+            <tr><td><code>key</code>, <code>label</code></td><td>The value's name in templates, and the control's label.</td></tr>
+            <tr><td><code>placeholder</code>, <code>default</code></td><td>An example in the empty box, and the starting value.</td></tr>
+            <tr><td><code>secret</code></td><td>Masked and never echoed back. Stored as a secret.</td></tr>
+            <tr><td><code>optional</code>, <code>multiline</code></td><td>May be left empty; a multi-line box.</td></tr>
+            <tr><td><code>options</code></td><td>Makes it a select of <code>value</code> and <code>label</code> pairs.</td></tr>
+            <tr><td><code>boolean</code></td><td>A switch carrying <code>"on"</code> or <code>"off"</code>, for an opt-in extra rather than a decision.</td></tr>
+            <tr><td><code>when</code></td><td>Shows the field only while a condition over earlier answers holds: <code>auth == 'key'</code>. Supports <code>&amp;&amp;</code>, <code>||</code>, <code>!</code>, comparisons and <code>in</code>.</td></tr>
+            <tr><td><code>hint</code></td><td>What the label cannot say, behind the field's label.</td></tr>
+            <tr><td><code>advanced</code></td><td>Folds the field behind the form's Advanced disclosure, which opens by itself while it holds a non-default value.</td></tr>
+            <tr><td><code>hosted</code></td><td>Drawn only on a sandbox intentic hosts. Since 2.58.0.</td></tr>
+            <tr><td><code>value</code></td><td>A fixed value baked into the config, drawn as nothing: how a card pins its discriminator.</td></tr>
+            <tr><td><code>rebuild</code></td><td>Marks a value that only applies after the sandbox is rebuilt.</td></tr>
+            <tr><td><code>totp</code></td><td>An authenticator seed, declared with <code>secret</code>. It never enters the agent's environment: the daemon mints six-digit codes on demand, and an <code>env</code> template naming it fails to parse.</td></tr>
+            <tr><td><code>connection</code></td><td>A picker of the owner's existing connections of a <code>kind</code> (<code>device</code>, <code>exit</code>, <code>identity</code>, <code>cli</code>), with a <code>provider</code> for a kind several cards share. Stores the chosen one's name.</td></tr>
+            <tr><td><code>keyValue</code></td><td>Draws a block of <code>KEY=VALUE</code> lines as name and value rows. Stores the same lines.</td></tr>
+            <tr><td><code>keyRequest</code></td><td>The sandbox makes and keeps a private key (RSA 2048) and shows only a certificate signing request. <code>subject</code> is templated over the other fields (<code>C</code>, <code>ST</code>, <code>L</code>, <code>O</code>, <code>OU</code>, <code>CN</code>, <code>emailAddress</code>); <code>request</code> names a field that keeps the request.</td></tr>
+            <tr><td><code>signIn</code></td><td><code>google</code> or <code>microsoft</code>: a sign-in button fills this secret field with a refresh token. Only on the field <code>refreshToken.field</code> names. Since 2.42.0.</td></tr>
         </tbody>
     </table>
     <p>
-        Only the id and label are declared. A viewer takes files over and a command can claim a global shortcut, so those are approved field by field. A document provider takes nothing over: it adds an icon to rows it has something for, and every such row is evidence the owner can see. So the manifest gates <em>whether</em> you may mark up the tree at all, and the per-row wording stays with
-        your provider, which is the only thing that knows what it found.
+        A template is <code set:text="${field}" /> (substitutes) or <code set:text="${field:uri}" /> (percent-encodes), the same in <code>env</code>,{" "}
+        <code>probe</code>, <code>hosts</code>, <code>broker</code> and <code>catalog.links</code>.
     </p>
 
-    <h2>contributes.commands</h2>
+    <h3 id="cli-cards">cli cards</h3>
     <table>
         <thead><tr><th>Field</th><th>Meaning</th></tr></thead>
         <tbody>
-            <tr><td><code>command</code></td><td>Dotted slug with at least two segments, as in <code>incidents.acknowledge</code>.</td></tr>
-            <tr><td><code>title</code></td><td>What the command palette shows.</td></tr>
-            <tr><td><code>icon</code></td><td>Optional glyph from the host's icon set.</td></tr>
-            <tr><td><code>keybinding</code></td><td>Optional global shortcut in chord notation, as in <code>"Mod+Shift+K"</code>, where <code>Mod</code> is ⌘ on Apple and Ctrl elsewhere.</td></tr>
+            <tr><td><code>env</code></td><td>Environment variables for the agent's shell, templated over the fields. Each name is suffixed per connection.</td></tr>
+            <tr><td><code>skill</code></td><td>Checkout-relative <code>SKILL.md</code> teaching the agent the tool. <code set:text="${id}" /> becomes the connection's name.</td></tr>
+            <tr><td><code>pack</code></td><td>A sandbox feature pack supplying the tool (<code>whisper</code>, <code>llamacpp</code>). Preferred over <code>fragment</code>: an image that already has the pack needs no rebuild.</td></tr>
+            <tr><td><code>fragment</code></td><td>A Dockerfile fragment installing the client binary. Applies at the next rebuild.</td></tr>
+            <tr><td><code>hosts</code></td><td>The hosts the credential is meant for, templated. The sandbox limits the credential's secret reference to them.</td></tr>
+            <tr>
+                <td><code>probe</code></td>
+                <td>
+                    The form's <strong>Test</strong> before saving. Either one request: <code>url</code>, <code>method</code> (<code>GET</code>, <code>POST</code>,{" "}
+                    <code>HEAD</code>), <code>headers</code>, <code>identity</code> (a dotted path naming who answered), <code>ok</code> (a dotted path that must be{" "}
+                    <code>true</code>), <code>insecure</code> (accept a self-signed certificate), <code>oauth</code> (trade a refresh token or client secret
+                    for an access token first: <code>tokenUrl</code>, <code>form</code>). Or a dial: <code>connect</code> (<code>tcp</code>, <code>postgres</code>,{" "}
+                    <code>mysql</code>, <code>imap</code>) with <code>host</code>, <code>port</code>, <code>user</code>, <code>password</code>, <code>database</code>.
+                </td>
+            </tr>
+            <tr>
+                <td><code>refreshToken</code></td>
+                <td>The credential is a delegated OAuth refresh token your CLI or process obtains and rotates: <code>field</code> (where it is kept), <code>boundTo</code> (fields it is only good for as signed in), and <code>deviceCode</code> (<code>authorizeUrl</code>, <code>tokenUrl</code>, <code>clientId</code>, <code>scope</code>, <code>when</code>) for the sign-in a <code>signIn: "microsoft"</code> field runs.</td>
+            </tr>
+            <tr>
+                <td><code>broker</code></td>
+                <td>
+                    Routes the credential through the sandbox's credential gateway so the agent never holds it. <code>routes</code>: per <code>upstream</code>, the{" "}
+                    <code>env</code> variable holding the gateway's address and how the credential is attached (<code>headers</code>, <code>basic</code>,{" "}
+                    <code>form</code>, <code>pathPrefix</code>, <code>git</code>). <code>rules</code>: <code>allow</code>, <code>ask</code> or <code>deny</code> by{" "}
+                    <code>methods</code> and <code>paths</code>, first match wins, with a <code>why</code>. <code>actions</code>: the outward actions requests
+                    perform, offered on Guardrails as <code>&lt;card id&gt;.&lt;action&gt;</code>.
+                </td>
+            </tr>
+            <tr>
+                <td><code>commandActions</code></td>
+                <td>Outward actions your CLI performs some other way than the gateway (<code>whatsapp send</code>), each offered on Guardrails: <code>action</code>, <code>command</code>, <code>read</code>, <code>channel.arg</code>, <code>content.arg</code> / <code>rest</code>, <code>gatedBy</code> (<code>sandbox</code> or <code>backend</code>), <code>unruled</code> (<code>allow</code> or <code>hold</code>). <code>selfGated</code> is deprecated.</td>
+            </tr>
+            <tr><td><code>status</code></td><td><code>from: "listener"</code>: the card's status is what your listener last reported, with <code>pairingSteps</code> saying where to type a pairing code.</td></tr>
+            <tr><td><code>sleepWatch</code></td><td>Lets intentic's servers hold the credential while a hosted sandbox sleeps and wake it for what the service delivers: <code>service</code> (<code>discord</code>), <code>credential</code>, <code>consent</code> (the owner's switch). Since 2.58.0.</td></tr>
+            <tr><td><code>mcp</code></td><td>Deprecated: use <code>contributes.tools</code> with <code>perCard</code>.</td></tr>
         </tbody>
     </table>
-    <p>A global shortcut is consequential, so like the title it's declared here and the host binds only what was approved.</p>
 
-    <h2>contributes.settings</h2>
-    <p>Typed settings the host renders into the Settings page and persists daemon-side, shared across all the owner's browsers.</p>
-    <table>
-        <thead><tr><th>Field</th><th>Meaning</th></tr></thead>
-        <tbody>
-            <tr><td><code>key</code></td><td>Slug you read with <code>api.settings.get(key)</code>.</td></tr>
-            <tr><td><code>type</code></td><td><code>boolean</code>, <code>string</code>, <code>number</code>, or <code>enum</code>.</td></tr>
-            <tr><td><code>title</code>, <code>description</code></td><td>Label and help text.</td></tr>
-            <tr><td><code>default</code>, <code>enum</code></td><td>Initial value; the choices, for <code>enum</code>.</td></tr>
-            <tr><td><code>secret</code></td><td>Masks the value and strips it from reads, so a set secret round-trips as "still set", never as itself.</td></tr>
-            <tr><td><code>env</code></td><td>Injects the stored value into the <strong>agent's</strong> shell under this name, every turn. How a credential reaches the agent's CLI tools.</td></tr>
-        </tbody>
-    </table>
-    <p>Settings live on the daemon keyed by <code>publisher.name</code>, so they outlive a re-clone, an update, or a remove and re-add.</p>
-
-    <h2>contributes.capabilities</h2>
+    <h2 id="contributes-processes-and-contributes-listener">contributes.processes and contributes.listener</h2>
     <p>
-        A whole third-party integration expressed as data, with no code. It produces a real capability card in the app: a "+" tile, a config
-        form, credentials stored as secrets, environment variables in the agent's shell, and a <code>SKILL.md</code> cheatsheet that teaches
-        the agent to use the tool.
-    </p>
-    <p>
-        You contribute a <strong>card</strong>, never a handler. The machinery that acts on a capability lives in the daemon, because some of it grants real privilege: a private network, a privileged sandbox, changing what an agent may do on somebody's computer. The four kinds below are the ones whose daemon-side behaviour is generic over your data; a manifest naming any other is rejected at install.
-    </p>
-    <DocsCodeBlock code={connector} lang="json" title="A CLI connector" />
-    <table>
-        <thead><tr><th>Field</th><th>Meaning</th></tr></thead>
-        <tbody>
-            <tr><td><code>id</code></td><td>Slug the card is keyed by, unique within its <code>kind</code>. It becomes the card's URL and the hidden field tying each connection back to it.</td></tr>
-            <tr><td><code>kind</code></td><td><code>"cli"</code> a command-line tool the agent drives; <code>"browser"</code> a site the agent acts on as the user; <code>"host"</code> an operating-system guide for a connected device; <code>"agent"</code> a preset for an outside chat agent (fields only).</td></tr>
-            <tr><td><code>catalog</code></td><td>The card: <code>name</code>, <code>description</code> (one line: the grid clamps it at two), <code>category</code>, an optional brand <code>logo</code> or fallback <code>icon</code>, a <code>hint</code> paragraph the form prints in full and the catalog search reads, and a <code>guide</code> walking the user through creating the credential.</td></tr>
-            <tr><td><code>fields</code></td><td>The config form: <code>key</code>, <code>label</code>, and flags for <code>secret</code>, <code>optional</code>, <code>multiline</code>, <code>options</code>, and a <code>when</code> gate. A <code>boolean</code> field renders as a quiet opt-in switch; <code>hint</code> puts a line under one control; <code>value</code> bakes a fixed value in without rendering anything; <code>rebuild</code> chips a field whose value only lands at the next image rebuild; <code>totp</code> marks an authenticator seed: see below. <code>connection</code> (a <code>kind</code>, and a <code>provider</code> for a kind several cards share) makes a field a picker of the user's existing connections, storing the chosen one's name; <code>keyValue</code> draws a <code>KEY=VALUE</code> block as rows of a name and a value, storing the same lines; <code>keyRequest</code> has the sandbox make a private key and show only a certificate signing request for it, its <code>subject</code> templated over the other fields.</td></tr>
-            <tr><td><code>loginUrl</code>, <code>homeUrl</code></td><td><code>browser</code> only, both optional: where the sign-in window opens, and where the connected profile opens. A card either pins them or declares a field that supplies them; leaving both out is what the generic "browser session" card does, so users can connect a site nobody shipped a card for.</td></tr>
-            {/* Use set:text because interpolation inside table code can cause Astro code bleed. */}
-            <tr><td><code>env</code></td><td>Environment variables for the agent, templated over the fields: <code set:text="${field}" /> substitutes, <code set:text="${field:uri}" /> percent-encodes.</td></tr>
-            <tr><td><code>skill</code></td><td>Path to the <code>SKILL.md</code> that teaches the agent the tool. Two placeholders are substituted when a user adds it: <code set:text="${id}" /> becomes the name they chose, and <code set:text="${tools}" /> becomes the built-in note for that kind (how to drive the shared browser, what a connected device's tools are).</td></tr>
-            <tr><td><code>fragment</code></td><td>Optional image fragment installing the client binary. <code>cli</code> only.</td></tr>
-            <tr><td><code>probe</code></td><td>Optional test the form's <em>Test</em> runs before saving. <code>cli</code> only. One request (<code>url</code>, <code>headers</code>, <code>identity</code> naming who answered), or for a service not spoken to over HTTP, <code>connect</code> (<code>tcp</code>, <code>postgres</code>, <code>mysql</code> or <code>imap</code>) with <code>host</code>, <code>port</code>, <code>user</code>, <code>password</code> and <code>database</code>: the daemon dials it as that service's own client would, signs in, and says what stood in the way. Every value is templated over the fields like <code>env</code>.</td></tr>
-        </tbody>
-    </table>
-    <p>This contribution point covers the most ground: one entry plus two files adds an integration to the product.</p>
-    <p>
-        One field flag carries a security rule. A field marked <code>totp</code> (declared with <code>secret</code>) holds the seed an
-        authenticator app would hold. So unlike an ordinary secret it never enters the agent's environment either. The daemon mints the
-        six-digit codes on demand and only those cross, each dead within its period; an <code>env</code> template that references a totp
-        field fails to parse rather than handing the agent the second factor itself.
-    </p>
-
-    <h2>contributes.processes and contributes.listener</h2>
-    <p>
-        A process is a long-lived background program the daemon supervises. Pair it with a listener and you have a realtime event source that
-        can wake the agent, exactly how the Discord and IMAP integrations work.
+        A process is a long-lived program the daemon supervises, started and stopped from the Extensions tab. Pair it with a listener and you have an
+        event source automations trigger on, the way the Discord and IMAP integrations work. The daemon holds no connection to your provider: your
+        process does, and reports to a provider-scoped control surface.
     </p>
     <DocsCodeBlock code={processes} lang="json" title="A gateway process with a listener" />
     <table>
         <thead><tr><th>Field</th><th>Meaning</th></tr></thead>
         <tbody>
-            <tr><td><code>processes[].name</code></td><td>Slug you address it by; undeclared names are refused.</td></tr>
-            <tr><td><code>processes[].command</code>, <code>cwd</code></td><td>What to run, and where relative to the checkout.</td></tr>
+            <tr><td><code>processes[].name</code></td><td>Slug you address it by. Undeclared names are refused.</td></tr>
+            <tr><td><code>processes[].command</code>, <code>cwd</code></td><td>What to run, and where, relative to the checkout.</td></tr>
             <tr><td><code>processes[].port</code></td><td><code>"auto"</code> assigns a free port and injects it as <code>PORT</code>.</td></tr>
-            <tr><td><code>processes[].preview</code></td><td>Exposes the port on a tunneled preview hostname.</td></tr>
-            <tr><td><code>processes[].autoStart</code></td><td>Launch on install and on daemon boot.</td></tr>
+            <tr><td><code>processes[].preview</code></td><td>Exposes the port on a tunnelled preview hostname.</td></tr>
+            <tr><td><code>processes[].autoStart</code></td><td>Starts on install and on daemon boot.</td></tr>
             <tr><td><code>listener.provider</code></td><td>The slug automation triggers fire on.</td></tr>
-            <tr><td><code>listener.events</code></td><td>The event ids the daemon accepts and the labels the automation editor shows for them.</td></tr>
-            <tr><td><code>listener.automation.label</code></td><td>The source name shown in the automation editor.</td></tr>
-            <tr><td><code>listener.automation.mentionLabel</code></td><td>Optional wording for a mention-only filter when addressed messages have provider-specific semantics.</td></tr>
-            <tr><td><code>listener.automation.channel</code></td><td>The label and placeholder for the optional channel, mailbox, chat, or equivalent source filter.</td></tr>
-            <tr><td><code>listener.automation.starterPrompt</code></td><td>The initial prompt that teaches a new automation how to interpret this provider's event payload.</td></tr>
+            <tr><td><code>listener.events</code></td><td>The event types the daemon accepts, each a <code>type</code> (lowercase, unique) and the <code>label</code> the automation editor shows.</td></tr>
+            <tr><td><code>listener.strangers</code></td><td>Set when anyone on the internet can reach the source: <code>visitor</code> (a chat on a public page), <code>report</code> (a stranger's report), <code>contact</code> (a sandbox asking to become a contact). Its wakes are held to the owner's rules for strangers.</td></tr>
+            <tr><td><code>listener.<wbr />automation.<wbr />label</code></td><td>The source's name in the automation editor.</td></tr>
+            <tr><td><code>listener.<wbr />automation.<wbr />channel</code></td><td>The main filter (a channel, a room, a repo): <code>label</code>, <code>placeholder</code>, <code>hint</code>.</td></tr>
+            <tr><td><code>listener.<wbr />automation.<wbr />mentionLabel</code></td><td>Wording for a mention-only filter, for a source whose messages can address the agent. Absent: no such filter.</td></tr>
+            <tr><td><code>listener.<wbr />automation.<wbr />branchField</code></td><td>A second filter, for events that carry a git ref.</td></tr>
+            <tr><td><code>listener.<wbr />automation.<wbr />sender</code></td><td>How the source names a sender. Declaring it promises the sender id is one the service vouches for. Absent: no sender rules.</td></tr>
+            <tr><td><code>listener.<wbr />automation.<wbr />senderGroup</code></td><td>How the source names a sender's group (a Discord role). Absent: rules match ids only.</td></tr>
+            <tr><td><code>listener.<wbr />automation.<wbr />starterPrompt</code></td><td>The prompt a new automation on this source starts with. You own the payload, so you own the prompt that explains it.</td></tr>
         </tbody>
     </table>
-    <p>
-        The daemon holds no connection to your provider; your process does. It gets a provider-scoped control surface to reconcile state,
-        dispatch a wake, and report status or failure.
-    </p>
 
-    <h2>contributes.agent and contributes.bin</h2>
+    <h2 id="contributes-agent-bin-and-tools">contributes.agent, contributes.bin and contributes.tools</h2>
+    <p>How an extension changes what the agent can do. All three are composed per turn, so they apply from the next one.</p>
     <table>
         <thead><tr><th>Field</th><th>Meaning</th></tr></thead>
         <tbody>
-            <tr><td><code>agent.path</code></td><td>A checkout-relative directory that is a Claude Code plugin: skills, subagents, hooks, commands, <code>.mcp.json</code>. Handed to the agent's plugin loader every turn. Omit <code>path</code> to use the checkout root.</td></tr>
-            <tr><td><code>bin</code></td><td>A checkout-relative directory of executables prepended to the <strong>agent's</strong> PATH each turn. How you ship it a command-line tool.</td></tr>
+            <tr><td><code>tools</code></td><td>An MCP server the daemon mounts into every turn of every runtime (Claude Code, Codex, Cursor, ACP agents). Serve it from your backend with <code>api.tools.serve</code>, or from a process.</td></tr>
+            <tr><td><code>tools.perCard</code></td><td>One of your <code>cli</code> cards: each turn granted such a card gets one server named by the card's id, handed that card's settings. Absent: one server for the extension.</td></tr>
+            <tr><td><code>tools.process</code>, <code>tools.path</code></td><td>A process declared with <code>port: "auto"</code> that answers MCP at <code>path</code>. Absent: your backend serves the tools.</td></tr>
+            <tr><td><code>tools.needs</code></td><td>What a turn must hold for the server to mount: <code>browser</code>, <code>owner-browser</code>, or one of your <code>cli</code> card ids. Absent: every turn.</td></tr>
+            <tr><td><code>tools.onDemand</code></td><td>One line on what the tools are for. A Claude Code turn then lists them only when their loader is called.</td></tr>
+            <tr><td><code>tools.inbox</code></td><td>The server's findings join the one Inbox: <code>list</code> (the tool listing them), <code>brief</code> (the tool answering one in full). Since 2.81.0.</td></tr>
+            <tr><td><code>bin</code></td><td>A checkout-relative directory of executables put on the <strong>agent's</strong> PATH every turn: how you ship the agent a CLI.</td></tr>
+            <tr><td><code>agent.path</code></td><td>A checkout-relative directory that is a Claude Code plugin (skills, subagents, hooks, commands). Absent <code>path</code>: the checkout root. Only Claude Code reads it, and MCP servers in its <code>.mcp.json</code> are deprecated: use <code>tools</code>.</td></tr>
         </tbody>
     </table>
-    <p>
-        These two are how an extension changes what the agent can <em>do</em> rather than what the owner can see. Both are composed per turn,
-        so they take effect from the next one, with no reload.
-    </p>
 
-    <h2>contributes.environment</h2>
+    <h2 id="contributes-model-roles">contributes.<wbr />modelRoles</h2>
     <p>
-        A Dockerfile fragment baked into the sandbox image overlay, for when your tool has to actually be installed: a database client, a
-        media encoder, a language runtime.
+        The jobs your extension starts agent runs for. The owner puts each on a rung of the model ladder on <strong>Sandbox ▸ Agent ▸ Jobs</strong>. A run
+        you start with <code>POST /agent</code> names its job as <code>job</code>. Switching the extension off hides its jobs and keeps the owner's choices.
     </p>
     <table>
         <thead><tr><th>Field</th><th>Meaning</th></tr></thead>
         <tbody>
-            <tr><td><code>fragment</code></td><td>Checkout-relative path to a file containing <strong>only</strong> <code>RUN</code> and <code>ENV</code> instructions.</td></tr>
+            <tr><td><code>id</code></td><td>Lowercase words joined by hyphens, at most 40 characters. Keep it once shipped: stored choices name it.</td></tr>
+            <tr><td><code>label</code></td><td>The job's name on the Jobs page, at most 40 characters.</td></tr>
+            <tr><td><code>explanation</code></td><td>One sentence on what starts the job, at most 300 characters.</td></tr>
+            <tr><td><code>icon</code></td><td>A glyph for the job's chip. Absent: a wrench.</td></tr>
+            <tr><td><code>setup</code></td><td>The rung it is suggested on: <code>low</code>, <code>medium</code> (the default) or <code>high</code>. What the work needs, not what it costs.</td></tr>
         </tbody>
     </table>
-    <p>
-        <code>FROM</code> and privileged directives are rejected. An extension can install tools but cannot claim container privileges or swap the base image. The owner approves the composed overlay and rebuilds out of band, so this is the one contribution that applies on the next rebuild rather than immediately.
-    </p>
 
-    <h2>When each contribution takes effect</h2>
+    <h2 id="contributes-automation-templates">contributes.<wbr />automationTemplates</h2>
+    <p>Starting points in the automation composer: a trigger, a prompt written for its payload, and a guard that makes it safe to leave on. They appear with your extension and go with it.</p>
+    <table>
+        <thead><tr><th>Field</th><th>Meaning</th></tr></thead>
+        <tbody>
+            <tr><td><code>id</code></td><td>Prefills the automation's name, and is how "does one exist already" is asked.</td></tr>
+            <tr><td><code>title</code>, <code>description</code>, <code>note</code></td><td>The card's words.</td></tr>
+            <tr><td><code>logo</code>, <code>icon</code></td><td>The card's mark.</td></tr>
+            <tr><td><code>requires</code></td><td>Capability providers that make it work. Any one connected is enough. Absent: always offered.</td></tr>
+            <tr>
+                <td><code>trigger</code></td>
+                <td>What wakes it, checked against the real trigger schema. <code>kind</code>: <code>schedule</code>, <code>once</code>, <code>event</code>, <code>listener</code> or <code>workspace</code>, with <code>cron</code>, <code>tz</code>, <code>afterSessions</code>, <code>at</code>, <code>dailyMax</code>, <code>signature</code>, <code>provider</code>, <code>channelId</code>, <code>eventType</code>, <code>mentioned</code>, <code>branch</code>, <code>allowedOrigins</code>, <code>event</code>, <code>repo</code> as the kind needs.</td>
+            </tr>
+            <tr><td><code>prompt</code></td><td>The turn it starts.</td></tr>
+            <tr><td><code>guard</code></td><td>A condition that must hold before the turn runs.</td></tr>
+            <tr><td><code>source</code></td><td>A ready-made check instead of a guard: <code>&#123; kind: "url", url, select? &#125;</code>, or a <code>watchKinds</code> kind with its parameters.</td></tr>
+            <tr><td><code>fireOn</code>, <code>until</code>, <code>holdForSeconds</code></td><td>Fire on every pass or only on a <code>change</code>; switch off after the <code>first-fire</code>; wait and coalesce repeats.</td></tr>
+            <tr><td><code>target</code></td><td>What a passing check sets off: <code>agent</code> (the default), <code>conversation</code>, <code>notify</code>, or <code>extension</code> (a handler in your backend).</td></tr>
+            <tr><td><code>setup</code></td><td>What the user must do before it can work.</td></tr>
+            <tr><td><code>offer</code></td><td>Absent: it waits in the gallery. <code>create</code>: a card that makes it, switched off, in one click. <code>configure</code>: a card that opens the dialog prefilled.</td></tr>
+            <tr><td><code>chore</code></td><td>It watches this codebase rather than the outside world.</td></tr>
+        </tbody>
+    </table>
+
+    <h2 id="contributes-watch-kinds">contributes.<wbr />watchKinds</h2>
+    <p>
+        Checks an automation can name instead of a guard command, such as a package's version. Your backend answers each with{" "}
+        <code>api.checks.serve(id, handler)</code>, and the sandbox runs it on the automation's schedule with no shell and no model. Needs{" "}
+        <code>server</code>. Since 2.51.0.
+    </p>
+    <table>
+        <thead><tr><th>Field</th><th>Meaning</th></tr></thead>
+        <tbody>
+            <tr><td><code>id</code></td><td>The kind an automation's source names. Lowercase, not <code>url</code>. Keep it once shipped.</td></tr>
+            <tr><td><code>label</code></td><td>The composer's chip, at most 40 characters: <code>npm package</code>.</td></tr>
+            <tr><td><code>description</code></td><td>One sentence on what it looks at and when it passes.</td></tr>
+            <tr><td><code>sentence</code></td><td>What one source watches, for its row and approval card: <code>&#123;key&#125;</code> puts a parameter in, and a <code>[…]</code> segment drops out when its parameter is absent or off.</td></tr>
+            <tr><td><code>icon</code>, <code>logo</code></td><td>The chip's mark.</td></tr>
+            <tr><td><code>capabilities</code></td><td>Ids of your own cards whose gateway addresses each check is handed. Never a credential itself.</td></tr>
+            <tr>
+                <td><code>fields</code></td>
+                <td>Its parameters, up to 12: <code>key</code>, <code>label</code>, <code>type</code> (<code>text</code> or <code>switch</code>), <code>required</code>, <code>placeholder</code>, <code>hint</code>, <code>pattern</code>, <code>patternHint</code>, <code>maxLength</code> (2000 when absent).</td>
+            </tr>
+        </tbody>
+    </table>
+
+    <h2 id="contributes-public-routes">contributes.<wbr />publicRoutes</h2>
+    <p>
+        Routes anyone on the internet may call without signing in, at <code>/door/&lt;id&gt;/&lt;path&gt;</code>. The sandbox's protections run first,
+        then your backend's <code>api.publicRoutes.serve</code> handler gets the call. Each route is a power the owner approves. Needs <code>server</code>.
+    </p>
+    <table>
+        <thead><tr><th>Field</th><th>Meaning</th></tr></thead>
+        <tbody>
+            <tr><td><code>path</code></td><td>One to eight segments, each a lowercase word or a lone <code>*</code>: <code>"hook"</code>, <code>"*/report"</code>.</td></tr>
+            <tr><td><code>methods</code></td><td>The methods it answers: <code>GET</code>, <code>POST</code>, <code>PUT</code>, <code>PATCH</code>, <code>DELETE</code>.</td></tr>
+            <tr><td><code>automation</code></td><td>The first <code>*</code> names an automation on your listener: a missing one answers 404, one switched off 409, and its limits count per automation.</td></tr>
+            <tr><td><code>origins</code></td><td><code>listed</code>: a browser's Origin must be on the automation's allowed origins (needs <code>automation</code>). <code>any</code> or absent: no Origin check.</td></tr>
+            <tr><td><code>key</code>, <code>keyFromBrowsers</code></td><td>A caller with no Origin may present the automation's door key; with <code>keyFromBrowsers</code>, a browser off the list may too, if the automation opts in.</td></tr>
+            <tr><td><code>signature</code></td><td>Requires the sender's signature: <code>scheme</code> (<code>github</code>, <code>linear</code>, <code>sentry</code>, <code>stripe</code>, <code>standard-webhooks</code>) and the <code>secret</code>'s name. A redelivery is answered without reaching your backend.</td></tr>
+            <tr><td><code>turnstile</code></td><td>Requires a Cloudflare Turnstile token, verified under the named <code>secret</code>.</td></tr>
+            <tr><td><code>proofOfWork</code></td><td>Requires a solved challenge from <code>GET /door/&lt;id&gt;/~challenge</code>.</td></tr>
+            <tr><td><code>rate</code></td><td>Calls a minute per caller before 429. Default 30, at most 600.</td></tr>
+            <tr><td><code>dailyMax</code></td><td>Calls a day in all before 429. Default 1000. <code>"none"</code> for a GET-only route that serves what a page loads.</td></tr>
+            <tr><td><code>bodyMax</code></td><td>Largest body in bytes. Default 65536, at most 1048576.</td></tr>
+            <tr><td><code>wakes</code></td><td>A call may wake a hosted sandbox while it sleeps, at the URL <code>api.sleep.wakeUrl</code> hands out. The sender gets 503 with <code>Retry-After</code> while it boots, so it must retry.</td></tr>
+        </tbody>
+    </table>
+
+    <h2 id="contributes-app-sources">contributes.<wbr />appSources</h2>
+    <p>
+        Programs with a window your backend offers in the Apps view: its catalog, how each would run, what you installed, installs under way. Your
+        backend answers with <code>api.apps.serve(handlers)</code>. One object, not a list. Needs <code>server</code>. Since 2.88.0.
+    </p>
+    <table>
+        <thead><tr><th>Field</th><th>Meaning</th></tr></thead>
+        <tbody>
+            <tr><td><code>label</code></td><td>What the catalog calls what you bring, at most 40 characters: <code>"Windows apps"</code>.</td></tr>
+            <tr><td><code>files</code></td><td>File types you install from, lowercase with the dot, up to 12: <code>[".exe", ".msi"]</code>.</td></tr>
+        </tbody>
+    </table>
+
+    <h2 id="contributes-environment">contributes.<wbr />environment</h2>
+    <p>A Dockerfile fragment baked into the sandbox image, for a tool that has to be installed: a database client, a media encoder, a runtime.</p>
+    <table>
+        <thead><tr><th>Field</th><th>Meaning</th></tr></thead>
+        <tbody>
+            <tr><td><code>fragment</code></td><td>Checkout-relative path to a file holding <strong>only</strong> <code>RUN</code> and <code>ENV</code> instructions.</td></tr>
+        </tbody>
+    </table>
+    <p><code>FROM</code> and privileged directives are rejected. The owner approves the composed overlay and rebuilds, so it applies at the next rebuild.</p>
+
+    <h2 id="when-each-contribution-takes-effect">When each contribution takes effect</h2>
     <table>
         <thead><tr><th>Contribution</th><th>Applies</th></tr></thead>
         <tbody>
-            <tr><td><code>views</code>, <code>viewers</code>, <code>documents</code>, <code>commands</code>, <code>files</code>, <code>settings</code>, <code>processes</code>, <code>capabilities</code>, <code>listener</code></td><td>Immediately</td></tr>
-            <tr><td><code>server</code></td><td>Immediately: the backend host restarts with the new code</td></tr>
-            <tr><td><code>agent</code>, <code>bin</code></td><td>Next agent turn</td></tr>
-            <tr><td><code>environment</code></td><td>Next image rebuild</td></tr>
+            <tr>
+                <td><code>views</code>, <code>sideViews</code>, <code>viewers</code>, <code>documents</code>, <code>commands</code>, <code>files</code>, <code>settings</code>, <code>processes</code>, <code>capabilities</code>, <code>listener</code>, <code>modelRoles</code>, <code>automationTemplates</code></td>
+                <td>At once</td>
+            </tr>
+            <tr><td><code>server</code>, <code>watchKinds</code>, <code>publicRoutes</code>, <code>appSources</code></td><td>At once: the backend reloads with the new code</td></tr>
+            <tr><td><code>agent</code>, <code>bin</code>, <code>tools</code></td><td>The next agent turn</td></tr>
+            <tr><td><code>environment</code>, a <code>cli</code> card's <code>fragment</code> or <code>pack</code>, an <code>agent</code> card's <code>pack</code></td><td>The next image rebuild</td></tr>
         </tbody>
     </table>
-    <p>The Extensions tab states this per extension, so nobody has to guess why a change hasn't landed yet.</p>
+    <p>The Extensions tab says this per extension.</p>
+
+    <DocsRelated
+        links={[
+            { href: "/docs/build/extension/", title: "Build an extension", why: "these fields in use, from an empty directory to an install." },
+            { href: "/docs/build/host/", title: "Host API", why: "the registrations each contribution has to match." },
+            { href: "/docs/build/maintain/", title: "Maintain & grow", why: "which manifest changes make an update wait for the owner." },
+            { href: "/intentic-extension.schema.json", title: "The JSON schema", why: "every field with its full description, patterns and limits, for your editor." },
+        ]}
+    />
 </DocsLayout>

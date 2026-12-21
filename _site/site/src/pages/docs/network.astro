@@ -27,7 +27,15 @@ import NetworkThreads from "../../components/figures/network/NetworkThreads.astr
 const words = network;
 ---
 
-<DocsLayout pageId="network" heading="The intentic network" lead={words.lead}>
+<DocsLayout pageId="network" heading="Network protocol" lead={words.lead}>
+    <Fragment slot="gist">
+        <li><strong>No central server.</strong> Authors' devices sign envelopes, shelters and registries hold them, guides find them, and any reader checks each envelope against its author's key set without trusting whoever served it.</li>
+        <li><strong>An author is a hash.</strong> Its id is the hash of its inception statement, and it survives key rotation, recovery and a move to another host.</li>
+        <li><strong>Every envelope stands alone.</strong> One schema.org record, signed by one device key and numbered by that key's own count, so a missing envelope shows as a gap.</li>
+        <li><strong>Any content, any relation.</strong> A record is JSON-LD of any type up to 64 KB, and its references sit inside the signed record.</li>
+        <li><strong>The protocol is ahead of the nodes.</strong> Each part below is marked Works today, Not in nodes yet, or Planned. More device keys, sealing and blobs are not in nodes yet.</li>
+    </Fragment>
+
     <div class="docs-embed my-8">
         <NetworkHero />
     </div>
@@ -147,9 +155,10 @@ const words = network;
     <DocsRelated
         links={[
             { href: NETWORK_SPEC_URL, title: "The protocol", why: "intentic-network/4 in full: every wire shape, record profile and check a reader runs, on GitHub." },
-            { href: "/docs/between-sandboxes/", title: "Between your sandboxes", why: "what your own agents carry from one of your sandboxes to another." },
-            { href: "/docs/big-picture/", title: "How it fits together", why: "your account and every sandbox you are in, each a possible author here." },
-            { href: "/docs/architecture/", title: "Architecture & security", why: "where identity, code and state live in a sandbox." },
+            { href: "/docs/between-sandboxes/", title: "Your other sandboxes", why: "what your own agents carry from one of your sandboxes to another, over today's direct messages." },
+            { href: "/docs/", title: "How intentic works", why: "your account and every sandbox you are in, each a possible author here." },
+            { href: "/docs/architecture/", title: "Security model", why: "where identity, code and state live in a sandbox." },
+            { href: "/docs/build/", title: "What you can build", why: "the other things you can build on intentic." },
         ]}
     />
 </DocsLayout>

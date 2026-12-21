@@ -1,0 +1,154 @@
+---
+/* THE TWO HALVES OF AN EXTENSION (/docs/build/host/): the browser half, `activate(api, context)`, runs in each member's
+   browser in the editor's origin; the backend half, `activateServer(api, context)`, runs in the one supervised
+   backend-host process beside the daemon. Three doors: the UI to the daemon's routes through `api.sandbox` (checked
+   against `permissions.sandbox`), the UI to its own backend through `api.backend` (`/x/<id>/…`, proxied by the daemon,
+   no permission), and the backend to the daemon's routes through `api.daemon` (checked against `permissions.daemon`,
+   with a per-extension token). Across on a wide column, down on a narrow one.
+   Facts: _shared/extension-api/src/api.ts and server.ts, _editor/web/src/extension-host/apiImpl.ts (guardSandbox, the
+   own namespace passing ungated), _sandbox/sandbox/src/extensions/backend/backend-supervisor.ts and backend-proxy.ts,
+   _shared/extension-manifest/src/manifest.ts (`permissions.sandbox` / `permissions.daemon`). */
+import DiagramGlyph from "../DiagramGlyph.astro";
+import DocsFigure from "../DocsFigure.astro";
+import FigureBox from "../FigureBox.astro";
+import FigureGroup from "../FigureGroup.astro";
+import FigureNode from "../FigureNode.astro";
+import FigureWire from "../FigureWire.astro";
+
+const text =
+    "An extension has two halves. The browser half is the bundle's activate(api, context): it runs in each member's browser, in the editor's origin. " +
+    "The backend half is the server bundle's activateServer(api, context): it runs in your sandbox, in one supervised backend-host process beside the daemon, shared by every enabled backend. " +
+    "The browser half reaches its own backend through api.backend, at /x/<id>/…, which the daemon proxies to the backend host; that needs no permission, since both halves come from the same approved checkout. " +
+    "It reaches the daemon's routes through api.sandbox, and every call is checked against permissions.sandbox. " +
+    "The backend reaches the daemon's routes through api.daemon, checked against permissions.daemon and sent with a per-extension token.";
+---
+
+<DocsFigure name="The two halves of an extension" text={text} class="hh">
+    <div class="hh-flow">
+        <FigureNode glyph="browser" title="Browser half" label="activate(api, context)" tone="lit">
+            <ul class="bare hh-lines">
+                <li class="line"><span class="mark"><DiagramGlyph name="users" /></span><span>Runs in each member's browser</span></li>
+                <li class="line"><span class="mark"><DiagramGlyph name="globe" /></span><span>In the editor's origin</span></li>
+            </ul>
+        </FigureNode>
+
+        <ul class="bare hh-doors">
+            <li class="hh-door">
+                <FigureWire tone="lit" />
+                <span class="hh-door-words">
+                    <FigureBox mono tone="lit">api.backend</FigureBox>
+                    <span class="hh-note">to your backend at <code>/x/&lt;id&gt;/…</code>, no permission</span>
+                </span>
+            </li>
+            <li class="hh-door">
+                <FigureWire />
+                <span class="hh-door-words">
+                    <FigureBox mono>api.sandbox</FigureBox>
+                    <span class="hh-note">to the daemon's routes, checked against <code>permissions.sandbox</code></span>
+                </span>
+            </li>
+        </ul>
+
+        <FigureGroup ground="zone" glyph="sandbox" title="Your sandbox" class="hh-box">
+            <FigureNode glyph="server" title="Backend half" label="activateServer(api, context)">
+                <ul class="bare hh-lines">
+                    <li class="line">
+                        <span class="mark"><DiagramGlyph name="restart" /></span><span>One supervised backend-host process, shared by every backend</span>
+                    </li>
+                </ul>
+            </FigureNode>
+            <div class="wire-run hh-run">
+                <FigureWire axis="y" />
+                <span class="hh-door-words">
+                    <FigureBox mono>api.daemon</FigureBox>
+                    <span class="hh-note">to the daemon's routes, checked against <code>permissions.daemon</code>, with a per-extension token</span>
+                </span>
+            </div>
+            <FigureNode glyph="api" title="The daemon">
+                <ul class="bare hh-lines">
+                    <li class="line"><span class="mark"><DiagramGlyph name="lock" /></span><span>Its routes, the Sandbox API</span></li>
+                    <li class="line">
+                        <span class="mark"><DiagramGlyph name="link" /></span><span>Proxies <code>/x/&lt;id&gt;/…</code> to your backend</span>
+                    </li>
+                </ul>
+            </FigureNode>
+        </FigureGroup>
+    </div>
+</DocsFigure>
+
+<style>
+    .hh {
+        margin-block: 1.25rem 1.5rem;
+    }
+    /* The browser half, its two doors, the sandbox holding the backend and the daemon: across on a wide column. */
+    .hh-flow {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(8.5rem, 0.85fr) minmax(0, 1.25fr);
+        align-items: center;
+    }
+    .hh-lines {
+        display: flex;
+        flex-direction: column;
+        gap: 0.3rem;
+        margin-top: 0.4rem;
+        font-size: var(--text-xs);
+        line-height: var(--text-xs--line-height);
+        color: var(--color-muted);
+    }
+    /* Each door points at the node in the sandbox it lands on: the backend above, the daemon below. */
+    .hh-doors {
+        display: flex;
+        flex-direction: column;
+        align-self: stretch;
+        justify-content: space-around;
+        gap: 1rem;
+        padding-block: 2.25rem 0.5rem;
+    }
+    .hh .hh-door {
+        display: flex;
+        flex-direction: column-reverse;
+        gap: 0.3rem;
+        padding-inline: 0.5rem;
+    }
+    .hh .hh-door > :global(.figure-wire) {
+        flex: none;
+        align-self: stretch;
+    }
+    .hh-door-words {
+        display: flex;
+        min-width: 0;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 0.2rem;
+    }
+    .hh-note {
+        font-size: var(--text-2xs);
+        line-height: var(--text-2xs--line-height);
+        color: var(--color-subtle);
+    }
+    .hh .hh-run {
+        --wire-length: 2.75rem;
+    }
+    @container figure-flow (max-width: 40rem) {
+        .hh-flow {
+            display: flex;
+            flex-direction: column;
+            align-items: stretch;
+        }
+        .hh-doors {
+            gap: 0.25rem;
+            padding-block: 0;
+        }
+        /* A door is a wire down with its words beside it, as `.wire-run` draws one. */
+        .hh .hh-door {
+            --wire-length: 2.75rem;
+            flex-direction: row;
+            align-items: center;
+            gap: 0.625rem;
+            padding-inline: 1.25rem 0;
+        }
+        .hh .hh-door > :global(.figure-wire) {
+            align-self: center;
+        }
+    }
+</style>

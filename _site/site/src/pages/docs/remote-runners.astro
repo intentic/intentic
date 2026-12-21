@@ -2,171 +2,261 @@
 import DocsCodeBlock from "../../components/docs/DocsCodeBlock.astro";
 import DocsLayout from "../../components/docs/DocsLayout.astro";
 import DocsRelated from "../../components/docs/DocsRelated.astro";
+import DiagramGlyph from "../../components/figures/DiagramGlyph.astro";
+import DocsFigure from "../../components/figures/DocsFigure.astro";
+import FigureGroup from "../../components/figures/FigureGroup.astro";
+import FigureWire from "../../components/figures/FigureWire.astro";
 
-/* REMOTE EXECUTION WITHOUT A SECOND CONTROL PLANE. */
+/* Remote execution without a second control plane. Words from the editor's device card (sandbox.deviceRunners.*), its
+   placement menu (chat.chatPlacementMenu.*) and Where heavy work runs (sandbox.agentOffload.*); behaviour from the seed
+   skill's heavy-commands.md and `agents --help`. */
 
 const placement = [
-    "agents spawn --provider claude --on build-rig 'Run the Linux test matrix'",
-    "agents spawn --provider codex --on here 'Review the result and prepare the patch'",
+    "agents spawn --provider claude --model <model> --on build-rig 'Run the Linux test matrix'",
+    "agents spawn --provider codex --model <model> --on here 'Review the result and prepare the patch'",
+    "remote-run -- pnpm test",
 ].join("\n");
 
-const split = [
-    { concern: "Conversation identity and status", parent: "Owns it", runner: "Receives the id for the dispatched turn" },
-    { concern: "Transcript and interactive cards", parent: "Persists and displays them", runner: "Streams events; receives answers and steering" },
-    { concern: "Working tree", parent: "Keeps the branch mirror used by diff and land", runner: "Checks out and edits the active copy" },
-    { concern: "Agent process and tools", parent: "Plans and dispatches", runner: "Runs the harness, commands, tests and runtime subagents" },
-    { concern: "Review and landing", parent: "Owns the only land door", runner: "Pushes the resulting branch back" },
+const parentHolds = ["The conversation and its transcript", "Cards, and your answers to them", "The branch: diff, review and land", "Accounts, secrets and connections"];
+const runnerHolds = ["A working copy of the branch", "The harness, its commands and tests", "Warm dependencies and build caches"];
+
+const splitText =
+    "Your sandbox, the parent, keeps the conversation and its transcript, the cards and your answers, the branch with its diff, review and land, " +
+    "and its accounts, secrets and connections. The runner, on another of your computers, holds a working copy of the branch, runs the harness, " +
+    "its commands and tests, and keeps dependencies and build caches warm. The runner dials the parent over one outbound link. The parent sends " +
+    "the turn, your answers and Stop; the runner streams events and cards back and pushes the branch back when the turn ends.";
+
+const failures = [
+    { when: "Runner offline before a turn", what: "The conversation names the runner that is unavailable. Nothing runs elsewhere silently." },
+    { when: "Link lost during a turn", what: "The runner keeps going. When it dials back, the parent picks up from the last message it saw. A runner that stays away ends the turn with a sentence saying so." },
+    { when: "Runner restarts during a turn", what: "What the turn committed comes back, and the turn continues on the runner, told it restarted. At most twice per turn, following the Resume turns after a restart setting." },
+    { when: "Runner refuses a turn", what: "The turn ends with the runner's own reason and is not sent again." },
+    { when: "Runner being updated", what: "No new work goes to it until it is back, at most five minutes after the update ends. A turn sent to it waits." },
+    { when: "Runner removed", what: "The parent still has the conversation and the last branch it received. Carry on in a new conversation here or on another runner." },
+    { when: "Parent restarts", what: "The runner reconnects with its lasting enrollment." },
 ];
 ---
 
 <DocsLayout
     pageId="remote-runners"
     heading="Remote runners"
-    lead="A runner lets a conversation use another computer's CPU, memory, disk and toolchain while your original sandbox keeps the conversation, transcript, review and land workflow. Execution moves; control does not."
+    lead="A runner lets a conversation use another computer's CPU, memory and toolchain. Your sandbox keeps the conversation, its transcript, the review and the landing."
 >
-    <h2>What a runner is</h2>
+    <Fragment slot="gist">
+        <li><strong>Execution moves, control stays.</strong> The runner runs the turn. The parent sandbox keeps the transcript, the cards, the branch and the only way to land.</li>
+        <li><strong>It dials out.</strong> One outbound connection to its parent, so a laptop behind NAT works. Your browser never talks to the runner.</li>
+        <li><strong>Added from a computer's card.</strong> <strong>Connections ▸ Devices</strong>, the computer, <strong>Runners ▸ Add runner</strong>, with Manage sandboxes on.</li>
+        <li><strong>Placement is set once.</strong> A conversation's first message fixes where it runs. You can bring it back here with its work.</li>
+        <li><strong>No secrets travel.</strong> A runner gets none of the parent's secrets, connections, browser sessions or devices, only what the turn's model needs.</li>
+    </Fragment>
+
+    <DocsFigure name="What the parent keeps and what the runner does" text={splitText} class="rr-figure">
+        <div class="rr-flow">
+            <FigureGroup ground="wall" glyph="sandbox" title="The parent: your sandbox" lit>
+                <ul class="bare rr-lines">
+                    {
+                        parentHolds.map((line) => (
+                            <li class="line">
+                                <span class="mark"><DiagramGlyph name="check" /></span>
+                                <span>{line}</span>
+                            </li>
+                        ))
+                    }
+                </ul>
+            </FigureGroup>
+            <div class="rr-link">
+                <div class="rr-way">
+                    <FigureWire tone="lit" />
+                    <span class="rr-words">the turn, your answers, Stop</span>
+                </div>
+                <div class="rr-way rr-back">
+                    <FigureWire class="rr-flip" />
+                    <span class="rr-words">events and cards stream back; the branch is pushed back</span>
+                </div>
+            </div>
+            <FigureGroup ground="zone" glyph="desktop" title="Another of your computers">
+                <FigureGroup ground="wall" glyph="server" title="Runner">
+                    <ul class="bare rr-lines">
+                        {
+                            runnerHolds.map((line) => (
+                                <li class="line">
+                                    <span class="mark"><DiagramGlyph name="cog" /></span>
+                                    <span>{line}</span>
+                                </li>
+                            ))
+                        }
+                    </ul>
+                </FigureGroup>
+            </FigureGroup>
+        </div>
+        <p class="lane rr-caption">The runner dials the parent over one outbound link.</p>
+    </DocsFigure>
+
+    <h2>Add a runner</h2>
+    <ol>
+        <li>Connect the computer (<a href="/docs/your-machine/">Your computers</a>) and turn on <strong>Manage sandboxes on this device</strong>. That switch lets intentic create containers there. It does not widen shell, screen or file access.</li>
+        <li>On <strong>Connections ▸ Devices</strong>, open the computer and press <strong>Runners ▸ Add runner</strong>.</li>
+        <li>Give it a name: lowercase letters, digits and dashes. The computer builds the container and the runner dials back.</li>
+    </ol>
     <p>
-        A runner is the ordinary sandbox image booted in an execution-only mode. It belongs to a{" "}
-        <strong>parent sandbox</strong>, not to a person: there is no browser owner, member list, public hostname or second fleet to visit.
-        The runner dials its parent over one outbound connection, so a laptop behind NAT and a VM on a private network have the same posture.
-    </p>
-    <p>
-        It keeps the expensive parts that make a remote turn behave like a local one: the same daemon turn machinery, harnesses, terminals,
-        dependency installation, approved environment overlay and optional nested Docker engine. It leaves account identity, review state and
-        workspace authority with the parent.
+        The card shows each runner as <strong>Ready</strong>, <strong>offline</strong> or <strong>outdated</strong>, with its cores, memory and
+        load. Removing one revokes it once the computer confirms the container is gone. Its work lives in the parent's git, so nothing is lost.
     </p>
 
-    <h2>Parent owns the work; runner performs it</h2>
+    <h2>Place a conversation</h2>
+    <ul>
+        <li>A new agent's <strong>Where this runs</strong> picker lists this sandbox and every runner, with its cores and load.</li>
+        <li>The first message fixes the placement. Later, <strong>Move here</strong> brings the conversation and its work back to this sandbox, or start a new agent.</li>
+        <li>
+            Subagents with no machine named are placed for you: on the machine with the most free agent slots, then the lowest load, falling back
+            to this sandbox when every runner is busy or offline. A sandbox whose running agents have reserved its memory counts as full.
+        </li>
+        <li>A remote conversation is always isolated, on its own branch.</li>
+    </ul>
+
+    <h2>Send heavy work to a runner</h2>
+    <p>
+        On <strong>Sandbox ▸ Agent ▸ Tools ▸ Where heavy work runs</strong>, each kind of heavy command (test runs, typechecks, package scripts,
+        full checks) runs on <strong>This sandbox</strong>, a named runner, or <strong>Any machine with room</strong>. The command runs there and
+        its output and changed files come back. While that runner is offline, it runs here.
+    </p>
+    <p>
+        <strong>New chats when this machine is busy</strong> is <strong>Off</strong>, <strong>Suggest</strong> (a line above the composer offers a
+        runner) or <strong>Automatic</strong> (a new chat starts on the machine with room, with a press to keep it here).
+    </p>
+
+    <h2>One turn across the link</h2>
+    <ol>
+        <li><strong>Prepare.</strong> The parent creates the conversation and the runner fetches only the commits its copy lacks.</li>
+        <li><strong>Run.</strong> The runner starts the harness and streams the same events a local turn would.</li>
+        <li><strong>Return.</strong> However the turn ends, the runner pushes its branch back and the parent's copy moves with it.</li>
+        <li><strong>Review.</strong> You read and land from the parent, as for any isolated agent.</li>
+    </ol>
+    <p>Git moves source. Dependencies and build outputs are rebuilt on the runner and stay warm there, never copied between architectures.</p>
+
+    <h2>Keeping it in step</h2>
+    <ul>
+        <li>A runner is built from the parent's image and approved environment layer. It also gets the parent's settings, without its repositories, capabilities or secrets.</li>
+        <li>Its card shows what differs from this sandbox. <strong>Sync settings</strong> sends settings over the link. A different environment layer needs the runner rebuilt.</li>
+        <li>
+            A runner builds its own Nix profile from the workspace's declaration in <code>.intentic/config/nix/</code>. While it lacks one of the
+            parent's packages, nothing is placed on it automatically, and a subagent named onto it is refused with what it lacks.
+        </li>
+    </ul>
+
+    <h2 id="credentials-and-capabilities">Credentials and capabilities</h2>
+    <ul>
+        <li>Claude Code-family harnesses use the parent's connected account: a per-turn access token, or the parent's model translator. Refresh credentials stay at the parent.</li>
+        <li>Native Codex, Gemini, Cursor and ACP agents use the login on the runner itself. Automatic placement keeps them on the parent unless their credential is known to travel.</li>
+    </ul>
+
+    <h2>When something fails</h2>
     <table>
         <thead>
-            <tr><th>Concern</th><th>Parent sandbox</th><th>Runner</th></tr>
+            <tr><th>Case</th><th>What happens</th></tr>
         </thead>
         <tbody>
             {
-                split.map((entry) => (
+                failures.map((row) => (
                     <tr>
-                        <td><strong>{entry.concern}</strong></td>
-                        <td>{entry.parent}</td>
-                        <td>{entry.runner}</td>
+                        <td><strong>{row.when}</strong></td>
+                        <td>{row.what}</td>
                     </tr>
                 ))
             }
         </tbody>
     </table>
-    <p>
-        The browser never contacts the runner. A question, plan or permission card raised there streams to the parent, and your answer is
-        forwarded to the machine that raised it. Stop and mid-turn steering travel the same way. From the fleet board, a remote conversation
-        differs only by its placement label and the fact that an offline machine is a named failure rather than a hanging spinner.
-    </p>
 
-    <h2>One turn across the link</h2>
-    <ol>
-        <li>
-            <strong>Prepare.</strong> The parent creates the isolated conversation and asks the runner to bring every repo to the parent's
-            main line and that conversation's branch, saying which commit each is at, so the runner fetches only what its copy lacks. A
-            remote conversation is always isolated.
-        </li>
-        <li>
-            <strong>Run.</strong> The runner starts the selected provider and harness, materialises any attachments, and streams the same typed
-            events a local turn would produce.
-        </li>
-        <li>
-            <strong>Return.</strong> However the turn ends, the runner snapshots and pushes its branch back. The parent advances its mirror
-            worktree, so the existing diff, standing, archive and land code sees the result without a remote-specific path.
-        </li>
-        <li>
-            <strong>Review.</strong> You inspect and land from the parent exactly as you would for a locally executed isolated agent.
-        </li>
-    </ol>
-    <p>
-        Dependencies and build outputs are rebuilt and kept warm on the runner rather than copied between architectures. Git moves source;
-        caches stay where they were produced. That avoids treating an ARM laptop's node_modules or native build output as valid on an x86 VM.
-    </p>
-
-    <h2>Add a runner to a computer</h2>
-    <p>
-        First connect the computer from <strong>Sandbox → Devices</strong> and allow it to <strong>Manage sandboxes</strong>. That switch is
-        the machine-local permission to create and update containers; adding a runner does not widen shell, screen or file access.
-    </p>
-    <p>
-        On that computer's card, use <strong>Runners for this sandbox → Add runner</strong>, give it a name, and watch the same host-side
-        container flow used for ordinary sandbox operations. The parent mints a single-use pairing, injects its own address, and receives the
-        runner's dial-back. Removing it revokes the enrollment after the machine confirms the container is gone.
-    </p>
-    <p>
-        A runner started by hand can still connect and run turns. It appears in the placement picker, but not under a computer card when no
-        connected host identity says which machine owns its lifecycle.
-    </p>
-
-    <h2>Place a conversation</h2>
-    <p>
-        A new agent's <strong>Where this runs</strong> picker lists this sandbox and every online runner, with CPU, memory and load. Placement
-        is chosen when the conversation is created and then latched: its branch and warm working tree belong on one machine, so a later picker
-        that silently did nothing would be worse than no picker.
-    </p>
-    <p>
-        Full child agents created by the <a href="/docs/parallel-agents/#full-child-agents-the-meta-harness">meta-harness</a> are placed
-        automatically. The scheduler prefers the machine with the most free agent slots, breaks ties by current load, and falls back to the
-        parent instead of waiting for an offline or busy laptop. Capacity is bounded by both cores and memory. When the agents already running in
-        this sandbox have reserved the memory another one would need, the sandbox counts as full, so a child goes to a runner with room
-        instead of waiting here. Outdated runners remain usable because drift is reported rather than turned into a surprise refusal. The
-        exception is a runner known to lack the parent's Nix packages (below).
-    </p>
-    <p>An agent may override the scheduler when the task genuinely needs one machine:</p>
-    <DocsCodeBlock code={placement} lang="bash" title="Inside a sandbox turn" />
-
-    <h2>The environment is replicated by definition</h2>
-    <p>
-        Creating a runner builds it from the parent's image and byte-identical approved overlay before it starts. The parent also sends a
-        settings-only <a href="/docs/sandbox-definitions/">sandbox definition</a>. Repository entries are intentionally ignored — the exact
-        conversation branches arrive through git — and capability and secret entries are stripped.
-    </p>
-    <p>
-        Each runner reports its image, release channel, overlay hash and settings. Its card shows{" "}
-        <strong>current</strong>, <strong>outdated</strong> or <strong>unknown</strong>, plus the individual drift lines. Settings can be
-        synchronised over the live link. An overlay difference needs the container rebuilt, because adding a compiler is an image change, not
-        a settings call.
-    </p>
-    <p>
-        The parent's Nix profile (<code>environment nix</code>) is neither image nor overlay. A runner keeps its own in a Nix volume of its
-        own and builds it from the workspace's declaration in <code>.intentic/config/nix/</code> on main: in the background after a sync
-        brings a declaration naming a package its profile lacks, so a package the parent adds reaches the runner with its next turn.
-        It reports which packages its profile has. While it lacks one of the parent's, its card shows a <strong>Nix profile</strong> drift
-        line and no child, heavy command or new session is placed there automatically. A child named onto it is refused with what it
-        lacks. The rebuild's log is <code>/history/logs/environment-nix-restore.log</code> on the runner.
-    </p>
-
-    <h2>Credentials and capabilities</h2>
-    <p>
-        A runner does not inherit the parent's browser sessions, connected devices, capabilities or secret values. Model access is the
-        narrow exception required to execute the selected turn: Claude Code-family harnesses resolve against the parent's connected account,
-        receiving a per-turn access token or using the parent's authenticated model translator as a service. Long-lived refresh credentials
-        stay at the origin.
-    </p>
-    <p>
-        Native runtimes whose login lives in their own CLI home — including native Codex, Gemini, Cursor and ACP agents — use the runner's
-        local login. Automatic child placement keeps those runtimes on the parent unless their credential is known to travel; an explicit
-        placement remains available when you know that runner is signed in.
-    </p>
-
-    <h2>Failure is bounded by the branch</h2>
+    <h2>For agents</h2>
     <ul>
-        <li><strong>Runner offline before a turn:</strong> the conversation says which runner is unavailable and does not silently execute elsewhere.</li>
-        <li><strong>Link lost during a turn:</strong> the runner keeps running the turn; when it dials back, the parent picks the turn up from the last message it saw. A runner that stays away ends the turn with a sentence saying so, and completed pushes remain at the parent.</li>
-        <li><strong>Runner restarts during a turn:</strong> what the turn committed comes back to the parent, and the turn continues on the runner in the same session, told that the runner restarted. This happens at most twice per turn and follows the <strong>Resume turns after a restart</strong> setting. The tokens the cut turn used up to the restart are recorded, without a price, since only a turn's final result carries one; nothing is counted twice if the turn's result arrives later, even after the parent restarted.</li>
-        <li><strong>Runner refuses a turn:</strong> when the runner answers that it will not take the turn, rather than its link dropping, the turn ends with the runner's own reason and is not sent again.</li>
-        <li><strong>Runner being updated:</strong> no new work goes to it from the moment its update is requested until it is back, at most five minutes after the update ends; a turn sent to it waits for it. An update that finds nothing newer frees it at once.</li>
-        <li><strong>Runner removed:</strong> the parent still has the conversation, transcript and last delivered branch, so work can continue in a new conversation here or on another runner.</li>
-        <li><strong>Parent restarts:</strong> the runner reconnects with its durable enrollment; the single-use pairing is not replayed.</li>
+        <li><code>agents spawn … --on &lt;runner&gt;</code> places a subagent on one runner, <code>--on here</code> keeps it in this sandbox. Left out, the fleet decides.</li>
+        <li><code>remote-run -- &lt;command&gt;</code> sends one heavy command elsewhere. <code>INTENTIC_OFFLOAD=0 &lt;command&gt;</code> runs it here.</li>
+        <li>An offloaded command that lost its link is still running: wait, do not run it here instead.</li>
     </ul>
+    <DocsCodeBlock code={placement} lang="bash" title="Inside a sandbox turn" />
 
     <DocsRelated
         links={[
-            { href: "/docs/parallel-agents/", title: "Parallel agents", why: "isolated branches and meta-harness children." },
-            { href: "/docs/review/", title: "Review & land", why: "reading a runner's work and landing it." },
-            { href: "/docs/your-machine/", title: "Your own machine", why: "enrolling the computer and enforcing its grants locally." },
-            { href: "/docs/sandbox-definitions/", title: "Sandbox definitions", why: "the TOML contract used to reproduce settings and environment shape." },
-            { href: "/docs/models/", title: "Your AI plan & models", why: "the provider, account and harness whose credential the turn spends." },
+            { href: "/docs/parallel-agents/", title: "Parallel agents", why: "isolated branches, and the subagents a runner takes." },
+            { href: "/docs/your-machine/", title: "Your computers", why: "connecting the computer and its Manage sandboxes switch." },
+            { href: "/docs/models/", title: "Models & AI plans", why: "the account a turn on a runner spends." },
+            { href: "/docs/sandbox-definitions/", title: "Sandbox definitions", why: "the settings a runner is kept in step with." },
+            { href: "/docs/fleet/", title: "A fleet of sandboxes", why: "when the work needs a sandbox of its own, not only more compute." },
         ]}
     />
 </DocsLayout>
+
+<style>
+    .rr-figure {
+        margin-block: 1.25rem 1.5rem;
+    }
+    /* The parent, the link, the runner: across on a wide column, down on a narrow one. */
+    .rr-flow {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(9rem, 0.8fr) minmax(0, 1fr);
+        align-items: center;
+        gap: 0.75rem;
+    }
+    .rr-link {
+        display: flex;
+        flex-direction: column;
+        gap: 1rem;
+    }
+    .rr-way {
+        display: flex;
+        flex-direction: column;
+        align-items: stretch;
+        gap: 0.2rem;
+    }
+    .rr-way :global(.figure-wire) {
+        flex: none;
+        inline-size: 100%;
+    }
+    /* The way back points at the parent. */
+    .rr-way :global(.rr-flip) {
+        transform: scaleX(-1);
+    }
+    .rr-words {
+        font-size: var(--text-2xs);
+        line-height: var(--text-2xs--line-height);
+        text-align: center;
+        color: var(--color-subtle);
+    }
+    .rr-lines {
+        display: flex;
+        flex-direction: column;
+        gap: 0.35rem;
+        font-size: var(--text-xs);
+        line-height: var(--text-xs--line-height);
+        color: var(--color-muted);
+    }
+    .rr-caption {
+        margin-top: 0.75rem;
+    }
+    @container figure-flow (max-width: 40rem) {
+        .rr-flow {
+            grid-template-columns: minmax(0, 1fr);
+        }
+        .rr-link {
+            flex-direction: row;
+            justify-content: center;
+            gap: 1.5rem;
+        }
+        .rr-way {
+            flex-direction: row;
+            align-items: center;
+            gap: 0.5rem;
+        }
+        .rr-way :global(.figure-wire) {
+            inline-size: 0.75rem;
+            block-size: 2.25rem;
+        }
+        .rr-way :global(.rr-flip) {
+            transform: scaleY(-1);
+        }
+        .rr-words {
+            max-width: 9rem;
+            text-align: start;
+        }
+    }
+</style>

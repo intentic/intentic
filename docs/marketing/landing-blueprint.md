@@ -143,7 +143,7 @@ mechanisms (branches, checks, terminals) named to make sense, which is exactly t
 first-time reader does not have. The building site says the same thing with three nouns a stranger
 already owns. If this band is ever redrawn, redraw the temple.
 
-**The camp lives in the docs, and only there (2026-09-15, recorded decision).** `/docs/worksite/` explains
+**The camp lives in the docs, and only there (2026-09-15, recorded decision).** The docs home (`/docs/`, "One machine, up close") explains
 machine, sandbox, role and project as a building camp: the camp is the machine, each worker in it is a
 sandbox, the board hanging in a worker's bay is its role, and the buildings going up beyond the wall are
 the projects. Two of those four (**role**, **project**) are defined nowhere else on the site, which is what

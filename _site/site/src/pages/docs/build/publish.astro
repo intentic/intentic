@@ -5,7 +5,7 @@ import DocsRelated from "../../../components/docs/DocsRelated.astro";
 import PublishRoute from "../../../components/figures/developers/PublishRoute.astro";
 import PublishShape from "../../../components/figures/developers/PublishShape.astro";
 
-/* THE LIST STEP, taught once for author and installer alike. Sandbox → Extensions → Browse links here as "How publishing
+/* THE LIST STEP, taught once for author and installer alike. Sandbox ▸ Extensions ▸ Browse links here as "How publishing
    works", so the first screen is the three things an author does to get listed. */
 
 const registry = `{
@@ -42,8 +42,20 @@ const sources = `// A repository of its own on GitHub
 <DocsLayout
     pageId="build/publish"
     heading="Publish & registries"
-    lead="Add the intentic-extension topic to your extension's repository and a nightly job opens the pull request that lists it. A listing points at one commit in your repository, so there is no account to make and nothing to upload."
+    lead="Add the intentic-extension topic to your extension's GitHub repository and a nightly job opens the pull request that lists it. A listing points at one commit in your repository: no account to make, nothing to upload."
 >
+    <Fragment slot="gist">
+        <li><strong>One topic gets you listed.</strong> A public GitHub repository with the manifest at its root and the <code>intentic-extension</code> topic gets a pull request against the official registry, nightly.</li>
+        <li><strong>Two checks gate the merge.</strong> Trivy and an adversarial agent audit read the exact source. A finding keeps the pull request unmergeable.</li>
+        <li><strong>A listing is a pointer.</strong> Your repository and one 40-character commit sha. Installing clones that commit from your git host. Listing costs nothing.</li>
+        <li><strong>The gallery is optional.</strong> Anyone installs from a repository URL with <strong>From git</strong>, and any git repository holding <code>.claude-plugin/marketplace.json</code> is a registry.</li>
+        <li><strong>The install dialog is your manifest.</strong> One sentence per declared power, so a narrow manifest makes a short dialog.</li>
+    </Fragment>
+
+    <div class="docs-embed my-6">
+        <PublishRoute />
+    </div>
+
     <h2>Get listed</h2>
     <ol>
         <li>
@@ -52,44 +64,38 @@ const sources = `// A repository of its own on GitHub
         </li>
         <li>Add the topic <code>intentic-extension</code> to the repository.</li>
         <li>
-            Wait for the pull request. A nightly job reads your manifest at the latest commit on your default branch, checks the bundle is
-            there, and opens a pull request against the <a href="https://github.com/intentic/registry">official registry</a> pinned to that
-            commit. Your <code>logo</code> or <code>icon</code> comes with it.
+            Wait for the pull request. A nightly job reads your manifest at the latest commit on your default branch, checks the bundle is there,
+            and opens a pull request against the <a href="https://github.com/intentic/registry">official registry</a> pinned to that commit. Your{" "}
+            <code>logo</code> or <code>icon</code> comes with it.
         </li>
     </ol>
-
-    <div class="docs-embed my-6">
-        <PublishRoute />
-    </div>
     <p>
-        A finding from either check keeps the pull request unmergeable. Once both pass, a maintainer merges it, and your extension appears
-        in the <a href="/extensions/">gallery</a> and on <strong>Sandbox → Extensions → Browse</strong> in every sandbox, marked{" "}
-        <strong>Listed</strong> and installable in one click at that commit.
+        Once both checks pass, a maintainer merges it. Your extension appears in the <a href="/extensions/">gallery</a> and on{" "}
+        <strong>Sandbox ▸ Extensions ▸ Browse</strong> in every sandbox, marked <strong>Listed</strong>, installable in one click at that commit.
     </p>
+    <ul>
+        <li>The nightly job skips a repository whose <code>publisher.name</code> is already listed from another one, so a copied manifest cannot take over your listing.</li>
+        <li>What the checks claim, and what they do not: <a href="/docs/build/verify/">Verification &amp; trust</a>.</li>
+    </ul>
 
     <h3>Open the pull request yourself</h3>
     <p>
-        The nightly job finds only GitHub repositories with the manifest at the root. For an extension in a subdirectory, or hosted on
-        GitLab, Codeberg or Bitbucket, add its entry to <code>.claude-plugin/marketplace.json</code> in the official registry yourself, in the{" "}
-        <a href="#registry-format">format below</a>. The same two checks run on it.
+        The nightly job finds only GitHub repositories with the manifest at the root. For an extension in a subdirectory, or on GitLab, Codeberg
+        or Bitbucket, add its entry to <code>.claude-plugin/marketplace.json</code> in the official registry yourself, in the{" "}
+        <a href="#registry-format">format below</a>. The same two checks run on it. The official registry accepts:
     </p>
-    <p>The official registry accepts:</p>
     <ul>
         <li>Public HTTPS repositories on github.com, gitlab.com, codeberg.org or bitbucket.org, with no credentials in the URL.</li>
         <li>A full 40-character lowercase commit sha. A branch or tag is refused.</li>
     </ul>
-    <p>
-        The nightly job skips a repository whose <code>publisher.name</code> is already listed from another one, so a copied manifest does
-        not take over your listing.
-    </p>
 
     <h2>What a listing is</h2>
     <div class="docs-embed my-6">
         <PublishShape />
     </div>
     <p>
-        A listing is your repository and one commit sha. Installing clones that commit from your git host straight into the installer's
-        sandbox. Delisting removes the pointer and leaves your repository as it is. Listing costs nothing.
+        A listing is your repository and one commit sha. Installing clones that commit from your git host straight into the installer's sandbox.
+        Delisting removes the pointer and leaves your repository as it is.
     </p>
 
     <h2>Without the gallery</h2>
@@ -99,55 +105,56 @@ const sources = `// A repository of its own on GitHub
             <tr>
                 <td>A repository URL</td>
                 <td>
-                    Anyone installs it from <strong>From git</strong> on <strong>Sandbox → Extensions</strong>, with a token for a private
-                    repository. The install pins the commit the chosen release or branch points at.
+                    Anyone installs it from <strong>Sandbox ▸ Extensions ▸ Installed ▸ From git</strong>, with a token for a private repository. The
+                    install pins the commit the chosen branch or release points at.
                 </td>
             </tr>
             <tr>
                 <td>Your own registry</td>
                 <td>
-                    Any git repository holding a <code>.claude-plugin/marketplace.json</code> is a registry. <strong>Browse</strong> can point
-                    at it instead of the official one, with a token if it is private.
+                    Any git repository holding a <code>.claude-plugin/marketplace.json</code> is a registry. <strong>Browse</strong> can point at it
+                    instead of the official one, with a token if it is private.
                 </td>
             </tr>
             <tr>
                 <td>Your own sandbox only</td>
-                <td>
-                    A <a href="/docs/build/extension/#workspace">workspace extension</a> runs where it was written and needs no publishing.
-                </td>
+                <td>A <a href="/docs/build/extension/#workspace">workspace extension</a> runs where it was written and needs no publishing.</td>
             </tr>
         </tbody>
     </table>
 
     <h2 id="registry-format">Registry format</h2>
     <p>
-        A registry is Claude Code's plugin-marketplace file with two added fields: <code>kind</code> and <code>trust</code>. One registry can
-        list Claude Code plugins and intentic extensions together. An entry marked <code>"kind": "extension"</code> installs as a sha-pinned
-        intentic extension.
+        A registry is Claude Code's plugin-marketplace file with two added fields, <code>kind</code> and <code>trust</code>, so one registry can list
+        Claude Code plugins and intentic extensions together.
     </p>
     <DocsCodeBlock code={registry} lang="json" title=".claude-plugin/marketplace.json" />
-    <p>
-        <code>name</code> is <code>publisher.name</code> from the manifest, the same id the app installs under. A new entry starts as{" "}
-        <code>listed</code>. <code>verified</code> and <code>blocked</code> are later edits by a person, described in{" "}
-        <a href="/docs/build/verify/">Verification &amp; trust</a>.
-    </p>
+    <table>
+        <thead><tr><th>Field</th><th>Meaning</th></tr></thead>
+        <tbody>
+            <tr><td><code>name</code></td><td><code>publisher.name</code> from the manifest: the id the app installs under.</td></tr>
+            <tr><td><code>kind</code></td><td><code>"extension"</code> installs it as a sha-pinned intentic extension.</td></tr>
+            <tr>
+                <td><code>trust</code></td>
+                <td><code>listed</code> for a new entry. <code>verified</code> and <code>blocked</code> are later edits by a person (<a href="/docs/build/verify/">Verification &amp; trust</a>).</td>
+            </tr>
+            <tr>
+                <td><code>source</code></td>
+                <td>Where to clone from, with a full commit <code>sha</code>. An install refuses a branch name. A bare string is a path inside the registry repository itself.</td>
+            </tr>
+        </tbody>
+    </table>
     <DocsCodeBlock code={sources} lang="typescript" title="What source can be" />
     <p>
-        A bare string as <code>source</code> is a path inside the registry repository itself. Give every extension entry a full commit{" "}
-        <code>sha</code>. An install refuses a branch name, so an entry without a sha cannot be installed in a click.
-    </p>
-    <p>
-        The nightly job also rewrites <code>registry.generated.json</code> beside the file, with what it read off the source host: stars,
-        the last push, and whether the pinned commit still loads. It is a separate file so a refresh never conflicts with an open pull
-        request.
+        The nightly job also rewrites <code>registry.generated.json</code> beside the file, with what it read off the source host: stars, the last
+        push, and whether the pinned commit still loads. A separate file means a refresh never conflicts with an open pull request.
     </p>
 
     <h2>What installers see</h2>
     <p>
-        The install dialog is your manifest read out as sentences, one per declared power, at the commit they approve: "runs a UI bundle in
-        your browser", "its UI calls the sandbox route GET /logs", "puts its shipped tools on the agent's PATH". A narrow manifest makes a
-        short dialog. A broad one is long whether or not the code uses every route. <a href="/docs/extensions/">Extensions</a> shows the
-        install from their side.
+        The install dialog is your manifest read out as sentences, one per declared power, at the commit they approve: "runs a UI bundle in your
+        browser", "its UI calls the sandbox route GET /logs", "puts its shipped tools on the agent's PATH". A broad manifest makes a long dialog
+        whether or not the code uses every route. <a href="/docs/extensions/">Extensions</a> shows the install from their side.
     </p>
 
     <DocsRelated

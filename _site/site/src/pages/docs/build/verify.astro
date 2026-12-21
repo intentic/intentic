@@ -1,24 +1,28 @@
 ---
 import DocsLayout from "../../../components/docs/DocsLayout.astro";
 import DocsRelated from "../../../components/docs/DocsRelated.astro";
+import TrustClaims from "../../../components/figures/build/TrustClaims.astro";
 
-/* It was four paragraphs at the foot of the publishing guide, under a heading about registries, and it is read by two people who never open that guide. */
+/* What each word on a listing claims, read by authors and installers alike. Facts: _shared/registry (trust,
+   securityReview, compareEntries: verified first, stars within), the daemon's extensions/extension-updates.ts (advisories
+   switch off by default; updates are automatic by default and do not depend on verification), the Browse detail's trust
+   checks (editor features/sandbox/extensions/detail/trustChecks.ts, words sandbox.discoverDetail.*). */
 
 const states = [
     {
         state: `listed`,
-        claim: `In the official registry, the exact source passed both automated admission checks.`,
-        read: `No human source review is claimed. A third-party registry defines its own admission boundary.`,
+        claim: `In the official registry: the exact source passed both automated admission checks.`,
+        read: `No human source review. A third-party registry sets its own admission rules.`,
     },
     {
         state: `verified`,
         claim: `Somebody here read the source at that exact commit.`,
-        read: `A newer commit is a new listing, and is unverified until read again.`,
+        read: `Anything about a later commit, which is unverified until read again.`,
     },
     {
         state: `blocked`,
-        claim: `Known-malicious or known-broken, with the reason recorded alongside.`,
-        read: `The row stays in the file rather than being deleted.`,
+        claim: `Known malicious or known broken, with the reason recorded.`,
+        read: `The row stays in the registry file, so installed sandboxes hear about it.`,
     },
 ];
 
@@ -30,46 +34,56 @@ const layers = [
     },
     {
         layer: `The manifest gate`,
-        guarantees: `Declared host integration. Undeclared registrations are refused and cooperative daemon calls are checked.`,
-        doesnt: `Browser or process confinement. Extension code can use capabilities outside the extension API.`,
+        guarantees: `Undeclared registrations are refused, and daemon calls through the extension API are checked.`,
+        doesnt: `Browser or process confinement. The code can use capabilities outside the extension API.`,
     },
     {
         layer: `Deterministic security scan`,
         guarantees: `Trivy fails admission on known high or critical dependency flaws with fixes, committed secrets, and dangerous deployment configuration.`,
-        doesnt: `That unfamiliar behavior is benign, or that vulnerability data and detection rules are complete.`,
+        doesnt: `That unfamiliar behaviour is benign, or that vulnerability data and rules are complete.`,
     },
     {
         layer: `Adversarial agent audit`,
-        guarantees: `An intentic agent reads every executable surface and shipped artifact in the exact source; blocked or unjudged fails closed.`,
-        doesnt: `A proof of safety or runtime isolation. It is a fallible semantic review control.`,
+        guarantees: `An intentic agent reads every executable surface and shipped file in the exact source. Blocked or unjudged fails closed.`,
+        doesnt: `A proof of safety or runtime isolation. It is a fallible review.`,
     },
     {
         layer: `Human verification`,
-        guarantees: `Somebody here independently read the source at that same commit.`,
+        guarantees: `Somebody here independently read the source at that commit.`,
         doesnt: `An ongoing audit of later commits.`,
     },
 ];
 
 const checks = [
-    { field: `manifest`, what: `The manifest at that commit parses, or the reason it doesn't, verbatim.` },
-    { field: `bundle`, what: `The entry bundle exists and can load where it would be installed, or "none", for an extension that ships no UI.` },
-    { field: `engines`, what: `The app version range the manifest declares. A raw fact, not a verdict: the scan doesn't know which version you run.` },
+    { field: `manifest`, what: `The manifest at that commit parses, or the reason it does not, word for word.` },
+    { field: `bundle`, what: `The entry bundle exists and can load where it would be installed, or "none" for an extension with no UI.` },
+    { field: `engines`, what: `The app version range the manifest declares: a fact, not a verdict, since the scan does not know which version you run.` },
 ];
 ---
 
 <DocsLayout
     pageId="build/verify"
     heading="Verification & trust"
-    lead="A listing carries one of three words, and each comes from a different party making a different promise. This page explains what each one claims and what none of them claims."
+    lead="A listing carries one of three words: listed, verified or blocked. Each comes from a different party making a narrower promise than it sounds, and none of them isolates the code."
 >
-    <h2>The three words a listing can carry</h2>
+    <Fragment slot="gist">
+        <li><strong>Listed is automated.</strong> In the official registry it means the exact source passed Trivy and an adversarial agent audit. No person read it.</li>
+        <li><strong>Verified is one commit.</strong> Somebody here read the source at that commit. A new commit is unverified until read again.</li>
+        <li><strong>Blocked switches it off.</strong> Sandboxes that installed it get an advisory with the recorded reason, and by default the extension is switched off.</li>
+        <li><strong>"Loads" is a separate check.</strong> A nightly scan reads the manifest and bundle at the pinned commit. It says nothing about safety.</li>
+        <li><strong>Installing is trusting the author.</strong> The UI runs in the editor's origin in members' browsers and the backend beside the daemon. Checks reduce risk, they do not contain the code.</li>
+    </Fragment>
+
+    <TrustClaims />
+
+    <h2>The three words</h2>
     <p>
-        Every entry in a registry has a <code>trust</code> state. That editorial claim is asserted by pull request. In the official registry it
-        is separate from the source-bound admission record that the automated workflow writes after both security checks pass.
+        Every registry entry has a <code>trust</code> state, set by pull request. In the official registry it sits beside a separate admission record
+        that the automated workflow writes once both security checks pass.
     </p>
     <table>
         <thead>
-            <tr><th>State</th><th>What it claims</th><th>What it doesn't</th></tr>
+            <tr><th>State</th><th>What it claims</th><th>What it does not</th></tr>
         </thead>
         <tbody>
             {
@@ -83,21 +97,31 @@ const checks = [
             }
         </tbody>
     </table>
+    <ul>
+        <li><strong>Most rows stay listed.</strong> Official discovery offers a listed or verified extension only while its admission record matches the repository, commit, subdirectory, current policies and scanner version.</li>
+        <li><strong>An entry with no trust state</strong> on a third-party registry reads as listed, which does not mean it passed intentic's checks.</li>
+        <li><strong>A blocked row stays in the file</strong> with its reason, so the people who installed it, the ones at risk, are told.</li>
+    </ul>
+
+    <h2>What an installer sees</h2>
     <p>
-        <strong>Listed is the honest default</strong>, and most rows will always be listed. Official discovery only enables a listed or
-        verified extension while its <code>securityReview</code> matches the repository, commit, optional subdirectory, current policies and
-        scanner version. An entry that states no trust level on a third-party registry still resolves to listed, but that does not imply it
-        passed intentic's admission checks.
+        On <strong>Sandbox ▸ Extensions ▸ Browse</strong>, an extension's page lists each check against the commit it would install: the{" "}
+        <strong>Agent security audit</strong>, the <strong>Deterministic scan</strong>, <strong>Human reviewed</strong> or <strong>No human source review</strong>,{" "}
+        <strong>Pinned to</strong> the commit, and whether it <strong>Loads at this commit</strong>.
     </p>
-    <p>
-        A blocked entry <em>stays in the file</em>. Removing the row would hide it from browsers and tell the people who already installed it nothing, which is backwards: they are the ones at risk. Every blocked row carries its reason, so an advisory can quote it rather than saying "this was withdrawn".
-    </p>
+    <ul>
+        <li>The <strong>Verified</strong> filter on Browse shows only verified listings.</li>
+        <li>An update from a verified listing is marked <strong>Reviewed</strong>.</li>
+        <li>
+            A commit with no audit on record installs only after the installer ticks: <em>I understand this commit hasn't been security-audited, and I
+            trust its source enough to run it here.</em>
+        </li>
+    </ul>
 
     <h2>What the nightly scan checks</h2>
     <p>
-        Separate from admission, a nightly job re-derives a handful of compatibility facts from your pinned commit, as a stranger holding
-        nothing but the pointer. It answers the browser's narrower question, <em>will this thing load?</em>, and is why a gallery card
-        can show a <strong>✓ loads</strong> mark that nobody typed.
+        Separately from admission, a nightly job reads your pinned commit as a stranger holding only the pointer would. It answers one question,{" "}
+        <em>will this load?</em>, and is where the gallery's <strong>✓ loads</strong> mark comes from.
     </p>
     <table>
         <thead>
@@ -108,23 +132,13 @@ const checks = [
         </tbody>
     </table>
     <p>
-        Each answer is bound to the sha it was read from. Repoint your listing at a new commit and the checks <strong>disappear</strong>{" "}
-        from the card until the next scan, rather than yesterday's verdict describing today's code. An absent check says nothing at all, which
-        is the honest thing for it to say.
-    </p>
-    <p>
-        This is evidence, not endorsement. "It loads" and "somebody read it" are different claims made by different parties, and the gallery
-        keeps them visually apart for that reason.
+        Each answer is bound to the sha it read. Point your listing at a new commit and the checks disappear from the card until the next scan.
     </p>
 
-    <h2>Five layers, and precisely what each guarantees</h2>
-    <p>
-        Trust in an extension is not one thing. Five separate mechanisms protect the person installing yours, they fail in different ways, and
-        the reason to lay them out in a table is that the middle column is easy to over-read:
-    </p>
+    <h2>Five layers, and what each guarantees</h2>
     <table>
         <thead>
-            <tr><th>Layer</th><th>What it guarantees</th><th>What it doesn't</th></tr>
+            <tr><th>Layer</th><th>Guarantees</th><th>Does not guarantee</th></tr>
         </thead>
         <tbody>
             {
@@ -139,52 +153,54 @@ const checks = [
         </tbody>
     </table>
     <p>
-        Installing, approving or landing an extension is trusting its author, as with an editor plugin. Its enabled UI code runs in the editor's origin in members' browsers, and its backend runs in the sandbox beside the daemon. Source-bound scanning, adversarial review, optional human verification and declared host access reduce risk; they do not isolate that code.
+        Installing, approving or landing an extension is trusting its author, as with an editor plugin. Its UI code runs in the editor's origin in
+        members' browsers, and its backend runs in the sandbox beside the daemon.
     </p>
 
-    <h2>Getting verified</h2>
+    <h2>Get verified</h2>
     <p>
-        Ask, in the pull request that lists you or one after it. Verification is somebody reading your source at the pinned commit, so what makes it quick is what makes it readable: a small entry bundle you did not minify beyond recognition, a manifest whose declared routes are the ones the code calls, and a description that matches.
+        Ask in the pull request that lists you, or in one after it. Verification is somebody reading your source at the pinned commit, so what
+        makes it quick is what makes it readable: a small entry bundle not minified beyond recognition, declared routes that match the ones the code
+        calls, and a description that matches the code.
     </p>
-    <p>Three things follow from it, and they're worth knowing before you decide it matters to you:</p>
     <ul>
-        <li><strong>The gallery ranks verified first</strong>, and sorts by stars within that. It is the one editorial thumb on the scale.</li>
+        <li><strong>It ranks you first.</strong> The gallery orders verified listings first and by stars within each group.</li>
+        <li><strong>It expires at every new commit.</strong> Verified describes a commit, not a publisher.</li>
         <li>
-            <strong>It is a precondition for unattended updates.</strong> An owner may set an extension to update itself, but that policy only
-            fires when four things hold at once, and a human-verified listing is the first of them.
-        </li>
-        <li>
-            <strong>It expires at every new commit.</strong> Verified describes a commit, not a publisher. Ship a new sha and the listing is
-            back to what a fresh reading of it would support, which is the only way the word can keep meaning anything.
+            <strong>It does not gate updates.</strong> Sandboxes take a release that asks for no new powers by themselves, verified or not
+            (<a href="/docs/build/maintain/">Maintain &amp; grow</a>).
         </li>
     </ul>
 
     <h2>When a listing goes bad</h2>
-    <p>
-        The same daily comparison that shows an owner "update available" also carries trust changes back to sandboxes that already installed
-        you. Two of them do something:
-    </p>
-    <ul>
-        <li>
-            <strong>Blocked</strong> raises an advisory on the installed row, quoting the registry's recorded reason, and by default switches
-            the extension off. That is the one automatic action the model permits: disabling runs no new code and reverses with a click.
-        </li>
-        <li>
-            <strong>Security fix</strong> is the mirror image: a flag on your new entry saying its commit fixes a security problem in earlier
-            ones. It promotes the update badge from ambient to loud, because there the <em>old</em> version is the dangerous one and waiting is
-            the risky choice.
-        </li>
-    </ul>
-    <p>
-        Both are asserted by pull request, exactly like <code>trust</code>, and are worth exactly that review. Neither can be set by the code
-        being described.
-    </p>
+    <p>Every sandbox compares its installed extensions with their registry every six hours. Two changes do something:</p>
+    <table>
+        <thead>
+            <tr><th>Registry change</th><th>What installed sandboxes do</th></tr>
+        </thead>
+        <tbody>
+            <tr>
+                <td><code>blocked</code></td>
+                <td>
+                    The row shows <strong>Blocked by its registry</strong> with the recorded reason, and the extension is switched off. Where the owner
+                    turned <strong>Switch off if flagged</strong> off, it keeps running with the advisory. Switching off runs no new code and reverses with
+                    one press.
+                </td>
+            </tr>
+            <tr>
+                <td><code>securityFix</code> on a new entry</td>
+                <td>The update reads <strong>Security update available</strong>: the version already installed is the risky one.</td>
+            </tr>
+        </tbody>
+    </table>
+    <p>Both are set by pull request, like <code>trust</code>, and are worth exactly that review. Neither can be set by the code it describes.</p>
 
     <DocsRelated
         links={[
             { href: "/docs/build/publish/", title: "Publish & registries", why: "get the pointer listed in the first place." },
-            { href: "/docs/extensions/", title: "Extensions", why: "what these words look like at the moment somebody clicks install." },
-            { href: "/extensions/", title: "The gallery", why: "the states above, rendered, on real listings." },
+            { href: "/docs/build/maintain/", title: "Maintain & grow", why: "what happens to these words when you ship a new commit." },
+            { href: "/docs/extensions/", title: "Extensions", why: "these checks at the moment somebody installs." },
+            { href: "/extensions/", title: "The gallery", why: "the words above on real listings." },
         ]}
     />
 </DocsLayout>

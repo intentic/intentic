@@ -1,0 +1,145 @@
+---
+/* INTENTIC OS, FROM STICK TO ROLLBACK (/docs/intentic-os/): what happens once (install, pair) and what happens on every
+   release (staged in the background, taken at a restart, kept only if the boot is healthy). Two lanes, each a flow that
+   runs across and turns down on a narrow column. Sources: _hosts/README.md (Intentic OS, ic os), _hosts/os-image/README.md
+   (installer, greenboot) and docs/architecture/os.md. */
+import type { DiagramGlyphName } from "../../../lib/diagram-glyphs";
+import DocsFigure from "../DocsFigure.astro";
+import FigureBox from "../FigureBox.astro";
+import FigureGroup from "../FigureGroup.astro";
+import FigureNode from "../FigureNode.astro";
+import FigureWire from "../FigureWire.astro";
+
+interface Step {
+    glyph: DiagramGlyphName;
+    title: string;
+    note: string;
+}
+
+const once: Step[] = [
+    { glyph: "download", title: "Install", note: "From a USB stick. Erases the first internal disk and encrypts it." },
+    { glyph: "key", title: "Pair", note: "Type the setup code on its screen. It starts your first sandbox." },
+];
+
+const release: Step[] = [
+    { glyph: "update", title: "Staged", note: "Downloaded once a day. Nothing restarts." },
+    { glyph: "restart", title: "Restart", note: "When you say. A health check waits up to 10 minutes for the sandboxes." },
+];
+
+const outcomes: { tone: "success" | "danger"; label: string; note: string }[] = [
+    { tone: "success", label: "Healthy", note: "the new release stays" },
+    { tone: "danger", label: "3 failed boots", note: "back to the previous release" },
+];
+
+const text =
+    "Once: install Intentic OS from a USB stick, which erases the first internal disk and encrypts it, then pair it by typing a setup " +
+    "code on its screen, which starts your first sandbox. On every release: the machine downloads and stages it once a day without " +
+    "restarting. At the restart you choose, from the app or with ic os update --apply, a health check waits up to 10 minutes for Docker " +
+    "and the sandboxes. A healthy boot keeps the new release; after three failed boots the machine goes back to the previous one.";
+---
+
+<DocsFigure name="Intentic OS from install to rollback" text={text} class="ol">
+    <FigureGroup class="ol-lane" ground="lane" glyph="user" title="Once" detail="with a screen and keyboard">
+        <div class="ol-flow">
+            {
+                once.map((step, index) => (
+                    <>
+                        {index > 0 && <FigureWire />}
+                        <FigureNode class="ol-node" glyph={step.glyph} title={step.title}>
+                            <span class="ol-note">{step.note}</span>
+                        </FigureNode>
+                    </>
+                ))
+            }
+        </div>
+    </FigureGroup>
+
+    <FigureWire axis="y" class="ol-hop" />
+
+    <FigureGroup class="ol-lane" ground="lane" glyph="os" title="Every release" detail="stable or beta channel">
+        <div class="ol-flow">
+            {
+                release.map((step, index) => (
+                    <>
+                        {index > 0 && <FigureWire />}
+                        <FigureNode class="ol-node" glyph={step.glyph} title={step.title}>
+                            <span class="ol-note">{step.note}</span>
+                        </FigureNode>
+                    </>
+                ))
+            }
+            <FigureWire />
+            <ul class="bare ol-outcomes">
+                {
+                    outcomes.map((outcome) => (
+                        <li>
+                            <FigureBox tone={outcome.tone}>{outcome.label}</FigureBox>
+                            <span class="ol-note">{outcome.note}</span>
+                        </li>
+                    ))
+                }
+            </ul>
+        </div>
+    </FigureGroup>
+</DocsFigure>
+
+<style>
+    .ol {
+        display: flex;
+        flex-direction: column;
+        margin-block: 1.25rem 1.5rem;
+    }
+    .ol > :global(.ol-hop) {
+        --wire-length: 1.25rem;
+        align-self: flex-start;
+        margin-inline-start: 1.75rem;
+    }
+    /* Steps across, each node taking an equal share; wires keep a fixed run so the width goes to the words. */
+    .ol-flow {
+        display: flex;
+        align-items: center;
+    }
+    .ol-flow > :global(.diagram-node) {
+        --node-pad: 0.75rem 0.875rem;
+        --node-title-size: var(--text-note);
+        --node-gap: 0.55rem;
+        flex: 1 1 0;
+        align-self: stretch;
+    }
+    .ol-flow > :global(.figure-wire) {
+        flex: 0 0 2rem;
+    }
+    .ol-note {
+        display: block;
+        font-size: var(--text-xs);
+        line-height: var(--text-xs--line-height);
+        color: var(--color-subtle);
+    }
+    .ol-outcomes {
+        display: flex;
+        flex: 1 1 0;
+        flex-direction: column;
+        gap: 0.5rem;
+    }
+    .ol-outcomes > li {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 0.2rem;
+    }
+    @container figure-flow (max-width: 40rem) {
+        .ol-flow {
+            --wire-align: center;
+            flex-direction: column;
+            align-items: stretch;
+        }
+        .ol-flow > :global(.figure-wire) {
+            flex-basis: 1.25rem;
+        }
+        .ol-outcomes > li {
+            flex-direction: row;
+            align-items: baseline;
+            gap: 0.5rem;
+        }
+    }
+</style>

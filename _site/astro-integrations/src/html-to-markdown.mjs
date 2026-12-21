@@ -351,9 +351,10 @@ function renderNode(node, ctx) {
             if (BLOCK_TAGS.has(node.tag)) {
                 return asBlock(renderNodes(node.children, ctx));
             }
-            // An unrecognized chip/label sits flush against its neighbor; add a space so words don't merge.
+            // An unrecognized chip/label sits flush against its neighbor; add a space so words don't merge. Punctuation
+            // (a screen reader's colon between a name and its detail) attaches to the word before it instead.
             const body = renderNodes(node.children, ctx);
-            return body && !/^\s/.test(body) ? ` ${body}` : body;
+            return body && !/^[\s.,:;!?)]/.test(body) ? ` ${body}` : body;
         }
     }
 }
@@ -388,13 +389,18 @@ function renderNodes(nodes, ctx) {
  * @param {{ origin: string }} ctx site origin, so root-relative links survive being read out of context
  */
 export function htmlToMarkdown(html, ctx) {
+    // Prose is re-flowed; a fenced code block keeps every space it has, so indented JSON and aligned columns survive.
+    // Each block stands aside as a token with no blanks in it while the prose is tidied, then goes back in place.
+    const blocks = [];
+    const masked = renderNodes(parseHtml(html), ctx).replace(/```[^\n]*\n[\s\S]*?\n```/g, (block) => `\u0000${blocks.push(block) - 1}\u0000`);
     return (
-        renderNodes(parseHtml(html), ctx)
+        masked
             // Every blank run is matched and the next character checked: `/[ \t]+\n/` rescans a run that ends mid-line.
             .replace(/[ \t]+/g, (run, at, text) => (text[at + run.length] === "\n" ? "" : run))
             .replace(/\n{3,}/g, "\n\n")
             .replace(/[ \t]{2,}/g, " ")
             .trim()
+            .replace(/\u0000(\d+)\u0000/g, (token, index) => blocks[Number(index)] ?? token)
     );
 }
 

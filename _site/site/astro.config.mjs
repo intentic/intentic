@@ -3,7 +3,7 @@ import { docsSearch, lastModForUrl, llmsText } from "@intentic/astro-integration
 import { ogImages } from "@intentic/astro-integrations/og-images";
 import { bookHref, bookPlacements } from "@intentic/site-content/book";
 import { compareHref, comparePages } from "@intentic/site-content/compare";
-import { docsBook, docsHref, docsPages } from "@intentic/site-content/docs";
+import { docsBook, docsHref } from "@intentic/site-content/docs";
 import { guidePages, guidesHref } from "@intentic/site-content/guides";
 import { landingContent } from "@intentic/site-content/landing";
 import { addOns, runOptions } from "@intentic/site-content/product";
@@ -22,8 +22,16 @@ import { demoDevServer } from "./scripts/demo-dev-server.mjs";
 // The demo's dev server (_site/demo/vite.config.ts); /demo proxies to it in dev, and demoDevServer starts it on demand.
 const DEMO_DEV_PORT = 47146;
 
-// The docs' Build shelf, by its address: the pages an extension author or an agent building one reads.
-const isBuildPage = (id) => id === "build" || id.startsWith("build/") || id === "network";
+// The docs as their own map: one section per shelf, each page by its rail title and one-line blurb, so an agent reading
+// llms.txt whole sees every part of the product and the page that explains it without opening the full index.
+const docsMap = docsBook.sections.map((section) => {
+    const pages = section.groups.flatMap((group) => group.items);
+    return {
+        label: `Docs: ${section.label}`,
+        paths: pages.map((page) => docsHref(page.id)),
+        short: Object.fromEntries(pages.map((page) => [docsHref(page.id), { title: page.title, line: page.blurb }])),
+    };
+});
 
 // Absent without the Inter TTFs checked out; OG then skips, BaseLayout falls back to the static logo.
 const ogFontFaces = ogFonts();
@@ -168,11 +176,11 @@ export default defineConfig({
             summary: landingContent.meta.description,
             details:
                 "intentic runs each coding agent in its own Docker sandbox, with the dev-tools its job needs really installed, the systems it operates wired in as capabilities, and its context curated for one job. The platform stores only your identity and the sandbox's URL; your code and credentials never leave your machine. One free starter sandbox per account can instead be hosted by us on rented infrastructure, in which case that workspace lives on our provider's disk: see /privacy/ and /dpa/. Every page below is also served as Markdown at the same URL with a .md suffix.",
-            // What an agent reads first: llms.txt whole is under 10 KB, so it names when intentic is the answer and how
-            // to start, then the guides; the full index (35 KB, mostly API routes) moves to /llms-index.txt.
+            // What an agent reads first, whole: when intentic is the answer and how to start, the guides, then the docs map
+            // (every page by its rail title and blurb, about 4 KB); the full index (mostly API routes) is /llms-index.txt.
             compact: {
                 details: [
-                    "intentic runs each coding agent (Claude Code, Codex, Cursor, Gemini, OpenCode and others) in its own sandbox on your laptop, desktop or VPS, each on its own git worktree. The runs keep going when you close the browser, any browser or phone opens the same board, and nothing lands in your tree until you have read the diff.",
+                    "intentic runs each coding agent (Claude Code, Codex, Cursor, Gemini, OpenCode and others) in its own sandbox on your laptop, desktop or VPS, each on its own git worktree. The runs keep going when you close the browser, any browser or phone opens the same board, and an agent's changes wait on its own branch until you land them, unless you set them to land by themselves.",
                     `It is MIT open source and free, runs on the AI subscriptions you already pay for, and meters no tokens. The one paid thing is an optional hosted sandbox, from $${PAID_TIERS[0]?.priceUsd ?? ""} a month. The platform stores your identity and your sandbox's address. Code and credentials stay in the sandbox.`,
                     "It fits when someone wants several coding agents running in parallel, agents that keep working after the laptop closes, agents steered from a phone, or agents given real tools and credentials without sending code to a vendor's cloud.",
                     "To start: install the desktop app (Windows, Linux) or sign in at https://app.intentic.dev, which hands out a one-line install command for Linux, macOS or Windows, or start a hosted sandbox in the browser. Every page below is also served as Markdown at the same URL with a .md suffix.",
@@ -180,9 +188,10 @@ export default defineConfig({
                 sections: [
                     { label: "Overview", paths: ["/", "/facts/", "/benchmarks/", "/about/", "/pricing/"] },
                     { label: "Guides", paths: [guidesHref(""), ...guidePages.map((page) => guidesHref(page.slug))] },
-                    { label: "Start and compare", paths: ["/docs/quickstart/", "/download/", compareHref(""), "/docs/"] },
-                    // What an agent asked to build on intentic reads first: the shelf's overview, the two references, the API.
-                    { label: "Build on it", paths: ["/docs/build/", "/docs/build/manifest/", "/docs/build/host/", "/api/"] },
+                    { label: "Start and compare", paths: ["/download/", compareHref("")] },
+                    // Every docs page, shelf by shelf, then the API reference beside the Build shelf.
+                    ...docsMap,
+                    { label: "Sandbox HTTP API", paths: ["/api/"] },
                 ],
             },
             sections: [
@@ -195,9 +204,8 @@ export default defineConfig({
                 { label: "Compare", paths: [compareHref(""), ...comparePages.map((page) => compareHref(page.slug))] },
                 // The only shelf here whose pages argue a position, not describe the product; named for that reason.
                 { label: "Blog", paths: ["/blog/", ...postPaths()] },
-                // The Build shelf gets its own section, so an extension-writing query need not wade through the rest.
-                { label: "Docs", paths: docsPages.filter((page) => !isBuildPage(page.id)).map((page) => docsHref(page.id)) },
-                { label: "Build on intentic", paths: docsPages.filter((page) => isBuildPage(page.id)).map((page) => docsHref(page.id)) },
+                // One section per docs shelf, with each page's full description.
+                ...docsMap.map(({ label, paths }) => ({ label, paths })),
                 // Own section after the authoring one: route-group answers no prose derives; last as the most specific.
                 { label: "Sandbox HTTP API", paths: referencePages.map((page) => referenceHref(page.id)) },
                 { label: "Optional", paths: ["/privacy/", "/terms/", "/acceptable-use/", "/dpa/", "/subprocessors/"] },

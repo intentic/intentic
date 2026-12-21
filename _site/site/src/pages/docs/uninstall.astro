@@ -2,6 +2,9 @@
 import DocsCodeBlock from "../../components/docs/DocsCodeBlock.astro";
 import DocsLayout from "../../components/docs/DocsLayout.astro";
 import DocsRelated from "../../components/docs/DocsRelated.astro";
+import DocsFigure from "../../components/figures/DocsFigure.astro";
+import FigureBox from "../../components/figures/FigureBox.astro";
+import FigureGroup from "../../components/figures/FigureGroup.astro";
 
 /* Every way out goes through `ic uninstall` (_hosts/ic/src/uninstall/), so the choices and rules below are its own. */
 
@@ -25,139 +28,160 @@ ic uninstall --delete-data --confirm 3`;
 
 const oneSandbox = `curl -fsSL https://intentic.dev/remove | sh`;
 
-const choices = [
-    { what: `Sandboxes and runners, with their files`, everything: `Deleted`, keep: `Stay, and keep running` },
-    { what: `Saved passwords, in the keyring on this computer`, everything: `Deleted`, keep: `Stay` },
-    { what: `The Intentic engine (Windows)`, everything: `Removed`, keep: `Stays` },
-    { what: `The machine agent, intentic-machine`, everything: `Removed`, keep: `Stays` },
-    { what: `Folder sync`, everything: `Stopped and removed`, keep: `Stopped and removed` },
-    { what: `ic, the command-line tool`, everything: `Removed`, keep: `Stays` },
-    { what: `The desktop app`, everything: `Removed`, keep: `Removed` },
-    { what: `Caches`, everything: `Deleted`, keep: `Deleted` },
-    { what: `Intentic's other files and logs`, everything: `Deleted`, keep: `Stay` },
-];
+// What each answer leaves on the computer (uninstall/plan.rs).
+const keep = {
+    stays: ["Sandboxes and runners, still running", "Saved passwords", "The intentic engine (Windows)", "The machine agent", "ic, the command-line tool", "Other files and logs"],
+    goes: ["The desktop app", "Folder sync", "Caches"],
+};
+const everything = {
+    goes: [
+        "Sandboxes and runners, deleted for good",
+        "Saved passwords",
+        "The engine, the machine agent and ic",
+        "The desktop app, folder sync and caches",
+        "Other files and logs",
+    ],
+};
+
+const figureText =
+    "Keep my sandboxes: the sandboxes and runners stay and keep running, and so do saved passwords, the intentic engine (Windows), the machine agent, ic, " +
+    "and intentic's other files and logs. The desktop app, folder sync and the caches go. Remove everything: nothing of intentic stays. The sandboxes and " +
+    "runners are deleted for good, with the saved passwords, the engine, the machine agent, ic, the desktop app, folder sync, the caches and the other files and logs.";
 ---
 
 <DocsLayout
     pageId="uninstall"
-    heading="Uninstall Intentic"
-    lead="Take Intentic off a computer the way you remove any program, or with one command in a terminal. Both show what they found first, and ask before they remove anything."
+    heading="Uninstall"
+    lead="Take intentic off a computer with one command, or from Windows Settings. It shows what it found and asks before it removes anything."
 >
-    <h2 id="start">Two ways to start</h2>
-    <ul>
-        <li>
-            <strong>Windows Settings.</strong> Open <strong>Apps</strong>, find <strong>Intentic</strong> in the list and choose{" "}
-            <strong>Uninstall</strong>. Intentic's uninstaller opens on a page with the two choices below.
-        </li>
-        <li>
-            <strong>A terminal, on any system.</strong> Run one command on the computer you want to clean up:
-        </li>
-    </ul>
+    <Fragment slot="gist">
+        <li><strong>One command on any system.</strong> <code>curl -fsSL https://intentic.dev/uninstall | sh</code>, or <code>irm https://intentic.dev/uninstall | iex</code> in PowerShell. Windows Settings runs the same uninstaller.</li>
+        <li><strong>One question.</strong> <strong>Remove everything</strong>, already selected, or <strong>Keep my sandboxes</strong>.</li>
+        <li><strong>Keep my sandboxes</strong> removes the desktop app, folder sync and caches. The sandboxes keep running, and so does what runs them.</li>
+        <li><strong>Remove everything deletes sandboxes for good,</strong> including ones removed in the last 7 days. You type how many there are first.</li>
+        <li><strong>An unattended run never deletes data</strong> unless you name it: <code>--delete-data --confirm &lt;n&gt;</code>.</li>
+        <li><strong>Some things always stay:</strong> Docker Desktop, WSL, your <code>docker</code> group membership, the files in synced folders, <code>~/intentic/local</code>.</li>
+    </Fragment>
+
+    <DocsFigure name="What each choice leaves on this computer" text={figureText} class="un-figure">
+        <div class="un-pair">
+            <FigureGroup ground="wall" glyph="keep" title="Keep my sandboxes">
+                <div class="un-lane">
+                    <p class="lane">Stays</p>
+                    <ul class="bare un-items">{keep.stays.map((item) => <li><FigureBox glyph="check">{item}</FigureBox></li>)}</ul>
+                </div>
+                <div class="un-lane">
+                    <p class="lane">Goes</p>
+                    <ul class="bare un-items">{keep.goes.map((item) => <li><FigureBox tone="quiet" glyph="minus">{item}</FigureBox></li>)}</ul>
+                </div>
+            </FigureGroup>
+            <FigureGroup ground="wall" glyph="times" title="Remove everything">
+                <div class="un-lane">
+                    <p class="lane">Stays</p>
+                    <ul class="bare un-items"><li><FigureBox tone="quiet">Nothing of intentic</FigureBox></li></ul>
+                </div>
+                <div class="un-lane">
+                    <p class="lane">Goes</p>
+                    <ul class="bare un-items">
+                        {
+                            everything.goes.map((item, index) => (
+                                <li>
+                                    <FigureBox tone={index === 0 ? "danger" : "quiet"} glyph="minus">
+                                        {item}
+                                    </FigureBox>
+                                </li>
+                            ))
+                        }
+                    </ul>
+                </div>
+            </FigureGroup>
+        </div>
+    </DocsFigure>
+
+    <h2 id="start">Start it</h2>
+    <table>
+        <thead>
+            <tr><th>On</th><th>Start from</th><th>Good to know</th></tr>
+        </thead>
+        <tbody>
+            <tr>
+                <td>Windows</td>
+                <td><strong>Settings ▸ Apps</strong>, <strong>Intentic</strong>, <strong>Uninstall</strong>. Or the PowerShell command.</td>
+                <td>Run the command in PowerShell, not inside a WSL distro. Removing everything from Windows also removes intentic from the PC's WSL distros.</td>
+            </tr>
+            <tr>
+                <td>Linux, desktop app from a package</td>
+                <td>The command, as yourself, not as root.</td>
+                <td>
+                    <code>sudo apt remove intentic</code>, <code>sudo dnf remove intentic</code> or your software center removes the app alone and points you to the
+                    command. The command removes the package too.
+                </td>
+            </tr>
+            <tr><td>Linux, AppImage</td><td>The command.</td><td>An AppImage has no uninstaller. The command deletes it with the rest.</td></tr>
+            <tr><td>macOS, Linux without the app, WSL</td><td>The command.</td><td>Run it on the computer you want to clean up.</td></tr>
+        </tbody>
+    </table>
     <DocsCodeBlock code={unix} lang="bash" title="Linux, macOS, WSL" />
     <DocsCodeBlock code={windows} lang="powershell" title="Windows (PowerShell)" />
     <p>
-        The command uses the <code>ic</code> already on the computer, whether you installed it or the desktop app carries it. It downloads{" "}
-        <code>ic</code> only when there is none, then runs <code>ic uninstall</code>, which does the rest. Where <code>ic</code> is
-        installed, <code>ic uninstall</code> on its own is the same thing. Running it twice is safe: the second run finds what is left and
-        removes only that.
-    </p>
-    <p>
-        On a Windows PC, run it in PowerShell rather than inside a WSL distro. Removing everything from the Windows side also removes Intentic
-        from the PC's WSL distros.
-    </p>
-    <p>
-        On Linux, removing the desktop app's package (<code>sudo apt remove intentic</code>, <code>sudo dnf remove intentic</code>, or your
-        software center) removes the app alone. A package cannot reach into your home folder, where your sandboxes, the machine agent and
-        folder sync live, so it says so and points you to the command above. Run it as yourself, not as root: it removes the app's package
-        too, so it can be the only step. An AppImage has no uninstaller, and the same command removes it with the rest.
+        The command uses the <code>ic</code> already on the computer and downloads it only when there is none, then runs <code>ic uninstall</code>. Where <code>ic</code> is installed, <code>ic uninstall</code> is the same thing. Running it twice is safe: the second run removes only what is left.
     </p>
 
-    <h2 id="choices">The two choices</h2>
+    <h2 id="choices">Choose what goes</h2>
     <p>
-        First it lists what it found: the sandboxes and runners and the space they use, saved passwords, the Intentic engine, the machine
-        agent and the folders it syncs, the desktop app, and the caches. Then it asks one question with two answers, and the first one is
-        already selected:
+        It lists what it found: sandboxes and runners with the space they use, saved passwords, the intentic engine, the machine agent and the folders it syncs,
+        the desktop app and the caches. Then it asks one question.
     </p>
     <ul>
-        <li><strong>Remove everything.</strong> Nothing of Intentic stays on this computer.</li>
         <li>
-            <strong>Keep my sandboxes.</strong> The sandboxes stay and keep running, and so does what runs them. Only the desktop app,
-            folder sync and the caches go.
+            <strong>Remove everything</strong> is selected. With sandboxes on the computer, Enter is not enough: the terminal asks you to type how many there are, and
+            the Windows uninstaller asks you to confirm. Until then nothing is deleted.
+        </li>
+        <li>
+            <strong>Keep my sandboxes</strong> keeps what they need to run: the engine, the machine agent that starts them when you sign in, <code>ic</code>, and the
+            keyring their agents use. Run the uninstall again later and choose Remove everything to take the rest.
+        </li>
+        <li>
+            <strong>If you run your own containers on the intentic engine</strong> (a WSL distro connected with <code>ic engine wsl</code>), the engine stays even
+            under Remove everything, and the summary says how to remove it.
         </li>
     </ul>
-    <table>
-        <thead>
-            <tr><th>On this computer</th><th>Remove everything</th><th>Keep my sandboxes</th></tr>
-        </thead>
-        <tbody>
-            {
-                choices.map((row) => (
-                    <tr>
-                        <td>{row.what}</td>
-                        <td>{row.everything}</td>
-                        <td>{row.keep}</td>
-                    </tr>
-                ))
-            }
-        </tbody>
-    </table>
-    <p>
-        Removing everything deletes the sandboxes for good, including any you removed in the last 7 days that could still have been
-        restored. So when there are sandboxes, pressing Enter is not enough: the terminal asks you to type how many there are, and the
-        Windows uninstaller asks you to confirm. Until you do, nothing has been deleted.
-    </p>
-    <p>
-        Keeping your sandboxes keeps everything they need to run: the engine they run on, the machine agent that starts them when you sign in
-        and keeps them connected, <code>ic</code>, and the keyring their agents use. To take the rest off later, run the uninstall again
-        and choose Remove everything.
-    </p>
-    <p>
-        If you also run your own containers on the Intentic engine (connected to a WSL distro with <code>ic engine wsl</code>), the engine
-        stays even when you remove everything, and the summary says how to remove it yourself.
-    </p>
 
     <h2 id="stays">What always stays</h2>
-    <p>
-        These are either yours or shared with other programs on the computer, and an uninstall cannot tell what else depends on them. The
-        summary at the end lists the ones this computer has.
-    </p>
+    <p>These are yours or shared with other programs. The summary at the end lists the ones this computer has.</p>
+    <table>
+        <thead>
+            <tr><th>What</th><th>Why it stays</th><th>To remove it</th></tr>
+        </thead>
+        <tbody>
+            <tr><td>Docker Desktop</td><td>Other containers and tools may use it.</td><td>If nothing else needs it, uninstall it from Windows Settings.</td></tr>
+            <tr>
+                <td>WSL and its Windows features</td>
+                <td>Other distros may live there, and turning the features off needs a restart. intentic's own distro, the engine, is removed.</td>
+                <td>Yourself, if nothing else needs it.</td>
+            </tr>
+            <tr><td>Your <code>docker</code> group membership (Linux)</td><td>Your own <code>docker</code> commands may rely on it.</td><td><code>sudo gpasswd -d $USER docker</code></td></tr>
+            <tr>
+                <td>Files in the folders you synced</td>
+                <td>Syncing stops and the files stay. After Remove everything, this computer's copy is the only one left.</td>
+                <td>Delete them yourself.</td>
+            </tr>
+            <tr><td><code>~/intentic/local</code></td><td>The folder the desktop app opens when you have not picked one. What you saved there is yours.</td><td>Delete it yourself.</td></tr>
+        </tbody>
+    </table>
     <ul>
         <li>
-            <strong>Docker Desktop.</strong> Other containers and tools may use it. If nothing else needs it, uninstall it from Windows
-            Settings like any other program.
+            <strong>Each run leaves a note</strong> in the computer's own log, saying when it ran and what started it: the Windows Application event log (source
+            Intentic), or <code>journalctl -t intentic-uninstall</code> on Linux. Where the log refuses it, the note is <code>intentic-uninstall.log</code> in the temp
+            folder.
         </li>
-        <li>
-            <strong>WSL and its Windows features.</strong> Other Linux distros may live there, and turning the features off needs a restart.
-            Intentic's own distro, the engine, is removed with everything else.
-        </li>
-        <li>
-            <strong>Your membership of the <code>docker</code> group</strong> on Linux. Your own <code>docker</code> commands may rely on it.{" "}
-            <code>sudo gpasswd -d $USER docker</code> removes it.
-        </li>
-        <li>
-            <strong>The files in the folders you synced.</strong> Uninstalling stops the syncing and leaves the files where they are. After
-            Remove everything, the copy on this computer is the only one left.
-        </li>
-        <li>
-            <strong><code>~/intentic/local</code>.</strong> The folder the desktop app opens when you have not picked one. What you saved
-            there is yours.
-        </li>
+        <li><strong>Only this computer changes.</strong> Sandboxes intentic hosts, your account, and servers you connected for deployments stay as they are.</li>
     </ul>
-    <p>
-        Each uninstall also leaves a short note in the computer's own log, saying when it ran and what started it: the Windows Application
-        event log (source Intentic), or the system journal on Linux (<code>journalctl -t intentic-uninstall</code>). Where that log
-        refuses it, the note is <code>intentic-uninstall.log</code> in the temp folder, and the summary says which.
-    </p>
-    <p>
-        An uninstall only touches the computer it runs on. Sandboxes Intentic hosts for you, your account, and servers you connected for
-        deployments are left as they are.
-    </p>
 
     <h2 id="flags">Flags</h2>
     <p>
-        Add them to <code>ic uninstall</code>, or after the one-liner. In PowerShell, <code>| iex</code> cannot pass flags, so run the
-        script as a scriptblock and spell them <code>-DryRun</code>, <code>-KeepSandboxes</code>, <code>-Yes</code>,{" "}
-        <code>-DeleteData</code> and <code>-Confirm &lt;n&gt;</code>:
+        Add them to <code>ic uninstall</code> or after the one-liner. In PowerShell, <code>| iex</code> cannot pass flags: run the script as a scriptblock and spell
+        them <code>-DryRun</code>, <code>-KeepSandboxes</code>, <code>-Yes</code>, <code>-DeleteData</code> and <code>-Confirm &lt;n&gt;</code>.
     </p>
     <DocsCodeBlock code={flagsUnix} lang="bash" title="Linux, macOS, WSL" />
     <DocsCodeBlock code={flagsWindows} lang="powershell" title="Windows (PowerShell)" />
@@ -166,30 +190,18 @@ const choices = [
             <tr><th>Flag</th><th>What it does</th></tr>
         </thead>
         <tbody>
-            <tr>
-                <td><code>--dry-run</code></td>
-                <td>
-                    Lists what it found and what each choice would remove, and removes nothing. It also says the number{" "}
-                    <code>--confirm</code> needs.
-                </td>
-            </tr>
-            <tr>
-                <td><code>--keep-sandboxes</code></td>
-                <td>Picks Keep my sandboxes without the question. On a terminal it still asks yes or no, unless you add <code>--yes</code>.</td>
-            </tr>
+            <tr><td><code>--dry-run</code></td><td>Lists what it found and what each choice would remove, and the number <code>--confirm</code> needs. Removes nothing.</td></tr>
+            <tr><td><code>--keep-sandboxes</code></td><td>Picks Keep my sandboxes. On a terminal it still asks yes or no, unless you add <code>--yes</code>.</td></tr>
             <tr>
                 <td><code>--yes</code></td>
-                <td>
-                    Answers the question without asking it. With sandboxes or saved passwords on the computer it keeps them, as Keep my
-                    sandboxes does. With neither, it removes everything.
-                </td>
+                <td>Answers without asking. With sandboxes or saved passwords on the computer it keeps them, as Keep my sandboxes does. With neither, it removes everything.</td>
             </tr>
             <tr>
                 <td><code>--delete-data --confirm &lt;n&gt;</code></td>
                 <td>
-                    Picks Remove everything, sandboxes and saved passwords included. <code>&lt;n&gt;</code> is the number of sandboxes and
-                    runners on the computer, counting removed ones that could still be restored. A different number stops the run before
-                    anything changes. With saved passwords and no sandboxes, <code>--delete-data --yes</code> does the same.
+                    Picks Remove everything, data included. <code>&lt;n&gt;</code> is the number of sandboxes and runners, counting removed ones that could still be
+                    restored. A different number stops the run before anything changes. With saved passwords and no sandboxes, <code>--delete-data --yes</code> does
+                    the same.
                 </td>
             </tr>
         </tbody>
@@ -197,30 +209,56 @@ const choices = [
 
     <h2 id="unattended">Unattended</h2>
     <p>
-        A run nobody answers never deletes a sandbox or a saved password unless you name the deletion. That covers <code>--yes</code>, a
-        terminal-less run, and a silent uninstall from Windows (the uninstaller's <code>/S</code>, as software-management tools run it).
-        Each of these keeps the data and does what Keep my sandboxes does. To delete it unattended, say so with{" "}
-        <code>--delete-data</code>, and give the count:
+        <code>--yes</code>, a run with no terminal, and a silent Windows uninstall (<code>/S</code>, as software-management tools run it) all keep the data, as Keep my
+        sandboxes does. To delete it unattended, name the deletion and give the count:
     </p>
     <DocsCodeBlock code={unattended} lang="bash" title="Scripts and management tools" />
-    <p>
-        A run with no terminal and none of these flags stops before it changes anything, and names the flag that would answer. It ends
-        with <strong>0</strong> when it finished or you said no, <strong>1</strong> when a step failed or nobody was there to answer (the
-        last lines say which step and what to do), and <strong>2</strong> when the command line itself was wrong.
-    </p>
+    <ul>
+        <li>A run with no terminal and none of these flags stops before it changes anything, and names the flag that would answer.</li>
+        <li>
+            It exits <strong>0</strong> when it finished or you said no, <strong>1</strong> when a step failed or nobody was there to answer (the last lines say
+            which), and <strong>2</strong> when the command line was wrong.
+        </li>
+    </ul>
 
-    <h2 id="one-sandbox">One sandbox</h2>
+    <h2 id="one-sandbox">Remove one sandbox</h2>
     <p>
-        To take a single sandbox off a computer and keep Intentic, use <code>remove</code>. It lists the sandboxes and removes the one you
-        pick, and <code>ic sandbox restore &lt;name&gt;</code> brings it back within 7 days:
+        To take one sandbox off a computer and keep intentic, run <code>remove</code>. It lists the sandboxes and removes the one you pick. <code>ic sandbox restore &lt;name&gt;</code> brings it back within 7 days.
     </p>
     <DocsCodeBlock code={oneSandbox} lang="bash" title="One sandbox" />
 
     <DocsRelated
         links={[
-            { href: "/docs/your-machine/", title: "Your own machine", why: "what the machine agent, folder sync and a runner do while they are installed." },
+            { href: "/docs/your-machine/", title: "Your computers", why: "what the machine agent, folder sync and a runner do while they are installed." },
             { href: "/docs/docker/", title: "Docker setup", why: "the container and volumes that Remove everything deletes." },
-            { href: "/docs/troubleshooting/", title: "Troubleshooting", why: "when the problem is a sandbox that stopped answering, not Intentic itself." },
+            { href: "/docs/move-sandbox/", title: "Move to another computer", why: "keep a sandbox by moving it off a computer you are clearing." },
+            { href: "/docs/troubleshooting/", title: "Troubleshooting", why: "when the problem is a sandbox that stopped answering, not intentic itself." },
         ]}
     />
 </DocsLayout>
+
+<style>
+    .un-figure {
+        margin-block: 1.25rem 1.5rem;
+    }
+    .un-pair {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 0.75rem;
+    }
+    @container figure-flow (max-width: 34rem) {
+        .un-pair {
+            grid-template-columns: minmax(0, 1fr);
+        }
+    }
+    .un-lane {
+        display: flex;
+        flex-direction: column;
+        gap: 0.35rem;
+    }
+    .un-items {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.35rem;
+    }
+</style>

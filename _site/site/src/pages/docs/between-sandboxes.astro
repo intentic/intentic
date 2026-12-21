@@ -3,6 +3,7 @@ import { betweenSandboxes } from "@intentic/site-content/between-sandboxes";
 import DocsLayout from "../../components/docs/DocsLayout.astro";
 import DocsRelated from "../../components/docs/DocsRelated.astro";
 import BetweenAllow from "../../components/figures/between-sandboxes/BetweenAllow.astro";
+import BetweenArrive from "../../components/figures/between-sandboxes/BetweenArrive.astro";
 import BetweenClaims from "../../components/figures/between-sandboxes/BetweenClaims.astro";
 import BetweenHero from "../../components/figures/between-sandboxes/BetweenHero.astro";
 import BetweenKeys from "../../components/figures/between-sandboxes/BetweenKeys.astro";
@@ -13,16 +14,24 @@ import BetweenThings from "../../components/figures/between-sandboxes/BetweenThi
 /* WHAT PASSES BETWEEN YOUR SANDBOXES, in pictures: each section is one drawing and one line under its heading. The
    drawings carry the idea; the words only name what they show. Each drawing is its own component under
    components/figures/between-sandboxes/, drawn with the editor's explainer parts. The rules behind it are
-   docs/architecture/account-routing.md. */
+   docs/architecture/account-routing.md and docs/architecture/links.md (contacts, and the `contacts` command). */
 
 const words = betweenSandboxes;
 ---
 
 <DocsLayout
     pageId="between-sandboxes"
-    heading="Between your sandboxes"
-    lead="Your agents can carry things from one of your sandboxes to another: a report, some files, a look, a task."
+    heading="Your other sandboxes"
+    lead="Your agents can carry things from one of your sandboxes to another: a report, some files, a look, a task. Each other sandbox they reach is a contact on the Messages page."
 >
+    <Fragment slot="gist">
+        <li><strong>One rule.</strong> Your agent can do in another sandbox exactly what you could do there yourself.</li>
+        <li><strong>Five things travel.</strong> A problem report, a note with files, a look at the chats, a task, and an out-of-credits heads-up.</li>
+        <li><strong>You allow it once.</strong> The first time an agent acts as you in another sandbox, a card asks you. Both sandboxes remember until you take it back.</li>
+        <li><strong>The other side decides.</strong> A sandbox lets in only what it allows yours. Its owner sets that, there.</li>
+        <li><strong>Keys stay put.</strong> Passwords, sign-ins, API keys and subscriptions never leave the sandbox they were connected to.</li>
+    </Fragment>
+
     <div class="docs-embed my-8">
         <BetweenHero />
     </div>
@@ -36,6 +45,12 @@ const words = betweenSandboxes;
     <h2>Five things that travel</h2>
     <div class="docs-embed my-6">
         <BetweenThings />
+    </div>
+
+    <h2>{words.arrive.title}</h2>
+    <p>One command sends it. The other sandbox files it where its people look.</p>
+    <div class="docs-embed my-6">
+        <BetweenArrive />
     </div>
 
     <h2>{words.allow.title}</h2>
@@ -61,10 +76,27 @@ const words = betweenSandboxes;
         <BetweenStays />
     </div>
 
+    <h2>See and change them</h2>
+    <ul>
+        <li>The rail's <strong>Messages</strong> lists every contact, with its threads. A contact's info shows <strong>What it may do here</strong>, which you can change.</li>
+        <li><strong>Remove</strong> tells the other sandbox, and nothing more goes either way. Its threads stay.</li>
+        <li>Someone else's sandbox is added by its address with <strong>Add contact</strong> on Messages.</li>
+    </ul>
+
+    <h2>For agents</h2>
+    <ul>
+        <li><code>contacts</code> lists every contact, what it may do here and what it lets this sandbox do there.</li>
+        <li><code>contacts send &lt;contact&gt; [files…] --text "…"</code> sends words and up to 20 files (10 MB in all). Replies come back as threads: <code>messages</code>.</li>
+        <li><code>contacts task &lt;contact&gt; '&lt;task&gt;'</code> hands work over. Follow it like a subagent: <code>agents wait</code>, <code>send</code>, <code>answer</code>, <code>cancel</code>.</li>
+        <li><code>contacts report &lt;project&gt; --title "…"</code> sends a problem to the sandbox that claims the project, retried for a week.</li>
+        <li><code>agents show --on &lt;name&gt;</code> (and <code>ls</code>, <code>find</code>) reads another sandbox's conversations where it shares them.</li>
+        <li><code>projects claim</code> and <code>projects allow</code> ask the person on a card. Only their press makes a claim or a pairing.</li>
+    </ul>
+
     <DocsRelated
         links={[
-            { href: "/docs/big-picture/", title: "How it fits together", why: "your account and every sandbox you are in." },
-            { href: "/docs/access/", title: "Access & sharing", why: "what you can do in a sandbox someone shared with you." },
+            { href: "/docs/", title: "How intentic works", why: "your account and every sandbox you are in, on one map." },
+            { href: "/docs/access/", title: "People & access", why: "what you can do in a sandbox someone shared with you." },
             { href: "/docs/bug-reports/", title: "Bug reports", why: "the inbox a reported problem lands in." },
             { href: "/docs/fleet/", title: "A fleet of sandboxes", why: "making and moving sandboxes from inside one." },
         ]}

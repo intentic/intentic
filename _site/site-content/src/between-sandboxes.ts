@@ -55,13 +55,13 @@ export const betweenSandboxes = {
             id: "report",
             name: "Report a problem",
             line: "Lands in the inbox of the sandbox that owns the project.",
-            how: "projects report",
+            how: "contacts report",
         },
         {
             id: "drop",
             name: "Hand over files",
             line: "A note and files. Nothing starts running.",
-            how: "sandboxes send",
+            how: "contacts send",
         },
         {
             id: "read",
@@ -73,7 +73,7 @@ export const betweenSandboxes = {
             id: "task",
             name: "Hand over a task",
             line: "It runs there as you. The answer comes back.",
-            how: "agents delegate --to",
+            how: "contacts task",
         },
         {
             id: "runout",
@@ -83,6 +83,21 @@ export const betweenSandboxes = {
             automatic: true,
         },
     ] satisfies readonly BetweenThing[],
+
+    arrive: {
+        title: "Where it arrives",
+        name: "From your agent to the other sandbox",
+        agent: "Your agent",
+        door: "The other sandbox",
+        checks: "lets in only what it allows yours",
+        rows: [
+            { how: "contacts send", lands: "A thread on its Messages" },
+            { how: "contacts task", lands: "A conversation of its own, which lands there. The answer comes back." },
+            { how: "contacts report", lands: "An issue in the Inbox of the sandbox that claims the project" },
+            { how: "agents show --on", lands: "Nothing: it reads the chats there, read-only" },
+        ],
+        label: "Your agent sends with one command. The other sandbox lets in only what it allows yours, then files it: contacts send arrives as a thread on its Messages, contacts task as a conversation of its own that lands there and sends its answer back, and contacts report as an issue in the Inbox of the sandbox that claims the project. agents show --on only reads the chats there.",
+    },
 
     allow: {
         title: "Allow once",

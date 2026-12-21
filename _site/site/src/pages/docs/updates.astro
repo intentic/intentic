@@ -1,67 +1,253 @@
 ---
+import DocsCodeBlock from "../../components/docs/DocsCodeBlock.astro";
 import DocsLayout from "../../components/docs/DocsLayout.astro";
+import DocsRelated from "../../components/docs/DocsRelated.astro";
+import DiagramGlyph from "../../components/figures/DiagramGlyph.astro";
+import DocsFigure from "../../components/figures/DocsFigure.astro";
+import FigureNode from "../../components/figures/FigureNode.astro";
+import FigureWire from "../../components/figures/FigureWire.astro";
 
-/* THE COMPATIBILITY CONTRACT, said to users. */
+/* An update and the way back, as the sandbox and the machine do them: the update card on Overview
+   (_editor/web/src/features/sandbox/overview/version/, words in en.json sandbox.sandboxUpdateCard, sandbox.autoUpdate,
+   sandbox.updateOutcome), the quiet moment (_sandbox/sandbox/src/system/updates/auto-update.ts), and `ic sandbox
+   update | rollback | versions | watch` (_hosts/ic/src/main.rs). */
+
+const onComputer = `# On the computer that runs the sandbox
+ic sandbox update <slug>          # take the newest release now
+ic sandbox versions <slug>        # what it runs, and what it can go back to without a download
+ic sandbox rollback <slug>        # back to the version before the last update
+ic sandbox rollback <slug> --to 1.315.0`;
+
+const figureText =
+    "The version you run stays on your computer while the update downloads. The update itself is about 30 seconds of restart at a quiet moment. " +
+    "The new version then runs, and the one before it stays ready for 24 hours. Your sandbox goes back to the version you ran by itself when the new one " +
+    "does not start, or, on your own computer, keeps crashing, never becomes ready or loses its tunnel in those 24 hours. It also goes back when you press " +
+    "Roll back. Your files and conversations stay through every step.";
 ---
 
 <DocsLayout
     pageId="updates"
     heading="Updates & rollback"
-    lead="intentic ships several times a day. These are the promises every one of those updates keeps: what an update can never touch, how you find out when something will change, and the way back when one turns out badly."
+    lead="intentic releases several times a day. An update replaces the software your sandbox runs, never your files, and the version before it stays one press away."
 >
-    <h2>The promises</h2>
+    <Fragment slot="gist">
+        <li><strong>Your files stay.</strong> <code>/work</code>, your conversations and your history live outside the software that updates. Updates, rollbacks and rebuilds all keep them.</li>
+        <li><strong>Updates install at a quiet moment.</strong> With <strong>Update automatically</strong> on, as it starts, a downloaded update installs once no agent works and nobody is at the editor: about 30 seconds of restart.</li>
+        <li><strong>Some wait for you.</strong> A release marked breaking, and every update under Secure guardrails, waits for your press on the update card.</li>
+        <li><strong>A failed update undoes itself.</strong> A new version that does not start puts the one before it back. On your computer, so does one that keeps failing in its first 24 hours.</li>
+        <li><strong>Going back is one press.</strong> On the update card, <strong>Having trouble? ▸ Roll back</strong>. On the computer, <code>ic sandbox rollback</code>.</li>
+    </Fragment>
+
+    <DocsFigure name="An update and the way back" text={figureText} class="up-figure">
+        <div class="up-flow">
+            <FigureNode glyph="sandbox" title="The version you run" label="1.41.0">
+                <span class="up-note">keeps running while the update downloads</span>
+            </FigureNode>
+            <FigureWire />
+            <FigureNode glyph="update" title="Update" tone="lit">
+                <span class="up-note">about 30 s of restart, at a quiet moment</span>
+            </FigureNode>
+            <FigureWire />
+            <FigureNode glyph="sandbox" title="The new version" label="1.42.0" tone="success">
+                <span class="up-note">the one before stays ready for 24 hours</span>
+            </FigureNode>
+        </div>
+        <div class="up-back surface">
+            <span class="up-back-mark"><DiagramGlyph name="arrow-left" /></span>
+            <div class="up-back-words">
+                <p class="lane">Back to 1.41.0</p>
+                <ul class="bare up-back-list">
+                    <li class="line"><span class="mark"><DiagramGlyph name="warning" /></span><span>by itself, when 1.42.0 does not start</span></li>
+                    <li class="line"><span class="mark"><DiagramGlyph name="clock" /></span><span>by itself, when it keeps crashing, never becomes ready or loses its tunnel in 24 hours (your computer)</span></li>
+                    <li class="line"><span class="mark"><DiagramGlyph name="restart" /></span><span>when you press Roll back</span></li>
+                </ul>
+            </div>
+        </div>
+        <p class="line ok up-keep"><span class="mark"><DiagramGlyph name="disk" /></span><span>Your files and conversations stay through every step</span></p>
+    </DocsFigure>
+
+    <h2>Update a sandbox</h2>
+    <p>
+        The update card is on <strong>Sandbox ▸ Overview</strong>. It says <strong>Update available</strong> when a release is out, with what is new, and <strong>Update ready to apply</strong> once it has downloaded. <strong>Update now</strong> takes it at once.
+    </p>
+    <table>
+        <thead>
+            <tr><th>Where the sandbox runs</th><th>How it updates</th></tr>
+        </thead>
+        <tbody>
+            <tr>
+                <td>Hosted by intentic</td>
+                <td>The platform restarts it onto the new version. Where automatic updates are off, the button is <strong>Restart and update</strong>.</td>
+            </tr>
+            <tr>
+                <td>Your computer (desktop app or setup command)</td>
+                <td>
+                    The computer downloads it in the background and the card shows progress. Then the update is a half-minute restart. <strong>Update now</strong> runs
+                    it through the desktop app or a connected computer, else shows the command.
+                </td>
+            </tr>
+            <tr>
+                <td>Docker Compose</td>
+                <td>The way Compose does it: <strong>Deploy</strong> in Komodo or Portainer, or the command the card shows, in the folder holding its compose file.</td>
+            </tr>
+        </tbody>
+    </table>
+    <DocsCodeBlock code={onComputer} lang="bash" title="On the computer" />
+
+    <h3>The quiet moment</h3>
+    <p>With <strong>Update automatically</strong> on, the card says what the update waits for. It waits while:</p>
+    <ul>
+        <li>an agent is working, or someone is at the editor;</li>
+        <li>a terminal printed in the last 10 minutes (for up to a day);</li>
+        <li>an automation or a scheduled message is due in the next 10 minutes.</li>
+    </ul>
+    <p>
+        Then a countdown starts. <strong>Not now</strong> holds it for an hour, <strong>Not today</strong> until 04:00 the next night, and <strong>Resume now</strong> ends a pause. Turns the restart cuts pick up where they left off.
+    </p>
+
+    <h3>What waits for you</h3>
+    <table>
+        <thead>
+            <tr><th>The update</th><th>What happens</th></tr>
+        </thead>
+        <tbody>
+            <tr>
+                <td>Marked breaking</td>
+                <td>
+                    The card says <strong>This update waits for you</strong> and lists each change for developers and integrations. It never installs by itself. The <a
+                        href="/changelog/">changelog</a
+                    > shows the same lines under a Breaking badge.
+                </td>
+            </tr>
+            <tr><td>Under Secure guardrails</td><td>Every update is your press: the <em>Restarting the sandbox</em> guardrail asks first.</td></tr>
+            <tr><td>A version you skipped</td><td><strong>Skip this version</strong> hides it. The next release is offered as usual.</td></tr>
+            <tr>
+                <td>One whose file conversion would fail</td>
+                <td>Not offered: it would stop before touching anything. A release that can convert the files is offered as usual.</td>
+            </tr>
+            <tr><td>A sandbox built from a checkout</td><td><strong>Built from your checkout</strong> never checks for updates. <strong>Take the published image instead</strong> moves it to a release.</td></tr>
+        </tbody>
+    </table>
+
+    <h2 id="rollback">Roll back</h2>
+    <ol>
+        <li>On <strong>Sandbox ▸ Overview</strong>, press <strong>Having trouble?</strong> on the update card.</li>
+        <li>Next to <strong>Roll back to the previous version</strong>, press <strong>Roll back</strong>.</li>
+    </ol>
+    <p>
+        It is about half a minute of restart, and files and chats are kept. If agents are mid-turn, the card warns that rolling back interrupts their work.
+        On the computer, <code>ic sandbox rollback</code> does the same, and <code>--to</code> goes to an older version (<code>ic sandbox versions</code> lists them).
+    </p>
+    <table>
+        <thead>
+            <tr><th>If</th><th>The way back</th></tr>
+        </thead>
+        <tbody>
+            <tr>
+                <td>The sandbox does not come back at all</td>
+                <td>
+                    After a few minutes the page offers <strong>Roll back on rog</strong> (the computer's name), run through another of your sandboxes that reaches that computer,
+                    or a button in the desktop app, or the command to run there.
+                </td>
+            </tr>
+            <tr><td>It is hosted by intentic</td><td>The update card or the sandbox switcher, once intentic has kept the version it ran before.</td></tr>
+            <tr>
+                <td>intentic withdrew the release</td>
+                <td>No sandbox is offered it again. One already running it says <strong>Version 1.42.0 was withdrawn</strong> on its card, with the way back beside it.</td>
+            </tr>
+        </tbody>
+    </table>
+    <p>Each outcome is said on the card, for example <em>1.42.0 kept failing, so this machine went back to 1.41.0 by itself.</em></p>
+
+    <h2>Good to know</h2>
     <ul>
         <li>
-            <strong>Your files are never touched.</strong> Your code, notes and agent history live outside the software that updates. Updating, rolling back and rebuilding all keep them, and we test that nightly against real releases: a sandbox is updated, rolled back and force-failed mid-update, and the files must survive all three.
+            <strong>A file written by a newer version.</strong> After a rollback, an older version may not read it. The notice says <code
+                >it was written by intentic X, newer than this sandbox</code
+            >. The file is left untouched, and fields the older version does not know are kept when it writes. Update again to read it.
         </li>
+        <li><strong>Files an update converts</strong> are copied aside first and put back if the new version does not start.</li>
         <li>
-            <strong>Updates are offered, never forced.</strong> A new release shows up as a card in your workspace saying what's in it, in
-            plain words. Nothing updates while you're not looking, and nothing interrupts an agent mid-task without you choosing it.
+            <strong>What changes without a warning:</strong> how screens look, how features work inside, defaults you never set. The warning is kept for changes that
+            take something away.
         </li>
-        <li>
-            <strong>The worst outcome of an update is the sandbox you already had.</strong> An update that can't come up healthy puts your
-            previous sandbox back by itself. On your own machine, the previous version then stays ready for 24 hours: if the new one keeps
-            crashing, never becomes ready or loses its connection in that time, the machine goes back to it by itself, and the update card
-            says what happened and why. Going back by hand is one press on the update card, or one command on the machine, on Linux, macOS
-            and Windows alike.
-        </li>
-        <li>
-            <strong>Breaking changes are flagged before you take them, not after.</strong> When an update removes or changes something you may rely on, its card stops looking routine: it becomes a warning naming what stops working and what to do instead, and asks you to read it before handing over the command. The <a href="/changelog/">changelog</a> carries the same lines
-            under a Breaking badge.
-        </li>
-        <li>
-            <strong>Nothing we ship can take your data hostage.</strong> The sandbox runs on your hardware and your state is plain files on
-            your disk. Stop updating, roll back, or leave entirely: everything you made is already yours, readable without us.
-        </li>
+        <li><strong>Your data is plain files on your disk.</strong> Stop updating, roll back or leave: what you made stays readable without intentic.</li>
+        <li><strong>An agent never updates or restarts its own sandbox.</strong> It would end its own turn, so it is your press.</li>
     </ul>
 
-    <h2>When a release reaches you</h2>
-    <p>
-        As soon as it passes. A release is built, installed and verified on real machines before it is published, and the moment that
-        finishes it becomes the version every download link and every update card offers. There is no waiting room: what the tests proved
-        is what you get, and a fix reaches you the day it is written rather than two days later.
-    </p>
-    <p>
-        The trade is that we carry the risk on our side rather than yours. If a release turns out badly we withdraw it and put the
-        previous version back centrally, in one step, and your sandbox simply stops being offered the bad one. A sandbox already running
-        it is told so on its update card, with the way back beside it.
-    </p>
-
-    <h2>What can change freely</h2>
-    <p>
-        The promise is narrow. Everything outside it can improve without ceremony: how screens look, how features work internally, defaults you never set. A changelog entry tells you when a change is worth noticing; the warning treatment is reserved for changes that take something away, so that when you see one it means it.
-    </p>
-
-    <h2>If an update went badly anyway</h2>
-    <p>
-        Open the update card and take the rollback it offers: your files stay as they are and only the software moves back. A version you
-        don't want can be skipped there too; the next release is offered as usual. If the sandbox doesn't come back at all, the page offers
-        the same way back without it after a few minutes: a button in the desktop app, or a command to run on the machine that runs your
-        sandbox. A sandbox we host goes back from its update card or the sandbox switcher, once we have kept the version it ran before.
-    </p>
-    <p>
-        After a rollback, an older release may not read a file written by a newer one. The daemon reports <code>it was written by intentic X,
-        newer than this sandbox</code>, leaves unreadable files untouched and preserves fields it does not know when it writes. Update again
-        to read the file with the newer release. A field whose meaning changed may stay unreadable on rollback until then.
-    </p>
+    <DocsRelated
+        links={[
+            { href: "/docs/troubleshooting/", title: "Troubleshooting", why: "when a sandbox does not come back after an update." },
+            { href: "/docs/guardrails/", title: "Guardrails & asks", why: "the <em>Restarting the sandbox</em> row that makes updates wait under Secure." },
+            { href: "/docs/docker/", title: "Docker setup", why: "the container and volumes an update replaces and keeps." },
+            { href: "/changelog/", title: "Changelog", why: "what each release changed, breaking changes first." },
+        ]}
+    />
 </DocsLayout>
+
+<style>
+    .up-figure {
+        display: flex;
+        flex-direction: column;
+        gap: 0.75rem;
+        margin-block: 1.25rem 1.5rem;
+    }
+    .up-flow {
+        display: flex;
+        align-items: stretch;
+    }
+    .up-flow > :global(.diagram-node) {
+        flex: 1 1 0;
+    }
+    .up-flow > :global(.figure-wire) {
+        flex: 0 0 2.5rem;
+    }
+    .up-note {
+        display: block;
+        font-size: var(--text-xs);
+        line-height: var(--text-xs--line-height);
+        color: var(--color-subtle);
+    }
+    @container figure-flow (max-width: 40rem) {
+        .up-flow {
+            --wire-align: center;
+            flex-direction: column;
+        }
+    }
+    /* The way back: a dashed return under the flow, its arrow pointing at the version you ran. */
+    .up-back {
+        display: flex;
+        align-items: flex-start;
+        gap: 0.65rem;
+        border-style: dashed;
+        background: transparent;
+        padding: 0.75rem 0.875rem;
+    }
+    .up-back-mark {
+        --node-glyph-size: 1rem;
+        display: grid;
+        place-items: center;
+        block-size: var(--text-note--line-height);
+        color: var(--color-muted);
+    }
+    .up-back-words {
+        display: flex;
+        min-width: 0;
+        flex-direction: column;
+        gap: 0.4rem;
+    }
+    .up-back-list {
+        display: flex;
+        flex-direction: column;
+        gap: 0.3rem;
+        font-size: var(--text-xs);
+        line-height: var(--text-xs--line-height);
+        color: var(--color-muted);
+    }
+    .up-keep {
+        margin: 0;
+        font-size: var(--text-xs);
+        line-height: var(--text-xs--line-height);
+        color: var(--color-muted);
+    }
+</style>

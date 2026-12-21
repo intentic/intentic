@@ -1,273 +1,471 @@
 ---
 import DocsLayout from "../../components/docs/DocsLayout.astro";
+import DocsRelated from "../../components/docs/DocsRelated.astro";
+import DocsFigure from "../../components/figures/DocsFigure.astro";
+import FigureBox from "../../components/figures/FigureBox.astro";
+import FigureGroup from "../../components/figures/FigureGroup.astro";
+import FigureNode from "../../components/figures/FigureNode.astro";
+import FigureWire from "../../components/figures/FigureWire.astro";
 
-/* Written because an audit counted "daemon" 92 times across 14 pages with no definition anywhere, and found "land". */
+/* EVERY INTENTIC WORD IN ONE LINE, each linking the page that is its home, shelved as the docs are (docs.ts) and in
+   their order. A word sits on the shelf of its home page. Definitions follow the sandbox agent's own map
+   (/root/.claude/skills/intentic/SKILL.md and its references), so a person and an agent read the same meaning. Each row
+   carries an id (the word, slugged) so a page can point at one word. Links go to page roots, plus anchors a page
+   promises to keep, so a rewrite of another page cannot break them. */
 
 interface Term {
-    /** The word as the docs write it, including the "/ verb" form where both are used. */
+    /** The word as the docs write it; "A, B" where the product uses both. */
     word: string;
-    /** What it is: one sentence, no jargon that is not itself in this list. */
+    /** Its home page, where it is explained properly. */
+    href: string;
+    /** What it is: one line. Inline markup allowed. */
     what: string;
-    /** Where it is explained properly. Omitted for the few words no single page owns. */
-    href?: string;
-    /** The page's name, for the link. */
-    page?: string;
+    /** The row's anchor; the word slugged when omitted. */
+    id?: string;
 }
 
-interface Family {
+interface Shelf {
     label: string;
-    /** Why these words belong together: the thing they are all about. */
-    about: string;
     terms: Term[];
 }
 
-const families: Family[] = [
+const shelves: Shelf[] = [
     {
-        label: "The pieces",
-        about: "The two tiers, and the things that make up the half that runs on your hardware.",
+        label: "Get started",
         terms: [
             {
-                word: "Machine",
-                what: "The computer a sandbox runs on: your laptop, a server you rent, or one we host for you. It supplies processors, memory and disk, and nothing else about your agents depends on which one it is.",
-                href: "/docs/big-picture/#ws-machine",
-                page: "How it fits together",
-            },
-            {
                 word: "Sandbox",
-                what: "A long-lived workspace environment on a machine you choose, normally one Docker container plus durable volumes. It holds many conversations, their repos, terminals and capabilities, and is the only product tier that sees your code.",
-                href: "/docs/architecture/",
-                page: "Architecture & security",
+                href: "/docs/",
+                what: "One container on a machine you pick, serving one workspace and its agents. The only part of intentic that sees your code.",
             },
             {
-                word: "Daemon",
-                what: "The program inside the sandbox that everything talks to. It serves the HTTP API, checks who you are itself (a Google sign-in, a passkey, or an email sign-in the owner allowed), runs the agent, and owns the files and git history. When these docs say the daemon enforces something, they mean it is enforced by the container on your hardware rather than by a screen you could bypass.",
-                href: "/api/",
-                page: "Sandbox API",
-            },
-            {
-                word: "The platform",
-                what: "The thin hub at intentic.dev: account, subscription and sandbox discovery. It sits off the ordinary command path; hosted-machine lifecycle and optional trial turns are explicit custody exceptions.",
-                href: "/docs/architecture/",
-                page: "Architecture & security",
-            },
-            {
-                word: "Tunnel",
-                what: "The outbound-only connection the sandbox dials from your machine, which is how a browser anywhere reaches it with no inbound port opened.",
-                href: "/docs/architecture/",
-                page: "Architecture & security",
+                word: "Machine",
+                href: "/docs/quickstart/#pick",
+                what: "The computer a sandbox runs on: intentic's cloud, your computer, your server, or a PC running Intentic OS.",
             },
             {
                 word: "Workspace",
-                what: "The /work directory inside the sandbox: your repos, and the files the agent reads and writes. It lives in a named Docker volume, so it survives every update, rebuild and rollback.",
-                href: "/docs/docker/",
-                page: "Docker setup",
+                href: "/docs/",
+                what: "The sandbox's <code>/work</code> folder: your repositories and files. Updates and rebuilds keep it.",
             },
             {
                 word: "Project",
-                what: "One repository in the workspace. No conversation owns one: every agent in that sandbox can reach it, each on a branch of its own, and the same project can sit in two sandboxes at once because each keeps its own clone.",
-                href: "/docs/big-picture/#ws-project",
-                page: "How it fits together",
+                href: "/docs/",
+                what: "One repository in the workspace, which every agent in the sandbox reaches on a branch of its own.",
             },
-            {
-                word: "Slug",
-                what: "The short name every Docker object for a sandbox is derived from: the first label of its public hostname, so my-box in my-box.intentic.dev. It is what you substitute into the container, volume and network names.",
-                href: "/docs/docker/",
-                page: "Docker setup",
-            },
+            { word: "Editor", href: "/docs/", what: "The app at app.intentic.dev, where you drive all your sandboxes from any browser or phone." },
             {
                 word: "Setup code",
-                what: "A short-lived code the setup screen mints and puts inside the install command for you. Your machine redeems it once for the real connection token, which is why no long-lived secret lands in your shell history.",
                 href: "/docs/quickstart/#setup-codes",
-                page: "Quickstart",
+                what: "A 30-minute code in the install command, traded once for the sandbox's own token, so no lasting secret stays in your shell history.",
+            },
+            {
+                word: "Free trial",
+                href: "/docs/quickstart/#ai-plan",
+                what: "A daily allowance of free agent steps, through intentic's servers, until you connect your own AI plan.",
+            },
+            {
+                word: "Agent mode",
+                href: "/docs/quickstart/#first-task",
+                what: "How far an agent goes before asking: <strong>Auto</strong>, <strong>Plan</strong> (waits for your approval of its plan) or <strong>Manual</strong> (asks before each edit and command).",
             },
         ],
     },
     {
-        label: "Shape, state and placement",
-        about: "The words for reproducing a sandbox and moving its compute without moving its ownership.",
+        label: "Agents",
         terms: [
             {
-                word: "Sandbox definition",
-                what: "A deterministic sandbox.toml describing the reproducible shape of an environment: the workspace repository, project repo references, connection shapes, secret names, overlay source and non-default agent settings. It contains no credential values, identity or history.",
-                href: "/docs/sandbox-definitions/",
-                page: "Sandbox definitions",
-            },
-            {
-                word: "Bundle",
-                what: "A private portability archive containing the sandbox definition plus state that cannot be reproduced from a source: transcripts, git data, checkpoints and records. A definition is a template; a bundle is continuity.",
-                href: "/docs/sandbox-definitions/#definition-not-snapshot",
-                page: "Sandbox definitions",
-            },
-            {
-                word: "Runner",
-                what: "The sandbox image in execution-only mode on another computer. It runs isolated turns and returns their branches and event streams; the parent sandbox keeps the conversation, transcript, review and land door.",
-                href: "/docs/remote-runners/",
-                page: "Remote runners",
-            },
-        ],
-    },
-    {
-        label: "Doing the work",
-        about: "What an agent run is, what scopes it, and the words for running several at once.",
-        terms: [
-            {
-                word: "Conversation",
-                what: "One thread of work with the agent, addressable and resumable by an id you choose. A sandbox holds many, and each one keeps its own transcript.",
+                word: "Agent, conversation",
+                id: "agent",
                 href: "/docs/parallel-agents/",
-                page: "Parallel agents",
-            },
-            {
-                word: "Role",
-                what: "A card that decides who a conversation is: which connected accounts it signs in as, which folder it opens in, which repositories it carries, which instructions and models it runs on. An account it does not name is absent from the turn rather than refused during it. What tools and folders it may touch comes from its person's access.",
-                href: "/docs/big-picture/#ws-role",
-                page: "How it fits together",
+                what: "One thread of work with its own transcript, working on its own branch. A sandbox runs many at once.",
             },
             {
                 word: "Turn",
-                what: "One request to the agent and the work it does in reply. It runs detached inside the daemon, so closing the tab, reloading, or watching from a second device changes nothing about it.",
-                href: "/api/agent/",
-                page: "One agent",
-            },
-            {
-                word: "Worktree",
-                what: "A second checkout of one of your repos, on its own branch, which an isolated conversation is given so it can edit files without colliding with anything else. It is a standard git feature, not an intentic one.",
                 href: "/docs/parallel-agents/",
-                page: "Parallel agents",
+                what: "One request and the work done in reply. It runs in the sandbox, so closing the tab does not stop it.",
             },
             {
-                word: "Land / landing",
-                what: "Taking what an agent did in its worktree and applying it to your main tree as uncommitted changes. Nothing is merged and your main branch does not move: landing hands you a diff to review, and doing it twice is safe.",
-                href: "/docs/review/#landing",
-                page: "Review & land",
-            },
-            {
-                word: "Fleet",
-                what: "All the conversations in a sandbox seen at once, on the board that sorts them by whether they need you, are still working, or are done.",
+                word: "Agents board",
                 href: "/docs/parallel-agents/",
-                page: "Parallel agents",
+                what: "Every conversation as a card in the lanes <strong>Attention</strong> (work that needs you), <strong>Active</strong> and <strong>Finished</strong>.",
             },
             {
-                word: "Engine (harness)",
-                what: "The agentic loop that serves a turn, such as Claude Code, Codex or OpenCode: the thing that decides how the model plans, calls tools and asks you questions. It is a separate choice from the model: the same model behaves differently under each, so the picker asks for both. The code and the API call it the harness.",
+                word: "Branch, worktree",
+                id: "branch",
+                href: "/docs/parallel-agents/",
+                what: "A conversation's private checkout, on the branch <code>agent/&lt;conversation-id&gt;</code>. Your files stay as they are until you land its work.",
+            },
+            {
+                word: "Subagent",
+                href: "/docs/parallel-agents/",
+                what: "An agent a turn starts for part of its work. Its code goes back to the parent, so the family lands once.",
+            },
+            {
+                word: "Land, Accept",
+                id: "land",
+                href: "/docs/review/",
+                what: "Apply an agent's finished work (<strong>Ready to land</strong>) to your workspace as uncommitted changes, all or nothing. Hands-off sandboxes say Accept.",
+            },
+            {
+                word: "Hands-on, hands-off",
+                id: "hands-off",
+                href: "/docs/review/",
+                what: "How a sandbox runs. Hands-on, you land and commit. Hands-off, finished work is accepted, saved and backed up by itself.",
+            },
+            {
+                word: "AI plan",
                 href: "/docs/models/",
-                page: "Your AI plan & models",
+                what: "A subscription or API key of yours, connected on <strong>Sandbox ▸ Models</strong>. Turns spend its allowance, with no markup from intentic.",
             },
             {
-                word: "Runtime subagent",
-                what: "A child created inside the current provider's engine. It remains part of the parent turn, shares its working tree, and uses the same provider and engine.",
-                href: "/docs/parallel-agents/#runtime-subagents",
-                page: "Parallel agents",
+                word: "Engine, harness",
+                id: "engine",
+                href: "/docs/models/",
+                what: "The agentic loop a turn runs in, such as Claude Code, Codex or OpenCode. Chosen apart from the model. The code says harness.",
             },
             {
-                word: "Full child agent / meta-harness child",
-                what: "An ordinary isolated conversation a turn starts through intentic's provider-neutral supervision service. It may use another provider, outlive its parent turn and run on a remote runner.",
-                href: "/docs/parallel-agents/#full-child-agents-the-meta-harness",
-                page: "Parallel agents",
-            },
-        ],
-    },
-    {
-        label: "Work that runs without you",
-        about: "The three unattended shapes, and the two words that qualify them.",
-        terms: [
-            {
-                word: "Automation",
-                what: "A wake-up from outside the sandbox, such as a clock, webhook, message or workspace change, that starts a fresh run.",
-                href: "/docs/automations/#automation-workflow-or-loop",
-                page: "Automations, workflows & loops",
-            },
-            {
-                word: "Workflow",
-                what: "Several agents run in a set order, each handing on to the next. Authored once, run repeatedly.",
-                href: "/docs/automations/#automation-workflow-or-loop",
-                page: "Automations, workflows & loops",
-            },
-            {
-                word: "Loop",
-                what: "One agent kept going until its goal is actually met, rather than stopping after a single turn.",
-                href: "/docs/automations/#automation-workflow-or-loop",
-                page: "Automations, workflows & loops",
-            },
-            {
-                word: "Guard",
-                what: "A shell one-liner run in the workspace before a wake, which has to succeed for the run to proceed. It is how an automation stays quiet when there is nothing to do.",
-                href: "/docs/automations/",
-                page: "Automations, workflows & loops",
-            },
-            {
-                word: "Chore",
-                what: "An automation marked as maintenance of your own codebase, rather than a reaction to something outside it. The distinction is what lets the sandbox report what it keeps an eye on.",
-                href: "/docs/automations/",
-                page: "Automations, workflows & loops",
-            },
-        ],
-    },
-    {
-        label: "Reaching out, and letting in",
-        about: "How a sandbox gains tools, and how anything other than you gets in.",
-        terms: [
-            {
-                word: "Capability",
-                what: "One connected outside system or tool, added in a click: the credential is stored in your sandbox, the environment variables reach the agent's shell, and a cheatsheet teaches it to drive the thing.",
-                href: "/docs/capabilities/",
-                page: "Capabilities",
-            },
-            {
-                word: "Extension",
-                what: "Code that adds views, file renderers, commands, settings or whole capability cards to the product. A manifest declares it for the owner to approve before anything runs.",
-                href: "/docs/extensions/",
-                page: "Extensions",
-            },
-            {
-                word: "Overlay",
-                what: "The approved list of extra things baked into your sandbox's image: a package, a language toolchain, an SDK. Changing it needs a rebuild you approve, because changing what the container contains is your call and not an extension's.",
-                href: "/docs/docker/",
-                page: "Docker setup",
-            },
-            {
-                word: "Control token",
-                what: "The credential a program presents instead of signing in: a CI job, a script, an editor bridge. Minted with a fixed scope, shown once, revocable one at a time.",
-                href: "/api/auth/",
-                page: "Authorising a call",
+                word: "Job, model ladder",
+                id: "job",
+                href: "/docs/models/",
+                what: "Each task the sandbox runs (commit messages, titles, fixes) sits on a rung, an ordered list of models, on <strong>Sandbox ▸ Agent ▸ Jobs</strong>.",
             },
             {
                 word: "Role",
-                what: "What an invited person may do in your sandbox: maintainer, collaborator or viewer. The daemon enforces it on every route, so it is not a matter of which buttons the screen shows.",
-                href: "/docs/access/",
-                page: "Access & sharing",
+                href: "/docs/roles/",
+                what: "The kind of work a conversation does: the accounts it speaks through, its starting folder, model, system prompt and skills.",
+            },
+            {
+                word: "Tool shelf",
+                href: "/docs/roles/#access",
+                what: "A group of tools, such as Files, Commands or Web, that access switches on or off as one. A withheld shelf is not in the turn at all.",
+            },
+            {
+                word: "Runs as",
+                href: "/docs/models/",
+                what: "How much of intentic's instructions and tools a role's model gets: <strong>Auto</strong>, <strong>Full</strong>, <strong>Standard</strong> or <strong>Lean</strong>.",
+            },
+            {
+                word: "Skill",
+                href: "/docs/roles/",
+                what: "Instructions for one kind of task, read when a task calls for them. Roles and connections bring their own.",
             },
         ],
     },
+    {
+        label: "Connections",
+        terms: [
+            {
+                word: "Connection, capability",
+                id: "connection",
+                href: "/docs/capabilities/",
+                what: "Something outside the sandbox its agents may use, such as an account, your computer or an MCP server. The code says capability.",
+            },
+            {
+                word: "Secret",
+                href: "/docs/capabilities/",
+                what: "A stored credential. Agents see only <code>{{secret:name}}</code>, filled in as a command runs, for the hosts on its list.",
+            },
+            {
+                word: "Host list, Goes to",
+                id: "host-list",
+                href: "/docs/capabilities/",
+                what: "The hosts a secret is sent to without asking, shown as <strong>Goes to</strong> on its row.",
+            },
+            {
+                word: "Keyring",
+                href: "/docs/capabilities/",
+                what: "intentic's password vault on one of your computers. A secret kept there never sits in the sandbox, which holds only its name.",
+            },
+            {
+                word: "Your computers",
+                id: "device",
+                href: "/docs/your-machine/",
+                what: "A computer of yours that agents may run commands and apps on, within the switches on its card.",
+            },
+            {
+                word: "Your browser",
+                href: "/docs/your-browser/",
+                what: "Your own signed-in browser, which agents use through intentic's extension on the sites you allow.",
+            },
+            {
+                word: "Contact",
+                href: "/docs/between-sandboxes/",
+                what: "Another sandbox this one sends messages, files and tasks to, each with a thread under <strong>Messages</strong>.",
+            },
+            {
+                word: "Extension",
+                href: "/docs/extensions/",
+                what: "Adds views, tools, connectors and jobs, pinned to one commit once you approve what it may touch. A Claude plugin is one kind.",
+            },
+        ],
+    },
+    {
+        label: "Automations",
+        terms: [
+            {
+                word: "Automation",
+                href: "/docs/automations/",
+                what: "Work that starts by itself, said as <strong>When</strong> it starts, what it <strong>Runs</strong> and how long it <strong>Lasts</strong>.",
+            },
+            {
+                word: "Watch",
+                href: "/docs/automations/",
+                what: "A check a conversation arms on itself, waking it when the check passes. A day at most.",
+            },
+            { word: "Loop", href: "/docs/automations/", what: "One conversation run round after round until its goal is met or a ceiling stops it." },
+            {
+                word: "Workflow",
+                href: "/docs/automations/",
+                what: "A chain of steps, each run by an agent in turn, designed in the Workflows extension.",
+            },
+            {
+                word: "Guard",
+                href: "/docs/automations/",
+                what: "A command an automation runs first, with no model. Nothing wakes unless it succeeds.",
+            },
+            {
+                word: "Chore",
+                href: "/docs/automations/",
+                what: "An automation marked as maintenance of your own code, rather than a reaction to the outside world.",
+            },
+            {
+                word: "Remote runner",
+                href: "/docs/remote-runners/",
+                what: "Another computer of yours running a conversation's turns. The parent sandbox keeps its transcript, branch, review and land.",
+            },
+            {
+                word: "Fleet",
+                href: "/docs/fleet/",
+                what: "The sandboxes one sandbox's agent creates for you, each on a card you approve, from <code>sandbox.toml</code> definitions.",
+            },
+            {
+                word: "Autonomous employee",
+                href: "/docs/autonomous-employees/",
+                what: "A sandbox that does one job alone, with its own tools, systems and context. Several make a team.",
+            },
+        ],
+    },
+    {
+        label: "Guardrails & access",
+        terms: [
+            {
+                word: "Guardrails",
+                href: "/docs/guardrails/",
+                what: "What decides which steps an agent takes alone and which wait for a person. People set them; agents read them with <code>guardrails</code>.",
+            },
+            {
+                word: "Comfort, Secure",
+                id: "comfort",
+                href: "/docs/guardrails/",
+                what: "The two postures. Comfort, where every sandbox starts, lets agents work without stopping. Secure makes each guarded step ask first.",
+            },
+            {
+                word: "Allow, Queue, Ask, Never",
+                id: "allow",
+                href: "/docs/guardrails/",
+                what: "A guarded step's answers: it runs; it waits on Asks while the agent carries on; a card stops the agent; it is refused.",
+            },
+            {
+                word: "Asks",
+                href: "/docs/guardrails/",
+                what: "The page of everything waiting on a person: questions, plans, queued calls, posts.",
+            },
+            {
+                word: "Outside content",
+                href: "/docs/guardrails/#outside-content",
+                what: "A web page, an e-mail or a stranger's message a turn has read. After it, the riskiest steps queue even under Comfort.",
+            },
+            {
+                word: "Hard rule",
+                href: "/docs/guardrails/",
+                what: "Steps that always ask, whatever the posture, such as wiping a disk or deleting <code>/history</code>.",
+            },
+            {
+                word: "Safety judge",
+                href: "/docs/guardrails/",
+                what: "A model that reads flagged commands against your safety policy and asks you about the ones it doubts.",
+            },
+            {
+                word: "People & access",
+                id: "access",
+                href: "/docs/access/",
+                what: "Who else gets into a sandbox and what each may do. Only the owner adds people or changes their access.",
+            },
+            {
+                word: "Full access",
+                href: "/docs/access/",
+                what: "Managing a sandbox: landing work, settings and connections, and a terminal, which can get around every limit.",
+            },
+            {
+                word: "Daemon",
+                href: "/docs/architecture/",
+                what: "The program inside the sandbox that serves the API, checks who you are, runs agents and owns the files.",
+            },
+            {
+                word: "Platform",
+                href: "/docs/architecture/",
+                what: "The thin hub at intentic.dev for sign-in and your account. It relays no agent turns, except on the free trial.",
+            },
+            {
+                word: "Tunnel",
+                href: "/docs/architecture/",
+                what: "The outbound connection a sandbox dials, so a browser anywhere reaches it with no inbound port opened.",
+            },
+            {
+                word: "Privacy shield",
+                href: "/docs/data-protection/",
+                what: "Replaces personal data with tokens such as <code>⟦PERSON_3⟧</code> before a model provider reads it.",
+            },
+        ],
+    },
+    {
+        label: "Sandboxes",
+        terms: [
+            {
+                word: "Slug",
+                href: "/docs/docker/",
+                what: "The first label of your sandbox's address, <code>sandbox-&lt;id&gt;</code>, from which its Docker container, volume and network names are made.",
+            },
+            {
+                word: "Egress fence",
+                href: "/docs/docker/",
+                what: "An optional block, kept by <code>ic</code> on the machine, on the sandbox reaching your local network.",
+            },
+            {
+                word: "Environment",
+                href: "/docs/docker/",
+                what: "The packages, toolchains and SDKs added to the sandbox's image. An agent proposes one, you approve it, and a rebuild adds it.",
+            },
+            {
+                word: "Update",
+                href: "/docs/updates/",
+                what: "A newer release, from the <strong>Update</strong> card on Overview. Offered, not forced; your files survive every one.",
+            },
+            {
+                word: "Intentic OS",
+                href: "/docs/intentic-os/",
+                what: "An operating system that only hosts sandboxes, for a spare x86-64 PC. Installing it erases the PC's disk.",
+            },
+            {
+                word: "Sandbox definition",
+                href: "/docs/sandbox-definitions/",
+                what: "<code>sandbox.toml</code>: a sandbox's reproducible shape, such as its repositories and secret names, with no credentials or history.",
+            },
+            {
+                word: "Bundle",
+                href: "/docs/sandbox-definitions/",
+                what: "A private archive of a definition plus what cannot be rebuilt from one: transcripts, git data, checkpoints.",
+            },
+            {
+                word: "Move",
+                href: "/docs/move-sandbox/",
+                what: "<code>sandboxes move</code>: one sandbox, with its files, history and keys, to another of your computers.",
+            },
+        ],
+    },
+    {
+        label: "Build on intentic",
+        terms: [
+            {
+                word: "Manifest",
+                href: "/docs/build/manifest/",
+                what: "<code>intentic-extension.json</code>: what an extension adds and the permissions it asks for.",
+            },
+            {
+                word: "Host API",
+                href: "/docs/build/host/",
+                what: "The <code>IntenticApi</code> object an extension is handed: a typed daemon client, views, documents, commands, models.",
+            },
+            {
+                word: "Registry",
+                href: "/docs/build/publish/",
+                what: "A list of extensions, each listing pointing at one commit. One topic on your repository gets yours listed.",
+            },
+            { word: "Sandbox API", href: "/api/", what: "The HTTP API each sandbox's daemon serves, for programs that drive a sandbox." },
+            {
+                word: "Control token",
+                href: "/api/auth/",
+                what: "The credential a program presents instead of signing in: fixed scope, shown once, revoked one at a time.",
+            },
+            { word: "Network protocol", href: "/docs/network/", what: "Records your keys sign, of any kind, that anyone can hold and check." },
+        ],
+    },
 ];
+
+const rowId = (term: Term): string =>
+    term.id ??
+    term.word
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-+|-+$/g, "");
+
+const sceneText =
+    "Where the core words sit. A machine holds the sandbox. Inside the sandbox, the daemon serves two things: the conversations, each an agent " +
+    "whose turns work on its own branch, agent/<conversation-id>, and the workspace, /work, which holds your projects. Landing applies a " +
+    "conversation's work to the workspace. You reach the sandbox from the editor at app.intentic.dev, through a tunnel the sandbox dials out.";
 ---
 
 <DocsLayout
     pageId="glossary"
     heading="Glossary"
-    lead="These docs use a handful of words as though you already had them. Here is each one in a sentence, with the page that explains it properly. Grouped by family rather than alphabetically: someone who just looked up worktree usually wants land next."
+    lead="Every intentic word in one line, with the page that explains it. Grouped by the docs' shelves, in their order."
 >
+    <Fragment slot="gist">
+        <li><strong>Sandbox.</strong> One container on a machine you pick, serving one workspace and its agents.</li>
+        <li><strong>Agent.</strong> A conversation working on its own branch, <code>agent/&lt;conversation-id&gt;</code>.</li>
+        <li><strong>Land.</strong> Apply an agent's work to your workspace as uncommitted changes. Committing is yours.</li>
+        <li><strong>Connection.</strong> Something outside the sandbox its agents may use, such as an account or a computer.</li>
+        <li><strong>Guardrails.</strong> What decides which steps wait for a person: Comfort or Secure.</li>
+    </Fragment>
+
+    <DocsFigure name="Where the core words sit" text={sceneText} class="gl-figure">
+        <div class="gl-scene" aria-hidden="true">
+            <FigureNode glyph="browser" title="Editor" label="app.intentic.dev" class="gl-editor" />
+            <div class="wire-run">
+                <FigureWire axis="y" />
+                <span class="wire-words">through the tunnel the sandbox dials out</span>
+            </div>
+            <FigureGroup ground="zone" glyph="server" title="Machine" detail="cloud, your computer, your server, Intentic OS">
+                <FigureGroup ground="wall" glyph="sandbox" title="Sandbox" name="daemon">
+                    <div class="gl-pair">
+                        <FigureGroup ground="lane" glyph="agents" title="Conversations" name="agent/<conversation-id>">
+                            <ul class="bare gl-boxes">
+                                <li><FigureBox>Turn</FigureBox></li>
+                                <li><FigureBox>Turn</FigureBox></li>
+                                <li><FigureBox>Subagent</FigureBox></li>
+                            </ul>
+                        </FigureGroup>
+                        <div class="gl-land">
+                            <FigureWire axis="x" tone="lit" class="gl-across" />
+                            <FigureWire axis="y" tone="lit" class="gl-down" />
+                            <FigureBox tone="lit">Land</FigureBox>
+                        </div>
+                        <FigureGroup ground="lane" glyph="folder" title="Workspace" name="/work" lit>
+                            <ul class="bare gl-boxes">
+                                <li><FigureBox>Project</FigureBox></li>
+                                <li><FigureBox>Project</FigureBox></li>
+                            </ul>
+                        </FigureGroup>
+                    </div>
+                </FigureGroup>
+            </FigureGroup>
+        </div>
+    </DocsFigure>
+
     {
-        families.map((family) => (
+        shelves.map((shelf) => (
             <Fragment>
-                <h2>{family.label}</h2>
-                <p>{family.about}</p>
+                <h2>{shelf.label}</h2>
                 <table>
                     <thead>
                         <tr><th>Word</th><th>What it means</th></tr>
                     </thead>
                     <tbody>
-                        {family.terms.map((term) => (
-                            <tr>
-                                <td><strong>{term.word}</strong></td>
-                                <td>
-                                    {term.what}
-                                    {term.href && (
-                                        <Fragment>
-                                            {" "}
-                                            <a href={term.href}>{term.page}</a>
-                                        </Fragment>
-                                    )}
-                                </td>
+                        {shelf.terms.map((term) => (
+                            <tr id={rowId(term)}>
+                                <td><a href={term.href}>{term.word}</a></td>
+                                <td set:html={term.what} />
                             </tr>
                         ))}
                     </tbody>
@@ -275,4 +473,78 @@ const families: Family[] = [
             </Fragment>
         ))
     }
+
+    <DocsRelated
+        links={[
+            { href: "/docs/", title: "How intentic works", why: "the same parts drawn as one map." },
+            { href: "/docs/quickstart/", title: "Quickstart", why: "a sandbox up and a first change landed." },
+            { href: "/docs/review/", title: "Review & land", why: "the words for finished work, and what each press does." },
+        ]}
+    />
 </DocsLayout>
+
+<style>
+    .gl-figure {
+        margin-block: 1.25rem 1.5rem;
+    }
+    .gl-scene {
+        display: flex;
+        flex-direction: column;
+    }
+    .gl-scene > :global(.gl-editor) {
+        align-self: flex-start;
+        min-width: 14rem;
+    }
+    /* Conversations, the land between them, the workspace: across while wide, stacked below 34rem. */
+    .gl-pair {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+        align-items: center;
+        gap: 0.5rem;
+    }
+    .gl-land {
+        display: flex;
+        align-items: center;
+        gap: 0.35rem;
+    }
+    .gl-figure :global(.gl-across) {
+        --wire-length: 1.5rem;
+    }
+    .gl-figure :global(.gl-down) {
+        display: none;
+    }
+    .gl-boxes {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.35rem;
+    }
+    @container figure-flow (max-width: 34rem) {
+        .gl-pair {
+            grid-template-columns: minmax(0, 1fr);
+        }
+        .gl-land {
+            justify-self: start;
+            padding-inline-start: 1rem;
+        }
+        .gl-figure :global(.gl-across) {
+            display: none;
+        }
+        .gl-figure :global(.gl-down) {
+            --wire-length: 1.25rem;
+            display: block;
+        }
+    }
+    /* The word column: wide enough for "Allow, Queue, Ask, Never" on two lines, never squeezing the meaning. */
+    :global(.docs-body) table:not([class]) td:first-child {
+        width: 35%;
+        font-weight: var(--font-weight-medium);
+    }
+    @media (min-width: 40rem) {
+        :global(.docs-body) table:not([class]) td:first-child {
+            width: 11rem;
+        }
+    }
+    :global(.docs-body) table:not([class]) tr {
+        scroll-margin-top: 5rem;
+    }
+</style>

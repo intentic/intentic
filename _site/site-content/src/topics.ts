@@ -37,7 +37,7 @@ export const topics: Topic[] = [
     { docs: "access", api: ["accessProfiles", "areas", "share", "shareLinks", "seal"] },
     { docs: "data-protection", api: ["compliance", "audit"] },
     { docs: "move-sandbox", api: ["sandboxMoves", "sandboxBackups"] },
-    { docs: "big-picture", api: ["roles"] },
+    { docs: "roles", api: ["roles"] },
 ];
 
 // A typo here would silently drop a link, so every name is checked against the trees at build.

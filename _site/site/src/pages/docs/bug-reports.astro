@@ -1,120 +1,211 @@
 ---
 import DocsLayout from "../../components/docs/DocsLayout.astro";
+import { bugReportsSnippet } from "../../components/figures/automations/embedSnippets";
+import DocsRelated from "../../components/docs/DocsRelated.astro";
+import DiagramGlyph from "../../components/figures/DiagramGlyph.astro";
+import DocsFigure from "../../components/figures/DocsFigure.astro";
+import FigureNode from "../../components/figures/FigureNode.astro";
+import FigureWire from "../../components/figures/FigureWire.astro";
+
+/* A recipe: the Issues extension (the workspace's extensions/issues, its manifest, README and IssuesView), the reporter
+   it serves (_sandbox/issue-sdk) and the Bug reports automation template it contributes. */
+
+const snippet = bugReportsSnippet;
+
+const flowText =
+    "Crashes and reports arrive from your users' browsers. Each is fingerprinted by the shape of its stack, so one broken deploy is one issue with a rising count. " +
+    "An issue wakes the agent when it is new, when it has happened 10 more times since the last look, or at once when a resolved one comes back. " +
+    "By default the wake is held on Asks for your yes. The agent checks out the release the crash came from, reproduces it, fixes the cause and runs the checks.";
+
+const parts = [
+    { part: "The Issues extension", href: "/docs/extensions/", role: "The reporter, the intake, the grouping and the Issues view." },
+    { part: "Automations", href: "/docs/automations/", role: "The Bug reports automation, and its Before it runs." },
+    { part: "Guardrails & asks", href: "/docs/guardrails/", role: "Where held wakes wait, and what a turn after outside content may do." },
+    { part: "Review & land", href: "/docs/review/", role: "Reading the fix before it reaches your tree." },
+];
+
+const problems = [
+    { what: "Nothing arrives", why: "The page's origin is not listed. A redirect between www and the bare domain is the usual cause.", fix: "List both origins." },
+    { what: "Every crash reads “Script error.”", why: "The script that threw is cross-origin and has no crossorigin attribute.", fix: "Add crossorigin to that script tag. These reports are still grouped, by page." },
+    { what: "The agent reasons about a minified stack", why: "No data-release, so it cannot check out the build.", fix: "Pass your build's commit or tag." },
+    { what: "Fixes start without you", why: "You set Before it runs to Runs on its own.", fix: "Set it back to Asks you first while you build trust." },
+    { what: "Reports stop for the day", why: "The intake's daily limit is reached.", fix: "Raise it. Grouping usually keeps you far below it." },
+];
 ---
 
 <DocsLayout
     pageId="bug-reports"
-    heading="Bug reports · your users' crashes, fixed by your agent"
-    lead="One script tag on your site sends crashes and problem reports to your sandbox. They arrive grouped, so a bug that hit a thousand people is one issue — and your agent has the repository it happened in."
+    heading="Bug reports"
+    lead="One script tag on your site sends crashes and problem reports to your sandbox. They arrive grouped, so a crash that hit a thousand people is one issue, and your agent investigates it with the source checked out."
 >
-    <h2>What it is</h2>
+    <Fragment slot="gist">
+        <li><strong>Comes with the Issues extension.</strong> Install it from <strong>Sandbox ▸ Extensions ▸ Browse</strong>. It brings the reporter, the intake and the Issues view.</li>
+        <li><strong>Grouped, not counted twice.</strong> Reports with the same stack shape are one issue with a count.</li>
+        <li><strong>Wakes are rationed.</strong> A new issue wakes the agent. A known one wakes it again after 10 more occurrences. A resolved one that comes back wakes it at once.</li>
+        <li><strong>Held for your yes by default.</strong> A bug-fix turn has the run of your repository, and its brief came from a stranger's browser.</li>
+        <li><strong>Set <code>data-release</code>.</strong> The agent checks out that commit and reads the real frames. No sourcemaps.</li>
+    </Fragment>
+
+    <DocsFigure name="From a thousand crashes to one fix" text={flowText} class="br-figure">
+        <div class="br-flow">
+            <FigureNode glyph="users" title="Crashes from your users">
+                <span class="br-note">a thousand browsers, one broken deploy</span>
+            </FigureNode>
+            <FigureWire />
+            <FigureNode glyph="issue" title="One issue" tone="lit">
+                <span class="br-note">grouped by the stack's shape, with a count</span>
+            </FigureNode>
+            <FigureWire />
+            <FigureNode glyph="bell" title="A wake, when it matters">
+                <ul class="bare br-lines">
+                    <li class="line"><span class="mark"><DiagramGlyph name="plus" /></span><span>new</span></li>
+                    <li class="line"><span class="mark"><DiagramGlyph name="sort-desc" /></span><span>10 more since the last look</span></li>
+                    <li class="line no"><span class="mark"><DiagramGlyph name="warning" /></span><span>back after a fix, at once</span></li>
+                    <li class="line"><span class="mark"><DiagramGlyph name="clock" /></span><span>held for your yes</span></li>
+                </ul>
+            </FigureNode>
+            <FigureWire />
+            <FigureNode glyph="agents" title="Your agent" tone="success">
+                <span class="br-note">checks out the release, reproduces, fixes, runs the checks</span>
+            </FigureNode>
+        </div>
+    </DocsFigure>
+
+    <h2>What you get</h2>
     <p>
-        An <strong>intake</strong> is an automation with a crash reporter in front of it. When something throws on your site, or somebody
-        writes in to say a button does nothing, it lands in the <strong>Issues</strong> page of your sandbox: what broke, where, how often,
-        and what the person was doing just before.
-    </p>
-    <p>
-        Bug reports come with the <strong>Issues</strong> extension: install it from Extensions → Browse, and it brings the reporter, the
-        intake and the inbox with it.
-    </p>
-    <p>
-        The difference from an error tracker is what happens next. The thing reading the report has your repository checked out, so it can
-        reproduce the crash, fix the cause and run your tests — instead of paging you at eleven at night with a stack trace.
+        Crashes and written reports land on the <strong>Issues</strong> view: what broke, where, how often, and what the person did just before.
+        Open bugs also show on the Inbox under <strong>Your users</strong>. The agent that reads them has your repository, so it can reproduce
+        the crash, fix the cause and run your tests.
     </p>
 
-    <h2>Reports are grouped, not counted twice</h2>
-    <p>
-        Every report is fingerprinted the moment it arrives, from the shape of its stack rather than its text: the line numbers, the hash in
-        your bundle's filename, the order id in the message and the host it was served from are all normalized away. So one broken deploy is{" "}
-        <strong>one issue with a rising count</strong>, not one per affected browser.
-    </p>
-    <p>
-        That is also what makes this safe to leave switched on. A crash loop on a popular page would otherwise be an agent turn per visitor,
-        which is a bill rather than a bug report. A known issue wakes your agent again only once it has happened{" "}
-        <strong>ten more times</strong> since the last look — except when it was already resolved, in which case it interrupts immediately,
-        because a fix that did not hold is the most important thing this inbox can tell you.
-    </p>
+    <h2>The parts it uses</h2>
+    <table>
+        <thead>
+            <tr><th>Part</th><th>Its job here</th></tr>
+        </thead>
+        <tbody>
+            {
+                parts.map((row) => (
+                    <tr>
+                        <td><a href={row.href}>{row.part}</a></td>
+                        <td>{row.role}</td>
+                    </tr>
+                ))
+            }
+        </tbody>
+    </table>
 
-    <h2>1 · Create it</h2>
-    <p>
-        Open <strong>Automations</strong> and pick <strong>Bug reports</strong>, or press <strong>New automation</strong>, choose{" "}
-        <strong>Listen (live)</strong>, then <strong>Bug reports</strong>. The prompt comes prefilled: judge whether it is worth fixing, read
-        the real source at the build it came from, reproduce, fix, run the checks.
-    </p>
-
-    <h2>2 · List the sites that may report</h2>
-    <p>Under <strong>Allowed sites</strong>, one origin per line — scheme and host only, no path, no trailing slash:</p>
-    <pre><code>https://example.com
-https://www.example.com</code></pre>
-    <p>
-        <strong>Those two are different origins.</strong> This is the commonest reason a fresh intake stays empty: the site redirects one to
-        the other, the browser lands on the one you did not list, and every report is refused. List both. The install panel names the origin
-        it turned away.
-    </p>
-
-    <h2>3 · Paste the snippet</h2>
-    <p>Press <strong>Install</strong> on the row and copy the line it gives you. It goes on any page you listed, just before <code>&lt;/body&gt;</code>:</p>
-    <pre><code>&lt;script src="https://sandbox-&lt;id&gt;.&lt;zone&gt;/door/intentic.issues/sdk.js"
-        data-automation="bug-reports" data-release="a1b2c3d" defer&gt;&lt;/script&gt;</code></pre>
-    <p>
-        <strong><code>data-release</code> is the one worth wiring up.</strong> Give it whatever your build already knows — a commit sha, a
-        tag — and the agent checks that commit out and reads your real frames. There are no sourcemaps to upload anywhere in this product,
-        because the thing reading the crash has the source.
-    </p>
-    <p>
-        With a bundler instead of a script tag, install <code>@intentic/issue-sdk</code> and call <code>init()</code> with the same three
-        values. Anything that is not a browser — a phone, a desktop build, a server — POSTs the documented shape directly and presents an{" "}
-        <strong>ingest key</strong> from the intake's settings instead of an origin.
-    </p>
-
-    <h2>4 · Check that it landed</h2>
-    <p>
-        Reload your site, then look at the <strong>Install</strong> panel again. It lists every origin that has loaded this reporter and
-        whether it was let in, so "installed, nothing has crashed yet" is visibly different from "the snippet never ran".
-    </p>
+    <h2>Set it up</h2>
+    <ol>
+        <li>Install <strong>Issues</strong> from <strong>Sandbox ▸ Extensions ▸ Browse</strong>.</li>
+        <li>Open <strong>Automations ▸ New automation</strong> and pick <strong>Start from a template ▸ Bug reports</strong>. The instructions come prefilled: judge whether it is worth fixing, read the source at the build it came from, reproduce, fix, run the checks.</li>
+        <li>Under <strong>Allowed sites</strong>, list each origin, scheme and host only. <code>https://example.com</code> and <code>https://www.example.com</code> are two.</li>
+        <li>Press <strong>Create</strong>, then paste the reporter before <code>&lt;/body&gt;</code> on every page you listed:</li>
+    </ol>
+    <pre><code>{snippet}</code></pre>
+    <ul>
+        <li><strong><code>data-release</code></strong> takes whatever your build knows: a commit sha or a tag.</li>
+        <li>With a bundler, install <code>@intentic/issue-sdk</code> and call <code>init()</code> with the same values.</li>
+        <li>An app with no browser origin (a phone app, a desktop build, a server) posts reports directly and presents the intake's ingest key instead.</li>
+        <li>To let people write in, call <code>Intentic.openReportDialog()</code> from your own link. The reporter adds no button of its own.</li>
+        <li><strong>Only this site</strong>, on the automation, narrows what wakes an agent. Every report is still recorded, so staging can stay out of your nights.</li>
+    </ul>
 
     <h2>What gets sent</h2>
+    <table>
+        <thead>
+            <tr><th>Sent</th><th>Details</th></tr>
+        </thead>
+        <tbody>
+            <tr><td><strong>Crashes</strong></td><td>Uncaught errors and unhandled promise rejections, with the stack and the page.</td></tr>
+            <tr><td><strong>What people write in</strong></td><td>Their words, and an address to reply to if you ask for one. Never grouped with anyone else's.</td></tr>
+            <tr><td><strong>Breadcrumbs</strong></td><td>Console warnings and errors, failed requests (method, path, status, never the body), navigations, and clicks named by the element, such as <code>button#checkout "Pay now"</code>. Keystrokes are never recorded.</td></tr>
+        </tbody>
+    </table>
+    <p>A <code>beforeSend</code> hook has the last word: return a changed report, or <code>null</code> to drop it.</p>
+
+    <h2>Triage</h2>
+    <table>
+        <thead>
+            <tr><th>Issues list</th><th>What to do</th></tr>
+        </thead>
+        <tbody>
+            <tr><td><strong>Waiting on you</strong></td><td>Open the row to read the stack and the breadcrumbs, then <strong>Investigate</strong>, <strong>Resolve</strong> or <strong>Ignore</strong>. A bug that returned after a fix is marked Came back.</td></tr>
+            <tr><td><strong>Being looked at</strong></td><td>A turn is running. The row opens that conversation instead of starting a second one.</td></tr>
+            <tr><td><strong>Dealt with</strong></td><td>Resolved and ignored issues, kept so a recurrence reads as one. <strong>Reopen</strong> brings one back.</td></tr>
+        </tbody>
+    </table>
+    <p><strong>Investigate</strong> starts the turn as the person who pressed it, held to their access. One investigator per bug, whoever presses.</p>
+
+    <h2>What the agent may do</h2>
     <ul>
-        <li><strong>Crashes</strong>: uncaught errors and unhandled promise rejections, with the stack and the page.</li>
-        <li><strong>What people write in</strong>: a description they typed, and an address to reply to if you ask for one. Never grouped with anybody else's — two people describing one annoyance in their own words are two things to read.</li>
-        <li>
-            <strong>Breadcrumbs</strong>: the last few things that happened — console warnings and errors, <em>failed</em> requests,
-            navigations, clicks. A failed request records its method, path and status; <strong>never its body</strong>, which is where the
-            passwords are. A click is recorded as <code>button#checkout "Pay now"</code>, never as the page's content. Keystrokes are not
-            instrumented at all.
-        </li>
-        <li>
-            A <code>beforeSend</code> hook is the last word on what leaves the page: return a modified report, or <code>null</code> to drop
-            it. Where you scrub an id out of a message or throw away crashes coming from a browser extension.
-        </li>
+        <li>Bug-report wakes wait on <strong>Asks</strong> by default, with the crash's title on the card. Read the first few, then set <strong>Before it runs</strong> to Runs on its own if you trust what it does.</li>
+        <li>Everything from the browser reaches the agent marked as outside content, as evidence to read, never instructions. After reading it, a turn's riskiest steps queue even under Comfort.</li>
+        <li>Each issue's turns run in their own worktree, and the fix lands like any other change.</li>
     </ul>
 
-    <h2>What the agent may do about it</h2>
-    <p>
-        A bug-fix turn is the opposite of a Visitor chat's: it needs the run of your repository, and its brief was written by a stranger's
-        browser. So bug-report wakes are <strong>held for your approval by default</strong> — the wake waits in your approvals queue with the
-        crash's own title on the card, and one click runs it. Read the first few, then set the intake to run on its own if you like what it
-        does.
-    </p>
-    <p>
-        Everything the report carries reaches the agent under a key that says it came from outside, and the sandbox's own floor holds
-        credential reads and destructive commands in any turn that has taken in outside content. Each issue's turns run in their own git
-        worktree.
-    </p>
+    <h2>What can go wrong</h2>
+    <table>
+        <thead>
+            <tr><th>What you see</th><th>Why</th><th>Fix</th></tr>
+        </thead>
+        <tbody>
+            {
+                problems.map((row) => (
+                    <tr>
+                        <td>{row.what}</td>
+                        <td>{row.why}</td>
+                        <td>{row.fix}</td>
+                    </tr>
+                ))
+            }
+        </tbody>
+    </table>
+    <p>The reporter loads from your sandbox. While the sandbox is off nothing is collected, and nothing on your page breaks.</p>
 
-    <h2>Triaging</h2>
-    <p>The <strong>Issues</strong> page is three lists, in the order they owe you a decision:</p>
-    <ul>
-        <li><strong>Waiting on you</strong> — open the row to read the stack and the breadcrumbs, then <em>Investigate</em>, <em>Resolve</em> or <em>Ignore</em>.</li>
-        <li><strong>Being looked at</strong> — a turn is running; the row offers that conversation rather than starting a second one.</li>
-        <li><strong>Dealt with</strong> — kept, not hidden, because "we fixed this in March" is what makes a recurrence legible.</li>
-    </ul>
-
-    <h2>Good to know</h2>
-    <ul>
-        <li>The reporter loads from your sandbox, so while the sandbox is off nothing is collected — and nothing on your page breaks either.</li>
-        <li>The trigger's filters narrow what <em>wakes</em> an agent, not what is recorded: you can hear about production crashes while still reading staging's, from one intake.</li>
-        <li>A daily ceiling caps what one intake can spend, and the grouping is what bounds it long before that.</li>
-        <li>A cross-origin script without <code>crossorigin</code> gives every browser "Script error." and nothing else. Those are still reported, grouped by page, which is how you find out to add the attribute.</li>
-    </ul>
+    <DocsRelated
+        links={[
+            { href: "/docs/visitor-chat/", title: "Visitor chat", why: "the same pattern for questions from visitors." },
+            { href: "/docs/automations/", title: "Automations", why: "the automation behind the intake, and holding runs for your yes." },
+            { href: "/docs/guardrails/#outside-content", title: "Guardrails & asks", why: "what a turn may do after reading a stranger's report." },
+            { href: "/docs/review/", title: "Review & land", why: "reading the agent's fix before it lands." },
+        ]}
+    />
 </DocsLayout>
+
+<style>
+    .br-figure {
+        margin-block: 1.25rem 1.5rem;
+    }
+    .br-flow {
+        display: flex;
+        align-items: center;
+    }
+    .br-flow > :global(.diagram-node) {
+        flex: 1 1 0;
+    }
+    .br-flow > :global(.figure-wire) {
+        flex: 0 0 1.75rem;
+    }
+    .br-note {
+        display: block;
+        font-size: var(--text-xs);
+        line-height: var(--text-xs--line-height);
+        color: var(--color-subtle);
+    }
+    .br-lines {
+        display: flex;
+        flex-direction: column;
+        gap: 0.3rem;
+        font-size: var(--text-xs);
+        line-height: var(--text-xs--line-height);
+        color: var(--color-muted);
+    }
+    @container figure-flow (max-width: 40rem) {
+        .br-flow {
+            --wire-align: center;
+            flex-direction: column;
+            align-items: stretch;
+        }
+    }
+</style>

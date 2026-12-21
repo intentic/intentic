@@ -1,6 +1,6 @@
 ---
-/* A COMPANY ON INTENTIC (docs/reference-architecture): the intentic app on top, then the sandboxes in three named rows
-   (the governance sandbox, one per role, one per team), each sandbox a wall holding what it does. One wire down to the
+/* A COMPANY ON INTENTIC (docs/autonomous-employees, #company): the intentic app on top, then the sandboxes in three named rows
+   (the oversight sandbox, one per role, one per team), each sandbox a wall holding what it does. One wire down to the
    shared services they all stand on, and the outputs the agents drive, which are the outcome. */
 import type { DiagramGlyphName } from "../../../lib/diagram-glyphs";
 import DocsFigure from "../DocsFigure.astro";
@@ -13,14 +13,14 @@ import SandboxMark from "../SandboxMark.astro";
 type Sandbox = { title: string; fns: string[] };
 type Named = { glyph: DiagramGlyphName; name: string };
 
-const app = { title: "intentic app", label: "one browser UI · every sandbox · watch and steer" };
+const app = { title: "intentic app", label: "every sandbox in one browser tab, to watch and steer" };
 const tiers = [
     {
-        name: "Human in the loop · how you supervise the fleet",
-        sandboxes: [{ title: "Agent Governance", fns: ["Human-in-the-loop review", "Sandbox rules", "AI oversight"] }],
+        name: "Oversight: where people supervise the rest",
+        sandboxes: [{ title: "Oversight", fns: ["Asks from every sandbox", "Guardrails for the others", "Spot checks on agents' work"] }],
     },
     {
-        name: "Role sandboxes · one per function",
+        name: "One sandbox per function",
         sandboxes: [
             { title: "Operations", fns: ["Strategy", "Products", "Finance summaries", "Legal constraints", "Priorities"] },
             { title: "Governance", fns: ["HR", "Legal", "Finance", "Contracts", "Payroll & approvals"] },
@@ -28,7 +28,7 @@ const tiers = [
         ],
     },
     {
-        name: "Team sandboxes · one per team, per product, per customer",
+        name: "One sandbox per team, product or customer",
         sandboxes: [
             { title: "Product Team A", fns: ["Development", "Dev testing", "QA", "Security"] },
             { title: "Product Team B", fns: ["Development", "QA"] },
@@ -36,7 +36,7 @@ const tiers = [
         ],
     },
 ] satisfies { name: string; sandboxes: Sandbox[] }[];
-const connects = "Each sandbox connects explicitly · scoped via capabilities & members, never an ambient bus";
+const connects = "Each sandbox reaches only the connections and people you give it";
 const shared = {
     title: "Shared services",
     services: [

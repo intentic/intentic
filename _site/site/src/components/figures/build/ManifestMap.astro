@@ -1,0 +1,193 @@
+---
+/* WHAT ONE MANIFEST DECLARES (/docs/build/manifest/): intentic-extension.json as a wall holding who the extension is, the
+   code it ships and how far it reaches into the daemon, and below them its contributions, grouped by where each lands.
+   Every name links down to its section. The groups are this page's, read off the schema's own descriptions
+   (_site/site/public/intentic-extension.schema.json, generated from _shared/extension-manifest). */
+import type { DiagramGlyphName } from "../../../lib/diagram-glyphs";
+import DocsFigure from "../DocsFigure.astro";
+import FigureGroup from "../FigureGroup.astro";
+
+interface Item {
+    name: string;
+    anchor: string;
+}
+
+const head: { title: string; glyph: DiagramGlyphName; items: Item[] }[] = [
+    {
+        title: "Who it is",
+        glyph: "user",
+        items: [
+            { name: "publisher", anchor: "top-level" },
+            { name: "name", anchor: "top-level" },
+            { name: "version", anchor: "top-level" },
+            { name: "engines", anchor: "top-level" },
+            { name: "category", anchor: "top-level" },
+            { name: "art · logo · icon", anchor: "top-level" },
+        ],
+    },
+    {
+        title: "Its code",
+        glyph: "code",
+        items: [
+            { name: "entry", anchor: "top-level" },
+            { name: "server", anchor: "backend" },
+        ],
+    },
+    {
+        title: "Its reach",
+        glyph: "key",
+        items: [{ name: "permissions", anchor: "permissions" }],
+    },
+];
+
+const groups: { title: string; glyph: DiagramGlyphName; items: Item[] }[] = [
+    {
+        title: "In the editor",
+        glyph: "screen",
+        items: [
+            { name: "views", anchor: "contributes-views" },
+            { name: "sideViews", anchor: "contributes-side-views" },
+            { name: "viewers", anchor: "contributes-viewers" },
+            { name: "documents", anchor: "contributes-documents" },
+            { name: "commands", anchor: "contributes-commands" },
+            { name: "settings", anchor: "contributes-settings" },
+            { name: "files", anchor: "contributes-files" },
+        ],
+    },
+    {
+        title: "For the agent",
+        glyph: "agents",
+        items: [
+            { name: "capabilities", anchor: "contributes-capabilities" },
+            { name: "tools", anchor: "contributes-agent-bin-and-tools" },
+            { name: "bin", anchor: "contributes-agent-bin-and-tools" },
+            { name: "agent", anchor: "contributes-agent-bin-and-tools" },
+            { name: "modelRoles", anchor: "contributes-model-roles" },
+        ],
+    },
+    {
+        title: "For automations",
+        glyph: "automations",
+        items: [
+            { name: "listener", anchor: "contributes-processes-and-contributes-listener" },
+            { name: "automationTemplates", anchor: "contributes-automation-templates" },
+            { name: "watchKinds", anchor: "contributes-watch-kinds" },
+            { name: "publicRoutes", anchor: "contributes-public-routes" },
+        ],
+    },
+    {
+        title: "In the sandbox",
+        glyph: "sandbox",
+        items: [
+            { name: "processes", anchor: "contributes-processes-and-contributes-listener" },
+            { name: "appSources", anchor: "contributes-app-sources" },
+            { name: "environment", anchor: "contributes-environment" },
+        ],
+    },
+];
+
+const say = (list: { title: string; items: Item[] }[]): string =>
+    list.map((group) => `${group.title}: ${group.items.map((item) => item.name).join(", ")}.`).join(" ");
+const text =
+    `intentic-extension.json, the manifest, holds three parts about the extension itself. ${say(head)} ` +
+    `Under contributes, what it adds, grouped by where each lands. ${say(groups)}`;
+---
+
+<DocsFigure name="What one manifest declares" text={text} class="mm">
+    <FigureGroup ground="wall" glyph="file" title="intentic-extension.json" detail="at the root of the checkout">
+        <div class="mm-head">
+            {
+                head.map((part) => (
+                    <FigureGroup ground="lane" glyph={part.glyph} title={part.title}>
+                        <ul class="bare mm-items">
+                            {part.items.map((item) => (
+                                <li>
+                                    <a class="mm-item" href={`#${item.anchor}`}>
+                                        <code>{item.name}</code>
+                                    </a>
+                                </li>
+                            ))}
+                        </ul>
+                    </FigureGroup>
+                ))
+            }
+        </div>
+        <FigureGroup ground="lane" glyph="plus" title="contributes" detail="what it adds, by where it lands" lit>
+            <div class="mm-groups">
+                {
+                    groups.map((group) => (
+                        <div class="mm-group">
+                            <p class="lane">{group.title}</p>
+                            <ul class="bare mm-items">
+                                {group.items.map((item) => (
+                                    <li>
+                                        <a class="mm-item" href={`#${item.anchor}`}>
+                                            <code>{item.name}</code>
+                                        </a>
+                                    </li>
+                                ))}
+                            </ul>
+                        </div>
+                    ))
+                }
+            </div>
+        </FigureGroup>
+    </FigureGroup>
+</DocsFigure>
+
+<style>
+    .mm {
+        margin-block: 1.25rem 1.5rem;
+    }
+    .mm-head {
+        display: grid;
+        grid-template-columns: 1.4fr 1fr 1fr;
+        gap: 0.5rem;
+    }
+    .mm-groups {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 0.75rem;
+    }
+    .mm-group {
+        display: flex;
+        min-width: 0;
+        flex-direction: column;
+        gap: 0.35rem;
+    }
+    .mm-items {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.3rem;
+    }
+    .mm-group .mm-items {
+        flex-direction: column;
+        align-items: flex-start;
+    }
+    /* A field name is a link down to its section: a quiet chip, the house link ink on hover. */
+    .mm-item {
+        display: inline-flex;
+        max-width: 100%;
+        border: 1px solid var(--color-line);
+        border-radius: var(--role-node-radius);
+        background: var(--role-node-fill);
+        padding: 0.1rem 0.4rem;
+        font-size: var(--text-xs);
+        line-height: var(--text-xs--line-height);
+        color: var(--color-content);
+        text-decoration: none;
+    }
+    .mm-item:hover,
+    .mm-item:focus-visible {
+        border-color: var(--role-node-rim-lit);
+        color: var(--role-node-active-ink);
+    }
+    @container figure-flow (max-width: 40rem) {
+        .mm-head {
+            grid-template-columns: minmax(0, 1fr);
+        }
+        .mm-groups {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+    }
+</style>

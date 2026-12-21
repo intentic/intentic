@@ -2,8 +2,13 @@
 import DocsCodeBlock from "../../../components/docs/DocsCodeBlock.astro";
 import DocsLayout from "../../../components/docs/DocsLayout.astro";
 import DocsRelated from "../../../components/docs/DocsRelated.astro";
+import HostHalves from "../../../components/figures/build/HostHalves.astro";
 
-/* The IntenticApi surface as a reference page. "Build an extension" is the tutorial, and it links here. */
+/* The extension API as a reference page, member by member. "Build an extension" is the tutorial, and it links here.
+   Source of truth: _shared/extension-api/src (api.ts, server.ts, server-reach.ts, apps.ts, session/*, share-links.ts,
+   model-rungs.ts, engines.ts, wire.ts, version.ts, surface.json, package.json exports) and
+   _editor/web/src/extension-host (hostModules.ts, apiImpl.ts, loader.ts, backendApi.ts). "Since" notes come from
+   version.ts (with its older entries in git history) and surface.json; a member with no note predates the record. */
 
 const activate = `import type { ExtensionContext, IntenticApi } from "@intentic/extension-api";
 import { bindHost } from "./host.js";
@@ -13,7 +18,7 @@ export const activate = (api: IntenticApi, context: ExtensionContext): void => {
 
     context.subscriptions.push(
         api.views.register({ /* … */ }),
-        api.commands.register(\`incidents.acknowledge\`, () => { /* … */ }),
+        api.commands.register("incidents.acknowledge", () => { /* … */ }),
     );
 };`;
 
@@ -21,104 +26,154 @@ const slot = `import { hostSlot } from "@intentic/extension-api";
 
 // One slot per extension, bound by activate() before anything renders. The shell publishes ONE copy of the
 // API module to every bundle, so a handle held at module scope would be a global the last extension to
-// activate silently takes over.
-export const { bindHost, host } = hostSlot(\`ext-incidents\`);`;
+// activate takes over.
+export const { bindHost, host } = hostSlot("ext-incidents");`;
+
+const query = `import { computed } from "vue";
+import { host } from "./host.js";
+
+const api = host();
+
+// Called where the component sets up. Keyed by its procedure, so it shares the shell's own cache entry and
+// every push the daemon makes for that read. Asked only while the sandbox answers.
+const log = api.sandbox.query({
+    queryKey: computed(() => api.sandbox.readKey("git.log", { repo: repo.value, limit: 300 })),
+    // A procedure, not a URL: the input and the answer are both checked when you build.
+    queryFn: () => api.sandbox.rpc.git.log({ repo: repo.value, limit: 300 }),
+});
+
+// log.loaded for the kit's <Await :of>, log.error in words, log.query.data for the answer.`;
+
+const badge = `// Module state, not view state: the badge is read while the view is closed.
+let openCount = 0;
+
+api.views.register({
+    id: "incidents",
+    label: "Incidents",
+    surface: "rail",
+    detect: (repos) => repos.filter((repo) => repo.tests).map((repo) => ({ key: repo.repo, title: repo.repo, repo: repo.repo })),
+    badge: () => (openCount > 0 ? { count: openCount, tone: "warning", tooltip: \`${"$"}{openCount} need triage\` } : undefined),
+    view: async () => (await import("./IncidentsView.vue")).default,
+});`;
 
 const operation = `import { operationKey } from "@intentic/extension-api";
 import { host } from "./host.js";
 
 // One run per repository: a second press while it runs is refused.
-const PUSH = operationKey<void>()((repo: string) => \`push/\${repo}\`);
+const PULL = operationKey<void>()((repo: string) => "pull/" + repo);
 
-export const push = (repo: string, branch: string) =>
-    host().operations.start(PUSH(repo), {
-        what: \`Pushing \${branch}\`,
-        done: () => \`Pushed \${branch}\`,
-        failed: \`The push of \${branch} failed\`,
-        task: () => host().sandbox.rpc.git.push({ repo, branch }).then(() => undefined),
+export const pull = (repo: string) =>
+    host().operations.start(PULL(repo), {
+        what: "Pulling " + repo,
+        done: () => "Pulled " + repo,
+        failed: "The pull of " + repo + " failed",
+        // rpc.git.pull answers when the pull has ended. (rpc.git.push answers as soon as a push starts:
+        // a task built on it would end, and raise its receipt, while the push still runs.)
+        task: () => host().sandbox.rpc.git.pull({ repo }).then(() => undefined),
     });
 
 // In the view: the run while it goes, and its failure until the view has shown it and closed.
-const view = host().operations.use(() => PUSH(repo.value));
+const view = host().operations.use(() => PULL(repo.value));
 // view.busy, view.failure, view.lines, view.progress`;
 
-const rpc = `import { useQuery } from "@tanstack/vue-query";
-import { computed } from "vue";
-import { host } from "./host.js";
+const server = `import type { ExtensionServerApi, ExtensionServerContext, ServerActivation } from "@intentic/extension-api";
 
-const api = host();
+export const activateServer = (api: ExtensionServerApi, context: ExtensionServerContext): ServerActivation => {
+    const refs = api.workspace.onDidChangeRefs((repos) => api.log("refs moved in " + repos.join(", ")));
 
-const query = useQuery({
-    // Scoped to the ACTIVE sandbox, so a switch can't serve you another box's data.
-    queryKey: computed(() => api.sandbox.key(\`incidents\`, \`log\`, repo.value)),
-    // A procedure, not a URL: the input shape and the answer's shape are both checked at build time.
-    queryFn: () => api.sandbox.rpc.git.log({ repo: repo.value, limit: 300 }),
-    // A sleeping sandbox produces no wall of errors.
-    enabled: computed(() => api.sandbox.reachable()),
-});`;
+    // A request to /x/<id>/status arrives as /status: the daemon strips the prefix.
+    api.routes.mount(async (request) => {
+        if (new URL(request.url).pathname !== "/status") {
+            return undefined; // not mine: the host answers 404
+        }
+        return Response.json({ extension: context.extensionId, caller: api.caller(request)?.kind });
+    });
 
-const badge = `// Module state, not view state: a badge you only see once you have already navigated to the view is
-// pointless, so the count has to keep working while the view is unmounted.
-let openCount = 0;
-
-api.views.register({
-    id: \`incidents\`,
-    label: \`Incidents\`,
-    surface: \`rail\`,
-    detect: (repos) => repos.filter((repo) => repo.tests).map((repo) => ({ key: repo.repo, title: repo.repo, repo: repo.repo })),
-    badge: () => (openCount > 0 ? { count: openCount, tone: \`warning\`, tooltip: \`${"$"}{openCount} need triage\` } : undefined),
-    view: async () => (await import(\`./IncidentsView.vue\`)).default,
-});`;
-
-const packages = [
-    {
-        name: `@intentic/extension-api`,
-        about: `The one you program against: the IntenticApi types, the detection facts, the diff payload, hostSlot, and the SSE reader.`,
-    },
-    {
-        name: `@intentic/extension-manifest`,
-        about: `The manifest schema and the route-permission rule, so your manifest is validated where you write it rather than at install.`,
-    },
-    {
-        name: `@intentic/sandbox-contract`,
-        about: `The daemon's own wire contract. What api.sandbox.rpc is typed against, and where every request and response shape is declared.`,
-    },
-    {
-        name: `@intentic/extension-ui`,
-        about: `The shell's own buttons, inputs, cards and icons. Resolved by the host at runtime; mark it external.`,
-    },
-];
+    return {
+        // With a deactivate, an update to this extension reloads it alone.
+        deactivate: () => refs.dispose(),
+        health: () => ({ state: "ok" }),
+    };
+};`;
 ---
 
 <DocsLayout
     pageId="build/host"
     heading="Host API"
-    lead="The same daemon, from inside the app. An extension's activate() is handed one IntenticApi object: the authenticated transport, the workspace facts, and every surface of the shell it may contribute to."
+    lead="What an extension's code is handed. Its browser half gets the IntenticApi object through activate(api, context); its backend gets the server API through activateServer(api, context)."
 >
-    <h2>How the API reaches your code</h2>
-    <p>
-        There is no ambient global and no client you construct. The API arrives as the argument to{" "}
-        <code>activate()</code>, everything you register comes back as a disposable, and every door to the daemon on it is gated by the
-        route allowlist in your manifest. If you are writing your first extension, start with{" "}
-        <a href="/docs/build/extension/">Build an extension</a>: this page is the reference it links back to.
-    </p>
+    <Fragment slot="gist">
+        <li>
+            <strong>Handed in, given back.</strong> The API arrives as the argument to <code>activate()</code>: no global, no client to build.
+            Every registration returns a disposable for <code>context.<wbr>subscriptions</code>.
+        </li>
+        <li>
+            <strong>Every door is declared.</strong> The UI's calls to the daemon are checked against <code>permissions.<wbr>sandbox</code>, the
+            backend's against <code>permissions.<wbr>daemon</code>. An undeclared route is refused.
+        </li>
+        <li>
+            <strong>Your backend through <code>api.<wbr>backend</code>.</strong> The UI reaches its own backend with{" "}
+            <code>api.<wbr>backend.<wbr>json("path")</code> and no permission. Never spell <code>/x/&lt;id&gt;</code>: the id is the install id.
+        </li>
+        <li>
+            <strong>Floor at the newest member.</strong> Set <code>engines.<wbr>intentic</code> to the version that added the newest member you
+            use. The current API is 2.88.0. Feature-detect the optional members.
+        </li>
+        <li>
+            <strong>Five modules come from the host.</strong> Mark <code>vue</code>, <code>@tanstack/<wbr>vue-query</code>,{" "}
+            <code>@intentic/<wbr>extension-api</code>, <code>@intentic/<wbr>extension-ui</code> and{" "}
+            <code>@intentic/<wbr>extension-manifest</code> external. Bundle <code>@intentic/<wbr>sandbox-contract</code>, importing only the bare
+            package and the <code>EXTENSION_WIRE</code> subpaths.
+        </li>
+    </Fragment>
+
+    <HostHalves />
 
     <h2>Getting the handle</h2>
     <DocsCodeBlock code={activate} lang="typescript" title="src/extension.ts" />
-    <p>
-        Views and composables that render later need the same handle, and passing it down through props is not what anyone wants to write.{" "}
-        <code>hostSlot()</code> gives your extension its own module-scoped accessor:
-    </p>
+    <p>Views and composables that render later need the same handle. <code>hostSlot()</code> gives your extension its own accessor:</p>
     <DocsCodeBlock code={slot} lang="typescript" title="src/host.ts" />
-    <p>
-        Push every registration onto <code>context.subscriptions</code>. They are disposed in reverse order when the extension is switched
-        off, which is what makes turning it off actually unwind it rather than leave tiles behind.
-    </p>
+    <table>
+        <thead>
+            <tr><th>Member</th><th>What it does</th></tr>
+        </thead>
+        <tbody>
+            <tr>
+                <td><code>activate(<wbr>api, context)</code></td>
+                <td>Your bundle's export, default or named. Called once the engines check passes. May return a promise.</td>
+            </tr>
+            <tr>
+                <td><code>deactivate?()</code></td>
+                <td>
+                    Declared in the module type, but the editor does not call it: switching an extension off disposes{" "}
+                    <code>context.<wbr>subscriptions</code>. Put teardown there.
+                </td>
+            </tr>
+            <tr>
+                <td><code>messages?: &#123; base, load(<wbr>locale) &#125;</code></td>
+                <td>
+                    Your own words. <code>base</code> is English, bundled; <code>load(<wbr>locale)</code> fetches one other language and is never
+                    called for English. The host loads the reader's language before <code>activate()</code> and files the words under{" "}
+                    <code>ext.&lt;extension id&gt;</code>, where <code>extensionT</code> from <code>@intentic/<wbr>extension-ui</code> reads
+                    them.
+                </td>
+            </tr>
+            <tr><td><code>context.<wbr>extensionId</code></td><td>Your install id.</td></tr>
+            <tr>
+                <td><code>context.<wbr>subscriptions</code></td>
+                <td>
+                    Push every registration here. They are disposed when the extension is switched off and when the active sandbox changes, so
+                    turning it off leaves no tiles behind.
+                </td>
+            </tr>
+        </tbody>
+    </table>
 
-    <h2>api.sandbox: talking to the daemon</h2>
+    <h2>api.sandbox: the daemon's routes</h2>
     <p>
-        Auth is injected host-side; an extension never sees a token. Reach is scoped: every door here is checked against your manifest's{" "}
-        <code>permissions.sandbox</code> allowlist, so a call to an undeclared method and path throws rather than reaching the whole daemon.
+        Auth is added by the host: an extension never sees a token. Every door here is checked against your manifest's{" "}
+        <code>permissions.<wbr>sandbox</code> on the method and path, and a call outside it throws. Your own <code>/x/&lt;id&gt;/</code>{" "}
+        namespace needs no entry; reach it with <code>api.<wbr>backend</code>.
     </p>
     <table>
         <thead>
@@ -128,99 +183,336 @@ const packages = [
             <tr>
                 <td><code>rpc</code></td>
                 <td>
-                    <strong>The door to reach for.</strong> The daemon's whole contract as a typed client, so a call names a procedure
-                    instead of building a URL: <code>rpc.git.log(&#123; repo, limit &#125;)</code> carries the declared input shape and
-                    answers the declared output shape, both checked when you build.
+                    <strong>The door to reach for.</strong> The daemon's contract as a typed client:{" "}
+                    <code>rpc.<wbr>git.<wbr>log(&#123; repo, limit &#125;)</code> names a procedure instead of a URL. Input and answer are
+                    checked when you build, and the answer is parsed by the procedure's output schema.
                 </td>
             </tr>
-            <tr><td><code>json&lt;T&gt;(path, init?)</code></td><td>A path-based call, parsed as JSON. The escaping, the query encoding and the shape of the answer are all yours to get right: prefer <code>rpc</code>.</td></tr>
-            <tr><td><code>request(path, init?)</code></td><td>The raw <code>Response</code>, for the byte routes and the streams.</td></tr>
-            <tr><td><code>key(...parts)</code></td><td>A cache key scoped to the active sandbox. The required prefix for every query key you write, so caches never bleed across a sandbox switch.</td></tr>
-            <tr><td><code>reachable()</code></td><td>Whether the sandbox is answering. Reactive inside a computed, so it drives a query's <code>enabled</code>.</td></tr>
-            <tr><td><code>origin()</code></td><td>The daemon's public origin, for building an externally shareable URL like a webhook endpoint. Not needed for the calls above.</td></tr>
+            <tr>
+                <td><code>query(<wbr>spec, aimedAt?)</code></td>
+                <td>
+                    A read from inside a component, made the way the shell makes its own: asked only while the sandbox answers, timed with the
+                    shell's reads, a failure said in words. <code>spec</code> takes <code>queryKey</code> (an array or a ref),{" "}
+                    <code>queryFn</code>, and optionally <code>select</code>, <code>enabled</code>, <code>staleTime</code>, <code>retry</code>,{" "}
+                    <code>refetchInterval</code>. Answers <code>&#123; query, error, loaded &#125;</code>: draw from <code>loaded</code> with the
+                    kit's <code>&lt;Await :of&gt;</code>. <code>aimedAt</code> reads another sandbox. Replaces <code>useQuery</code> with{" "}
+                    <code>enabled: computed(() =&gt; api.<wbr>sandbox.<wbr>reachable())</code>. Since 2.28.0.
+                </td>
+            </tr>
+            <tr>
+                <td><code>readKey(<wbr>procedure, input?)</code></td>
+                <td>
+                    The cache key of one contract read, exactly the host's own (<code>readKey("roles.<wbr>list")</code>), so you share the
+                    shell's entry and every push the daemon makes for it. The entry holds the procedure's whole answer: return <code>rpc</code>'s
+                    answer unchanged from <code>queryFn</code> and reshape with <code>select</code>. Since 2.27.0.
+                </td>
+            </tr>
+            <tr>
+                <td><code>key(...<wbr>parts)</code></td>
+                <td>
+                    A cache key scoped to the active sandbox, for what is not one contract read (a <code>json</code> route, a composite). Every
+                    query key you write starts with <code>readKey</code> or <code>key</code>, so caches never cross a sandbox switch.
+                </td>
+            </tr>
+            <tr>
+                <td><code>fetch&lt;T&gt;(<wbr>query)</code></td>
+                <td>
+                    A read through the host's cache from outside a component, such as a module-level badge timer. Callers of one key share a
+                    request. Gated as <code>json</code> is.
+                </td>
+            </tr>
+            <tr>
+                <td><code>request(<wbr>path, init?)</code></td>
+                <td>The raw <code>Response</code>, for what the contract does not carry: bytes, uploads, streams.</td>
+            </tr>
+            <tr>
+                <td><code>json&lt;T&gt;(<wbr>path, init?)</code></td>
+                <td>
+                    A path-based call, parsed as JSON. Escaping, query encoding and the answer's shape are yours to get right: prefer{" "}
+                    <code>rpc</code>.
+                </td>
+            </tr>
+            <tr><td><code>reachable()</code></td><td>Whether the active sandbox answers. Reactive inside a computed.</td></tr>
+            <tr>
+                <td><code>tier()</code></td>
+                <td>
+                    The signed-in person's tier: <code>owner</code>, <code>maintainer</code>, <code>writer</code>, <code>collaborator</code>,{" "}
+                    <code>viewer</code> or <code>guest</code>. Reactive. For affordances only: the daemon floors every route itself. Since
+                    2.43.0.
+                </td>
+            </tr>
+            <tr><td><code>role()</code></td><td>Deprecated: <code>tier()</code> under its old name, kept until 3.0.0.</td></tr>
+            <tr>
+                <td><code>origin()</code></td>
+                <td>
+                    The daemon's public tunnel origin, for a URL shared outside the app such as a webhook endpoint. <code>undefined</code> until
+                    the sandbox is registered.
+                </td>
+            </tr>
+            <tr>
+                <td><code>previewAddress(<wbr>url)</code></td>
+                <td>
+                    Where this browser should frame or open a preview, given the public address the daemon handed out (a forwarded port's{" "}
+                    <code>previewUrl</code>): its loopback twin when the app runs on the daemon's loopback lane, else the address as given. Never
+                    frame the public address directly. Since 2.15.0.
+                </td>
+            </tr>
         </tbody>
     </table>
-    <DocsCodeBlock code={rpc} lang="typescript" title="A typed read, cached correctly" />
+    <DocsCodeBlock code={query} lang="typescript" title="A typed read, cached with the shell's own" />
     <p>
-        You get the shell's own Vue and vue-query instances, so your components join the app's single query cache and re-theme with it. The
-        routes behind <code>rpc</code> are the ones on the <a href="/api/">Sandbox API</a> page.
+        You get the shell's own Vue and vue-query, so your components join the app's single query cache and re-theme with it. The routes behind{" "}
+        <code>rpc</code> are on the <a href="/api/">Sandbox API</a> page.
     </p>
 
-    <h2>api.workspace: repos, files and diffs</h2>
+    <h2>api.backend: your own backend</h2>
+    <p>
+        For an extension with a <code>server</code> bundle. Paths are relative to your namespace
+        (<code>api.<wbr>backend.<wbr>json("sessions")</code>) and the host adds <code>/x/&lt;id&gt;/</code>. The id is the install id, which is
+        not always <code>publisher.<wbr>name</code>, so never spell it yourself. No permission is needed: both halves come from the same approved
+        checkout. Since 2.20.0.
+    </p>
     <table>
         <thead>
             <tr><th>Member</th><th>What it does</th></tr>
         </thead>
         <tbody>
-            <tr><td><code>repos()</code>, <code>capabilities()</code></td><td>The detection facts: what each repo under /work contains, and which integrations the owner connected. Reactive.</td></tr>
-            <tr><td><code>onDidChange(listener)</code></td><td>Those facts changed.</td></tr>
-            <tr><td><code>onDidChangeRefs(listener)</code></td><td>A git ref moved in one of these repos: a commit, a branch, a checkout, a rebase. The one signal no file watcher can give you, and the one that matters for work the user did not do.</td></tr>
-            <tr><td><code>file(path)</code>, <code>readJson&lt;T&gt;(path)</code></td><td>Read a workspace file, or read it as a JSON object. Both answer <code>undefined</code> when it is absent: for <code>readJson</code>, also when it is truncated or hand-mangled, because one bad file must never blank the surface reading it.</td></tr>
-            <tr><td><code>write(path, body)</code></td><td>Create or replace a workspace file. Throws on failure, unlike the reads: a write that silently did nothing would lose what the caller was told was saved.</td></tr>
-            <tr><td><code>openDiff(payload)</code>, <code>fillDiff(payload)</code></td><td>Open a diff in the shell's editor tab strip, beside the files it is about. Open it <code>pending</code> and fill it later when the content is slow to compute.</td></tr>
+            <tr><td><code>request(<wbr>path, init?)</code></td><td>The raw <code>Response</code> from your backend.</td></tr>
+            <tr><td><code>json&lt;T&gt;(<wbr>path, init?)</code></td><td>The same, parsed as JSON.</td></tr>
+            <tr>
+                <td><code>available?</code></td>
+                <td>
+                    Whether the daemon's installed manifest declares a server, as the host heard it last. Read again at each access, so it
+                    follows a daemon rebuilt under an open view. <code>undefined</code> when unknown. Optional: absent on older hosts. Since
+                    2.56.0.
+                </td>
+            </tr>
+        </tbody>
+    </table>
+
+    <h2>api.workspace: repositories, files and diffs</h2>
+    <table>
+        <thead>
+            <tr><th>Member</th><th>What it does</th></tr>
+        </thead>
+        <tbody>
+            <tr>
+                <td><code>repos()</code></td>
+                <td>
+                    Detection facts for the open project's repositories, or every repository when no project is open: <code>repo</code>,{" "}
+                    <code>hasPanel</code>, <code>directoryUi</code>, <code>monorepo</code>, <code>tests</code>, <code>userStories</code>,{" "}
+                    <code>docs</code>. Reactive.
+                </td>
+            </tr>
+            <tr>
+                <td><code>capabilities()</code></td>
+                <td>Each connected capability's secret-free echo: <code>id</code>, <code>kind</code>, <code>config</code>. Reactive.</td>
+            </tr>
+            <tr><td><code>onDidChange(<wbr>listener)</code></td><td>Those facts changed.</td></tr>
+            <tr>
+                <td><code>project()</code></td>
+                <td>
+                    The project the whole shell is looking at: one repository's id, or <code>undefined</code> for everything. Sandbox-wide, and{" "}
+                    <code>repos()</code> is already narrowed to it. Reactive. Since 2.13.0.
+                </td>
+            </tr>
+            <tr><td><code>setProject(<wbr>project)</code></td><td>Sets it for the whole shell. Since 2.13.0.</td></tr>
+            <tr><td><code>onDidChangeProject(<wbr>listener)</code></td><td>It changed. Since 2.13.0.</td></tr>
+            <tr>
+                <td><code>inProject(<wbr>path)</code></td>
+                <td>
+                    Whether a workspace-relative path is in view: always true with no project open, else only the project and what is inside it.
+                    Filter your own rows by it. Reactive. Since 2.14.0.
+                </td>
+            </tr>
+            <tr>
+                <td><code>onDidChangeRefs(<wbr>listener)</code></td>
+                <td>
+                    A ref moved in a repository (a commit, a branch, a checkout, a rebase), with the repository ids. No file watcher can see
+                    this.
+                </td>
+            </tr>
+            <tr>
+                <td><code>onDidChangeRepos(<wbr>listener)</code></td>
+                <td>A repository appeared or went (a clone, a scaffold, a delete). Hands every id, not narrowed to the project. Since 2.18.0.</td>
+            </tr>
+            <tr>
+                <td><code>onDidChangeFiles(<wbr>listener)</code></td>
+                <td>
+                    A write under your declared <code>contributes.<wbr>files</code> prefixes, with the matching paths. Your whole declaration
+                    when the host cannot say what moved. Since 2.10.0.
+                </td>
+            </tr>
+            <tr><td><code>file(<wbr>path)</code></td><td>A workspace file's text, or <code>undefined</code> when it does not exist.</td></tr>
+            <tr>
+                <td><code>readJson&lt;T&gt;(<wbr>path)</code></td>
+                <td>
+                    A JSON object, or <code>undefined</code> when the file is missing, invalid, or holds something else. One bad file never
+                    blanks a view.
+                </td>
+            </tr>
+            <tr><td><code>write(<wbr>path, body)</code></td><td>Creates or replaces a file. Throws when the write fails.</td></tr>
+            <tr>
+                <td><code>openDiff(<wbr>payload)</code></td>
+                <td>
+                    Opens a diff in the editor area, beside the files it is about. The same <code>key</code>, <code>scope</code> and{" "}
+                    <code>path</code> focuses the open tab. Set <code>pending</code> to open it now and fill it later.
+                </td>
+            </tr>
+            <tr><td><code>fillDiff(<wbr>payload)</code></td><td>Fills a pending diff, only while its tab is still open and unchanged.</td></tr>
         </tbody>
     </table>
     <p>
-        Keep durable state in the workspace rather than in settings. It survives a reload, it is shared across the owner's browsers, and the
-        agent writing into it out of band is usually the whole point. The file routes still need declaring.
-        <code>api.workspace.file</code> removes the encoding, not the grant.
+        <code>file</code>, <code>readJson</code> and <code>write</code> are gated as <code>api.<wbr>sandbox.<wbr>request</code> is: the file
+        routes still need declaring. Keep durable state in workspace files rather than settings: it survives a reload, every browser sees it, and
+        an agent can write it.
     </p>
 
-    <h2>api.views: the sidebar surfaces</h2>
+    <h2>api.views: sidebar surfaces</h2>
     <p>
         A view registers once and produces one <strong>activation</strong> per sidebar element, decided by <code>detect()</code> against the
-        facts. Activate on evidence, not names: "this repo has a test runner config" survives a rename, "this repo is called api" does not.
+        facts. Detect on evidence, such as a test runner's config, not on a repository's name.
     </p>
     <table>
         <thead>
-            <tr><th>Field</th><th>Meaning</th></tr>
+            <tr><th>Field</th><th>What it does</th></tr>
         </thead>
         <tbody>
-            <tr><td><code>id</code>, <code>label</code>, <code>surface</code></td><td>Must match a <code>contributes.views</code> entry in the approved manifest, or the registration is refused. Surfaces: <code>rail</code>, <code>directory</code>, <code>sandbox</code>.</td></tr>
-            <tr><td><code>detect(repos, capabilities)</code></td><td>Returns one activation per element: a stable <code>key</code> (the route segment), a <code>title</code>, an optional <code>icon</code>, the <code>repo</code> it is rooted at, and any extra <code>props</code>. Called on every facts poll; a throwing detect just contributes nothing that round.</td></tr>
-            <tr><td><code>badge(activation)</code></td><td>What the tile says without being opened. Needs <code>"badge": true</code> in the manifest.</td></tr>
+            <tr>
+                <td><code>id</code>, <code>label</code>, <code>surface</code></td>
+                <td>
+                    Must match a <code>contributes.<wbr>views</code> entry in the approved manifest, or the registration is refused. Surfaces:{" "}
+                    <code>rail</code> (a seated tile), <code>directory</code> (a per-repo panel opened from the Workspace tree),{" "}
+                    <code>sandbox</code> (a tab on the Sandbox hub).
+                </td>
+            </tr>
+            <tr>
+                <td><code>detect(<wbr>repos, capabilities)</code></td>
+                <td>
+                    Returns one <code>Activation</code> per element. Runs inside the host's render computed, so it must not write reactive state.
+                    A throw contributes nothing that round.
+                </td>
+            </tr>
+            <tr>
+                <td><code>badge?(<wbr>activation)</code></td>
+                <td>
+                    What the tile says unopened, a <code>ViewBadge</code>. Needs <code>"badge": true</code> on the manifest entry. Read on every
+                    render: cheap, pure, never a fetch.
+                </td>
+            </tr>
+            <tr>
+                <td><code>warm?()</code></td>
+                <td>
+                    The reads (<code>HostQuery</code>: <code>queryKey</code>, <code>queryFn</code>) the loader should make ahead of need, with
+                    the same keys your view reads. A wish, asked every loader beat.
+                </td>
+            </tr>
             <tr><td><code>fallback</code></td><td>This view's activations are dropped for repos a non-fallback view already claimed.</td></tr>
-            <tr><td><code>auxiliary</code></td><td>Adds a surface <em>beside</em> whatever else serves the repo instead of claiming it: a test runner, a docs browser.</td></tr>
-            <tr><td><code>view()</code></td><td>Lazily imported root component, rendered with <code>repo</code> and your props bound.</td></tr>
+            <tr>
+                <td><code>auxiliary</code></td>
+                <td>Adds a surface beside the repo's other views instead of claiming it: a test runner, a docs browser.</td>
+            </tr>
+            <tr><td><code>view()</code></td><td>The lazily imported root component, rendered with <code>repo</code> and your props bound.</td></tr>
+            <tr><td><code>asks</code></td><td>Deprecated and ignored. Use <code>api.<wbr>asks.<wbr>register</code>.</td></tr>
+        </tbody>
+    </table>
+    <h3>Activation</h3>
+    <table>
+        <thead>
+            <tr><th>Field</th><th>What it does</th></tr>
+        </thead>
+        <tbody>
+            <tr><td><code>key</code></td><td>Stable per view, usually the repo: the route segment, so deep links survive a reload.</td></tr>
+            <tr><td><code>title</code></td><td>The element's name.</td></tr>
+            <tr><td><code>icon</code></td><td>An icon name from the host's set. Absent draws the title's initials.</td></tr>
+            <tr>
+                <td><code>monogram</code></td>
+                <td>
+                    One or two characters drawn in place of the icon, for a tile that stands for one named thing. Wins over <code>icon</code>.
+                    Since 2.14.0.
+                </td>
+            </tr>
+            <tr><td><code>repo</code></td><td>The repo it is rooted at. Absent for an element driven by a capability.</td></tr>
+            <tr><td><code>props</code></td><td>Extra props for your component.</td></tr>
+        </tbody>
+    </table>
+    <h3>ViewBadge</h3>
+    <table>
+        <thead>
+            <tr><th>Field</th><th>What it does</th></tr>
+        </thead>
+        <tbody>
+            <tr><td><code>count</code></td><td>How many. Absent or 0 shows no number; above 99 shows "99+".</td></tr>
+            <tr><td><code>mark</code></td><td>A glyph instead of a number, for a pending action whose size does not matter.</td></tr>
+            <tr>
+                <td><code>tone</code></td>
+                <td>
+                    <code>neutral</code>: an inventory, nothing owed. <code>info</code>, the default: actionable work. <code>warning</code>: a
+                    risk being carried. <code>danger</code>: something broken.
+                </td>
+            </tr>
+            <tr><td><code>tooltip</code></td><td>What happened and how much. Read after the view's name, so write it as a continuation.</td></tr>
+            <tr><td><code>running</code></td><td>Work in flight behind the tile now ("2 running"), also a continuation. Since 2.11.0.</td></tr>
         </tbody>
     </table>
     <DocsCodeBlock code={badge} lang="typescript" title="A rail view with a badge" />
     <p>
-        A badge is a claim on someone's attention, so the bar is high: it must mean "something happened here you do not know about", never "here is a statistic". A count lit most of the day teaches people to stop seeing the rail. <code>count</code> is for work whose{" "}
-        <em>size</em> is what you act on, and <code>mark</code> is a glyph for a pending action where the size changes nothing.{" "}
-        <code>tone</code> is <code>info</code> at rest, <code>warning</code> for a risk being carried, or <code>danger</code> for something
-        broken: stay sparing with that one, because its value is that it is rare.
-    </p>
-    <p>
-        <code>badge</code> is read inside the host's own computed and runs on every render of every surface that draws tiles, so it must be
-        cheap and pure: derive it from state you already keep, never fetch.
+        A badge that is not empty keeps the tile seated in the rail instead of the More menu. Use one for something the reader does not know yet,
+        never a statistic: a count lit all day teaches people to stop seeing the rail. <code>count</code> is for work whose size you act on,{" "}
+        <code>mark</code> for a pending action whose size changes nothing. Keep <code>danger</code> rare.
     </p>
 
-    <h2>api.viewers and api.documents</h2>
+    <h2>api.viewers, api.documents and api.sideViews</h2>
     <table>
         <thead>
             <tr><th>Member</th><th>What it does</th></tr>
         </thead>
         <tbody>
             <tr>
-                <td><code>viewers.register(&#123; id, component &#125;)</code></td>
-                <td>A renderer for a file type. The host resolves the open file, fetches it the way your manifest asked (text, blob or a streaming URL) and renders your component with it. You only render.</td>
-            </tr>
-            <tr>
-                <td><code>documents.register(&#123; id, detect, view &#125;)</code></td>
+                <td><code>viewers.<wbr>register(&#123; id, component, compare? &#125;)</code></td>
                 <td>
-                    "There is something to <em>read</em> about this directory." Path-keyed rather than repo-keyed, which is the whole
-                    reason it isn't a view: a monorepo is one repo with fifty documented packages. <code>detect(path)</code> returns the
-                    row's icon, tooltip and tab title, or nothing.
+                    A renderer for a file type; <code>id</code> must match a <code>contributes.<wbr>viewers</code> entry. The host resolves the
+                    open file, fetches it as the manifest's <code>fetch</code> says (<code>text</code>, <code>blob</code>, <code>url</code> or{" "}
+                    <code>path</code>) and renders <code>component</code> with it. <code>compare</code> draws two versions as one, given{" "}
+                    <code>before</code> and <code>after</code> blobs, only with <code>compare: true</code> on a <code>blob</code> viewer (since
+                    2.15.0).
                 </td>
             </tr>
-            <tr><td><code>documents.open(id, path)</code></td><td>Open one of your own documents as if its row icon had been clicked: for the directories with no row, like the workspace root.</td></tr>
+            <tr>
+                <td><code>documents.<wbr>register(&#123; id, detect, view &#125;)</code></td>
+                <td>
+                    "There is something to read about this directory." Keyed by path, not repo: a monorepo is one repo with many documented
+                    packages. <code>detect(<wbr>path)</code> returns a <code>DocumentOffer</code> (<code>icon</code>, <code>tooltip</code>,{" "}
+                    <code>title</code>, and <code>evidence</code> to keep the icon visible outside hover) or <code>undefined</code>. It runs on
+                    every tree render: a lookup, never a fetch. <code>""</code> is the workspace root.
+                </td>
+            </tr>
+            <tr>
+                <td><code>documents.<wbr>open(<wbr>id, path)</code></td>
+                <td>Opens one of your documents for a directory with no row of its own, such as the workspace root.</td>
+            </tr>
+            <tr>
+                <td><code>sideViews.<wbr>register(<wbr>view)</code></td>
+                <td>
+                    Something you show in the editor's side panel for one input, beside whatever section the reader is in. <code>id</code> must
+                    match <code>contributes.<wbr>sideViews</code>. <code>describe(<wbr>input)</code> gives the tab's <code>title</code>,{" "}
+                    <code>icon</code> and <code>tooltip</code>; <code>home?(<wbr>input)</code> the app path <strong>Open in …</strong> goes to,
+                    which is also where a phone goes; <code>claim?(<wbr>url)</code> opens a chat link here instead of a browser tab (needs{" "}
+                    <code>links: true</code>); <code>view()</code> draws the body and must not touch <code>api.<wbr>route</code>. Since 2.22.0.
+                </td>
+            </tr>
+            <tr>
+                <td><code>sideViews.<wbr>open(<wbr>id, input, options?)</code></td>
+                <td>
+                    Opens or focuses it on <code>input</code>, plain values only: a peek the next one replaces, unless{" "}
+                    <code>&#123; keep: true &#125;</code>. Since 2.22.0.
+                </td>
+            </tr>
         </tbody>
     </table>
     <p>
-        <code>documents.detect</code> is called for every visible directory row on every render of the tree. Like <code>badge</code>, it
-        must be a lookup and never a fetch, and the state it reads has to outlive the view being unmounted. So it belongs in module state
-        owned by <code>activate()</code>.
+        <code>documents.<wbr>detect</code>, like <code>badge</code>, must read state that outlives the view being unmounted, so it belongs in
+        module state owned by <code>activate()</code>.
     </p>
 
     <h2>api.commands and api.settings</h2>
@@ -229,10 +521,25 @@ const packages = [
             <tr><th>Member</th><th>What it does</th></tr>
         </thead>
         <tbody>
-            <tr><td><code>commands.register(command, handler)</code></td><td>Must match a <code>contributes.commands</code> entry. That is also where its palette title and any global shortcut are declared, because a shortcut is consequential enough for the owner to have approved it.</td></tr>
-            <tr><td><code>commands.execute(command, ...args)</code></td><td>Run one, yours or another extension's.</td></tr>
-            <tr><td><code>settings.get(key)</code>, <code>set(key, value)</code></td><td>Your own declared settings: string, number or boolean. Persisted daemon-side, keyed by <code>publisher.name</code>, so they survive an update, a remove and re-add, or a re-clone.</td></tr>
-            <tr><td><code>settings.onDidChange(listener)</code></td><td>Someone changed one, possibly in another browser.</td></tr>
+            <tr>
+                <td><code>commands.<wbr>register(<wbr>command, handler)</code></td>
+                <td>
+                    Must match a <code>contributes.<wbr>commands</code> entry, which also declares its palette title and any shortcut the owner
+                    approves.
+                </td>
+            </tr>
+            <tr><td><code>commands.<wbr>execute(<wbr>command, ...<wbr>args)</code></td><td>Runs one, yours or another extension's.</td></tr>
+            <tr>
+                <td><code>settings.<wbr>get(<wbr>key)</code></td>
+                <td>One of your declared settings: a string, number or boolean, or <code>undefined</code>.</td>
+            </tr>
+            <tr>
+                <td><code>settings.<wbr>set(<wbr>key, value)</code></td>
+                <td>
+                    Saves one. Kept daemon-side and shared across the owner's browsers.
+                </td>
+            </tr>
+            <tr><td><code>settings.<wbr>onDidChange(<wbr>listener)</code></td><td>One changed, possibly in another browser.</td></tr>
         </tbody>
     </table>
 
@@ -242,91 +549,212 @@ const packages = [
             <tr><th>Member</th><th>What it does</th></tr>
         </thead>
         <tbody>
-            <tr><td><code>processes.status/start/stop(name)</code></td><td>Your own declared background processes. A name the manifest never declared is refused.</td></tr>
-            <tr><td><code>terminal.open(session)</code></td><td>Aim the shell's one terminal panel at a tmux session and focus it. <code>setOpen(open)</code> shows or hides the panel without focusing anything.</td></tr>
-            <tr><td><code>chat.openSession(sessionId)</code></td><td>Open the tab for a stored conversation: for a run history or an audit row, where "why did it do that" is only answerable by reading the transcript.</td></tr>
             <tr>
-                <td><code>chat.composeWorkflow(workflowId)</code></td>
+                <td><code>processes.<wbr>status(<wbr>name)</code></td>
                 <td>
-                    Open a new chat aimed at a workflow, so the next message the user types becomes that run's request. It hands over the{" "}
-                    <em>start</em> of the work rather than performing it, which is how a Run button avoids becoming a second way to begin
-                    agent work with its own dialog that looks like nothing else in the product.
+                    One of your declared background processes: <code>running</code>, and <code>port</code> and <code>previewUrl</code> when it
+                    serves. A name the manifest never declared is refused.
+                </td>
+            </tr>
+            <tr><td><code>processes.<wbr>start(<wbr>name)</code>, <code>processes.<wbr>stop(<wbr>name)</code></td><td>Starts or stops it.</td></tr>
+            <tr>
+                <td><code>terminal.<wbr>open(<wbr>session)</code></td>
+                <td>Opens the shell's terminal panel on a tmux session, starting or attaching it.</td>
+            </tr>
+            <tr>
+                <td><code>terminal.<wbr>openDevice(&#123; device, container?, title? &#125;)</code></td>
+                <td>
+                    Opens and focuses a new shell on one of the owner's computers, named by its device card id. With <code>container</code>, only
+                    inside that running Docker container. Rejects with the sandbox's reason. Since 2.80.0.
+                </td>
+            </tr>
+            <tr><td><code>terminal.<wbr>setOpen(<wbr>open)</code></td><td>Shows or hides the panel without focusing a session.</td></tr>
+            <tr>
+                <td><code>chat.<wbr>openSession(<wbr>sessionId)</code></td>
+                <td>Opens or focuses the tab for a stored conversation. One the daemon no longer holds opens an empty tab.</td>
+            </tr>
+            <tr>
+                <td><code>chat.<wbr>openAgent(<wbr>agentId)</code></td>
+                <td>Opens the docked chat for a fleet agent, as a press on its card on the agents board does. Since 2.11.0.</td>
+            </tr>
+            <tr>
+                <td><code>chat.<wbr>composeWorkflow(<wbr>workflowId)</code></td>
+                <td>Opens a new chat with the composer's workflow badge set: the next message the person types becomes that run's request.</td>
+            </tr>
+            <tr>
+                <td><code>chat.<wbr>composeLoop(<wbr>loopId)</code></td>
+                <td>Opens a new chat with the loop badge set: the next message becomes the loop's goal, and Send starts it.</td>
+            </tr>
+            <tr>
+                <td><code>chat.<wbr>composeFrom(&#123; repo, branch &#125;)</code></td>
+                <td>
+                    Opens a new chat whose private copy of <code>repo</code> is cut from <code>branch</code>'s tip, its finished work committed
+                    onto that branch, while the shared workspace stays on its main line. <code>repo</code> is <code>"root"</code> for the
+                    workspace itself; a remote-only branch goes by its short name (<code>feature/<wbr>x</code>). Since 2.40.0.
                 </td>
             </tr>
             <tr>
-                <td><code>chat.launchAgent(card, start)</code></td>
+                <td><code>chat.<wbr>launchAgent(<wbr>card, start)</code></td>
                 <td>
-                    Start an agent your own route creates, and show it from the press. The agents board opens at once with a dashed card
-                    (<code>card.title</code>, and <code>card.note</code> saying what the start waits on) while <code>start</code> runs; the
-                    agent's own card takes its place once <code>start</code> resolves with <code>{"{ conversationId }"}</code>. A rejection is
-                    said on that card, or as a toast once the reader has left the board, and then rejects the call too. Since 2.39.0.
-                </td>
-            </tr>
-            <tr>
-                <td><code>chat.composeFrom({"{ repo, branch }"})</code></td>
-                <td>
-                    Open a new chat that starts from a branch: the agent's private copy of <code>repo</code> is cut from that branch's tip,
-                    and its finished work is committed onto that branch. The shared workspace stays on its main line, so this is how a
-                    view offers work on another branch instead of switching to it. A remote-only branch goes by its short name
-                    (<code>feature/x</code>, not <code>origin/feature/x</code>). Since 2.40.0.
+                    Opens the agents board at once with a dashed card (<code>card.<wbr>title</code>, and <code>card.<wbr>note</code> for what the
+                    start waits on) while <code>start</code> runs. The agent's own card replaces it when <code>start</code> answers{" "}
+                    <code>&#123; conversationId &#125;</code>. A refusal is said on the card, or as a toast once the reader has left the board,
+                    and then rejects the call. Since 2.39.0.
                 </td>
             </tr>
         </tbody>
     </table>
 
-    <h2>api.models, which model a run will spend</h2>
+    <h2>api.models: which model a run spends</h2>
     <p>
-        The picker is not a widget: it is a live read of every connected provider's catalog, the credentials the sandbox holds, and what each model can do. An extension rendering its own control could only offer a worse list, including models the sandbox has no credential for, which is a run that fails minutes later.
+        The host owns the picker: a live read of every connected provider's catalog and the credentials the sandbox holds. A list of your own
+        would offer models the sandbox cannot run.
     </p>
     <table>
         <thead>
             <tr><th>Member</th><th>What it does</th></tr>
         </thead>
         <tbody>
-            <tr><td><code>agentRun()</code></td><td>What a run opens on when nobody has chosen: the sandbox's Agent-runs model, falling back to the owner's own chat setting. Reactive.</td></tr>
-            <tr><td><code>allowance(selection, now)</code></td><td>Whether a run started now on that selection would meet a spent allowance: <code>undefined</code> when it would go at once, else when the allowance reopens (<code>reopensAt</code>, epoch milliseconds) with the shell's own words for it (<code>short</code>, <code>when</code>). The composer's Send reads the same rule. Send <code>sendAt</code> with <code>sendAtReopen: true</code> on the run you start and it waits for that reopen instead of being refused. Reactive; pass a ticking <code>now</code>.</td></tr>
-            <tr><td><code>describe(selection)</code></td><td>Name a selection you already hold: a pin read back from disk arrives as bare ids and has to be rendered before anyone opens the picker. Reactive, so a disconnected account changes what a stored pin says about itself.</td></tr>
-            <tr><td><code>pick(&#123; anchor, action, ... &#125;)</code></td><td>Open the picker over an element: a popover on desktop, a sheet on mobile. Every row inside it updates the open selection; the bar at the bottom, wearing your <code>action</code> as its label, is what resolves the promise. Escape, a click outside and the sheet's backdrop are a plain cancel: <code>undefined</code>, nothing kept.</td></tr>
+            <tr>
+                <td><code>agentRun(<wbr>role)</code></td>
+                <td>
+                    The sandbox's model for a job id (<code>"acceptance-run"</code>, or one of your <code>contributes.<wbr>modelRoles</code>),
+                    falling back to the model a new chat would open on. Reactive.
+                </td>
+            </tr>
+            <tr>
+                <td><code>allowance(<wbr>selection, now)</code></td>
+                <td>
+                    <code>undefined</code> when a run started now on that selection would go at once. Otherwise when its spent allowance reopens:{" "}
+                    <code>reopensAt</code> (epoch ms), with the shell's words for it, <code>short</code> and <code>when</code>. The composer's
+                    Send reads the same rule. Reactive; pass a ticking <code>now</code>. Since 2.38.0.
+                </td>
+            </tr>
+            <tr>
+                <td><code>describe(<wbr>selection)</code></td>
+                <td>
+                    A stored pin (bare ids) as a display-ready <code>PickedModel</code>. Reactive, so a renamed model or a disconnected account
+                    shows.
+                </td>
+            </tr>
+            <tr>
+                <td><code>pick(<wbr>options)</code></td>
+                <td>
+                    Opens the picker over <code>options.<wbr>anchor</code>, a popover on desktop and a sheet on a phone, starting on the
+                    selection you pass (<code>provider</code>, <code>model</code>, and optionally <code>account</code>, <code>harness</code>,{" "}
+                    <code>effort</code>, <code>thinking</code>, <code>fast</code>). Resolves with a <code>PickedModel</code> when its bottom
+                    button is pressed, or <code>undefined</code> on Escape, a click outside or the backdrop. Options: <code>action</code>, the
+                    button's verb; <code>chooseRun</code>, to offer effort, thinking and speed; <code>attempt</code>{" "}
+                    (<code>&#123; summary, continuable &#125;</code>), so the picker ends in Continue or Start over; <code>schedules</code>, when
+                    your press books a spent allowance's run for its reopen (since 2.38.0).
+                </td>
+            </tr>
+            <tr>
+                <td><code>rungs?()</code></td>
+                <td>
+                    The model ladder of <strong>Sandbox ▸ Agent ▸ Jobs</strong>, each a <code>ModelRung</code>: <code>id</code>,{" "}
+                    <code>name</code>, <code>preset</code> (<code>low</code>, <code>medium</code>, <code>high</code>) and <code>models</code> in
+                    try order. Read only, reactive, empty until the settings are read. Optional: absent on older hosts. Since 2.86.0.
+                </td>
+            </tr>
+        </tbody>
+    </table>
+    <h3>PickedModel</h3>
+    <table>
+        <thead>
+            <tr><th>Field</th><th>What it does</th></tr>
+        </thead>
+        <tbody>
+            <tr><td><code>provider</code>, <code>model</code>, <code>label</code></td><td>Who serves the turn, and its display name.</td></tr>
+            <tr>
+                <td><code>account</code>, <code>accountLabel</code></td>
+                <td>Which connected account runs it, and what the shell calls that account.</td>
+            </tr>
+            <tr><td><code>harness</code></td><td><code>native</code> or <code>claude-code</code>. Absent means native.</td></tr>
+            <tr><td><code>effort</code>, <code>effortLabel</code></td><td>The reasoning tier, and the shell's word for it ("X-High").</td></tr>
+            <tr>
+                <td><code>effortRung</code>, <code>effortRungs</code></td>
+                <td>Where that tier sits on the model's reasoning ladder, from 0, and how many rungs it has: what the composer's meter lights.</td>
+            </tr>
+            <tr>
+                <td><code>thinking</code>, <code>fast</code></td>
+                <td>Whether it reasons before answering; whether the work is bought at the faster rate.</td>
+            </tr>
+            <tr><td><code>resume</code></td><td>With <code>attempt</code>: <code>continue</code> or <code>start-over</code>.</td></tr>
         </tbody>
     </table>
     <p>
-        A <code>PickedModel</code> covers the whole choice: <code>provider</code>, <code>model</code>, a display <code>label</code>, and
-        optionally which connected <code>account</code>, which <code>harness</code>, the reasoning <code>effort</code> that model
-        thinks at (with <code>effortLabel</code>, the shell's own word for it), whether it reasons first
-        (<code>thinking</code>) and whether the work is bought at the faster rate (<code>fast</code>). Those are pins. Leaving them
-        absent lets the daemon choose, which keeps a saved choice working after an account is disconnected.
-        Pin the account when the surface starts <em>unattended</em> runs: nobody is watching at 6am, and a first account that has run out of
-        headroom is a run that errors every time until someone reads the row.
-        Pass all of them on the turn you start, beside <code>model</code>: the sandbox fills a pinned entry's knobs in only for a run
-        that named no model at all, so a run your caret re-pointed and that dropped them falls back to the provider's defaults.
-        The picker offers them only when you ask, <code>pick(&#123; …, chooseRun: true &#125;)</code>: a form that stores a model
-        and none of them would be showing controls whose answers it throws away. <code>useAgentRunPick</code> asks for you, so a surface built on{" "}
-        <code>AgentRunButton</code> has them already.
-        It also reads <code>allowance</code>: when the model is out of allowance, the button's press shows the time the run will start, and{" "}
-        <code>picker.booking</code> holds the <code>sendAt</code> and <code>sendAtReopen</code> fields your press should send so the run waits for that time.
-        A model picked deliberately while it has no allowance left is how somebody schedules work for later.
+        Everything after <code>label</code> is a pin. Absent lets the daemon choose, which keeps a saved choice working after an account is
+        disconnected. Pin the account when your surface starts runs nobody watches. Send the pins on the run you start, beside{" "}
+        <code>model</code>. The kit's <code>useAgentRunPick</code>, behind <code>AgentRunButton</code>, opens the picker with{" "}
+        <code>chooseRun</code> and <code>schedules</code> and reads <code>allowance</code>: on a model out of allowance the press shows when the
+        run starts, and its <code>booking</code> holds the <code>sendAt</code> and <code>sendAtReopen: true</code> your start should send.
     </p>
 
-    <h2>api.navigate, api.route and api.theme</h2>
+    <h2>Links, routing, theme and audience</h2>
     <table>
         <thead>
             <tr><th>Member</th><th>What it does</th></tr>
         </thead>
         <tbody>
-            <tr><td><code>navigate(path)</code></td><td>Send the shell to an app path, like <code>/capabilities</code>.</td></tr>
-            <tr><td><code>route.query()</code></td><td>The current URL query, flattened. Reactive: read it inside a computed and your view re-renders when the URL moves.</td></tr>
-            <tr><td><code>route.setQuery(patch, &#123; push &#125;)</code></td><td>Merge a patch in; a key set to <code>undefined</code> is removed. Replaces the history entry by default, pushes when asked.</td></tr>
-            <tr><td><code>theme.mode()</code>, <code>onDidChange</code></td><td><code>light</code> or <code>dark</code>, for the rare case CSS variables can't cover: a canvas, a chart palette.</td></tr>
+            <tr>
+                <td><code>links</code></td>
+                <td>
+                    One constructor per page of the app, as the editor names them: <code>links.<wbr>capabilities()</code>,{" "}
+                    <code>links.<wbr>agent(<wbr>id)</code>,{" "}
+                    <code>links.<wbr>extension("pipelines", undefined, &#123; query: &#123; repo &#125; &#125;)</code>. A link names the page,
+                    not its address, so it opens in the reader's frame and sandbox. Since 2.41.0.
+                </td>
+            </tr>
+            <tr>
+                <td><code>navigate(<wbr>to)</code></td>
+                <td>
+                    Sends the shell to <code>to</code>, a <code>PageLink</code> made by <code>links</code>. A string path
+                    (<code>"/<wbr>capabilities"</code>) is still taken but deprecated.
+                </td>
+            </tr>
+            <tr>
+                <td><code>href(<wbr>to)</code></td>
+                <td>
+                    The same page as a browser address, for an <code>&lt;a href&gt;</code>, so a row is a real link with Ctrl/⌘-click and copy.
+                    Pair it with the kit's <code>browserOwnsClick</code>. Since 2.9.0.
+                </td>
+            </tr>
+            <tr>
+                <td><code>route.<wbr>query()</code></td>
+                <td>The current URL query, flattened; a repeated key takes its first value. Reactive inside a computed.</td>
+            </tr>
+            <tr>
+                <td><code>route.<wbr>setQuery(<wbr>patch, options?)</code></td>
+                <td>
+                    Merges a patch in; a key set to <code>undefined</code> is removed. Replaces the history entry, or pushes one with{" "}
+                    <code>&#123; push: true &#125;</code>.
+                </td>
+            </tr>
+            <tr>
+                <td><code>theme.<wbr>mode()</code>, <code>theme.<wbr>onDidChange(<wbr>listener)</code></td>
+                <td><code>light</code> or <code>dark</code>, for what CSS variables cannot reach: a canvas, a chart palette.</td>
+            </tr>
+            <tr>
+                <td><code>audience.<wbr>current()</code>, <code>audience.<wbr>onDidChange(<wbr>listener)</code></td>
+                <td>
+                    <code>developer</code> or <code>maker</code>: who the screens are written for. A developer reads git's words (branch, land,
+                    commit, diff), a maker plain ones (draft, accept, version, what changed). Reactive. Since 2.12.0.
+                </td>
+            </tr>
         </tbody>
     </table>
     <p>
-        A view's own route space is the query, not the path: <code>/ext/:ext/:key?</code> is the whole route and <code>:key</code> already means "which activation". A view with internal navigation puts state such as an open document or selected run in the query, which is what lets a reload keep it and a link carry it. Derive from the URL rather than mirroring it into a ref, and back and forward work for free.
+        A view's own route space is the query, not the path: <code>/ext/:ext/:key?</code> is the whole route and <code>:key</code> already names
+        the activation. Keep state such as an open document or a selected run in the query, and derive from the URL rather than copying it into a
+        ref: a reload keeps it, a link carries it, and back and forward work.
     </p>
 
     <h2>api.operations, api.autosave and api.notify: work that outlives its view</h2>
     <p>
-        A view closes whenever the reader moves on, and a push, a registration or a save does not stop with it. These are the
-        editor's own session tools, since 2.76.0: set <code>engines.intentic</code> to <code>^2.76.0</code> to use them.
+        A view closes when the reader moves on, and a pull, a registration or a save should not stop with it. These are the editor's own session
+        tools. Keys are yours: the host files them under your extension's id and keeps them per sandbox, so nothing you start can read or stop
+        another extension's runs. Since 2.76.0.
     </p>
     <table>
         <thead>
@@ -334,57 +762,544 @@ const packages = [
         </thead>
         <tbody>
             <tr>
-                <td><code>operations.start(key, options)</code></td>
+                <td><code>operations.<wbr>start(<wbr>key, options)</code></td>
                 <td>
-                    Runs <code>options.task</code> under <code>key</code> in the window, not the view, and answers when it ends:{" "}
-                    <code>ran</code>, <code>joined</code> or <code>refused</code>. A start while a run under the key still goes is
-                    refused, waits its turn (<code>busy: "queue"</code>) or joins it (<code>busy: "coalesce"</code>). A run that ends
-                    with no view watching raises a receipt from <code>done</code> or <code>failed</code>, whose Show returns to where it
-                    was started, and waits for the next view.
+                    Runs <code>options.<wbr>task</code> under <code>key</code> in the window, not the view, and answers once its run has ended:{" "}
+                    <code>ran</code>, <code>joined</code>, or <code>refused</code> at once with the run in its way. Never throws: a failure is
+                    the run's outcome. A run that ends with no view watching raises a receipt and waits for the next view.
                 </td>
             </tr>
-            <tr><td><code>operations.use(key)</code></td><td>One key's run for a view: <code>run</code>, <code>busy</code>, <code>lines</code>, <code>progress</code>, <code>failure</code>, <code>value</code>, <code>start</code>, <code>dismiss</code>. The view watches the key while it lives.</td></tr>
-            <tr><td><code>operations.watch(scope)</code></td><td>Watches every key under a prefix, for a view that lists runs. <code>under(scope)</code> lists them, <code>running(scope)</code> says whether any goes, <code>at(key)</code> reads one, <code>dismiss(key)</code> puts an ended one away.</td></tr>
-            <tr><td><code>autosave.save(key, value, write, delayMs)</code></td><td>Keeps the newest value for a record and sends it after <code>delayMs</code>, one write at a time. Leaving the page sends what waits. <code>of(key)</code> is <code>waiting</code>, <code>saving</code> or <code>failed</code> with the error, until the next change.</td></tr>
-            <tr><td><code>notify.report(receipt)</code>, <code>queue(receipt)</code></td><td>The app's receipts: a toast now, or in line behind the one showing.</td></tr>
+            <tr>
+                <td><code>operations.<wbr>use(<wbr>key)</code></td>
+                <td>
+                    One key's run for a view, watched while the view lives: <code>run</code>, <code>busy</code>, <code>lines</code>,{" "}
+                    <code>progress</code>, <code>failure</code>, <code>value</code>, <code>start(<wbr>options)</code>, <code>dismiss()</code>.
+                    Call it where the view sets up.
+                </td>
+            </tr>
+            <tr>
+                <td><code>operations.<wbr>at(<wbr>key)</code></td>
+                <td>
+                    The run behind <code>key</code>, running or ended and not yet put away.
+                </td>
+            </tr>
+            <tr>
+                <td><code>operations.<wbr>under(<wbr>scope)</code></td>
+                <td>Every run under <code>scope</code> (the key itself and every key below <code>scope/</code>), oldest first.</td>
+            </tr>
+            <tr><td><code>operations.<wbr>running(<wbr>scope)</code></td><td>Whether anything under <code>scope</code> is running.</td></tr>
+            <tr><td><code>operations.<wbr>dismiss(<wbr>key)</code></td><td>Puts an ended run away in every window. A running one stays.</td></tr>
+            <tr>
+                <td><code>operations.<wbr>watch(<wbr>scope)</code></td>
+                <td>
+                    Watches <code>scope</code> and every key below it, for a view that lists runs. Returns a <code>Disposable</code>. In a view's
+                    setup it watches until the view goes; elsewhere until disposed, or the extension is switched off.
+                </td>
+            </tr>
+            <tr>
+                <td><code>autosave.<wbr>save(<wbr>key, value, write, delayMs)</code></td>
+                <td>
+                    Sends the newest value for <code>key</code> through <code>write</code> once <code>delayMs</code> pass with no newer one, one
+                    write at a time. Leaving the page sends what waits. <code>write</code> throws to be refused.
+                </td>
+            </tr>
+            <tr>
+                <td><code>autosave.<wbr>flush(<wbr>key?)</code></td>
+                <td>Sends what waits under <code>key</code>, or under all your keys, now. For a Save press or a dialog closing.</td>
+            </tr>
+            <tr><td><code>autosave.<wbr>forget(<wbr>key)</code></td><td>Drops what waits unsent. A write already on its way still lands.</td></tr>
+            <tr>
+                <td><code>autosave.<wbr>of(<wbr>key)</code></td>
+                <td>
+                    <code>waiting</code>, <code>saving</code>, or <code>failed</code> with the error until the key's next change;{" "}
+                    <code>undefined</code> once the last write landed. Reactive.
+                </td>
+            </tr>
+            <tr>
+                <td><code>notify.<wbr>report(<wbr>receipt)</code></td>
+                <td>A receipt now, in place of the one showing: the answer to the press the reader made.</td>
+            </tr>
+            <tr>
+                <td><code>notify.<wbr>queue(<wbr>receipt)</code></td>
+                <td>A receipt once the one showing has gone: for an outcome the reader was not there to see end.</td>
+            </tr>
         </tbody>
     </table>
-    <DocsCodeBlock code={operation} lang="typescript" title="A push that outlives its tab" />
     <p>
-        Keys are your own. The host files them under <code>ext/&lt;your id&gt;/</code>, so nothing you start can read or stop
-        another extension's runs or the editor's, and they are kept per sandbox. In tests, <code>fakeSessionApi()</code> from{" "}
-        <code>@intentic/extension-api/session-testing</code> stands in for all three.
+        A <code>Receipt</code> is <code>title</code> (the app's own words, past tense: "Runner omen added"), <code>tone</code>{" "}
+        (<code>done</code>, the default, <code>problem</code>, <code>info</code> or <code>warning</code>), <code>detail</code> (the cause, or
+        what happens next) and at most one <code>action</code>, <code>&#123; label, run &#125;</code>, such as Show.
     </p>
+    <DocsCodeBlock code={operation} lang="typescript" title="A pull that outlives its tab" />
+    <h3>Operation options</h3>
+    <table>
+        <thead>
+            <tr><th>Option</th><th>What it does</th></tr>
+        </thead>
+        <tbody>
+            <tr><td><code>what</code></td><td>Present tense, for the list of runs: "Adding runner omen". Required.</td></tr>
+            <tr>
+                <td><code>task(<wbr>report)</code></td>
+                <td>
+                    The work. Its answer is the run's value; its throw, the failure. <code>report</code> has <code>line(<wbr>text)</code>,{" "}
+                    <code>progress(<wbr>next)</code>, <code>lines()</code>, <code>signal</code> and <code>undertaking</code>. Required.
+                </td>
+            </tr>
+            <tr>
+                <td><code>failed</code></td>
+                <td>The failure's sentence, or <code>(error, lines) =&gt;</code> your own failure shape. Required.</td>
+            </tr>
+            <tr><td><code>done(<wbr>value)</code></td><td>Past tense, for the receipt raised when the run ends unwatched.</td></tr>
+            <tr>
+                <td><code>busy</code></td>
+                <td>
+                    When a run under the key already goes, here or in another window: <code>refuse</code> (the default), <code>queue</code>, or{" "}
+                    <code>coalesce</code>, which joins it (the latest waiting start wins).
+                </td>
+            </tr>
+            <tr><td><code>tag</code></td><td>Your word for which act this is, where one subject takes several (the branch a push was for).</td></tr>
+            <tr><td><code>progress</code></td><td>Where it starts, for progress drawn from the first moment.</td></tr>
+            <tr><td><code>quiet</code>, <code>quietWhen(<wbr>value)</code></td><td>No receipt: always, or for this outcome.</td></tr>
+            <tr><td><code>keep</code></td><td>Kept until dismissed, even once read: for an answer that cannot be asked for again.</td></tr>
+            <tr>
+                <td><code>expectedMs</code>, <code>giveUpMs</code></td>
+                <td>How long it should take, for a progress readout; when the host gives up, aborting the task's signal and failing the run.</td>
+            </tr>
+            <tr>
+                <td><code>record</code></td>
+                <td>
+                    The sandbox keeps a record of the run too, so a reload, another browser or another computer sees it running and cannot start
+                    its key again. <code>leaseMs</code>: how long it stays running once its window stops renewing it, 30 seconds unless said, 5
+                    seconds to 30 minutes. <code>failed</code>: the sentence a refusal reads with. Since 2.77.0.
+                </td>
+            </tr>
+        </tbody>
+    </table>
+    <p>
+        When a task's work is one sandbox request, name the record on it:{" "}
+        <code>api.<wbr>sandbox.<wbr>rpc.&lt;group&gt;.&lt;call&gt;(<wbr>input, recordedCall(<wbr>report.<wbr>undertaking))</code>. A route that
+        serves records then settles the record with its answer, whatever became of the page. Since 2.79.0. For a whole-record save,{" "}
+        <code>rebasedDraft</code> moves a draft onto the stored record first, so it does not take back another window's change. In tests,{" "}
+        <code>fakeSessionApi()</code> from <code>@intentic/<wbr>extension-api/<wbr>session-testing</code> stands in for all three.
+    </p>
+
+    <h2>api.shareLinks, api.inbox and api.asks</h2>
+    <table>
+        <thead>
+            <tr><th>Member</th><th>What it does</th></tr>
+        </thead>
+        <tbody>
+            <tr>
+                <td><code>shareLinks.<wbr>open(<wbr>target)</code></td>
+                <td>
+                    Opens the host's Share dialog. <code>&#123; source, title? &#125;</code> shares a file, folder or conversation as a link that
+                    opens while the sandbox is off; <code>&#123; id &#125;</code> changes who may open a link already made. Answers the link the
+                    dialog closed on, or <code>undefined</code>. The list itself is{" "}
+                    <code>api.<wbr>sandbox.<wbr>rpc.<wbr>shareLinks.<wbr>list()</code>. Since 2.69.0.
+                </td>
+            </tr>
+            <tr>
+                <td><code>inbox?.<wbr>register(<wbr>source)</code></td>
+                <td>
+                    Hands the Inbox your findings: problems found in the work, in its one row grammar (<code>facet</code>, <code>title</code>,{" "}
+                    <code>move</code>, <code>severity</code>, the <code>agent</code> on it, a <code>fix</code> press). <code>source</code>:{" "}
+                    <code>view</code> (one of your views, which then leaves the rail for the Inbox tile), <code>findings()</code> (cheap and
+                    pure, like a badge), <code>open(<wbr>id)</code>, <code>fix?(<wbr>id, press)</code>, <code>warm?()</code>. Optional: absent on
+                    older hosts. Since 2.81.0.
+                </td>
+            </tr>
+            <tr>
+                <td><code>asks?.<wbr>register(<wbr>source)</code></td>
+                <td>
+                    Hands the Asks page what waits on a person's yes, each ask with a <code>facet</code>, <code>kind</code>, <code>title</code>{" "}
+                    and up to three <code>actions</code> answered in place. <code>source</code>: <code>view</code> (which leaves the rail for the
+                    Asks tile), <code>asks()</code> (each counted on the Asks tile), <code>open(<wbr>id)</code>, <code>warm?()</code>. Optional:
+                    absent on older hosts. Since 2.82.0.
+                </td>
+            </tr>
+        </tbody>
+    </table>
 
     <h2 id="backend">The backend half: activateServer()</h2>
     <p>
-        An extension with a manifest <code>server</code> entry has a second, smaller surface. The bundle exports{" "}
-        <code>activateServer(api, context)</code>. The daemon's backend host is one supervised node process shared by every enabled backend. It imports the bundle and calls it once per host start. There is no deactivate: retirement is the host process ending, the one teardown that cannot leak.
+        An extension whose manifest names a <code>server</code> bundle exports <code>activateServer(<wbr>api, context)</code> from it. The
+        daemon's backend host, one supervised process beside the daemon that every enabled backend shares, imports the bundle and activates it.
+        The backend is full-trust code in your sandbox; the API carries what a path cannot: its own routes, its reach into the daemon, and the
+        doors the daemon calls. Bundle everything except Node builtins: nothing else is provided at runtime. Since 2.1.0.
+    </p>
+    <DocsCodeBlock code={server} lang="typescript" title="src/server.ts" />
+
+    <h3>Activation and context</h3>
+    <table>
+        <thead>
+            <tr><th>Member</th><th>What it does</th></tr>
+        </thead>
+        <tbody>
+            <tr>
+                <td><code>activateServer(<wbr>api, context)</code></td>
+                <td>Called once per activation. May return a <code>ServerActivation</code>, or nothing.</td>
+            </tr>
+            <tr>
+                <td><code>deactivate?()</code></td>
+                <td>
+                    Releases what activation opened: listeners, timers, child processes, connections. With one, a change to this extension alone
+                    (a rebuild, an update, a toggle) reloads it in place and every other backend keeps running; without one, the whole host
+                    restarts. Also run before the host stops. Given 2.5 seconds. Since 2.26.0.
+                </td>
+            </tr>
+            <tr>
+                <td><code>health?()</code></td>
+                <td>
+                    Your own account, shown on your row on <strong>Sandbox ▸ Extensions</strong>: <code>&#123; state, detail? &#125;</code>, the
+                    state <code>ok</code>, <code>starting</code>, <code>degraded</code> or <code>failed</code>. Given 2 seconds; a throw or no
+                    answer reads as <code>degraded</code>. Absent reads as <code>ok</code>. Since 2.26.0.
+                </td>
+            </tr>
+            <tr><td><code>context.<wbr>extensionId</code></td><td>Your routing id: the install id, the <code>/x/&lt;id&gt;</code> segment.</td></tr>
+            <tr><td><code>apiVersion</code></td><td>The host's extension API version.</td></tr>
+        </tbody>
+    </table>
+
+    <h3>Files, settings and the workspace</h3>
+    <table>
+        <thead>
+            <tr><th>Member</th><th>What it does</th></tr>
+        </thead>
+        <tbody>
+            <tr>
+                <td><code>workspaceRoot</code></td>
+                <td>The workspace root, absolute. Read and write it with <code>node:fs</code>: no file service in between.</td>
+            </tr>
+            <tr><td><code>extensionDir</code></td><td>Your own checkout, absolute, where your bundled assets sit.</td></tr>
+            <tr>
+                <td><code>stateDir</code></td>
+                <td>
+                    Your own state directory, keyed by <code>publisher.<wbr>name</code>: kept across updates and re-installs, never versioned or
+                    backed up, not carried to another sandbox, deleted with the extension. Since 2.26.0.
+                </td>
+            </tr>
+            <tr>
+                <td><code>cacheDir</code></td>
+                <td>For what can be fetched or built again. Ignored by the workspace watcher, deleted with the extension. Since 2.26.0.</td>
+            </tr>
+            <tr>
+                <td><code>document&lt;T&gt;(<wbr>path, options)</code></td>
+                <td>
+                    A JSON file under <code>stateDir</code>, read through its <code>history</code> of conversions with <code>parse</code> and{" "}
+                    <code>fallback</code>. <code>read()</code>, and <code>update(<wbr>change)</code>, serialized and written whole. A file this
+                    version cannot read is left alone. Since 2.26.0.
+                </td>
+            </tr>
+            <tr>
+                <td><code>settings.<wbr>get()</code></td>
+                <td>
+                    Your own settings as the owner set them now, secrets included. Needs no <code>permissions.<wbr>daemon</code> entry. Since
+                    2.26.0.
+                </td>
+            </tr>
+            <tr>
+                <td><code>settings.<wbr>onDidChange(<wbr>listener)</code></td>
+                <td>Fires with the keys that changed, however they changed. Since 2.26.0.</td>
+            </tr>
+            <tr>
+                <td><code>workspace.<wbr>onDidChangeFiles(<wbr>listener)</code></td>
+                <td>
+                    Every workspace-relative path written, created or deleted, in batches. An empty batch means anything may have changed. Since
+                    2.26.0.
+                </td>
+            </tr>
+            <tr><td><code>workspace.<wbr>onDidChangeRefs(<wbr>listener)</code></td><td>Repositories whose refs moved. Since 2.26.0.</td></tr>
+            <tr>
+                <td><code>workspace.<wbr>onDidChangeRepos(<wbr>listener)</code></td>
+                <td>
+                    The repository set moved; hands the whole set. Since 2.26.0.
+                </td>
+            </tr>
+            <tr><td><code>log(<wbr>message)</code></td><td>A line in the daemon's log, under your extension's name.</td></tr>
+        </tbody>
+    </table>
+
+    <h3>Routes and the daemon</h3>
+    <table>
+        <thead>
+            <tr><th>Member</th><th>What it does</th></tr>
+        </thead>
+        <tbody>
+            <tr>
+                <td><code>routes.<wbr>mount(<wbr>handler)</code></td>
+                <td>
+                    Serves your <code>/x/&lt;id&gt;/…</code> namespace. The daemon proxies each request through its own auth, prefix stripped and
+                    the caller's credentials removed. Return <code>undefined</code> and the host answers 404; a throw answers 500. A second mount
+                    replaces the first.
+                </td>
+            </tr>
+            <tr>
+                <td><code>caller(<wbr>request)</code></td>
+                <td>
+                    Who a request through <code>/x/&lt;id&gt;</code> comes from, as the daemon verified them: <code>person</code> (with{" "}
+                    <code>email</code>, <code>tier</code>, <code>areas</code>, <code>folders</code> and <code>reaches(<wbr>path)</code>),{" "}
+                    <code>panel</code>, <code>program</code>, <code>extension</code>, or <code>local</code> on a sandbox that runs without
+                    sign-in. Good for two minutes; <code>undefined</code> when absent or past it. Since 2.53.0.
+                </td>
+            </tr>
+            <tr>
+                <td><code>daemon.<wbr>rpc</code></td>
+                <td>
+                    The daemon's contract, typed. Refused before anything is sent unless <code>permissions.<wbr>daemon</code> covers the method
+                    and path. Sent with your per-extension token. Since 2.17.0.
+                </td>
+            </tr>
+            <tr>
+                <td><code>daemon.<wbr>request(<wbr>path, init?)</code>, <code>daemon.<wbr>json&lt;T&gt;(<wbr>path, init?)</code></td>
+                <td>
+                    The same door by path, for what the contract does not carry: bytes, hand-written routes. Same token; the daemon refuses a
+                    route outside the same allowlist.
+                </td>
+            </tr>
+            <tr>
+                <td><code>daemon.<wbr>asCaller(<wbr>caller)</code></td>
+                <td>
+                    The same doors carrying a caller's assertion: <code>POST /<wbr>agent</code> then starts the turn as that person, held to
+                    their access. Every other route answers by your own reach. Since 2.53.0.
+                </td>
+            </tr>
+            <tr>
+                <td><code>publicRoutes.<wbr>serve(<wbr>handler)</code></td>
+                <td>
+                    Answers your <code>contributes.<wbr>publicRoutes</code> at <code>/door/&lt;id&gt;/&lt;path&gt;</code>, for anyone on the
+                    internet, only once the daemon's own checks passed. The handler gets <code>(request, verified)</code>, what the daemon
+                    checked. Since 2.53.0.
+                </td>
+            </tr>
+        </tbody>
+    </table>
+
+    <h3>Heard, held and run</h3>
+    <p>Each event kind is declared in <code>permissions.<wbr>events</code>; a listener for an undeclared kind throws.</p>
+    <table>
+        <thead>
+            <tr><th>Member</th><th>What it does</th></tr>
+        </thead>
+        <tbody>
+            <tr>
+                <td><code>events.<wbr>onRunSettled(<wbr>listener)</code></td>
+                <td>
+                    A run ended in a conversation you started through <code>POST /<wbr>agent</code> with your own token:{" "}
+                    <code>conversationId</code>, <code>run</code>, <code>outcome</code> (<code>done</code>, <code>failed</code>,{" "}
+                    <code>stopped</code>), <code>error</code>, <code>closing</code>. Declare <code>run</code>. Since 2.50.0.
+                </td>
+            </tr>
+            <tr>
+                <td><code>events.<wbr>onActivity(<wbr>listener)</code></td>
+                <td>
+                    Whether any agent turn runs in the sandbox, as the stream opens and on each flip. Declare <code>activity</code>. Since
+                    2.50.0.
+                </td>
+            </tr>
+            <tr>
+                <td><code>events.<wbr>onCi(<wbr>listener)</code></td>
+                <td>
+                    Each CI frame the core hears from the workspace's forges, a batch at a time; an empty batch follows a gap. Declare{" "}
+                    <code>ci</code>. Since 2.56.0.
+                </td>
+            </tr>
+            <tr>
+                <td><code>events.<wbr>onDevices(<wbr>listener)</code></td>
+                <td>
+                    Which of the owner's computers hold a connection, the whole set as the stream opens and on each change. Declare{" "}
+                    <code>devices</code>. Since 2.66.0.
+                </td>
+            </tr>
+            <tr>
+                <td><code>work.<wbr>hold(<wbr>label)</code></td>
+                <td>
+                    While the hold stands, the sandbox stays awake and an update or restart waits. Dispose it to let go. Needs{" "}
+                    <code>permissions.<wbr>work: true</code>. Since 2.50.0.
+                </td>
+            </tr>
+            <tr>
+                <td><code>exec(<wbr>argv, options?)</code></td>
+                <td>
+                    Runs a command to its end, never through a shell, admitted by the sandbox's memory budget. <code>class</code>:{" "}
+                    <code>command</code> (the default) or <code>toolchain</code>, queued with every agent's builds and tests; each declared in{" "}
+                    <code>permissions.<wbr>exec</code>. Times out after 10 minutes unless said, 2 hours at most. Answers <code>exitCode</code>,{" "}
+                    <code>stdout</code>, <code>stderr</code>, <code>truncated</code>, or <code>refused</code> when it never started. Since
+                    2.50.0.
+                </td>
+            </tr>
+            <tr>
+                <td><code>activity.<wbr>append(<wbr>row)</code></td>
+                <td>
+                    A row in the sandbox's activity feed as your extension's:{" "}
+                    <code>&#123; type, content, outcome?, conversationId? &#125;</code>. Needs no permission. Since 2.56.0.
+                </td>
+            </tr>
+        </tbody>
+    </table>
+
+    <h3>Doors the daemon calls</h3>
+    <table>
+        <thead>
+            <tr><th>Member</th><th>What it does</th></tr>
+        </thead>
+        <tbody>
+            <tr>
+                <td><code>tools.<wbr>serve(<wbr>tools)</code></td>
+                <td>
+                    Your agent tools (<code>contributes.<wbr>tools</code>). <code>tools(<wbr>card)</code> answers the tools for the card a server
+                    was mounted for, each a <code>ToolDefinition</code>: <code>name</code>, <code>description</code>, <code>inputSchema</code>{" "}
+                    (an object at its root, never a union), <code>effect</code> (<code>read</code>, <code>write</code>, <code>destructive</code>;
+                    since 2.21.0) and <code>call(<wbr>args, context)</code>. The host owns the MCP transport and its deadlines. Since 2.20.0.
+                </td>
+            </tr>
+            <tr>
+                <td><code>approvals.<wbr>perform(<wbr>handler)</code></td>
+                <td>
+                    Carries out an approved action that names you as its <code>performer</code>, handed over only after the daemon matched and
+                    spent a person's yes. Answer <code>done</code>, <code>refused</code> (nothing went out) or <code>uncertain</code>. Since
+                    2.32.0.
+                </td>
+            </tr>
+            <tr>
+                <td><code>approvals.<wbr>publish(<wbr>handler)</code></td>
+                <td>
+                    The same, for an approved post on a platform one of your cards publishes on (<code>channel.<wbr>publish</code>). Since
+                    2.54.0.
+                </td>
+            </tr>
+            <tr>
+                <td><code>automations.<wbr>onFire(<wbr>handler, listener)</code></td>
+                <td>
+                    Fires when an automation whose target is <code>&#123; kind: "extension" &#125;</code> names this handler, with no agent.
+                    Declare each name in <code>permissions.<wbr>fires</code>. Ten-minute deadline: hold longer work with{" "}
+                    <code>work.<wbr>hold</code>. Since 2.50.0.
+                </td>
+            </tr>
+            <tr>
+                <td><code>checks.<wbr>serve(<wbr>kind, handler)</code></td>
+                <td>
+                    Answers one check of a watch kind you declare in <code>contributes.<wbr>watchKinds</code>:{" "}
+                    <code>&#123; pass: true, output &#125;</code> or <code>&#123; pass: false, detail &#125;</code>, within a minute. Since
+                    2.51.0.
+                </td>
+            </tr>
+            <tr>
+                <td><code>apps?.<wbr>serve(<wbr>handlers)</code></td>
+                <td>
+                    Your <code>contributes.<wbr>appSources</code> in the core Apps view: <code>state</code>, <code>install</code>,{" "}
+                    <code>open</code>, <code>remove</code>, <code>cancel</code>, and optionally <code>installFile</code>, <code>lift</code>,{" "}
+                    <code>fix</code>. Eight seconds for <code>state</code>, a minute for the rest. Optional: absent on older hosts. Since 2.88.0.
+                </td>
+            </tr>
+        </tbody>
+    </table>
+
+    <h3>The calling turn's grants</h3>
+    <p>
+        Each takes the tool call's context, or a running job's, and acts only within what that turn holds. Declare each in{" "}
+        <code>permissions.<wbr>turn</code>. Credentials never reach your code.
     </p>
     <table>
         <thead>
             <tr><th>Member</th><th>What it does</th></tr>
         </thead>
         <tbody>
-            <tr><td><code>routes.mount(handler)</code></td><td>Serve your extension's own <code>/x/&lt;id&gt;/…</code> namespace. The daemon proxies requests here through its ordinary auth, with the prefix already stripped, so your handler sees your own paths and never an unauthenticated request. Return <code>undefined</code> for "not mine" and the host answers 404 for you. A second mount replaces the first.</td></tr>
-            <tr><td><code>daemon.rpc</code></td><td>The typed contract client into the daemon's own routes: one method per procedure, its input and answer typed and its answer parsed by the contract. A call outside the manifest's <code>permissions.daemon</code> allowlist is refused before anything is sent. Auth is a minted per-extension token injected here.</td></tr>
-            <tr><td><code>daemon.request(path)</code>, <code>daemon.json(path)</code></td><td>The same door by path, for a route the contract does not carry (an extension's own <code>/x/</code> namespace, a byte route). Checked against the same <code>permissions.daemon</code> allowlist, with the same token.</td></tr>
-            <tr><td><code>workspaceRoot</code></td><td>The workspace root, absolute. The backend is full-trust code in the sandbox, so files are plain <code>node:fs</code> under this path: no file service in between. Durable state belongs in workspace files, same rule as the UI half.</td></tr>
-            <tr><td><code>extensionDir</code></td><td>Your own checkout, absolute. Where your bundled assets sit.</td></tr>
-            <tr><td><code>log(message)</code></td><td>A line in the daemon's log, attributed to your extension.</td></tr>
-            <tr><td><code>context.extensionId</code></td><td>Your routing id: the <code>/x/&lt;id&gt;</code> segment your UI half calls.</td></tr>
+            <tr>
+                <td><code>browser.<wbr>call(<wbr>standing, &#123; account, tool, args &#125;)</code></td>
+                <td>
+                    Drives the sandbox's signed-in browser for an account the turn holds, on that account's own sites. Declare{" "}
+                    <code>browser</code>. Since 2.55.0.
+                </td>
+            </tr>
+            <tr>
+                <td><code>ownerBrowser.<wbr>call(<wbr>standing, &#123; browser, tool, args &#125;)</code></td>
+                <td>Calls the owner's own browser the turn holds. Declare <code>owner-browser</code>. Since 2.55.0.</td>
+            </tr>
+            <tr>
+                <td><code>jobs.<wbr>start(<wbr>standing, spec)</code></td>
+                <td>
+                    Files a background job in the calling conversation. Its <code>run(<wbr>job)</code> works in your backend while the agent
+                    collects it with <code>wait</code>. Declare <code>jobs</code>. Since 2.55.0.
+                </td>
+            </tr>
         </tbody>
     </table>
-    <p>
-        The surface stays small because the trust model is full trust: installs are owner-only and sha-pinned, and the backend runs as the daemon's own user. The API mediates exactly the two things a path cannot carry: your route namespace, and your declared reach into the daemon.
-    </p>
+
+    <h3>Sleep and identity</h3>
+    <table>
+        <thead>
+            <tr><th>Member</th><th>What it does</th></tr>
+        </thead>
+        <tbody>
+            <tr>
+                <td><code>sleep.<wbr>wakeUrl(<wbr>route, options?)</code></td>
+                <td>
+                    The public URL of one of your public routes declaring <code>wakes: true</code>, its wake secret in <code>?wake=</code>. The
+                    same on every call: paste it into a provider's webhook setting. A call there wakes a sleeping hosted sandbox while an
+                    automation on your listener provider is on. Since 2.57.0.
+                </td>
+            </tr>
+            <tr>
+                <td><code>sleep.<wbr>beforeSleep(<wbr>handler)</code></td>
+                <td>Runs right before a hosted sandbox sleeps. Every handler shares one deadline of about ten seconds. Since 2.57.0.</td>
+            </tr>
+            <tr>
+                <td><code>sleep.<wbr>boot()</code></td>
+                <td>
+                    <code>&#123; afterSleep, requestWake &#125;</code>: whether the last stop was a hosted sleep, and whether a wake door started
+                    this boot. Since 2.57.0.
+                </td>
+            </tr>
+            <tr>
+                <td><code>sleep.<wbr>heard()</code></td>
+                <td>
+                    What the platform heard for your connections while the sandbox slept (a card declaring <code>sleepWatch</code>), oldest
+                    first, handed over once. Since 2.58.0.
+                </td>
+            </tr>
+            <tr><td><code>identity.<wbr>document()</code></td><td>The sandbox's public identity document. Needs no permission. Since 2.60.0.</td></tr>
+            <tr>
+                <td><code>identity.<wbr>sign(<wbr>purpose, payload)</code></td>
+                <td>
+                    Has the daemon sign a JSON record as this sandbox, under <code>ext:&lt;publisher.<wbr>name&gt;/&lt;purpose&gt;</code>. The
+                    key never reaches your code. Needs <code>permissions.<wbr>identity: ["sign"]</code>. Since 2.60.0.
+                </td>
+            </tr>
+        </tbody>
+    </table>
+
+    <h3>Declared processes and tests</h3>
+    <ul>
+        <li>
+            A declared process (<code>contributes.<wbr>processes</code>) gets the same API from <code>connectExtensionProcess()</code> in{" "}
+            <code>@intentic/<wbr>extension-api/<wbr>runtime</code>, less what only the backend host serves: <code>routes</code>,{" "}
+            <code>tools</code>, <code>approvals</code>, <code>automations</code>, <code>checks</code>, <code>apps</code>, <code>caller</code>,{" "}
+            <code>publicRoutes</code>, <code>browser</code>, <code>ownerBrowser</code> and <code>jobs</code>. Since 2.26.0.
+        </li>
+        <li>
+            <code>fakeExtensionApi(&#123; manifest &#125;)</code> in <code>@intentic/<wbr>extension-api/<wbr>testing</code> is the backend API on
+            a fake daemon that refuses what the daemon would.
+        </li>
+    </ul>
 
     <h2>Versioning</h2>
     <p>
-        <code>api.apiVersion</code> is the host's extension-API version, and it is what your manifest's <code>engines.intentic</code> range
-        is checked against <em>before</em> your code is loaded. Current API: <strong>2.1.0</strong>. Additive surface is a minor bump,
-        breaking is a major. So <code>"^2.0.0"</code> is the range you want, or <code>"^2.1.0"</code> if you ship a backend.
+        <code>api.<wbr>apiVersion</code> is the host's extension API version, checked against your manifest's <code>engines.<wbr>intentic</code>{" "}
+        before your code is loaded. The current API is <strong>2.88.0</strong>. A new member is a minor version, a breaking change a major one.
     </p>
+    <ul>
+        <li>
+            <code>engines.<wbr>intentic</code> takes an exact version or a caret range. <code>^2.28.0</code> admits any 2.x at 2.28.0 or above. A
+            range that does not parse fails closed.
+        </li>
+        <li>Set the floor to the version that added the newest member you use: the "Since" notes on this page.</li>
+        <li>
+            An optional member lets you keep a lower floor: check it before you call it (<code>api.<wbr>inbox?.<wbr>register(…)</code>) and do
+            without it on an older host.
+        </li>
+        <li>Deprecated names keep working until 3.0.0.</li>
+        <li>The kit's <code>intentic-kit-check</code> also refuses a floor below the version that brought a kit name you import.</li>
+    </ul>
 
     <h2>The packages</h2>
     <table>
@@ -392,26 +1307,49 @@ const packages = [
             <tr><th>Package</th><th>Holds</th></tr>
         </thead>
         <tbody>
-            {
-                packages.map((pkg) => (
-                    <tr>
-                        <td><code>{pkg.name}</code></td>
-                        <td>{pkg.about}</td>
-                    </tr>
-                ))
-            }
+            <tr>
+                <td><code>@intentic/<wbr>extension-api</code></td>
+                <td>
+                    <strong>External.</strong> The types you program against (<code>IntenticApi</code>, <code>ExtensionServerApi</code>),{" "}
+                    <code>hostSlot</code>, <code>operationKey</code>, <code>recordedCall</code>, the module-state helpers,{" "}
+                    <code>satisfiesEngines</code>. Subpaths: <code>./<wbr>runtime</code> (<code>connectExtensionProcess</code>),{" "}
+                    <code>./<wbr>testing</code> (<code>fakeExtensionApi</code>), <code>./<wbr>session-testing</code>{" "}
+                    (<code>fakeSessionApi</code>), <code>./<wbr>wire</code> (<code>EXTENSION_WIRE</code>), <code>./<wbr>protocol</code>{" "}
+                    (<code>satisfiesEngines</code> and <code>extensionApiVersion</code>, without Vue).
+                </td>
+            </tr>
+            <tr>
+                <td><code>@intentic/<wbr>extension-ui</code></td>
+                <td><strong>External.</strong> The shell's own components and composables, and <code>intentic-kit-check</code>.</td>
+            </tr>
+            <tr>
+                <td><code>@intentic/<wbr>extension-manifest</code></td>
+                <td><strong>External.</strong> The <code>intentic-extension.<wbr>json</code> schema and the route-permission rule.</td>
+            </tr>
+            <tr>
+                <td><code>vue</code>, <code>@tanstack/<wbr>vue-query</code></td>
+                <td><strong>External.</strong> The shell's own instances.</td>
+            </tr>
+            <tr>
+                <td><code>@intentic/<wbr>sandbox-contract</code></td>
+                <td>
+                    <strong>Bundled.</strong> The daemon's wire contract, which <code>rpc</code> is typed against. Import the bare package and the
+                    subpaths in <code>EXTENSION_WIRE</code> only: the extension API versions exactly that slice.
+                </td>
+            </tr>
         </tbody>
     </table>
     <p>
-        Mark all of them external when you bundle, along with <code>vue</code> and <code>@tanstack/vue-query</code>. The host supplies them
-        at runtime, and bundling your own copy forks reactivity and the query cache.
+        The host maps the five external modules to its own instances through an import map. A bundled copy forks reactivity and the query cache.
+        A backend bundle is the opposite: bundle everything except Node builtins.
     </p>
 
     <DocsRelated
         links={[
-            { href: "/api/", title: "Sandbox API", why: "the routes behind <code>api.sandbox.rpc</code>, and how to call them without a browser." },
+            { href: "/api/", title: "Sandbox API", why: "the routes behind <code>api.sandbox.rpc</code> and <code>api.daemon.rpc</code>." },
             { href: "/docs/build/extension/", title: "Build an extension", why: "the same surface as a walkthrough, ending in a real install." },
-            { href: "/docs/build/manifest/", title: "Manifest reference", why: "every contribution point these registrations have to match." },
+            { href: "/docs/build/manifest/", title: "Manifest reference", why: "every contribution point and permission these calls must match." },
+            { href: "/docs/build/", title: "What you can build", why: "which surfaces an extension can add, before you pick its API." },
         ]}
     />
 </DocsLayout>

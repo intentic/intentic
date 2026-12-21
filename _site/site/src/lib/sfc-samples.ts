@@ -11,13 +11,14 @@ import { host } from "./host";
 
 // One activation per repo. The host binds \`repo\` (and any extra props) for you.
 const props = defineProps<{ repo: string }>();
+const api = host();
 
 const { data } = useQuery({
     // Always prefix with api.sandbox.key(...) so the cache can't bleed across a sandbox switch.
-    queryKey: host.sandbox.key(\`incidents\`, props.repo),
+    queryKey: api.sandbox.key(\`incidents\`, props.repo),
     // A daemon route by name, allowed by the manifest's "GET /logs"; the answer arrives parsed by the route's schema.
-    queryFn: () => host.sandbox.rpc.logs.list(),
-    enabled: () => host.sandbox.reachable(),
+    queryFn: () => api.sandbox.rpc.logs.list(),
+    enabled: () => api.sandbox.reachable(),
 });
 </script>
 

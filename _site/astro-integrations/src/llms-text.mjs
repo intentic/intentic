@@ -23,6 +23,34 @@ export function markdownPathFor(pathname) {
     return trimmed === "" ? "/index.md" : `${trimmed}.md`;
 }
 
+/**
+ * Point each Markdown link at a page that has a mirror to that mirror, keeping its fragment: `(https://x.dev/docs/a/#b)`
+ * becomes `(https://x.dev/docs/a.md#b)`.
+ * @param {string} markdown
+ * @param {Map<string, string>} mirrors page URL → its mirror's URL
+ */
+function linkMirrors(markdown, mirrors) {
+    return markdown.replace(/\]\((https?:\/\/[^\s()#?]+)(#[^\s()]*)?\)/g, (whole, url, hash = "") => {
+        const mirror = mirrors.get(url) ?? mirrors.get(`${url}/`);
+        return mirror === undefined ? whole : `](${mirror}${hash})`;
+    });
+}
+
+/**
+ * Write each page's Markdown mirror, once every page is known. A link from one mirrored page to another points at the
+ * other's mirror, so an agent reading Markdown follows links without rewriting each one; a link elsewhere stays as written.
+ * @param {Iterable<{ url: string, mdUrl: string, markdown: string, front: string, outPath: string }>} entries
+ */
+function writeMirrors(entries) {
+    const list = [...entries];
+    const mirrors = new Map(list.map((entry) => [entry.url, entry.mdUrl]));
+    for (const entry of list) {
+        entry.markdown = linkMirrors(entry.markdown, mirrors);
+        mkdirSync(path.dirname(entry.outPath), { recursive: true });
+        writeFileSync(entry.outPath, `${entry.front}\n${entry.markdown}\n`);
+    }
+}
+
 function readMeta(html) {
     const title = html.match(/<title>([\s\S]*?)<\/title>/i)?.[1]?.trim();
     const description = html.match(/<meta name="description" content="([^"]*)"/i)?.[1];
@@ -52,7 +80,7 @@ function frontMatter(fields) {
  * An llms.txt-shaped index: the name, the summary, optional details, then each section's built pages as titled links.
  * @param {{ name: string, summary: string }} head
  * @param {string | undefined} details
- * @param {{ label: string, paths: string[] }[]} listed
+ * @param {{ label: string, paths: string[], short?: Record<string, { title: string, line: string }> }[]} listed
  * @param {Map<string, { mdUrl: string, title: string, description: string }>} built
  */
 function indexLines(head, details, listed, built) {
@@ -61,13 +89,17 @@ function indexLines(head, details, listed, built) {
         lines.push("", details);
     }
     for (const section of listed) {
-        const entries = section.paths.map((pathname) => built.get(pathname)).filter(Boolean);
-        if (entries.length === 0) {
+        const paths = section.paths.filter((pathname) => built.has(pathname));
+        if (paths.length === 0) {
             continue;
         }
         lines.push("", `## ${section.label}`, "");
-        for (const entry of entries) {
-            lines.push(`- [${entry.title}](${entry.mdUrl}): ${entry.description}`);
+        for (const pathname of paths) {
+            const entry = built.get(pathname);
+            // A section may name its pages shorter than their <title> and meta description: the docs map does, so
+            // every page fits in the compact index.
+            const short = section.short?.[pathname];
+            lines.push(`- [${short?.title ?? entry.title}](${entry.mdUrl}): ${short?.line ?? entry.description}`);
         }
     }
     return lines;
@@ -100,7 +132,7 @@ function writeIndexes(distDir, origin, options, built, sections) {
 }
 
 /**
- * @typedef {{ label: string, paths: string[] }} LlmsSection
+ * @typedef {{ label: string, paths: string[], short?: Record<string, { title: string, line: string }> }} LlmsSection
  * @param {{ name: string, summary: string, details?: string, sections?: LlmsSection[], compact?: { details?: string, sections: LlmsSection[] } }} options
  * @returns {import('astro').AstroIntegration}
  */
@@ -115,7 +147,7 @@ export default function llmsText(options) {
             },
             "astro:build:done": ({ dir, pages, logger }) => {
                 const distDir = fileURLToPath(dir);
-                /** @type {Map<string, { url: string, mdUrl: string, title: string, description: string, markdown: string }>} */
+                /** @type {Map<string, { url: string, mdUrl: string, title: string, description: string, markdown: string, front: string, outPath: string }>} */
                 const built = new Map();
 
                 for (const page of pages) {
@@ -147,18 +179,24 @@ export default function llmsText(options) {
                     const description = decodeAttr(meta.description ?? "");
                     const url = `${origin}${pathname}`;
                     const mdPath = markdownPathFor(pathname);
-                    const markdown = `${frontMatter({ title, description, url, updated: meta.modified?.slice(0, 10) })}\n${body}\n`;
+                    const front = frontMatter({ title, description, url, updated: meta.modified?.slice(0, 10) });
 
-                    const outPath = path.join(distDir, mdPath);
-                    mkdirSync(path.dirname(outPath), { recursive: true });
-                    writeFileSync(outPath, markdown);
-
-                    // Points the HTML at its own mirror here: the only place that knows the file was written.
+                    // Points the HTML at its own mirror here: the mirror is written below, once every page is known.
                     const link = `<link rel="alternate" type="text/markdown" href="${mdPath}" title="Markdown">`;
                     writeFileSync(htmlPath, html.replace("</head>", `${link}</head>`));
 
-                    built.set(pathname, { url, mdUrl: `${origin}${mdPath}`, title, description, markdown: body });
+                    built.set(pathname, {
+                        url,
+                        mdUrl: `${origin}${mdPath}`,
+                        title,
+                        description,
+                        markdown: body,
+                        front,
+                        outPath: path.join(distDir, mdPath),
+                    });
                 }
+
+                writeMirrors(built.values());
 
                 const sections = options.sections ?? [{ label: "Pages", paths: [...built.keys()] }];
                 const listed = new Set(sections.flatMap((section) => section.paths));

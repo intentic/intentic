@@ -3,7 +3,9 @@ import DocsLayout from "../../components/docs/DocsLayout.astro";
 import DocsRelated from "../../components/docs/DocsRelated.astro";
 import DiagramGlyph from "../../components/figures/DiagramGlyph.astro";
 import DocsFigure from "../../components/figures/DocsFigure.astro";
+import FigureBox from "../../components/figures/FigureBox.astro";
 import FigureNode from "../../components/figures/FigureNode.astro";
+import FigureWire from "../../components/figures/FigureWire.astro";
 
 /* The guardrail posture as a user decides it: contract schemas/guardrails.ts and policy/guardrails/resolve.ts
    (POSTURE_DEFAULTS), the editor's Guardrails page (features/sandbox/guardrails/, its words in en.json
@@ -25,7 +27,7 @@ const groups: { name: string; steps: Step[] }[] = [
         name: "In the sandbox",
         steps: [
             { title: "A command the safety judge would flag", what: "a force-push, a recursive delete, a publish", comfort: "Allow", comfortNote: "unjudged", secure: "Ask" },
-            { title: "A package install", what: "pnpm add, npm install, uv sync", comfort: "Allow", secure: "Ask" },
+            { title: "A package install", what: "npm, pnpm, yarn or bun install, uv sync, poetry, pip in a venv", comfort: "Allow", secure: "Ask" },
             { title: "Restarting the sandbox", what: "to install an update or a rebuilt environment", comfort: "Allow", secure: "Ask" },
         ],
     },
@@ -63,7 +65,7 @@ const groups: { name: string; steps: Step[] }[] = [
         name: "New connections",
         steps: [
             { title: "An agent changing its own setup", what: "a tool, an automation, an AGENTS.md instruction", comfort: "Allow", secure: "Ask" },
-            { title: "An extension's powers", what: "a workspace extension, Claude Code hooks", comfort: "Allow", secure: "Ask" },
+            { title: "An extension's powers", what: "a workspace extension, Claude Code hooks", comfort: "Allow", comfortNote: "some still ask, see below", secure: "Ask" },
             { title: "A new computer's switches", what: "Allow ticks files, mouse and keyboard, programs and destructive commands", comfort: "Allow", secure: "Ask" },
         ],
     },
@@ -75,19 +77,67 @@ const groups: { name: string; steps: Step[] }[] = [
 
 const waits = (answer: Answer): boolean => answer !== "Allow";
 
+// The four answers a guarded step can get, in the order of how much they hold back (contract schemas/guardrails.ts).
+const outcomes: { answer: Answer | "Never"; tone: "success" | "default" | "lit" | "danger"; what: string }[] = [
+    { answer: "Allow", tone: "success", what: "it runs" },
+    { answer: "Queue", tone: "default", what: "held on Asks, the agent carries on" },
+    { answer: "Ask", tone: "lit", what: "a card, the agent waits for you" },
+    { answer: "Never", tone: "danger", what: "refused" },
+];
+
+const flowText =
+    "An agent's step, such as a command, a post, a secret sent out or a payment, meets the guardrail: the sandbox's posture, your exceptions, " +
+    "and whether the turn has read outside content. The guardrail answers Allow (it runs), Queue (it waits on the Asks page while the agent " +
+    "carries on), Ask (a card, and the agent waits for you) or Never (refused).";
+
 const postureText =
     "Comfort, where every sandbox starts: agents work without stopping for you. After outside content, risky steps queue for your yes, and so does a payment over your cap. " +
-    "Secure, the most careful: each step a guardrail covers asks you on a card and the agent waits. Acting as you queues while the agent carries on, and questions at night wait for morning.";
+    "Secure, the most careful: most steps a guardrail covers ask you on a card and the agent waits. Acting as you queues while the agent carries on, and questions at night wait for morning.";
 ---
 
 <DocsLayout
     pageId="guardrails"
-    heading="Guardrails & approvals"
-    lead="One posture per sandbox, Comfort or Secure, decides which steps your agents take alone and which wait for your yes. You set exceptions under it, and you answer what waits on the Asks page."
+    heading="Guardrails & asks"
+    lead="Guardrails decide which steps your agents take alone and which wait for your yes. Whatever waits is on the Asks page."
 >
+    <Fragment slot="gist">
+        <li><strong>One posture per sandbox.</strong> Comfort, where every sandbox starts, lets agents work without stopping. Secure makes most guarded steps ask you first. Acting as you and questions at night queue instead.</li>
+        <li><strong>Four answers.</strong> Allow runs a step, Queue holds it while the agent carries on, Ask stops the agent on a card, Never refuses it.</li>
+        <li><strong>Outside content tightens it.</strong> After a turn reads a web page, an e-mail or a stranger's message, its riskiest steps queue even under Comfort.</li>
+        <li><strong>Some steps always ask.</strong> Wiping a disk, deleting <code>/history</code>, a recursive delete on your computer, and whatever only you can do, such as a sign-in or a passkey.</li>
+        <li><strong>Only people set it.</strong> The owner, or someone with Full access. Agents read it with the <code>guardrails</code> command and cannot change it.</li>
+    </Fragment>
+
+    <DocsFigure name="How a step is answered" text={flowText} class="gr-figure">
+        <div class="gr-flow" aria-hidden="true">
+            <FigureNode glyph="agents" title="An agent's step">
+                <span class="gr-note">a command, a post, a secret sent out, a payment</span>
+            </FigureNode>
+            <FigureWire />
+            <FigureNode glyph="shield" title="The guardrail" tone="lit">
+                <ul class="bare gr-lines">
+                    <li class="line"><span class="mark"><DiagramGlyph name="cog" /></span><span>the posture, Comfort or Secure</span></li>
+                    <li class="line"><span class="mark"><DiagramGlyph name="pencil" /></span><span>your exceptions</span></li>
+                    <li class="line"><span class="mark"><DiagramGlyph name="globe" /></span><span>outside content read this turn</span></li>
+                </ul>
+            </FigureNode>
+            <FigureWire />
+            <ul class="bare gr-outcomes">
+                {
+                    outcomes.map((outcome) => (
+                        <li>
+                            <FigureBox tone={outcome.tone}>{outcome.answer}</FigureBox>
+                            <span class="gr-note">{outcome.what}</span>
+                        </li>
+                    ))
+                }
+            </ul>
+        </div>
+    </DocsFigure>
+
     <h2>Comfort or Secure</h2>
     <DocsFigure name="The two postures" text={postureText} class="gr-figure">
-        <div class="gr-pair">
+        <div class="gr-pair" aria-hidden="true">
             <FigureNode glyph="play" title="Comfort">
                 <ul class="bare gr-lines">
                     <li class="line ok"><span class="mark"><DiagramGlyph name="check" /></span><span>Agents work without stopping for you</span></li>
@@ -97,7 +147,7 @@ const postureText =
             </FigureNode>
             <FigureNode glyph="shield" title="Secure">
                 <ul class="bare gr-lines">
-                    <li class="line"><span class="mark"><DiagramGlyph name="message" /></span><span>Each guarded step asks, and the agent waits</span></li>
+                    <li class="line"><span class="mark"><DiagramGlyph name="message" /></span><span>Most guarded steps ask, and the agent waits</span></li>
                     <li class="line"><span class="mark"><DiagramGlyph name="clock" /></span><span>Acting as you queues, and the agent carries on</span></li>
                     <li class="line"><span class="mark"><DiagramGlyph name="moon" /></span><span>Questions at night wait for morning</span></li>
                 </ul>
@@ -105,20 +155,11 @@ const postureText =
         </div>
     </DocsFigure>
     <p>
-        Every sandbox starts in Comfort. You pick the posture when you create a sandbox (<em>How careful should agents be?</em>), and
-        change it from the Guardrails row on the sandbox's Overview or on <strong>Sandbox ▸ Privacy & safety ▸ Guardrails</strong>. Only the owner or someone with Full access can
-        change it. Agents read it with the <code>guardrails</code> command and cannot write it: the file is kept outside the workspace. If
-        that file cannot be read, every step answers as Secure until you save a change.
+        You pick it when you create a sandbox (<em>How careful should agents be?</em>) and change it on <strong>Sandbox ▸ Privacy & safety ▸ Guardrails</strong>,
+        or from the Guardrails row on the sandbox's Overview. If its file cannot be read, every step answers as Secure until you save a change.
     </p>
 
-    <h2>What each step answers</h2>
-    <p>Every step a guardrail covers gets one of four answers:</p>
-    <ul>
-        <li><strong>Allow</strong>: it runs.</li>
-        <li><strong>Queue</strong>: it does not run, and the agent carries on with other work. Your yes wakes the conversation to make exactly that call, once.</li>
-        <li><strong>Ask</strong>: a card in the chat, and the agent waits for your answer.</li>
-        <li><strong>Never</strong>: refused. No posture uses it, so it is always your own setting.</li>
-    </ul>
+    <h3>Every step, under each posture</h3>
     <table>
         <thead>
             <tr><th>Step</th><th>Comfort</th><th>Secure</th></tr>
@@ -146,73 +187,64 @@ const postureText =
             ))
         }
     </table>
-    <h3>Exceptions</h3>
+    <p>
+        <em>A package install</em> covers a project's own dependencies. A system-wide install, such as <code>apt install</code> or{" "}
+        <code>pip install</code> outside a virtual environment, is not this row, and it is gone after the next rebuild. To keep a tool, an agent
+        proposes an environment change, which is <em>An agent changing its own setup</em>.
+    </p>
+
+    <h3>Your exceptions</h3>
     <ul>
-        <li>Switch the Guardrails page to <strong>Advanced</strong> to give any row its own answer. It then holds under either posture.</li>
-        <li>
-            Some rows take an answer per item, which wins over the row: each service under Acting as you, each secret on Secrets, each
-            computer on its card.
-        </li>
-        <li>The Simple side lists every exception, each with a <strong>Remove</strong> that hands it back to the posture.</li>
-        <li>A stricter rule in the workspace's settings is listed there too. It can tighten an answer but not loosen one, since agents can write that file.</li>
+        <li>On the Guardrails page's <strong>Advanced</strong> side, give any row its own answer. It holds under either posture.</li>
+        <li>Some rows take an answer per item, which wins over the row: each service under Acting as you, each secret, each computer on its card.</li>
+        <li>The Simple side lists every exception, each with <strong>Remove</strong>.</li>
+        <li>A rule in <code>.intentic/config/settings.json</code> (its <code>actionRules</code> and <code>admission</code>) can tighten an answer but never loosen one, since agents can write that file.</li>
     </ul>
-    <p>The calls are in the API's <a href="/api/guardrails/">Guardrails</a> group.</p>
 
     <h2 id="outside-content">After outside content</h2>
     <p>
-        A turn that read a web page, an e-mail, a stranger's message or a bug report has taken in outside content, which can carry
-        instructions you never gave. From then on, three steps answer no looser than <em>Risky steps after outside content</em>: a secret
-        sent off its host list, an act as you, and a delete on one of your computers. Under Comfort they queue. The conversation's next turn
-        keeps the mark unless a message of yours starts it, and so does any subagent the turn starts or messages. A message back to
-        the contact that handed the turn its task is the exception: its report goes back to that contact anyway, so the reply follows
-        your rule for messages without the outside-content mark.
+        A web page, an e-mail, a stranger's message or a bug report can carry instructions you never gave. Once a turn has read one, three steps
+        answer no looser than <em>Risky steps after outside content</em>: a secret sent off its host list, an act as you, and a delete on one of your
+        computers. Under Comfort they queue.
     </p>
+    <ul>
+        <li>The mark carries into the conversation's next turn, unless a message of yours starts it, and into every subagent the turn starts or messages.</li>
+        <li>A reply to the contact that handed the turn its task is exempt: its report goes back to that contact anyway.</li>
+    </ul>
 
     <h2>What no posture changes</h2>
     <ul>
         <li>
-            The hard rule always asks. In the sandbox: wiping a block device, deleting <code>/</code>, or deleting
-            anything under <code>/history</code>. On your computers: wiping a block device, any recursive delete, removing a container volume.
+            <strong>The hard rule always asks.</strong> In the sandbox: wiping a block device, deleting <code>/</code>, or deleting anything under{" "}
+            <code>/history</code>. On your computers: wiping a block device, any recursive delete, removing a container volume.
         </li>
-        <li>Steps only you can do stay yours: pasting a value, an OAuth sign-in, a one-time code, a passkey.</li>
-        <li>A credential gated to named approvers waits for one of them.</li>
-        <li>A computer's switches on its card, and settings an organisation pinned, hold over any answer here.</li>
-        <li>A release marked breaking waits for your consent before it installs.</li>
+        <li><strong>Steps only you can do stay yours:</strong> pasting a value, an OAuth sign-in, a one-time code, a passkey.</li>
+        <li><strong>A credential gated to named approvers</strong> waits for one of them.</li>
+        <li><strong>A computer's switches</strong> on its card, and settings an organisation pinned, hold over any answer here.</li>
+        <li><strong>A release marked breaking</strong> waits for your consent before it installs.</li>
         <li>
-            Comfort still asks about a setup change an agent proposes after outside content, and about a workspace extension that was found
-            after outside content, declares a route on the sandbox's API, or was taken back by you.
+            <strong>Comfort still asks</strong> about a setup change an agent proposes after outside content, and about a workspace extension that was
+            found after outside content, declares a route on the sandbox's API, or was taken back by you.
         </li>
     </ul>
 
-    <h2>Where you answer</h2>
+    <h2>Answering what waits</h2>
     <p>
-        Everything waiting on you is on the <strong>Asks</strong> page, on the rail while anything waits, filtered by kind. Away from the
-        editor, a card or a queued call sends a push notification to the devices you turned them on for, and it opens the conversation on
-        that ask. See <a href="/docs/phone/">On your phone</a>.
+        Everything waiting on you is on the <strong>Asks</strong> page, on the rail while anything waits. Away from the editor, a card or a queued
+        call sends a push notification that opens on that ask (<a href="/docs/phone/">From your phone</a>).
     </p>
     <table>
         <thead>
-            <tr><th>What waits</th><th>On Asks</th><th>Your answer</th></tr>
+            <tr><th>What waits</th><th>Asks filter</th><th>Your answer</th></tr>
         </thead>
         <tbody>
-            <tr>
-                <td>A question, a plan or a permission card</td>
-                <td>Questions & plans</td>
-                <td>The card's own buttons, here or in its chat. The agent goes on from your answer.</td>
-            </tr>
+            <tr><td>A question, a plan or a permission card</td><td>Questions & plans</td><td>The card's own buttons, here or in its chat.</td></tr>
             <tr>
                 <td>A queued call</td>
                 <td>Queued calls</td>
-                <td>
-                    <strong>Allow once</strong> or <strong>Decline</strong>. The card quotes the exact call, says why it waited and links the
-                    guardrail that held it.
-                </td>
+                <td><strong>Allow once</strong> or <strong>Decline</strong>, with an optional note. The card quotes the exact call and links the guardrail that held it.</td>
             </tr>
-            <tr>
-                <td>A post, an action or a held automation run</td>
-                <td>Posts & actions</td>
-                <td>Approve or reject. Open the board to edit or schedule one.</td>
-            </tr>
+            <tr><td>A post, an action or a held automation run</td><td>Posts & actions</td><td>Approve or reject. Open the board to edit or schedule one.</td></tr>
             <tr>
                 <td>Claude Code hooks, or an agent's change to its own setup</td>
                 <td>Sandbox changes</td>
@@ -221,76 +253,80 @@ const postureText =
         </tbody>
     </table>
 
+    <ul>
+        <li><strong>Allow once</strong> wakes the conversation to make the same call again, and it runs once.</li>
+        <li>
+            <strong>Decline</strong> with a note wakes the conversation with your note. A bare Decline wakes nothing: only a turn still running hears
+            it. Either way, the same call made again is refused with your no.
+        </li>
+    </ul>
+
     <h3>The Posts & actions board</h3>
-    <p>What an agent prepared but may not do unasked, opened from Asks. Posts are editable there, with a count against the platform's limit.</p>
+    <p>What an agent prepared but may not do unasked. After your yes:</p>
     <table>
         <thead>
-            <tr><th>Item</th><th>After your yes</th></tr>
+            <tr><th>Item</th><th>What carries it out</th></tr>
         </thead>
         <tbody>
-            <tr><td>A post for X, Reddit or another site</td><td>A fresh agent turn publishes it, signed in as the role the post names.</td></tr>
-            <tr><td>A post for a Discord channel</td><td>The Discord extension's bot posts it.</td></tr>
+            <tr><td>A post for X, Reddit or another site</td><td>A fresh agent turn, signed in as the role the post names</td></tr>
+            <tr><td>A post for a Discord channel</td><td>The Discord extension's bot</td></tr>
             <tr>
-                <td>An e-mail through IMAP or Microsoft 365, or a Microsoft 365 calendar change or upload, that its guardrail held</td>
-                <td>The extension sends exactly what you saw. No agent turn runs.</td>
+                <td>A held e-mail (IMAP, Microsoft 365), a Microsoft 365 calendar change or upload, an e-urzad office act</td>
+                <td>The extension itself, exactly as you saw it. No agent turn runs.</td>
             </tr>
-            <tr><td>An office act from the e-urzad extension (EZD RP, e-Doręczenia)</td><td>The extension carries it out. No agent turn runs.</td></tr>
-            <tr><td>Any other action, such as a booking</td><td>A fresh agent turn does exactly what you approved.</td></tr>
-            <tr><td>An automation run held for approval</td><td>The run starts.</td></tr>
+            <tr><td>Any other action, such as a booking</td><td>A fresh agent turn doing exactly what you approved</td></tr>
+            <tr><td>An automation run held for approval</td><td>The run starts</td></tr>
             <tr><td>A set of Claude Code hooks</td><td>Turns run with them. Under Comfort the guardrails approve a set for you, unless you kept it off.</td></tr>
         </tbody>
     </table>
-    <p>
-        Approving starts a 10-second countdown with <strong>Stop</strong> and <strong>Start now</strong>, and rejecting deletes the item.
-        Your yes covers the item as you saw it: one changed afterwards fails back to you instead of running.
-    </p>
-    <p>
-        An act an extension carries out itself can ask for your passkey. <strong>Approve with passkey</strong> signs a digest of exactly
-        what will be done, and the extension receives the signature with your yes. Add a passkey under <strong>Access</strong> first. Below
-        Full access the board is read-only. The calls are in the API's <a href="/api/approvals/">Approvals</a> group.
-    </p>
-
-    <h2>Yeses for one conversation</h2>
-    <p>Two answers hold for a single conversation, on top of the guardrails:</p>
     <ul>
-        <li><strong>Proceed without asking</strong>, in its menu, sets whether it goes on with its own recommendation or stops for your go-ahead.</li>
-        <li><strong>Allow everything in this conversation</strong>, on a card, answers its later cards too. The hard rule still asks.</li>
+        <li>Approving starts a 10-second countdown with <strong>Stop</strong> and <strong>Start now</strong>. Rejecting deletes the item.</li>
+        <li>Your yes covers the item as you saw it. One changed afterwards comes back to you instead of running.</li>
+        <li>
+            An act an extension carries out itself can ask for your passkey: <strong>Approve with passkey</strong> signs exactly what will be done. Add a
+            passkey under <strong>Access</strong> first.
+        </li>
+        <li>Below Full access the board is read-only. The calls are in the API's <a href="/api/approvals/">Approvals</a> group.</li>
     </ul>
-    <p>
-        <strong>Access ▸ Allowed</strong> lists every yes still standing, with approved hook sets and extensions, and takes each back with
-        one press. The Guardrails page counts them.
-    </p>
+
+    <h3>Yeses for one conversation</h3>
+    <ul>
+        <li><strong>Proceed without asking</strong>, in its menu: it goes on with its own recommendation instead of stopping for your go-ahead.</li>
+        <li><strong>Allow everything in this conversation</strong>, on a card, answers its later cards too. The hard rule still asks.</li>
+        <li><strong>Access ▸ Allowed</strong> lists every yes still standing and takes each back with one press.</li>
+    </ul>
 
     <h2>The safety judge</h2>
     <p>
-        With <em>A command the safety judge would flag</em> at Ask, as under Secure, a model reads each flagged command against your safety
-        policy. It lets most through, refuses some and asks you about the ones it doubts. At Allow, as under Comfort, nothing judges them,
-        and only the hard rule stops one.
+        With <em>A command the safety judge would flag</em> at Ask, as under Secure, a model reads each flagged command against your safety policy:
+        it lets most through, refuses some and asks you about the ones it doubts. At Allow, as under Comfort, nothing judges them and only the hard
+        rule stops one.
     </p>
     <ul>
         <li>
-            Flagged: rewriting git history, switching a shared checkout's branch, recursive deletes, wiping a disk, deleting a container
+            <strong>Flagged:</strong> rewriting git history, switching a shared checkout's branch, recursive deletes, wiping a disk, deleting a container
             volume, reading credentials, publishing a package, sending a request out.
         </li>
-        <li>The policy is plain text, edited on the Guardrails page's Advanced side.</li>
-        <li>The judge's model is set on <strong>Sandbox ▸ Agent ▸ Jobs</strong>. With none set, or none answering, a flagged command asks you.</li>
-        <li><strong>Activity ▸ Commands checked</strong> lists every verdict, including the ones nobody was asked about.</li>
+        <li><strong>The policy</strong> is plain text, on the Guardrails page's Advanced side.</li>
+        <li><strong>The judge's model</strong> is set on <strong>Sandbox ▸ Agent ▸ Jobs</strong>. With none set or none answering, a flagged command asks you.</li>
+        <li><strong>Records ▸ Activity ▸ Commands checked</strong> lists every verdict.</li>
     </ul>
 
-    <h2>The privacy shield</h2>
-    <p>
-        The guardrails decide what agents do. What a model provider gets to read is the privacy shield's: Off, Report or On, on{" "}
-        <strong>Sandbox ▸ Privacy & safety ▸ Privacy shield</strong>. <a href="/docs/data-protection/">Data protection</a> covers it, and
-        its recommended settings tighten the guardrails for an office in one Apply.
-    </p>
+    <h2>For agents</h2>
+    <ul>
+        <li><code>guardrails</code> prints each answer and why.</li>
+        <li>A queued call did not run. Carry on or end the turn, never route around it.</li>
+        <li>When the yes wakes the conversation, make exactly the same call again: the yes covers that call, once.</li>
+        <li>A Decline with a note wakes you with the note: do not make the call another way. A Decline without one does not wake you. The same call made again is refused.</li>
+    </ul>
 
     <DocsRelated
         links={[
             { href: "/docs/review/", title: "Review & land", why: "approving the code an agent wrote, which is a separate yes." },
-            { href: "/docs/automations/", title: "Automations, workflows & loops", why: "holding an automation's runs for your approval." },
-            { href: "/docs/capabilities/", title: "Connections", why: "secrets, their host lists and connection rules, which the guardrails answer around." },
-            { href: "/docs/your-machine/", title: "Your own machine", why: "the switches on a computer's card, enforced on the computer." },
-            { href: "/docs/access/", title: "Access & sharing", why: "who has Full access, and adding a passkey." },
+            { href: "/docs/data-protection/", title: "Data protection", why: "the privacy shield: what a model provider gets to read." },
+            { href: "/docs/capabilities/", title: "Connections", why: "secrets, their host lists and connection rules." },
+            { href: "/docs/your-machine/", title: "Your computers", why: "the switches on a computer's card, enforced on the computer." },
+            { href: "/docs/access/", title: "People & access", why: "who has Full access, and adding a passkey." },
         ]}
     />
 </DocsLayout>
@@ -298,6 +334,46 @@ const postureText =
 <style>
     .gr-figure {
         margin-block: 1.25rem 1.5rem;
+    }
+    /* The step, the guardrail, the four answers: across on a wide column, down on a narrow one (FigureWire turns with it). */
+    .gr-flow {
+        display: flex;
+        align-items: center;
+    }
+    .gr-flow > :global(.diagram-node) {
+        flex: 1 1 0;
+    }
+    /* Wires keep a fixed run so the width goes to the words. */
+    .gr-flow > :global(.figure-wire) {
+        flex: 0 0 2.5rem;
+    }
+    .gr-note {
+        display: block;
+        font-size: var(--text-xs);
+        line-height: var(--text-xs--line-height);
+        color: var(--color-subtle);
+    }
+    .gr-outcomes {
+        display: flex;
+        flex: 1.1 1 0;
+        flex-direction: column;
+        gap: 0.4rem;
+    }
+    .gr-outcomes > li {
+        display: grid;
+        grid-template-columns: 4.25rem minmax(0, 1fr);
+        align-items: baseline;
+        gap: 0.5rem;
+    }
+    .gr-outcomes :global(.figure-box) {
+        justify-content: center;
+    }
+    @container figure-flow (max-width: 40rem) {
+        .gr-flow {
+            --wire-align: center;
+            flex-direction: column;
+            align-items: stretch;
+        }
     }
     .gr-pair {
         display: grid;

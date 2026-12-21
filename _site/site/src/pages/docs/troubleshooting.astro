@@ -3,340 +3,540 @@ import { discordUrl, githubIssuesUrl } from "@intentic/site-content/site";
 import DocsCodeBlock from "../../components/docs/DocsCodeBlock.astro";
 import DocsLayout from "../../components/docs/DocsLayout.astro";
 import DocsRelated from "../../components/docs/DocsRelated.astro";
+import DocsFigure from "../../components/figures/DocsFigure.astro";
+import FigureNode from "../../components/figures/FigureNode.astro";
+import FigureWire from "../../components/figures/FigureWire.astro";
 
-/* An audit searched this site for "troubleshoot" and for "not working" and got nothing back, on a product whose hard parts are Docker. */
+/* A lookup: what you see, why, and the fix. The quoted messages are the app's own (en.json sandbox.connectionNotice,
+   sandbox.sandboxUnauthorized, sandbox.updateOutcome), the Windows setup's (_hosts/ic/src/prepare/plan.rs) and `ic
+   sandbox fix`'s (_hosts/ic/src/main.rs). */
 
-const dockerChecks = `# The sandbox runs in one container.
-docker ps -a --filter name=intentic-sandbox-<SLUG>
+interface Problem {
+    /** What the reader sees, quoted where the product says it. HTML. */
+    see: string;
+    why: string;
+    fix: string;
+}
 
-# The sandbox's own answer, from any machine. No credential needed.
-curl https://sandbox-<id>.intentic.dev/health
+const health = `curl https://sandbox-<id>.sbx.intentic.dev/health
+# { "ok": true, "sandboxId": "…", "boot": { … }, "announce": { … } }`;
 
-{ "ok": true, "sandboxId": "…", "boot": { … }, "announce": { … } }`;
-
-const fixUnix = `# The recovery panel hands you this with your code in it. On the machine the sandbox runs on:
+const fixUnix = `# The recovery panel hands you this with your code in it. On the computer the sandbox runs on:
 curl -fsSL https://intentic.dev/fix | sh -s -- <CODE>`;
 
 const fixWin = `$env:FIX_CODE='<CODE>'; irm https://intentic.dev/fix.ps1 | iex`;
 
-const logs = `# What the daemon said while it came up.
-docker logs --tail 200 intentic-sandbox-<SLUG>
+const logs = `ic sandbox doctor            # check every layer, change nothing
+ic sandbox logs <slug>       # the last 200 lines of its own log
+docker logs --tail 200 intentic-sandbox-<slug>`;
 
-# netd and the daemon both log from inside this container.`;
+const wontOpen: Problem[] = [
+    {
+        see: "<em>It has been silent for a while. This sandbox runs on a computer of your own: check that computer is awake and its container is running.</em>",
+        why: "The computer sleeps, or the sandbox's container stopped.",
+        fix: "Wake the computer. Run <code>ic sandbox fix</code> there. The workspace opens by itself once it answers.",
+    },
+    {
+        see: "<em>Intentic answered for this address and your sandbox isn't dialled into it, so your own connection is fine.</em>",
+        why: "Its container is not running, or its computer is off.",
+        fix: "Start it from the desktop app, or run <code>ic sandbox fix</code> on its computer.",
+    },
+    {
+        see: "The tab says the sandbox is <strong>busy</strong>, not Offline.",
+        why: "It is alive but slow: a big build, or short of memory.",
+        fix: "Wait. A restart is offered after five minutes, and it throws away the work under way.",
+    },
+    {
+        see: "<em>Its container was deleted on …</em>",
+        why: "Someone removed the sandbox on that computer.",
+        fix: "Run <code>ic sandbox restore</code> there within 7 days. <strong>Set it up again</strong> starts it fresh, under the same name and address.",
+    },
+    {
+        see: "<em>The … extension has stopped answering on …</em>",
+        why: "The sandbox waits on that extension's handler, not on the computer.",
+        fix: "Fix or stop that handler. The workspace comes back on its own.",
+    },
+    {
+        see: "<em>The machine we run this sandbox on hasn't come back.</em>",
+        why: "A hosted sandbox's machine, on intentic's side.",
+        fix: "Open its setup screen to see what the machine is doing and start it over.",
+    },
+    {
+        see: "<em>The awake hours of this sandbox's plan are used up</em>",
+        why: "A hosted sandbox's plan ran out of hours for the month.",
+        fix: "They come back on the 1st. A bigger plan gives more now, or run it on your own computer.",
+    },
+    {
+        see: "<em>Intentic has no record of this sandbox</em>",
+        why: "It was deleted, by you or its owner.",
+        fix: "Your other sandboxes are in the switcher.",
+    },
+];
+
+const signIn: Problem[] = [
+    {
+        see: "<em>You're signed into Google as …, but your account here is …</em>",
+        why: "The browser is signed into another Google account.",
+        fix: "<strong>Switch Google account</strong>.",
+    },
+    {
+        see: "<em>This sandbox belongs to another account and hasn't shared access with …</em>",
+        why: "Its owner has not given you access.",
+        fix: "Ask its owner (<a href=\"/docs/access/\">People & access</a>). The page clears the moment they do.",
+    },
+    {
+        see: "<em>… isn't set up to sign in to this sandbox with an email code.</em>",
+        why: "Email sign-in is off for you.",
+        fix: "Ask its owner to turn email sign-in on for you.",
+    },
+    {
+        see: "<em>Your sandbox is up, but the session this browser presents to it has expired.</em>",
+        why: "The browser's session ran out.",
+        fix: "<strong>Sign in again</strong>. Nothing on the sandbox is affected.",
+    },
+    {
+        see: "Everyone was signed out of the sandbox at once.",
+        why: "Someone pressed <strong>Sign out everywhere</strong>, which re-keys every session, including theirs.",
+        fix: "Sign in again. This is what that button does.",
+    },
+    {
+        see: "The setup command's code no longer works.",
+        why: "Setup codes expire 30 minutes after the screen makes one.",
+        fix: "Reopen the setup screen for a fresh command. It is still the same sandbox (<a href=\"/docs/quickstart/#setup-codes\">setup codes</a>).",
+    },
+];
+
+const setup: Problem[] = [
+    {
+        see: "The setup command stopped before installing Docker: <em>Nothing was changed</em>, or <em>Docker could not be installed</em>.",
+        why: "Docker is missing. The command installs it only after you answer yes, then <code>sudo</code> asks for your password for that step. It stops when nobody is at the terminal to answer, or when the computer has no <code>sudo</code>.",
+        fix: "Run it in a terminal and answer yes, or agree in advance: <code>curl … | INSTALL_DOCKER=1 sh</code>. With no <code>sudo</code>, install Docker yourself first, then run it again.",
+    },
+    {
+        see: "<code>docker run</code> says the port is already in use.",
+        why: "Something else holds the loopback port the container publishes for a browser on the same computer.",
+        fix: "Re-run <a href=\"/docs/docker/#docker-run\">step 4</a> with <code>--no-local-publish</code>. The sandbox works over its tunnel. The scripted installs do this themselves.",
+    },
+    {
+        see: "<code>/health</code> answers on the computer but not from elsewhere.",
+        why: "The tunnel did not come up. netd, the sandbox's network process inside the container, dials it.",
+        fix: "Read the container's log: netd and the daemon both write there.",
+    },
+    {
+        see: "A tool the image should carry is missing, and the sandbox is healthy.",
+        why: "An optional image fragment this computer cannot satisfy, such as a GPU fragment with no NVIDIA runtime, was skipped and recorded. A required one stops the launch instead.",
+        fix: "Run the sandbox on a computer that has what the fragment needs.",
+    },
+];
+
+const windowsSays: Problem[] = [
+    {
+        see: "<em>Virtualization is switched off in this device's firmware (BIOS/UEFI).</em>",
+        why: "Windows cannot change a firmware setting.",
+        fix: "Restart into the firmware settings and turn it on. The setup prints the steps, including the key for your make of PC.",
+    },
+    {
+        see: "<em>This Windows is running inside a virtual machine, and the computer hosting it is not passing hardware virtualization through.</em>",
+        why: "WSL2 needs nested virtualization.",
+        fix: "Switch nested virtualization on for this VM, on the computer hosting it, with the VM shut down.",
+    },
+    {
+        see: "<em>This device has about … GiB of memory; a sandbox needs at least 7 GiB.</em>",
+        why: "Too little memory. A PC sold with 8 GB reports about 7.8 GiB and passes.",
+        fix: "Use another PC, or a <a href=\"/docs/quickstart/#cloud\">cloud sandbox</a>.",
+    },
+    {
+        see: "<em>This device is in Windows S mode, which cannot run the container engine a sandbox needs.</em>",
+        why: "The container engine cannot run in S mode.",
+        fix: "Switch out of S mode in Settings (Activation), or use a cloud sandbox.",
+    },
+    {
+        see: "<em>Docker needs Windows 10 version 21H2 (build 19044) or newer.</em>",
+        why: "Windows is too old.",
+        fix: "Install Windows updates until it is on 21H2 or later.",
+    },
+    {
+        see: "<em>This processor lacks a feature Docker's Linux engine requires</em>",
+        why: "No Second Level Address Translation.",
+        fix: "Use a cloud sandbox.",
+    },
+    {
+        see: "<em>Only … GB is free on this device's system drive</em>",
+        why: "The sandbox image needs more.",
+        fix: "Free up at least 5 GB (Settings, then System, then Storage), then check again.",
+    },
+    {
+        see: "<em>Docker Desktop is not running.</em>, <em>Docker Desktop runs windows containers, and a sandbox is a Linux container.</em>, or <em>Docker Desktop is running and turns this account away.</em>",
+        why: "You chose to run sandboxes on your own Docker, so the setup leaves fixing it to you. Without Docker Desktop it says <em>Your Docker</em>.",
+        fix: "Start it, switch it to Linux containers, or add your account to <code>docker-users</code> and sign out and back in. Or move them to the intentic engine: <code>ic engine move --to intentic</code>.",
+    },
+];
+
+const agents: Problem[] = [
+    {
+        see: "Automations, Visitor chat and nightly workflows error every time. Chats are fine.",
+        why: "An unattended run takes the sandbox's first account for the provider, which ran out of headroom or belongs to an organisation that turned the plan off. <strong>Sandbox ▸ Agent</strong> shows the last refusal beside it.",
+        fix: "Pin an account on the automation (<a href=\"/docs/models/\">Models & AI plans</a>).",
+    },
+    {
+        see: "An automation records every run as skipped.",
+        why: "Its check command (<code>--guard</code>) runs before each run, and the run goes ahead only when it exits 0. This one never does, for example because a path moved or a command left the image.",
+        fix: "Fix the check command (<a href=\"/docs/automations/\">Automations</a>).",
+    },
+    {
+        see: "An automation's runs queue and nothing runs.",
+        why: "It is set to wait for your approval on each run.",
+        fix: "Approve them on <strong>Asks ▸ Posts & actions</strong>, or change the automation.",
+    },
+    {
+        see: "The Visitor chat is on your site and stays silent.",
+        why: "Nearly always the allowed origin: <code>https://example.com</code> and <code>https://www.example.com</code> are different, and the site redirects to the one you did not list.",
+        fix: "List both. The install panel names the origin it turned away and offers to add it (<a href=\"/docs/visitor-chat/\">Visitor chat</a>).",
+    },
+    {
+        see: "Finished agents disappeared.",
+        why: "They move to the archive after a few quiet days.",
+        fix: "Open <strong>Archive</strong> in the agents view.",
+    },
+    {
+        see: "<em>This sandbox is too old for this part of the app</em>, or <em>… needs an update</em>",
+        why: "The app moves to each release at once. The sandbox moves when it updates.",
+        fix: "Update the sandbox (<a href=\"/docs/updates/\">Updates & rollback</a>).",
+    },
+    {
+        see: "<em>This page is running older code than the sandbox: reload the page.</em>",
+        why: "The page is older than the sandbox.",
+        fix: "Reload the page.",
+    },
+];
+
+const landing: Problem[] = [
+    {
+        see: "Nothing landed and the card says conflict.",
+        why: "One of the agent's patches could not apply: you edited the same lines, or an overlapping file is dirty. Nothing reached any repository.",
+        fix: "Resolve your side and land again (<a href=\"/docs/review/#when-it-conflicts\">Review & land</a>).",
+    },
+    {
+        see: "The work is already in main and the card still offers to land.",
+        why: "It reached main another way, such as a branch you merged by hand.",
+        fix: "Land: it resolves as already there and changes nothing.",
+    },
+];
+
+const afterUpdate: Problem[] = [
+    {
+        see: "The sandbox works worse since an update.",
+        why: "An update that fails to start undoes itself. One that starts and works worse is yours to roll back.",
+        fix: "<strong>Having trouble? ▸ Roll back</strong> on the update card (<a href=\"/docs/updates/#rollback\">Updates & rollback</a>).",
+    },
+    {
+        see: "<em>it was written by intentic X, newer than this sandbox</em>",
+        why: "After a rollback, an older version found a file a newer one wrote. It leaves the file untouched.",
+        fix: "Update again to read it.",
+    },
+    {
+        see: "The app offers no update or rebuild button.",
+        why: "A sandbox cannot recreate its own container: something on its computer has to.",
+        fix: "Use the desktop app, or the command the <strong>Sandbox</strong> and <strong>Environment</strong> cards print (<a href=\"/docs/docker/\">Docker setup</a>).",
+    },
+];
+
+const connections: Problem[] = [
+    {
+        see: "One connection vanished and the rest work.",
+        why: "Its stored record could not be read, after a hand edit or from an old format. It is skipped and named, never rewritten.",
+        fix: "Reconnect that one card (<a href=\"/docs/capabilities/\">Connections</a>).",
+    },
+    {
+        see: "An extension is installed and one of its views, commands or settings is missing.",
+        why: "Its approved manifest does not declare it, so it is refused at runtime.",
+        fix: "Its author has to declare it. An update that adds powers asks you again (<a href=\"/docs/extensions/\">Extensions</a>).",
+    },
+    {
+        see: "An extension was switched off by itself: <em>Blocked by its registry</em>",
+        why: "Its registry marked it known-malicious or known-broken.",
+        fix: "Read the reason on its row. Switching it back on is one click.",
+    },
+];
+
+const groups: { id: string; title: string; rows: Problem[] }[] = [
+    { id: "sign-in", title: "Sign-in and access", rows: signIn },
+    { id: "setting-up", title: "Setting up on Linux or a server", rows: setup },
+    { id: "agents", title: "Agents and automations", rows: agents },
+    { id: "landing", title: "Landing work", rows: landing },
+    { id: "after-an-update", title: "After an update", rows: afterUpdate },
+    { id: "connections", title: "Connections and extensions", rows: connections },
+];
+
+const figureText =
+    "Between your browser and an agent sit five links: this device's connection, intentic, the sandbox's address, the computer the sandbox runs on, " +
+    "and the sandbox itself, its container and daemon. When the workspace loses its sandbox, the page checks each link in that order and names the one that broke. " +
+    "/health answering with ok true means every link up to the sandbox works.";
+
+const chain: { glyph: "browser" | "platform" | "globe" | "desktop" | "sandbox"; title: string; check: string }[] = [
+    { glyph: "browser", title: "This device", check: "its own connection" },
+    { glyph: "platform", title: "intentic", check: "the platform answers" },
+    { glyph: "globe", title: "The address", check: "the tunnel is up" },
+    { glyph: "desktop", title: "The computer", check: "awake, engine running" },
+    { glyph: "sandbox", title: "The sandbox", check: "container and daemon" },
+];
 ---
 
 <DocsLayout
     pageId="troubleshooting"
     heading="Troubleshooting"
-    lead="What tends to go wrong, what causes it, and what to do: starting with the two checks that settle most of it. Every symptom here is one this product actually produces."
+    lead="Find what you see, why it happens, and the fix. Problems are grouped by where they happen, with the app's own words quoted."
 >
-    <h2>The two checks worth making first</h2>
+    <Fragment slot="gist">
+        <li><strong>First, ask the sandbox.</strong> <code>curl https://sandbox-&lt;id&gt;.sbx.intentic.dev/health</code>. <code>"ok": true</code> means the problem is above it: a session, an account, a permission.</li>
+        <li><strong>Second, run the fix.</strong> <code>ic sandbox fix</code> on its computer checks every layer, fixes what is safe and asks before the rest. The recovery panel hands you the command.</li>
+        <li><strong>Third, read its log.</strong> <code>ic sandbox logs &lt;slug&gt;</code>, or the logs button in the desktop app.</li>
+        <li><strong>Busy is not broken.</strong> A slow sandbox shows as busy, and a restart is only offered after five minutes.</li>
+        <li><strong>Your files are not at risk.</strong> <code>/work</code> and your history are Docker volumes: restarting, updating or rebuilding the container keeps them.</li>
+    </Fragment>
+
+    <DocsFigure name="The links the page checks" text={figureText} class="ts-figure">
+        <div class="ts-chain">
+            {
+                chain.map((link, index) => (
+                    <>
+                        {index > 0 && <FigureWire />}
+                        <FigureNode glyph={link.glyph} title={link.title} tone={index === chain.length - 1 ? "lit" : "default"}>
+                            <span class="ts-note">{link.check}</span>
+                        </FigureNode>
+                    </>
+                ))
+            }
+        </div>
+        <p class="ts-health"><code>/health</code> answers <code>"ok": true</code> only when every link up to the sandbox works</p>
+    </DocsFigure>
+
+    <h2 id="first-checks">The first three checks</h2>
+    <h3>1. Ask the sandbox</h3>
+    <DocsCodeBlock code={health} lang="bash" title="From any computer, no credential needed" />
     <p>
-        If something is not working, start here. A sandbox is one container; netd inside it owns the ports and dials the outbound tunnel. Check the container, then ask its health endpoint.
-    </p>
-    <DocsCodeBlock code={dockerChecks} lang="bash" title="On the machine hosting the sandbox" />
-    <p>
-        Your sandbox's exact address is on <strong>Sandbox → Overview</strong>. If <code>/health</code> answers with{" "}
-        <code>"ok": true</code>, the daemon and tunnel are reachable, so the problem is above that line: a session, an account, a permission. If it does not answer, check the container logs.
-    </p>
-    <DocsCodeBlock code={logs} lang="bash" title="When /health says nothing" />
-    <p>
-        Your <a href="/docs/glossary/">slug</a> is the first label of that hostname. In the{" "}
-        <a href="/download/">desktop app</a> the same logs are a button, next to start, stop and update.
+        Its address is on <strong>Sandbox ▸ Overview</strong>. Your <a href="/docs/glossary/">slug</a> is its first label, <code>sandbox-&lt;id&gt;</code>. If <code>/health</code> answers <code>"ok": true</code>, look at <a href="#sign-in">sign-in and access</a>. If it does not answer, go on.
     </p>
 
-    <h2 id="stopped-answering">It stopped answering</h2>
+    <h3 id="stopped-answering">2. Run the fix</h3>
     <p>
-        When the workspace loses its sandbox, the page checks each link before it says anything: this device's connection, Intentic, the
-        sandbox's address, the machine it runs on, and the sandbox itself. It names the one that broke. A sandbox that is alive but slow, in the
-        middle of a big build or short of memory, is shown as <strong>busy</strong>: the tab does not turn to Offline, and a restart is only
-        offered after five minutes. Restarting a busy sandbox throws away the work it is doing, so waiting is usually the fix.
-    </p>
-    <p>
-        The recovery panel appears when the page finds something to do. For a sandbox on your own computer, that is one command, for the shell
-        of that computer:
+        When the workspace loses its sandbox, the page names the link that broke and, where it finds something to do, shows a recovery panel with one command for
+        the computer the sandbox runs on:
     </p>
     <DocsCodeBlock code={fixUnix} lang="bash" title="macOS, Linux, WSL" />
     <DocsCodeBlock code={fixWin} lang="powershell" title="Windows · PowerShell" />
     <p>
-        It runs <code>ic sandbox fix</code>, which checks every layer in order: Windows prerequisites, the container engine (the intentic engine on Windows, or Docker Desktop where sandboxes still run on it), WSL, disk
-        space, the sandbox's container, its daemon, its registration with Intentic, the network and the tunnel. It fixes what is safe to fix
-        without asking: it starts the engine, clears images that updates left behind when the disk is full, starts a sandbox that stopped by
-        itself, finishes an interrupted update, and restarts a sandbox that gave up registering with Intentic. Anything that could interrupt other work is asked
-        first, in the same terminal. That covers restarting the engine (every sandbox on the machine restarts with it), restarting WSL,
-        switching Docker Desktop back to Linux containers, rolling back an update, giving the sandbox more memory, and starting a sandbox you stopped
-        yourself. The code in the command lets the page follow the run as it goes, and it expires after 30 minutes; without it the command still
-        fixes, but the page cannot watch.
+        It runs <code>ic sandbox fix</code>. The code lets the page follow the run and expires after 30 minutes. Without it, the command still fixes. In the <a
+            href="/download/">desktop app</a
+        > it is a button. A sandbox intentic hosts has no command: its panel offers <strong>Restart</strong>, and <strong>Roll back</strong> when the last update broke it.
     </p>
-    <p>
-        It ends on one sentence and an exit code: <strong>0</strong> healthy or fixed, <strong>1</strong> something is left for you (the last
-        lines say what), <strong>3</strong> a fix needed your yes and there was no terminal to ask in (re-run it with <code>--yes</code>), and{" "}
-        <strong>4</strong> Windows has to restart or sign you out first. <code>ic sandbox doctor</code> makes the same checks and changes
-        nothing.
-    </p>
-    <p>
-        Usually none of this reaches you. The Intentic agent on your computer runs the same checks by itself: half a minute after you sign in,
-        every five minutes after that, and within a minute of losing a sandbox there. It applies only the fixes that need no yes. While it works, the page says what it is doing,
-        such as starting the engine, including when you are looking from another device. <code>intentic-machine sandbox keeper off</code>{" "}
-        turns that off. In the <a href="/download/">desktop app</a> the command is a button. A sandbox Intentic hosts has no command: its panel
-        offers <strong>Restart</strong>, and <strong>Roll back</strong> when the last update is what broke it.
-    </p>
-
-    <h2>Bringing one up</h2>
-
-    <h3>The install command stopped and asked about Docker</h3>
-    <p>
-        You ran it without <code>sudo</code> on a machine that has no Docker Engine. Installing Docker is the one step that needs root, and
-        the script will not escalate on its own. So it stops and names your two options instead: re-run it with <code>sudo</code>, or
-        install Docker yourself and re-run it without. Everything after that step is a docker or curl call your own user can make.
-    </p>
-
-    <h3 id="windows-docker">On Windows, the setup stopped before the sandbox started</h3>
-    <p>
-        On Windows, sandboxes run on <strong>the intentic engine</strong>: the open-source Docker engine in a small WSL2 distro of ours,
-        named <code>intentic-engine</code>. WSL2 needs hardware virtualization and two Windows features. Before it starts, the setup checks
-        all of it and shows one list of what is missing, so the answer is whatever that list says. It does most of it for you:
-    </p>
-    <ul>
-        <li>
-            <strong>WSL2's Windows features are off</strong>: turned on for you (Windows asks for permission once), then your PC restarts
-            once. If Windows was already waiting to restart for its own updates, that same restart finishes both. The desktop app saves the
-            setup and picks it up again after the restart. From a terminal, run the same command once you are back. The restart is an
-            ordinary one: a program with unsaved work gets to ask first, and if you cancel, the setup waits until you restart. If the app
-            shows "can't reach the internet" right after you sign in, it keeps trying by itself while Wi-Fi connects.
-        </li>
-        <li><strong>WSL2 is installed but out of date</strong>: updated for you. Windows asks for permission once, and no restart is needed.</li>
-        <li>
-            <strong>The intentic engine isn't installed</strong>: downloaded and installed for your account, with no administrator
-            permission. If WSL2 still needs a restart, this step waits until after it.
-        </li>
-        <li><strong>The engine is installed but not answering</strong>: started and waited for.</li>
-        <li>
-            <strong>Your sandboxes still run on Docker Desktop</strong>: moved to the intentic engine. Each one stops while its files copy,
-            and Docker Desktop keeps its copy for 7 days. You don't need Docker Desktop after that.
-        </li>
-    </ul>
-    <p>Some of them are not ours to fix, and the setup says so plainly rather than retrying:</p>
     <table>
         <thead>
-            <tr><th>The setup says</th><th>What to do</th></tr>
+            <tr><th>It fixes without asking</th><th>It asks first, in the same terminal</th></tr>
         </thead>
         <tbody>
-            <tr>
-                <td>Virtualization is switched off in the firmware</td>
-                <td>Turn it on in the BIOS/UEFI settings. No software can change it from inside Windows, so the setup prints the steps, including the key to press for your make of PC.</td>
-            </tr>
-            <tr>
-                <td>This Windows runs inside a virtual machine</td>
-                <td>Switch nested virtualization on for this VM, on the computer hosting it, with the VM shut down.</td>
-            </tr>
-            <tr>
-                <td>Less than 7 GiB of memory, Windows in S mode, or Windows older than 10 21H2</td>
-                <td>Use another PC, or a <a href="/docs/quickstart/#cloud">cloud sandbox</a>.</td>
-            </tr>
-            <tr>
-                <td>Less than 5 GB free on the system drive</td>
-                <td>Free up space (Settings, then System, then Storage), then check again.</td>
-            </tr>
+            <tr><td>Starts the engine</td><td>Restarting the engine (every sandbox on the computer restarts with it)</td></tr>
+            <tr><td>Clears images updates left behind, when the disk is full</td><td>Restarting WSL</td></tr>
+            <tr><td>Starts a sandbox that stopped by itself</td><td>Switching Docker Desktop back to Linux containers</td></tr>
+            <tr><td>Finishes an interrupted update</td><td>Rolling back an update</td></tr>
+            <tr><td>Restarts a sandbox that gave up registering with intentic</td><td>Giving the sandbox more memory, or starting one you stopped yourself</td></tr>
+        </tbody>
+    </table>
+    <table>
+        <thead>
+            <tr><th>Exit code</th><th>Means</th></tr>
+        </thead>
+        <tbody>
+            <tr><td><code>0</code></td><td>Healthy, or fixed.</td></tr>
+            <tr><td><code>1</code></td><td>Something is left for you. The last lines say what.</td></tr>
+            <tr><td><code>3</code></td><td>A fix needed your yes and there was no terminal to ask in. Re-run it with <code>--yes</code>.</td></tr>
+            <tr><td><code>4</code></td><td>Windows has to restart or sign you out first.</td></tr>
         </tbody>
     </table>
     <p>
-        You can ask for the diagnosis on its own at any time, without changing anything:{" "}
-        <code>ic docker prepare --dry-run</code>.
+        Usually this never reaches you: the machine agent runs the same checks half a minute after you sign in, every five minutes after that, and within a minute
+        of losing a sandbox, and applies the fixes that need no yes. The page says what it is doing, from any device. <code>intentic-machine sandbox keeper off</code> turns that off.
     </p>
 
-    <h3 id="installer-exit-codes">The Windows installer stopped with a code</h3>
+    <h3>3. Read its log</h3>
+    <DocsCodeBlock code={logs} lang="bash" title="On the computer the sandbox runs on" />
+
+    <h2 id="wont-open">The workspace won't open</h2>
+    <table>
+        <thead>
+            <tr><th>You see</th><th>Why</th><th>Fix</th></tr>
+        </thead>
+        <tbody>
+            {
+                wontOpen.map((row) => (
+                    <tr>
+                        <td set:html={row.see} />
+                        <td set:html={row.why} />
+                        <td set:html={row.fix} />
+                    </tr>
+                ))
+            }
+        </tbody>
+    </table>
+
+    <h2 id="windows-docker">Windows setup</h2>
     <p>
-        The installer is an NSIS package, and it answers with one of three codes. The Microsoft Store shows you
-        the code when it installs the app for you, because it runs the same file silently (<code>/S</code>) rather
-        than showing you the installer's own screens.
+        On Windows, sandboxes run on <strong>the intentic engine</strong>: the open-source Docker engine in a small WSL2 distro named <code>intentic-engine</code>.
+        Before it starts, the setup checks everything WSL2 needs and shows one list of what is missing. It does most of it for you:
     </p>
     <ul>
-        <li><strong>0</strong>: installed. Nothing to do.</li>
         <li>
-            <strong>1</strong>: cancelled. Either you closed the installer, or a Windows permission prompt was
-            declined. Run it again and accept the prompt; the app installs for your user only, so it never asks
-            for an administrator.
+            <strong>WSL2's Windows features are off:</strong> turned on (Windows asks for permission once), then one restart. If Windows was already waiting to restart
+            for updates, the same restart finishes both. The desktop app picks the setup up again afterwards; from a terminal, run the same command again. A program
+            with unsaved work gets to ask first, and if you cancel, the setup waits.
         </li>
+        <li><strong>WSL2 is out of date:</strong> updated. Windows asks for permission once, and no restart is needed.</li>
+        <li><strong>The intentic engine is not installed:</strong> installed for your account, with no administrator permission, after any restart WSL2 needs.</li>
+        <li><strong>The engine is installed but not answering:</strong> started and waited for.</li>
         <li>
-            <strong>2</strong>: the install itself failed. Almost always disk space, an antivirus holding the
-            file, or a copy of Intentic already running — quit it from the tray and retry. If it repeats, the
-            installer from the <a href="/download/">download page</a> shows the step it stopped on.
+            <strong>Your sandboxes still run on Docker Desktop:</strong> moved to the intentic engine. Each stops while its files copy, and Docker Desktop keeps its copy
+            for 7 days.
         </li>
     </ul>
     <p>
-        None of these are Docker: the installer only puts the app on disk. Docker is set up later, by the app, on
-        the screen described above.
+        If the app says it can't reach the internet right after you sign in, it keeps trying while Wi-Fi connects. <code>ic docker prepare --dry-run</code> gives the
+        diagnosis without changing anything. What the setup cannot fix, it says plainly:
     </p>
+    <table>
+        <thead>
+            <tr><th>The setup says</th><th>Why</th><th>Fix</th></tr>
+        </thead>
+        <tbody>
+            {
+                windowsSays.map((row) => (
+                    <tr>
+                        <td set:html={row.see} />
+                        <td set:html={row.why} />
+                        <td set:html={row.fix} />
+                    </tr>
+                ))
+            }
+        </tbody>
+    </table>
+
+    <h3 id="installer-exit-codes">The Windows installer stopped with a code</h3>
+    <p>The Microsoft Store shows the code, since it runs the installer silently (<code>/S</code>). The installer only puts the app on disk; Docker comes later.</p>
+    <table>
+        <thead>
+            <tr><th>Code</th><th>Means</th><th>Fix</th></tr>
+        </thead>
+        <tbody>
+            <tr><td><code>0</code></td><td>Installed.</td><td>Nothing.</td></tr>
+            <tr>
+                <td><code>1</code></td>
+                <td>Cancelled: you closed it, or declined a Windows permission prompt.</td>
+                <td>Run it again and accept the prompt. It installs for your user only and never asks for an administrator.</td>
+            </tr>
+            <tr>
+                <td><code>2</code></td>
+                <td>The install failed: almost always disk space, an antivirus holding the file, or intentic already running.</td>
+                <td>Quit intentic from the tray and retry. The installer from the <a href="/download/">download page</a> shows the step it stopped on.</td>
+            </tr>
+        </tbody>
+    </table>
 
     <h3 id="antivirus-blocks-the-agent">An antivirus blocks intentic-machine.exe</h3>
     <p>
-        Syncing folders and reaching this computer from a sandbox run through one program, <code>intentic-machine.exe</code>,
-        which lives in <code>%USERPROFILE%\.intentic\machine\bin</code>. Some antivirus products, most often ones a
-        company manages for its staff, refuse it: the download arrives, and Windows then answers{" "}
-        <strong>Access to the path is denied</strong> for that one name, even for an empty file, while any other file
-        saves in the same folder. The setup tells this apart from an ordinary permissions problem, names the antivirus
-        Windows Security Center lists, and the app shows it as <strong>Intentic's agent on this computer</strong> with a
-        note to copy for whoever manages the antivirus.
+        The setup says <em>… is blocking intentic-machine.exe</em>: Windows refused to save it in <code>%USERPROFILE%\.intentic\machine\bin</code>,
+        though other files save there, or removed it once downloaded. The app gives you a note to copy for whoever manages the antivirus. Folder sync and reaching
+        this computer from a sandbox both need that program, and intentic adds no exclusions for itself.
     </p>
-    <p>
-        Nothing on the PC itself gets past it, and Intentic does not add exclusions for itself. Ask whoever manages the
-        antivirus (at work, your IT) to restore <code>intentic-machine.exe</code> from quarantine and allow it by the
-        publisher signature shown in the file's <strong>Properties → Digital Signatures</strong>. The signature keeps working
-        across self-updates. If the antivirus cannot allow a publisher, allow only{" "}
-        <code>%USERPROFILE%\.intentic\machine\bin\intentic-machine.exe</code>. Do not exclude the whole folder: files written
-        into a user-writable excluded folder would also be skipped. Then press <strong>Try again</strong>.
-    </p>
+    <ol>
+        <li>
+            Ask whoever manages the antivirus (at work, your IT) to restore it from quarantine and allow it by the publisher signature in the file's <strong>Properties ▸ Digital Signatures</strong>. That keeps working across self-updates.
+        </li>
+        <li>If it cannot allow a publisher, allow only that one file's path. Do not exclude the whole folder.</li>
+        <li>Press <strong>Try again</strong>.</li>
+    </ol>
 
-    <h3>The setup code no longer works</h3>
-    <p>
-        Setup codes expire <strong>30 minutes</strong> after the screen mints one. Reopen the setup screen and a fresh code is minted into a fresh command; nothing else is lost, and it is still the same sandbox. Re-running a command whose code is still valid is also safe: see <a href="/docs/quickstart/#setup-codes">more about setup codes</a>.
-    </p>
+    {
+        groups.map((group) => (
+            <>
+                <h2 id={group.id}>{group.title}</h2>
+                <table>
+                    <thead>
+                        <tr>
+                            <th>You see</th>
+                            <th>Why</th>
+                            <th>Fix</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {group.rows.map((row) => (
+                            <tr>
+                                <td set:html={row.see} />
+                                <td set:html={row.why} />
+                                <td set:html={row.fix} />
+                            </tr>
+                        ))}
+                    </tbody>
+                </table>
+            </>
+        ))
+    }
 
-    <h3>docker run says the port is already in use</h3>
-    <p>
-        The container publishes a loopback listener at a port derived from your sandbox's id, and something else on the machine holds it. That
-        port is only a shortcut for a browser on this same machine, so it is safe to drop: re-run{" "}
-        <a href="/docs/docker/#docker-run">step 4</a> with <code>--no-local-publish</code> and the sandbox works over its tunnel as usual.
-        The scripted install paths do this for you: they retry without the port rather than failing.
-    </p>
-
-    <h3>The workspace never opens</h3>
-    <p>
-        The daemon announces its URL to the platform on boot, and netd inside the container handles the tunnel. If <code>/health</code> answers
-        from the machine but not elsewhere, inspect the sandbox container's logs; netd and the daemon both log there.
-    </p>
-
-    <h3>A capability the image was supposed to carry isn't there</h3>
-    <p>
-        An <em>optional</em> image fragment this host cannot satisfy, such as a GPU fragment on a machine with no NVIDIA runtime, is skipped rather than failing the launch. The sandbox records the skip, so the container is healthy and the tool absent. Required fragments do the opposite and stop the launch.
-    </p>
-
-    <h2>It was working yesterday</h2>
-
-    <h3>Every browser session stopped verifying at once</h3>
-    <p>
-        That is what <strong>Sign out everywhere</strong> does: it re-keys the sandbox's session signer, so every session stops verifying, including yours. Your own browser re-establishes from the sign-in it still holds, so it looks like nothing happened locally while everyone else is signed out. That is intended.
-    </p>
-
-    <h3>An update left the sandbox worse</h3>
-    <p>
-        An update that cannot come up healthy puts the previous sandbox back by itself, so a failed update is not yours to recover from. One that came up healthy but works worse is a rollback you ask for: <code>/work</code> and your history
-        survive both, because they live in named volumes rather than in the container. See{" "}
-        <a href="/docs/updates/">Updates &amp; rollback</a>.
-    </p>
-
-    <h3>A notice says a settings file cannot be read</h3>
-    <p>
-        After a rollback, an older release may not read a file written by a newer one. The notice says <code>it was written by intentic X,
-        newer than this sandbox</code>. The daemon leaves unreadable files untouched and preserves fields it does not know when it writes.
-        Update again to read the file with the newer release. A field whose meaning changed may stay unreadable on rollback until then.
-    </p>
-
-    <h3>The app offers no update or rebuild button</h3>
-    <p>
-        A sandbox can never recreate its own container, so something on the host has to. Without the desktop app that is a command you paste on the machine, and the platform prints the exact one on your <strong>Sandbox</strong> and <strong>Environment</strong> cards when
-        it applies. <a href="/docs/docker/">Docker setup</a> has them all.
-    </p>
-
-    <h2>The agent</h2>
-
-    <h3>Unattended runs error every time and chats are fine</h3>
-    <p>
-        The commonest failure nobody is present for. A sandbox holds several accounts per provider, and an unattended run takes the first unless something pinned one. When that account runs out of headroom, or belongs to an organisation that turned the plan off, every automation, Visitor chat and nightly workflow errors against it until somebody reads the row.
-    </p>
-    <p>
-        The sandbox keeps the last refusal per provider and shows it beside the account on <strong>Sandbox → Agent</strong>, which is where
-        this becomes obvious. The fix is to <strong>pin the account</strong> on the automation, and it is worth doing on every surface that
-        starts work while nobody is watching. See <a href="/docs/models/">Your AI plan &amp; models</a>.
-    </p>
-
-    <h3>An automation records runs as skipped and never wakes</h3>
-    <p>
-        A <a href="/docs/glossary/">guard</a> is doing its job. A guard is a shell one-liner run before the wake: exit 0 and the agent wakes, anything else is recorded as skipped. A guard that can never exit 0, because a path moved or the image lost a command, reads exactly like an automation that stopped firing.
-    </p>
-
-    <h3>Fires are queued and nothing runs</h3>
-    <p>
-        <strong>Require approval</strong> is on for that automation, which holds every fire until you approve it. That is different from{" "}
-        <strong>Hold for a while</strong>, which runs the fire itself once the hold elapses. An explicit "ask me" always wins over a hold, so
-        an automation carrying both waits for you. <a href="/docs/automations/">Automations, workflows &amp; loops</a> covers the queue.
-    </p>
-
-    <h3>The Visitor chat is installed and stays silent</h3>
-    <p>
-        Nearly always the allowed origin. <code>https://example.com</code> and <code>https://www.example.com</code> are different origins, the
-        site redirects one to the other, and the browser ends up on the one you did not list. List both. The install panel names the origin it
-        turned away and offers to add it: <a href="/docs/visitor-chat/">Visitor chat</a> has the detail.
-    </p>
-
-    <h2>Landing work</h2>
-
-    <h3>Nothing landed and the card says conflict</h3>
-    <p>
-        One of the agent's repository patches could not apply: you edited the same lines, or an overlapping file is dirty. Landing checks the
-        whole composition first, so nothing reaches any repository. The card names what stopped it and every worktree keeps everything; resolve
-        your side and land again. <a href="/docs/review/#when-it-conflicts">Review &amp; land</a> covers the whole flow.
-    </p>
-
-    <h3>Work is already in main and the card still wants to land</h3>
-    <p>
-        Work that reached the main tree by another road is not a conflict. An agent that committed onto the main line, or a branch you merged by hand, resolves as "already there", so landing is a no-op rather than a refusal. Landing twice is safe by design.
-    </p>
-
-    <h3>Finished agents disappeared</h3>
-    <p>
-        Finished agents are archived after three days by default, on <strong>Sandbox → Agent</strong>. That sweep is on where almost
-        everything else is off, because a finished card holds a full checkout of every repo: a lane that grew forever would be disk that grew
-        forever.
-    </p>
-
-    <h2>Extensions and capabilities</h2>
-
-    <h3>An extension is installed and one of its surfaces is missing</h3>
-    <p>
-        A view, command, viewer, setting or process the approved manifest never declared is refused at runtime rather than warned about, and an undeclared route throws. A missing surface usually means the manifest and the code disagree. When a manifest grows, the update <strong>re-asks</strong> and shows the added powers as plain sentences. Approval never transfers to powers you did
-        not approve. <a href="/docs/extensions/">Extensions</a> covers what you approved; the{" "}
-        <a href="/docs/build/manifest/">manifest reference</a> is what its author had to declare.
-    </p>
-
-    <h3>One capability vanished and the rest still work</h3>
-    <p>
-        An unreadable stored connection is skipped and reported <em>by name</em>. It may come from a hand edit or an old format, but it is never
-        rewritten and every other capability keeps working. Reconnect that one card. <a href="/docs/capabilities/">Connections</a>{" "}
-        covers where the credential lives.
-    </p>
-
-    <h3>An extension was switched off on its own</h3>
-    <p>
-        Its registry listing is marked <code>blocked</code>: known-malicious or known-broken. The advisory on the installed row carries the
-        registry's recorded reason. Disabling is the one automatic action the trust model permits, because it runs no new code and reverses
-        with a click. <a href="/docs/extensions/">Extensions</a> states the whole model.
-    </p>
-
-    <h2>When none of this is it</h2>
-    <p>
-        The daemon keeps terminal captures, CLI run logs and <code>daemon.log</code>. They are reachable over the
-        API and in the desktop app. Your files are never the thing at risk while you dig: <code>/work</code> and your history are named Docker
-        volumes, and removing, updating or rebuilding a container does not touch them.
-    </p>
-    <p>
-        To start over, <a href="/docs/uninstall/">Uninstall</a> takes Intentic off the computer, and asks whether to keep the sandboxes
-        running or delete them too.
-    </p>
-    {/* Send unresolved questions to Discord and reproducible failures to Issues. */}
-    <p>
-        And if none of it says anything either: bring the symptom to the <a href={discordUrl}>Discord community</a>: most of what reaches
-        this page is something somebody has already hit, or <a href={githubIssuesUrl}>open an issue</a> if you can make it happen twice.
-        Either way, the logs above are what makes it answerable.
-    </p>
+    <h2>Still stuck</h2>
+    <ul>
+        <li><strong>More logs:</strong> the daemon keeps terminal captures, CLI run logs and <code>daemon.log</code>, over the API and in the desktop app.</li>
+        <li>
+            <strong>Ask:</strong> the <a href={discordUrl}>Discord community</a> has likely seen it. <a href={githubIssuesUrl}>Open an issue</a> if you can make it happen
+            twice, with the logs.
+        </li>
+        <li><strong>Start over:</strong> <a href="/docs/uninstall/">Uninstall</a> takes intentic off the computer, with or without its sandboxes.</li>
+    </ul>
 
     <DocsRelated
         links={[
-            { href: "/docs/docker/", title: "Docker setup", why: "what every install path created, and the update, rebuild and cleanup commands." },
-            { href: "/docs/glossary/", title: "Glossary", why: "the words above, if any of them were doing unexplained work." },
-            { href: "/api/errors/", title: "When a call fails", why: "every status the API returns and what it actually means." },
-            { href: "/docs/uninstall/", title: "Uninstall", why: "taking Intentic off a computer, with or without its sandboxes." },
+            { href: "/docs/docker/#maintenance", title: "Docker setup", why: "what every install path created, and the update, rebuild and remove commands." },
+            { href: "/docs/updates/", title: "Updates & rollback", why: "the way back when an update is the cause." },
+            { href: "/api/errors/", title: "When a call fails", why: "every status the API returns and what it means." },
+            { href: "/docs/glossary/", title: "Glossary", why: "the words above, if one was doing unexplained work." },
         ]}
     />
 </DocsLayout>
+
+<style>
+    .ts-figure {
+        display: flex;
+        flex-direction: column;
+        gap: 0.6rem;
+        margin-block: 1.25rem 1.5rem;
+    }
+    /* Five links in a row on a wide column, a column of them on a narrow one (FigureWire turns with it). */
+    .ts-chain {
+        display: flex;
+        align-items: stretch;
+    }
+    .ts-chain > :global(.diagram-node) {
+        flex: 1 1 0;
+        --node-pad: 0.625rem;
+        --node-gap: 0.45rem;
+    }
+    .ts-chain > :global(.figure-wire) {
+        flex: 0 0 1.25rem;
+        min-inline-size: 1.25rem;
+    }
+    .ts-note {
+        display: block;
+        font-size: var(--text-xs);
+        line-height: var(--text-xs--line-height);
+        color: var(--color-subtle);
+    }
+    .ts-health {
+        margin: 0;
+        font-size: var(--text-xs);
+        line-height: var(--text-xs--line-height);
+        color: var(--color-muted);
+    }
+    @container figure-flow (max-width: 40rem) {
+        .ts-chain {
+            --wire-align: center;
+            flex-direction: column;
+        }
+    }
+</style>

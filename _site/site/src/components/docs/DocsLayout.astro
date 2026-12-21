@@ -32,6 +32,10 @@ const bookRoot = bookHref(book, "");
 
 /* The content is RENDERED HERE rather than dropped straight into a <slot />. */
 const rendered = await Astro.slots.render("default");
+// "In short": the page's answer as three to six facts, each `<li><strong>Key phrase.</strong> The fact.</li>`, under the
+// lead and above everything else. Most readers land on one page and read its top; an agent reading the Markdown twin
+// can stop after it. Every docs page carries one, so a reader knows where the answer is before reading anything.
+const gist = Astro.slots.has("gist") ? await Astro.slots.render("gist") : undefined;
 if (suppliedHeadings === undefined) {assertNoCodeBleed(rendered, pageId);}
 const { html, headings } = suppliedHeadings === undefined ? extractDocsContent(rendered) : { html: rendered, headings: suppliedHeadings };
 
@@ -122,6 +126,14 @@ const { section, prev, next } = bookNeighbours(book, pageId);
                     <div class="eyebrow">{section?.label ?? book.label}</div>
                     <h1 class="display mt-3 text-3xl font-semibold sm:text-4xl">{heading}</h1>
                     <p class="mt-4 text-base leading-relaxed text-muted">{lead}</p>
+                    {
+                        gist && (
+                            <div class="docs-gist mt-6">
+                                <p class="docs-gist-label">In short</p>
+                                <ul set:html={gist} />
+                            </div>
+                        )
+                    }
                     {
                         apiLinks.length > 0 && (
                             <p class="mt-4 text-sm text-subtle">
