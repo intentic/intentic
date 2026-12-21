@@ -1,7 +1,7 @@
 import type { MemoryReclaimResult } from "@intentic/sandbox-contract/schemas/metrics";
 import { type LeaseSource, leaseSlot } from "../../workload/leases/agent-leases.js";
 import { hostAwareReading, type HostSource } from "../../workload/readings/room-readings.js";
-import { createResourceBudget, type ResourceBudget } from "../../workload/resource-budget.js";
+import { type AdmitRequest, createResourceBudget, type ResourceBudget } from "../../workload/resource-budget.js";
 import { createLiveMetrics, type LiveMetrics } from "./live-metrics.js";
 import type { PerfTracker } from "./perf.js";
 
@@ -26,6 +26,9 @@ export interface ResourcesSlice {
     // heavy-command queue's socket and the editor's gauge all read its snapshot. A service so a test can say what the box
     // has: the reading is of live cgroup files, and a suite on a genuinely full machine would refuse its own fixtures.
     readonly resources: ResourceBudget;
+    // The same judge for the room socket alone, which files each of its admissions itself, with the command's label and
+    // price and the turn it held (workload/room-socket.ts): asked through `resources` they would be filed twice.
+    readonly socketResources: ResourceBudget;
     // (2026-11-02) Where the memory of the machine running this sandbox comes from, handed over at boot once the device hub
     // exists (hosts/host-memory.ts): heavy work also waits for that machine.
     readonly answerToHost: (host: HostSource) => void;
@@ -46,6 +49,41 @@ export interface ResourcesDeps {
     readonly owners: ResourcesSlice["resourceOwners"];
 }
 
+/* EVERY ADMISSION IS IN THE PROFILE, NOT ONLY A HEAVY COMMAND'S (2026-12-21). `room.admit` was filed by the room socket
+   alone, so the same gate holding an agent turn nobody is waiting on (turn-facts.ts), a child waiting for room
+   (child-room.ts) or an extension's command (extension-exec.ts) left no span: on 2026-12-21 two automation turns were
+   held 71 s and 81 s before they started, and the only trace was "turn preflight slow" naming the `plan` stage, with no
+   reason. Filed here, around the judge every one of them asks, with the class, the conversation and what it waited for. */
+export const filedAdmissions = (budget: ResourceBudget, perf: Pick<PerfTracker, "record">): ResourceBudget => ({
+    ...budget,
+    admit: async (request: AdmitRequest) => {
+        let waitedFor: string | undefined = undefined;
+        const wait = request.wait;
+        const admission = await budget.admit(
+            wait === undefined
+                ? request
+                : {
+                      ...request,
+                      wait: {
+                          ...wait,
+                          onShort: (diagnosis, judged) => {
+                              waitedFor = diagnosis;
+                              wait.onShort?.(diagnosis, judged);
+                          },
+                      },
+                  },
+        );
+        perf.record("room.admit", admission.waitedMs, {
+            class: request.workload,
+            size: request.size,
+            verdict: admission.verdict,
+            waitedFor: waitedFor ?? (admission.verdict === "run" ? undefined : admission.message),
+            conversation: request.owner,
+        });
+        return admission;
+    },
+});
+
 // Builds the resources slice.
 export const createResourcesSlice = ({ workspaceRoot, perf, owners }: ResourcesDeps): ResourcesSlice => {
     // Samples on a timer of its own while a run of readings is read (resource-budget.ts `follow`), so a death certificate
@@ -64,7 +102,8 @@ export const createResourcesSlice = ({ workspaceRoot, perf, owners }: ResourcesD
             };
         },
         liveMetrics: createLiveMetrics({ workspaceRoot, budget: resources }),
-        resources,
+        resources: filedAdmissions(resources, perf),
+        socketResources: resources,
         answerToHost: reading.answerToHost,
         answerToLeases: leases.answerToLeases,
         hostReclaim: { press: () => reclaim.press(), available: () => reclaim.available() },

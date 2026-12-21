@@ -276,7 +276,9 @@ export interface RoomServices {
 }
 
 // Each admission's wait goes to perf.jsonl as `room.admit` once it is slow: the gate held heavy commands 17 hours in one
-// week (2026-09-26..10-02) and nothing the daemon logged showed it.
+// week (2026-09-26..10-02) and nothing the daemon logged showed it. Filed here rather than by the judge's own filing
+// (system/resources/resources-slice.ts `filedAdmissions`, every other asker's), since only this door knows the
+// command's label and price and the turn it held: `budget` is the judge that files nothing (`socketResources`).
 export const createRoomServer = (budget: ResourceBudget, services: RoomServices = {}): Server =>
     createServer(LOCAL_SOCKET_SERVER, (request, response) => {
         const url = new URL(request.url ?? "/", "http://room");

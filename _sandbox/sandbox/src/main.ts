@@ -185,7 +185,7 @@ const bootToGate = async (attempt: BootAttempt, fault: BootFault | undefined): P
         // to the git runner, not set on process.env, which every other child (an extension backend, a turn bound no socket
         // of its own) would inherit. Only where the agent is the container's, as for the tmux server (boot-sweeps.ts).
         setRunnerEnv({ SSH_AUTH_SOCK: services.sshAgent.owner });
-        const room = await startRoomSocket(services.resources, logger, { perf: services.perf, peaks: commandPeaks(config.historyRoot) });
+        const room = await startRoomSocket(services.socketResources, logger, { perf: services.perf, peaks: commandPeaks(config.historyRoot) });
         shutdown.push(() => room.close());
         // Since when nobody has needed the sandbox, for the host's keeper's sleep (quiet-watch.ts); a change is written at once
         // through this slot, as the work signal starts after the quiet watch it reads.
