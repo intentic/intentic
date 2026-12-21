@@ -381,6 +381,14 @@ export const SPEC_GROUPS: readonly SpecGroup[] = [
         description:
             "Each connected computer's cameras, and for one that cannot be opened, why. A camera's controls (zoom, focus, exposure, pan, tilt and the rest) can be read and set. A watching session lights the camera and keeps a frame every few seconds and whenever the picture changes, until its time limit or the switch goes off. As with sound, seeing which sessions run and stopping one is anyone's who sees the sandbox, while starting one, reading what it kept and touching the controls are the owner's or a maintainer's. The frames, a snapshot and the live preview are raw routes outside this contract.",
     },
+    {
+        name: "nativeApps",
+        shelf: "connections",
+        label: "Apps",
+        summary: "Programs with a window, installed in this sandbox or on the owner's computers",
+        description:
+            "What each place (this sandbox and each connected computer) has installed, and the catalog every source offers, with how each app would run in each place. Installing, opening, removing, stopping an install, lifting what blocks an app in a place and asking an agent to fix a failed one are the presses here; each answers at once, and its progress arrives through the state read.",
+    },
 
     // Models and accounts
     {
