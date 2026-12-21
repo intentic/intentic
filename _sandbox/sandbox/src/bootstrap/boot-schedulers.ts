@@ -62,7 +62,7 @@ import { onReposOrRemotesMoved } from "../git/remote/remote-moves.js";
 import { onSettingsFileChange } from "../settings/settings-store.js";
 import { versionMainTree } from "../conversations/land/version-landed.js";
 import { type BackupHandover, startBackupHandover } from "../conversations/land/settle/backup-handover.js";
-import { autoKeepWarm, stopKeepWarm } from "../agent/run/turn/cache-keepwarm.js";
+import { followKeepWarm, stopKeepWarm } from "../agent/run/turn/cache-keepwarm.js";
 import { clearDriftCache } from "../environment/drift.js";
 import { followLiveEnvironment } from "../environment/live/live-environment.js";
 import type { TurnProfile } from "@intentic/sandbox-contract/schemas/agent";
@@ -493,11 +493,11 @@ export const startBootSchedulers = ({ role, services, logger, shutdown }: BootPh
     startLinks({ role, services, logger, shutdown });
     startKeyrings({ role, services, shutdown });
 
-    // A settled turn a person asked for arms a hold on its prompt cache where the setting says so; each hold sets its
-    // own deadline, so there is nothing to start, only timers to clear.
+    // A settled turn a person asked for arms a hold on its prompt cache where the sandbox decides it pays, and a land of
+    // the conversation's work ends it; each hold sets its own deadline, so there is nothing to start, only timers to clear.
     shutdown.push(() => stopKeepWarm(services));
     if (role.container) {
-        shutdown.push(services.events.subscribe("run.settled", (settled) => autoKeepWarm(services, settled)));
+        shutdown.push(followKeepWarm(services));
     }
 
     // Armed, not polled: the deadline is the item's own scheduledAt on disk, so dropping the timer loses nothing.

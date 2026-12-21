@@ -14,7 +14,7 @@ import type { AgentRequest, TurnHooks } from "../../../providers/agent-request.j
 import type { HarnessRequest } from "../../harness/claude-code-runner.js";
 import { assertAgentExecution, type AgentExecutionLease } from "../../../../workload/agent-execution.js";
 import { rootExecution } from "../../../../workload/agent-execution.testing.js";
-import { armKeepWarm, autoKeepWarm, dropKeepWarm, keepableOf, keepWarmDueOf, noteKeepable, stopKeepWarm, tendKeepWarm } from "../cache-keepwarm.js";
+import { armKeepWarm, autoKeepWarm, dropKeepWarm, keepableOf, keepWarmDueOf, landedKeepWarm, noteKeepable, stopKeepWarm, tendKeepWarm } from "../cache-keepwarm.js";
 import { nextPromptDayAt } from "../../../../conversations/actor/conversation-state.js";
 import { claudeReading } from "../../../providers/claude/claude-usage.testing.js";
 import type { TurnSpeaker } from "@intentic/sandbox-contract/schemas/speaker";
@@ -380,6 +380,11 @@ describe("tending a hold", () => {
     });
 });
 
+const PERSON = { kind: "person", email: "me@example.com" } as const;
+
+// The same services over a registry that reads this conversation's work as landed.
+const landedIn = (deps: Services): Services => ({ ...deps, agents: { ...deps.agents, standingOf: () => "landed" } });
+
 describe("after a turn a person asked for", () => {
     test("arms for the sandbox's hours, on a conversation large enough to be worth it and an account with allowance to spare", async () => {
         const { deps } = harness([], { usage: ROOMY });
@@ -388,6 +393,35 @@ describe("after a turn a person asked for", () => {
         await autoKeepWarm(deps, { conversationId: ID, speaker: { kind: "person", email: "me@example.com" }, failure: undefined }, T0 + MINUTE);
         expect(hold(deps)).toMatchObject({ since: T0 + MINUTE, until: T0 + MINUTE + KEEP_WARM_HOURS * HOUR, refreshes: 0 });
         stopKeepWarm(deps);
+    });
+
+    // Work that is in the main tree is finished: nobody comes back to it, and a hold would re-read it hourly for nothing.
+    test("leaves a conversation whose work has landed alone", async () => {
+        const { deps } = harness([], { usage: ROOMY });
+        await settled(deps);
+        keep(deps);
+        await autoKeepWarm(landedIn(deps), { conversationId: ID, speaker: PERSON, failure: undefined }, T0 + MINUTE);
+        expect(hold(deps)).toBeUndefined();
+    });
+
+    test("ends once the work lands by hand, unless a person pressed for the hold", async () => {
+        const { deps } = harness([], { usage: ROOMY });
+        await settled(deps);
+        keep(deps);
+        await autoKeepWarm(deps, { conversationId: ID, speaker: PERSON, failure: undefined }, T0 + MINUTE);
+        landedKeepWarm(deps, ID, T0 + 2 * MINUTE);
+        expect(hold(deps)?.ended).toEqual({ at: T0 + 2 * MINUTE, reason: "elapsed", detail: "its work landed" });
+        expect(keepWarmDueOf(deps, ID)).toBeUndefined();
+
+        const pressed = harness([], { usage: ROOMY });
+        await settled(pressed.deps);
+        keep(pressed.deps);
+        await autoKeepWarm(pressed.deps, { conversationId: ID, speaker: PERSON, failure: undefined }, T0 + MINUTE);
+        armKeepWarm(pressed.deps, ID, T0 + 2 * HOUR, T0 + 2 * MINUTE);
+        landedKeepWarm(pressed.deps, ID, T0 + 3 * MINUTE);
+        expect(hold(pressed.deps)).toMatchObject({ until: T0 + 2 * HOUR });
+        expect(hold(pressed.deps)?.ended).toBeUndefined();
+        stopKeepWarm(pressed.deps);
     });
 
     test("leaves a turn the sandbox started alone", async () => {
@@ -423,7 +457,6 @@ describe("after a turn a person asked for", () => {
 });
 
 describe("subagents at work", () => {
-    const PERSON = { kind: "person", email: "me@example.com" } as const;
     const KID = "kid-1";
 
     // A subagent this conversation spawned, at work as its turn settles.
@@ -520,6 +553,17 @@ describe("subagents at work", () => {
         await tendKeepWarm(deps, ID, T0 + 51 * MINUTE);
         expect(sent).toHaveLength(1);
         stopKeepWarm(deps);
+    });
+
+    test("ends with the subagents where the work landed meanwhile, with no hold of the person's behind it", async () => {
+        const { deps, sent } = await working(refreshed(T0 + 51 * MINUTE), { usage: ROOMY, speaker: PERSON });
+        landedKeepWarm(deps, ID, T0 + 10 * MINUTE);
+        // Still held: the subagent's report wakes it yet.
+        expect(hold(deps)?.ended).toBeUndefined();
+        kidEnded(deps);
+        await tendKeepWarm(deps, ID, T0 + 51 * MINUTE);
+        expect(sent).toHaveLength(0);
+        expect(hold(deps)?.ended).toEqual({ at: T0 + 51 * MINUTE, reason: "elapsed", detail: "its subagents are no longer working" });
     });
 
     test("a hold a person moves by hand runs to their end, whatever the subagents do", async () => {
