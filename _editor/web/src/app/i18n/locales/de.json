@@ -12109,6 +12109,7 @@
             },
             "tile": {
                 "protectionsOn": "{on} von {total} an",
+                "protectionsInPlace": "{count} an",
                 "recommended": "{count} anzuwenden",
                 "allApplied": "Alle Empfehlungen an",
                 "places": "{count} in Gebrauch",
@@ -12120,6 +12121,7 @@
             "recommended": "Empfohlen",
             "more": "Was du noch einschalten kannst",
             "inPlace": "Bereits aktiv",
+            "stricter": "Strengere Einstellungen",
             "questionsTitle": "{count} offene Frage an deine Behörde | {count} offene Fragen an deine Behörde",
             "inUse": "In Gebrauch",
             "outsideEeaIn": "außerhalb des EWR ({region})",
@@ -12321,6 +12323,7 @@
             "skipped": "{count} blieb unverändert. | {count} blieben unverändert.",
             "confirmHeader": "Diese Einstellungen anwenden?",
             "confirmDescription": "Sie wirken sofort. Jede lässt sich später dort zurückstellen, wo sie eingestellt wird.",
+            "confirmDeletes": "Was älter ist als die neue Frist, wird endgültig gelöscht.",
             "presetItem": {
                 "privacyMode": "Datenschutzfilter",
                 "privacyImages": "Personenbezogene Daten in Bildern",
@@ -12392,6 +12395,7 @@
                 "recommended": {
                     "title": "Was eine Behörde nach DSGVO und KI-Verordnung einschaltet",
                     "startsTicked": "Alle sind schon angehakt",
+                    "startsUnticked": "Keine ist angehakt",
                     "sample": "Beispieleinstellungen"
                 },
                 "more": {

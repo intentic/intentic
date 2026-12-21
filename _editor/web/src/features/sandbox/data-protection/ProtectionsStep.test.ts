@@ -8,6 +8,8 @@ import { IconStub } from "@intentic/ui/testing";
 import PrimeVue from "primevue/config";
 import { type App, computed, createApp, h, nextTick, ref } from "vue";
 import * as vueRouterOriginal from "vue-router";
+import { GUARDRAILS_MODEL } from "../../../models/sandbox/guardrails/useGuardrails";
+import { guardrailsFake } from "../../../testing/guardrailsFake";
 import { RouterLinkStub } from "../../../testing/routerLinkStub";
 
 const known = ref(true);
@@ -37,6 +39,7 @@ jest.doMock(`vue-router`, () => ({ ...vueRouterOriginal, RouterLink: RouterLinkS
 
 const { default: ProtectionsStep } = await import("./ProtectionsStep.vue");
 
+const guardrails = guardrailsFake({ posture: `secure` });
 let app: App | undefined;
 const mount = async (): Promise<HTMLElement> => {
     const element = document.createElement(`div`);
@@ -44,6 +47,7 @@ const mount = async (): Promise<HTMLElement> => {
     app = createApp({ render: () => h(ProtectionsStep) });
     app.use(PrimeVue);
     app.component(`Icon`, IconStub);
+    app.provide(GUARDRAILS_MODEL, guardrails.model());
     app.directive(`tooltip`, {});
     app.mount(element);
     await nextTick();
@@ -57,6 +61,7 @@ const tick = (element: HTMLElement): HTMLInputElement | null => element.querySel
 beforeEach(() => {
     known.value = true;
     mayApply.value = true;
+    guardrails.document.value = { ...guardrails.document.value, posture: `secure` };
 });
 afterEach(() => {
     app?.unmount();
@@ -84,4 +89,16 @@ it(`says nothing about who applies while the reader's access is still loading`, 
     const element = await mount();
     expect(applyButton(element)?.disabled).toBe(true);
     expect(element.textContent).not.toContain(`can apply these`);
+});
+
+it(`recommends nothing under Comfort: the same preset is there unticked, with nothing to apply until a box is`, async () => {
+    guardrails.document.value = { ...guardrails.document.value, posture: `comfort` };
+    const element = await mount();
+    expect(element.textContent).not.toContain(`Recommended`);
+    expect(element.textContent).toContain(`Stricter settings`);
+    expect(tick(element)?.checked).toBe(false);
+    expect(applyButton(element)).toBeUndefined();
+    tick(element)?.click();
+    await nextTick();
+    expect(applyButton(element)?.disabled).toBe(false);
 });

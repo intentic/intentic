@@ -97,7 +97,7 @@ const figureText =
         <li><strong>Every place data can go is listed.</strong> <strong>Sandbox ▸ Privacy & safety ▸ Data protection</strong> names each one in use, what it receives, and whether it is outside the EEA.</li>
         <li><strong>The privacy shield masks personal data.</strong> Set to On, a provider you don't trust reads tokens like ⟦PERSON_3⟧ in place of names and ID numbers. Report only records what it would mask.</li>
         <li><strong>Keeping is set per record.</strong> Conversations and the shield's memory are kept forever unless you set days. Restore points and converted documents go after 30 days, full command output after 14.</li>
-        <li><strong>One Apply for an office.</strong> The settings GDPR, Poland's KRI rules and the AI Act usually want, applied by the owner or Full access, and never looser than what you have.</li>
+        <li><strong>One Apply for an office.</strong> The settings GDPR, Poland's KRI rules and the AI Act usually want, recommended when the sandbox is on Secure and optional on Comfort.</li>
         <li><strong>Three drafts for your officer.</strong> Record of processing, impact assessment and measures, filled in from the settings at download.</li>
     </Fragment>
 
@@ -240,9 +240,14 @@ const figureText =
 
     <h2>Apply the settings an office needs</h2>
     <p>
-        The <strong>Protections</strong> step lists every measure the sandbox offers, sorted by what you can do: <strong>Recommended</strong>, <strong>More you can switch on</strong> (each linked to where it is set) and <strong>Already in place</strong>. Recommended is what an office under GDPR,
-        Poland's KRI rules and the AI Act usually wants:
+        The <strong>Protections</strong> step lists every measure the sandbox offers, sorted by what you can do: <strong>Already in place</strong>, <strong>More you can switch on</strong> (each linked to where it is set), and the settings an office under GDPR,
+        Poland's KRI rules and the AI Act usually wants. How those are offered follows <a href="/docs/guardrails/">Guardrails</a>:
     </p>
+    <ul>
+        <li><strong>Secure:</strong> they come first as <strong>Recommended</strong>, each ticked.</li>
+        <li><strong>Comfort:</strong> nothing is recommended. They are under <strong>Advanced</strong> as <strong>Stricter settings</strong>, none ticked.</li>
+    </ul>
+    <p>They are:</p>
     <ul>
         <li>the privacy shield On, with images masked, and names found by the local model where one is installed;</li>
         <li>the office periods in the table above, and recording who opened what in the audit trail;</li>
@@ -252,8 +257,8 @@ const figureText =
         <li>commands checked by the safety judge before they run.</li>
     </ul>
     <p>
-        Each starts ticked. Untick what you don't want, press <strong>Apply</strong> and confirm (owner or Full access). A stricter setting is left as it is,
-        and each can be changed back where it is set.
+        Tick what you want, press <strong>Apply</strong> and confirm (owner or Full access). A stricter setting is left as it is, and each can be changed
+        back where it is set. Records deleted by a shorter period don't come back.
     </p>
 
     <h2>Download the documents</h2>
@@ -275,7 +280,7 @@ const figureText =
         </tbody>
     </table>
     <ul>
-        <li>Each is written from the settings as you download it, and the step says so while recommended changes are unapplied.</li>
+        <li>Each is written from the settings as you download it, and on Secure the step says so while recommended changes are unapplied.</li>
         <li>What only your office knows, such as the controller, the purpose and the legal basis, is a marked blank (✎).</li>
         <li>They are drafts for your officer, not legal advice.</li>
     </ul>

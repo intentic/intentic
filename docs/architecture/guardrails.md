@@ -94,6 +94,8 @@ The public-office preset ([`compliance/preset.ts`](../../_sandbox/sandbox/src/co
 | `admission.strangers` | admission | `outside.strangers` | ask (one item for what was `admission.webchat`, `admission.issues` and `admission.contact`) |
 | `commandJudge` | judge | `sandbox.commands` | ask, the judge on |
 
+(2026-12-21) The posture also decides whether the Data protection page recommends the preset ([`useRecommends.ts`](../../_editor/web/src/features/sandbox/data-protection/useRecommends.ts)): under Secure its changes lead the page, ticked; under Comfort they are optional, under Advanced and unticked. The preset itself and an organisation's pins are the same under either.
+
 An item reads the use case at its loosest anywhere (its own answer, the posture's, or any item override for it) and is written as a floor under all of them: the use case and every looser item override are raised to it, and nothing already stricter moves ([`guardrail-items.ts`](../../_sandbox/sandbox/src/compliance/guardrail-items.ts)). Applying the preset writes the document through `services.guardrails.update`. A pin is applied to every read instead (the service's `pins`), so the stored file keeps the owner's own values and the gates never see one looser than the pin; what a read found looser is on the audit trail once (`org.pins.held`, target `guardrails.json`). A save through the guardrails routes that would undo a pin is refused with 403, naming the pinned items, as the settings and privacy routes refuse theirs. A pinned `actions` group used to hold every subagent spawn through settings.json; it now holds a spawn after outside content, the only one the guardrails decide.
 
 ## The posture and its exceptions, as the editor shows them

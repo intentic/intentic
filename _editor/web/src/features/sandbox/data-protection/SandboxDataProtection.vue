@@ -19,6 +19,7 @@ import { computed, useId } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { stepCounts } from "./dataProtection";
 import { useComplianceReport, usePreset } from "./useCompliance";
+import { useRecommends } from "./useRecommends";
 import DetailSwitch from "../../../parts/sandbox/DetailSwitch.vue";
 import { usePageDetail } from "../../../parts/sandbox/pageDetail";
 
@@ -36,15 +37,19 @@ import { usePageDetail } from "../../../parts/sandbox/pageDetail";
 //
 // Maintainer and up see it and apply the preset.
 //
-// One Simple | Advanced switch for the page (parts/sandbox/pageDetail.ts): Simple is each step's errand, the
-// recommended changes, the places in use and the documents; Advanced adds what else could be switched on, what is in
-// place, the places not in use, and the documents' language and format.
+// One Simple | Advanced switch for the page (parts/sandbox/pageDetail.ts): Simple is each step's errand, the protections,
+// the places in use and the documents; Advanced adds what else could be switched on, the places not in use, and the
+// documents' language and format.
+//
+// Only under the Secure posture is anything here left to do (useRecommends.ts): the tiles count the recommended changes
+// and say the documents are best after them. Under Comfort the protections tile is done as the sandbox stands.
 
 const t = useT();
 const detail = usePageDetail(`data-protection`, () => t(`sandbox.sandboxNav.dataProtection`));
 const { level } = detail;
 const { report, error: reportError } = useComplianceReport();
 const { items, error: presetError } = usePreset();
+const recommends = useRecommends();
 
 const STEPS = [`protections`, `places`, `documents`] as const;
 type Step = (typeof STEPS)[number];
@@ -73,9 +78,14 @@ interface Tile {
 
 const tiles = computed<readonly Tile[]>(() => {
     const count = counts.value;
-    // The recommendations are known only once the preset has answered; until then the tiles say nothing about them.
-    const recommended = items.value === undefined ? undefined : count?.recommended;
-    const protections: Tile = { key: `protections`, title: t(`sandbox.dataProtection.step.protections`), done: recommended === 0 };
+    // The recommendations are known only once the posture and the preset have answered; until then the tiles say nothing
+    // about them, and under Comfort there are none to say.
+    const recommended = recommends.value !== true || items.value === undefined ? undefined : count?.changes;
+    const protections: Tile = {
+        key: `protections`,
+        title: t(`sandbox.dataProtection.step.protections`),
+        done: recommends.value === false ? count !== undefined : recommended === 0,
+    };
     const places: Tile = { key: `places`, title: t(`sandbox.dataProtection.step.places`), done: false };
     const documents: Tile = {
         key: `documents`,
@@ -86,14 +96,19 @@ const tiles = computed<readonly Tile[]>(() => {
     // Unread, the tiles keep the room their lines take: their counts, and the note under them (a new sandbox's places
     // usually leave a question open).
     if (count === undefined && reportError.value === undefined) {
-        protections.pending = [`w-16`, `w-20`];
+        protections.pending = recommends.value === true ? [`w-16`, `w-20`] : [`w-16`];
         places.pending = [`w-16`, `w-24`, `w-28`];
     }
-    if (recommended === undefined && reportError.value === undefined && presetError.value === undefined) {
+    if (recommends.value === true && recommended === undefined && reportError.value === undefined && presetError.value === undefined) {
         documents.pending = [`w-24`];
     }
     if (count !== undefined) {
-        protections.line = [t(`sandbox.dataProtection.tile.protectionsOn`, { on: count.protectionsOn, total: count.protections })];
+        // Out of a total only where the rest is recommended: "12 of 25" reads as thirteen left to do.
+        protections.line = [
+            recommends.value === true
+                ? t(`sandbox.dataProtection.tile.protectionsOn`, { on: count.protectionsOn, total: count.protections })
+                : t(`sandbox.dataProtection.tile.protectionsInPlace`, { count: count.protectionsOn }),
+        ];
         places.line = [
             t(`sandbox.dataProtection.tile.places`, { count: count.places }),
             t(`sandbox.dataProtection.tile.outsideEea`, { count: count.outsideEea }, count.outsideEea),

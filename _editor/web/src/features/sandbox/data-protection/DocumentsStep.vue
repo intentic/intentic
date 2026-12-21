@@ -8,11 +8,12 @@ import DocumentsExplainer from "./DocumentsExplainer.vue";
 import HintedTitle from "./HintedTitle.vue";
 import { documentLanguageFor } from "./dataProtection";
 import { downloadDocument, usePreset } from "./useCompliance";
+import { useRecommends } from "./useRecommends";
 import { usePageAdvanced } from "../../../parts/sandbox/pageDetail";
 
 // Step 3: the three documents a data protection officer files, drafted from the settings at the moment of download.
-// Last because of that: until the recommended protections are applied, a document describes the sandbox without them,
-// which the step says, with the way back. Language and format are chosen once for all three; the documents were two
+// Last because of that: until the protections recommended under Secure are applied, a document describes the sandbox
+// without them, which the step says, with the way back. Language and format are chosen once for all three; the documents were two
 // buttons each, six for one choice made three times. Each document shows the article it answers to, which is how an
 // officer knows it; what it holds is behind the (i) beside its name.
 
@@ -22,7 +23,8 @@ const t = useT();
 // The language and the format are the page's Advanced side: Simple leaves them as they start, the reader's language and Word.
 const advanced = usePageAdvanced();
 const { items } = usePreset();
-const pending = computed(() => (items.value ?? []).filter((item) => item.changes && item.available).length);
+const recommends = useRecommends();
+const pending = computed(() => (recommends.value === true ? (items.value ?? []).filter((item) => item.changes && item.available).length : 0));
 
 // The documents' language starts as the reader's own where the documents have it, and is theirs to change.
 const language = ref<`pl` | `en`>(documentLanguageFor(activeLocale.value));

@@ -12109,6 +12109,7 @@
             },
             "tile": {
                 "protectionsOn": "{on} de {total} activadas",
+                "protectionsInPlace": "{count} activas",
                 "recommended": "{count} por aplicar",
                 "allApplied": "Recomendadas aplicadas",
                 "places": "{count} en uso",
@@ -12120,6 +12121,7 @@
             "recommended": "Recomendadas",
             "more": "Qué más puedes activar",
             "inPlace": "Ya activas",
+            "stricter": "Ajustes más estrictos",
             "questionsTitle": "{count} pregunta abierta para tu organismo | {count} preguntas abiertas para tu organismo",
             "inUse": "En uso",
             "outsideEeaIn": "fuera del EEE ({region})",
@@ -12321,6 +12323,7 @@
             "skipped": "{count} quedó como estaba. | {count} quedaron como estaban.",
             "confirmHeader": "¿Aplicar estos ajustes?",
             "confirmDescription": "Surten efecto de inmediato. Cada uno puede revertirse más tarde donde se ajusta.",
+            "confirmDeletes": "Lo que supere el nuevo plazo se elimina para siempre.",
             "presetItem": {
                 "privacyMode": "Escudo de privacidad",
                 "privacyImages": "Datos personales en imágenes",
@@ -12392,6 +12395,7 @@
                 "recommended": {
                     "title": "Lo que activa un organismo bajo el RGPD y el Reglamento de IA",
                     "startsTicked": "Todas empiezan marcadas",
+                    "startsUnticked": "Todas empiezan sin marcar",
                     "sample": "Ajustes de ejemplo"
                 },
                 "more": {

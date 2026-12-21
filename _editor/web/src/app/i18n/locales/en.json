@@ -12109,6 +12109,7 @@
             },
             "tile": {
                 "protectionsOn": "{on} of {total} on",
+                "protectionsInPlace": "{count} on",
                 "recommended": "{count} to apply",
                 "allApplied": "All recommended on",
                 "places": "{count} in use",
@@ -12120,6 +12121,7 @@
             "recommended": "Recommended",
             "more": "More you can switch on",
             "inPlace": "Already in place",
+            "stricter": "Stricter settings",
             "questionsTitle": "{count} open question for your office | {count} open questions for your office",
             "inUse": "In use",
             "outsideEeaIn": "outside the EEA ({region})",
@@ -12321,6 +12323,7 @@
             "skipped": "{count} was left as it was. | {count} were left as they were.",
             "confirmHeader": "Apply these settings?",
             "confirmDescription": "They take effect straight away. Each can be changed back later where it is set.",
+            "confirmDeletes": "Records past their new period are deleted for good.",
             "presetItem": {
                 "privacyMode": "Privacy shield",
                 "privacyImages": "Personal data in images",
@@ -12392,6 +12395,7 @@
                 "recommended": {
                     "title": "What an office under GDPR and the AI Act switches on",
                     "startsTicked": "Each starts ticked",
+                    "startsUnticked": "Each starts unticked",
                     "sample": "Sample settings"
                 },
                 "more": {

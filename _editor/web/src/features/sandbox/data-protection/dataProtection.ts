@@ -61,10 +61,11 @@ export interface Recommendation {
     readonly unavailable: readonly PresetItem[];
 }
 
-// Every protection in one of three places, by what the reader can do about it: switch on what is recommended here,
-// switch on more where it lives, or nothing, since it is in place. In the documents' category order.
+// Every protection by what the reader can do about it: apply the preset's change here, switch on more where it lives, or
+// nothing, since it is in place. In the documents' category order.
 export interface ProtectionPlan {
-    readonly recommended: readonly Recommendation[];
+    /** What the public-office preset would change: recommended under Secure, on offer under Comfort (useRecommends.ts). */
+    readonly preset: readonly Recommendation[];
     /** Not on, and nothing here to apply: changed where it lives, or out of this sandbox's reach (`unavailable` says why). */
     readonly more: readonly Pick<Recommendation, "measure" | "unavailable">[];
     readonly inPlace: readonly Measure[];
@@ -72,10 +73,12 @@ export interface ProtectionPlan {
 
 const CATEGORY_ORDER: readonly MeasureCategory[] = [`confidentiality`, `minimisation`, `integrity`, `accountability`, `transparency`, `availability`];
 
-export const planProtections = (measures: readonly Measure[], items: readonly PresetItem[]): ProtectionPlan => {
+// Recommended, a protection the preset would tighten is still to do, so it is listed there alone. Otherwise one that is on
+// is in place as it stands, and the tighter value is only on offer beside it.
+export const planProtections = (measures: readonly Measure[], items: readonly PresetItem[], recommends: boolean): ProtectionPlan => {
     const ordered = measures.toSorted((a, b) => CATEGORY_ORDER.indexOf(a.category) - CATEGORY_ORDER.indexOf(b.category));
     const pending = items.filter((item) => item.changes);
-    const recommended: Recommendation[] = [];
+    const preset: Recommendation[] = [];
     const more: Pick<Recommendation, "measure" | "unavailable">[] = [];
     const inPlace: Measure[] = [];
     for (const measure of ordered) {
@@ -83,14 +86,17 @@ export const planProtections = (measures: readonly Measure[], items: readonly Pr
         const changes = mine.filter((item) => item.available);
         const unavailable = mine.filter((item) => !item.available);
         if (changes.length > 0) {
-            recommended.push({ measure, changes, unavailable });
-        } else if (measure.status === `on`) {
-            inPlace.push(measure);
-        } else {
+            preset.push({ measure, changes, unavailable });
+        }
+        if (measure.status === `on`) {
+            if (changes.length === 0 || !recommends) {
+                inPlace.push(measure);
+            }
+        } else if (changes.length === 0) {
             more.push({ measure, unavailable });
         }
     }
-    return { recommended, more, inPlace };
+    return { preset, more, inPlace };
 };
 
 /* ---- Step 2: where data goes ---- */
@@ -151,8 +157,8 @@ export const flowFacts = (flow: DataFlow): readonly FlowFact[] => {
 export interface StepCounts {
     readonly protectionsOn: number;
     readonly protections: number;
-    /** Recommended changes this sandbox can take: what Apply would do with every box ticked. */
-    readonly recommended: number;
+    /** The preset's changes this sandbox can take: what Apply would do with every box ticked. */
+    readonly changes: number;
     readonly places: number;
     readonly outsideEea: number;
     /** What only the office can answer, about the places in use. */
@@ -164,17 +170,20 @@ export const stepCounts = (measures: readonly Measure[], flows: readonly DataFlo
     return {
         protectionsOn: measures.filter((measure) => measure.status === `on`).length,
         protections: measures.length,
-        recommended: items.filter((item) => item.changes && item.available).length,
+        changes: items.filter((item) => item.changes && item.available).length,
         places: inUse.length,
         outsideEea: inUse.filter((flow) => flow.thirdCountry === true).length,
         questions: inUse.filter((flow) => flow.question !== undefined).length,
     };
 };
 
-export const STATUS_TONE = { on: `success`, partial: `info`, off: `warning`, unavailable: `neutral`, unknown: `neutral` } as const satisfies Record<
+const STATUS_TONE = { on: `success`, partial: `info`, off: `warning`, unavailable: `neutral`, unknown: `neutral` } as const satisfies Record<
     MeasureStatus,
     Tone
 >;
+
+// Off is a warning only where the page recommends switching it on; under Comfort it is a choice like any other.
+export const statusTone = (status: MeasureStatus, recommends: boolean): Tone => (status === `off` && !recommends ? `neutral` : STATUS_TONE[status]);
 
 const tab = (name: string): PageLink => page.sandboxSettings(name);
 const SHIELD = tab(`privacy-shield`);
@@ -281,6 +290,9 @@ export const presetValue = (item: PresetItem, value: PresetValue): string => {
     }
     return t(`sandbox.dataProtection.value.${keyOf(String(value))}`);
 };
+
+// Whether applying an item deletes something for good: every retention item of the preset only ever shortens a period.
+export const deletesRecords = (item: PresetItem): boolean => item.group === `retention`;
 
 // The questions a flow leaves for the office, by the daemon's key.
 export const questionText = (question: string): string => t(`sandbox.dataProtection.question.${keyOf(question)}`);

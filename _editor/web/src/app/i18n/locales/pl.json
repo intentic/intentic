@@ -11382,6 +11382,7 @@
             },
             "tile": {
                 "protectionsOn": "Włączone: {on} z {total}",
+                "protectionsInPlace": "{count} działa",
                 "recommended": "{count} do zastosowania",
                 "allApplied": "Zalecane włączone",
                 "places": "{count} w użyciu",
@@ -11393,6 +11394,7 @@
             "recommended": "Zalecane",
             "more": "Co jeszcze można włączyć",
             "inPlace": "Już działa",
+            "stricter": "Ostrzejsze ustawienia",
             "questionsTitle": "{count} otwarte pytanie do urzędu | {count} otwarte pytania do urzędu | {count} otwartych pytań do urzędu",
             "inUse": "Używane",
             "outsideEeaIn": "poza EOG ({region})",
@@ -11594,6 +11596,7 @@
             "skipped": "{count} pozostało bez zmian. | {count} pozostały bez zmian. | {count} pozostało bez zmian.",
             "confirmHeader": "Zastosować te ustawienia?",
             "confirmDescription": "Zaczną działać od razu. Każde można później przywrócić tam, gdzie się je ustawia.",
+            "confirmDeletes": "To, co starsze niż nowy okres, zostanie usunięte na stałe.",
             "presetItem": {
                 "privacyMode": "Osłona prywatności",
                 "privacyImages": "Dane osobowe na obrazach",
@@ -11665,6 +11668,7 @@
                 "recommended": {
                     "title": "Co włącza urząd działający zgodnie z RODO i aktem w sprawie AI",
                     "startsTicked": "Każde jest od razu zaznaczone",
+                    "startsUnticked": "Żadne nie jest zaznaczone",
                     "sample": "Przykładowe ustawienia"
                 },
                 "more": {

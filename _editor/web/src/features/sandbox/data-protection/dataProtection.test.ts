@@ -17,6 +17,7 @@ import {
     presetLabel,
     presetValue,
     sortFlows,
+    statusTone,
     stepCounts,
 } from "./dataProtection";
 
@@ -86,17 +87,31 @@ it(`puts what the preset would change first, what is on last, and everything els
             // Already as proposed: nothing to apply, so its protection reads as it stands.
             item(`commandJudge`, `judge`, { changes: false }),
         ],
+        true,
     );
     // In the documents' category order, not the report's.
-    expect(plan.recommended.map((entry) => entry.measure.id)).toEqual([`privacy-shield`, `retention`, `audit`]);
-    expect(plan.recommended[1]?.changes.map((entry) => entry.id)).toEqual([`retention.cacheDays`, `retention.transcriptDays`]);
+    expect(plan.preset.map((entry) => entry.measure.id)).toEqual([`privacy-shield`, `retention`, `audit`]);
+    expect(plan.preset[1]?.changes.map((entry) => entry.id)).toEqual([`retention.cacheDays`, `retention.transcriptDays`]);
     expect(plan.more.map((entry) => entry.measure.id)).toEqual([`areas`]);
     expect(plan.inPlace.map((entry) => entry.id)).toEqual([`sign-in`, `command-judge`]);
 });
 
+it(`keeps a protection that is on in place where the preset is only on offer`, () => {
+    const plan = planProtections(
+        [measure(`audit`, `on`, `accountability`), measure(`retention`, `off`, `minimisation`), measure(`areas`, `off`)],
+        [item(`audit.retentionDays`, `audit`), item(`retention.transcriptDays`, `retention`)],
+        false,
+    );
+    expect(plan.inPlace.map((entry) => entry.id)).toEqual([`audit`]);
+    expect(plan.preset.map((entry) => entry.measure.id)).toEqual([`retention`, `audit`]);
+    expect(plan.more.map((entry) => entry.measure.id)).toEqual([`areas`]);
+    // Off is a choice there, and a warning only where switching it on is recommended.
+    expect([statusTone(`off`, false), statusTone(`off`, true)]).toEqual([`neutral`, `warning`]);
+});
+
 it(`keeps a recommendation this sandbox cannot take beside its protection, with nothing to tick`, () => {
-    const plan = planProtections([measure(`privacy-names`, `off`)], [item(`privacy.names`, `privacy`, { available: false })]);
-    expect(plan.recommended).toEqual([]);
+    const plan = planProtections([measure(`privacy-names`, `off`)], [item(`privacy.names`, `privacy`, { available: false })], true);
+    expect(plan.preset).toEqual([]);
     expect(plan.more.map((entry) => [entry.measure.id, entry.unavailable.map((unable) => unable.id)])).toEqual([[`privacy-names`, [`privacy.names`]]]);
 });
 
@@ -111,7 +126,7 @@ it(`counts what each step's tile says before it is opened`, () => {
         [item(`privacy.mode`, `privacy`), item(`privacy.names`, `privacy`, { available: false }), item(`commandJudge`, `judge`, { changes: false })],
     );
     // A place not in use asks the office nothing and transfers nothing yet; a change the sandbox cannot take is not one to apply.
-    expect(counts).toEqual({ protectionsOn: 2, protections: 3, recommended: 1, places: 2, outsideEea: 2, questions: 1 });
+    expect(counts).toEqual({ protectionsOn: 2, protections: 3, changes: 1, places: 2, outsideEea: 2, questions: 1 });
 });
 
 it(`lists places in use in the page's order, and those one switch would open apart`, () => {

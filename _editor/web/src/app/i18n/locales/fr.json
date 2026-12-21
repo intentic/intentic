@@ -12109,6 +12109,7 @@
             },
             "tile": {
                 "protectionsOn": "{on} sur {total} activées",
+                "protectionsInPlace": "{count} en place",
                 "recommended": "{count} à appliquer",
                 "allApplied": "Recommandations appliquées",
                 "places": "{count} en service",
@@ -12120,6 +12121,7 @@
             "recommended": "Recommandées",
             "more": "Ce que vous pouvez encore activer",
             "inPlace": "Déjà en place",
+            "stricter": "Réglages plus stricts",
             "questionsTitle": "{count} question ouverte pour votre administration | {count} questions ouvertes pour votre administration",
             "inUse": "Utilisées",
             "outsideEeaIn": "hors EEE ({region})",
@@ -12321,6 +12323,7 @@
             "skipped": "{count} est resté inchangé. | {count} sont restés inchangés.",
             "confirmHeader": "Appliquer ces réglages ?",
             "confirmDescription": "Ils prennent effet tout de suite. Chacun peut être rétabli plus tard là où il se règle.",
+            "confirmDeletes": "Ce qui dépasse la nouvelle durée est supprimé définitivement.",
             "presetItem": {
                 "privacyMode": "Bouclier de confidentialité",
                 "privacyImages": "Données personnelles dans les images",
@@ -12392,6 +12395,7 @@
                 "recommended": {
                     "title": "Ce qu'active une administration soumise au RGPD et au règlement IA",
                     "startsTicked": "Toutes partent cochées",
+                    "startsUnticked": "Toutes partent décochées",
                     "sample": "Réglages d'exemple"
                 },
                 "more": {

@@ -321,11 +321,13 @@ flowchart LR
   something is typed. A search that finds nothing offers the palette's wider search for the same words.
 - **Data protection.** `/sandbox/data-protection` (`features/sandbox/data-protection/`, maintainer and up) draws the
   daemon's compliance report as three steps (`?step=`), each a tile that says how it stands before it is opened.
-  Protections: every measure, the public-office preset's changes filed under the measure each switches (current →
-  proposed, ticked, applied together by the owner after a confirmation), then the optional ones with a link to where
-  each is set, then those in place, folded. Where data goes: what only the office can answer, then every outbound path
+  Protections: every measure, those in place, the optional ones with a link to where each is set, and the
+  public-office preset's changes filed under the measure each switches (current → proposed, applied together by the
+  owner or Full access after a confirmation). The guardrails' posture decides what the page asks for
+  (`useRecommends.ts`): under Secure the preset leads as Recommended, ticked, and is counted on the tiles; under Comfort
+  nothing is asked, what is in place leads, and the preset is Stricter settings under Advanced, unticked. Where data goes: what only the office can answer, then every outbound path
   in use with its personal-data, shield and location facts, then the ones one switch would open. Documents: the three
-  drafts in Polish or English, as Word or Markdown, with a note while recommended changes are unapplied.
+  drafts in Polish or English, as Word or Markdown, with a note while changes recommended under Secure are unapplied.
 - **Audit log.** Records' second page (`/sandbox/audit`; `/sandbox/activity?section=audit`, its address while it was
   Activity's last part, lands there), for the owner and maintainers (`features/sandbox/audit/`): whether the daemon's hash-chained trail is intact
   (`/audit/verify`), a period downloaded as the JSON Lines the daemon stored, and the records, filtered by who and by
