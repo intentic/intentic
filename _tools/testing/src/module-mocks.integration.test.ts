@@ -24,3 +24,14 @@ test("an export the factory left out links, and throws by name only when called"
 test("a mock of a path that names no module fails where it is declared", () => {
     expect(() => jest.doMock("./moved-away-long-ago", () => ({}))).toThrow(/jest\.mock\("\.\/moved-away-long-ago"\) in .*module-mocks\.integration\.test\.ts names no module from there/);
 });
+
+// The file is run by a bun of its own: a hoisted mock fails while its file loads, outside any test.
+test("a hoisted mock that uses a const of its file says to write jest.doMock", () => {
+    writeFileSync(
+        join(dir, "hoisted.test.ts"),
+        `import { track } from "./analytics";\nconst made = () => "mocked";\njest.mock("./analytics", () => ({ track: made }));\ntest("runs", () => { expect(track()).toBe("mocked"); });\n`,
+    );
+    const ran = Bun.spawnSync([process.execPath, "test", "--preload", join(import.meta.dir, "bun-preload.ts"), "./hoisted.test.ts"], { cwd: dir });
+    expect(ran.exitCode).not.toBe(0);
+    expect(ran.stderr.toString()).toMatch(/jest\.mock\("\.\/analytics"\) runs above this file's own consts, and its factory uses one: write jest\.doMock/);
+});

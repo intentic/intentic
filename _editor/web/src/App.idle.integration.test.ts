@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { SandboxSummary } from "@intentic/api-contract";
 import { CiRunsResponseSchema } from "@intentic/sandbox-contract/schemas/ci";
-import { advanceTimersByTimeAsync, realYield, stubGlobal } from "@intentic/testing/bun";
+import { advanceTimersByTimeAsync, realSleep, realYield, stubGlobal } from "@intentic/testing/bun";
 import { json, quietBackends, type Heard } from "./testing/quietBackends";
 import { sampleAnswer } from "./testing/schemaSample";
 import { watchWakeups, type Wakeup } from "./testing/wakeups";
@@ -113,7 +113,7 @@ const VISIBLE_TIMERS = new Map<string, Allowed>([
         `interval _editor/web/src/client/sandbox/pageWake.ts`,
         { most: 240, why: `a 15 s beat while the page is shown: a machine that slept says nothing else; stops while hidden`, pragma: `_editor/web/src/client/sandbox/pageWake.ts` },
     ],
-    [`interval @intentic/extension-api/src/background.ts`, { most: 60 + 2 * TEN_MINUTELY, why: `the three badge backstops above`, pragma: EXTENSION_BACKSTOP }],
+    [`interval ${EXTENSION_BACKSTOP}`, { most: 60 + 2 * TEN_MINUTELY, why: `the three badge backstops above`, pragma: EXTENSION_BACKSTOP }],
     [`timeout _editor/ui/src/composables/useNow.ts`, { most: 60, why: `the minute clock behind readouts of relative time on screen; stops while hidden`, pragma: `_editor/ui/src/composables/useNow.ts` }],
     [
         `timeout _editor/web/src/models/providers/capacity/verdictClock.ts`,
@@ -212,6 +212,23 @@ const settle = async (rounds = 50): Promise<void> => {
     }
 };
 
+// Modules load on the real clock, however far the fake one is moved: the app's at boot, then each view's and each warm-up's
+// as boot reaches it. A step of boot ends once nothing has been asked, armed or drawn for this many looks, so all of it
+// is over before an hour is measured.
+const LOADED_LOOKS = 5;
+const LOOK_MS = 40;
+
+const loaded = async (): Promise<void> => {
+    let seen = ``;
+    for (let same = 0; same < LOADED_LOOKS; ) {
+        await realSleep(LOOK_MS);
+        await settle();
+        const now = `${backends.heard.length} ${jest.getTimerCount()} ${document.querySelectorAll(`*`).length}`;
+        same = now === seen ? same + 1 : 0;
+        seen = now;
+    }
+};
+
 /** What one stretch of fake time saw: requests by route, and timer callbacks by the site that armed them. */
 interface Phase {
     readonly requests: ReadonlyMap<string, number>;
@@ -258,6 +275,13 @@ const overAllowance = (seen: Phase, requests: ReadonlyMap<string, Allowed>, time
     }),
 ];
 
+// As a production build: no dev stylesheet. The app reads import.meta.env, its own object since Bun 1.5.
+process.env[`DEV`] = ``;
+import.meta.env.DEV = false;
+// The whole app's modules, loaded here on the real clock so no test's time pays for them; it boots as the first phase
+// moves the fake one.
+await import(`./main`);
+
 afterAll(() => {
     wakeups.restore();
     jest.useRealTimers();
@@ -273,14 +297,11 @@ describe(`the editor left alone`, () => {
     });
 
     it(`boots signed in to the sandbox's board, with its event stream open`, async () => {
-        // As a production build: no dev stylesheet. The app reads import.meta.env, its own object since Bun 1.5.
-        process.env[`DEV`] = ``;
-        import.meta.env.DEV = false;
-        void import(`./main`);
         for (let minute = 0; minute < BOOT_MS / MINUTE_MS; minute += 1) {
+            await loaded();
             await advanceTimersByTimeAsync(MINUTE_MS);
-            await settle();
         }
+        await loaded();
         expect(location.pathname).toBe(`/s/${SANDBOX_ID}/agents`);
         expect(backends.streams.filter((stream) => !stream.closed())).toHaveLength(1);
         // Every sampled answer parsed by its own schema, so nothing below is the app retrying a refused answer.

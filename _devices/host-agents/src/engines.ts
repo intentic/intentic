@@ -22,22 +22,16 @@ export type HarnessState =
     // Nothing here runs it and nothing can be fetched: the reader installs the harness themselves.
     | { readonly state: `missing`; readonly why: string };
 
-// The variable that makes a program compiled by Bun act as Bun itself: how this process, the desktop app's sidecar,
-// stands in for the JavaScript runtime a computer may not have.
-const AS_BUN = { BUN_BE_BUN: `1` };
-
-interface Runtime {
-    readonly argv: readonly string[];
-    readonly env: Readonly<Record<string, string>>;
-}
-
-// What runs a script there: the place's own Node, else this process as Bun where the place is this process's own side.
-const scriptRuntime = async (host: PlaceHost): Promise<Runtime | undefined> => {
+// What runs a script there: the place's own Node, else the Bun fetched for it (bun.ts). Bun is told to leave alone the
+// `.env` of the folder it starts in, which is the reader's project: Node reads none, and a key meant for the project
+// would sign the agent in as something else.
+const scriptRuntime = async (host: PlaceHost): Promise<readonly string[] | undefined> => {
     const node = await host.which(`node`);
     if (node !== undefined) {
-        return { argv: [node], env: {} };
+        return [node];
     }
-    return host.key === `native` && process.versions[`bun`] !== undefined ? { argv: [process.execPath], env: AS_BUN } : undefined;
+    const bun = await host.bun?.program();
+    return bun === undefined ? undefined : [bun, `--no-env-file`];
 };
 
 // The folder one adapter version is fetched into, under the reader's home in that place.
@@ -62,7 +56,7 @@ const fetchedLaunch = async (host: PlaceHost, harness: HarnessSpec, adapter: Ada
         return { argv: [program, ...args], env: {}, source: `fetched` };
     }
     const runtime = await scriptRuntime(host);
-    return runtime === undefined ? undefined : { argv: [...runtime.argv, program, ...args], env: runtime.env, source: `fetched` };
+    return runtime === undefined ? undefined : { argv: [...runtime, program, ...args], env: {}, source: `fetched` };
 };
 
 export const harnessState = async (host: PlaceHost, harness: HarnessSpec): Promise<HarnessState> => {
@@ -86,22 +80,23 @@ export const harnessState = async (host: PlaceHost, harness: HarnessSpec): Promi
     if (adapter === undefined) {
         return { state: `missing`, why: `${harness.label} isn't installed on this computer.` };
     }
-    // A script adapter needs something to run it; a program needs only fetching.
-    if (adapter.entry(host).kind === `script` && (await scriptRuntime(host)) === undefined) {
+    // A script adapter needs something to run it; a program needs only fetching. Bun does both, and is itself fetched.
+    if (host.bun === undefined && adapter.entry(host).kind === `script` && (await scriptRuntime(host)) === undefined) {
         return { state: `missing`, why: `${harness.label} needs Node.js here to run. Install Node.js, then try again.` };
     }
-    return (await fetcher(host)) === undefined
+    return host.bun === undefined && (await host.which(`npm`)) === undefined
         ? { state: `missing`, why: `${harness.label} can't be set up here: there is no npm to fetch it with. Install Node.js, then try again.` }
         : { state: `fetchable` };
 };
 
-// What fetches a package there: this process as Bun on its own side, else the place's npm.
-const fetcher = async (host: PlaceHost): Promise<((spec: string) => { readonly argv: readonly string[]; readonly env: Readonly<Record<string, string>> }) | undefined> => {
-    if (host.key === `native` && process.versions[`bun`] !== undefined) {
-        return (spec) => ({ argv: [process.execPath, `add`, `--exact`, spec], env: AS_BUN });
+// What fetches a package there: Bun on this process's own side, itself fetched the first time, else the place's npm.
+const fetcher = async (host: PlaceHost, onLine: (line: string) => void): Promise<((spec: string) => readonly string[]) | undefined> => {
+    if (host.bun !== undefined) {
+        const bun = await host.bun.fetch(onLine);
+        return (spec) => [bun, `add`, `--exact`, spec];
     }
     const npm = await host.which(`npm`);
-    return npm === undefined ? undefined : (spec) => ({ argv: [npm, `install`, `--no-audit`, `--no-fund`, `--no-package-lock`, spec], env: {} });
+    return npm === undefined ? undefined : (spec) => [npm, `install`, `--no-audit`, `--no-fund`, `--no-package-lock`, spec];
 };
 
 const FETCH_LIMIT_MS = 10 * 60_000;
@@ -112,15 +107,14 @@ export const fetchAdapter = async (host: PlaceHost, harness: HarnessSpec, onLine
     if (adapter === undefined) {
         throw new Error(`${harness.label} isn't something Intentic can set up: install it yourself, then try again.`);
     }
-    const fetch = await fetcher(host);
+    const fetch = await fetcher(host, onLine);
     if (fetch === undefined) {
         throw new Error(`There is no npm here to fetch ${harness.label} with. Install Node.js, then try again.`);
     }
     const dir = await engineDir(host, harness.id, adapter);
     await host.mkdirs(dir);
     await host.write(host.join(dir, `package.json`), `${JSON.stringify({ name: `intentic-host-agent-${harness.id}`, private: true }, null, 2)}\n`);
-    const { argv, env } = fetch(`${adapter.pkg}@${adapter.version}`);
-    const ran = await host.run(argv, { cwd: dir, env, timeoutMs: FETCH_LIMIT_MS, signal, onLine });
+    const ran = await host.run(fetch(`${adapter.pkg}@${adapter.version}`), { cwd: dir, timeoutMs: FETCH_LIMIT_MS, signal, onLine });
     if (ran.code !== 0) {
         const said = (ran.stderr.trim() || ran.stdout.trim()).split(`\n`).slice(-4).join(`\n`);
         throw new Error(`Fetching ${harness.label} failed${said === `` ? `.` : `: ${said}`}`);

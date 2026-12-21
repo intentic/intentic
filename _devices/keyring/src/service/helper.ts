@@ -226,16 +226,21 @@ const doorMissing = async (path: string): Promise<boolean> => {
     }
 };
 
-// Until the door file changes (a service started, or restarted behind a new door), `signal` aborts, or `retryMs` passes
-// where it is given. Watched, not read again on a timer (path-watch.ts); where nothing on the way to it can be watched,
-// `fallbackMs` stands in for the change.
-const untilDoorChanges = async (doorFile: string, { retryMs, fallbackMs, signal }: { readonly retryMs: number | undefined; readonly fallbackMs: number; readonly signal: AbortSignal | undefined }): Promise<void> => {
+// Until the door file names another service than `tried`'s, the one the last attempt was made on (a service started, or
+// restarted behind a new door), `signal` aborts, or `retryMs` passes where it is given. Watched, not read again on a
+// timer (path-watch.ts); where nothing on the way to it can be watched, `fallbackMs` stands in for the change.
+const untilDoorChanges = async (
+    doorFile: string,
+    { tried, retryMs, fallbackMs, signal }: { readonly tried: string | undefined; readonly retryMs: number | undefined; readonly fallbackMs: number; readonly signal: AbortSignal | undefined },
+): Promise<void> => {
     const changed = new AbortController();
     const unhook = whenAborted(signal, () => changed.abort());
     const watch = watchPath(doorFile, () => changed.abort());
     try {
-        // A door written between the look that found none and the watch starting is not waited past.
-        if (retryMs === undefined && watch.watching && (await readDoor(doorFile)) !== undefined) {
+        // A door written between the attempt and the watch starting is not waited past, a first one nor one that replaced
+        // the door tried.
+        const now = await readDoor(doorFile);
+        if (now !== undefined && now.token !== tried) {
             return;
         }
         const ms = retryMs ?? (watch.watching ? undefined : fallbackMs);
@@ -447,7 +452,7 @@ const nextLook = async (proving: Proving, tally: Tally, outcome: LineOutcome, to
         // No door: tried again once one is written. A door there that did not answer: also on the ladder, since its
         // service may yet, behind the same door.
         const missing = await doorMissing(proving.doorFile);
-        await untilDoorChanges(proving.doorFile, { retryMs: missing ? undefined : tally.lost.next(), fallbackMs: tally.retryMs, signal: proving.signal });
+        await untilDoorChanges(proving.doorFile, { tried: token, retryMs: missing ? undefined : tally.lost.next(), fallbackMs: tally.retryMs, signal: proving.signal });
         // A session that asks nobody at the start asks nobody after an update or a restart of the service either.
         return { quiet: proving.startQuiet === true };
     }

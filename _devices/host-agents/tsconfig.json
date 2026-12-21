@@ -1,6 +1,6 @@
 {
     "compilerOptions": {
-        "types": ["node"],
+        "types": ["node", "bun"],
         "outDir": "./dist",
         "rootDir": "./src",
         "tsBuildInfoFile": "./.cache/tsbuildinfo",

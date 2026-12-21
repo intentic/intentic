@@ -569,8 +569,8 @@ const main = async (args) => {
 };
 
 // The module the process started from, symlink or not (Node 24, Bun). Not argv[1] against import.meta.url: in a bundle
-// every module's URL is the bundle's, and in an ahead-of-time compiled agent (bun compile) argv[1] is the executable
-// itself, so that comparison ran this command in place of the agent that only imports the module.
+// every module's URL is the bundle's, and so is argv[1], so that comparison ran this command in place of a program that
+// only imports the module.
 if (import.meta.main) {
     const code = await main(process.argv.slice(2)).catch((error) => {
         process.stderr.write(`[memory-room] skipped: ${error instanceof Error ? error.message : String(error)}\n`);

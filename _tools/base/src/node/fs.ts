@@ -58,13 +58,14 @@ const RENAME_RETRY_MS = 25;
 
 // Retried on Windows only: anywhere else these codes are a permission or a mount point, which waiting never changes.
 // For any rename that replaces a file someone may have open (an editor, an indexer, antivirus), not only this module's.
-export const renameOver = async (from: string, to: string): Promise<void> => {
+// `attempts` is for one held longer than a moment: a large program just written, which antivirus reads to its end.
+export const renameOver = async (from: string, to: string, attempts = RENAME_ATTEMPTS): Promise<void> => {
     for (let attempt = 1; ; attempt++) {
         try {
             await rename(from, to);
             return;
         } catch (error) {
-            if (process.platform !== "win32" || attempt >= RENAME_ATTEMPTS || !TRANSIENT_RENAME.has((error as NodeJS.ErrnoException).code ?? "")) {
+            if (process.platform !== "win32" || attempt >= attempts || !TRANSIENT_RENAME.has((error as NodeJS.ErrnoException).code ?? "")) {
                 throw error;
             }
             // a bounded retry of one rename, serial by definition

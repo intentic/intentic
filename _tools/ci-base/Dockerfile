@@ -64,10 +64,10 @@ RUN ocr=/opt/privacy-models/pp-ocrv6 \
         991b700facf5b50a7de193468207d5f4255b538dde0d312ae3b7c7a9b6873129 "$ocr/rec/inference.yml" \
         | sha256sum -c -
 
-# bun — _tools/scripts/build/build-agent-binaries.sh cross-compiles the release's intentic-machine binaries with
-# `bun build --compile`. Copied out of the official image instead of piping the install script from bun.sh: the
-# version is digest-pinned and this layer needs no network. -slim is Debian trixie, so the binary is linked against
-# a glibc this image satisfies.
+# bun — what a job types outside a package's scripts, and what `suites` falls back to in a tree with nothing installed.
+# Tests, typechecks and the agents a release ships run the lockfile's own (node_modules/.bin), which is the same version.
+# Copied out of the official image instead of piping the install script from bun.sh: the version is digest-pinned and
+# this layer needs no network. -slim is Debian trixie, so the binary is linked against a glibc this image satisfies.
 # The pin is one of _tools/scripts/tools/tool-pins.mjs's, moved with the sandbox image's, the platform api's and the
 # `bun` catalog entry's by the tool bump; the `tool-pins` check refuses a hand edit that moves only some of them.
 COPY --from=oven/bun:1.5.0-slim@sha256:87bb0c95059d336a4f0eeb75385e4035a6027e7323ac0d91587c2fa83e44123d /usr/local/bin/bun /usr/local/bin/bun

@@ -21,6 +21,10 @@ const CRF = 24;
 const MAX_RATE = "6M";
 const BUF_SIZE = "2M";
 
+// The browser pack's own ffmpeg, which the desktop is offered on (agent-desktop.ts), not whichever a PATH finds first: one
+// `environment install ffmpeg` adds is built without x11grab, and grabs nothing.
+const PACK_FFMPEG = "/usr/bin/ffmpeg";
+
 // A still that has not come back by then is given up on; the next settle asks again.
 const STILL_TIMEOUT_MS = 3000;
 
@@ -178,7 +182,7 @@ export const startVideocast = (display: { readonly name: string }, region: Regio
     let pending: Buffer = Buffer.alloc(0);
     let stopped = false;
     let announced = false;
-    const child: ChildProcess = spawnAs({ class: "service" }, "ffmpeg", encoderArgs(display, region), { stdio: ["ignore", "pipe", "pipe"] });
+    const child: ChildProcess = spawnAs({ class: "service" }, PACK_FFMPEG, encoderArgs(display, region), { stdio: ["ignore", "pipe", "pipe"] });
 
     child.stdout?.on("data", (chunk: Buffer) => {
         if (stopped) {
@@ -320,7 +324,7 @@ export const grabStill = (display: { readonly name: string }, region: Region, qu
         try {
             child = spawnAs(
                 { class: "service" },
-                "ffmpeg",
+                PACK_FFMPEG,
                 [
                     "-nostdin",
                     "-loglevel",

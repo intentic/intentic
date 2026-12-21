@@ -3,6 +3,8 @@
 // on the same fake clock rather than jsdom's real one. For the suites that hold an editor left alone to doing nothing
 // (App.idle.integration.test.ts).
 
+import { existsSync, realpathSync } from "node:fs";
+
 export type WakeupKind = `timeout` | `interval` | `frame` | `idle`;
 
 /** One site's count: `kind` and the first frame of ours that armed it (`_editor/web/src/client/sandbox/pageWake.ts:76`). */
@@ -30,17 +32,25 @@ const HARNESS_SITE = `harness`;
 
 // The repository's root, read off this file's own place in it (`<root>/_editor/web/src/testing/wakeups.ts`).
 const ROOT = import.meta.path.slice(0, import.meta.path.indexOf(`/_editor/`) + 1);
-const LINKED = `/node_modules/@intentic/`;
 
-// A frame's file as the repository names it when the code is ours: the editor's, a built-in extension's, a shared
-// package's (`_shared/extension-api/src/background.ts`), or a workspace package reached through its link
-// (`@intentic/extension-api/src/background.ts`); undefined for a third party's.
-const firstParty = (path: string): string | undefined => {
-    const linked = path.lastIndexOf(LINKED);
-    if (linked >= 0) {
-        return path.slice(linked + `/node_modules/`.length);
+// Where a frame's file is: a workspace package's can be named through its link in node_modules or where the link leads,
+// as bun's version has it. A path that is no file (a module some plugin made) is left as it is.
+const real = new Map<string, string>();
+const realOf = (path: string): string => {
+    const known = real.get(path);
+    if (known !== undefined) {
+        return known;
     }
-    return path.startsWith(ROOT) && !path.includes(`/node_modules/`) ? path.slice(ROOT.length) : undefined;
+    const found = existsSync(path) ? realpathSync(path) : path;
+    real.set(path, found);
+    return found;
+};
+
+// A frame's file as the repository names it when the code is ours: the editor's, a built-in extension's, or a shared
+// package's (`_shared/extension-api/src/background.ts`), however it was reached; undefined for a third party's.
+const firstParty = (path: string): string | undefined => {
+    const file = realOf(path);
+    return file.startsWith(ROOT) && !file.includes(`/node_modules/`) ? file.slice(ROOT.length) : undefined;
 };
 
 // `at fn (/abs/path/file.ts:12:3)` or `at /abs/path/file.ts:12:3`, as bun prints a frame.

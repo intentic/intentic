@@ -262,11 +262,9 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
-    # Off the fleet, so off its cache (sandbox-arm64 says why turbo needs pointing elsewhere).
     env:
       RELEASE_VERSION: ${{ needs.plan.outputs.version }}
       AGENT_TARGET: ${{ matrix.target }}
-      TURBO_CACHE_DIR: ${{ github.workspace }}/.turbo-cache
       INTENTIC_AGENT_REQUIRE_AOT: "1"
     defaults:
       run:

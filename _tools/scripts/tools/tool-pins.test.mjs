@@ -67,6 +67,19 @@ test("bun's catalog entry and its exclusions move together, and allowBuilds' `bu
     assert.equal(both.text, yaml.replaceAll("1.4.3", "1.4.4"));
 });
 
+// The desktop app checks the Bun it fetches against these, so one moved to another platform's line would refuse every
+// download on both.
+test("a platform's Bun integrity moves on its own line, and its version beside them", () => {
+    const file = "_devices/host-agents/src/bun.ts";
+    const [X, Y, Z] = ["x", "y", "z"].map((letter) => `sha512-${letter.repeat(86)}==`);
+    const source = `const BUN_VERSION = \`1.4.3\`;\n    "linux-x64": { pkg: \`bun-linux-x64\`, integrity: \`${X}\` },\n    "linux-arm64": { pkg: \`bun-linux-aarch64\`, integrity: \`${Y}\` },\n`;
+    const versioned = rewrite(source, patternOf("bun", "version", file), "1.4.4");
+    const moved = rewrite(versioned.text, patternOf("bun", "integrity:bun-linux-aarch64", file), Z);
+    assert.equal(versioned.count, 1);
+    assert.equal(moved.count, 1);
+    assert.equal(moved.text, source.replace("1.4.3", "1.4.4").replace(Y, Z));
+});
+
 // The tests' own fake references (`@sha256:aaaa`) are not pins and must not read as one.
 test("a reference with a fake digest is not a pin site", () => {
     const { count } = rewrite(

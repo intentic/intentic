@@ -18,6 +18,15 @@
 #      INTENTIC_AGENT_REQUIRE_AOT=1, which the release sets so that no build of its ships without the compiler.
 # INTENTIC_AGENT_AOT=0 takes 3 even for this platform: the way back if a Bun release miscompiles an agent.
 #
+# THE SAME PROGRAM EITHER WAY. Neither build reads the .env or bunfig.toml of the folder it is started in, which is the
+# person's (Bun's bundle does unless told not to), and neither turns a string into code: eval and new Function throw, so
+# zod takes the validators it would otherwise generate and have interpreted (measured compiled: 33 µs a parse for 45),
+# and nothing that reaches the keyring's process can write it a function. Neither can act as Bun (BUN_BE_BUN): a program
+# that needs Bun for something else fetches it (_devices/host-agents/src/bun.ts).
+#
+# Not --trim on top of the compiler: it took 2% off intentic-machine and intentic-files, whose compiled code is most of
+# them, for a second way to ship a binary that is missing something (2026-12-21).
+#
 # From the package's src/cli.ts under the @intentic/src condition, so the compiler reads the workspace's TypeScript with
 # its types (what lets it compile a property read to a load) instead of emitted JavaScript, and needs no dist/ built.
 # INTENTIC_AGENT_VERSION is defined in, as every agent's version.ts reads it.
@@ -66,7 +75,7 @@ if [ -n "${INTENTIC_AGENT_PREBUILT:-}" ] && [ -f "$INTENTIC_AGENT_PREBUILT/$name
 fi
 
 cd "$ROOT/$pkg"
-flags=(--conditions=@intentic/src --define "INTENTIC_AGENT_VERSION=\"${version}\"" --outfile "$out")
+flags=(--conditions=@intentic/src --disallow-code-generation-from-strings --define "INTENTIC_AGENT_VERSION=\"${version}\"" --outfile "$out")
 if [ "$target" = "$(host_target)" ] && [ "${INTENTIC_AGENT_AOT:-1}" != 0 ]; then
     "$bun" compile src/cli.ts "${flags[@]}"
     echo "${name}: compiled ahead of time"
@@ -74,6 +83,6 @@ elif [ "${INTENTIC_AGENT_REQUIRE_AOT:-0}" = 1 ]; then
     echo "error: ${name} is for ${target}, which this $(host_target) computer cannot compile ahead of time, and no build of it is in INTENTIC_AGENT_PREBUILT${INTENTIC_AGENT_PREBUILT:+ (${INTENTIC_AGENT_PREBUILT})}" >&2
     exit 1
 else
-    "$bun" build --compile --trim --target="$target" src/cli.ts "${flags[@]}"
+    "$bun" build --compile --trim --no-compile-autoload-dotenv --no-compile-autoload-bunfig --target="$target" src/cli.ts "${flags[@]}"
     echo "${name}: bundled with Bun's runtime for ${target} (not compiled ahead of time: that needs a ${target#bun-} computer)"
 fi

@@ -18,11 +18,15 @@ setTimeout(() => {
 
 const run = (block: boolean) => spawnSync(process.execPath, ["-e", script(block)], { encoding: "utf8", timeout: 20_000 });
 
+// The kill's line, a pause before it named or not: with limits this short, a busy machine holds the whole process up for
+// longer than a check is due, which the watchdog rightly calls a pause.
+const STALLED = /event loop stalled for \d+ s(?: \(\d+ s after a pause of the whole agent\))?; exiting so the supervisor restarts the agent/;
+
 test("a loop stuck past the limit is killed, after saying so", () => {
     const result = run(true);
     expect(result.signal).toBe("SIGKILL");
     expect(result.stdout).not.toContain("survived");
-    expect(result.stderr).toMatch(/event loop stalled for \d+ s; exiting so the supervisor restarts the agent/);
+    expect(result.stderr).toMatch(STALLED);
 });
 
 // The agent's exit record is closed by the Worker itself, since the main thread never runs again to say why it went.
@@ -45,7 +49,7 @@ setTimeout(() => { const end = Date.now() + 10_000; while (Date.now() < end) {} 
     // SAFETY: the Worker writes the record as JSON with these fields; toMatchObject below checks them.
     const record = JSON.parse(readFileSync(path, "utf8")) as { reason: string; version: string; detail: string };
     expect(record).toMatchObject({ reason: "watchdog", version: "1.2.3" });
-    expect(record.detail).toMatch(/^event loop stalled for \d+ s; exiting/);
+    expect(record.detail).toMatch(STALLED);
 });
 
 test("a loop that keeps answering is left running, and the watchdog does not keep the process alive", () => {

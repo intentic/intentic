@@ -2021,4 +2021,4 @@ shipping it beside its JIT, which on Windows halved the agent's memory and cut a
 cannot cross-compile machine code, so release.yml's `agent-binaries` job compiles each platform on a runner of that
 platform and the Linux release job collects them; a build on any other computer bundles the JIT instead
 (`bun build --compile --trim`) for the platforms it is not. ci.yml's `agents-aot` runs this package's tests compiled
-the same way (`bun test --aot`).
+the same way (`pnpm test --aot --disallow-code-generation-from-strings`).

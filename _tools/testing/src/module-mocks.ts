@@ -79,8 +79,24 @@ const callerFile = (): string | undefined => {
 
 const original = mock.module.bind(mock);
 
-const guarded = (specifier: string, factory: Factory): void | Promise<void> => {
+// Bun hoists a top-level `jest.mock` above the file's imports and consts since 1.5, as Jest does, so a factory that uses
+// one of those consts reads it before it is set. Bun's error names the const and not the way out.
+const TOO_EARLY = /before initialization/;
+const placed =
+    (specifier: string, factory: Factory): Factory =>
+    () => {
+        try {
+            return factory();
+        } catch (error) {
+            throw error instanceof ReferenceError && TOO_EARLY.test(error.message)
+                ? new Error(`jest.mock("${specifier}") runs above this file's own consts, and its factory uses one: write jest.doMock, which runs where it stands (${error.message})`, { cause: error })
+                : error;
+        }
+    };
+
+const guarded = (specifier: string, given: Factory): void | Promise<void> => {
     const from = callerFile();
+    const factory = placed(specifier, given);
     if (from === undefined) {
         return original(specifier, factory);
     }
@@ -91,14 +107,14 @@ const guarded = (specifier: string, factory: Factory): void | Promise<void> => {
         throw new Error(`jest.mock("${specifier}") in ${from} names no module from there: it moved or was renamed, so mock it where it is now`);
     }
     // Already loaded, bun patches the module in place and keeps every export the factory leaves out: nothing to fill.
-    if (!fillable(resolved) || resolved in require.cache) {
+    if (!fillable(resolved) || require.cache[resolved] !== undefined) {
         return original(resolved, factory);
     }
     const names = exportsOf(resolved);
     return original(resolved, () => {
-        const given = factory();
-        return given instanceof Promise ? given.then((value) => filled(specifier, names, Object.getOwnPropertyDescriptors(value)))
-            : filled(specifier, names, Object.getOwnPropertyDescriptors(given));
+        const made = factory();
+        return made instanceof Promise ? made.then((value) => filled(specifier, names, Object.getOwnPropertyDescriptors(value)))
+            : filled(specifier, names, Object.getOwnPropertyDescriptors(made));
     });
 };
 

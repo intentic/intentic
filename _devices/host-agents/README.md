@@ -8,7 +8,7 @@ flowchart LR
     host -->|"ACP on stdio"| harness["The reader's harness<br/>Claude Code · Codex · Gemini CLI · …"]
     host -->|"wsl.exe -d distro"| distro["The same, inside<br/>the folder's WSL distro"]
     host --> record["~/.intentic/host-agents<br/>one file per conversation"]
-    host --> engines["~/.intentic/engines/host-agents<br/>harnesses fetched once"]
+    host --> engines["~/.intentic/engines/host-agents<br/>harnesses fetched once,<br/>and the Bun that fetches them"]
     reading["acp-events<br/>the daemon's own reading"] --> host
 ```
 
@@ -47,9 +47,13 @@ flowchart LR
   run only where the reader installed them. Claude Code and Codex speak it through an adapter their vendor publishes,
   and Gemini CLI through its own program started with `--acp`. Those three are used from PATH, or fetched once from
   npm, at a version pinned here, under the reader's home in that place and never globally (`engines.ts`), so a reader
-  who has none of them installed is still offered all three. A fetched one is fetched and run by this process itself
-  acting as Bun where the computer has no Node (a compiled Bun program started with `BUN_BE_BUN=1`), and by the
-  distro's own npm and Node inside WSL.
+  who has none of them installed is still offered all three. On this computer's own side a fetched one is fetched by a
+  Bun of its own and run by the reader's Node, or by that Bun where there is none; inside WSL the distro's own npm and
+  Node do both. The Bun is npm's package for the platform, fetched the first time a harness has to be, checked against
+  an integrity pinned here and kept beside the adapters (`bun.ts`): 70 to 83 MB to download, 139 to 163 MB on disk.
+  _Until 2026-12-21 this process acted as Bun itself (`BUN_BE_BUN=1`), which a program compiled ahead of time cannot: it
+  carries no Bun command line. Measured that day with the compiled `intentic-files` and no Node on PATH, Bun's own
+  download included: Gemini CLI set up in 7.5 s on Linux and 51 s on Windows, Claude Code in 12 s and 93 s._
   _Measured 2026-11-24: Claude Code's adapter is 822 MB on disk on Linux (fetched in 26 s), 436 MB on Windows (79 s)
   and 457 MB inside a WSL distro (15 s, by the distro's npm); Codex's is 179 MB on Windows (5 s). Measured 2026-12-08:
   Gemini CLI 0.72.1 is 123 MB on disk on Linux, fetched in 2 s by npm with install scripts skipped, so its optional
@@ -81,6 +85,7 @@ flowchart LR
 - [src/turns.ts](src/turns.ts) — a turn's life in its conversation: started, followed for its card, settled into the record.
 - [src/place.ts](src/place.ts) — the two sides of a computer, and the login environment a harness is started with.
 - [src/engines.ts](src/engines.ts) — how a harness is found in a place, and fetching its adapter.
+- [src/bun.ts](src/bun.ts) — the Bun that fetches an adapter on this computer's own side, and its pins.
 - [src/sign-in.ts](src/sign-in.ts) — the harness's own sign-in, run for a card that only waits.
 
 ## Commands

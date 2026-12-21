@@ -4,7 +4,7 @@
 // Keep @posthog/cli manual because skill command names depend on it and tests do not cover that interface.
 
 import { nixLockSites, readPin, rewrite, writePin } from "../engines/engine-pins.mjs";
-import { sha256Of } from "../engines/upstream.mjs";
+import { npmManifest, sha256Of } from "../engines/upstream.mjs";
 
 export { rewrite };
 
@@ -102,6 +102,19 @@ const RG_TARGET = { amd64: "x86_64-unknown-linux-musl", arm64: "aarch64-unknown-
 const shaSites = (variable) =>
     ["amd64", "arm64"].map((arch) => site(DOCKERFILE, new RegExp(`\\b${arch}\\)[^\\n]*?\\b${variable}=([a-f0-9]{64})`, "g"), 1, `sha256:${arch}`));
 
+// The Bun a desktop reader's harnesses are fetched with (_devices/host-agents/src/bun.ts): npm's integrity for each
+// platform's build, one to a line there.
+const HOST_BUN = "_devices/host-agents/src/bun.ts";
+const HOST_BUN_BUILDS = ["bun-linux-x64", "bun-linux-aarch64", "bun-darwin-x64", "bun-darwin-aarch64", "bun-windows-x64", "bun-windows-aarch64"];
+
+// npm's integrity for each of Bun's platform packages at one version; undefined if any could not be read.
+const bunIntegrities = async (version) => {
+    const read = await Promise.all(
+        HOST_BUN_BUILDS.map(async (build) => [`integrity:${build}`, (await npmManifest(`@oven/${build}`, version))?.dist?.integrity]),
+    );
+    return read.every(([, integrity]) => /^sha512-[A-Za-z0-9+/]+=*$/.test(integrity ?? "")) ? Object.fromEntries(read) : undefined;
+};
+
 // `withinMajor` holds a tool to its current major version: a major move of these changes defaults (Docker's engine
 // API, pnpm's lockfile) that are worth a person reading the release notes for, and the bumper says it is waiting.
 export const TOOL_PINS = [
@@ -194,11 +207,11 @@ export const TOOL_PINS = [
     {
         id: "bun",
         label: "Bun",
-        // One Bun everywhere: the sandbox image's, CI's (which cross-compiles the release's machine agents with it), the
-        // platform api's runtime, and the catalog's, which is the one every package's tests and typecheck run. The npm
-        // package installs a per-platform binary through optional dependencies, each excused from pnpm's release-age
-        // hold by exact name@version, so the exclusions move with the catalog. A catalog move needs the lockfile
-        // re-resolved, which tools.yml does when this tool is among those written.
+        // One Bun everywhere: the sandbox image's, CI's, the platform api's runtime, the one the desktop app fetches for a
+        // reader's harnesses, and the catalog's, which every package's tests and typecheck run and which compiles the
+        // agents a release ships. The npm package installs a per-platform binary through optional dependencies, each
+        // excused from pnpm's release-age hold by exact name@version, so the exclusions move with the catalog. A catalog
+        // move needs the lockfile re-resolved, which tools.yml does when this tool is among those written.
         // `alsoPublished`: npm gets a release after GitHub does, and a version the catalog cannot install is no pin.
         upstream: { kind: "github-release", repo: "oven-sh/bun", tagPrefix: "bun-v", alsoPublished: ["bun"] },
         sites: [
@@ -208,14 +221,18 @@ export const TOOL_PINS = [
                 site(file, /oven\/bun:(\d+\.\d+\.\d+)-slim@sha256:[a-f0-9]{64}/g, 1),
                 site(file, /oven\/bun:\d+\.\d+\.\d+-slim@sha256:([a-f0-9]{64})/g, 1, "digest"),
             ]),
+            site(HOST_BUN, /^const BUN_VERSION = `(\d+\.\d+\.\d+)`;$/gm, 1),
+            ...HOST_BUN_BUILDS.map((build) =>
+                site(HOST_BUN, new RegExp(`\\{ pkg: \`${build}\`, integrity: \`(sha512-[A-Za-z0-9+/]+=*)\` \\}`, "g"), 1, `integrity:${build}`),
+            ),
         ],
         // The -slim image the three Dockerfiles copy from is pushed after the release, and for a while not at all (the
         // canary image once stood in for a stable tag that did not exist yet), so its absence is a wait, not a failure.
         available: async (version) =>
             (await dockerHubDigest("oven/bun", `${version}-slim`)) === undefined ? `Docker Hub has no oven/bun:${version}-slim yet` : undefined,
         derive: async (version) => {
-            const digest = await dockerHubDigest("oven/bun", `${version}-slim`);
-            return digest === undefined ? undefined : { digest };
+            const [digest, integrities] = await Promise.all([dockerHubDigest("oven/bun", `${version}-slim`), bunIntegrities(version)]);
+            return digest === undefined || integrities === undefined ? undefined : { digest, ...integrities };
         },
     },
     {

@@ -1,4 +1,5 @@
 import { STATE_DIR } from "@intentic/constants";
+import type { PlaceBun } from "../bun.js";
 import { fetchAdapter, harnessState } from "../engines.js";
 import { HARNESSES, type HarnessSpec } from "../harnesses.js";
 import type { PlaceHost } from "../place.js";
@@ -16,7 +17,20 @@ interface Place {
     readonly written: Map<string, string>;
 }
 
-const place = (key: string, onPath: Readonly<Record<string, string>>, files: readonly string[] = []): Place => {
+// The Bun a compiled file server has on this computer's own side: fetched by the first harness that has to be.
+const BUN = `${HOME}/${STATE_DIR}/engines/host-agents/bun/1.5.0/bun`;
+const fetchedBun = (here: boolean): PlaceBun => {
+    let program = here ? BUN : undefined;
+    return {
+        program: () => Promise.resolve(program),
+        fetch: () => {
+            program = BUN;
+            return Promise.resolve(BUN);
+        },
+    };
+};
+
+const place = (key: string, onPath: Readonly<Record<string, string>>, files: readonly string[] = [], bun?: PlaceBun): Place => {
     const ran: (readonly string[])[] = [];
     const written = new Map<string, string>();
     const disk = new Set(files);
@@ -26,6 +40,7 @@ const place = (key: string, onPath: Readonly<Record<string, string>>, files: rea
         arch: `x64`,
         home: () => Promise.resolve(HOME),
         which: (bin) => Promise.resolve(onPath[bin]),
+        bun,
         exists: (path) => Promise.resolve(disk.has(path) || written.has(path)),
         join: (...parts) => parts.join(`/`),
         mkdirs: () => Promise.resolve(),
@@ -96,10 +111,28 @@ describe(`Gemini CLI`, () => {
         expect(await harnessState(at.host, gemini)).toEqual({ state: `ready`, launch: { argv: [`/usr/bin/node`, entry, `--acp`], env: {}, source: `fetched` } });
     });
 
-    it(`is run by this process acting as Bun on its own side where the computer has no Node`, async () => {
-        const { files, entry } = fetched(`gemini`, GEMINI_VERSION, ...GEMINI_ENTRY);
-        const { host } = place(`native`, {}, files);
-        expect(await harnessState(host, gemini)).toEqual({ state: `ready`, launch: { argv: [process.execPath, entry, `--acp`], env: { BUN_BE_BUN: `1` }, source: `fetched` } });
+    it(`is fetched and run by the Bun fetched for it on this computer's own side, where there is no Node`, async () => {
+        const { entry } = fetched(`gemini`, GEMINI_VERSION, ...GEMINI_ENTRY);
+        const at = place(`native`, {}, [entry], fetchedBun(false));
+        expect(await harnessState(at.host, gemini)).toEqual({ state: `fetchable` });
+        await fetchAdapter(at.host, gemini, () => undefined);
+        expect(at.ran).toEqual([[BUN, `add`, `--exact`, `@google/gemini-cli@${GEMINI_VERSION}`]]);
+        // Never the reader's project's own `.env`, which Bun would read from the folder it starts in and Node does not.
+        expect(await harnessState(at.host, gemini)).toEqual({ state: `ready`, launch: { argv: [BUN, `--no-env-file`, entry, `--acp`], env: {}, source: `fetched` } });
+    });
+
+    it(`is fetched by that Bun and run by the reader's Node where there is one`, async () => {
+        const { entry } = fetched(`gemini`, GEMINI_VERSION, ...GEMINI_ENTRY);
+        const at = place(`native`, { node: `/usr/bin/node`, npm: `/usr/bin/npm` }, [entry], fetchedBun(false));
+        await fetchAdapter(at.host, gemini, () => undefined);
+        expect(at.ran.map(([program]) => program)).toEqual([BUN]);
+        expect(await harnessState(at.host, gemini)).toEqual({ state: `ready`, launch: { argv: [`/usr/bin/node`, entry, `--acp`], env: {}, source: `fetched` } });
+    });
+
+    it(`asks to be set up again where it was fetched and nothing here runs it any more`, async () => {
+        const { files } = fetched(`gemini`, GEMINI_VERSION, ...GEMINI_ENTRY);
+        expect(await harnessState(place(`native`, {}, files, fetchedBun(false)).host, gemini)).toEqual({ state: `fetchable` });
+        expect((await harnessState(place(`native`, {}, files, fetchedBun(true)).host, gemini)).state).toBe(`ready`);
     });
 });
 

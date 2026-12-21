@@ -287,7 +287,7 @@ export const lineBlocks = (
     selected: string | undefined,
     expanded: boolean,
 ): readonly PickerBlock[] => {
-    const lineOf = new Map(lines.map((line) => [`${line.provider}:${line.value}`, line] as const));
+    const lineOf = new Map<string, PickerEntry>(lines.map((line) => [`${line.provider}:${line.value}`, line]));
     const members = groups.map((group) => ({ group, entries: [group.latest, ...group.older] }));
     // A family with no line leads with its newest itself; one whose line went on under another name leads with nothing.
     const first = members.flatMap(({ group, entries }) => {

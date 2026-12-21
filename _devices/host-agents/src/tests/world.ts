@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { type AttachFrame, AttachFrameSchema } from "@intentic/sandbox-contract/events/agent-events";
 import type { TranscriptRow } from "@intentic/sandbox-contract/events/transcript";
 import { applyTranscriptPatch } from "@intentic/sandbox-contract/transcript-fold";
+import { realSleep } from "@intentic/testing/bun";
 import { createHostAgents, type HostAgents } from "../host-agents.js";
 import type { HarnessSpec } from "../harnesses.js";
 import { nativePlace, type PlaceHost } from "../place.js";
@@ -21,6 +22,19 @@ export const fakeHarness = (...flags: string[]): HarnessSpec => ({
     native: true,
     cli: { bin: `fake-harness`, args: [`--conditions=@intentic/src`, FAKE, ...flags] },
 });
+
+// Windows holds the folder a harness ran in until its process is gone, a moment after it is told to end.
+const removed = async (folder: string, tries = 30): Promise<void> => {
+    try {
+        await rm(folder, { recursive: true, force: true });
+    } catch (error) {
+        if (tries === 0) {
+            throw error;
+        }
+        await realSleep(100);
+        await removed(folder, tries - 1);
+    }
+};
 
 export interface World {
     readonly agents: HostAgents;
@@ -57,8 +71,8 @@ export const world = async (harness: HarnessSpec = fakeHarness(), installed = tr
         home,
         dispose: async () => {
             agents.close();
-            await rm(home, { recursive: true, force: true });
-            await rm(root, { recursive: true, force: true });
+            await removed(home);
+            await removed(root);
         },
     };
 };

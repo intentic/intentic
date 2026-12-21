@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { bunHere, type PlaceBun } from "./bun.js";
 
 // WHERE A FOLDER'S AGENTS RUN. A harness is started beside the files it works on: on this computer's own side, or
 // inside the WSL distro that holds the folder (`\\wsl.localhost\<distro>\…`), where the reader's tools and their
@@ -48,6 +49,8 @@ export interface PlaceHost {
     // The reader's home there, where a harness keeps its sign-in and this package keeps the adapters it fetched.
     readonly home: () => Promise<string>;
     readonly which: (bin: string) => Promise<string | undefined>;
+    // Bun on this process's own side (bun.ts). A distro has none: its own npm and Node fetch and run what is there.
+    readonly bun?: PlaceBun | undefined;
     readonly exists: (path: string) => Promise<boolean>;
     readonly join: (...parts: string[]) => string;
     // A folder made with every folder above it, and a small text file written whole, for what this package keeps there.
@@ -200,6 +203,7 @@ export const nativePlace = (platform: NodeJS.Platform = process.platform): Place
             const env = await environment();
             return findOnPath(bin, env[`PATH`] ?? env[`Path`] ?? ``, platform);
         },
+        bun: bunHere(),
         exists: (path) => Promise.resolve(existsSync(path)),
         join: (...parts) => join(...parts),
         mkdirs: async (path) => {

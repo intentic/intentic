@@ -1,4 +1,4 @@
-import { join, win32 } from "node:path";
+import { posix, win32 } from "node:path";
 import {
     BackupDeletedSchema,
     DriveBackupFoundSchema,
@@ -31,7 +31,7 @@ const MACHINE_SLUG = "*";
 
 // Where a drive backup of `slug` keeps its repository under `folder`, spelled as this machine spells paths. Pure.
 export const driveRepo = (folder: string, slug: string, platform: NodeJS.Platform = process.platform): string =>
-    (platform === "win32" ? win32.join : join)(folder, "intentic-backups", slug, "repo");
+    (platform === "win32" ? win32 : posix).join(folder, "intentic-backups", slug, "repo");
 
 // The ic argv each op runs, the one place they are spelled. Pure, so the argv is asserted without an ic. Never a secret.
 export const icBackupArgs = (op: Exclude<BackupOp, "set-daily-backups">, slug: string, backup: DeviceSandboxBackup, platform?: NodeJS.Platform): string[] => {

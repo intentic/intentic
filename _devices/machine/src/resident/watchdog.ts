@@ -4,7 +4,7 @@ import { explainPause, pauseReport } from "./pause-cause.js";
 
 /* A source-text Worker watches 5s main-loop pings and kills the process after 3m silence so existing supervisors restart a hung agent.
  * Use process.kill(pid, SIGKILL), not process.exit (which ends only the Worker); Windows exits 1 and POSIX reports signal 9.
- * Verified with bun build --compile: eval workers need no bundled second file and keep running when the main event loop stalls. */
+ * Verified compiled, bundled and ahead of time: eval workers need no bundled second file and keep running when the main event loop stalls. */
 
 // How often the main loop says it is alive, and how long without that counts as stuck: long enough for the slowest sync
 // work the agent does on its loop (a cold `docker` spawnSync, a big JSON parse), short enough that a hung agent is
