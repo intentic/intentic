@@ -12,7 +12,7 @@ import type { z } from "zod";
 import type { AppEnv } from "../../app-env.js";
 import type { Services } from "../../composition.js";
 import { defineRawRoutes } from "../../http/raw-route-server.js";
-import { type AskerDeps, askerOf, mayUse, NOBODY_LISTS, type S2sAsker } from "../askers.js";
+import { type AskerDeps, askerOf, mayUse, NOBODY_LISTS, refusesNobody, type S2sAsker } from "../askers.js";
 import type { S2s } from "../s2s-service.js";
 import { askerDepsOf } from "../s2s-wiring.js";
 import { pairIn, pairOut } from "./contact-pairing.js";
@@ -74,7 +74,7 @@ export const contactsRoutesOf = (s2s: S2s, askers: AskerDeps) => {
     return {
         "GET /s2s/contacts": async (c: Context<AppEnv>) => {
             const asker = await askerOf(askers, c);
-            if (asker.kind === "nobody") {
+            if (refusesNobody(asker, c)) {
                 return c.json({ error: NOBODY_LISTS }, 403);
             }
             const rows = (await s2s.contacts.list()).filter((row) => mayUse(asker, row.scope));
