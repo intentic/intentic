@@ -5,6 +5,7 @@ import { runInNewContext } from "node:vm";
 import { z } from "zod";
 import type { RpcMessage } from "../../agent/tools/turn-mounts.js";
 import { opt } from "../../opt.js";
+import type { EndBrowser } from "../sessions/session-store.js";
 import { type BackendSupport, type BrowserRouter, createBrowserRouter, createSchemaCache, type Prepared, type RoutedScreenshot } from "./browser-router.js";
 import { callWebmcp, WEBMCP_CALL_TOOL, webmcpTargetOf } from "./webmcp-call.js";
 
@@ -639,6 +640,35 @@ test("a backend holds its support while it lives, and one whose support fell is 
         await new Promise((resolve) => setTimeout(resolve, 25));
     }
     expect(holds.filter((entry) => entry === "release")).toHaveLength(2);
+});
+
+// The owner opening an account's window ends the agent's browser on it (session-store.ts endAgentBrowsers).
+test("a backend ended from outside says why to the call it was on, and the next call prepares afresh", async () => {
+    const ends: EndBrowser[] = [];
+    const support: BackendSupport = {
+        hold: (end) => {
+            ends.push(end);
+            return () => undefined;
+        },
+        standing: async () => true,
+    };
+    const harness = await startRouter("web", support);
+    await handshake(harness);
+    const call = (id: number, name: string, args: Record<string, unknown>): Promise<Record<string, unknown>> =>
+        rpc(harness.router, { jsonrpc: "2.0", id, method: "tools/call", params: { name, arguments: args } });
+    await call(80, "browser_probe", {});
+    // Never answered by the stand-in, as a page that never settles would not be.
+    const hanging = call(81, "browser_wait_for", { text: "Hang" });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    await ends[0]?.("taken by its owner");
+    // Resolved once the process is gone, which is what lets another browser onto the profile.
+    expect(await exists(harness.markers["web"] as string)).toBe(false);
+    expect(JSON.stringify(await hanging)).toContain("web: taken by its owner");
+
+    harness.refusals.set("web", "web is open in a login window");
+    expect(JSON.stringify(await call(82, "browser_probe", {}))).toContain("open in a login window");
+    harness.refusals.clear();
+    expect(JSON.stringify(await call(83, "browser_probe", {}))).toContain("echo:");
 });
 
 test("a file:// navigation is refused with the way to serve it, before any backend is started", async () => {

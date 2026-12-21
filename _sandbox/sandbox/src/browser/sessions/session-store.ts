@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { mkdir, readdir, readlink, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, readlink, rename, rm, writeFile } from "node:fs/promises";
 import { hostname } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { undefinedIfMissing } from "@intentic/base/errors";
@@ -49,6 +49,19 @@ export const launchSessionDir = async (root: string, owner: string): Promise<str
         }
     }
     return dir;
+};
+
+// The live browser on a profile, by pid: the one its SingletonLock names, if that process is still a browser started on
+// this very directory. A pid alone is no proof, since a restarted container hands the same numbers out again.
+export const profileHolder = async (dir: string): Promise<number | undefined> => {
+    const target = await readlink(join(dir, "SingletonLock")).catch(undefinedIfMissing);
+    if (target === undefined || singletonHost(target) !== hostname()) {
+        return undefined;
+    }
+    const pid = Number(target.slice(target.lastIndexOf("-") + 1));
+    // allow(silent-catch): no such process is a lock nobody holds any more, which Chromium clears itself
+    const argv = (await readFile(`/proc/${String(pid)}/cmdline`, "utf8").catch(() => "")).split("\0");
+    return argv.includes(`--user-data-dir=${dir}`) ? pid : undefined;
 };
 
 // Completed-login marker, kept outside the profile dir: a bare dir exists before any login and can't mean connected.
@@ -130,4 +143,36 @@ export const acquireProfileLock = (id: string): boolean => {
 
 export const releaseProfileLock = (id: string): void => {
     profileLocks.delete(id);
+};
+
+// Ends one agent's browser on a profile, resolving once its process is gone; `reason` is what its agent is told.
+export type EndBrowser = (reason: string) => Promise<void>;
+
+// The agents' browsers on each profile. The lock above keeps an agent off a profile its owner has open; this is the
+// other way round. An agent's browser lives as long as its turn, idle or not, so without it an agent that asked its
+// owner to sign in, and waited, kept the owner's window from ever opening on that profile (2026-12-21).
+const agentBrowsers = new Map<string, Set<EndBrowser>>();
+
+const TAKEN_BY_OWNER = "its owner opened this browser in a window of their own, which closed it here; call again once they have closed that window";
+
+// Registers an agent's browser on a profile until the returned release is called. One that came up as the owner took
+// the profile is ended at once.
+export const holdProfile = (id: string, end: EndBrowser): (() => void) => {
+    const holders = agentBrowsers.get(id) ?? new Set<EndBrowser>();
+    agentBrowsers.set(id, holders.add(end));
+    if (isProfileOpen(id)) {
+        void end(TAKEN_BY_OWNER);
+    }
+    return () => {
+        holders.delete(end);
+        if (holders.size === 0 && agentBrowsers.get(id) === holders) {
+            agentBrowsers.delete(id);
+        }
+    };
+};
+
+// Ends every agent's browser on a profile, for its owner to open it. Called with the profile's lock held, which is what
+// keeps an agent's next call from starting another.
+export const endAgentBrowsers = async (id: string): Promise<void> => {
+    await Promise.all([...(agentBrowsers.get(id) ?? [])].map((end) => end(TAKEN_BY_OWNER)));
 };

@@ -18,7 +18,7 @@ import { type BrowserBackendSpec, type BrowserRouterFactory, createSchemaCache, 
 import { type ProfileExit, resolveProfileExit } from "../sessions/browser-exit.js";
 import { chromiumWindowArgs, type Display, displayAnswers, ensureDisplay, holdDisplay } from "../cast/display.js";
 import { acceptLanguage, browserFingerprint, type BrowserFingerprint } from "../sessions/fingerprint.js";
-import { isProfileOpen, launchSessionDir, passkeyPath, profileOwner } from "../sessions/session-store.js";
+import { type EndBrowser, holdProfile, isProfileOpen, launchSessionDir, passkeyPath, profileOwner } from "../sessions/session-store.js";
 import { ensureStealthScript } from "../sessions/stealth.js";
 import { SOFTWARE_GL_ARGS, SOFTWARE_WEBGPU_ARGS, softwareRenderingEnv } from "../sessions/rendering/software-rendering.js";
 import { ANONYMOUS_BROWSER_SERVER, ROUTED_BROWSER_SERVER } from "./browser-servers.js";
@@ -337,15 +337,30 @@ export interface BrowserTurnTools {
     readonly passkeys: Record<string, string>;
 }
 
-// `display`, with the key it is held under: the backend holds it for its whole life (browser-router.ts BackendSupport),
-// since it relaunches Chromium there on the call after a browser_close.
-const backendOf = (spec: McpServerConfig, display?: { readonly key: string; readonly display: Display }): BrowserBackendSpec | { readonly refusal: string } =>
+// What a backend holds for its whole life (browser-router.ts BackendSupport): its display under `key`, since it
+// relaunches Chromium there on the call after a browser_close, and, for a signed-in owner, the profile of the same name.
+interface BackendHolds {
+    readonly key: string;
+    readonly display: Display;
+    readonly profile: boolean;
+}
+
+const holdFor = ({ key, profile }: BackendHolds, end: EndBrowser): (() => void) => {
+    const unholdDisplay = holdDisplay(key);
+    const unholdProfile = profile ? holdProfile(key, end) : undefined;
+    return () => {
+        unholdProfile?.();
+        unholdDisplay();
+    };
+};
+
+const backendOf = (spec: McpServerConfig, holds?: BackendHolds): BrowserBackendSpec | { readonly refusal: string } =>
     spec.type === "stdio"
         ? {
               command: spec.command,
               args: spec.args ?? [],
               env: spec.env ?? {},
-              ...opt("support", display === undefined ? undefined : { hold: () => holdDisplay(display.key), standing: () => displayAnswers(display.display) }),
+              ...opt("support", holds === undefined ? undefined : { hold: (end: EndBrowser) => holdFor(holds, end), standing: () => displayAnswers(holds.display) }),
           }
         : { refusal: "the browser server came back with a transport nothing here can spawn" };
 
@@ -399,7 +414,7 @@ export const prepareBrowserOwner = async (
                 webDisplay,
                 await writeBrowserConfig(ANONYMOUS_BROWSER_SERVER, port, undefined, webDisplay, undefined, [WEBMCP_LAUNCH_ARG, ...SOFTWARE_WEBGPU_ARGS]),
             ),
-            webDisplay === undefined ? undefined : { key: ANONYMOUS_BROWSER_SERVER, display: webDisplay },
+            webDisplay === undefined ? undefined : { key: ANONYMOUS_BROWSER_SERVER, display: webDisplay, profile: false },
         );
     }
     // Taken by the login window since this turn's manifest was written; two Chromiums on one profile corrupt it.
@@ -433,7 +448,7 @@ export const prepareBrowserOwner = async (
             await writeBrowserConfig(owner, port, fingerprint, display, exit),
             browserOutputDir(root),
         ),
-        { key: owner, display },
+        { key: owner, display, profile: true },
     );
 };
 

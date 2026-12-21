@@ -1,9 +1,10 @@
 import { upgradeWebSocket } from "@hono/node-server";
 import { isKindOf, SANDBOX_BROWSER_KINDS } from "@intentic/sandbox-contract/policy/capabilities/capability-kinds";
+import type { Capability } from "@intentic/sandbox-contract/schemas/capabilities";
 import { errorMessage } from "@intentic/base/errors";
 import type { WSContext } from "hono/ws";
 import type { Page } from "playwright";
-import { chromiumWindowArgs, ensureDisplay, releaseDisplay } from "../cast/display.js";
+import { chromiumWindowArgs, ensureDisplay } from "../cast/display.js";
 import { placeWindow } from "../cast/region.js";
 import { startLiveView, type LiveView } from "../cast/live-view.js";
 import { armPasskeys } from "../tools/passkeys.js";
@@ -11,7 +12,8 @@ import type { ScreencastClientMessage } from "../cast/screencast.js";
 import { resolveProfileExit } from "./browser-exit.js";
 import { browserFingerprint } from "./fingerprint.js";
 import { launchOwnerBrowser, type OwnerBrowser } from "./owner-browser.js";
-import { acquireProfileLock, launchSessionDir, markConnected, passkeyPath, profileOwner, releaseProfileLock } from "./session-store.js";
+import { type TakenProfile, takeProfile } from "./profile-takeover.js";
+import { launchSessionDir, markConnected, passkeyPath, profileOwner } from "./session-store.js";
 import { stealthInit } from "./stealth.js";
 import type { Services } from "../../composition.js";
 import { redeemTicket } from "../../auth/tokens/ws-tickets.js";
@@ -22,6 +24,25 @@ import { parseJsonOr } from "@intentic/base/json";
 
 type Socket = WSContext;
 
+// Where an entry's window starts, signing in and browsing, or why it has nowhere to.
+const startPagesOf = async (
+    services: Services,
+    capability: Extract<Capability, { kind: "browser" | "identity" }>,
+): Promise<{ readonly loginUrl: string; readonly homeUrl: string } | { readonly refusal: string }> => {
+    if (capability.kind === "identity") {
+        // An identity's site is its own email provider; login and browse both start at its landing page.
+        const login = identityLoginUrl(capability.config);
+        return { loginUrl: login, homeUrl: login };
+    }
+    // Requires an enabled extension declaring this platform; same registry the browser handler resolves against.
+    const contribution = (await contributionRegistry(services)).get(contributionKey("browser", capability.config.platform));
+    if (contribution === undefined || contribution.spec.kind !== "browser") {
+        return { refusal: "invalid platform" };
+    }
+    // A missing pair means a rotted install: the entry's add would otherwise have failed.
+    return browserUrls(contribution.spec, capability.config) ?? { refusal: "this connection has no page to open: re-add it" };
+};
+
 // WebSocket route opening one connected account's or identity's browser window in profileOwner's persistent profile;
 // authorized via token+connect query params, exempt from bearer middleware. An identity's accounts share one browser.
 // login: opens the sign-in page; marks the session connected when the owner finishes.
@@ -30,8 +51,7 @@ const createBrowserProfileRoute = (services: Services) =>
     upgradeWebSocket((c) => {
         // Capability id of the entry this window drives; marked connected on done.
         let account: string | undefined;
-        // profileOwner of the entry; the session dir, passkeys and lock are keyed to it.
-        let owner: string | undefined;
+        let taken: TakenProfile | undefined;
         let owned: OwnerBrowser | undefined;
         let view: LiveView | undefined;
         let closed = false;
@@ -60,12 +80,7 @@ const createBrowserProfileRoute = (services: Services) =>
             } catch (err) {
                 services.logger.warn({ err }, "browser-profile: browser close failed");
             }
-            if (owner !== undefined) {
-                releaseProfileLock(owner);
-                // This window is the display's only user: browser-tools.ts skips an owner whose profile is open, so no
-                // agent can be on it. Without this the X server outlived every sign-in that ever happened here.
-                releaseDisplay(owner);
-            }
+            taken?.release();
         };
 
         // Closes before marking connected so Chromium flushes cookies to disk first; browse mode only closes.
@@ -122,38 +137,28 @@ const createBrowserProfileRoute = (services: Services) =>
                 ws.close(1008, "invalid capability");
                 return;
             }
-            let urls: { loginUrl: string; homeUrl: string };
-            if (capability.kind === "browser") {
-                // Requires an enabled extension declaring this platform; same registry the browser handler resolves
-                // against.
-                const contribution = (await contributionRegistry(services)).get(contributionKey("browser", capability.config.platform));
-                if (contribution === undefined || contribution.spec.kind !== "browser") {
-                    ws.close(1008, "invalid platform");
-                    return;
-                }
-                // A missing pair means a rotted install: the entry's add would otherwise have failed.
-                const resolved = browserUrls(contribution.spec, capability.config);
-                if (resolved === undefined) {
-                    ws.close(1008, "this connection has no page to open: re-add it");
-                    return;
-                }
-                urls = resolved;
-            } else {
-                // An identity's site is its own email provider; login and browse both start at its landing page.
-                const login = identityLoginUrl(capability.config);
-                urls = { loginUrl: login, homeUrl: login };
+            const urls = await startPagesOf(services, capability);
+            if ("refusal" in urls) {
+                ws.close(1008, urls.refusal);
+                return;
             }
             signingIn = url.searchParams.get("mode") !== "browse";
             // loginUrl and homeUrl can differ: sites like YouTube sign in on a different domain than their home
             // page.
             const startUrl = signingIn ? urls.loginUrl : urls.homeUrl;
+            // The session dir, passkeys, display and lock are all keyed to the entry's profileOwner.
             const profile = profileOwner(capability);
-            if (!acquireProfileLock(profile)) {
+            taken = takeProfile(profile);
+            if (taken === undefined) {
                 ws.close(1008, "this browser is already open in another window");
                 return;
             }
             account = requested;
-            owner = profile;
+            await taken.free;
+            // Left meanwhile: the profile is given back already, and may be another window's by now.
+            if (closed) {
+                return;
+            }
             // Refuses to open if the bound exit can't be resolved, rather than logging in from the sandbox's own
             // address.
             const bound = await resolveProfileExit(await services.capabilities.list(), profile).catch((error: unknown) => ({
@@ -252,6 +257,11 @@ const createBrowserProfileRoute = (services: Services) =>
                     await open(ws);
                 } finally {
                     attachedNow();
+                    // Left while it was still starting, when cleanup had no window to close yet: this one, left open,
+                    // would keep the profile from everyone else.
+                    if (closed) {
+                        await owned?.close();
+                    }
                 }
             },
             onMessage: async (event, ws) => {

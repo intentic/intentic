@@ -7,6 +7,7 @@ import { undefinedIfMissing } from "@intentic/base/errors";
 import type { Browser, BrowserContext } from "playwright";
 import { z } from "zod";
 import type { BrowserFingerprint } from "./fingerprint.js";
+import { profileHolder } from "./session-store.js";
 import { watchWindowFailures } from "./window-failures.js";
 import { detachedStamp } from "../../seams/workload-stamp.js";
 import { softwareRenderingEnv } from "./rendering/software-rendering.js";
@@ -253,6 +254,12 @@ export const launchOwnerBrowser = async (playwright: typeof import("playwright")
     // A file a previous run left behind would name a port nobody answers on any more.
     const portFile = join(options.userDataDir, ACTIVE_PORT_FILE);
     await reapOrphans(options.userDataDir);
+    // Before anything is written: Chromium started on a profile another one has open hands it the address and exits 0,
+    // and what is written below would be written under that browser.
+    const holder = await profileHolder(options.userDataDir);
+    if (holder !== undefined) {
+        throw new Error(`another browser is still open on this profile (process ${String(holder)}): close it and try again`);
+    }
     await rm(portFile, { force: true });
     await forgetTabs(options.userDataDir);
     await seedPreferences(options.userDataDir, options.fingerprint.languages);

@@ -1,4 +1,6 @@
-import { existsSync, mkdtempSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { existsSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
 import { lstat, mkdir, readlink, symlink, writeFile } from "node:fs/promises";
 import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
@@ -8,12 +10,15 @@ import {
     acquireProfileLock,
     clearMarker,
     clearSession,
+    endAgentBrowsers,
     hasSession,
+    holdProfile,
     isProfileOpen,
     launchSessionDir,
     markConnected,
     moveSession,
     passkeyPath,
+    profileHolder,
     profileOwner,
     releaseProfileLock,
     sessionDir,
@@ -100,6 +105,46 @@ test("the login lock is exclusive per account", () => {
     releaseProfileLock("reddit-work");
     releaseProfileLock("reddit-personal");
     expect(isProfileOpen("youtube")).toBe(false);
+});
+
+test("taking a profile ends the agents' browsers on it alone, and one that comes up meanwhile", async () => {
+    const ended: string[] = [];
+    const browser = (name: string) => async (): Promise<void> => {
+        ended.push(name);
+    };
+    const releases = [holdProfile("youtube", browser("first")), holdProfile("youtube", browser("second")), holdProfile("reddit-work", browser("other"))];
+    const gone = holdProfile("youtube", browser("gone"));
+    gone();
+
+    expect(acquireProfileLock("youtube")).toBe(true);
+    await endAgentBrowsers("youtube");
+    expect(ended).toEqual(["first", "second"]);
+    // Prepared before the lock was taken, spawned after: it must not sit on the owner's profile.
+    releases.push(holdProfile("youtube", browser("late")));
+    expect(ended).toEqual(["first", "second", "late"]);
+
+    releaseProfileLock("youtube");
+    releases.forEach((release) => release());
+    await endAgentBrowsers("youtube");
+    expect(ended).toHaveLength(3);
+});
+
+test("a profile's holder is the browser its lock names, and never a process that only took over the number", async () => {
+    const dir = tempRoot();
+    expect(await profileHolder(dir)).toBeUndefined();
+    // This test's own process: alive, and no browser on that directory.
+    symlinkSync(`${hostname()}-${String(process.pid)}`, join(dir, "SingletonLock"));
+    expect(await profileHolder(dir)).toBeUndefined();
+    rmSync(join(dir, "SingletonLock"));
+
+    const browser = spawn(process.execPath, ["-e", "setInterval(() => undefined, 1000)", `--user-data-dir=${dir}`], { stdio: "ignore" });
+    try {
+        await once(browser, "spawn");
+        symlinkSync(`${hostname()}-${String(browser.pid)}`, join(dir, "SingletonLock"));
+        expect(await profileHolder(dir)).toBe(browser.pid);
+    } finally {
+        browser.kill("SIGKILL");
+    }
 });
 
 // Identity as profile owner.
