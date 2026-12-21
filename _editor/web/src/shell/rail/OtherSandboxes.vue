@@ -8,8 +8,8 @@
      The same part under This computer's logo in the desktop app's window on a folder (local/LocalShell.vue), where every
      sandbox is another: its press unrolls that window's rail (local/LocalMasterRail.vue, models/home/masterRail.ts
      `localRailUnrolled`), in the order the workspace last told the app, and its add tile is that window's own add (the
-     sign-in first, while nobody is signed in). It asks no sandbox what waits there: a folder window dials no daemon but
-     its folder's.
+     sign-in first, while nobody is signed in). What waits in each it is told by the workspace, since a folder window dials
+     no daemon but its folder's (models/home/useSandboxPresence.ts).
      A FEW ARE TILES (2026-12-08, the owner): at most three other places (models/home/otherSandboxes.ts `SPREAD_UP_TO`), This
      computer counted in the desktop app's workspace, are each a tile of their own here, as the unrolled rail draws them, a
      press going there as Alt+1…9 does, then the add tile, since nothing unrolls to reach it; the circles only past three.
@@ -25,15 +25,14 @@ import { desktopApp } from "../../app/environments/desktop";
 import TileMark from "../../components/TileMark.vue";
 import { rowPlacement } from "../../features/sandbox/overview/useSandboxPlacement";
 import { useSandbox } from "../../client/sandbox/useSandbox";
-import { fadedPresence, presenceOf } from "../../client/sandbox/wake/sandboxPresence";
+import { fadedPresence } from "../../client/sandbox/wake/sandboxPresence";
 import { recordedUntilListed, useFolderPlace } from "../../features/sandbox/gates/switcherPlace";
-import type { AttentionReading } from "../../models/home/homeFacts";
 import { localRailUnrolled } from "../../models/home/masterRail";
 import { goToThisComputer } from "../../models/home/thisComputerAway";
 import { type ClusterSlot, clusterOf, type MakingBox, type OtherBox } from "../../models/home/otherSandboxes";
 import { newSandbox, readNewSandbox, readySandboxes, seenReady } from "../../features/home/newSandbox/newSandbox";
 import { sandboxOrder } from "../../models/home/sandboxOrder";
-import { useHomeAttention } from "../../models/home/useHomeAttention";
+import { useSandboxPresence } from "../../models/home/useSandboxPresence";
 import { switchableSandboxes } from "../../models/sandbox/live/roster";
 import { ADD_SANDBOX_HOME_PATH, useRequestAddSandbox, warmAddSandbox } from "../../models/sandbox/addSandbox";
 import { sandboxEntryPath, unrolledPath } from "../../models/sandbox/sandboxScreen";
@@ -47,10 +46,9 @@ const sandbox = useSandbox();
 const place = useFolderPlace();
 const { local } = place;
 // Home's own count of what waits for the reader in each box, so the point here and the chip on Home's tile agree. At the
-// across-sandboxes store's ambient pace, and never the box the shell is in: its own tiles count that one. None in a
-// folder window, which reaches no sandbox's daemon.
-const nothingRead = computed<ReadonlyMap<string, AttentionReading>>(() => new Map());
-const readings = local ? nothingRead : useHomeAttention({ everyMs: 45_000, skip: () => sandbox.activeSandboxId.value });
+// across-sandboxes store's ambient pace, and never the box the shell is in: its own tiles count that one. A folder window
+// is told it by the workspace, and stands in none of them.
+const presence = useSandboxPresence({ everyMs: 45_000, skip: () => sandbox.activeSandboxId.value });
 // The sandbox Home is making, from its press until its run ends (features/home/newSandbox/newSandbox.ts), ringed among
 // the others, so a reader inside another sandbox sees it and has the way back to it. A folder window makes its own.
 const making = computed((): MakingBox | undefined => {
@@ -73,10 +71,7 @@ const others = computed((): readonly OtherBox[] => {
 });
 // Faded only when it cannot be reached now (client/sandbox/wake/sandboxPresence.ts), as its tile is when the rail unrolls.
 // Too small for the presence dot, which the unrolled tiles wear: the circles say which sandboxes there are and which waits.
-const fadedOf = (id: string): boolean => {
-    const box = sandbox.sandboxes.value.find((row) => row.id === id);
-    return box !== undefined && fadedPresence(presenceOf(box, readings.value.get(id)));
-};
+const fadedOf = (id: string): boolean => fadedPresence(presence.value.get(id)?.presence);
 // THIS COMPUTER, one of the other places in the desktop app's workspace (a folder window stands on it): counted toward the
 // tiles and drawn first among them, as the unrolled rail draws it (features/home/HomeSandboxes.vue).
 const thisComputerOther = !local && desktopApp() !== undefined;
@@ -84,9 +79,9 @@ const cluster = computed(() =>
     clusterOf(
         others.value,
         sandbox.activeSandboxId.value,
-        readings.value,
+        presence.value,
         local ? place.arranged.value : sandboxOrder.value,
-        { making: making.value, ready: local ? undefined : readySandboxes.value, faded: local ? undefined : fadedOf, thisComputer: thisComputerOther },
+        { making: making.value, ready: local ? undefined : readySandboxes.value, faded: fadedOf, thisComputer: thisComputerOther },
     ),
 );
 
@@ -139,12 +134,13 @@ const tipRows = computed(() => [
     ...cluster.value.slots.filter((slot) => slot.ready === true).map((slot) => ({ label: slot.name, value: t(`home.otherSandboxes.ready`) })),
     ...needy.value.map((slot) => ({ label: slot.name, value: slot.needsYou })),
 ]);
+// Whether any of them has been read, here or by the workspace: else "nothing waits" is nobody's word.
+const read = computed(() => !local || [...presence.value.values()].some((box) => box.needsYou !== undefined));
 const tip = computed<Tip>(() => ({
     title: t(`home.open`),
     keys: commandShortcut(`view.home`),
     rows: tipRows.value,
-    // A folder window counts nothing, so it says nothing about what waits.
-    note: local ? undefined : needy.value.length > 0 ? t(`home.otherSandboxes.waiting`) : t(`home.otherSandboxes.quiet`),
+    note: !read.value ? undefined : needy.value.length > 0 ? t(`home.otherSandboxes.waiting`) : t(`home.otherSandboxes.quiet`),
 }));
 // A circle's point: a count waiting there, the sandbox being made asking something (warning) or stopped (danger), or one
 // made while the reader was elsewhere (the ready mark's own tone).

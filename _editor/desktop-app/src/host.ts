@@ -29,6 +29,7 @@ import { deviceBadge } from "./device/badge";
 import { startDockerAndSay } from "./device/docker";
 import { folderSetupOf, folderSetupRunningBesides, folderSetups, folderSetupVerbs, startFolderSetups } from "./device/folderSetups";
 import { followOnScreen } from "./onScreen";
+import { followPresence, presence } from "./device/presence/presence";
 import { followRoster } from "./device/roster";
 import { folderSetupFor, projectPathOf } from "./device/projectBuild";
 import { useDevice } from "./device/useDevice";
@@ -154,6 +155,7 @@ export const nativeHost = (): LocalHost => ({
     },
     places: () => localRecents(),
     roster: () => localRoster(),
+    presence,
     point: (path) => localPoint(path),
     open: (path) => localOpenPath(path),
     pickFolder: () => localPick(true),
@@ -205,6 +207,8 @@ export const installHost = (face: LocalFace): void => {
     void startReading(face.home === true);
     // Every window follows the folders' own sandboxes being made: its own folder's card, and the rail's tile.
     void startFolderSetups();
+    // And how the account's sandboxes stand, asked for here, before the editor starts, so the rail's first drawing has it.
+    void followPresence();
     // And who is signed in, which This computer's card for this PC asks the sign-in by.
     void followRoster();
     // And what Passwords' tile says: requests waiting, passwords just saved.

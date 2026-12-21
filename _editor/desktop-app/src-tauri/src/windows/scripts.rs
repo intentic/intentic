@@ -41,6 +41,8 @@ pub(super) const BROWSER_ARGS: &str = concat!(
 /// (`intentic://shell?open=device&card=screen`): a build from before ignores the first and refuses the second whole.
 /// osPages says a sandbox link may name any of its pages (`intentic://shell?open=sandbox&id=…&page=board`), as the pinned
 /// sandbox's rail tiles in the bar do: a build from before refuses it whole, so the bar draws only its agents and apps.
+/// presence says this build carries how each sandbox stands to This computer's rail (`intentic://presence`, presence.rs)
+/// and says when that rail is on screen (shown.rs `mirrored`): a build from before drops the link, so none is sent.
 pub(super) fn workspace_init_script(
     install_id: &str,
     update: Option<&str>,
@@ -52,7 +54,7 @@ pub(super) fn workspace_init_script(
         None => "null".to_string(),
     };
     format!(
-        "{}(function () {{ if (!window.__INTENTIC_DESKTOP__) {{ window.__INTENTIC_DESKTOP__ = Object.freeze({{ version: \"{}\", installId: \"{install_id}\", update: {update}, loopbackUngated: true, frameless: true, projectSync: true, notices: true, nativeCopy: {}, wake: {wake}, sandboxWakes: true, processes: true, devicePair: true, machineFace: {machine_face}, osShell: {}, osCards: true, osDesktop: true, osPanels: true, osDock: true, osPages: true, internal: {} }}); }} }})();",
+        "{}(function () {{ if (!window.__INTENTIC_DESKTOP__) {{ window.__INTENTIC_DESKTOP__ = Object.freeze({{ version: \"{}\", installId: \"{install_id}\", update: {update}, loopbackUngated: true, frameless: true, projectSync: true, notices: true, nativeCopy: {}, wake: {wake}, sandboxWakes: true, processes: true, devicePair: true, machineFace: {machine_face}, osShell: {}, osCards: true, osDesktop: true, osPanels: true, osDock: true, osPages: true, presence: true, internal: {} }}); }} }})();",
         launch_id_script(),
         crate::commands::VERSION,
         // Only where the page's message reaches drop_copy.rs: WebView2 is what says where a dropped file is.
@@ -248,6 +250,13 @@ mod tests {
     fn the_page_is_told_this_build_opens_any_page_of_a_sandbox() {
         assert!(workspace_init_script("install-1", None, false, false).contains("osPages: true"));
         assert!(workspace_init_script("install-1", None, true, true).contains("osPages: true"));
+    }
+
+    /// The page reads its sandboxes for This computer's rail, and says how they stand, only on this word (the web's
+    /// desktopPresence.ts).
+    #[test]
+    fn the_page_is_told_this_build_carries_which_sandboxes_are_awake() {
+        assert!(workspace_init_script("install-1", None, true, false).contains("presence: true"));
     }
 
     /// The page offers the app's notifications in its settings, and sends them, only on this word (desktop.ts

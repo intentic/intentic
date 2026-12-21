@@ -172,9 +172,14 @@ flowchart LR
   Devices' card. A task whose folder is in is a process too, ready for the reader's Open, which hands it to the
   workspace; nothing opens by itself (2026-10-26). Settings open in the window itself (`#/settings`), and
   signing out leaves it on its folder. The sandboxes are what the workspace last told the app, and the account what the
-  platform last answered (below): the workspace's switcher hands both over on `intentic://roster` whenever either
-  changes, a sign-out empties them, and the app keeps them in `roster.json` (`local_roster`), with no address or token, so a row carries a name, its logo as a small inline thumbnail (`image`, a `data:image/…` URL of at most 64 KB; 2026-11-09), where it runs and
-  whether it is shared, and no count or state, and the account an address, a name and an `https` avatar. Before the
+  platform last answered (below): the workspace's page hands both over on `intentic://roster` whenever either
+  changes, its rail folded or unrolled (the web's `shell/rail/thisComputerRail.ts`), a sign-out empties them, and the app keeps them in `roster.json` (`local_roster`), with no address or token, so a row carries a name, its logo as a small inline thumbnail (`image`, a `data:image/…` URL of at most 64 KB; 2026-11-09), where it runs and
+  whether it is shared, and the account an address, a name and an `https` avatar. How each sandbox stands (awake, asleep,
+  its agents at work, what waits for the reader) the workspace says beside it on `intentic://presence`, since only its
+  page can ask a sandbox: the app holds that for the run (`presence.rs`, `local_presence`), never on disk, and the rail
+  draws the same dots and counts as the workspace's. While a local window is on screen the app tells the hidden
+  workspace so (`mirrored`), and it goes on reading; until the workspace has been up in a run, a tile says only what
+  the platform's list knows, that a sandbox sleeps (2026-12-21). Before the
   workspace has listed any, the add tile stands where the cluster would; the account menu shows the named account at once
   and then what the platform answers (below). It opens on the folder it was last
   pointed at (`home-folder.json`), or on `~/intentic/local`, which its first opening creates: nothing is asked before
@@ -1163,6 +1168,7 @@ With…"'s other apps (and KDE's application list) and becomes a default only wh
 | `machine-face` | the workspace window | Sends that window to the face (`files/sandbox`, machine_face.rs), as the offline page's button does: the hosted page's offer of this computer's sandboxes when it cannot reach the platform, made only where the app told it `machineFace: true`. It carries nothing; a build without the face drops it. |
 | `notice?do=open&token=…` | anywhere | A press on one of the app's notifications, as Windows delivers it through the OS: the workspace at that notification's route. A token this run did not issue, letters and digits only, opens the workspace as it is. |
 | `roster?list=<JSON>[&account=<JSON>]` | app windows | The account's sandboxes as the workspace's switcher lists them (`id`, `name`, `place`, `shared`, and an optional `image`: the logo as a `data:image/…` thumbnail of at most 64 KB, dropped alone when it is not one) and who is signed in (`email`, `name`, `image`), kept in `roster.json` for the rail's foot and the app's own reads (a local window's switcher asks the platform itself, through `account_relay`); `[]` and no account after a sign-out, while `[]` for the account already named keeps the rows held. One value out of shape drops the link: an id that is not a plain token, a name empty, over 200 characters or holding a control character, a place that is not a lowercase word, an account without an address, an avatar that is not an `https` address. |
+| `presence?list=<JSON>` | the workspace window | How each of the account's sandboxes stands, whenever that changes, from a page told `presence: true`: `id`, `presence` (a lowercase word of the web's `SandboxPresence`), and `needsYou` and `working` once it has answered. Kept for the run and passed to the local windows as `desktop://presence`; a row out of shape is dropped alone, `unknown` leaves what was held of that sandbox, and `[]` empties it (a sign-out). |
 | `window?do=…` | app and local windows | The editor's own title bar: `ready`, `minimize`, `maximize`, `close[&confirmed=1]`, `dirty&value=0\|1`, `drag`, `raise`, `fit`, `mode`, and `fullscreen&value=0\|1`: the page entering or leaving HTML full screen (a slideshow, a video), which the window follows because neither WebView2 nor wry does by itself. |
 | `local?do=…` | local windows only | `open-folder` and `open-file` in the picker (`picker.rs`), `reveal[&path=…]` an entry of the window's own folder, `sandbox` (the folder's sandbox opened, or the window asked to put up its dialog), `ask&path=…`, and the project's `changes`, `bring-back[&paths=<JSON array>]`, `restore&point=…`, `direction&value=to-sandbox\|both`. |
 
@@ -1182,7 +1188,7 @@ Nothing is returned over a link. The app answers with DOM events it dispatches i
 | Event | Window | Detail |
 | --- | --- | --- |
 | `intentic-desktop-window` | workspace, floating, local | `{ maximized }`, for the page's own maximise button. |
-| `intentic-desktop-shown` | workspace, floating, main window | `{ shown }`: whether the window is visible and not minimised, on each change and once its bar is up. |
+| `intentic-desktop-shown` | workspace, floating, main window | `{ shown }`: whether the window is visible and not minimised, on each change and once its bar is up. The workspace's also carries `mirrored`, whether a local window is on screen drawing what this page reads of the sandboxes. |
 | `intentic-desktop-notices` | the window that sent `notice?do=status` | `{ setting }`: `on`, `off-user` (Windows has every app's notifications off), `off-app`, `off-policy`, `none` (no notification service answers on this Linux desktop) or `unknown`, for Settings ▸ Notifications to say beside its switches. |
 | `intentic-desktop-update` | workspace | `{ version }` of a downloaded update. |
 | `intentic-desktop-wake` | workspace | `{ do: "on" \| "off" \| "pause" \| "resume", minutes? }` from the tray's rows, heard only by a page of the app's origin. Said again every three seconds for up to a minute until the page reports a state that agrees, since a page still loading in the tray has no listener yet. |
@@ -1201,7 +1207,8 @@ Nothing is returned over a link. The app answers with DOM events it dispatches i
 A local window also hears the app's Tauri events, which Devices listens on: `desktop://run` (a script run's
 `started`, `line` and `exit`), `desktop://pending-setup`, `desktop://setup-stop` (a sandbox id),
 `desktop://pending-recreate`, `desktop://pending-sync`, `desktop://update`, `desktop://folder-setups` (every folder's
-own sandbox's setup, the whole list on every change), `desktop://roster` (who is signed in), `desktop://processes` (the
+own sandbox's setup, the whole list on every change), `desktop://roster` (who is signed in), `desktop://presence` (how
+the account's sandboxes stand, the whole list on every change), `desktop://processes` (the
 whole process list on every change) and, in the main window, `desktop://process-act` (`{ id, act, need }`, an answer to
 one of its runs), and on Intentic OS `desktop://os-run` (a change to the
 system's `started`, each `line` and its `exit`), `desktop://os-drives` (the drives plugged in, `{ drives, fresh }`,

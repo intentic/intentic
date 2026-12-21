@@ -70,14 +70,15 @@ import { localFace } from "../../app/environments/local";
 import { here, page } from "../../lib/routes/links";
 import { useAccount } from "../../client/auth/useAccount";
 import { useSandbox } from "../../client/sandbox/useSandbox";
-import { fadedPresence, presenceOf, type SandboxPresence } from "../../client/sandbox/wake/sandboxPresence";
+import { sleepingOn } from "../../client/sandbox/wake/sandboxAnswer";
+import { fadedPresence, type SandboxPresence } from "../../client/sandbox/wake/sandboxPresence";
 import SandboxPresenceDot from "../../components/rail/SandboxPresenceDot.vue";
-import { presenceNote } from "../../features/sandbox/gates/switcherRows";
+import { presenceWords } from "../../features/sandbox/gates/switcherRows";
 import { recordedUntilListed, useFolderPlace } from "../../features/sandbox/gates/switcherPlace";
 import { openSandboxSettings, useSwitcherDuties } from "../../features/sandbox/gates/switching/switcherDuties";
 import { useSandboxAttention } from "../../features/sandbox/overview/sandboxAttention";
 import { arrangedSandboxes } from "../../models/home/sandboxOrder";
-import { useHomeAttention } from "../../models/home/useHomeAttention";
+import { useSandboxPresence } from "../../models/home/useSandboxPresence";
 import { onDesktop, useOsHome } from "../../features/home/osDesktop";
 import { ADD_SANDBOX_HOME_PATH, requestAddSandbox, useAddsOnHome, warmAddSandbox } from "../../models/sandbox/addSandbox";
 import ViewBadgeChip from "../../workbench/views/ViewBadgeChip.vue";
@@ -115,8 +116,8 @@ const t = useT();
 const router = useRouter();
 const sandbox = useSandbox();
 const { user } = useAccount();
-// This computer's own window (local/LocalShell.vue) reaches no sandbox's daemon: it lists the sandboxes and opens them,
-// and is itself the place lit on the right.
+// This computer's own window (local/LocalShell.vue) reaches no sandbox's daemon: it lists the sandboxes, each as the
+// workspace says it stands, opens them, and is itself the place lit on the right.
 const local = localFace() !== undefined;
 
 useSwitcherDuties();
@@ -129,23 +130,26 @@ interface BarBox {
     readonly id: string;
     readonly name: string;
     readonly image: string | null;
-    // Whether it is awake, and the words for it; none in This computer's window, which reads no sandbox.
+    // Whether it is awake, and the words for it.
     readonly presence?: SandboxPresence | undefined;
     readonly note?: string | undefined;
 }
 // Every sandbox's reading at the across-sandboxes store's ambient pace, the open one's too, since its presence dot needs
-// what works there; its count is still its own, as its rail's logo wears it, on the desktop as well.
-const readings = local ? undefined : useHomeAttention({ everyMs: 45_000 });
+// what works there; its count is still its own, as its rail's logo wears it. This computer's window is told them.
+const presence = useSandboxPresence({ everyMs: 45_000 });
+const standing = (id: string, machine?: string): Pick<BarBox, `presence` | `note`> => {
+    const stands = presence.value.get(id);
+    return { presence: stands?.presence, note: presenceWords(stands?.presence, { working: stands?.working, machine }) };
+};
 // Until This computer's window has had the account's own list, the app's record of what the workspace last listed
 // (switcherPlace.ts `recordedUntilListed`).
 const boxes = computed<readonly BarBox[]>(() => {
     const recording = local ? recordedUntilListed() : undefined;
     if (recording !== undefined) {
-        return recording.map((entry) => ({ id: entry.id, name: entry.name, image: entry.image ?? null }));
+        return recording.map((entry) => ({ id: entry.id, name: entry.name, image: entry.image ?? null, ...standing(entry.id) }));
     }
     return arrangedSandboxes(sandbox.sandboxes.value).map((box) => {
-        const reading = readings?.value.get(box.id);
-        return { id: box.id, name: box.name, image: box.image ?? null, presence: presenceOf(box, reading), note: presenceNote(box, reading) };
+        return { id: box.id, name: box.name, image: box.image ?? null, ...standing(box.id, sleepingOn(box)) };
     });
 });
 // THE PLACE THE SCREEN IS IN, lit: This computer in its own window, or the sandbox open, its Space with nothing opened in
@@ -159,9 +163,9 @@ const open = computed(() => (local ? undefined : sandbox.activeSandboxId.value))
 const current = computed(() => (onTheDesktop.value ? undefined : open.value));
 
 const own = local ? undefined : useSandboxAttention().badge;
-const waitingFor = (id: string): number => (id === open.value ? (own?.value?.count ?? 0) : (readings?.value.get(id)?.needsYou ?? 0));
-const workingFor = (id: string): number => readings?.value.get(id)?.working ?? 0;
-const agentsWaiting = (id: string): number => readings?.value.get(id)?.needsYou ?? waitingFor(id);
+const waitingFor = (id: string): number => (id === open.value ? (own?.value?.count ?? 0) : (presence.value.get(id)?.needsYou ?? 0));
+const workingFor = (id: string): number => presence.value.get(id)?.working ?? 0;
+const agentsWaiting = (id: string): number => presence.value.get(id)?.needsYou ?? waitingFor(id);
 const badgeOf = (id: string) => (id === open.value ? own?.value : waitingFor(id) > 0 ? { count: waitingFor(id) } : undefined);
 
 // AS MANY AS FIT, THE REST BEHIND ONE PRESS (osPlaces.ts, OsMorePlaces.vue): the left column measured in the bar's tiles.

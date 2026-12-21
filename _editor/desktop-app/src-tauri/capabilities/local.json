@@ -73,6 +73,7 @@
         "allow-local-forget-recent",
         "allow-local-unlink-folder",
         "allow-local-roster",
+        "allow-local-presence",
         "allow-local-title",
         "allow-account-relay",
         "allow-project-preview",

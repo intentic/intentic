@@ -1,9 +1,11 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::{LazyLock, Mutex};
 
-use tauri::{Manager, Webview, Window, WindowEvent};
+use tauri::{AppHandle, Manager, Webview, Window, WindowEvent};
 
-/* Report visible, non-minimized, active-face windows through intentic-desktop-shown { shown }, and seed the state at chrome_is_up.
+use crate::windows::{is_local_window, WORKSPACE};
+
+/* Report visible, non-minimized, active-face windows through intentic-desktop-shown { shown, mirrored }, and seed the state at chrome_is_up.
  * WebView2's unchanged IsVisible makes document.visibilityState unreliable, otherwise hidden windows suppress phone push and loud notices.
  * Linux follows a window hidden in the tray; on Wayland a minimised one is known only when the app minimised it
  * (`MINIMIZED`). Missing events mean shown for compatibility with older apps. The same change sets how much memory
@@ -12,8 +14,19 @@ use tauri::{Manager, Webview, Window, WindowEvent};
 /// The DOM event the page listens on, dispatched by `eval` like every other word the app says to a page.
 const SHOWN_EVENT: &str = "intentic-desktop-shown";
 
+/// What a page is told about being looked at.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Sight {
+    /// It is on screen itself.
+    shown: bool,
+    /// The workspace's page only: a local window on screen draws what this page reads of the sandboxes (presence.rs), so
+    /// it goes on reading them though nobody sees the page itself. Until 2026-12-21 it stopped as This computer took its
+    /// place, and nothing else in the app can ask a sandbox anything.
+    mirrored: bool,
+}
+
 /// What each window's page was last told, by label, so a resize or a focus change that moves nothing says nothing.
-static TOLD: LazyLock<Mutex<HashMap<String, bool>>> = LazyLock::new(Mutex::default);
+static TOLD: LazyLock<Mutex<HashMap<String, Sight>>> = LazyLock::new(Mutex::default);
 
 /// The windows the app minimised itself (its pages' own minimise button, chrome.rs), by label, until they next have the
 /// focus. Linux only: GTK3 on Wayland is never told a window was minimised, so tao's `is_minimized` stays false and the
@@ -53,29 +66,57 @@ pub fn restored(window: &Window) {
     MINIMIZED.lock().unwrap().remove(window.label());
 }
 
-/// Record `shown` for `label`; whether that is a change from what was told before (a first telling is one).
-fn changed(told: &Mutex<HashMap<String, bool>>, label: &str, shown: bool) -> bool {
-    told.lock().unwrap().insert(label.to_string(), shown) != Some(shown)
+/// Whether a local window is on screen, leaving out `gone`, one being destroyed.
+fn local_on_screen(app: &AppHandle, gone: Option<&str>) -> bool {
+    app.webviews()
+        .into_values()
+        .any(|page| is_local_window(page.label()) && Some(page.label()) != gone && on_screen(&page))
+}
+
+/// Record `sight` for `label` and answer what it was told before; nothing before its first telling.
+fn record(told: &Mutex<HashMap<String, Sight>>, label: &str, sight: Sight) -> Option<Sight> {
+    told.lock().unwrap().insert(label.to_string(), sight)
 }
 
 /// Tell `window`'s page whether it is shown: when that changed, or `always` for a page that has just loaded. A window
 /// coming back on screen also gets the app's mark back on its taskbar button, which Windows drops with the button
 /// (badge.rs).
+///
+/// A local window coming on screen or leaving it is news to the workspace's page as well ([`Sight::mirrored`]).
 pub fn tell(window: &Webview, always: bool) {
-    let shown = on_screen(window);
-    let moved = changed(&TOLD, window.label(), shown);
+    tell_without(window, always, None);
+}
+
+/// [`tell`], with the local window `gone` no longer counted: it is being destroyed, and may still be listed.
+fn tell_without(window: &Webview, always: bool, gone: Option<&str>) {
+    let app = window.app_handle();
+    let sight = Sight {
+        shown: on_screen(window),
+        mirrored: window.label() == WORKSPACE && local_on_screen(app, gone),
+    };
+    let before = record(&TOLD, window.label(), sight);
+    let moved = before.map(|before| before.shown) != Some(sight.shown);
     if moved {
-        memory_target(window, shown);
+        memory_target(window, sight.shown);
     }
-    if moved && shown {
+    if moved && sight.shown {
         crate::badge::window_shown(window);
     }
-    if !always && !moved {
-        return;
+    if always || before != Some(sight) {
+        let _ = window.eval(told_script(sight));
     }
-    let _ = window.eval(format!(
-        "window.dispatchEvent(new CustomEvent('{SHOWN_EVENT}', {{ detail: {{ shown: {shown} }} }}));"
-    ));
+    if moved && is_local_window(window.label()) {
+        if let Some(workspace) = crate::frame::face(app, WORKSPACE) {
+            tell_without(&workspace, false, gone);
+        }
+    }
+}
+
+/// The event as the page hears it (the web's workbench/window/onScreen.ts). Pure.
+fn told_script(Sight { shown, mirrored }: Sight) -> String {
+    format!(
+        "window.dispatchEvent(new CustomEvent('{SHOWN_EVENT}', {{ detail: {{ shown: {shown}, mirrored: {mirrored} }} }}));"
+    )
 }
 
 /// What WebView2 keeps in memory for a page out of sight: as little as it can (`MemoryUsageTargetLevel` low), and as
@@ -134,12 +175,21 @@ pub fn watch(window: &Window) {
         }
         WindowEvent::Destroyed => {
             MINIMIZED.lock().unwrap().remove(&label);
-            let mut told = TOLD.lock().unwrap();
-            // A window's own page shares its label; the frame's faces go with the frame.
-            told.remove(&label);
-            if label == crate::frame::FRAME {
-                told.remove(crate::windows::WORKSPACE);
-                told.remove(crate::windows::HOME);
+            {
+                let mut told = TOLD.lock().unwrap();
+                // A window's own page shares its label; the frame's faces go with the frame.
+                told.remove(&label);
+                if label == crate::frame::FRAME {
+                    told.remove(WORKSPACE);
+                    told.remove(crate::windows::HOME);
+                    return;
+                }
+            }
+            // A folder's window closed may have been the last one drawing what the workspace's page reads.
+            if is_local_window(&label) {
+                if let Some(workspace) = crate::frame::face(&app, WORKSPACE) {
+                    tell_without(&workspace, false, Some(&label));
+                }
             }
         }
         _ => {}
@@ -150,28 +200,51 @@ pub fn watch(window: &Window) {
 mod tests {
     use super::*;
 
+    const ON_SCREEN: Sight = Sight {
+        shown: true,
+        mirrored: false,
+    };
+    const HIDDEN: Sight = Sight {
+        shown: false,
+        mirrored: false,
+    };
+
     #[test]
     fn a_page_is_told_once_per_change_and_first_of_all() {
         let told = Mutex::default();
-        assert!(changed(&told, "workspace", true), "a first telling");
-        assert!(!changed(&told, "workspace", true), "the same again");
-        assert!(changed(&told, "workspace", false), "hidden in the tray");
-        assert!(!changed(&told, "workspace", false));
-        assert!(changed(&told, "workspace", true), "back from it");
+        assert_eq!(record(&told, "workspace", ON_SCREEN), None);
+        assert_eq!(record(&told, "workspace", ON_SCREEN), Some(ON_SCREEN));
+        assert_eq!(record(&told, "workspace", HIDDEN), Some(ON_SCREEN));
+        assert_eq!(record(&told, "workspace", HIDDEN), Some(HIDDEN));
     }
 
     #[test]
     fn each_window_is_told_about_itself() {
         let told = Mutex::default();
-        assert!(changed(&told, "workspace", true));
-        assert!(
-            changed(&told, "floating-chat", true),
+        assert_eq!(record(&told, "workspace", ON_SCREEN), None);
+        assert_eq!(
+            record(&told, "floating-chat", HIDDEN),
+            None,
             "another window's first telling is its own"
         );
-        assert!(changed(&told, "floating-chat", false));
-        assert!(
-            !changed(&told, "workspace", true),
+        assert_eq!(
+            record(&told, "workspace", ON_SCREEN),
+            Some(ON_SCREEN),
             "the workspace has not moved"
+        );
+    }
+
+    /// This computer coming up over the workspace: the page is out of sight and still read from, which is news of its own.
+    #[test]
+    fn the_workspace_behind_this_computer_is_told_its_readings_are_drawn() {
+        let behind = Sight {
+            shown: false,
+            mirrored: true,
+        };
+        assert_ne!(behind, HIDDEN);
+        assert_eq!(
+            told_script(behind),
+            "window.dispatchEvent(new CustomEvent('intentic-desktop-shown', { detail: { shown: false, mirrored: true } }));"
         );
     }
 }

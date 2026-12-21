@@ -1,7 +1,7 @@
 import "@intentic/testing/dom";
 import { focusManager } from "@tanstack/vue-query";
 import { nextTick } from "vue";
-import { onScreen, receiveDesktopShown } from "./onScreen";
+import { mirrored, onScreen, receiveDesktopShown } from "./onScreen";
 
 /* "Is anyone looking at THIS window", and that is the whole question now. */
 
@@ -62,6 +62,22 @@ describe(`onScreen inside the desktop app`, () => {
         appSays({});
 
         expect(onScreen.value).toBe(false);
+    });
+});
+
+// The desktop app draws This computer in this page's place, its rail out of what this page reads of the sandboxes.
+describe(`mirrored`, () => {
+    it(`holds out of sight only while the app says a window on this computer is up`, () => {
+        const says = (detail: unknown): readonly boolean[] => {
+            appSays(detail);
+            return [onScreen.value, mirrored.value];
+        };
+
+        expect(says({ shown: true, mirrored: false })).toEqual([true, true]);
+        expect(says({ shown: false, mirrored: true })).toEqual([false, true]);
+        expect(says({ shown: false, mirrored: false })).toEqual([false, false]);
+        // An app from before says nothing of it.
+        expect(says({ shown: false })).toEqual([false, false]);
     });
 });
 

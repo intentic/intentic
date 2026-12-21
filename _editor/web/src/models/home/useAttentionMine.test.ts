@@ -57,10 +57,11 @@ it(`asks the provided sandbox by id, as background, and fills the entry Home's r
 });
 
 // An asleep sandbox is an expected state its tile already shows dimmed: asked once a poll however many readers it has,
-// never retried, never reported.
+// never retried, never reported. The list says it sleeps, so it is not asked about again either (useHomeAttention.ts).
 it(`asks an asleep sandbox once between the tile and Home's readings, without retrying or reporting it`, async () => {
     activeSandboxId.value = `a`;
-    useSandbox().sandboxes.value = [sandboxSummary({ id: `b`, lastSeenAt: new Date(0).toISOString(), daemonUrl: `https://b.test` })];
+    const sleep = { heardAt: new Date(0).toISOString(), wakeable: true };
+    useSandbox().sandboxes.value = [sandboxSummary({ id: `b`, lastSeenAt: new Date(0).toISOString(), daemonUrl: `https://b.test`, sleep })];
     attentionMine.mockRejectedValue(new Error(`asleep`));
     const warn = jest.spyOn(console, `warn`).mockImplementation(() => undefined);
     const scope = sandboxScopeOf(`b`);

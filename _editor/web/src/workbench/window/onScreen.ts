@@ -1,7 +1,6 @@
 import { focusManager } from "@tanstack/vue-query";
 import { computed, type ComputedRef, ref, watch } from "vue";
 import { followClockVisibility } from "@intentic/ui/async";
-import { DESKTOP_SHOWN_EVENT, type DesktopShownEvent } from "../../app/environments/desktop";
 import { followPushVisibility } from "../../lib/pushInvalidation";
 
 // Whether this window's document is visible (document.visibilityState), gating the chat's "Updated" badge and idle
@@ -12,12 +11,32 @@ import { followPushVisibility } from "../../lib/pushInvalidation";
 // window hidden in the tray or minimised, which left the sandbox believing the reader was watching all day and holding
 // back every push to their phone. A window the app says nothing about is shown, as it was before the app said anything.
 
+const DESKTOP_SHOWN_EVENT = `intentic-desktop-shown`;
+
+interface DesktopShownEvent {
+    /** The window is up: not minimised, nor in the tray. */
+    readonly shown: boolean;
+    /** The workspace's page alone: a window on this computer is on screen, drawing what this page reads of the sandboxes.
+     *  Absent from an app older than its `presence` (app/environments/desktop.ts). */
+    readonly mirrored?: boolean;
+}
+
 // allow(module-state): this window's own visibility
 const visible = ref(true);
 // allow(module-state): whether the desktop app says this window is on screen; it only ever narrows the document's word
 const shown = ref(true);
 
 export const onScreen: ComputedRef<boolean> = computed(() => visible.value && shown.value);
+
+// allow(module-state): whether the desktop app says a window on this computer draws what this page reads
+const drawnByLocal = ref(false);
+
+/**
+ * Whether what this page reads of the sandboxes is looked at anywhere: on this page, or on This computer's rail, which
+ * the desktop app draws in this page's place out of what this page tells it (presence/desktopPresence.ts). For those
+ * readings alone: everything else about a page out of sight goes by `onScreen`.
+ */
+export const mirrored: ComputedRef<boolean> = computed(() => onScreen.value || drawnByLocal.value);
 
 // A push reads nothing while the window is out of sight (lib/pushInvalidation.ts); told from here, since lib may not
 // import the workbench. The kit's readout clocks (useNow) stand still out of sight on the same word.
@@ -35,9 +54,11 @@ focusManager.setEventListener((setFocused) => {
     return watch(onScreen, (seen) => setFocused(seen));
 });
 
-/** The app's word on whether this window is shown; exported for tests, which have no app to say it. */
-export const receiveDesktopShown = (said: boolean): void => {
+/** The app's word on whether this window is shown, and whether a window on this computer draws what it reads; exported
+ *  for tests, which have no app to say it. */
+export const receiveDesktopShown = (said: boolean, local = false): void => {
     shown.value = said;
+    drawnByLocal.value = local;
 };
 
 if (typeof document !== `undefined`) {
@@ -49,9 +70,10 @@ if (typeof document !== `undefined`) {
     window.addEventListener(DESKTOP_SHOWN_EVENT, (event) => {
         // SAFETY: only the app dispatches this event, with `{ shown }` (shown.rs); a detail without a boolean there
         // matches neither branch below and says nothing.
-        const said = (event as CustomEvent<Partial<DesktopShownEvent> | null>).detail?.shown;
+        const detail = (event as CustomEvent<Partial<DesktopShownEvent> | null>).detail;
+        const said = detail?.shown;
         if (said === true || said === false) {
-            receiveDesktopShown(said);
+            receiveDesktopShown(said, detail?.mirrored === true);
         }
     });
 }

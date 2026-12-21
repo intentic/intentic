@@ -7,6 +7,9 @@
      it through the app, as Alt+1…9 do, since this window reaches no sandbox's daemon, its rail unrolled as this one is
      (switcherPlace.ts `openFromFolder`): the sandbox lit among the others, nothing folded away. Its menu opens one or its
      settings.
+     Each wears what it wore on the workspace's rail a moment before (components/rail/SandboxTileFace.vue): awake, its
+     agents at work, what waits for the reader, as the workspace goes on reading them behind this window
+     (models/home/useSandboxPresence.ts). Until 2026-12-21 the tiles here were bare, so a press on This computer took it all.
      The sections went into the bookmark at the rail's foot (LocalSectionPicker.vue).
      Until this window has had the account's own list, the tiles are the app's own record of what the workspace last
      listed (features/sandbox/gates/localRoster.ts, read before the window mounts; switcherPlace.ts `recordedUntilListed`):
@@ -15,7 +18,7 @@
      moment later. -->
 <script setup lang="ts">
 import type { SandboxSummary } from "@intentic/api-contract";
-import { ContextMenu, SandboxLogo, type TooltipValue, ui } from "@intentic/ui";
+import { ContextMenu, type TooltipValue, ui } from "@intentic/ui";
 import Icon from "@intentic/ui/icon";
 import { useT } from "@intentic/ui/i18n";
 import type { MenuItem } from "primevue/menuitem";
@@ -23,26 +26,33 @@ import { computed, ref } from "vue";
 import { useSandbox } from "../client/sandbox/useSandbox";
 import { rowPlacement } from "../features/sandbox/overview/useSandboxPlacement";
 import { recordedUntilListed, useFolderPlace } from "../features/sandbox/gates/switcherPlace";
-import { answerNote } from "../features/sandbox/gates/switcherRows";
-import { answerOf, sleepingOn } from "../client/sandbox/wake/sandboxAnswer";
-import type { LocalSandbox } from "../app/environments/localHost";
+import { presenceWords } from "../features/sandbox/gates/switcherRows";
+import { sleepingOn } from "../client/sandbox/wake/sandboxAnswer";
+import type { SandboxPresence } from "../client/sandbox/wake/sandboxPresence";
+import SandboxTileFace from "../components/rail/SandboxTileFace.vue";
 import { heldLocalRoster } from "../features/sandbox/gates/localRoster";
-import { placementOfKind } from "../features/sandbox/overview/placement";
+import { placementOfKind, type SandboxPlacement } from "../features/sandbox/overview/placement";
 import { localRailUnrolled } from "../models/home/masterRail";
 import { arrangedSandboxes } from "../models/home/sandboxOrder";
+import { useSandboxPresence } from "../models/home/useSandboxPresence";
 import { sandboxHubPath } from "../models/sandbox/sandboxNav";
+import ViewBadgeChip from "../workbench/views/ViewBadgeChip.vue";
 
 const t = useT();
 const sandbox = useSandbox();
 // Mounted at each unrolling, so the account's sandboxes are asked for again each time (switcherPlace.ts).
 const place = useFolderPlace();
+const presence = useSandboxPresence();
 
 // A tile as this rail draws it, from a row of the platform's list or, before that has answered, of the app's record.
 interface RailBox {
     readonly id: string;
     readonly name: string;
     readonly image: string | null;
-    /** Where it runs, whose it is when not the reader's, and whether it sleeps: what the tooltip says under the name. */
+    readonly presence: SandboxPresence | undefined;
+    /** How many cards wait for the reader there. */
+    readonly needsYou: number;
+    /** How it stands, where it runs, and whose it is when not the reader's: what the tooltip says under the name. */
     readonly note: string;
 }
 
@@ -51,38 +61,34 @@ const fold = (): void => {
 };
 const thisComputerTip = computed<TooltipValue>(() => ({ title: t(`sandbox.sandboxSwitcher.thisComputer`), note: t(`home.clickToFold`) }));
 
-// Where it runs, whose it is when not the reader's, and whether it sleeps, as the list says it (this window asks no
-// sandbox whether it answers): what a row of the switcher said under the name.
-const noteOf = (box: SandboxSummary): string => {
-    const where = rowPlacement(box);
-    return [
-        where.label,
-        box.tier !== `owner` && where.kind !== `shared` ? t(`shared.shared`).toLocaleLowerCase() : undefined,
-        answerNote(answerOf(box, undefined), sleepingOn(box))?.text,
-    ]
-        .filter((part) => part !== undefined)
-        .join(` · `);
-};
-// The app's record says less: where it runs by kind alone, and whether it is somebody else's.
-const recordedNote = (entry: LocalSandbox): string => {
-    const where = placementOfKind(entry.place);
-    return entry.shared && where.kind !== `shared` ? `${where.label} · ${t(`shared.shared`).toLocaleLowerCase()}` : where.label;
+const joined = (parts: readonly (string | undefined)[]): string => parts.filter((part) => part !== undefined && part !== ``).join(` · `);
+const sharedWord = (shared: boolean, where: SandboxPlacement): string | undefined =>
+    shared && where.kind !== `shared` ? t(`shared.shared`).toLocaleLowerCase() : undefined;
+// The tile's half that is the same whichever list its row came from: `where` it runs, by the row's own word.
+const boxOf = (row: Pick<RailBox, `id` | `name` | `image`>, where: SandboxPlacement, shared: boolean, machine?: string): RailBox => {
+    const stands = presence.value.get(row.id);
+    return {
+        ...row,
+        presence: stands?.presence,
+        needsYou: stands?.needsYou ?? 0,
+        note: joined([presenceWords(stands?.presence, { working: stands?.working, machine }), where.label, sharedWord(shared, where)]),
+    };
 };
 
 const boxes = computed<readonly RailBox[]>(() => {
     const recording = recordedUntilListed();
     if (recording !== undefined) {
-        return recording.map((entry) => ({ id: entry.id, name: entry.name, image: entry.image ?? null, note: recordedNote(entry) }));
+        return recording.map(({ id, name, image, place: kind, shared }) => boxOf({ id, name, image: image ?? null }, placementOfKind(kind), shared));
     }
     // A logo the record already drew stays that picture when the list lands, rather than loading again from its address.
     const thumbnails = new Map((heldLocalRoster.value?.sandboxes ?? []).map((entry) => [entry.id, entry.image]));
-    return arrangedSandboxes(sandbox.sandboxes.value, place.arranged.value).map((box) => ({
-        id: box.id,
-        name: box.name,
-        image: box.image === null || box.image === undefined ? null : (thumbnails.get(box.id) ?? box.image),
-        note: noteOf(box),
-    }));
+    return arrangedSandboxes(sandbox.sandboxes.value, place.arranged.value).map((box: SandboxSummary) => {
+        const image = box.image === null || box.image === undefined ? null : (thumbnails.get(box.id) ?? box.image);
+        return boxOf({ id: box.id, name: box.name, image }, rowPlacement(box), box.tier !== `owner`, sleepingOn(box));
+    });
 });
+const labelOf = (box: RailBox): string =>
+    joined([box.name, box.needsYou > 0 ? t(`home.otherSandboxes.needing`, { count: box.needsYou }, box.needsYou) : undefined, box.note]);
 
 const openBox = (box: RailBox): void => void place.openFromFolder(box.id);
 // Its settings in the hub this reader may open, known by the platform's row; a guest's is found out there otherwise.
@@ -139,14 +145,16 @@ const addTip = computed<TooltipValue>(() =>
             :data-rail-key="`sandbox:${box.id}`"
             data-rail-into="sandboxes"
             class="icon-rail-tile ui-row-select ui-row-select-horizontal relative flex shrink-0 items-center justify-center rounded-lg"
-            :aria-label="`${box.name} · ${box.note}`"
+            :aria-label="labelOf(box)"
             v-tooltip.right="{ title: box.name, note: box.note }"
             @click="openBox(box)"
             @contextmenu="openTileMenu($event, box)"
         >
-            <span class="icon-rail-picture pointer-events-none flex items-center justify-center overflow-hidden rounded-md">
-                <SandboxLogo :image="box.image" :name="box.name" class="pointer-events-none rounded-md" />
-            </span>
+            <SandboxTileFace :image="box.image" :name="box.name" :presence="box.presence">
+                <template #count>
+                    <ViewBadgeChip :badge="box.needsYou > 0 ? { count: box.needsYou } : undefined" class="icon-rail-mark absolute right-0.5 top-0.5" />
+                </template>
+            </SandboxTileFace>
         </button>
         <button
             type="button"

@@ -7,9 +7,11 @@ import { Beacon, ContextMenu, SandboxLogo, ui } from "@intentic/ui";
 import Icon from "@intentic/ui/icon";
 import { useT } from "@intentic/ui/i18n";
 import { useSandbox } from "../../client/sandbox/useSandbox";
-import { fadedPresence, presenceOf } from "../../client/sandbox/wake/sandboxPresence";
+import { sleepingOn } from "../../client/sandbox/wake/sandboxAnswer";
+import { fadedPresence } from "../../client/sandbox/wake/sandboxPresence";
 import SandboxPresenceDot from "../../components/rail/SandboxPresenceDot.vue";
-import { presenceNote } from "../sandbox/gates/switcherRows";
+import SandboxTileFace from "../../components/rail/SandboxTileFace.vue";
+import { presenceWords } from "../sandbox/gates/switcherRows";
 import { useTier } from "../../client/sandbox/useTier";
 import { tileAction } from "../../models/home/homeFacts";
 import { arrangedSandboxes, sandboxOrder } from "../../models/home/sandboxOrder";
@@ -18,7 +20,7 @@ import SortableLift from "../../components/sortable/SortableLift.vue";
 import { useRequestAddSandbox, warmAddSandbox } from "../../models/sandbox/addSandbox";
 import { connectedByAddress } from "../../models/sandbox/removal/connectedByAddress";
 import { askRemoveSandbox } from "../../models/sandbox/removal/removeSandbox";
-import { useHomeAttention } from "../../models/home/useHomeAttention";
+import { useSandboxPresence } from "../../models/home/useSandboxPresence";
 import { processAskedBy } from "../../models/processes/processAddress";
 import { foldedPath, sameViewPath } from "../../models/sandbox/sandboxScreen";
 import { GUEST_SECTION } from "../../models/sandbox/sandboxNav";
@@ -143,20 +145,20 @@ const openTileMenu = (event: MouseEvent, id: string): void => {
 // a page that already asks for the same press is two voices for one thing.
 // Each tile's badge reads its own sandbox's count through the sandbox it stands in (HomeTileBadge.vue), from the same
 // cache entry these readings fill.
-const readings = useHomeAttention();
+const presence = useSandboxPresence();
 // WHETHER EACH IS AWAKE, as a dot in its tile's lower right corner (client/sandbox/wake/sandboxPresence.ts), the same dot
 // Intentic OS's bar wears, so a sandbox reads the same on both. A tile is faded only when it cannot be reached now: one
 // asleep opens at a press and is not dimmed as if it were broken, as it was while dimming meant "its last read failed".
-const presenceAt = (box: SandboxSummary) => presenceOf(box, readings.value.get(box.id));
-const presenceWords = (box: SandboxSummary) => presenceNote(box, readings.value.get(box.id));
+const presenceAt = (box: SandboxSummary) => presence.value.get(box.id)?.presence;
+const standing = (box: SandboxSummary) => presenceWords(presenceAt(box), { working: presence.value.get(box.id)?.working, machine: sleepingOn(box) });
 // A run about a sandbox that has its tile (its setup still finishing, a sync, a recreate) turns on that tile, with its line
 // in the hover, rather than standing as a second tile with the same letters (processTiles.ts `foldedOnSandbox`).
 const { list: processes } = useFaceProcesses();
 const runOf = (id: string) => sandboxRunOf(processes.value, id);
 const noteOf = (box: SandboxSummary): string => {
-    const presence = presenceWords(box);
+    const stands = standing(box);
     const rest = actionNoteOf(box.id);
-    return presence === undefined ? rest : `${presence} · ${rest}`;
+    return stands === undefined ? rest : `${stands} · ${rest}`;
 };
 const actionNoteOf = (id: string): string => {
     const run = runOf(id);
@@ -181,7 +183,7 @@ const selected = (id: string): boolean =>
     !newSandboxPageShown(route, newSandbox.value) &&
     processAskedBy(route) === undefined;
 const labelOf = (box: SandboxSummary): string =>
-    [t(`home.sandboxAttention`, { name: box.name, count: readings.value.get(box.id)?.needsYou ?? `—` }), presenceWords(box)]
+    [t(`home.sandboxAttention`, { name: box.name, count: presence.value.get(box.id)?.needsYou ?? `—` }), standing(box)]
         .filter((part) => part !== undefined)
         .join(` · `);
 // THIS COMPUTER, in the desktop app: a place of the same rank as the sandboxes, first on this rail as it is first in the
@@ -339,19 +341,15 @@ const choose = (id: string, input: `click` | `enter`): void => {
                     class="absolute inset-1 rounded-lg border-2 border-dashed border-primary-500/70 bg-primary-500/10"
                     aria-hidden="true"
                 ></span>
-                <template v-else>
-                    <span
-                        class="icon-rail-picture pointer-events-none flex items-center justify-center overflow-hidden rounded-md"
-                        :class="{ 'opacity-40 grayscale': fadedPresence(presenceAt(box)) }"
-                    >
-                        <SandboxLogo :image="box.image ?? null" :name="box.name" class="pointer-events-none rounded-md" />
-                    </span>
-                    <InSandbox :sandbox-id="box.id"><HomeTileBadge class="icon-rail-mark absolute right-0.5 top-0.5" /></InSandbox>
-                    <!-- The lower right corner says what goes on there: a run about the sandbox (its setup, a sync), else
-                         whether it is awake. -->
-                    <TileMark v-if="runOf(box.id)" name="spinner" spin :class="[RUNNING_MARK_CLASS, `icon-rail-mark absolute bottom-0.5 right-0.5`]" />
-                    <SandboxPresenceDot v-else :presence="presenceAt(box)" />
-                </template>
+                <SandboxTileFace v-else :image="box.image ?? null" :name="box.name" :presence="presenceAt(box)">
+                    <template #count>
+                        <InSandbox :sandbox-id="box.id"><HomeTileBadge class="icon-rail-mark absolute right-0.5 top-0.5" /></InSandbox>
+                    </template>
+                    <!-- A run about the sandbox (its setup, a sync) outranks whether it is awake. -->
+                    <template v-if="runOf(box.id)" #mark>
+                        <TileMark name="spinner" spin :class="[RUNNING_MARK_CLASS, `icon-rail-mark absolute bottom-0.5 right-0.5`]" />
+                    </template>
+                </SandboxTileFace>
             </button>
         </TransitionGroup>
         <!-- The tile itself, held above the rail: raised and shadowed, the rail's own ground behind a logo drawn on nothing. -->

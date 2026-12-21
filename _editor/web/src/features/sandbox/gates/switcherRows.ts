@@ -2,7 +2,7 @@ import type { IconName } from "@intentic/ui";
 import { t } from "@intentic/ui/i18n";
 import type { SandboxSummary } from "@intentic/api-contract";
 import { type SandboxAnswer, sleepingOn } from "../../../client/sandbox/wake/sandboxAnswer";
-import { type PresenceReading, presenceOf } from "../../../client/sandbox/wake/sandboxPresence";
+import { type PresenceReading, presenceOf, type SandboxPresence } from "../../../client/sandbox/wake/sandboxPresence";
 
 // What a removal takes with it is about words rather than wiring. Pure, so it is pinned by a test instead of by
 // reading a template.
@@ -47,13 +47,12 @@ export const answerNote = (answer: SandboxAnswer, machine?: string): { readonly 
 };
 
 // WHAT A SANDBOX'S PRESENCE DOT SAYS (client/sandbox/wake/sandboxPresence.ts), in the words its tile's hover and accessible
-// name carry, since the dot is not read out. A hover's note is a few words, so asleep is the short word here.
-export const presenceNote = (sandbox: SandboxSummary, reading: PresenceReading | undefined): string | undefined => {
-    switch (presenceOf(sandbox, reading)) {
-        case `working`: {
-            const count = reading?.working ?? 0;
-            return t(`sandbox.sandboxSwitcher.agentsWorking`, { count }, count);
-        }
+// name carry, since the dot is not read out. A hover's note is a few words, so asleep is the short word here. `working` is
+// how many of its agents work, and `machine` the computer it sleeps on, where known.
+export const presenceWords = (presence: SandboxPresence | undefined, { working = 0, machine }: { working?: number | undefined; machine?: string | undefined } = {}): string | undefined => {
+    switch (presence) {
+        case `working`:
+            return t(`sandbox.sandboxSwitcher.agentsWorking`, { count: working }, working);
         case `awake`:
             return t(`sandbox.sandboxSwitcher.awake`);
         case `starting`:
@@ -61,10 +60,15 @@ export const presenceNote = (sandbox: SandboxSummary, reading: PresenceReading |
         case `asleep`:
             return t(`sandbox.sandboxSwitcher.asleepShort`);
         case `away`:
-            return answerNote(`unwakeable`, sleepingOn(sandbox))?.text;
+            return answerNote(`unwakeable`, machine)?.text;
         case `fault`:
             return answerNote(`not-answering`)?.text;
         case `unknown`:
+        case undefined:
             return undefined;
     }
 };
+
+/** The same, for a sandbox this window reads itself. */
+export const presenceNote = (sandbox: SandboxSummary, reading: PresenceReading | undefined): string | undefined =>
+    presenceWords(presenceOf(sandbox, reading), { working: reading?.working, machine: sleepingOn(sandbox) });

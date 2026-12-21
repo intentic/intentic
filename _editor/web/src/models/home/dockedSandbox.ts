@@ -3,8 +3,7 @@ import { OS_DOCKED_KEY, onAccountCleared, removeStoredValue, storedValue, storeV
 
 // THE SANDBOX INTENTIC OS'S DOCK HOLDS ON THIS SCREEN (shell/os/osDock.ts, OsDock.vue): kept in this browser for the
 // account, since a sandbox kept at hand on one machine's screen may run on another's, and gone with the account at a
-// sign-out. Here, below the features, because the switcher's duties tell it to the app with the roster
-// (features/sandbox/gates/switching/switcherDuties.ts), and the shell draws it.
+// sign-out. Told to the app with the roster (shell/rail/thisComputerRail.ts), and drawn by the shell.
 
 // allow(module-state): the one sandbox this screen's dock holds, read by the dock, the bar, the shell's frame and the roster
 export const dockedSandbox = ref<string | undefined>(storedValue(OS_DOCKED_KEY) || undefined);

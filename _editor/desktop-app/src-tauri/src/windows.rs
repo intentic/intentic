@@ -30,6 +30,8 @@ pub(crate) mod setup;
 pub(crate) mod unsaved;
 pub(crate) mod warmth;
 
+pub(crate) use self::unsaved::is_local_window;
+
 /* ONE WINDOW OF THE APP ON SCREEN — these two labels are two FACES of it, not two windows: the hosted workspace, and
 the main local window (`HOME`), the editor's shell on a folder of this computer with This device beside it. They are two
 webviews in the one window frame.rs builds, which shows one of them at a time (`swap_in`). A second window is one the

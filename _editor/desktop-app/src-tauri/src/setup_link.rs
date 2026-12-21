@@ -1037,6 +1037,10 @@ pub enum Link {
     /// switcher lists, sent whenever either changes and emptied by a sign-out, kept so a local window can show them too
     /// (state.rs `remember_roster`). App-window only: a link from anywhere else could fill them with what it chose.
     Roster(Roster),
+    /// `intentic://presence?list=<JSON>`: how each of those sandboxes stands (awake, working, asleep, waiting for the
+    /// reader), sent whenever that changes, for the local windows' rails (presence.rs). The workspace's own page and no
+    /// other: it is the one that reads them.
+    Presence(Vec<crate::presence::Presence>),
     /// See [`BadgeArgs`]: what the workspace's tab says, for the app's icon.
     Badge(BadgeArgs),
     /// See [`NoticeVerb`]: the system's notifications, put up for the workspace while the reader is elsewhere.
@@ -1264,6 +1268,17 @@ pub fn parse_link(url: &str, source: Source) -> Option<Link> {
         )
         .map(Link::Roster),
         "roster" => None,
+        "presence"
+            if matches!(
+                source,
+                Source::App {
+                    window: crate::windows::WORKSPACE
+                }
+            ) =>
+        {
+            crate::presence::list_of(&get("list")?).map(Link::Presence)
+        }
+        "presence" => None,
         "badge" if source.is_app() => badge_of(get).map(Link::Badge),
         "badge" => None,
         // The workspace's own page and no other: a floating panel is the same page, and has no ears (wake.rs).
@@ -2395,6 +2410,38 @@ mod tests {
             None
         );
         assert_eq!(parse_link("intentic://roster", APP), None);
+    }
+
+    /// Which sandboxes are awake (presence.rs), said by the page that can ask them and by no other: a local window's own
+    /// page, or a link pressed in a browser, would otherwise light a dot nobody read.
+    #[test]
+    fn only_the_workspace_says_how_the_sandboxes_stand() {
+        let link = |json: &str| {
+            format!(
+                "intentic://presence?list={}",
+                url::form_urlencoded::byte_serialize(json.as_bytes()).collect::<String>()
+            )
+        };
+        let one = link(r#"[{"id":"cm9x_01","presence":"awake"}]"#);
+        assert_eq!(
+            parse_link(&one, APP),
+            crate::presence::list_of(r#"[{"id":"cm9x_01","presence":"awake"}]"#)
+                .map(Link::Presence)
+        );
+        assert_eq!(parse_link(&link("[]"), APP), Some(Link::Presence(vec![])));
+        assert_eq!(parse_link(&one, Source::External), None);
+        assert_eq!(parse_link(&one, Source::Files { window: "home" }), None);
+        assert_eq!(
+            parse_link(
+                &one,
+                Source::App {
+                    window: "someones-popup"
+                }
+            ),
+            None
+        );
+        assert_eq!(parse_link(&link("not json"), APP), None);
+        assert_eq!(parse_link("intentic://presence", APP), None);
     }
 
     /// Who is signed in rides beside the list: an address, and a name and an `https` avatar when there are any.

@@ -68,6 +68,9 @@ interface DesktopWebview {
      * app's setup_link.rs `SandboxAt::Page`): every rail tile the pinned sandbox keeps. An older one refuses the link
      * whole, so the bar draws only its agents and its apps' pages, which such a build takes. */
     osPages?: boolean;
+    /* THIS BUILD CARRIES HOW EACH SANDBOX STANDS TO THIS COMPUTER'S RAIL (presence/desktopPresence.ts; its presence.rs), and
+     * says when that rail is on screen (onScreen.ts `mirrored`). To an older one the page says nothing. */
+    presence?: boolean;
 }
 
 declare global {
@@ -373,13 +376,6 @@ export const DESKTOP_WINDOW_EVENT = `intentic-desktop-window`;
 
 export interface DesktopWindowEvent {
     maximized: boolean;
-}
-
-/* THE APP SAYING WHETHER THIS WINDOW IS ON SCREEN (desktop-app shown.rs): shown, and not minimised or in the tray. */
-export const DESKTOP_SHOWN_EVENT = `intentic-desktop-shown`;
-
-export interface DesktopShownEvent {
-    shown: boolean;
 }
 
 /// Whether this window is one the page has to draw a title bar for.

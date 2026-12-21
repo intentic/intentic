@@ -112,6 +112,8 @@ const COMMANDS: &[&str] = &[
     "local_forget_recent",
     "local_unlink_folder",
     "local_roster",
+    // Which of the account's sandboxes are awake, as the workspace last said (presence.rs).
+    "local_presence",
     "local_title",
     "account_relay",
     "project_preview",

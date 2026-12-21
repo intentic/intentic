@@ -224,9 +224,20 @@ macro_rules! hosted_page {
                 }
             })
             // Something on screen: this launch has reached the reader, even if what it shows is an error.
-            .on_page_load(|page, payload| match payload.event() {
-                PageLoadEvent::Started => super::chrome::page_loading(page.label()),
-                PageLoadEvent::Finished => crate::launch::reached(crate::launch::Stage::Shown),
+            .on_page_load({
+                let origin = origin.clone();
+                move |page, payload| match payload.event() {
+                    PageLoadEvent::Started => {
+                        super::chrome::page_loading(page.label());
+                        crate::presence::page_loading(
+                            page.app_handle(),
+                            page.label(),
+                            payload.url(),
+                            &origin,
+                        );
+                    }
+                    PageLoadEvent::Finished => crate::launch::reached(crate::launch::Stage::Shown),
+                }
             })
             // A `window.open`: the page floating one of its own panels gets a window of this app's (its browser
             // popup, done natively); anything else opened this way leaves for the browser. Denied either way — the

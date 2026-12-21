@@ -581,7 +581,9 @@ flowchart LR
   (`shell/rail/OtherSandboxes.vue`), a tile each up to three and the workspace's cluster past that, which unrolls the rail onto every sandbox
   (`LocalMasterRail.vue`, the sections in the bookmark `LocalSectionPicker.vue`), all reading `switcherPlace.ts`: the
   account's sandboxes come through the app, so a tile, or its menu's Settings, opens the workspace on that sandbox or
-  on its settings, where it is removed or left), Files with the folder menu on the folder's
+  on its settings, where it is removed or left; which of them are awake, at work or waiting for the reader comes
+  through it too, since only the workspace's page can ask a sandbox: `models/home/useSandboxPresence.ts` answers both
+  windows, and `shell/rail/thisComputerRail.ts` is the workspace telling the app), Files with the folder menu on the folder's
   name (`LocalFolderMenu.vue`: open a folder, and the folders opened lately; one opened in the window's place is moved
   to in place by `folderSwitch.ts`, as the editor's own sandbox switch to `local-<id>`, crossfaded with no reload), the views the app adds, and at
   the foot the sandbox shell's own account control `shell/AccountPanel.vue`, or the sign-in `LocalAccountTile.vue`

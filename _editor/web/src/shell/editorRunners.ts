@@ -40,6 +40,7 @@ import { startBrowserTab } from "./browser-tab/browserTab";
 import { startBrowserAgents } from "./browserAgents";
 import { startNotificationSources } from "./notifications/notificationSources";
 import { startProcessHousekeeping } from "./rail/processHousekeeping";
+import { startThisComputerRail } from "./rail/thisComputerRail";
 import { startBackgroundLoader, stopBackgroundLoader } from "./prefetch/useBackgroundLoader";
 
 // EVERY RUNNER THE EDITOR STARTS, with how long it runs (workbench/runtime/runners.ts says what each lifetime is). Work
@@ -70,6 +71,9 @@ const EDITOR_RUNNERS: readonly Runner[] = [
     // What a finished process of the desktop app leaves to do (the new sandbox's tile, a setup put away), in the main
     // window whether or not a rail is drawn: below the phone breakpoint, for a guest, signed out, with no sandbox yet.
     { name: `process-housekeeping`, lifetime: `window`, start: () => startProcessHousekeeping() },
+    // What the desktop app's windows on this computer draw of the account's sandboxes, told by the workspace's page whether its
+    // own rail is folded or unrolled.
+    { name: `this-computer-rail`, lifetime: `window`, start: () => startThisComputerRail() },
     // A sandbox set up from a page that closed before its check-in was counted, let go of once the sandbox answers.
     { name: `setting-up-release`, lifetime: `window`, start: () => startSettingUpRelease((sandboxId) => sandboxScopeOf(sandboxId).reachable.value) },
 

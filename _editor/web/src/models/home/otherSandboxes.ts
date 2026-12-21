@@ -1,4 +1,3 @@
-import type { AttentionReading } from "./homeFacts";
 import { orderedSandboxes } from "./homeFacts";
 
 // THE SANDBOX RAIL'S DOOR TO HOME (shell/rail/OtherSandboxes.vue): the reader's other sandboxes as a cluster of up to
@@ -69,7 +68,7 @@ const SPREAD_UP_TO = 3;
 export interface ClusterExtras {
     readonly making?: MakingBox | undefined;
     readonly ready?: ReadonlySet<string> | undefined;
-    // Whether a box cannot be reached now; none known, none faded (a folder window reads no sandbox).
+    // Whether a box cannot be reached now; none known, none faded.
     readonly faded?: ((id: string) => boolean) | undefined;
     // This computer is one of the other places (a sandbox of the workspace, in the desktop app): it counts toward
     // `SPREAD_UP_TO`, and the caller draws its tile first.
@@ -88,7 +87,7 @@ const rank = (slot: ClusterSlot): number => (asksReader(slot) ? 0 : slot.making 
 export const clusterOf = (
     boxes: readonly OtherBox[],
     activeId: string | undefined,
-    readings: ReadonlyMap<string, AttentionReading>,
+    readings: ReadonlyMap<string, { readonly needsYou?: number | undefined }>,
     arranged: readonly string[] = [],
     extras: ClusterExtras = {},
 ): Cluster => {

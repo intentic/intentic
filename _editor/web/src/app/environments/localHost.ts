@@ -1,6 +1,7 @@
 import type { User } from "@intentic/api-contract";
 import type { ViewBadge } from "@intentic/extension-api";
 import type { Component, Ref } from "vue";
+import type { DesktopPresence } from "./presence/desktopPresence";
 import { askLocalApp } from "./local";
 import type { LocalDeviceAccount } from "./localHost/localAccountAnswers";
 import type { LocalAgentsHost } from "./localHost/localAgentsHost";
@@ -474,11 +475,12 @@ export interface LocalHost {
     /** The recent folders and documents, newest first. */
     places(): Promise<readonly LocalPlace[]>;
     /**
-     * Who is signed in and the account's sandboxes, as the workspace last told the app (desktop.ts
-     * `announceDesktopRoster`): a local window cannot ask the platform itself. Empty before the workspace has said, and
-     * after a sign-out.
+     * Who is signed in and the account's sandboxes, as the workspace last told the app (desktop.ts `announceDesktopRoster`):
+     * a local window cannot ask the platform itself. Empty before the workspace has said, and after a sign-out.
      */
     roster(): Promise<LocalRoster>;
+    /** How each of those stands, as the workspace says it (presence/desktopPresence.ts); empty before it has been up. */
+    readonly presence?: Readonly<Ref<readonly DesktopPresence[]>>;
     /** Show `path`, a folder, in THIS window, in place of the folder it shows now. */
     point(path: string): Promise<void>;
     /** Open `path` where the app puts it: raised where a window shows it, handed to the folder window holding it, or a window of its own. */
@@ -550,6 +552,7 @@ export interface LocalHost {
 }
 
 // The agents that run on this computer itself, as the app answers for them (localHost/localAgentsHost.ts).
+export type { DesktopPresence } from "./presence/desktopPresence";
 export type { LocalAgentsHost } from "./localHost/localAgentsHost";
 
 // The account's answers as the app hands them over (its src/account.ts), read as the editor reads its own

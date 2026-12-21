@@ -103,6 +103,45 @@ it(`runs no clock while the window is out of sight, and asks every box once it i
     }
 });
 
+// The desktop app draws This computer in this page's place, out of what this page reads (onScreen.ts `mirrored`).
+it(`goes on reading out of sight for a reader that is drawn somewhere else`, async () => {
+    const source = sourceOf();
+    source.read.mockResolvedValue({ needsYou: 0 });
+    source.onScreen.value = false;
+    const shown = ref(true);
+    const mounted = inSetup(() => useHomeAttention({ everyMs: 1_000, shown }, seam(source)));
+    stop = mounted.stop;
+
+    await nextTick();
+    expect(source.read.mock.calls).toEqual([[`a`, false], [`b`, false]]);
+});
+
+// A sandbox that fell asleep under a rail left on screen is asleep, not broken, and only the list can say so.
+it(`asks for the list again when a box goes quiet that the list calls awake, and not for one it says sleeps`, async () => {
+    const relist = jest.fn();
+    const asleep = { ...sourceOf(), sandboxes: ref([{ ...box(`b`), sleep: { heardAt: `2026-12-21T09:00:00Z`, wakeable: true } }]) };
+    const quiet = inSetup(() => useHomeAttention({ everyMs: 60_000 }, { ...seam(asleep), relist }));
+    stop = quiet.stop;
+    await waitFor(() => expect(quiet.result.value.get(`b`)?.unreachable).toBe(true));
+    expect(relist).not.toHaveBeenCalled();
+    stop();
+    queryClient.clear();
+
+    const source = sourceOf();
+    source.read.mockResolvedValue({ needsYou: 0 });
+    source.sandboxes.value = [box(`a`)];
+    const mounted = inSetup(() => useHomeAttention({ everyMs: 60_000 }, { ...seam(source), relist }));
+    stop = mounted.stop;
+    await waitFor(() => expect(mounted.result.value.get(`a`)?.unreachable).toBe(false));
+    expect(relist).not.toHaveBeenCalled();
+
+    source.read.mockRejectedValue(new Error(`asleep`));
+    await queryClient.invalidateQueries({ queryKey: attentionKey(sandboxScopeOf(`a`)) });
+    window.dispatchEvent(new Event(`focus`));
+    await waitFor(() => expect(mounted.result.value.get(`a`)?.unreachable).toBe(true));
+    expect(relist).toHaveBeenCalledTimes(1);
+});
+
 it(`runs no clock while there is no other box to ask`, async () => {
     jest.useFakeTimers();
     try {

@@ -1,7 +1,7 @@
 import type { InvokeArgs } from "@tauri-apps/api/core";
 import { emit } from "@tauri-apps/api/event";
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
-import type { LocalFound } from "@intentic/web/local-host";
+import type { DesktopPresence, LocalFound } from "@intentic/web/local-host";
 import type {
     AccountAnswer,
     AccountAsk,
@@ -139,6 +139,9 @@ const SANDBOXES: LocalSandbox[] = [
     { id: `cm2research`, name: `research`, place: `cloud`, shared: false },
     { id: `cm3kasia`, name: `kasia-site`, place: `shared`, shared: true },
 ];
+
+// How they stand, as the workspace would have told the app: one at work, one awake with something waiting, one asleep.
+const PRESENCE: DesktopPresence[] = [{ id: `cm1shop`, presence: `working`, working: 2 }, { id: `cm2research`, presence: `awake`, needsYou: 3 }, { id: `cm3kasia`, presence: `asleep` }];
 
 const RESOURCES: NonNullable<SandboxStatus[`resources`]> = {
     memoryBytes: 8 * 1024 ** 3,
@@ -403,7 +406,7 @@ type Answer =
     | HomeFacts
     | LocalRecent[]
     | LocalFound
-    | LocalRoster
+    | (LocalRoster | DesktopPresence[])
     | UpdateStage
     | SandboxStatus[]
     | MachineEnvironment[]
@@ -661,6 +664,7 @@ const ANSWERS = new Map<string, (machine: Machine) => Answer>([
         `local_roster`,
         (machine) => (signedIn(machine) ? { account: { email: `ada@example.com`, name: `Ada Lovelace` }, sandboxes: SANDBOXES } : { account: null, sandboxes: [] }),
     ],
+    [`local_presence`, (machine) => (signedIn(machine) ? PRESENCE : [])],
     [`update_state`, () => ({ kind: `current` })],
     [`docker_listening`, signedIn],
     [`docker_ready`, signedIn],

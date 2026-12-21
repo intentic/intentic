@@ -29,7 +29,7 @@ import { useT } from "@intentic/ui/i18n";
 // account's sandboxes on hover, a second way of switching only one of the two windows had (the owner: "no menu on hover
 // of This computer's logo").
 // Setup/news/action badges belong to gettingStarted/SandboxErrands.vue, leaving this tile focused on the place.
-// What it does besides drawing (Alt+1…9, the roster the app is told) is switcherDuties.ts's, kept by the system bar
+// What it does besides drawing (Alt+1…9, the account's sandboxes asked for) is switcherDuties.ts's, kept by the system bar
 // instead on Intentic OS's screen, where the rail draws no logo.
 
 const t = useT();

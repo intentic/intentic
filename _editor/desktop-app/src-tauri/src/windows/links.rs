@@ -131,12 +131,18 @@ pub fn handle_link(app: &AppHandle, link: &str, source: Source) {
             crate::project::roster_changed(app, before, roster.clone());
             app.state::<AppState>().remember_roster(roster.clone());
             let _ = tauri::Emitter::emit(app, "desktop://roster", &roster);
+            // Signed out, nobody's sandboxes stand any way at all (presence.rs).
+            if roster.account.is_none() {
+                crate::presence::heard(app, Vec::new());
+            }
             crate::shell::roster_changed(app);
             // Whose each folder's sandbox is follows who is signed in (local.rs).
             crate::local::holders_changed(app);
             // Who is signed in is what a folder's sandbox waits for (folder_setup.rs).
             crate::folder_setup::account_changed();
         }
+        // How each of those sandboxes stands, for the local windows' rails (presence.rs).
+        Some(Link::Presence(told)) => crate::presence::heard(app, told),
         // The workspace tab's mark, for the app's icon (badge.rs); its notifications, for the system's (notice.rs).
         Some(Link::Badge(args)) => crate::badge::show(app, args, source.window()),
         Some(Link::Notice(NoticeVerb::Show(args))) => crate::notice::show(app, args),

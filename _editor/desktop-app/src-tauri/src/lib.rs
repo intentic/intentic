@@ -35,6 +35,7 @@ mod os;
 mod os_settings;
 mod picker;
 mod prefetch;
+mod presence;
 mod processes;
 mod project;
 #[cfg(target_os = "linux")]
@@ -259,6 +260,7 @@ pub fn run() {
             local::local_forget_recent,
             local::local_unlink_folder,
             local::local_roster,
+            presence::local_presence,
             local::local_title,
             account::account_relay,
             project::project_preview,
