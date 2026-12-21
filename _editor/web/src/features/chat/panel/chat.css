@@ -23,26 +23,44 @@
     padding-bottom: var(--chat-gap);
     content-visibility: visible;
 }
-/* WHAT A STUCK ROW HIDES THE TRANSCRIPT WITH — and the only thing it may paint. Opaque to the bubble's last pixel, gone
-   by the row's, so the answer dissolves as it passes under. A rule across the pane instead of this fade reads as a
-   header's bottom edge, which is the one thing a held message is not.
+/* WHAT A STUCK ROW HIDES THE TRANSCRIPT WITH — and the only thing it may paint. Opaque to just above the bubble's last
+   pixel, then gone on an eased curve across `--chat-pin-fade`, reaching `--chat-pin-reach` past the row: the answer
+   dissolves as it passes under instead of being sliced at the bubble's edge, which an 8px fade did (2026-12-21, the
+   owner). A rule across the pane instead of this fade reads as a header's bottom edge, which is the one thing a held
+   message is not.
    A layer of its own under the row's content, faded by a mask rather than drawn as a gradient of one colour, so a look
    whose pane is more than a colour (Silver's glass, silver.css) can paint the band with the pane's own ground and the
-   band stays part of it instead of a flat patch laid over it. */
+   band stays part of it instead of a flat patch laid over it. The mask's stops are a cosine ease: a linear ramp this
+   long shows its two ends as edges. */
 .chat-prompt-pinned::before {
     content: "";
     position: absolute;
-    inset: 0;
+    inset: 0 0 calc(-1 * var(--chat-pin-reach)) 0;
     z-index: -1;
     background-color: var(--color-card);
-    mask-image: linear-gradient(to bottom, #000 calc(100% - var(--chat-gap)), transparent);
+    mask-image: linear-gradient(
+        to bottom,
+        #000 calc(100% - var(--chat-pin-fade)),
+        rgb(0 0 0 / 0.962) calc(100% - var(--chat-pin-fade) * 0.875),
+        rgb(0 0 0 / 0.854) calc(100% - var(--chat-pin-fade) * 0.75),
+        rgb(0 0 0 / 0.691) calc(100% - var(--chat-pin-fade) * 0.625),
+        rgb(0 0 0 / 0.5) calc(100% - var(--chat-pin-fade) * 0.5),
+        rgb(0 0 0 / 0.309) calc(100% - var(--chat-pin-fade) * 0.375),
+        rgb(0 0 0 / 0.146) calc(100% - var(--chat-pin-fade) * 0.25),
+        rgb(0 0 0 / 0.038) calc(100% - var(--chat-pin-fade) * 0.125),
+        transparent
+    );
     pointer-events: none;
 }
 /* The bubble, not the band, is what says the prompt is OVER the text rather than in it: it keeps its own edge and
-   takes the scale's first float under it. The scale's own shadow, so the tint follows the scheme — a shadow mixed from
-   `--color-content` is a light halo in a dark one. */
+   takes a soft lift under it, a contact shadow and a wide one pulled in so it pools under the bubble rather than
+   haloing it. Mixed from the scale's own tint, so it follows the scheme — a shadow mixed from `--color-content` is a
+   light halo in a dark one. */
 .chat-prompt-pinned .chat-surface {
-    box-shadow: var(--chat-prompt-lift), var(--ui-shadow-1);
+    box-shadow:
+        var(--chat-prompt-lift),
+        0 1px 2px rgb(var(--ui-shadow-tint) / 0.25),
+        0 8px 24px -10px rgb(var(--ui-shadow-tint) / 0.5);
 }
 /* Doomed edits include the prompt and all following content. */
 .chat-doomed {
@@ -276,6 +294,10 @@
 /* THE ONE GAP THE WHOLE TRANSCRIPT IS SPACED BY, and the only place it is written down. */
 .chat-turns {
     --chat-gap: 0.5rem;
+/* How far a pinned prompt's band reaches past its row, and how long its fade runs (it starts above the bubble's last
+   pixel). Whatever parks under the pinned prompt parks past the reach, or the band covers it. */
+    --chat-pin-reach: 3.25rem;
+    --chat-pin-fade: 4.75rem;
 }
 /* THE COLUMN'S TWO EDGES, and every row stands on one of them. The EDGE is where the answer's words start (its box's
    px-3.5), and a row that leads with a mark — a card's icon, a notice's glyph, a checklist's circle, a job's spinner —
@@ -517,10 +539,10 @@
 }
 /* AN OPEN FIGURE FOLLOWS ITS OWN MATERIAL DOWN, as a lane mark does (.chat-mark-open below): it is the way to shut a
    long run, so it may not be left at the top of a screenful the reader has scrolled past. It parks a step under the
-   pinned prompt, since it centres on the bar's edge and the band would take its top half. */
+   pinned prompt's band, since it centres on the bar's edge and the band would take its top half. */
 .chat-spine-open > .chat-spine-bar {
     position: sticky;
-    top: calc(var(--chat-pin, 0px) + 0.625rem);
+    top: calc(var(--chat-pin, 0px) + var(--chat-pin-reach) + 0.625rem);
     z-index: 4;
 }
 .chat-message:has(> .chat-spine-open) {
@@ -662,9 +684,9 @@
     }
 }
 /* A CODE BLOCK'S COPY BUTTON STICKS DOWN THE BLOCK (prose.css), and in a turn it parks under the pinned prompt rather
-   than behind it. */
+   than behind it or its band. */
 .chat-pin-host .md-code-actions {
-    top: calc(var(--chat-pin, 0px) + 0.3rem);
+    top: calc(var(--chat-pin, 0px) + var(--chat-pin-reach) + 0.3rem);
 }
 /* AN OPEN MARK FOLLOWS ITS OWN MATERIAL DOWN: the chip that opened a long list of notes is the only way to shut it, so
    it may not be left at the top of a screenful the reader has scrolled past. The bar is sticky for exactly the range of
@@ -674,7 +696,7 @@
 /* Parks under the prompt pinned above it (--chat-pin is that row's height, published by ChatMessageView). The step is
    what clears the pinned band out in the lane, where the open bar is a zero-height box and its mark hangs half its own
    height above it (.chat-mark-bar-open below). */
-    top: calc(var(--chat-pin, 0px) + 0.5rem);
+    top: calc(var(--chat-pin, 0px) + var(--chat-pin-reach) + 0.5rem);
 /* Under the pinned prompt (z-index 5), never over it: a stale height then clips the chip instead of covering the row. */
     z-index: 4;
 }
