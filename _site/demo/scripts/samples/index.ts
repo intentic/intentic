@@ -25,6 +25,7 @@ import { historySamples } from "./history.samples.ts";
 import { hubSamples } from "./hub.samples.ts";
 import { logsSamples } from "./logs.samples.ts";
 import { loopsSamples } from "./loops.samples.ts";
+import { nativeAppsSamples } from "./nativeApps.samples.ts";
 import { needsSamples } from "./needs.samples.ts";
 import { netdiskSamples } from "./netdisk.samples.ts";
 import { bookmarksSamples } from "./bookmarks.samples.ts";
@@ -87,6 +88,7 @@ export const samplesOf = (fixtures: SampleFixtures, now: number): Samples => {
         camera: cameraSamples(context),
         offload: offloadSamples(context),
         runs: runsSamples(context),
+        nativeApps: nativeAppsSamples(context),
         ci: ciSamples(context),
         automations: automationsSamples(context),
         workflows: workflowsSamples(context),

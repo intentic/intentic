@@ -52,6 +52,7 @@ import type {
     ToolDefinition,
     WatchCheckHandler,
 } from "./server.js";
+import { type AppsHandlers, createAppsHandlers } from "./apps.js";
 import { extensionApiVersion } from "./version.js";
 
 // The backend half's types, from here as well as from the package root: the root also carries the browser half, whose
@@ -106,6 +107,8 @@ export type {
     ToolResult,
 } from "./server.js";
 export type { ActivityRow, CiFeedEvent, ExecClass, ExecOptions, ExecResult, RunSettled, SandboxActivity } from "./server-reach.js";
+export { answerAppsRequest } from "./apps.js";
+export type { AppsCallContext, AppsHandlers } from "./apps.js";
 
 // The backend api, built once for every place an extension's Node code runs: the daemon's backend host, which runs every
 // `server` bundle in one process, and each declared process (`contributes.processes`), which connects itself from the
@@ -290,6 +293,9 @@ export interface ExtensionRuntimeOptions {
     readonly declared?: ExtensionDeclaredReach | undefined;
     // The ids of the watch kinds its manifest declares (`contributes.watchKinds`): the checks its backend may serve.
     readonly watchKinds?: readonly string[] | undefined;
+    // (2026-12-21) Whether its manifest declares an app source (`contributes.appSources`): whether its backend may serve
+    // the Apps view (`api.apps.serve`).
+    readonly appSource?: boolean | undefined;
 }
 
 export interface ExtensionRuntime {
@@ -365,6 +371,8 @@ export interface ServerApiSlots {
     readonly publisher: () => ApprovedPostHandler | undefined;
     readonly fireHandler: (name: string) => AutomationFireHandler | undefined;
     readonly checkHandler: (kind: string) => WatchCheckHandler | undefined;
+    // (2026-12-21) What answers the Apps view for its app source (`api.apps.serve`).
+    readonly appsHandlers: () => AppsHandlers | undefined;
     close(): void;
 }
 
@@ -423,6 +431,7 @@ export const createServerApi = (options: ExtensionRuntimeOptions): ServerApiSlot
     let publisher: ApprovedPostHandler | undefined;
     const fires = createFireHandlers(options.id, (options.declared ?? NO_DECLARED_REACH).fires);
     const checks = createCheckHandlers(options.id, options.watchKinds ?? []);
+    const apps = createAppsHandlers(options.id, options.appSource === true);
     return {
         api: {
             ...runtime.api,
@@ -452,6 +461,7 @@ export const createServerApi = (options: ExtensionRuntimeOptions): ServerApiSlot
             },
             automations: { onFire: fires.onFire },
             checks: { serve: checks.serve },
+            apps: { serve: apps.serve },
             browser: turn.browser,
             ownerBrowser: turn.ownerBrowser,
             jobs: turn.jobs,
@@ -463,6 +473,7 @@ export const createServerApi = (options: ExtensionRuntimeOptions): ServerApiSlot
         publisher: () => publisher,
         fireHandler: fires.handler,
         checkHandler: checks.handler,
+        appsHandlers: apps.handlers,
         close: runtime.close,
     };
 };

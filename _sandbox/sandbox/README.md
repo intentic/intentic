@@ -34,6 +34,7 @@ word “agent” in the UI.
 | Carry a conversation on by itself: a loop's rounds, or a turn stopped on a large context | [loops/loop-runner.ts](src/loops/loop-runner.ts) | [context stops](src/loops/context-continue.ts), [`agents loop` and `agents continue`](src/loops/fleet-loop.routes.ts), [what a round is told](src/loops/loop-brief.ts) |
 | Schedule or fire an automation | [automations/scheduler.ts](src/automations/scheduler.ts) | [admission and concurrency](src/automations/fire/automation-fire.ts), [wake execution](src/automations/fire/run-fire.ts), [fire options](src/automations/fire/fire-options.ts) |
 | Snapshot or restore the apps' state (browser profiles, app settings) | [app-state/app-state.ts](src/app-state/app-state.ts) | [what is taken](src/app-state/app-state-roots.ts), [the store](src/app-state/snapshot-store.ts), [retention](src/app-state/retention.ts), [what a restore changes](src/app-state/restore-plan.ts), [App-state snapshots](#app-state-snapshots) below |
+| Install, open or remove one of the sandbox's own Linux apps from the Apps view | [native-apps/debian/linux-apps.ts](src/native-apps/debian/linux-apps.ts) | [the catalog](src/native-apps/debian/linux-catalog.ts), [jobs and cancel](src/native-apps/debian/jobs.ts), [what a run showed](src/native-apps/debian/checked.ts), [the real system](src/native-apps/sources/debian-source.ts), [The Apps view's Linux apps](#the-apps-views-linux-apps-2026-12-21) below |
 | Keep a record of long work a client started, so a reload or another computer finds it going and cannot start it twice | [undertakings/undertakings-store.ts](src/undertakings/undertakings-store.ts) | [the routes and who may call them](src/undertakings/undertakings.routes.ts), the contract's `schemas/undertakings.ts`; held in memory only, pushed as the `undertakings` runtime domain. A route whose request does a record's work wraps it in `servingUndertaking` (registering a CI runner does): a request naming the record (`x-intentic-undertaking`) holds it while it runs and settles it with its answer or refusal. Not an agent's background `jobs`, nor its `processes` |
 | Share a file, folder or conversation as a link that opens while the sandbox is off | [share-links/share-links-service.ts](src/share-links/share-links-service.ts) | [what is copied](src/share-links/share-links-snapshot.ts), [sealing and uploading it](src/share-links/share-links-publish.ts) (ishare/1, the platform's `share*` routes), [the guardrail on a link an agent makes](src/share-links/share-links-gate.ts), [the keys kept in the auth root](src/share-links/share-links-store.ts), and the agent's `bin/share-links` |
 
@@ -64,7 +65,7 @@ value import closing a cycle between two of them fails too (standing ones: `_too
 | --- | --- | --- |
 | foundation | storage, ports and primitives every other layer stands on; they know no subsystem | `store/` `seams/` `http/` `offload/` `netd/` `fences/` `speech/` `areas/` `workload/` `safety/` `tunnel/` `image/` `retry/` |
 | host | what the box itself offers: identity, secrets, files, git, processes, engines, the OS and its network | `auth/` `access/` `roles/` `secrets/` `guard/` `guardrails/` `git/` `workspace/` `derived/` `engines/` `terminal/` `processes/` `privacy/` `environment/` `peers/` `push/` `ports/` `exit/` `vpn/` `netdisk/` `app-state/` `usage/` `logs/` `rules/` `endpoints/` `trial/` `system/` `activity/` `audit/` `org/` `undertakings/` |
-| connections | what the owner connected: capabilities, browsers, devices, extensions, channels and published files | `capabilities/` `forge/` `browser/` `desktop/` `webext/` `phones/` `hosts/` `wallet/` `sandboxes/` `runners/` `scaffold/` `extensions/` `panels/` `public/` `share/` `share-links/` `account-routing/` `s2s/` `definition/` |
+| connections | what the owner connected: capabilities, browsers, devices, extensions, channels and published files | `capabilities/` `forge/` `browser/` `desktop/` `native-apps/` `webext/` `phones/` `hosts/` `wallet/` `sandboxes/` `runners/` `scaffold/` `extensions/` `panels/` `public/` `share/` `share-links/` `account-routing/` `s2s/` `definition/` |
 | agent | the turn engine, its runtimes, conversations, transcripts and the code a turn runs | `agent/` `runtimes/` `conversations/` `sessions/` `execution/` |
 | orchestration | what starts and steers turns on its own: automations, loops, workflows, CI ingestion, needs, settings, and what reconciles the connections hub | `automations/` `compliance/` `loops/` `workflows/` `ci/` `links/` `needs/` `approvals/` `product-usage/` `settings/` `portability/` `migrations/` `history/` `retention/` `hub/` |
 | composition | boot wiring and whole-daemon self-checks, which import every layer and are imported by none | `bootstrap/` `invariants/` `harness/` |
@@ -1099,6 +1100,14 @@ flowchart LR
   addresses of the extension's own cards the kind names, narrowed by the automation's role. A page (`url`) is checked
   here (`automations/watch/watch-sources.ts`). A kind whose extension is off records an error run naming it, every check,
   until it is back; a backend that is down is a check that did not pass this time.
+- The Apps view's native apps (`native-apps/`, 2026-12-21) are one read, GET /apps, merged from every source at once,
+  each held to a deadline: the sandbox's own Linux apps (`sources/debian-source.ts`), the owner's computers through their
+  machine agents (`sources/device-source.ts`), and each enabled extension declaring `contributes.appSources`, asked
+  through the backend host's `POST /apps/<id>` door (`sources/extension-sources.ts`, `api.apps.serve`). A source that
+  fails or is slow is named in `sources[].problem` and the rest still draw; what a source says on another's behalf, or
+  for a place that is not there, is dropped. A press (install, install from a file, open, remove, cancel, lift, fix)
+  goes to the source that offered what it names, and publishes the `apps` runtime domain; while any job has not ended,
+  a read publishes it again 1.5 seconds later, so an open view follows the job.
 - A plugin connection is pinned like an extension: its install resolves the branch or tag it names to a full commit,
   stored as `commit` (`CapabilityHandler.installed`), and re-applying the stored entry checks that commit out again.
   Adding it anew is the update.
@@ -2240,6 +2249,41 @@ program started afterwards sees them. Shells and turns already running keep the 
   a draft nobody approved is withdrawn on the spot, an approved one goes on a card of its own, since approved steps
   are the owner's. A package the image came with is uninstalled only when `environment install` declared it.
   `environment list` reads the marked blocks on the main tree.
+
+### The Apps view's Linux apps (2026-12-21)
+
+The editor's Apps view asks several sources what can be installed where (`native-apps/native-apps.ts`). The sandbox's
+own Linux apps are the `debian` source, in `src/native-apps/debian/` and wired to the real system in
+`native-apps/sources/debian-source.ts`. Everything it reads or runs goes through one `LinuxAppsSystem` object, so the
+logic is tested with no apt, dpkg or display.
+
+- **The catalog** (`linux-catalog.ts`) lists about forty popular apps with every package id they really have (Debian trixie,
+  Flathub, winget, Homebrew cask). An id the Windows apps extension's catalog also has is spelled as that catalog spells
+  it. The catalog is a TypeScript module rather than JSON because the image ships `dist/` without `src/`.
+- **A fit** says how a listing would run here: always "Debian package". `works`, `issues` or `blocked` come only from a
+  real run on a sandbox's desktop (`checked.ts`, with shots in `shots.ts`); every other listing is `untested`. A 3D
+  game is `blocked` while the sandbox has no GPU, and the lift is a GPU capability.
+- **An install by name** takes the same steps `environment install` does: apt-get with `--no-install-recommends`, then
+  the app is declared in the environment so a rebuild keeps it. The source proposes and approves the draft at once,
+  because the owner's Install press is their yes, and audits it as `environment.approve`.
+- **Jobs** are held in memory and run one at a time, because apt and dpkg share one lock (`jobs.ts`). They outlive a
+  page reload, and finished ones are kept for a while.
+- **Cancelling a job** stops a download. Once dpkg has started, the cancel waits for it to finish and then removes
+  what it installed, because a half-configured package is worse.
+- **A removal** runs `apt-get remove`. It also takes out the dependencies that only this removal left unneeded, but
+  never ones an earlier removal orphaned.
+- **The dock** lists the installed apps, read from the same desktop entries `system.screenApps` reads. It leaves out
+  the entries of the Windows apps extension. `running` comes from the process table.
+- **A `.deb` or `.AppImage` from the workspace** installs without a declaration. AppImages unpack under
+  `/opt/intentic-appimages`, not `.intentic/`, so a rebuild drops them just as it drops a `.deb` installed from a file.
+- **Opening on the sandbox desktop** waits up to 20 s for the app's main window. A splash screen or a first-run dialog
+  is skipped where xprop can tell it from the main window.
+
+What the smoke run showed (2026-12-21):
+
+- GIMP, Inkscape and KeePassXC work.
+- Audacity edits audio, but a sandbox has no sound device, so Play fails.
+- VLC refuses to start as root, and every app in a sandbox runs as root, so it is `blocked` and its install is refused.
 
 ### The Nix profile (prototype, 2026-12)
 

@@ -44,6 +44,7 @@ const activationKeyOf = (extension: BackendHostExtension): string =>
         daemonPermissions: [...extension.daemonPermissions].toSorted(),
         declared: extension.declared,
         watchKinds: extension.watchKinds,
+        appSource: extension.appSource === true,
     });
 
 const loadOne = async (config: BackendDeviceConfig, extension: BackendHostExtension): Promise<LoadedExtension> => {
@@ -58,6 +59,7 @@ const loadOne = async (config: BackendDeviceConfig, extension: BackendHostExtens
         cacheDir: extension.cacheDir,
         declared: extension.declared,
         watchKinds: extension.watchKinds,
+        appSource: extension.appSource === true,
     });
     try {
         // A reload must import the new code, and the two runtimes cache a module differently: Node by its whole URL, so

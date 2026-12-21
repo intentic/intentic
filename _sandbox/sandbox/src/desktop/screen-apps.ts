@@ -43,7 +43,7 @@ export const screenDataDirs = (env: NodeJS.ProcessEnv = process.env, home: strin
 
 /** Whether this sandbox may draw on the screen now, and if not, why, in the owner's words. Read on every ask: the owner
  *  turns it on and off while the sandbox runs. */
-const screenDrawing = async (socket: string): Promise<Pick<ScreenApps, "drawing" | "reason">> => {
+export const screenDrawing = async (socket: string): Promise<Pick<ScreenApps, "drawing" | "reason">> => {
     // No mount or no socket is the answer itself; any other failure to look is a fault, said as one.
     const info = await stat(socket).catch(undefinedIfMissing);
     if (info?.isSocket() === true) {
@@ -100,8 +100,16 @@ const installedPrograms = async (names: readonly string[], path: string): Promis
 
 const TRY_EXEC = /^TryExec=(.*)$/m;
 
-/** Every desktop entry a launcher shows from these directories, in name order. */
-const readEntries = async (place: Pick<ScreenAppsPlace, "dataDirs" | "path">): Promise<DesktopEntry[]> => {
+/** One entry a launcher shows, with the file that decided it and that file's text, for a reader that needs more than
+ *  the launcher does (the Apps view's Linux apps: which package owns it, which extension wrote it). */
+export interface EntryOnDisk {
+    readonly entry: DesktopEntry;
+    readonly file: string;
+    readonly text: string;
+}
+
+/** Every desktop entry a launcher shows from these directories, in name order, with its file. */
+export const readEntriesOnDisk = async (place: Pick<ScreenAppsPlace, "dataDirs" | "path">): Promise<EntryOnDisk[]> => {
     const files: { readonly id: string; readonly file: string; readonly text: string }[] = [];
     for (const dir of place.dataDirs) {
         const root = join(dir, "applications");
@@ -122,8 +130,17 @@ const readEntries = async (place: Pick<ScreenAppsPlace, "dataDirs" | "path">): P
         place.path,
     );
     const read: ReadEntry[] = files.map(({ id, file, text }) => readDesktopEntry(text, { id, file }, (program) => installed.has(program)));
-    return shownEntries(read).slice(0, MOST_APPS);
+    // The first file of an id decided it (shownEntries), so that is the file it is read with.
+    return shownEntries(read)
+        .slice(0, MOST_APPS)
+        .flatMap((entry) => {
+            const decided = files.find((each) => each.id === entry.id);
+            return decided === undefined ? [] : [{ entry, file: decided.file, text: decided.text }];
+        });
 };
+
+const readEntries = async (place: Pick<ScreenAppsPlace, "dataDirs" | "path">): Promise<DesktopEntry[]> =>
+    (await readEntriesOnDisk(place)).map(({ entry }) => entry);
 
 /* ICONS. The icon theme specification's lookup, cut to what an app installs: hicolor (every app's fallback theme), at a
    size a launcher tile shows sharply, then pixmaps. PNG and SVG only, which an <img> draws; XPM is not. An SVG in an
@@ -164,7 +181,7 @@ const iconCandidates = (icon: string, dataDirs: readonly string[], home: string)
 };
 
 /** The icon an entry names, as a data: URL; null when none of its files is here, or the one found is too big to carry. */
-const iconDataUrl = async (icon: string | null, dataDirs: readonly string[], home: string = homedir()): Promise<string | null> => {
+export const iconDataUrl = async (icon: string | null, dataDirs: readonly string[], home: string = homedir()): Promise<string | null> => {
     if (icon === null) {
         return null;
     }

@@ -2,6 +2,7 @@ import { arch, hostname, platform, release, type } from "node:os";
 import { execBounded } from "@intentic/base/process";
 import { homeDir } from "@intentic/local-agent";
 import {
+    DEVICE_FEATURE_APPS,
     DEVICE_FEATURE_FILE_COPY,
     DEVICE_FEATURE_KEYRING,
     DEVICE_FEATURE_LOOPBACK_CATCH,
@@ -143,6 +144,16 @@ const remotedFeatures = (): DeviceFeature[] => {
 const adminRunsFor = async (sandboxUrl: string | undefined, log: (message: string) => void): Promise<DeviceFacts["adminRuns"]> =>
     platform() === "win32" && remotedAdvertised() ? await adminReadiness(sandboxUrl, log) : undefined;
 
+// (2026-12-21) The platforms whose installed apps the apps tools read and install (tools/native-apps/).
+const APPS_PLATFORMS: ReadonlySet<NodeJS.Platform> = new Set(["win32", "linux", "darwin"]);
+
+// The tool sets this platform has: the CI runner tools on Linux alone (a WSL distro included), where runners are
+// systemd units (tools/ci-runners/); the apps tools wherever they read the installed apps (tools/native-apps/).
+const platformToolFeatures = (): DeviceFeature[] => [
+    ...(platform() === "linux" ? [DEVICE_FEATURE_CI_RUNNERS] : []),
+    ...(APPS_PLATFORMS.has(platform()) ? [DEVICE_FEATURE_APPS] : []),
+];
+
 // `log` hears a failed read of the power settings, once until one works again (power/host-power.ts). `sandboxUrl` is the
 // link's, whose key an administrator run must be signed with (admin/admin-ready.ts).
 export const hostFacts = async (scopes: DeviceScopes, log: (message: string) => void = () => undefined, sandboxUrl?: string): Promise<DeviceFacts> => {
@@ -186,7 +197,7 @@ export const hostFacts = async (scopes: DeviceScopes, log: (message: string) => 
         // (remotedFeatures). The `power-stay-on` op on Windows' own side alone, the one environment whose power
         // plans the agent changes (power/apply.ts): a Linux or macOS fix needs root, and a WSL distro's are Windows'; so are the
         // `update-pause` and `before-sign-in` ops (power-restart), which answer Windows Update's restarts. The CI
-        // runner tools on Linux alone (a WSL distro included), where runners are systemd units (tools/ci-runners/).
+        // runner and apps tools where their platform has them (platformToolFeatures).
         features: [
             ...features,
             DEVICE_FEATURE_LOOPBACK_CATCH,
@@ -202,7 +213,7 @@ export const hostFacts = async (scopes: DeviceScopes, log: (message: string) => 
             ...(keyring ? [DEVICE_FEATURE_KEYRING] : []),
             ...remotedFeatures(),
             ...(WINDOWS_SIDE ? [DEVICE_FEATURE_POWER, DEVICE_FEATURE_WSL_MEMORY, DEVICE_FEATURE_POWER_RESTART] : []),
-            ...(platform() === "linux" ? [DEVICE_FEATURE_CI_RUNNERS] : []),
+            ...platformToolFeatures(),
         ],
     };
     // (2026-12-09) The engine's disk and the GPUs it can hand a container, for the placement board's "does it fit"

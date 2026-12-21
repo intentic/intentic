@@ -3997,6 +3997,35 @@
                     },
                     "description": "Ready-made checks an automation can name instead of a guard command: a package's version, a service's newest release. Your backend answers each check (`api.checks.serve(id, handler)`), and the sandbox runs it on the automation's schedule with no shell and no model, firing only when it passes or when what it saw changed. The composer, the `automations` command and the approval card draw each kind from this declaration. Needs a `server` bundle."
                 },
+                "appSources": {
+                    "type": "object",
+                    "properties": {
+                        "label": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 40,
+                            "description": "How the catalog names what you bring, in a few words: \"Windows apps\"."
+                        },
+                        "files": {
+                            "description": "The kinds of file you install from, lowercase with the dot: [\".exe\", \".msi\"]. Install from a file hands you these. None when absent.",
+                            "maxItems": 12,
+                            "type": "array",
+                            "items": {
+                                "type": "string",
+                                "pattern": "^\\.[a-z0-9]{1,8}$"
+                            }
+                        }
+                    },
+                    "required": [
+                        "label"
+                    ],
+                    "power": {
+                        "key": "app-source",
+                        "sentence": "its backend installs and opens \"${label}\" in the Apps view"
+                    },
+                    "description": "Programs with a window that your backend offers in the Apps view: its catalog, how each would run in the sandbox, what you installed, and installs under way. Your backend answers the view's read and every press on what you offered (`api.apps.serve(handlers)`); the sandbox merges your answer with its own Linux apps and the owner's computers. Needs a `server` bundle.",
+                    "additionalProperties": false
+                },
                 "modelRoles": {
                     "type": "array",
                     "items": {

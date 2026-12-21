@@ -1,0 +1,357 @@
+import { z } from "zod";
+
+// NATIVE APPS (2026-12-21): programs with a window of their own (Discord, GIMP, LibreOffice, a Windows installer's app),
+// installed into a PLACE: this sandbox, or one of the owner's own computers. The Apps view draws each place's installed
+// apps as its dock, and its catalog ("Get apps") says, for every listing, how it would run in each place.
+//
+// Everything here comes from SOURCES, each answering for the places and builds it handles:
+// - `debian`: the sandbox's own Linux apps, installed with apt and declared in the environment so a rebuild keeps them.
+// - `device`: the owner's computers, through their machine agent (winget on Windows, apt or Flatpak on Linux).
+// - an extension declaring `contributes.appSources` (intentic.windows-apps: Windows builds in Wine, Proton or a VM),
+//   whose backend answers through `api.apps.serve`.
+// The daemon asks every source and merges their answers into one AppsState (GET /apps). A listing is one id across
+// sources ("discord" from the Linux catalog and from the Windows catalog is one listing), so a source names a listing by
+// that shared id and the first source's words win.
+
+// --- Places ---
+
+// `sandbox`, or `device:<id>` for one of the owner's computers (hosts.ts device ids).
+export const APP_PLACE_PATTERN = /^(?:sandbox|device:[A-Za-z0-9][A-Za-z0-9._-]{0,127})$/;
+export const AppPlaceSchema = z.string().regex(APP_PLACE_PATTERN);
+export type AppPlace = z.infer<typeof AppPlaceSchema>;
+export const SANDBOX_PLACE: AppPlace = "sandbox";
+export const devicePlace = (deviceId: string): AppPlace => `device:${deviceId}`;
+export const deviceOfPlace = (place: AppPlace): string | undefined => (place.startsWith("device:") ? place.slice("device:".length) : undefined);
+
+export const AppOsSchema = z.enum(["linux", "windows", "macos"]);
+export type AppOs = z.infer<typeof AppOsSchema>;
+
+// Why a computer cannot take an install or an open now, as the Apps view's lanes already word it (features/run).
+export const AppPlaceBlockSchema = z.enum(["offline", "agentTooOld", "switchOff"]);
+export type AppPlaceBlock = z.infer<typeof AppPlaceBlockSchema>;
+
+export const AppPlaceInfoSchema = z.object({
+    place: AppPlaceSchema,
+    // "Sandbox", or the computer's own name.
+    label: z.string().min(1),
+    os: AppOsSchema,
+    online: z.boolean(),
+    // Set while it cannot take a press: asleep, a machine agent without app support, or its "Run programs" switch off.
+    block: AppPlaceBlockSchema.optional(),
+});
+export type AppPlaceInfo = z.infer<typeof AppPlaceInfoSchema>;
+
+// --- Listings: what the catalog knows about an app, wherever it would run ---
+
+// A listing's id, shared across sources: lowercase, the app's common name (`discord`, `libreoffice`, `notepad-plus-plus`).
+export const APP_LISTING_ID_PATTERN = /^[a-z0-9][a-z0-9.+-]{0,63}$/;
+export const AppListingIdSchema = z.string().regex(APP_LISTING_ID_PATTERN);
+
+export const AppBuildSchema = z.enum(["linux", "windows", "macos"]);
+export type AppBuild = z.infer<typeof AppBuildSchema>;
+
+// The catalog's shelves, in the order Get apps draws them.
+export const AppCategorySchema = z.enum(["chat", "office", "design", "media", "tools", "games", "other"]);
+export type AppCategory = z.infer<typeof AppCategorySchema>;
+
+// An app's mark: a simple-icons slug drawn white on its brand colour, or an image of its own (a data: URL a desktop entry
+// or an installer's icon gave), or neither, when the tile draws the name's first letter on the colour.
+export const AppMarkSchema = z.object({
+    slug: z
+        .string()
+        .regex(/^[a-z0-9]+$/)
+        .optional(),
+    color: z.string().regex(/^#[0-9a-fA-F]{6}$/),
+    // A data: URL (PNG or SVG). Wins over the slug where both are set.
+    image: z
+        .string()
+        .regex(/^data:image\/(?:png|svg\+xml);base64,/)
+        .optional(),
+    // Draw the slug dark rather than white: a mark whose colour is too light for white (Notepad++'s green).
+    dark: z.boolean().optional(),
+});
+export type AppMark = z.infer<typeof AppMarkSchema>;
+
+// The package ids an app has under each package manager, so a source can install it where that manager runs: the
+// Linux catalog knows GIMP's winget id too, and a Windows computer gets GIMP from winget. Merged across sources.
+export const AppPackagesSchema = z.object({
+    debian: z.string().optional(),
+    flatpak: z.string().optional(),
+    winget: z.string().optional(),
+    brew: z.string().optional(),
+});
+export type AppPackages = z.infer<typeof AppPackagesSchema>;
+
+export const AppListingSchema = z.object({
+    id: AppListingIdSchema,
+    name: z.string().min(1),
+    // What it is, in a few words: "Voice, video and text chat".
+    summary: z.string().min(1).max(80),
+    category: AppCategorySchema,
+    publisher: z.string().optional(),
+    homepage: z.url({ protocol: /^https$/ }).optional(),
+    mark: AppMarkSchema,
+    // Which builds exist, whether or not any place here can take one.
+    builds: z.array(AppBuildSchema).min(1),
+    packages: AppPackagesSchema.default({}),
+});
+export type AppListing = z.infer<typeof AppListingSchema>;
+
+// --- Fits: how a listing would run in one place, from one source ---
+
+// The windows-apps extension's levels (its verdict.ts), for every source: what a run on this kind of place showed, or
+// that nothing can start here until the block is lifted.
+export const AppVerdictSchema = z.enum(["works", "issues", "untested", "blocked"]);
+export type AppVerdict = z.infer<typeof AppVerdictSchema>;
+
+// The one press that lifts a block, said by the source that knows it.
+export const AppLiftSchema = z.discriminatedUnion("kind", [
+    // Approve the source's image layer and rebuild: Windows support (Wine) before a Windows build runs in the sandbox.
+    z.object({
+        kind: z.literal("environment"),
+        // What it adds, in the owner's words: "Wine and its runtimes, 2.5 GB".
+        adds: z.string().min(1),
+    }),
+    // Lend this sandbox a GPU or KVM from a computer of the owner's, or connect Docker: a capabilities card.
+    z.object({ kind: z.literal("capability"), what: z.enum(["gpu", "kvm", "docker"]) }),
+]);
+export type AppLift = z.infer<typeof AppLiftSchema>;
+
+// One checked behaviour, drawn as a tick, a cross or a question mark: "Text chat" works, "Screen share" broken.
+export const AppFactSchema = z.object({
+    label: z.string().min(1).max(40),
+    state: z.enum(["works", "broken", "untested"]),
+});
+export type AppFact = z.infer<typeof AppFactSchema>;
+
+// An app source's id: `debian` and `device` are the daemon's own; an extension's is its `publisher.name`.
+export const APP_SOURCE_PATTERN = /^(?:debian|device|[a-z0-9][a-z0-9-]*\.[a-z0-9][a-z0-9-]*)$/;
+export const AppSourceIdSchema = z.string().regex(APP_SOURCE_PATTERN);
+export type AppSourceId = z.infer<typeof AppSourceIdSchema>;
+
+export const AppFitSchema = z.object({
+    listing: AppListingIdSchema,
+    place: AppPlaceSchema,
+    source: AppSourceIdSchema,
+    build: AppBuildSchema,
+    // How it would run there, as the place's row says it: "Debian package", "Windows build, in Wine", "winget".
+    how: z.string().min(1).max(80),
+    verdict: AppVerdictSchema,
+    // The issue or the block in one sentence; absent when it simply works or nobody tried.
+    note: z.string().max(200).optional(),
+    lift: AppLiftSchema.optional(),
+    facts: z.array(AppFactSchema).max(8).default([]),
+    downloadBytes: z.number().int().nonnegative().optional(),
+    // The run that set the verdict: when, and on what ("Wine 12.0", "Debian trixie").
+    checked: z.object({ at: z.string().min(1), on: z.string().min(1) }).optional(),
+    // What it looked like in that run: https or data: image URLs, at most four.
+    shots: z.array(z.string()).max(4).default([]),
+    // The source's pick where it offers this listing in this place more than once (a Linux build and a Windows build in
+    // the sandbox): the row shows the recommended one and offers the rest in its picker.
+    recommended: z.boolean().default(true),
+});
+export type AppFit = z.infer<typeof AppFitSchema>;
+
+// --- Installed apps ---
+
+// Where pressing it opens its window: a Browsers tab of the sandbox desktop, the owner's screen (Intentic OS, while the
+// sandbox may draw there), or the computer's own screen.
+export const AppOpensSchema = z.enum(["browsers", "screen", "device"]);
+export type AppOpens = z.infer<typeof AppOpensSchema>;
+
+// An installed app's key: `<source>:<its id in that source>`, stable for as long as it stays installed.
+export const APP_KEY_PATTERN = /^(?:debian|device|[a-z0-9][a-z0-9-]*\.[a-z0-9][a-z0-9-]*):[A-Za-z0-9][A-Za-z0-9._@:+-]{0,199}$/;
+export const AppKeySchema = z.string().regex(APP_KEY_PATTERN);
+
+export const InstalledAppSchema = z.object({
+    key: AppKeySchema,
+    place: AppPlaceSchema,
+    source: AppSourceIdSchema,
+    // The listing it was installed from; absent for an app the catalog does not know (a file, an agent's install).
+    listing: AppListingIdSchema.optional(),
+    build: AppBuildSchema,
+    name: z.string().min(1),
+    mark: AppMarkSchema,
+    running: z.boolean(),
+    opens: AppOpensSchema,
+    version: z.string().optional(),
+    sizeBytes: z.number().int().nonnegative().optional(),
+    // Its last open failed, in a sentence: the dock marks it and the peek offers a fix.
+    problem: z.string().max(300).optional(),
+    // The source can take it out (an app the base image brought, or a computer's system app, cannot be).
+    removable: z.boolean(),
+});
+export type InstalledApp = z.infer<typeof InstalledAppSchema>;
+
+// --- Jobs: an install or a removal under way ---
+
+export const AppJobPhaseSchema = z.enum([
+    "queued",
+    "download", // fetching the package or installer; `progress` counts bytes
+    "setup", // making the place ready for it first: a Wine prefix, a runtime
+    "install", // the package manager or installer is running
+    "waiting", // the installer asks a person something: `window` is the window to answer in
+    "done",
+    "failed", // `error` says why
+    "cancelled",
+]);
+export type AppJobPhase = z.infer<typeof AppJobPhaseSchema>;
+
+// A job's id, unique within its source.
+export const AppJobIdSchema = z
+    .string()
+    .min(1)
+    .max(200)
+    .regex(/^[A-Za-z0-9][A-Za-z0-9._:-]*$/);
+
+export const AppJobSchema = z.object({
+    id: AppJobIdSchema,
+    op: z.enum(["install", "remove"]),
+    place: AppPlaceSchema,
+    source: AppSourceIdSchema,
+    listing: AppListingIdSchema.optional(),
+    // The installed app it makes or removes, once the source knows its key.
+    key: AppKeySchema.optional(),
+    name: z.string().min(1),
+    mark: AppMarkSchema,
+    phase: AppJobPhaseSchema,
+    progress: z.object({ done: z.number().nonnegative(), total: z.number().positive().optional() }).optional(),
+    // What it is doing now, in a few words, when the phase alone does not say: "Running Discord's installer".
+    detail: z.string().max(120).optional(),
+    // While `waiting`: the sandbox desktop window the person answers in (system.desktop window id), or a sentence saying
+    // where on a computer ("A prompt on ada-pc's screen").
+    window: z.string().max(200).optional(),
+    error: z.string().max(500).optional(),
+    // The source can start an agent on a failed job with its log (POST /apps/fix).
+    fixable: z.boolean().default(false),
+    startedAt: z.string(),
+    updatedAt: z.string(),
+});
+export type AppJob = z.infer<typeof AppJobSchema>;
+export type AppJobIn = z.input<typeof AppJobSchema>;
+
+// --- Sources ---
+
+export const AppSourceStatusSchema = z.object({
+    source: AppSourceIdSchema,
+    // How the catalog names what it brings: "Linux apps", "Windows apps", "Your computers".
+    label: z.string().min(1),
+    // The file types `POST /apps/install-file` hands it, lowercase with the dot: [".deb"], [".exe", ".msi", ".zip"].
+    files: z.array(z.string().regex(/^\.[a-z0-9]{1,8}$/)).default([]),
+    // Why it answered nothing this time (it failed, timed out, or an extension's backend is not running); absent when
+    // it answered. The view keeps the rest and says this one line.
+    problem: z.string().max(300).optional(),
+});
+export type AppSourceStatus = z.infer<typeof AppSourceStatusSchema>;
+
+// What one source answers when asked for its state; the daemon merges these into AppsState.
+export const AppSourceAnswerSchema = z.object({
+    listings: z.array(AppListingSchema).default([]),
+    fits: z.array(AppFitSchema).default([]),
+    installed: z.array(InstalledAppSchema).default([]),
+    jobs: z.array(AppJobSchema).default([]),
+});
+export type AppSourceAnswer = z.infer<typeof AppSourceAnswerSchema>;
+// The same as a source may write it, before parsing fills in the defaults: what an extension's handler returns.
+export type AppSourceAnswerIn = z.input<typeof AppSourceAnswerSchema>;
+
+// GET /apps: everything the Apps view's docks and Get apps draw, in one read. Pushed through the `apps` runtime domain
+// whenever an install moves or an app starts or stops.
+export const AppsStateSchema = z.object({
+    places: z.array(AppPlaceInfoSchema),
+    listings: z.array(AppListingSchema),
+    fits: z.array(AppFitSchema),
+    installed: z.array(InstalledAppSchema),
+    jobs: z.array(AppJobSchema),
+    sources: z.array(AppSourceStatusSchema),
+});
+export type AppsState = z.infer<typeof AppsStateSchema>;
+
+// --- Requests ---
+
+export const AppInstallSchema = z.object({
+    listing: AppListingIdSchema,
+    place: AppPlaceSchema,
+    source: AppSourceIdSchema,
+    build: AppBuildSchema,
+});
+export type AppInstall = z.infer<typeof AppInstallSchema>;
+
+export const AppInstallFileSchema = z.object({
+    place: AppPlaceSchema,
+    // A file already in the workspace (uploaded through the view), relative to the workspace root.
+    path: z
+        .string()
+        .min(1)
+        .max(1000)
+        .refine((path) => !path.startsWith("/") && !path.split("/").includes(".."), "a path inside the workspace"),
+});
+export type AppInstallFile = z.infer<typeof AppInstallFileSchema>;
+
+export const AppKeyInputSchema = z.object({ key: AppKeySchema });
+export type AppKeyInput = z.infer<typeof AppKeyInputSchema>;
+
+export const AppOpenSchema = z.object({
+    key: AppKeySchema,
+    // The sandbox desktop or the owner's screen; absent: the screen when this sandbox may draw there, else the desktop.
+    // Ignored for a computer's app, which opens on that computer.
+    where: z.enum(["desktop", "screen"]).optional(),
+});
+export type AppOpen = z.infer<typeof AppOpenSchema>;
+
+export const AppOpenedSchema = z.object({
+    opens: AppOpensSchema,
+    // On the sandbox desktop: the id of its window (system.desktop windows) once one appeared, for the Browsers tab the
+    // editor opens on it. Absent when the window had not appeared by the time the open answered.
+    window: z.string().optional(),
+});
+export type AppOpened = z.infer<typeof AppOpenedSchema>;
+
+export const AppJobInputSchema = z.object({ id: AppJobIdSchema, source: AppSourceIdSchema });
+export type AppJobInput = z.infer<typeof AppJobInputSchema>;
+
+export const AppLiftInputSchema = z.object({ source: AppSourceIdSchema, place: AppPlaceSchema, lift: AppLiftSchema });
+export type AppLiftInput = z.infer<typeof AppLiftInputSchema>;
+
+// What a lift started: a proposal or a capability request waiting on the owner's card, by its need id.
+export const AppLiftedSchema = z.object({ need: z.string().optional() });
+export type AppLifted = z.infer<typeof AppLiftedSchema>;
+
+// Start an agent on a failed job, or on an installed app whose last open failed.
+export const AppFixInputSchema = z.union([z.object({ job: AppJobInputSchema }), z.object({ key: AppKeySchema })]);
+export type AppFixInput = z.infer<typeof AppFixInputSchema>;
+
+export const AppFixStartedSchema = z.object({ conversation: z.string().min(1) });
+export type AppFixStarted = z.infer<typeof AppFixStartedSchema>;
+
+// --- The extension door ---
+
+// One operation an extension's backend serves for its `appSources` declaration (`api.apps.serve`), as the daemon calls
+// it through the backend host's `POST /apps/<installId>` door, the op named in the body. Both ends parse with these.
+export const ExtensionAppsOpSchema = z.enum(["state", "install", "installFile", "open", "remove", "cancel", "lift", "fix"]);
+export type ExtensionAppsOp = z.infer<typeof ExtensionAppsOpSchema>;
+
+export const ExtensionAppsRequestSchema = z.discriminatedUnion("op", [
+    z.object({ op: z.literal("state"), places: z.array(AppPlaceInfoSchema) }),
+    z.object({ op: z.literal("install"), input: AppInstallSchema }),
+    z.object({ op: z.literal("installFile"), input: AppInstallFileSchema }),
+    z.object({ op: z.literal("open"), input: AppOpenSchema }),
+    z.object({ op: z.literal("remove"), input: AppKeyInputSchema }),
+    z.object({ op: z.literal("cancel"), input: AppJobInputSchema }),
+    z.object({ op: z.literal("lift"), input: AppLiftInputSchema }),
+    z.object({ op: z.literal("fix"), input: AppFixInputSchema }),
+]);
+export type ExtensionAppsRequest = z.infer<typeof ExtensionAppsRequestSchema>;
+
+// Each op's answer; a refusal is `{ error }` in the owner's words, which the route returns as its error.
+export const ExtensionAppsAnswerSchema = z.union([
+    z.object({ state: AppSourceAnswerSchema }),
+    z.object({ job: AppJobSchema }),
+    z.object({ opened: AppOpenedSchema }),
+    z.object({ lifted: AppLiftedSchema }),
+    z.object({ fix: AppFixStartedSchema }),
+    z.object({ ok: z.literal(true) }),
+    z.object({ error: z.string().min(1).max(500) }),
+]);
+export type ExtensionAppsAnswer = z.infer<typeof ExtensionAppsAnswerSchema>;
+export type ExtensionAppsAnswerIn = z.input<typeof ExtensionAppsAnswerSchema>;

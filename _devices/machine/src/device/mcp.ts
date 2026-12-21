@@ -21,7 +21,7 @@ import { audit } from "./audit.js";
 import { assertScope, ScopeError } from "./policy.js";
 import { assertDesktop } from "./session.js";
 import { describeText } from "./tools/describe.js";
-import { DEFAULT_LOG_LINES as DEFAULT_DEVICE_LOG_LINES, deviceLogs, MAX_LOG_LINES as MAX_DEVICE_LOG_LINES } from "./tools/logs/logs.js";
+import { deviceLogsTool } from "./tools/logs/logs-tool.js";
 import { editTextFile, listDirectory, readTextFile, trashFile, writeTextFile } from "./tools/files.js";
 import { focusWindow, listWindows, openTarget, readClipboard, writeClipboard } from "./tools/apps.js";
 import { browserTools } from "./tools/browser/tools.js";
@@ -58,6 +58,7 @@ import { DEFAULT_TIMEOUT_MS, describeResult, MAX_TIMEOUT_MS, runCommand } from "
 import { stackTools } from "./tools/stacks/stack-tools.js";
 import { auditDetail } from "./audit-detail.js";
 import { ciRunnerTools } from "./tools/ci-runners/ci-runners.js";
+import { appTools } from "./tools/native-apps/app-tools.js";
 import { appStop, DEFAULT_LOG_LINES as DEFAULT_APP_LOG_LINES, MAX_LOG_LINES as MAX_APP_LOG_LINES, startApp } from "./tools/programs/programs.js";
 import { appStartInput } from "./tools/programs/launch.js";
 import { appLogsAfterWait, appStatusAfterWait, DEFAULT_APP_WAIT_MS, MAX_APP_WAIT_MS } from "./tools/programs/app-wait-tools.js";
@@ -730,25 +731,7 @@ const TOOLS: readonly McpTool<DeviceScopes>[] = [
         }),
         run: async ({ slug, command, args }, scopes) => textResult(await inspectSandbox(slug, command, args, scopes)),
     }),
-    tool({
-        name: "device_logs",
-        description:
-            "This device's own records, read by name: with no name, the list of them with size and time (this agent's machine.log and machine.log.1, machine-update.log, audit.jsonl of every tool call, and ic's per-run logs under ~/.intentic/logs, newest first); with a name, its tail. The place to look for why the agent restarted (the watchdog, an update, a sleep), what the keeper did to a sandbox, or why an ic connect, recreate or update failed, instead of guessing paths with run_command or read_file. Read-only. Requires 'Run commands' or 'Manage sandboxes on this device'.",
-        effect: "read",
-        input: z.object({
-            name: required.optional().describe('A name from the list, e.g. "machine.log", "audit.jsonl" or "ic/recreate-dev-20261011-0912.log". Omit for the list.'),
-            lines: z
-                .int()
-                .positive()
-                .max(MAX_DEVICE_LOG_LINES)
-                .default(DEFAULT_DEVICE_LOG_LINES)
-                .describe(`How many lines from the end. Default ${DEFAULT_DEVICE_LOG_LINES}, maximum ${MAX_DEVICE_LOG_LINES}; only the file's last MB is read.`),
-            grep: required.optional().describe("Only lines matching this regular expression (case-insensitive)."),
-            tool: required.optional().describe("audit.jsonl only: the calls of this one tool."),
-            failedOnly: z.boolean().optional().describe("audit.jsonl only: the calls that failed or were refused."),
-        }),
-        run: async ({ name, lines, grep, tool: only, failedOnly }, scopes) => textResult(await deviceLogs(name, { lines, grep, tool: only, failedOnly }, scopes)),
-    }),
+    deviceLogsTool(),
     tool({
         name: "diagnose_sandbox",
         description:
@@ -762,6 +745,8 @@ const TOOLS: readonly McpTool<DeviceScopes>[] = [
     ...stackTools(callerSandbox),
     // The self-hosted CI runners here, for the Pipelines view (tools/ci-runners/ci-runners.ts); off Linux each says so.
     ...ciRunnerTools(),
+    // The programs with a window here, for the Apps view's dock and Get apps (tools/native-apps/app-tools.ts).
+    ...appTools(),
     // os_status, os_update, os_rollback, os_reboot and os_channel, on Intentic OS only (tools/os/os.ts).
     ...osTools(),
     // Its network, sound, screens, keyboard and drives, on Intentic OS only (tools/os/settings.ts).

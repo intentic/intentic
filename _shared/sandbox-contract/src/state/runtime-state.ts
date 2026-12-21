@@ -148,6 +148,8 @@ const RUNTIME_DOMAINS = [
     // A rebuild or a checkout's swap waiting for the agents to go idle moved on (hosts/idle/): handed to the device, let
     // through, failed, withdrawn. /environment carries it; the agents it still waits on ride the roster's own frames.
     { domain: "environment", invalidates: [["environment"]] },
+    // An app installed, removed, started or stopped, or an install moving (native-apps): the Apps view's docks and Get apps.
+    { domain: "apps", invalidates: [["native-apps"]] },
 
     // Long work a client started moved (schemas/undertakings.ts): claimed, reported, settled, or abandoned by a claimant
     // that stopped renewing. No cached read: the editor's operations ledger follows each record it shows on this frame,

@@ -42,6 +42,10 @@ export const ORG_SECTION_ROUTES = {
     environment: {
         changes: [
             "POST /environment/approve",
+            // An Install press in the Apps view approves the environment change itself (native-apps).
+            "nativeApps.install",
+            "nativeApps.installFile",
+            "nativeApps.remove",
             "POST /environment/runtime-install",
             "POST /environment/remove",
             "POST /engines/channel",

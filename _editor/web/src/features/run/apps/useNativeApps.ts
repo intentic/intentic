@@ -1,0 +1,207 @@
+import { STATE_DIR } from "@intentic/constants";
+import {
+    type AppFit,
+    type AppJob,
+    type AppLifted,
+    type AppPlace,
+    type AppPlaceInfo,
+    type AppsState,
+    deviceOfPlace,
+    type InstalledApp,
+} from "@intentic/sandbox-contract/schemas/native-apps";
+import type { NoticeModel } from "@intentic/ui/async";
+import { t } from "@intentic/ui/i18n";
+import { useQueryClient } from "@tanstack/vue-query";
+import { computed, type ComputedRef, type InjectionKey, type Ref } from "vue";
+import type { Router } from "vue-router";
+import { sandboxRawUpload } from "../../../client/sandbox/sandboxRawUpload";
+import type { SandboxRpc } from "../../../client/sandbox/sandboxRpc";
+import { useSandboxScope } from "../../../client/sandbox/scope/useSandboxScope";
+import { useSandboxQuery } from "../../../client/sandbox/useSandboxQuery";
+import { rpcPrefix } from "../../../lib/queryKeys";
+import { uuid } from "../../../lib/uuid";
+import { startAgent } from "../../../models/fleet/agentActions";
+import { openById } from "../../../models/fleet/useAgents-actions";
+import { screenRoute } from "../../../models/sandbox/devices/deviceLinks";
+import { openScreenBeside } from "../../../models/sandbox/devices/remote/screenPlaces";
+import { openBrowsersBeside } from "../../../workbench/browsers/browsersSurface";
+import { useOperations } from "../../../workbench/operations/operations";
+
+/* THE APPS VIEW'S PROGRAMS WITH A WINDOW: the one read (GET /apps, kept fresh by the daemon's `apps` push, which
+   PUSHED_READS files under `native-apps`) and every press the docks and Get apps make. The presses live in the
+   operations ledger, not the view, so leaving mid-press leaves it pressed; each is quiet, since its end shows itself
+   where it was pressed (the dock, the place's row), and a refusal is said once at the top of the view. */
+
+export function useNativeApps(active: Ref<boolean>) {
+    const scope = useSandboxScope();
+    // compat(daemon<1.467.0): GET /apps (nativeApps.state). A daemon from before native apps has none: the view then
+    // simply has no docks and no Get apps.
+    const available = computed(() => scope.supportsRoute(`nativeApps.state`));
+    const { query, error } = useSandboxQuery({ ...scope.query(`nativeApps.state`), enabled: computed(() => active.value && available.value) }, scope.at);
+    return { state: computed(() => query.data.value), error, available };
+}
+
+// The read as the view made it, for its lanes' docks; undefined while unread or where the daemon has none.
+export const APPS_STATE: InjectionKey<ComputedRef<AppsState | undefined>> = Symbol(`run.apps.state`);
+
+// Where the ledger keeps the presses: the workspace's, under one scope, so the view's one failure line reads them all.
+const PRESSES = `workspace/native-apps`;
+
+// The press under a subject, for a row or an icon to know it is the one going.
+export const pressKey = {
+    open: (app: InstalledApp): string => `open/${app.key}`,
+    install: (fit: AppFit): string => `install/${fit.listing}@${fit.place}`,
+    remove: (app: InstalledApp): string => `remove/${app.key}`,
+    cancel: (job: AppJob): string => `cancel/${job.source}/${job.id}`,
+    lift: (fit: AppFit): string => `${LIFTS}/${liftSub(fit)}`,
+    fix: (subject: string): string => `fix/${subject}`,
+    file: (place: AppPlace): string => `file@${place}`,
+};
+
+// Lifts keep their answer (the need it waits on), so they are a family of their own under the same scope.
+const LIFTS = `lift`;
+const liftSub = (fit: AppFit): string => `${fit.source}@${fit.place}`;
+
+// A file handed to "Install from a file…" lands in the workspace first, in a folder of its own, as a chat attachment does.
+const uploadPath = (file: File): string => `${STATE_DIR}/records/artifacts/installers/${uuid()}/${file.name}`;
+
+// An agent asked to do what a press could not: started with what the view knows, in the conversation it opens.
+const ask = (prompt: string): void => void startAgent(prompt);
+
+// One press: the key its button waits under, its words while it goes and if it fails, and the calls it makes.
+type Press = (key: string, what: string, failed: string, task: () => Promise<void>) => void;
+
+// The presses that hand a person's step to an agent or take them to it: a failed install, an app that will not open, an
+// installer's question, something the catalog does not have.
+const agentPresses = (router: Router, rpc: SandboxRpc, press: Press) => ({
+    // An agent on a failed install: the source's own (with its log) where it offers one, else one told the error.
+    fixJob: (job: AppJob, place: AppPlaceInfo): void => {
+        if (!job.fixable) {
+            ask(t(`run.apps.fixPrompt`, { name: job.name, place: place.label, error: job.error ?? `` }));
+            return;
+        }
+        press(pressKey.fix(`${job.source}/${job.id}`), t(`run.apps.askingFix`, { name: job.name }), t(`run.apps.couldntAskFix`, { name: job.name }), async () => {
+            const { conversation } = await rpc.nativeApps.fix({ job: { id: job.id, source: job.source } });
+            openById(conversation);
+        });
+    },
+    // An agent on an installed app whose last open failed.
+    fixApp: (app: InstalledApp): void =>
+        press(pressKey.fix(app.key), t(`run.apps.askingFix`, { name: app.name }), t(`run.apps.couldntAskFix`, { name: app.name }), async () => {
+            const { conversation } = await rpc.nativeApps.fix({ key: app.key });
+            openById(conversation);
+        }),
+    // The window an installer asks its question in: on the sandbox's desktop a Browsers tab of that window, on a
+    // computer that computer's screen.
+    answer: (job: AppJob): void => {
+        const device = deviceOfPlace(job.place);
+        if (device === undefined) {
+            openBrowsersBeside(router, job.window === undefined ? { kind: `desktop` } : { kind: `app`, id: job.window });
+            return;
+        }
+        if (!openScreenBeside({ machine: device, device, name: device })) {
+            void router.push(screenRoute(device, device));
+        }
+    },
+    // Told where the question is: a computer's own words for it, or the sandbox desktop's window by its id.
+    answerByAgent: (job: AppJob, place: AppPlaceInfo): void => {
+        const window =
+            job.window === undefined
+                ? t(`run.apps.itsWindow`)
+                : deviceOfPlace(job.place) === undefined
+                  ? t(`run.apps.desktopWindow`, { id: job.window })
+                  : job.window;
+        ask(t(`run.apps.answerPrompt`, { name: job.name, place: place.label, window, step: job.detail ?? `` }));
+    },
+    // Nothing in the catalog by that name: an agent finds and installs it.
+    askInstall: (name: string, place: AppPlaceInfo): void => ask(t(`run.apps.installPrompt`, { name, place: place.label })),
+});
+
+export function useAppPresses(router: Router) {
+    const scope = useSandboxScope();
+    const presses = useOperations(PRESSES);
+    const lifts = useOperations<AppLifted>(`${PRESSES}/${LIFTS}`);
+    const queryClient = useQueryClient();
+    // The daemon pushes every move of an install; this is only so the press's own answer is drawn without waiting for it.
+    const reread = (): Promise<void> => queryClient.invalidateQueries({ queryKey: rpcPrefix(`nativeApps.state`) });
+
+    const press: Press = (key, what, failed, task) => {
+        void presses.run(key, {
+            what,
+            failed,
+            quiet: true,
+            task: async () => {
+                await task();
+                await reread();
+            },
+        });
+    };
+
+    return {
+        // Whether the press under this subject is going, so only its own button waits.
+        pending: (key: string): boolean => presses.at(key)?.state === `running`,
+        // The newest press that failed and has not been put away: the view's one line about them.
+        failure: computed((): { readonly notice: NoticeModel; readonly dismiss: () => void } | undefined => {
+            const newest = presses.all.value.at(-1);
+            if (newest?.state !== `failed` || newest.failure === undefined) {
+                return undefined;
+            }
+            const sub = newest.key.slice(newest.key.indexOf(`${PRESSES}/`) + PRESSES.length + 1);
+            return { notice: newest.failure, dismiss: () => presses.dismiss(sub) };
+        }),
+        // What a lift answered, for the strip to say what waits on the owner now.
+        lifted: (fit: AppFit): AppLifted | undefined => {
+            const run = lifts.at(liftSub(fit));
+            return run?.state === `done` ? run.value : undefined;
+        },
+
+        // Starts an installed app; one on the sandbox's desktop opens as a Browsers tab, on its window once it has one.
+        open: (app: InstalledApp): void =>
+            press(pressKey.open(app), t(`run.apps.opening`, { name: app.name }), t(`run.apps.couldntOpen`, { name: app.name }), async () => {
+                const opened = await scope.rpc.nativeApps.open({ key: app.key });
+                if (opened.opens === `browsers`) {
+                    openBrowsersBeside(router, opened.window === undefined ? { kind: `desktop` } : { kind: `app`, id: opened.window });
+                }
+            }),
+        install: (fit: AppFit, name: string): void =>
+            press(pressKey.install(fit), t(`run.apps.installing`, { name }), t(`run.apps.couldntInstall`, { name }), async () => {
+                await scope.rpc.nativeApps.install({ listing: fit.listing, place: fit.place, source: fit.source, build: fit.build });
+            }),
+        remove: (app: InstalledApp): void =>
+            press(pressKey.remove(app), t(`run.apps.removing`, { name: app.name }), t(`run.apps.couldntRemove`, { name: app.name }), async () => {
+                await scope.rpc.nativeApps.remove({ key: app.key });
+            }),
+        cancel: (job: AppJob): void =>
+            press(pressKey.cancel(job), t(`run.apps.cancelling`, { name: job.name }), t(`run.apps.couldntCancel`, { name: job.name }), async () => {
+                await scope.rpc.nativeApps.cancel({ id: job.id, source: job.source });
+            }),
+        // The one step that lets a blocked build run here: answered with the need it now waits on, which the row names.
+        lift: (fit: AppFit): void => {
+            const lift = fit.lift;
+            if (lift === undefined) {
+                return;
+            }
+            void lifts.run(liftSub(fit), {
+                what: t(`run.apps.lifting`),
+                failed: t(`run.apps.couldntLift`),
+                quiet: true,
+                task: async () => {
+                    const lifted = await scope.rpc.nativeApps.lift({ source: fit.source, place: fit.place, lift });
+                    await reread();
+                    return lifted;
+                },
+            });
+        },
+        ...agentPresses(router, scope.rpc, press),
+        // An installer or package from this computer: into the workspace, then to whichever source takes its kind.
+        installFile: (file: File, place: AppPlace): void =>
+            press(pressKey.file(place), t(`run.apps.installingFile`, { name: file.name }), t(`run.apps.couldntInstallFile`, { name: file.name }), async () => {
+                const path = uploadPath(file);
+                await sandboxRawUpload(`POST /workspace/upload`, file, { query: { path }, at: scope.at() });
+                await scope.rpc.nativeApps.installFile({ place, path });
+            }),
+    };
+}
+
+export type AppPresses = ReturnType<typeof useAppPresses>;
+export const APP_PRESSES: InjectionKey<AppPresses> = Symbol(`run.apps.presses`);

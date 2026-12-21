@@ -77,6 +77,9 @@ const PUSHED_READS: Readonly<Record<string, readonly ProcedureName[]>> = {
     "local-model-fit": [`endpoints.localModelFit`],
     "loop-designs": [`loops.designs`],
     manifests: [`system.manifestProblems`],
+    // A program with a window installed, removed, started or stopped, or its install moving (the `apps` domain): the
+    // Apps view's docks, Get apps and an app's page.
+    "native-apps": [`nativeApps.state`],
     // What agents wait on people for: the chat's need cards, the conversation strip, the board and the inbox share it.
     needs: [`needs.list`, `needs.grants`],
     panels: [`panels.list`],

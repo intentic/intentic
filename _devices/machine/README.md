@@ -163,6 +163,22 @@ flowchart LR
   the computer's runners already run, checks it against the SHA-256 its release notes publish, and runs `config.sh` and
   `svc.sh` as the runner's account. The registration token the sandbox minted is redacted from the audit log and from
   every error. `ci_runner_remove` is destructive: it unregisters the runner and moves its folder into the service's trash.
+- (2026-12-21) **Apps** ([`tools/native-apps/`](src/device/tools/native-apps/app-tools.ts), contract
+  `schemas/device-apps.ts`, advertised as `apps` on Windows, Linux and macOS): the programs with a window on this
+  computer, for the sandbox's Apps view (its dock of this computer and Get apps). `installed_apps` lists them as a
+  launcher would: the Start menu's shortcuts matched to the registry's Uninstall entries and winget's list on Windows,
+  the freedesktop desktop entries on Linux (by the same rules as the sandbox's own `desktop/desktop-entries.ts`, which
+  this package cannot import), the bundles in the Applications folders on macOS (untested on a Mac). Each comes with a
+  small icon, whether it runs, and its package where known. `launch_app` opens one on this screen; `install_app` and
+  `uninstall_app` start a job (`app-jobs.ts`, one at a time, followed with `app_job`, stopped with `cancel_app_job`)
+  that runs the computer's own manager (`managers.ts`): winget for this user first, and for every user only when the
+  package has no per-user installer, which shows Windows' administrator prompt here; Flatpak from Flathub for this
+  user; apt only through root that asks nothing (root, passwordless sudo) or through pkexec's password prompt on the
+  screen, never a hidden sudo prompt, and a removal apt would widen to other packages is refused; Homebrew casks.
+  A job waiting on a prompt says so (`waiting`), and the sandbox tells the owner to look at this screen. What an
+  install made, and from which package and catalog listing, is remembered in `~/.intentic/machine/apps.json`
+  (`app-ledger.ts`), since a Start menu shortcut does not say which winget package put it there. Reading needs "Run
+  programs this sandbox sends" or "Run commands"; everything else needs the first and someone signed in.
 - What the agent has been shown of the screen is kept for the process's life
   ([`tools/view.ts`](src/device/tools/view.ts)): each screenshot is a frame with an id, shrunk to what a model reads
   whole, and a coordinate is read in the newest frame and mapped back to desktop pixels, so one naming an older frame
@@ -1966,6 +1982,7 @@ person who runs it alone, and either way it never downloads anything.
 - [src/release/release-verify.ts](src/release/release-verify.ts) — a downloaded release binary checked against the release's signed `SHA256SUMS`.
 - [src/device/egress/set-egress.ts](src/device/egress/set-egress.ts) — the `set-egress` op: a tightening as it comes, a loosening under the owner's passkey (`proof.ts`), checked against the pins in `pins.ts`; `follower.ts` keeps `ic sandbox egress --follow` running, `trust-command.ts` is `intentic-machine egress trust`.
 - [src/ci-fleet/fleet-service.ts](src/ci-fleet/fleet-service.ts) — the root CI fleet service and its socket; `discover.ts` reads the runners, `units.ts` drives them, `register.ts` adds and removes them, `fleet-install.ts` sets the service up, and `keeper/`, `janitor/`, `prune/`, `slots/` and `memory/` are its rounds.
+- [src/device/tools/native-apps/native-apps.ts](src/device/tools/native-apps/native-apps.ts) — the apps on this computer and the installs and removals of them: each platform's reading in `windows-apps.ts`, `linux-apps.ts` and `macos-apps.ts`, the package managers in `managers.ts`, the jobs in `app-jobs.ts`.
 - [src/keyring/commands.ts](src/keyring/commands.ts) — `intentic-machine keyring …`; `service.ts` installs, starts, upgrades and removes intentic-keyring, `relay.ts` carries the sandbox's `keyring*` calls to its pipe.
 
 ## Commands

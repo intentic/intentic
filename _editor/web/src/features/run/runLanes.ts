@@ -88,6 +88,9 @@ export interface RunLaneInput {
     // Whether the view shows a repository's runs now (the open project); undefined is a program no repository is known
     // for. Narrowed to one repository after (narrowLanes), so the picker can count every repository's runs.
     readonly inScope: (repo: string | undefined) => boolean;
+    // The places with programs installed (apps/nativeApps.ts), by lane: SANDBOX or a computer's id. Each is a lane, for
+    // its dock, even when nothing a repository declares runs there.
+    readonly docked?: ReadonlySet<string> | undefined;
 }
 
 interface Declared {
@@ -206,13 +209,17 @@ export const runLanesOf = (input: RunLaneInput): RunLane[] => {
     );
     const computers = input.devices
         .map((device) => computerLane(device, scoped, every, input))
-        // A computer is a lane while something in scope can run on one, or while it runs something of the scope's. One that
-        // cannot take a run is a lane only while a target waits for it by name: its card, not this view, is where it is
-        // set up.
-        .filter((lane) => lane.active.length > 0 || (lane.block === undefined ? lane.runnable.length > 0 : lane.idle.length > 0))
+        // A computer is a lane while something in scope can run on one, or while it runs something of the scope's, or while
+        // programs are installed on it (its dock). One that cannot take a run is otherwise a lane only while a target
+        // waits for it by name: its card, not this view, is where it is set up.
+        .filter(
+            (lane) =>
+                lane.active.length > 0 || (lane.block === undefined ? lane.runnable.length > 0 : lane.idle.length > 0) || input.docked?.has(lane.place) === true,
+        )
         // Those that can take a run first, then those refusing until a switch is turned, then those asleep; by name within.
         .toSorted((left, right) => READINESS[left.block ?? `ready`] - READINESS[right.block ?? `ready`] || left.place.localeCompare(right.place));
-    return [...(sandbox.active.length + sandbox.idle.length > 0 ? [sandbox] : []), ...computers];
+    const sandboxShown = sandbox.active.length + sandbox.idle.length > 0 || input.docked?.has(SANDBOX) === true;
+    return [...(sandboxShown ? [sandbox] : []), ...computers];
 };
 
 const up = (item: RunItem): boolean => item.state === `running` || item.state === `unknown`;

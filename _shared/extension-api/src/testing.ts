@@ -50,6 +50,8 @@ import {
     signIdentity,
 } from "@intentic/sandbox-contract/s2s";
 import type { SandboxIdentity } from "@intentic/sandbox-contract/schemas/s2s";
+import type { ExtensionAppsAnswer, ExtensionAppsRequest } from "@intentic/sandbox-contract/schemas/native-apps";
+import { answerAppsRequest } from "./apps.js";
 import { activateServerModule, createServerApi, deactivateWithin, healthWithin } from "./runtime.js";
 import { type FakeSleep, fakeSleep } from "./sleep-fake.js";
 import type {
@@ -95,6 +97,7 @@ export interface FakeManifest {
         | {
               readonly listener?: { readonly provider: string } | undefined;
               readonly watchKinds?: readonly { readonly id: string }[] | undefined;
+              readonly appSources?: { readonly label: string } | undefined;
               readonly publicRoutes?: readonly Pick<PublicRouteContribution, "path" | "methods" | "automation" | "wakes">[] | undefined;
           }
         | undefined;
@@ -223,6 +226,10 @@ export interface FakeExtension {
     // host's door; the rest of the check is filled in. Rejects when nothing serves the kind, which the daemon says on the
     // automation's run as a check that could not run.
     check(kind: string, check?: Partial<Omit<WatchCheck, "kind">>, signal?: AbortSignal): Promise<WatchCheckAnswer>;
+    // (2026-12-21) A request of the Apps view handed to the app source it serves (`api.apps.serve`), as the daemon hands it
+    // through the host's door, and its answer as the daemon reads it: `{ error }` for a refusal or a throw. Rejects when
+    // the backend serves no apps.
+    apps(request: ExtensionAppsRequest, signal?: AbortSignal): Promise<ExtensionAppsAnswer>;
     // The owner changing its settings: stored, and told to the extension over its event stream as the daemon would.
     setSettings(values: ExtensionSettingValues): void;
     // A frame on its event stream, as the daemon sends it (`files`, `refs`, `repos`, `settings`, and `run`, `activity`,
@@ -695,6 +702,7 @@ export const fakeExtensionApi = async (options: FakeExtensionOptions): Promise<F
         fetch: daemon,
         declared,
         watchKinds: (options.manifest.contributes?.watchKinds ?? []).map((kind) => kind.id),
+        appSource: options.manifest.contributes?.appSources !== undefined,
     });
     let activation: ServerActivation = {};
 
@@ -798,6 +806,13 @@ export const fakeExtensionApi = async (options: FakeExtensionOptions): Promise<F
                 throw new Error(`"${id}" serves no "${kind}" watch kind`);
             }
             return handler({ kind, params: check.params ?? {}, last: check.last, reach: check.reach ?? {}, automationId: check.automationId }, { signal });
+        },
+        apps: async (request, signal = new AbortController().signal) => {
+            const handlers = slots.appsHandlers();
+            if (handlers === undefined) {
+                throw new Error(`"${id}" serves no apps`);
+            }
+            return answerAppsRequest(handlers, request, signal);
         },
         setSettings: (values) => {
             const keys = changedKeys(settings, values);

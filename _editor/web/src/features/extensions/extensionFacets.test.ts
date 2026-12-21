@@ -31,6 +31,12 @@ describe(`facetsOf`, () => {
         expect(facet).toEqual({ kind: `commands`, label: `command`, names: [`Generate documentation`], surface: true });
     });
 
+    it(`says an app source shows up in Apps, by what the catalog calls it`, () => {
+        // Passed through a variable: a manifest package from before the appSources point does not type the key.
+        const contributes = { commands: [], appSources: { label: `Windows apps`, files: [`.exe`] } };
+        expect(facetsOf(manifest(contributes))).toEqual([{ kind: `appSources`, label: `programs in Apps`, names: [`Windows apps`], surface: true }]);
+    });
+
     it(`keeps wiring out of the one-line strip but not out of the record`, () => {
         const [facet] = facetsOf(manifest({ files: [{ path: `${STATE_DIR}/config/docs/`, invalidates: [`documentation`] }] }));
         expect(facet).toMatchObject({ kind: `files`, names: [`.intentic/config/docs/`], surface: false });

@@ -39,6 +39,9 @@ export interface BackendHostExtension {
     readonly declared: ExtensionDeclaredReach;
     // (2026-11-26) The ids of the watch kinds its manifest declares (`contributes.watchKinds`): the checks it may serve.
     readonly watchKinds: readonly string[];
+    // (2026-12-21) Whether its manifest declares an app source (`contributes.appSources`): whether it may serve the Apps
+    // view (`api.apps.serve`). Absent: it does not.
+    readonly appSource?: boolean | undefined;
 }
 
 export interface BackendDeviceConfig {

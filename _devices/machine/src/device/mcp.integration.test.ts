@@ -65,6 +65,7 @@ test("the tools marked as carrying a program are exactly the contract's table", 
         ["android_install", "installs an APK the owner's phone asks to confirm"],
         ["remove_sandbox", "names a sandbox slug and goes to ic; its own switch and the daemon's restart gate decide"],
         ["ci_runner_remove", "names a runner the fleet service found here; it runs the runner's own svc.sh and config.sh, nothing sent"],
+        ["uninstall_app", "names an app installed here; its package manager or its own registered uninstaller removes it, nothing sent"],
     ]);
     const destructive = response.result.tools.filter((tool) => tool.annotations.destructiveHint).map((tool) => tool.name);
     expect(destructive.filter((name) => !carried.includes(name) && !carryNone.has(name))).toEqual([]);
@@ -150,6 +151,12 @@ test("tools/list is the machine's whole surface, and there is no delete", async 
         "ci_runner_logs",
         "ci_runner_register",
         "ci_runner_remove",
+        "installed_apps",
+        "app_job",
+        "launch_app",
+        "install_app",
+        "uninstall_app",
+        "cancel_app_job",
     ]);
     expect(names).not.toContain("delete_file");
     // remove_sandbox is the one exception to "there is no delete", and is not a file tool: it deletes a sandbox
@@ -364,6 +371,8 @@ test("every tool says what a call can do to the device", async () => {
         "host_stats",
         "ci_runners",
         "ci_runner_logs",
+        "installed_apps",
+        "app_job",
     ]);
     expect(tools.filter((entry) => entry.annotations.destructiveHint).map((entry) => entry.name)).toEqual([
         "run_command",
@@ -385,6 +394,7 @@ test("every tool says what a call can do to the device", async () => {
         "app_start",
         "remove_sandbox",
         "ci_runner_remove",
+        "uninstall_app",
     ]);
 });
 

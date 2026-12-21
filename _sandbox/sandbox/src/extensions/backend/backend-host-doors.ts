@@ -1,5 +1,6 @@
 import { errorMessage } from "@intentic/base/errors";
-import type { ApprovedActionOutcome, ServerApiSlots } from "@intentic/extension-api/runtime";
+import { ExtensionAppsRequestSchema } from "@intentic/sandbox-contract/schemas/native-apps";
+import { type ApprovedActionOutcome, answerAppsRequest, type ServerApiSlots } from "@intentic/extension-api/runtime";
 import { approvalIn } from "./backend-approvals.js";
 import { watchAnswerBody, watchCheckIn } from "./backend-checks.js";
 import { extensionFireIn } from "./backend-fires.js";
@@ -110,7 +111,27 @@ const answerCheck: Door = async (slots, id, request) => {
     }
 };
 
-const DOORS = { tools: answerTools, approvals: answerApproval, fires: answerFire, checks: answerCheck } as const satisfies Record<string, Door>;
+// POST /apps/<id> (2026-12-21): one request of the Apps view for the app source the extension serves (`api.apps.serve`),
+// reached only from the daemon's native apps (native-apps/sources/extension-sources.ts). 404 means it serves none (not
+// yet, or not at all); a refusal, a throw or an answer that is not one is a 200 `{ error }` in the owner's words, which
+// the daemon says as the press refused.
+const answerApps: Door = async (slots, id, request) => {
+    // allow(silent-catch): a body that is not JSON is no request, which is answered as the 400 just below
+    const body: unknown = await request.json().catch(() => undefined);
+    // The daemon's side (native-apps/sources/extension-sources.ts) sends and reads with the same contract schemas.
+    const asked = ExtensionAppsRequestSchema.safeParse(body).data;
+    if (asked === undefined) {
+        return json({ error: "an apps request carries { op, ... } as ExtensionAppsRequest says" }, 400);
+    }
+    const handlers = slots?.appsHandlers();
+    if (handlers === undefined) {
+        return json({ error: `the "${id}" backend serves no apps` }, 404);
+    }
+    const answer = await answerAppsRequest(handlers, asked, request.signal);
+    return new Response(JSON.stringify(answer), { status: 200, headers: { "content-type": "application/json" } });
+};
+
+const DOORS = { tools: answerTools, approvals: answerApproval, fires: answerFire, checks: answerCheck, apps: answerApps } as const satisfies Record<string, Door>;
 const isDoor = (name: string): name is keyof typeof DOORS => Object.hasOwn(DOORS, name);
 
 /**
@@ -122,7 +143,7 @@ export const answerHostDoor = (
     pathname: string,
     loadedOr: (id: string) => { readonly slots?: ServerApiSlots | undefined } | Response,
 ): Promise<Response> | undefined => {
-    const [, name = "", encoded = ""] = /^\/(tools|approvals|fires|checks)\/([^/]+)$/.exec(pathname) ?? [];
+    const [, name = "", encoded = ""] = /^\/(tools|approvals|fires|checks|apps)\/([^/]+)$/.exec(pathname) ?? [];
     if (request.method !== "POST" || !isDoor(name)) {
         return undefined;
     }

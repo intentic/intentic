@@ -49,6 +49,8 @@ export const EXTENSION_WIRE = [
     "@intentic/sandbox-contract/schemas/git/git-history",
     "@intentic/sandbox-contract/schemas/history",
     "@intentic/sandbox-contract/schemas/keyring",
+    // (2026-12-21, 2.88.0) What an app source answers the Apps view and is asked (`api.apps.serve`).
+    "@intentic/sandbox-contract/schemas/native-apps",
     "@intentic/sandbox-contract/schemas/ports",
     "@intentic/sandbox-contract/schemas/public",
     "@intentic/sandbox-contract/schemas/revisions",

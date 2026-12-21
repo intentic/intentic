@@ -1,0 +1,140 @@
+<!-- GET APPS, in the lanes' place: every program a source offers, on shelves by kind, each tile answering for one place
+     (the sandbox or a computer, picked under "For") how it would run there or why it cannot. A search that finds nothing
+     offers what is left: an agent to find and install it, or an installer from this computer. A source that could not
+     answer is one quiet line; the rest of the catalog stands. -->
+<script setup lang="ts">
+import type { AppCategory, AppPlaceInfo, AppsState } from "@intentic/sandbox-contract/schemas/native-apps";
+import { Button, EmptyState, Icon, SearchBar, Section, SegmentedControl } from "@intentic/ui";
+import { useT } from "@intentic/ui/i18n";
+import { computed, inject, ref } from "vue";
+import CatalogGrid from "../../../components/catalog/CatalogGrid.vue";
+import CatalogSkeleton from "../../../components/catalog/CatalogSkeleton.vue";
+import AppTile from "./AppTile.vue";
+import { APPS_ROUTE } from "./appsRoute";
+import { blockWords, OS_GLYPHS } from "./appWords";
+import { acceptedFiles, shelvesOf, tileAnswer } from "./nativeApps";
+import { APP_PRESSES, pressKey } from "./useNativeApps";
+
+const t = useT();
+
+const { state, place } = defineProps<{
+    /** Undefined while the catalog is read. */
+    state: AppsState | undefined;
+    /** The place the tiles answer for. */
+    place: AppPlaceInfo | undefined;
+}>();
+
+const apps = inject(APPS_ROUTE)!;
+const presses = inject(APP_PRESSES)!;
+
+const search = computed({ get: () => apps.search.value, set: (words: string) => (apps.search.value = words) });
+const shelves = computed(() => (state === undefined ? [] : shelvesOf(state.listings, search.value)));
+const nothingFound = computed(() => state !== undefined && shelves.value.length === 0 && search.value.trim() !== ``);
+const failed = computed(() => (state?.sources ?? []).filter((source) => source.problem !== undefined));
+
+// Each shelf's name, by its own literal key.
+const shelfName = (category: AppCategory): string => {
+    switch (category) {
+        case `chat`:
+            return t(`run.apps.shelfChat`);
+        case `office`:
+            return t(`run.apps.shelfOffice`);
+        case `design`:
+            return t(`run.apps.shelfDesign`);
+        case `media`:
+            return t(`run.apps.shelfMedia`);
+        case `tools`:
+            return t(`run.apps.shelfTools`);
+        case `games`:
+            return t(`run.apps.shelfGames`);
+        case `other`:
+            return t(`run.apps.shelfOther`);
+    }
+};
+
+// The places, each with its OS's glyph, since that decides which builds can run; one taking no press says why.
+const placeOptions = computed(() =>
+    (state?.places ?? []).map((info) => ({
+        value: info.place,
+        label: info.label,
+        icon: OS_GLYPHS[info.os],
+        title: info.block === undefined ? undefined : blockWords(info.block),
+    })),
+);
+const forPlace = computed({ get: () => place?.place ?? ``, set: (next: string) => apps.setFor(next) });
+
+/* ---- Not in the catalog ---------------------------------------------------------------------------------------- */
+
+const picker = ref<HTMLInputElement>();
+const accept = computed(() => acceptedFiles(state).join(`,`));
+const askAgent = (): void => {
+    if (place !== undefined) {
+        presses.askInstall(search.value.trim(), place);
+    }
+};
+const picked = (event: Event): void => {
+    const input = event.target instanceof HTMLInputElement ? event.target : undefined;
+    const file = input?.files?.[0];
+    if (file !== undefined && place !== undefined) {
+        presses.installFile(file, place.place);
+    }
+    // Cleared, so picking the same file again is a change again.
+    if (input !== undefined) {
+        input.value = ``;
+    }
+};
+</script>
+
+<template>
+    <div class="flex flex-col gap-6">
+        <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <SearchBar v-model="search" variant="field" clearable class="min-w-56 flex-1" :placeholder="t(`run.apps.find`)" :aria-label="t(`run.apps.find`)" />
+            <span v-if="placeOptions.length > 1" class="flex min-w-0 items-baseline gap-2">
+                <span class="text-xs text-muted">{{ t(`run.apps.for`) }}</span>
+                <SegmentedControl v-model="forPlace" wrap :options="placeOptions" :aria-label="t(`run.apps.forLabel`)" />
+            </span>
+        </div>
+
+        <p v-for="source in failed" :key="source.source" class="flex items-baseline gap-1.5 text-xs text-muted">
+            <Icon name="exclamation-triangle" class="text-warning" />
+            <span>{{ t(`run.apps.sourceFailed`, { source: source.label, problem: source.problem ?? `` }) }}</span>
+        </p>
+
+        <CatalogSkeleton v-if="state === undefined" />
+
+        <Section v-for="shelf in shelves" :key="shelf.category" :label="shelfName(shelf.category)">
+            <CatalogGrid>
+                <AppTile
+                    v-for="listing in shelf.listings"
+                    :key="listing.id"
+                    :listing="listing"
+                    :answer="tileAnswer(state!, listing, place!)"
+                    :place-os="place?.os ?? `linux`"
+                    @click="apps.openApp(listing.id)"
+                />
+            </CatalogGrid>
+        </Section>
+
+        <EmptyState
+            v-if="nothingFound"
+            size="page"
+            class="py-10"
+            :title="t(`run.apps.notInCatalog`, { name: search.trim() })"
+        >
+            <template #actions>
+                <Button tier="accent" size="small" :label="t(`run.apps.askAgentInstall`)" @click="askAgent">
+                    <template #icon><Icon name="sparkles" /></template>
+                </Button>
+                <Button
+                    v-if="accept !== ``"
+                    tier="boring"
+                    size="small"
+                    :label="t(`run.apps.installFromFile`)"
+                    :loading="place !== undefined && presses.pending(pressKey.file(place.place))"
+                    @click="picker?.click()"
+                />
+                <input ref="picker" type="file" class="hidden" :accept="accept" @change="picked" />
+            </template>
+        </EmptyState>
+    </div>
+</template>

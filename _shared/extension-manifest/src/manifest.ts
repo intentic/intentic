@@ -218,6 +218,13 @@ const servedChecks = (manifest: z.infer<typeof ManifestShape>, ctx: z.Refinement
     }
 };
 
+// (2026-12-21) An app source is answered by the backend: nothing else could serve the Apps view's read.
+const servedApps = (manifest: z.infer<typeof ManifestShape>, ctx: z.RefinementCtx): void => {
+    if (manifest.contributes?.appSources !== undefined && manifest.server === undefined) {
+        ctx.addIssue({ code: "custom", path: ["contributes", "appSources"], message: "an app source needs a `server` bundle to answer the Apps view" });
+    }
+};
+
 // One job per id within a manifest: a second declaration of an id would name the same stored choice twice.
 const declaredRoles = (manifest: z.infer<typeof ManifestShape>, ctx: z.RefinementCtx): void => {
     const ids = (manifest.contributes?.modelRoles ?? []).map((role) => role.id);
@@ -256,6 +263,7 @@ const servedTools = (manifest: z.infer<typeof ManifestShape>, ctx: z.RefinementC
         }
     }
     servedChecks(manifest, ctx);
+    servedApps(manifest, ctx);
     declaredRoles(manifest, ctx);
     servedPublicRoutes(manifest, ctx);
     if (tools === undefined) {
@@ -318,6 +326,8 @@ export type ExtensionManifest = z.infer<typeof ExtensionManifestSchema>;
 export const declaredOfBackend = (manifest: Pick<ExtensionManifest, "permissions" | "contributes">) => ({
     declared: declaredReachOf(manifest.permissions),
     watchKinds: (manifest.contributes?.watchKinds ?? []).map((kind) => kind.id),
+    // (2026-12-21) Whether it declares an app source (`contributes.appSources`): the only backend `api.apps.serve` takes.
+    appSource: manifest.contributes?.appSources !== undefined,
 });
 
 // The extension's identity everywhere (capability entries, /ext routes, settings namespaces); derived, never declared,

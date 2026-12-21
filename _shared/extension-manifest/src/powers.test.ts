@@ -156,6 +156,12 @@ const ROWS: readonly Row[] = [
         with: contributes({ watchKinds: [WATCH_KIND] }, SERVER),
         adds: ["watch-kind:pypi", 'its backend checks "PyPI package" watches for the sandbox\'s automations'],
     },
+    {
+        power: "app-source",
+        without: contributes({}, SERVER),
+        with: contributes({ appSources: { label: "Windows apps", files: [".exe"] } }, SERVER),
+        adds: ["app-source", 'its backend installs and opens "Windows apps" in the Apps view'],
+    },
     { power: "view:${id}", without: contributes({ views: [] }), with: contributes({ views: [VIEW] }), adds: ["view:board", 'a rail view "Board"'] },
     {
         power: "view-badge:${id}",

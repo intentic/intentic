@@ -1,0 +1,110 @@
+import { nativeAppsContract } from "@intentic/sandbox-contract/contracts/native-apps.contract";
+import type { AppJobPhase, AppsState } from "@intentic/sandbox-contract/schemas/native-apps";
+import { implement, ORPCError } from "@orpc/server";
+import type { OrpcContext } from "../app-env.js";
+import { requireMaintainer } from "../auth/owner-gates.js";
+import type { Services } from "../composition.js";
+import { publishRuntimeChange } from "../seams/runtime-feed.js";
+import { createNativeApps, type NativeApps, nativeAppsSources } from "./native-apps.js";
+import { AppRefusal, type AppRefusalKind } from "./source.js";
+
+// The `nativeApps` routes (contracts/native-apps.contract.ts): GET /apps from every source at once, and each press handed
+// to the source that offered what it names (native-apps.ts). Every press that changes something publishes the `apps`
+// domain, so an open Apps view reads again at once. While any job has not ended, a read publishes it again a moment
+// later, so an open view follows a job's bytes and phases without any source pushing them (an extension's backend has
+// no way to); nobody reading, nothing is read.
+
+const ERROR_CODE = {
+    unknown: "NOT_FOUND",
+    refused: "PRECONDITION_FAILED",
+    invalid: "BAD_REQUEST",
+    failed: "BAD_GATEWAY",
+} as const satisfies Record<AppRefusalKind, string>;
+
+const answering = async <T>(press: () => Promise<T>, changes = true): Promise<T> => {
+    try {
+        const answer = await press();
+        if (changes) {
+            publishRuntimeChange("apps");
+        }
+        return answer;
+    } catch (error) {
+        if (error instanceof AppRefusal) {
+            throw new ORPCError(ERROR_CODE[error.kind], { message: error.message });
+        }
+        throw error;
+    }
+};
+
+const MOVING: ReadonlySet<AppJobPhase> = new Set(["queued", "download", "setup", "install", "waiting"]);
+const FOLLOW_MS = 1500;
+let following: ReturnType<typeof setTimeout> | undefined;
+
+const followMoving = (state: AppsState): AppsState => {
+    if (following === undefined && state.jobs.some((job) => MOVING.has(job.phase))) {
+        following = setTimeout(() => {
+            following = undefined;
+            publishRuntimeChange("apps");
+        }, FOLLOW_MS);
+        following.unref();
+    }
+    return state;
+};
+
+// Installing, removing and lifting change what this sandbox is made of (an Install press approves the environment
+// change itself) or act on a computer: a person's own press, as for /environment/approve and the devices routes. Every
+// machine credential (panel, agent, extension, control) is refused, whoever's session it rides.
+const PRESS_REFUSAL = "Only someone signed in with Full access may install or remove apps.";
+
+const refusedWithout = (what: string): never => {
+    throw new AppRefusal("invalid", `This source cannot ${what}.`);
+};
+
+export const createNativeAppsRoutes = (services: Services, apps: NativeApps = createNativeApps(nativeAppsSources(services))) => {
+    const i = implement(nativeAppsContract).$context<OrpcContext>();
+    return {
+        state: i.state.handler(async () => followMoving(await apps.state())),
+        install: i.install.handler(({ input, context }) =>
+            answering(async () => {
+                await requireMaintainer(services, context.headers, PRESS_REFUSAL);
+                return (await apps.source(input.source)).install(input);
+            }),
+        ),
+        installFile: i.installFile.handler(({ input, context }) =>
+            answering(async () => {
+                await requireMaintainer(services, context.headers, PRESS_REFUSAL);
+                const source = await apps.sourceOfFile(input.path);
+                return source.installFile === undefined ? refusedWithout("install from a file") : source.installFile(input);
+            }),
+        ),
+        open: i.open.handler(({ input }) => answering(async () => (await apps.sourceOfKey(input)).open(input))),
+        remove: i.remove.handler(({ input, context }) =>
+            answering(async () => {
+                await requireMaintainer(services, context.headers, PRESS_REFUSAL);
+                return (await apps.sourceOfKey(input)).remove(input);
+            }),
+        ),
+        cancel: i.cancel.handler(({ input, context }) =>
+            answering(async () => {
+                await requireMaintainer(services, context.headers, PRESS_REFUSAL);
+                await (await apps.source(input.source)).cancel(input);
+                return { ok: true } as const;
+            }),
+        ),
+        lift: i.lift.handler(({ input, context }) =>
+            answering(async () => {
+                await requireMaintainer(services, context.headers, PRESS_REFUSAL);
+                const source = await apps.source(input.source);
+                // A source that asks for nothing itself leaves it to the view, which opens where the lift's kind is
+                // granted (Environment, Devices, a capability's card).
+                return source.lift === undefined ? {} : source.lift(input);
+            }),
+        ),
+        fix: i.fix.handler(({ input }) =>
+            answering(async () => {
+                const source = "job" in input ? await apps.source(input.job.source) : await apps.sourceOfKey(input);
+                return source.fix === undefined ? refusedWithout("start an agent on this") : source.fix(input);
+            }, false),
+        ),
+    };
+};

@@ -1,0 +1,70 @@
+import type { AppFixInput, AppFixStarted, AppInstallFile, AppJob, AppPlaceInfo, AppSourceAnswer } from "@intentic/sandbox-contract/schemas/native-apps";
+import { SANDBOX_PLACE } from "@intentic/sandbox-contract/schemas/native-apps";
+import type { AppSource } from "../source.js";
+import { type CatalogApp, LINUX_CATALOG, listingOf } from "./linux-catalog.js";
+import { createDock } from "./dock.js";
+import { fitFor } from "./fits.js";
+import { install, installFile } from "./installs.js";
+import { createJobs, SOURCE } from "./jobs.js";
+import type { LinuxAppsCore, LinuxAppsSystem } from "./linux-system.js";
+import { fixJob, fixOpen, open, remove } from "./presses.js";
+import { createSizes } from "./sizes.js";
+
+/* THE SANDBOX'S OWN LINUX APPS (2026-12-21), the `debian` source of the Apps view (native-apps.ts): the curated Linux
+   catalog (linux-catalog.ts), how each listing would run here (a Debian package, checked or not on this sandbox's desktop),
+   every app with a window installed here (installed.ts), and the presses: install with apt as a job (jobs.ts), from a
+   .deb or an AppImage the owner uploaded, open on the sandbox desktop or the owner's screen, remove, and hand a failure
+   to an agent. An app installed by name is declared in the sandbox's environment as `environment install` declares
+   one, so a rebuild brings it back; removing it takes the declaration out.
+
+   Everything it reads or runs comes through `LinuxAppsSystem` (linux-system.ts), so the logic is tested without apt,
+   dpkg or a display (debian-source.ts wires the real ones). The presses live beside it: installs.ts and presses.ts,
+   over the jobs (jobs.ts), the dock (dock.ts), the download sizes (sizes.ts) and the fits (fits.ts). */
+
+export interface LinuxApps extends AppSource {
+    installFile(input: AppInstallFile): Promise<AppJob>;
+    fix(input: AppFixInput): Promise<AppFixStarted>;
+    // Every job started so far has ended: for tests.
+    readonly idle: () => Promise<void>;
+}
+
+const ACTIVE: ReadonlySet<AppJob["phase"]> = new Set(["queued", "download", "setup", "install", "waiting"]);
+
+export const createLinuxApps = (system: LinuxAppsSystem, catalog: readonly CatalogApp[] = LINUX_CATALOG): LinuxApps => {
+    const sizes = createSizes(system, catalog, () => jobs.list().some((job) => ACTIVE.has(job.phase)));
+    const jobs = createJobs({ apt: system.apt, command: system.command, publish: system.publish, ended: () => sizes.forget() });
+    const core: LinuxAppsCore = { system, catalog, jobs, dock: createDock(system, catalog) };
+
+    return {
+        id: SOURCE,
+        label: "Linux apps",
+        files: [".deb", ".appimage"],
+        idle: () => jobs.idle(),
+
+        state: async (places: readonly AppPlaceInfo[]): Promise<AppSourceAnswer> => {
+            core.dock.watch();
+            sizes.sweep();
+            const here = places.some((place) => place.place === SANDBOX_PLACE);
+            const gpuHere = system.gpu();
+            return {
+                listings: catalog.map(listingOf),
+                fits: here
+                    ? catalog.flatMap((listing) => {
+                          const name = listing.packages.debian;
+                          return name === undefined ? [] : [fitFor(listing, gpuHere, sizes.of(name))];
+                      })
+                    : [],
+                installed: here ? (await core.dock.read()).map((app) => app.app) : [],
+                jobs: [...jobs.list()],
+            };
+        },
+        install: (input) => install(core, input),
+        installFile: (input) => installFile(core, input),
+        open: (input) => open(core, input),
+        remove: (input) => remove(core, input),
+        cancel: async (input) => {
+            await jobs.cancel(input.id);
+        },
+        fix: (input) => ("job" in input ? fixJob(core, input.job.id) : fixOpen(core, input.key)),
+    };
+};

@@ -1,5 +1,6 @@
 import type { ExtensionManifest } from "@intentic/extension-manifest";
 import { t } from "@intentic/ui/i18n";
+import { z } from "zod";
 
 // Manifest `contributes` entries in the reader's words, not raw schema keys: a facet names where a contribution shows
 // up (e.g. `rail tile`) and carries the real names for the row's breakdown. `take()` marks every kind known; anything
@@ -30,6 +31,20 @@ const VIEW_SURFACES = {
     sandbox: (count: number): string => t(`extensions.extensionFacets.sandboxTabs`, { count }, count),
     directory: (count: number): string => t(`extensions.extensionFacets.workspacePanels`, { count }, count),
 } as const;
+
+// (2026-12-21) Programs with a window it offers in the Apps view's Get apps, named by what the catalog calls them. Read by
+// key rather than through `take`, since a manifest package from before the `appSources` point does not type it; first,
+// since the Apps view is where a reader looks for what it brought.
+const APP_SOURCES = `appSources`;
+const AppSourcePoint = z.object({ label: z.string().optional() });
+const appSourceFacets = (contributes: Contributes): ExtensionFacet[] => {
+    const declared = AppSourcePoint.safeParse(Object.entries(contributes).find(([kind]) => kind === APP_SOURCES)?.[1]);
+    if (!declared.success) {
+        return [];
+    }
+    const names = declared.data.label === undefined ? [] : [declared.data.label];
+    return [{ kind: APP_SOURCES, label: t(`extensions.extensionFacets.appSource`), names, surface: true }];
+};
 
 export const facetsOf = (manifest: ExtensionManifest): ExtensionFacet[] => {
     const contributes: Contributes = manifest.contributes ?? {};
@@ -141,7 +156,7 @@ export const facetsOf = (manifest: ExtensionManifest): ExtensionFacet[] => {
     );
 
     for (const [kind, value] of Object.entries(contributes)) {
-        if (taught.has(kind) || value === undefined) {
+        if (taught.has(kind) || kind === APP_SOURCES || value === undefined) {
             continue;
         }
         const count = Array.isArray(value) ? value.length : 1;
@@ -149,7 +164,7 @@ export const facetsOf = (manifest: ExtensionManifest): ExtensionFacet[] => {
             facets.push({ kind, label: counted(count, kind), names: [], surface: true });
         }
     }
-    return facets;
+    return [...appSourceFacets(contributes), ...facets];
 };
 
 // Every string a reader might filter by for this extension: its id, where it shows up, and the real names inside those

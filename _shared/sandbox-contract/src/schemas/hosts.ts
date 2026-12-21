@@ -356,6 +356,11 @@ export const DeviceFeatureSchema = z.enum([
     "backup-delete",
     // The stack_inspect tool reads service stats, compose files, environment names and container files and changes.
     "stacks-inspect",
+    // (2026-12-21) `installed_apps`, `launch_app`, `install_app`, `uninstall_app`, `app_job` and `cancel_app_job`: the
+    // programs with a window on this computer, listed, opened on its screen, and installed and removed with its own
+    // package manager (schemas/device-apps.ts), for the Apps view's dock and Get apps. Advertised where the agent reads
+    // them: Windows, Linux and macOS.
+    "apps",
 ]);
 export type DeviceFeature = z.infer<typeof DeviceFeatureSchema>;
 export const DEVICE_FEATURE_RESHAPE_LATER: DeviceFeature = "reshape-later";
@@ -390,6 +395,7 @@ export const DEVICE_FEATURE_AUDIO: DeviceFeature = "audio";
 export const DEVICE_FEATURE_CAMERA: DeviceFeature = "camera";
 export const DEVICE_FEATURE_REACH: DeviceFeature = "reach";
 export const DEVICE_FEATURE_LIVE_APPLY: DeviceFeature = "live-apply";
+export const DEVICE_FEATURE_APPS: DeviceFeature = "apps";
 // What `ic features --json` answers (_hosts/ic/src/features.rs, golden/ic-features.json): the optional ops that ic
 // implements, as strings, since a newer ic's word means nothing to an older agent.
 export const IcFeaturesAnswerSchema = z.object({ features: z.array(z.string()) });

@@ -25,6 +25,7 @@ import { hubDoors } from "./account/hub.handler";
 import { logsDoors } from "./machine/logs.handler";
 import { loopsDoors } from "./board/loops.handler";
 import { needsDoors } from "./board/needs.handler";
+import { nativeAppsDoors } from "./apps/nativeApps.handler";
 import { netdiskDoors } from "./machine/netdisk.handler";
 import { bookmarksDoors } from "./machine/bookmarks.handler";
 import { browserDoors } from "./machine/browserTools";
@@ -90,6 +91,8 @@ export const procedures = {
     vpn: vpnDoors,
     offload: offloadDoors,
     runs: runsDoors,
+    // Programs with a window in the sandbox and on the owner's computers, and the catalog (apps/nativeApps.handler.ts).
+    nativeApps: nativeAppsDoors,
     ci: ciDoors,
     automations: automationsDoors,
     workflows: workflowsDoors,

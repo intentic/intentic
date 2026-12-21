@@ -7,6 +7,7 @@ import { checks as derivedChecks, owner as derivedOwner } from "../derived/invar
 import { checks as engineChecks, owner as engineOwner } from "../engines/invariant.js";
 import { checks as exitChecks, type ExitInvariantDeps, owner as exitOwner } from "../exit/invariant.js";
 import { checks as hostChecks, owner as hostOwner } from "../hosts/invariant.js";
+import { checks as nativeAppsChecks, owner as nativeAppsOwner } from "../native-apps/invariant.js";
 import { checks as needsChecks, owner as needsOwner } from "../needs/invariant.js";
 import { checks as netdiskChecks, type NetdiskInvariantDeps, owner as netdiskOwner } from "../netdisk/invariant.js";
 import { checks as offloadChecks, owner as offloadOwner } from "../offload/invariant.js";
@@ -64,6 +65,7 @@ export const registerDaemonInvariants = (registry: InvariantRegistry, deps: Daem
     registry.register(orgOwner, orgChecks());
     registry.register(engineOwner, engineChecks());
     registry.register(derivedOwner, derivedChecks());
+    registry.register(nativeAppsOwner, nativeAppsChecks());
     registry.register(fenceOwner, fenceChecks());
     registry.register(runtimeOwner, runtimeChecks());
     registry.register(seamOwner, seamChecks());

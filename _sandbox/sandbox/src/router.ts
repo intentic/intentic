@@ -49,6 +49,7 @@ import { createLoopsRoutes } from "./loops/loops.routes.js";
 import { createWorkflowsRoutes } from "./workflows/workflows.routes.js";
 import { createPanelsRoutes } from "./panels/panels.routes.js";
 import { createRunsRoutes } from "./hosts/runs/runs.routes.js";
+import { createNativeAppsRoutes } from "./native-apps/native-apps.routes.js";
 import { createPortsRoutes } from "./ports/ports.routes.js";
 import { createBridgeHeads } from "./git/remote/bridge-heads.js";
 import { createPublicRoutes } from "./public/public.routes.js";
@@ -285,6 +286,7 @@ export const createRouter = (services: Services): SandboxRouter => ({
     undertakings: createUndertakingsRoutes(services),
     secrets: createSecretsRoutes(services, () => providerSecretEntries(services)),
     // A need is as visible as the conversation that raised it.
+    nativeApps: createNativeAppsRoutes(services),
     needs: createNeedsRoutes({
         needs: services.needs,
         grants: {

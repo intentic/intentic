@@ -33,6 +33,7 @@ import { historyContract } from "./contracts/history.contract.js";
 import { hubContract } from "./contracts/hub.contract.js";
 import { logsContract } from "./contracts/logs.contract.js";
 import { loopsContract } from "./contracts/loops.contract.js";
+import { nativeAppsContract } from "./contracts/native-apps.contract.js";
 import { needsContract } from "./contracts/needs.contract.js";
 import { netdiskContract } from "./contracts/netdisk.contract.js";
 import { offloadContract } from "./contracts/offload.contract.js";
@@ -104,6 +105,7 @@ export const sandboxContract: {
     hub: typeof hubContract;
     logs: typeof logsContract;
     loops: typeof loopsContract;
+    nativeApps: typeof nativeAppsContract;
     needs: typeof needsContract;
     netdisk: typeof netdiskContract;
     offload: typeof offloadContract;
@@ -169,6 +171,7 @@ export const sandboxContract: {
     hub: hubContract,
     logs: logsContract,
     loops: loopsContract,
+    nativeApps: nativeAppsContract,
     needs: needsContract,
     netdisk: netdiskContract,
     offload: offloadContract,

@@ -15,6 +15,8 @@ const THROTTLE_MS: Record<RuntimeDomain, number> = {
     bookmarks: 250,
     // A window opening or closing is one change, and a program that opens three at once is still one piece of news.
     desktop: 250,
+    // An install moving reports its bytes as they come; a quarter second keeps a progress bar live without a frame per chunk.
+    apps: 250,
     // The disk watch moves at most once a minute; nothing to fold.
     disk: 1000,
     // Every SDK task_progress tick (a token count, a tool use) patches a child and publishes here, and each frame makes

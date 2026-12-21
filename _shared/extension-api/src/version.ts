@@ -329,4 +329,13 @@
 // 2.87.0 (2026-12-21) adds optional `task` to `S2sMessagePayloadSchema` and `S2sThreadMessageSchema` in
 // `@intentic/sandbox-contract/schemas/s2s`: a message a task's own conversation sent back to the sandbox that handed the
 // task over names that task. Additive; the s2s wire schema digest moves.
-export const extensionApiVersion = "2.87.0";
+// 2.88.0 (2026-12-21) lets an extension bring programs with a window to the core Apps view: `contributes.appSources`
+// declares it (a label, and the file types it installs from), and `api.apps.serve(handlers)` (`AppsHandlers`) answers the
+// view's read (its listings, its fits on the sandbox and each computer, what it installed, its jobs) and every press on
+// what it offered (install, install from a file, open, remove, cancel, and optionally lift and fix), reached from the
+// daemon alone through the backend host's `POST /apps/<id>` door (`answerAppsRequest` in `/runtime` hands one over, the
+// way the door does). The daemon merges the answer with its own Linux apps and the owner's computers into GET /apps
+// (`@intentic/sandbox-contract/schemas/native-apps`), and pushes the `apps` runtime domain. Additive: `api.apps` is
+// optional, absent on an older host, and `fakeExtensionApi` models `apps(request)`. The recorded surface grows
+// `serverApi` and the manifest schema, and the wire's native-apps schemas join it.
+export const extensionApiVersion = "2.88.0";

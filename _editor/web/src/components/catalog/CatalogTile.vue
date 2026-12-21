@@ -3,9 +3,10 @@ import { BrandMark } from "@intentic/ui";
 import { useAttrs } from "vue";
 
 // One thing in a catalog: a capability to connect (Capabilities), an extension to install or one already installed
-// (Sandbox ▸ Extensions ▸ Browse and Installed). The mark runs down its left edge as a band, for scanning a grid of many
-// by logo. The name holds one line with whatever marks state it, and the description holds one more. Both truncate: a
-// grid row is as tall as its tallest tile, so any line that grows costs every tile beside it.
+// (Sandbox ▸ Extensions ▸ Browse and Installed), a program to install (the Apps view's Get apps). The mark runs down its
+// left edge as a band, for scanning a grid of many by logo. The name holds one line with whatever marks state it, and the
+// description holds one more. Both truncate: a grid row is as tall as its tallest tile, so any line that grows costs
+// every tile beside it.
 //
 // The whole tile is one button, unless it holds a `#control` (an installed extension's switch): then the tile is the
 // surface, the button stops where the control starts, and pressing the control never also presses the tile. Whatever
@@ -47,7 +48,10 @@ const pressAttrs = () => {
             v-bind="$slots[`control`] ? { type: `button`, ...pressAttrs() } : {}"
             class="flex min-w-0 flex-1 items-stretch text-left"
         >
-            <BrandMark flush class="border-r border-line" :size="44" :name="name" :art="art" :logo="logo" :icon="icon" :idle="idle" />
+            <!-- `#mark` for a thing that wears a mark of its own rather than a brand's plate (a program's app icon, Get apps). -->
+            <slot name="mark">
+                <BrandMark flush class="border-r border-line" :size="44" :name="name" :art="art" :logo="logo" :icon="icon" :idle="idle" />
+            </slot>
             <span class="min-w-0 flex-1 px-2.5 py-2">
                 <span class="flex items-center gap-x-1.5">
                     <span class="truncate text-xs font-semibold" :class="idle ? `text-muted` : `text-content`"

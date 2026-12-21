@@ -23,6 +23,7 @@ import type { ServerProvenance } from "../reserved-servers.js";
    - list_sandboxes, diagnose_sandbox, remove_sandbox: ic's own JSON and words about Intentic's own containers.
    - host_stats: disk, memory and load numbers.
    - ci_runner_action: the fleet service's sentence.
+   - cancel_app_job: a sentence about a job the agent itself started.
    - os_status, os_update, os_rollback, os_reboot, os_channel: ic's words about the OS it installed.
    - os_wifi_connect, os_wifi_forget, os_wifi_radio, os_sound_output, os_display_list, os_display_set,
      os_keyboard_status, os_keyboard_layouts, os_keyboard_set, os_drive_eject: ic's words, the agent's own ssid, output
@@ -44,6 +45,8 @@ import type { ServerProvenance } from "../reserved-servers.js";
    - ci_runners: `job` is a workflow's job name, which a pull request's author writes. ci_runner_register and
      ci_runner_remove: config.sh's and GitHub's words.
    - android_install: a failure ends with adb's own tail.
+   - installed_apps, app_job, launch_app, install_app, uninstall_app: an app's name is whoever made its desktop entry,
+     shortcut or bundle, and a job's log is what a package manager and an installer printed.
    - os_network_status, os_wifi_list: a network's name is whoever runs the access point's. os_sound_status,
      os_sound_set, os_sound_outputs: a Bluetooth output is named by its own device. os_drives_list, os_drive_import:
      a drive's label is whoever formatted it's. os_drive_files: every name on a drive is whoever wrote it's. */
@@ -133,6 +136,12 @@ export const DEVICE_TOOL_PROVENANCE: ReadonlyMap<string, ToolProvenance> = new M
     ["ci_runner_logs", "outside"],
     ["ci_runner_register", "outside"],
     ["ci_runner_remove", "outside"],
+    ["installed_apps", "outside"],
+    ["app_job", "outside"],
+    ["launch_app", "outside"],
+    ["install_app", "outside"],
+    ["uninstall_app", "outside"],
+    ["cancel_app_job", "control"],
     ["os_status", "control"],
     ["os_update", "control"],
     ["os_rollback", "control"],

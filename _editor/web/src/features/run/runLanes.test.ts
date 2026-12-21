@@ -157,3 +157,14 @@ test(`one repository picked: its rows only, its places only; programs of another
     expect(keys(scoped.find((lane) => lane.place === `rog`)!.active)).toEqual([]);
     expect(scoped.map((lane) => lane.place)).toEqual([`omen`, `rog`]);
 });
+
+test(`a place with programs installed keeps its lane for its dock, even with nothing a repository declares there`, () => {
+    const asleep = (id: string): RunDevice => ({ id, online: false, programs: true, allowed: true });
+    const bare = input({ repos: [], devices: [ready(`omen`), asleep(`z440`)] });
+    expect(runLanesOf(bare).map((lane) => lane.place)).toEqual([]);
+    const docked = runLanesOf({ ...bare, docked: new Set([SANDBOX, `z440`]) });
+    expect(docked.map((lane) => [lane.place, lane.block])).toEqual([
+        [SANDBOX, undefined],
+        [`z440`, `offline`],
+    ]);
+});

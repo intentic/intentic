@@ -1,0 +1,107 @@
+import { procedure } from "../protocol/route-meta.js";
+import {
+    AppFixInputSchema,
+    AppFixStartedSchema,
+    AppInstallFileSchema,
+    AppInstallSchema,
+    AppJobInputSchema,
+    AppJobSchema,
+    AppKeyInputSchema,
+    AppLiftedSchema,
+    AppLiftInputSchema,
+    AppOpenedSchema,
+    AppOpenSchema,
+    AppsStateSchema,
+} from "../schemas/native-apps.js";
+import { OkSchema } from "../schemas/shared.js";
+
+// Programs with a window, installed into this sandbox or onto one of the owner's computers (schemas/native-apps.ts):
+// what each place has, what the catalog offers and how it would run in each place, and the presses that install, open
+// and remove one. The Apps view draws a place's installed apps as its dock and the catalog as Get apps.
+export const nativeAppsContract = {
+    state: procedure
+        .route({
+            method: "GET",
+            path: "/apps",
+            summary: "Apps installed here and on your computers, and the catalog",
+            description:
+                "Every place an app can be installed (this sandbox and each of your computers), what is installed in each, the installs and removals under way, and the catalog: every app any source offers, with how it would run in each place and how well it was seen to. Sources that could not answer are named with why, and the rest are still listed.",
+        })
+        .output(AppsStateSchema),
+    install: procedure
+        .route({
+            method: "POST",
+            path: "/apps/install",
+            summary: "Install an app from the catalog",
+            description:
+                "Starts installing one build of a catalog app in one place, through the source that offered it. Answers at once with the job; its progress, a question its installer asks, and its end arrive through GET /apps. An app installed in this sandbox is declared in its environment, so a rebuild brings it back.",
+        })
+        // It changes what this sandbox is made of, or acts on a computer: a person's press, never an extension's.
+        .meta({ extension: false })
+        .input(AppInstallSchema)
+        .output(AppJobSchema),
+    installFile: procedure
+        .route({
+            method: "POST",
+            path: "/apps/install-file",
+            summary: "Install an app from a file",
+            description:
+                "Installs an installer or package already in the workspace (an .exe, .msi, .zip, .deb or AppImage) in one place, through the source that takes that kind of file. Refused, saying which kinds are taken, for any other file.",
+        })
+        // It changes what this sandbox is made of, or acts on a computer: a person's press, never an extension's.
+        .meta({ extension: false })
+        .input(AppInstallFileSchema)
+        .output(AppJobSchema),
+    open: procedure
+        .route({
+            method: "POST",
+            path: "/apps/open",
+            summary: "Open an installed app",
+            description:
+                "Starts an installed app: on this sandbox's desktop (answered with its window, for a Browsers tab), on your screen when this sandbox may draw there, or on the computer it is installed on.",
+        })
+        .input(AppOpenSchema)
+        .output(AppOpenedSchema),
+    remove: procedure
+        .route({
+            method: "POST",
+            path: "/apps/remove",
+            summary: "Remove an installed app",
+            description: "Starts removing an installed app from its place, and from this sandbox's environment when it was declared there.",
+        })
+        // It changes what this sandbox is made of, or acts on a computer: a person's press, never an extension's.
+        .meta({ extension: false })
+        .input(AppKeyInputSchema)
+        .output(AppJobSchema),
+    cancel: procedure
+        .route({
+            method: "POST",
+            path: "/apps/jobs/cancel",
+            summary: "Stop an install",
+            description: "Stops an install or removal under way and cleans up what it had done.",
+        })
+        .meta({ extension: false })
+        .input(AppJobInputSchema)
+        .output(OkSchema),
+    lift: procedure
+        .route({
+            method: "POST",
+            path: "/apps/lift",
+            summary: "Lift what blocks an app here",
+            description:
+                "Takes the one step a source says would let a blocked app run in a place: proposes its image layer for your approval and a rebuild (Windows support), or asks for a capability (a GPU, KVM, Docker). Answers with the need that waits on you.",
+        })
+        // It changes what this sandbox is made of, or acts on a computer: a person's press, never an extension's.
+        .meta({ extension: false })
+        .input(AppLiftInputSchema)
+        .output(AppLiftedSchema),
+    fix: procedure
+        .route({
+            method: "POST",
+            path: "/apps/fix",
+            summary: "Ask an agent to fix an install or an app",
+            description: "Starts an agent on a failed install, or on an installed app whose last open failed, with what the source recorded about it.",
+        })
+        .input(AppFixInputSchema)
+        .output(AppFixStartedSchema),
+};

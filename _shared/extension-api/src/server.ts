@@ -5,6 +5,7 @@ import type { PasskeyCosign } from "@intentic/sandbox-contract/s2s";
 import type { WebhookSignatureScheme } from "@intentic/sandbox-contract/schemas/automations";
 import type { MemberTier } from "@intentic/sandbox-contract/schemas/shared";
 import type { ContractRouterClient } from "@orpc/contract";
+import type { AppsHandlers } from "./apps.js";
 import type { Disposable } from "./disposable.js";
 import type { ActivityRow, ExecOptions, ExecResult, IdentityReach, ServerEvents, SleepBoot, SleepHandler, SleepHeardMessage } from "./server-reach.js";
 
@@ -535,6 +536,12 @@ export interface ExtensionServerApi {
     readonly checks: {
         serve(kind: string, handler: WatchCheckHandler): Disposable;
     };
+    // (2026-12-21) The app source its manifest declares (`contributes.appSources`), one set of handlers: reached from the
+    // daemon alone, through a door of the backend host. A second `serve` replaces the first; serving without the
+    // declaration throws. Optional: absent on a host older than 2.88.0, so an extension feature-detects it.
+    readonly apps?: {
+        serve(handlers: AppsHandlers): Disposable;
+    };
     // Authenticated transport to the daemon's own routes; every call is checked against the manifest's
     // `permissions.daemon` allowlist.
     readonly daemon: {
@@ -567,7 +574,7 @@ export interface ExtensionServerContext {
 // (serving no tool through the host) reaches no turn; it hears, holds and runs the way the backend does.
 export type ExtensionProcessApi = Omit<
     ExtensionServerApi,
-    "routes" | "tools" | "approvals" | "automations" | "checks" | "caller" | "publicRoutes" | "browser" | "ownerBrowser" | "jobs"
+    "routes" | "tools" | "approvals" | "automations" | "checks" | "apps" | "caller" | "publicRoutes" | "browser" | "ownerBrowser" | "jobs"
 >;
 
 // Shape of the manifest `server` bundle's default (or named) export; `activateServer` runs once per activation, which

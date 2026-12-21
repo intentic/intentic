@@ -11,6 +11,9 @@ export const STATUS_GLYPHS = {
     "check-square": { outline: `M21 12v9H3V3h12 M8 10l4 4 9-9` },
     circle: { outline: `M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z` },
     "circle-fill": { outline: ``, solid: `M20 12a8 8 0 1 1-16 0 8 8 0 0 1 16 0Z` },
+    // Half the disc in ink: works, with a limit worth knowing (an app that runs in a place with an issue, beside a tick for
+    // one that simply works and a cross for one that cannot).
+    "circle-half": { outline: `M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z`, solid: `M12 3a9 9 0 0 1 0 18Z` },
     clock: { outline: `M8 3h8l5 5v8l-5 5H8l-5-5V8Z M12 7v5l4 2` },
     "exclamation-circle": {
         outline: ``,

@@ -45,6 +45,7 @@ export const ICONS = {
     "chevron-up": ACTION_GLYPHS[`chevron-up`],
     circle: STATUS_GLYPHS[`circle`],
     "circle-fill": STATUS_GLYPHS[`circle-fill`],
+    "circle-half": STATUS_GLYPHS[`circle-half`],
     clock: STATUS_GLYPHS[`clock`],
     clone: ACTION_GLYPHS[`copy`],
     cloud: OBJECT_GLYPHS[`cloud`],

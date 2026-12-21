@@ -63,6 +63,10 @@ flowchart LR
   `watchParamsProblem` are the one reading of a declaration, which the daemon, the Automations view and the approval
   card share; the `automations` command repeats the sentence rule in plain JavaScript. A `superRefine` on the envelope
   holds a kind to a `server` bundle and to the extension's own cards.
+- `appSources` (`points/app-sources.ts`, 2026-12-21) declares that the extension's backend brings programs with a
+  window to the core Apps view (`api.apps.serve`): a label the catalog names them by ("Windows apps") and the file types
+  it installs from (`.exe`). A power of its own (`app-source`), held to a `server` bundle by the envelope's
+  `superRefine`, and told to the backend host by `declaredOfBackend` (`appSource`).
 - `modelRoles` (`points/model-roles.ts`, 2026-11-26) declares the jobs the extension starts agent runs for, which the
   owner puts on rungs of the model ladder beside the sandbox's own: an id (`MODEL_ROLE_ID`, the key a stored choice and a run's
   `job` name), a label, an explanation, an icon and the setup it is suggested. The contract serves a declaration as

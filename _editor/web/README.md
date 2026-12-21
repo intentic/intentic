@@ -832,6 +832,13 @@ flowchart LR
   opens its preview (a Browsers tab, below) and opens to its details, its address, ports and Share, the one call site
   of sharing an app (`models/runs/shareApp.ts`). Every port the sandbox listens on is Sandbox ▸ Ports, linked from the
   view's header.
+  Programs with a window (Discord, GIMP, a Windows installer's app) live in the same view (`features/run/apps/`, one
+  read: `nativeApps.state`, GET /apps, kept fresh by the daemon's `apps` push). With no repository picked, each lane
+  starts with its dock, the programs installed in that place; pressing one opens it, on the sandbox's desktop as a
+  Browsers tab. Get apps in the header puts the catalog in the lanes' place (`?get=apps`), every tile answering for the
+  place picked under "For", and an app's page in the catalog's place (`&app=<listing>`), one row per place with how it
+  would run there and its one press: Install, Open, an install's progress, or a strip that waits on the reader (an
+  installer's question, a failed install, a block one press lifts).
   _2026-12-19: the Run tile became Apps, one noun where the owner met panels, run targets, live apps, Ports and "See
   it". Its id stays `run`, so pinned tiles and links keep working, and the Browsers launcher stopped listing apps._
 - **Browsers.** Everything live the sandbox shows is a tab of one view at `/browsers` (`shell/browsers/`): the windows

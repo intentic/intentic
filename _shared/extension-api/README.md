@@ -90,6 +90,15 @@ flowchart LR
   `{ pass: true, output }` or `{ pass: false, detail }`. The daemon's automations engine alone reaches it, through a
   host door no `/x` route reaches; serving an undeclared kind throws. `fakeExtensionApi(...).check(kind, check)` hands
   one over as the engine does. A process serves none.
+- A backend brings programs with a window to the core Apps view (`contributes.appSources`, 2026-12-21, 2.88.0):
+  `api.apps.serve(handlers)` answers the view's read with the extension's listings, how each would run on the sandbox
+  and on each of the owner's computers (its fits), what it installed and its jobs, and takes every press on what it
+  offered: install, install from a file of a type it declares, open, remove, cancel, and optionally `lift` and `fix`.
+  The daemon merges the answer with its own Linux apps and the owner's computers into GET /apps
+  (`@intentic/sandbox-contract/schemas/native-apps`), reaching the backend alone through a host door. A throw is the
+  press refused, its message what the owner reads. `api.apps` is absent on an older host, so feature-detect it;
+  `fakeExtensionApi(...).apps(request)` hands one request over as the door does (`answerAppsRequest`). A process
+  serves none.
 - An extension declares the jobs it starts agent runs for (`contributes.modelRoles`, 2026-11-26, 2.52.0): an id, a
   label, an explanation, an icon and the setup it is suggested. The owner puts each on a model setup in Sandbox ▸ Agent
   ▸ Models beside the sandbox's own jobs, a run the extension starts through POST /agent names its job as `job` (one of the ids the sandbox's own table held
@@ -202,7 +211,7 @@ flowchart LR
   by the contract's `readDocument`, and written with what a newer version of the extension put in it kept; every handle
   on one path shares one write queue), SSE and ndjson stream reading, and the
   payload for `api.workspace.openDiff`.
-- Contribution points: `agent`, `automationTemplates`, `bin`, `capabilities`, `commands`, `documents`,
+- Contribution points: `agent`, `appSources`, `automationTemplates`, `bin`, `capabilities`, `commands`, `documents`,
   `environment`, `files`, `listener`, `modelRoles`, `processes`, `publicRoutes`, `settings`, `sideViews`, `tools`,
   `viewers`, `views` and `watchKinds`, plus the
   manifest's top-level fields, all read off `CONTRIBUTION_POINTS` in

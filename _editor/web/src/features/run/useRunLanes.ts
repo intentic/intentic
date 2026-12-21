@@ -9,7 +9,9 @@ import { type RunRepo, runLanesOf } from "./runLanes";
 // lanes of the open project (runLanes.ts). One reading for the view and the rail's Apps tile, so the number on the tile is
 // the number on the page it opens. `active` holds every read off while nothing shows them; `pollMs` is how often the
 // computers are asked again (the view asks often, the tile seldom; the faster of the two wins while both are up).
-export function useRunLanes(active: Ref<boolean>, pollMs?: number) {
+// `docked` names the places with programs installed (apps/nativeApps.ts), each a lane for its dock; the rail's tile
+// counts runs only and leaves it out.
+export function useRunLanes(active: Ref<boolean>, pollMs?: number, docked?: Ref<ReadonlySet<string>>) {
     const { repos: declared, devices, error: readError } = useRunTargets(active);
     const { allPanels } = usePanels();
     const live = usePreviewTargets(active);
@@ -39,6 +41,7 @@ export function useRunLanes(active: Ref<boolean>, pollMs?: number) {
             runsOn,
             // A program no repository is known for is the workspace's, shown while no project narrows it.
             inScope: (repo) => (repo === undefined ? projectScope.value === undefined : withinScope(repo)),
+            docked: docked?.value,
         }),
     );
 

@@ -18,8 +18,10 @@ import { toolsPoint } from "./tools.js";
 import { viewersPoint } from "./viewers.js";
 import { viewsPoint } from "./views.js";
 import { watchKindsPoint } from "./watch-kinds.js";
+import { appSourcesPoint } from "./app-sources.js";
 
 export * from "./agent.js";
+export * from "./app-sources.js";
 export * from "./automation-templates.js";
 export * from "./bin.js";
 export * from "./capabilities.js";
@@ -60,6 +62,7 @@ export const CONTRIBUTION_POINTS = [
     listenerPoint,
     automationTemplatesPoint,
     watchKindsPoint,
+    appSourcesPoint,
     modelRolesPoint,
     binPoint,
     toolsPoint,

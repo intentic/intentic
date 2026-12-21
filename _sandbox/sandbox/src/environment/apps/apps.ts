@@ -1,4 +1,6 @@
+import { readdir } from "node:fs/promises";
 import { join } from "node:path";
+import { undefinedIfMissing } from "@intentic/base/errors";
 import type { AppManager } from "@intentic/sandbox-contract/schemas/environment";
 import type { Services } from "../../composition.js";
 import { draftFileName, stepFor } from "../auto-drafts.js";
@@ -73,7 +75,28 @@ export const removeApp = async (services: Services, name: string): Promise<void>
     await services.runtimeInstalls.undeclare(name);
 };
 
-// Records an app asked for by name in the runtime-install ledger, as the conversation that asked.
-export const declareApp = async (services: Services, manager: AppManager, name: string, conversationId: string): Promise<void> => {
+// Records an app asked for by name in the runtime-install ledger, as the conversation that asked: none, for an app a
+// person installed from the Apps view (native-apps/sources/debian-source.ts).
+export const declareApp = async (services: Services, manager: AppManager, name: string, conversationId: string | undefined): Promise<void> => {
     await services.runtimeInstalls.declare({ kind: manager, tool: name }, `environment install ${name}`, conversationId, Date.now());
+};
+
+// Every app `environment install` declared, approved into the custom section or a draft still waiting: what
+// bin/environment-apps.mjs `declaredApps` lists for `environment list`, read once for the Apps view's dock.
+export const declaredAppNames = async (services: Services): Promise<ReadonlySet<string>> => {
+    const names = new Set<string>();
+    for (const block of splitBlocks(((await services.files.read(customPath(services))) ?? "").trim())) {
+        const app = appOf(block.body);
+        if (app !== undefined) {
+            names.add(app.name);
+        }
+    }
+    const drafts = ((await readdir(draftsDir(services)).catch(undefinedIfMissing)) ?? []).filter((file) => file.endsWith(".Dockerfile"));
+    for (const file of drafts) {
+        const app = appOf((await services.files.read(join(draftsDir(services), file))) ?? "");
+        if (app !== undefined) {
+            names.add(app.name);
+        }
+    }
+    return names;
 };

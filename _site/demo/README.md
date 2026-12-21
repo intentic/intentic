@@ -12,7 +12,7 @@ flowchart LR
     demo --> recorded["terminal.ts · browser.ts<br/>recorded sockets"]
     platform --> world["world/<br/>account, sandbox registry, machines,<br/>addresses, Google, elements"]
     daemon --> world
-    daemon --> areas["daemon/&lt;area&gt;/<br/>board · git · workspace · machine<br/>extensions · account"]
+    daemon --> areas["daemon/&lt;area&gt;/<br/>board · git · workspace · machine<br/>extensions · account · apps"]
     daemon --> fixture["fixture/<br/>workspace, fleet, transcripts"]
 ```
 
@@ -48,7 +48,7 @@ labels as the fake daemon. A fresh sandbox therefore exercises disconnected brow
 
 | Path | Role |
 | --- | --- |
-| `src/daemon/<area>/` | The fixture daemon by area (`board`, `git`, `workspace`, `machine`, `extensions`, `account`): each contract group's `<group>.handler.ts` beside the stores it reads and writes, and the raw routes as `<name>.routes.ts` |
+| `src/daemon/<area>/` | The fixture daemon by area (`board`, `git`, `workspace`, `machine`, `extensions`, `account`, `apps`): each contract group's `<group>.handler.ts` beside the stores it reads and writes, and the raw routes as `<name>.routes.ts`. `apps/` is the Apps view's programs with a window: the sandbox's and ada-pc's docks, a catalog of about two dozen listings with how each would run in each place, and installs that really move (`?mode=full` adds one that failed and one whose installer waits) |
 | `src/daemon/procedures.ts`, `raw.ts`, `doors.ts` | The tables that assemble the areas, and the type each group's handlers are held to |
 | `src/world/` | The state outside one sandbox: account, registry, machines, plan, tokens, organisations, addresses, Google, element addresses |
 | `src/platform/` | The platform's answers per group (`<group>.handler.ts`), its dispatcher and its unserved list |
