@@ -2350,9 +2350,12 @@ describe("a turn the child did not get from its parent", () => {
         if (!result.ok) {
             throw new Error(result.message);
         }
-        // The turn let go of the conversation; its record is still being written.
-        await waitFor(() => expect(turnRunOf(actors, result.id)?.done).toBe(true), SETTLES);
-        expect(writes).toBe(1);
+        // The turn let go of the conversation; its record is still being written. The write may begin a tick after the run
+        // reads as done, so both are waited for (a loaded CI runner saw it not yet begun).
+        await waitFor(() => {
+            expect(turnRunOf(actors, result.id)?.done).toBe(true);
+            expect(writes).toBe(1);
+        }, SETTLES);
         expect(services.turns.run({ conversationId: result.id, prompt: "go (sent again)" })).not.toBe("busy");
         adoptChildTurn(services, {
             conversationId: result.id,

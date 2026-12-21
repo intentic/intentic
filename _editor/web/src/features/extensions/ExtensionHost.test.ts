@@ -32,7 +32,10 @@ jest.mock(`../../models/capabilities/useCapabilities`, () => ({
 }));
 jest.mock(`../../models/extensions/useExtensions`, () => ({ useExtensions: () => ({ extensions: ref([]) }) }));
 // No extension contributes the view unless a test hands one: the page is either still waiting or, once settled, empty.
-jest.mock(`../../workbench/views/registry`, () => ({ detectActivations: () => activations.value, registeredViews: () => [] }));
+// The view ids and the path a view is linked at are read by modules the page imports (the Inbox's area among them), so the
+// mock keeps them as the registry has them.
+const { extensionPath, INBOX_VIEW_ID } = await import("../../workbench/views/registry");
+jest.mock(`../../workbench/views/registry`, () => ({ detectActivations: () => activations.value, registeredViews: () => [], extensionPath, INBOX_VIEW_ID }));
 jest.mock(`../../app/clientDiagnostics`, () => ({ describeError: () => ({ message: ``, fields: {} }), reportClient: () => undefined }));
 
 const { default: ExtensionHost } = await import("./ExtensionHost.vue");

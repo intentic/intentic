@@ -261,8 +261,8 @@ describe("a drop", () => {
         expect(answer).toMatchObject({ status: 200, body: { state: "delivered", to: "home" } });
         const message = legacyMessageIdOf(String(answer.body["id"]));
 
-        // Ada's editor lists the sender's thread, hers. A shell naming no conversation is shown none: an agent can unset
-        // its own variables.
+        // Ada's editor lists the sender's thread, hers. A shell naming no conversation is refused the list (403), not shown an
+        // empty one: an agent can unset its own variables, and an operated shell read "No contacts yet" as true.
         const [thread, ...more] = await threadsOf(receiver);
         expect(more).toEqual([]);
         if (thread === undefined) {
@@ -288,7 +288,8 @@ describe("a drop", () => {
                 read: false,
             },
         ]);
-        expect(await threadsOf(receiver, AGENT)).toEqual([]);
+        const shell = await receiver.app.request("http://sandbox.test/s2s/threads", { headers: AGENT });
+        expect({ status: shell.status, body: await shell.json() }).toEqual({ status: 403, body: { error: expect.stringContaining("names no conversation") } });
         // A turn acting for nobody on it (the owner here) is shown none of it.
         const turn = { ...AGENT, "x-intentic-conversation": "owner-talk", "x-intentic-turn-proof": turnProof("owner-talk") };
         expect(await threadsOf(receiver, turn)).toEqual([]);

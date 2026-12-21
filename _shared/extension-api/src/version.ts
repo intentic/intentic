@@ -326,4 +326,7 @@
 // one it is on), `models` and `account` are superseded, and `startsAgent`, `automationJob`, `AUTOMATION_JOB_PREFIX` and
 // `AUTOMATION_JOB_SETUP` join its exports. Additive: `api.models.rungs` is optional, absent on an older host. The recorded
 // surface grows `modelsApi`, and re-records the automations and automation-revisions wire digests.
-export const extensionApiVersion = "2.86.0";
+// 2.87.0 (2026-12-21) adds optional `task` to `S2sMessagePayloadSchema` and `S2sThreadMessageSchema` in
+// `@intentic/sandbox-contract/schemas/s2s`: a message a task's own conversation sent back to the sandbox that handed the
+// task over names that task. Additive; the s2s wire schema digest moves.
+export const extensionApiVersion = "2.87.0";
