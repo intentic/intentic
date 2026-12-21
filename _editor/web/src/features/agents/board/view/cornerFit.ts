@@ -61,14 +61,30 @@ const LIST_PAD_PX = 10;
 const TAIL_PX = 34;
 const EXPANDED_TRAY = `data-expanded-tray`;
 
-const unitsIn = (box: HTMLElement): HTMLElement[] => [...box.querySelectorAll<HTMLElement>(`[data-fold-unit], [data-fit-unit]`)];
+// FINISHED'S ROUTINES ARE NEVER CUT (laneGroups.isRoutine): one row per automation, standing at the foot of the lane's own
+// cards (AgentsView's `data-routines` block), so the lane's own cards give way for them as they do for the corner. Their
+// rows are no units here, and the floor lies the block's height above the box's foot.
+const FOOT = `[data-routines]`;
+const unitsIn = (box: HTMLElement): HTMLElement[] =>
+    [...box.querySelectorAll<HTMLElement>(`[data-fold-unit], [data-fit-unit]`)].filter((unit) => unit.closest(FOOT) === null);
 const isOut = (unit: HTMLElement): boolean => unit.style.display === `none`;
+
+// The room the routines take under the last card still drawn: from that card's foot to theirs, so the gap and their head
+// are counted with them. None while there are none, or no card above them to give way.
+const footRoom = (box: HTMLElement, units: readonly HTMLElement[]): number => {
+    const foot = box.querySelector<HTMLElement>(FOOT);
+    const shown = units.filter((unit) => !isOut(unit));
+    if (foot === null || shown.length === 0) {
+        return 0;
+    }
+    return Math.max(0, foot.getBoundingClientRect().bottom - Math.max(...shown.map((unit) => unit.getBoundingClientRect().bottom)));
+};
 
 // The line no card's bottom may pass: the box's own foot, less room for the "N earlier" row whenever there will be one
 // (`tailRow`, and the window already leaves cards out (`folded`), or a card of `units` falls past the foot), else less the
 // list's padding alone, so the gap down to the corner never shrinks to the corner's own padding.
 const floorOf = (box: HTMLElement, units: readonly HTMLElement[], folded: boolean, tailRow: boolean): number => {
-    const bottom = box.getBoundingClientRect().bottom + 0.5;
+    const bottom = box.getBoundingClientRect().bottom + 0.5 - footRoom(box, units);
     if (!tailRow || !(folded || units.some((unit) => unit.getBoundingClientRect().bottom > bottom))) {
         return bottom - LIST_PAD_PX;
     }

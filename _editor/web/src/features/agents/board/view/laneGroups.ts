@@ -2,10 +2,14 @@ import { settingKey, storedValue, storeValue } from "@intentic/ui/storage";
 import { computed, type Ref, shallowRef } from "vue";
 import type { FleetLane } from "../../../../models/agent-status/agentStatus-lanes";
 import { ACTIVE_PHASES, activeGroups, type ActivePhase, type ActiveReading, ownReading } from "../../../../models/fleet/board/activePhase";
+import { cardFailure } from "../../../../models/agent-status/agentStatus-chips";
+import { runStackOf } from "@intentic/sandbox-contract/models/agent-stack";
+import { parentOf } from "@intentic/sandbox-contract/models/agent-starter";
 import { cardKey, type Tray, trayRows } from "../../../../models/fleet/board/childFold";
-import type { FleetAgent } from "../../../../models/fleet/useAgents-fleet";
+import { type FleetAgent, finishedNeedsAction } from "../../../../models/fleet/useAgents-fleet";
 
-// THE RUNS OF CARDS A LANE DRAWS, EACH UNDER ITS OWN HEAD. A lane is one run, save Active once it holds more than one
+// THE RUNS OF CARDS A LANE DRAWS, EACH UNDER ITS OWN HEAD. A lane is one run, save Finished holding routines (isRoutine,
+// below) and Active once it holds more than one
 // phase (activePhase.ts) and is long enough to need folding: working, up next and drafts each draw under a head the
 // reader can fold. A lane of twenty is mostly one group they are not reading right now (eight messages booked for
 // tonight, drafts from last week), and folding it gives the screen back to the turns under way. Working itself takes no
@@ -17,17 +21,40 @@ import type { FleetAgent } from "../../../../models/fleet/useAgents-fleet";
 // folding.
 export const HEADS_FROM = 7;
 
+// FINISHED KEEPS ITS ROUTINES AT ITS FOOT (2026-12-21). An automation's or an extension's runs ride one card
+// (extensionRuns.stackTitleOf), and every run that ended put that card back at the top of Finished, so a recurring job
+// (x-studio every few minutes) pushed the one-off work the reader came to review down the lane, a full card each for a
+// name and a time. A stack whose last run asks nothing of anyone is a routine: it leaves the lane's order and stands
+// under it as a row, under a head the reader can fold, as Active's waiting groups do. One that asks something stays a
+// card in the lane's own order, where the reader looks: words at risk or a press owed (finishedNeedsAction: land, land
+// again, an unfinished send), a failure or a land that broke (cardFailure), a conflict, or a sealed card's proof.
+// Not Active, whose cards are work in flight: a finished run there would say it was running.
+// Whether a card is a stack's at all is stackTitleOf's reading (one another agent started rides its parent instead),
+// without the names it looks up.
+export const isRoutine = (card: FleetAgent): boolean =>
+    parentOf(card.startedBy) === undefined &&
+    runStackOf(card) !== undefined &&
+    card.seal?.sealed !== true &&
+    !card.attention.conflict &&
+    !finishedNeedsAction(card) &&
+    cardFailure(card) === undefined;
+
 // The lanes left to right, which is also the order a Shift+click range walks.
 export const LANE_ORDER: readonly FleetLane[] = [`attention`, `active`, `finished`];
 
+// What a head folds: one of Active's waiting groups, or Finished's routines.
+export type FoldKey = ActivePhase | `routines`;
+
 export interface LaneGroup {
-    // `lane` for a lane drawn as one run; the phase for one of Active's groups.
-    readonly key: ActivePhase | `lane`;
+    // `lane` for a lane drawn as one run (Finished's own order, its routines aside); the phase for one of Active's groups;
+    // `routines` for the stacks Finished draws as rows at its foot (isRoutine).
+    readonly key: FoldKey | `lane`;
     // Every card in it, folded or not.
     readonly cards: readonly FleetAgent[];
     // What it draws: every card, or folded, only the one wearing the ring (as Finished's window keeps it).
     readonly shown: readonly FleetAgent[];
-    // Drawn under a head: Active holds more than one phase, and this is one of its waiting groups (never Working).
+    // Drawn under a head: Active holds more than one phase, and this is one of its waiting groups (never Working), or
+    // Finished's routines, which always have one.
     readonly headed: boolean;
     // Its cards are drawn as rows (AgentCard `dense`) wherever the board is wide enough for the bigger card: only work in
     // flight wears that, so what waits to go by itself and a draft read a step down from the turns under way.
@@ -43,11 +70,11 @@ export interface LaneGroup {
 // stays folded. One set for every board in the window.
 const KEY = settingKey(`intentic.board.activeFolds`);
 
-const isPhase = (value: string): value is ActivePhase => ACTIVE_PHASES.some((phase) => phase === value);
+const isFoldKey = (value: string): value is FoldKey => value === `routines` || ACTIVE_PHASES.some((phase) => phase === value);
 
-export const readFolds = (stored: string | undefined): ReadonlySet<ActivePhase> => new Set((stored ?? ``).split(`,`).filter(isPhase));
+export const readFolds = (stored: string | undefined): ReadonlySet<FoldKey> => new Set((stored ?? ``).split(`,`).filter(isFoldKey));
 
-const folds = shallowRef<ReadonlySet<ActivePhase>>(readFolds(storedValue(KEY)));
+const folds = shallowRef<ReadonlySet<FoldKey>>(readFolds(storedValue(KEY)));
 
 // Takes a group's key whole: a lane drawn as one run has nothing to fold.
 export const toggleFold = (key: LaneGroup["key"]): void => {
@@ -69,7 +96,12 @@ export interface LaneGroupsHost {
     // The card wearing the ring, which a folded group keeps in sight.
     readonly selected: Readonly<Ref<string | undefined>>;
     // The folded groups; this browser's own when absent.
-    readonly folds?: Readonly<Ref<ReadonlySet<ActivePhase>>>;
+    readonly folds?: Readonly<Ref<ReadonlySet<FoldKey>>>;
+    // Finished is the archive's page, a pile with no routines aside; never when absent.
+    readonly archive?: Readonly<Ref<boolean>>;
+    // Whether a Finished card is a routine (isRoutine), read once per card by the host that already sorts on it; isRoutine
+    // itself when absent.
+    readonly routine?: (card: FleetAgent) => boolean;
     // The tray under a card (boardTrays), whose rows a range walks too.
     readonly trayFor: (card: FleetAgent) => Tray | undefined;
     // How each Active card a family rides reads there (childFold.families), by its cardKey; a card absent reads as itself.
@@ -106,14 +138,55 @@ export const useLaneGroups = (host: LaneGroupsHost) => {
             };
         });
     });
+    const whole = (cards: readonly FleetAgent[]): LaneGroup => ({
+        key: `lane`,
+        cards,
+        shown: cards,
+        headed: false,
+        rows: false,
+        foldable: false,
+        folded: false,
+        goesAt: Number.POSITIVE_INFINITY,
+    });
+    const routine = host.routine ?? isRoutine;
+    // Finished's own order, then its routines under their head. Folded, the routines keep only the one wearing the ring,
+    // as a folded group of Active's does; never under a query, whose matches must all be on screen.
+    const finished = computed((): readonly LaneGroup[] => {
+        const all = host.cardsFor(`finished`);
+        if (host.archive?.value === true) {
+            return [whole(all)];
+        }
+        const routines = all.filter(routine);
+        if (routines.length === 0) {
+            return [whole(all)];
+        }
+        const foldable = !host.filtering.value;
+        const shut = foldable && folded.value.has(`routines`);
+        return [
+            whole(all.filter((card) => !routine(card))),
+            {
+                key: `routines`,
+                cards: routines,
+                shown: shut ? routines.filter((card) => card.id === host.selected.value) : routines,
+                headed: true,
+                rows: true,
+                foldable,
+                folded: shut,
+                goesAt: Number.POSITIVE_INFINITY,
+            },
+        ];
+    });
     const groupsFor = (lane: FleetLane): readonly LaneGroup[] => {
         if (lane === `active`) {
             return active.value;
         }
-        const cards = host.cardsFor(lane);
-        return [{ key: `lane`, cards, shown: cards, headed: false, rows: false, foldable: false, folded: false, goesAt: Number.POSITIVE_INFINITY }];
+        if (lane === `finished`) {
+            return finished.value;
+        }
+        return [whole(host.cardsFor(lane))];
     };
-    // What is folded, as one value the lanes' motion can watch: a fold moves every card under it.
+
+    // What is folded, as one value the lanes' motion can watch: a fold moves every card under it, Finished's included.
     const activeFolded = computed(() => [...folded.value].join(`,`));
     // In drawing order, each card followed by the rows its tray draws, so a range can start or end on a child; a folded
     // group's cards are not drawn, so no range opens them.

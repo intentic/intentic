@@ -12,8 +12,9 @@ import type { DropTarget } from "../laneDrop";
 import { type BoardView, windowedIn } from "./boardView";
 import { useBoardTrays } from "../../../../models/fleet/board/boardTrays";
 import { firstRun } from "./firstScreen";
-import type { ActivePhase, ActiveReading } from "../../../../models/fleet/board/activePhase";
-import { LANE_ORDER, useLaneGroups } from "./laneGroups";
+import type { ActiveReading } from "../../../../models/fleet/board/activePhase";
+import { type FoldKey, isRoutine, LANE_ORDER, type LaneGroupsHost, useLaneGroups } from "./laneGroups";
+import { cardKey } from "../../../../models/fleet/board/childFold";
 
 // What each lane draws and what the board says about it: runs above their lane's cards, Finished capped at its window
 // or standing aside for the archive a page at a time, a filter narrowing all of it; every count the header, the tail
@@ -121,12 +122,51 @@ export interface LanesHost {
     readonly roster: Pick<SubagentRoster, "rowsOf">;
     // The card wearing the ring, which the Finished window keeps wherever it sits, and a folded group of Active's too.
     readonly selected: Readonly<Ref<string | undefined>>;
-    // Active's folded groups (laneGroups.ts); this browser's own when absent.
-    readonly folds?: Readonly<Ref<ReadonlySet<ActivePhase>>>;
+    // The folded groups, Active's and Finished's routines (laneGroups.ts); this browser's own when absent.
+    readonly folds?: Readonly<Ref<ReadonlySet<FoldKey>>>;
     // This sandbox's roster is neither heard nor remembered yet, so the lanes hold only this browser's drafts, and the
     // board is no first run either, lest a busy sandbox be greeted as new; a board that is never waiting when absent.
     readonly waiting?: Readonly<Ref<boolean>>;
 }
+
+// Finished's routines (laneGroups.isRoutine), read once per roster frame since the window and the groups both sort on
+// them, and the lane's window. The window caps the lane's own order only: the routines stand under it whole, one row per
+// automation however long ago it last ran, so a busy morning of one-off work never folds them into "N earlier", nor they
+// it. The ringed card joins the window wherever it sits (windowFinished); `selected` is undefined while nothing windows.
+const useFinishedWindow = (scope: LanesHost["scope"], selected: () => string | undefined) => {
+    const finished = (): readonly FleetAgent[] => scope.boardLanes.value.finished;
+    const routineKeys = computed(() => new Set(finished().filter(isRoutine).map(cardKey)));
+    const routine = (card: FleetAgent): boolean => routineKeys.value.has(cardKey(card));
+    const finishedWindow = computed(() => {
+        const own = windowFinished(
+            finished().filter((card) => !routine(card)),
+            selected(),
+            (agent) => agent.id,
+        );
+        const kept = new Set(own.shown);
+        return { shown: finished().filter((card) => kept.has(card) || routine(card)), hidden: own.hidden };
+    });
+    return { routine, finishedWindow };
+};
+
+// The board's lane groups (laneGroups.ts), read off its host: Finished's routines aside from its own order, but never on the
+// archive's page, and Active's folds.
+const useBoardGroups = (
+    host: LanesHost,
+    cardsFor: (lane: FleetLane) => FleetAgent[],
+    routine: (card: FleetAgent) => boolean,
+    trayFor: LaneGroupsHost["trayFor"],
+) =>
+    useLaneGroups({
+        cardsFor,
+        filtering: host.filter.active,
+        selected: host.selected,
+        folds: host.folds,
+        archive: computed(() => host.view.value.archive),
+        routine,
+        trayFor,
+        scope: host.scope,
+    });
 
 export const useBoardLanes = (host: LanesHost) => {
     const { view, scope, filter, agents, drag } = host;
@@ -155,9 +195,7 @@ export const useBoardLanes = (host: LanesHost) => {
         filter.active.value ? leadWith(archivedCards.value.filter(answers), filter.exact, trays.childrenOf) : archivedCards.value,
     );
     const archiveHidden = computed(() => Math.max(0, archiveRows.value.length - view.value.shown));
-    const finishedWindow = computed(() =>
-        windowFinished(scope.boardLanes.value.finished, windowed.value ? trays.selectedCard.value : undefined, (agent) => agent.id),
-    );
+    const { routine, finishedWindow } = useFinishedWindow(scope, () => (windowed.value ? trays.selectedCard.value : undefined));
     // Finished draws its window or the archive's page, the other lanes everything; a filter lifts the window first, since a
     // result set must not hide some of its own matches, while the archive keeps its page, its pile being unbounded.
     const cardsFor = (lane: FleetLane): FleetAgent[] => {
@@ -169,7 +207,7 @@ export const useBoardLanes = (host: LanesHost) => {
         return filter.active.value ? leadWith(source.filter(answers), filter.exact, trays.childrenOf) : source;
     };
     // Each lane's runs of cards in drawing order (laneGroups.ts), and the order a Shift+click range walks through them.
-    const groups = useLaneGroups({ cardsFor, filtering: filter.active, selected: host.selected, folds: host.folds, trayFor: trays.trayFor, scope });
+    const groups = useBoardGroups(host, cardsFor, routine, trays.trayFor);
     // Rows the filter kept, not rows drawn: the archive draws only a page of its matches, and the pager is not the answer.
     const keptIn = (lane: FleetLane): number =>
         (lane === `finished` && view.value.archive ? archiveRows.value.length : cardsFor(lane).length) + runsFor(lane).length;

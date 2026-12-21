@@ -55,7 +55,7 @@ import HeldWakeCard from "./cards/HeldWakeCard.vue";
 import LaunchCards from "./cards/LaunchCards.vue";
 import AttentionElsewhere from "./cards/AttentionElsewhere.vue";
 import WorkflowRunCard from "./cards/WorkflowRunCard.vue";
-import ActiveGroupHead from "./ActiveGroupHead.vue";
+import LaneGroupBlock from "./LaneGroupBlock.vue";
 import FinishedLaneActions from "./FinishedLaneActions.vue";
 import BoardSearch from "./BoardSearch.vue";
 import BoardOwnerScope from "./BoardOwnerScope.vue";
@@ -295,6 +295,8 @@ const launching = useBoardLaunches(computed(() => view.value.archive));
 const { drawnLanes, bareLane, saysEmpty, content } = usePhoneLanes({ mobile, heads: LANES, view, lanes, scope, dragging, filtering, launching, waiting });
 // The lanes' grid at the board's width and by which in-flight lanes are empty, and Finished's fold (boardGrid.ts).
 const { narrow, fit, placed, laneGrid, placeOf, spans, sayInHeader, toggleFinished } = useBoardGrid({ board: boardEl, view, move, content, saysEmpty, filtering, first, waiting, dragging, anchored: computed(() => withCorner) });
+// Finished's routines are rows where a row has the width (LaneGroupBlock): a mini or tile card is already slimmer than one.
+const rowFit = computed(() => fit.value === `full` || fit.value === `compact`);
 // A slim board's header (boardGrid.ts `CardFit`): the owner filter a picker, the field a glyph that takes the row once open,
 // and only what still fits beside them; a sliver of a board keeps the field alone.
 const slim = computed(() => fit.value !== `full` && !mobile.value);
@@ -529,8 +531,7 @@ const { settled: boardDrawn } = useRowReveal(boardEl, { key: boardRows });
                         class="relative gap-4.5 pb-2.5"
                         :class="spans(lane.key) ? 'grid grid-cols-2 items-start' : 'flex flex-col'"
                     >
-                        <template v-for="(group, at) in lanes.groupsFor(lane.key)" :key="group.key">
-                            <ActiveGroupHead v-if="group.headed" :group="group" :first="at === 0" class="col-span-full" />
+                        <LaneGroupBlock v-for="(group, at) in lanes.groupsFor(lane.key)" :key="group.key" :group="group" :first="at === 0" :rows="rowFit" :spans="spans(lane.key)">
                             <!-- Skips a card whose inputs haven't changed (the roster ticks about once a second per running turn); keyed by box and id, since across sandboxes an id is not a card (a person's home conversation is named alike in every one). -->
                             <Transition
                                 v-for="agent in group.shown"
@@ -562,7 +563,7 @@ const { settled: boardDrawn } = useRowReveal(boardEl, { key: boardRows });
                                     <SwipeRow
                                         :action="swipeOf(agent)"
                                         :disabled="pendingFor(agent) !== undefined"
-                                        class="rounded-2xl"
+                                        :class="group.key === `routines` && rowFit ? `rounded-lg` : `rounded-2xl`"
                                         @commit="swipeCard(agent)"
                                     >
                                         <AgentCard
@@ -570,6 +571,7 @@ const { settled: boardDrawn } = useRowReveal(boardEl, { key: boardRows });
                                             :agent="agent"
                                             :dense="narrow || group.rows"
                                             :fit="fit"
+                                            :row="group.key === `routines` && rowFit"
                                             :dragging="draggedId === agent.id && dragging"
                                             :pending="pendingFor(agent)"
                                             :selected="ringed(agent.id)"
@@ -606,12 +608,12 @@ const { settled: boardDrawn } = useRowReveal(boardEl, { key: boardRows });
                                         :agent="agent"
                                         :focused="ringed(agent.id)"
                                         :live="!narrow && lane.key !== `finished`"
-                                        :compact="fit === `compact`"
+                                        :compact="fit === `compact` || group.key === `routines`"
                                         :class="draggedId === agent.id && dragging ? `opacity-40` : ``"
                                     />
                                 </div>
                             </Transition>
-                        </template>
+                        </LaneGroupBlock>
                     </div>
                     <!-- The lane's fold lives in its header (FinishedLaneActions); a tile board's header has no room for it, so
                          there alone it stays a row under the cards: the count, one press away. Hidden while filtering. -->

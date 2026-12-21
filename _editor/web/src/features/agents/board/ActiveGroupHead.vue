@@ -7,7 +7,8 @@ import { sandboxNow } from "../../../models/agent-status/sandboxClock";
 import { ANY_MOMENT } from "../../../models/fleet/board/activePhase";
 import { type LaneGroup, toggleFold } from "./view/laneGroups";
 
-// The head of one of the Active lane's waiting groups (activePhase.ts): its name on a hairline drawn inside the gap that
+// The head of one of the Active lane's waiting groups (activePhase.ts), and of Finished's routines (laneGroups.isRoutine):
+// its name on a hairline drawn inside the gap that
 // already parts one group from the next, so it takes no row of its own, and a press that folds the group. Working has
 // none (laneGroups.ts): it is always first, right under the lane's own header. No count while open, since its cards are
 // the tally; folded, it says how many it holds and, for Up next, when the first of them goes, which is the one fact the
@@ -27,6 +28,8 @@ const label = computed(() => {
             return t(`agents.activeGroups.next`);
         case `draft`:
             return t(`agents.activeGroups.drafts`);
+        case `routines`:
+            return t(`agents.activeGroups.routines`);
         default:
             return ``;
     }

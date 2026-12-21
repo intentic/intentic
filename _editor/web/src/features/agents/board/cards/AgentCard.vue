@@ -117,6 +117,9 @@ const props = defineProps<{
     // How much of the card the board's width leaves room for (boardGrid.ts `CardFit`): the full card, or a slimmer one
     // that keeps its title, standing and "when" (compact, mini) or its ring alone (tile).
     fit?: CardFit;
+    // One of Finished's routines (laneGroups.isRoutine), drawn as a row on the plate the lane stands them on: the full
+    // card's title row alone, which is the whole of a stack's card at rest anyway, without a card's padding or frame.
+    row?: boolean;
 }>();
 const emit = defineEmits<{
     // The click that opened it, if any; a modified click asks for a pane instead of focus.
@@ -503,12 +506,17 @@ const barReactions = computed(() =>
 // A SLIM CARD (boardGrid.ts `CardFit`) keeps what a squeezed board is scanned for and lets the rest go to its menu and
 // its chat. Each fit is its own markup below, on this same root and these same readings, so a slim card and a full one
 // can never say different things about one agent.
-const fit = computed<CardFit>(() => props.fit ?? `full`);
-// Room for words: a mini or tile card has none for a rename field or for the marks strip, so neither is offered from it.
-const worded = computed(() => fit.value === `full` || fit.value === `compact`);
+// A routine's row is the full card's title row, whatever the board's width (AgentsView draws rows only where they fit).
+const fit = computed<CardFit>(() => (props.row === true ? `full` : (props.fit ?? `full`)));
+// Room for words: a mini or tile card has none for a rename field or for the marks strip, so neither is offered from it,
+// nor from a routine's row, which draws no strip.
+const worded = computed(() => (fit.value === `full` || fit.value === `compact`) && props.row !== true);
 // What floats over the top edge. A compact card's bar keeps the tools and the filing but drops the quick marks, which
 // made it wider than the card; a mini or tile card keeps the ⋯ alone, whose menu holds every press the card had.
 const bar = computed(() => {
+    if (props.row === true) {
+        return { shown: true, reactions: undefined, tools: toolActions.value, filing: barFiling.value };
+    }
     if (fit.value === `full`) {
         return { shown: true, reactions: barReactions.value, tools: toolActions.value, filing: barFiling.value };
     }
@@ -520,6 +528,9 @@ const bar = computed(() => {
 // The root's spacing by fit; a tile is a size container, so its "when" shows only where it fits under the ring.
 const SLIM_PAD = { compact: `gap-2 p-3`, mini: `gap-1.5 p-2.5`, tile: `@container items-center gap-1 px-1 py-2` } as const;
 const pad = computed(() => {
+    if (props.row === true) {
+        return `px-2 py-1`;
+    }
     if (fit.value === `full`) {
         return live.value ? `gap-2.5 p-3.5` : `gap-2 p-3.5`;
     }
@@ -617,6 +628,7 @@ const grab = (event: PointerEvent): void => {
             :tools="bar.tools"
             :filing="bar.filing"
             :menu="menus === true"
+            :row="row"
             @react="reactQuick"
             @pick="openPicker"
             @menu="openMenu"
@@ -683,8 +695,9 @@ const grab = (event: PointerEvent): void => {
 
             <!-- Card body, column or row depending on `dense`: column stacks one block per row; row wraps the same blocks along one line. -->
             <!-- Gone when it draws nothing, so a stack's card at rest is its title row alone, with no band of the card's gap under
-                 it: every block below draws its content in something other than a bare div, so only empty wrappers are left. -->
-            <div :class="[dense ? 'flex flex-wrap items-center gap-x-3.5 gap-y-1.5' : 'flex flex-col gap-2', '[&:not(:has(:not(div)))]:hidden']">
+                 it: every block below draws its content in something other than a bare div, so only empty wrappers are left.
+                 Never on a routine's row (`row`), which is that title row whatever its run left to say. -->
+            <div v-if="!row" :class="[dense ? 'flex flex-wrap items-center gap-x-3.5 gap-y-1.5' : 'flex flex-col gap-2', '[&:not(:has(:not(div)))]:hidden']">
                 <CardEvidence :id-match="idMatch" :match="match" :needle="needle" :match-case="matchCase === true" :dense="dense" />
 
                 <!-- Its notices, one at a time by priority (CardNotices). -->

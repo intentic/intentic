@@ -2,7 +2,7 @@ import { ref, shallowRef } from "vue";
 import { type FleetLane, NO_ATTENTION } from "../../../../../models/agent-status/agentStatus-lanes";
 import { type ActivePhase, ANY_MOMENT } from "../../../../../models/fleet/board/activePhase";
 import type { FleetAgent } from "../../../../../models/fleet/useAgents-fleet";
-import { HEADS_FROM, readFolds, useLaneGroups } from "../laneGroups";
+import { type FoldKey, HEADS_FROM, isRoutine, readFolds, useLaneGroups } from "../laneGroups";
 
 // Pins how the Active lane is drawn once it holds more than one kind of conversation: a head per group once the lane is
 // long enough to want folding, a fold the reader keeps (with its head), never a fold under a query, the ringed card kept
@@ -111,5 +111,60 @@ describe(`the Active lane's groups`, () => {
     it(`reads a stored fold back, dropping a name that is not a group's`, () => {
         expect([...readFolds(`next,bogus,draft`)]).toEqual([`next`, `draft`]);
         expect([...readFolds(undefined)]).toEqual([]);
+    });
+});
+
+describe(`Finished's routines`, () => {
+    const run = (id: string, over: Partial<FleetAgent> = {}): FleetAgent =>
+        card(id, { status: `landed`, origin: { automationId: id, provider: `watch` }, ...over });
+    const own = (id: string): FleetAgent => card(id, { status: `landed` });
+
+    it(`stands an automation's or an extension's quiet runs at the lane's foot as rows, under a head, the lane's order kept`, () => {
+        const job = card(`job`, { status: `idle`, extension: { id: `acme.docs`, job: `docs` } });
+        const { groupsFor } = boardOf({ finished: [own(`a`), run(`x-studio`), own(`b`), job, run(`x-publish`)] });
+        expect(groupsFor(`finished`).map((group) => [group.key, group.headed, group.rows, ids(group.shown)])).toEqual([
+            [`lane`, false, false, [`a`, `b`]],
+            [`routines`, true, true, [`x-studio`, `job`, `x-publish`]],
+        ]);
+    });
+
+    it(`keeps a run that asks something a card in the lane's own order`, () => {
+        const asking = [
+            run(`ready`, { status: `ready` }),
+            run(`broke`, { status: `error`, failure: `The model refused the request.` }),
+            run(`words`, { unsent: true }),
+            run(`conflict`, { attention: { ...NO_ATTENTION, conflict: true } }),
+        ];
+        expect(asking.filter(isRoutine).map((agent) => agent.id)).toEqual([]);
+        expect(isRoutine(run(`quiet`))).toBe(true);
+    });
+
+    it(`never takes a person's card, nor a child another agent started, for a routine`, () => {
+        expect(isRoutine(own(`mine`))).toBe(false);
+        expect(isRoutine(run(`child`, { startedBy: `agent:parent-1` }))).toBe(false);
+    });
+
+    it(`draws one run with no head while the lane holds no routine, and never splits the archive's page`, () => {
+        expect(boardOf({ finished: [own(`a`)] }).groupsFor(`finished`).map((group) => group.key)).toEqual([`lane`]);
+        const archive = ref(true);
+        const groups = useLaneGroups({ cardsFor: () => [own(`a`), run(`x`)], filtering: ref(false), selected: ref(undefined), archive, trayFor: () => undefined });
+        expect(groups.groupsFor(`finished`).map((group) => [group.key, ids(group.shown)])).toEqual([[`lane`, [`a`, `x`]]]);
+    });
+
+    it(`folds the routines to their head, keeping the one wearing the ring, and never under a query`, () => {
+        const folds = shallowRef<ReadonlySet<FoldKey>>(new Set([`routines`]));
+        const filtering = ref(false);
+        const selected = ref<string | undefined>(undefined);
+        const groups = useLaneGroups({ cardsFor: () => [own(`a`), run(`x`), run(`y`)], filtering, selected, folds, trayFor: () => undefined });
+        const routines = () => groups.groupsFor(`finished`)[1];
+        expect([routines()?.folded, ids(routines()?.shown ?? []), routines()?.cards.length]).toEqual([true, [], 2]);
+        selected.value = `y`;
+        expect(ids(routines()?.shown ?? [])).toEqual([`y`]);
+        filtering.value = true;
+        expect([routines()?.foldable, ids(routines()?.shown ?? [])]).toEqual([false, [`x`, `y`]]);
+    });
+
+    it(`reads a stored routines fold back with Active's`, () => {
+        expect([...readFolds(`next,routines`)]).toEqual([`next`, `routines`]);
     });
 });

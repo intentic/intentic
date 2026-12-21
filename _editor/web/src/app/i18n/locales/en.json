@@ -640,6 +640,7 @@
         "activeGroups": {
             "next": "Up next",
             "drafts": "Drafts",
+            "routines": "Routines",
             "firstIn": "first in {when}",
             "firstAt": "first {when}",
             "firstDue": "first due now"

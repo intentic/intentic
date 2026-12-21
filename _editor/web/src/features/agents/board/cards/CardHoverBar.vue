@@ -12,7 +12,7 @@ import { useT } from "@intentic/ui/i18n";
 
 const t = useT();
 
-const { reactions, tools = [], filing = [], menu = false } = defineProps<{
+const { reactions, tools = [], filing = [], menu = false, row = false } = defineProps<{
     // The quick reactions and whether the reader already wears each; absent where nobody can react (another box's card).
     reactions?: { readonly quick: readonly string[]; readonly worn: ReadonlySet<string>; readonly busy: boolean } | undefined;
     // What the card leads somewhere with: its changes, its drill-in, a code review and a test pass of its work.
@@ -21,6 +21,9 @@ const { reactions, tools = [], filing = [], menu = false } = defineProps<{
     filing?: readonly ActionItem[];
     // Whether the board offers its menu, which this bar's ⋯ opens.
     menu?: boolean;
+    // Over a routine's row (AgentCard `row`) rather than a card: a row has no edge to float over without covering the row
+    // above it, so the bar lies over the row's own corner, at its right end, as a list's hover presses do.
+    row?: boolean;
 }>();
 
 const emit = defineEmits<{ react: [emoji: string]; pick: [from: HTMLElement]; menu: [event: MouseEvent] }>();
@@ -38,7 +41,8 @@ const PRESS = `flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center 
         role="toolbar"
         :aria-label="t(`ui.action.moreActions`)"
         data-card-bar
-        class="pointer-events-none absolute -top-3.5 right-3 z-10 flex items-center gap-0.5 rounded-lg border border-line bg-card/70 p-0.5 opacity-0 shadow-md backdrop-blur-xl backdrop-saturate-150 transition-opacity group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100"
+        class="pointer-events-none absolute z-10 flex items-center gap-0.5 rounded-lg border border-line bg-card/70 p-0.5 opacity-0 shadow-md backdrop-blur-xl backdrop-saturate-150 transition-opacity group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100"
+        :class="row ? `right-0.5 top-1/2 -translate-y-1/2` : `-top-3.5 right-3`"
         @click.stop
         @dblclick.stop
         @pointerdown.stop

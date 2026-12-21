@@ -157,6 +157,10 @@ html[data-os-bar] .window-controls {
         --card-rest: transparent;
         --rail-row-gap: 2px;
     }
+/* A LANE'S PLATE OF ROWS: Finished's routines (`ground-rows`, below), which rest on it as a menu's rows rest on its sheet. */
+    .ground-rows {
+        --card-rest: transparent;
+    }
 
 /* Agent cards, workflow rows, and chat rail cards share one session-card surface. */
     .session-card {
@@ -385,5 +389,24 @@ html[data-os-bar] .window-controls {
     --card-drop: 0 0 #0000;
 }
 .ground-menu .session-card.session-card-on {
+    background-color: color-mix(in oklab, var(--color-overlay) 55%, transparent);
+}
+/* SESSION CARDS AS A LANE'S ROWS (`ground-rows`): Finished's routines (laneGroups.isRoutine) on the one frosted plate the
+   board stands them on, as Usage left stands in its corner (AgentsView). As on a menu's ground: no paint, ledge, drop or
+   frost of their own at rest, and a row's radius; the pointer's wash, the press and the selection as on any card. The
+   board's ancestors make it outrank every skin's board glass (silver.css, wallpapers.css), which would otherwise lay a
+   pane over each row on the plate. The row's padding is its own (AgentCard `row`), and its corner a step under the
+   plate's: the plate's less its padding would round a 34px row into a pill. */
+.agents-board [data-lane] .ground-rows .session-card {
+    border-radius: var(--radius-lg);
+    --session-card-paint: linear-gradient(var(--card-tint), var(--card-tint));
+    background-image: var(--session-card-paint);
+    --card-ledge: inset 0 0 #0000;
+    --card-lift: 0 0 #0000;
+    --card-drop: 0 0 #0000;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+}
+.agents-board [data-lane] .ground-rows .session-card.session-card-on {
     background-color: color-mix(in oklab, var(--color-overlay) 55%, transparent);
 }

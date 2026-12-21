@@ -1089,6 +1089,26 @@ it(`keeps who wrote in on a stack's card, since that changes from run to run`, (
     expect(el.textContent).toContain(`Ada Lovelace`);
 });
 
+// A ROUTINE OF FINISHED'S (laneGroups.isRoutine) IS ITS CARD'S TITLE ROW ALONE, on the plate the lane stands it on: the
+// stack's name, its corner, and the hover bar lying over that corner rather than over the row above it.
+it(`draws a routine as its title row, with its bar over the row's own end`, () => {
+    const el = document.createElement(`div`);
+    document.body.append(el);
+    const app = createApp({ render: () => h(AgentCard, { agent: { ...xGrowRun(), status: `landed`, diff: { files: 1, insertions: 3, deletions: 1 } }, row: true }) });
+    apps.push(app);
+    app.component(`Icon`, IconStub);
+    app.directive(`tooltip`, {});
+    app.use(router);
+    app.mount(el);
+    const card = el.querySelector(`[role="group"]`);
+    expect(card?.getAttribute(`aria-label`)).toBe(`x-grow`);
+    expect(card?.className).toContain(`py-1`);
+    // Nothing under the title row: no footer, no facts line.
+    expect(el.querySelector(`[data-card-footer]`)).toBeNull();
+    expect(el.querySelectorAll(`[data-card-diff]`).length).toBe(1);
+    expect(el.querySelector(`[data-card-bar]`)?.className).toContain(`top-1/2`);
+});
+
 // A stack's card is its title row at rest: its diff rides that row, ahead of the geek metrics, rather than opening a
 // facts line of its own (CardStackFigures). A person's card keeps its diff beside its branch.
 it(`draws a stack's diff on its title row, and a person's beside its branch`, () => {
