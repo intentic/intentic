@@ -1302,7 +1302,11 @@
             "needsGoogleSignIn": "Intentic a besoin de votre connexion Google pour atteindre votre sandbox.",
             "couldntFinishInApp": "Impossible de terminer la connexion à l'application.",
             "couldntSignInAs": "Impossible de se connecter à Intentic en tant que {email}.",
-            "useEmailCode": "Pas de compte Google ? Connectez-vous avec un code par e-mail."
+            "useEmailCode": "Pas de compte Google ? Connectez-vous avec un code par e-mail.",
+            "computerWaiting": "Votre ordinateur attend",
+            "backToComputer": "Retour à votre ordinateur",
+            "phoneSignsInComputer": "Vous connecter ici connecte l’ordinateur qui vous a montré le code.",
+            "computerDidntSignIn": "Si votre ordinateur n’est pas connecté après quelques secondes, renvoyez-le."
         },
         "desktopAuthComplete": {
             "backToSignIn": "Retour à la connexion",
@@ -1361,9 +1365,7 @@
             "googleDidntComeBack": "Vous attendez toujours Google ? Si sa fenêtre est bloquée ou fermée, continuez plutôt sur la page de Google : elle fonctionne même si les fenêtres pop-up sont bloquées.",
             "googleAnswerRefused": "Google a répondu, mais avec une connexion que cet ordinateur considère déjà expirée : son horloge est peut-être déréglée. Continuez plutôt sur la page de Google.",
             "continueGoogleInBrowser": "Continuer avec Google dans votre navigateur",
-            "continueGoogle": "Continuer avec Google",
-            "emailCodeHere": "La connexion Google nécessite un navigateur web, que cet ordinateur n’a pas. Connectez-vous avec un code envoyé par e-mail.",
-            "googleNeedsBrowser": "La connexion Google nécessite un navigateur web, que cet ordinateur n’a pas."
+            "continueGoogle": "Continuer avec Google"
         },
         "emailCode": {
             "rateLimited": "Trop de codes demandés d'un coup. Attendez une minute, puis réessayez.",
@@ -1417,6 +1419,13 @@
             "continueAs": "Continuer en tant que {email}",
             "stillSignedIn": "Connecté sur cet appareil",
             "others": "Autres comptes"
+        },
+        "phoneSignIn": {
+            "scan": "Scannez avec votre téléphone",
+            "signInThere": "Connectez-vous avec Google sur le téléphone",
+            "follows": "Cet écran se connecte",
+            "codeLabel": "Code à scanner avec votre téléphone pour vous connecter",
+            "newCode": "Nouveau code"
         }
     },
     "browsers": {

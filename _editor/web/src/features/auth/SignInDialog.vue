@@ -8,6 +8,7 @@ import FocusTrap from "primevue/focustrap";
 import { computed, nextTick, ref, useId, watch } from "vue";
 import { useBrowserHandoff } from "./browserHandoff";
 import EmailCodeSignIn from "./EmailCodeSignIn.vue";
+import PhoneSignIn from "./phone/PhoneSignIn.vue";
 import { dismissSignIn, signedIn, signInAsk } from "./signInDialog";
 import { GOOGLE_ONLY, readSignInOptions } from "./signInOptions";
 import { onOsScreen, waysInHere } from "../../client/auth/waysIn";
@@ -24,7 +25,8 @@ const lapsed = computed(() => ask.value?.reason === `lapsed`);
 const lede = computed(() => (ask.value?.reason === `needed` ? t(`auth.signInDialog.ledeNeeded`) : undefined));
 
 // Which ways in the platform offers, asked the first time the dialog comes up: Google alone until it says. On Intentic OS's
-// screen, which has no browser to finish Google in, the emailed code alone, whatever the platform says (client/auth/waysIn.ts).
+// screen, which has no browser to finish Google in, Google through the reader's phone and the emailed code, whatever the
+// platform says (client/auth/waysIn.ts).
 const options = ref<SignInOptions>(GOOGLE_ONLY);
 let optionsRead = false;
 const ways = computed(() => waysInHere(options.value, onOsScreen()));
@@ -178,12 +180,12 @@ watch(
                             </Button>
                         </template>
 
-                        <!-- Intentic OS's screen, where Google cannot be finished: one line saying why it is not here. -->
-                        <p v-if="ways.googleWithheld" class="withheld" data-testid="sign-in-google-withheld">{{ t(`auth.words.emailCodeHere`) }}</p>
+                        <!-- Intentic OS's screen, which has no browser: Google on the reader's phone, which this screen follows. -->
+                        <PhoneSignIn v-if="ways.phone" :destination="ask?.returnTo ?? `/`" />
 
                         <!-- The second way in: a code mailed to any address, typed here, so it stays while Google waits in the browser. -->
                         <template v-if="ways.email">
-                            <p v-if="ways.google" class="or" aria-hidden="true">
+                            <p v-if="ways.google || ways.phone" class="or" aria-hidden="true">
                                 <span>{{ t(`auth.login.or`) }}</span>
                             </p>
                             <EmailCodeSignIn surface="dialog" in-app brief :google-offered="ways.google" :return-to="ask?.returnTo" @signed-in="arrive" />
@@ -362,15 +364,6 @@ watch(
     top: 0.85rem;
     right: 0.85rem;
     z-index: 1;
-}
-
-/* Why Google is not among the ways in on Intentic OS's screen: small print over the email form. */
-.withheld {
-    margin-bottom: 0.9rem;
-    font-size: 0.8125rem;
-    line-height: 1.5;
-    color: var(--ink-muted);
-    text-wrap: balance;
 }
 
 /* A hairline either side of the word, as on /login: the two ways in are peers, not a list. */

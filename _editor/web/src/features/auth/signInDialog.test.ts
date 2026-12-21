@@ -219,3 +219,36 @@ describe(`the browser's hand-off coming back`, () => {
         expect(reload).toHaveBeenCalledWith(`/`);
     });
 });
+
+// Intentic OS's screen drew a code, and the reader's phone finished the sign-in (phone/phoneSignIn.ts): taken where the reader
+// stands, exactly as the browser's hand-off is, then on to where the surface that drew the code was going.
+describe(`the phone's hand-off`, () => {
+    it(`is taken over the view on screen, and goes on to where the code's surface was going`, async () => {
+        const { askSignIn, arriveFromPhone, signInAsk } = await load();
+        askSignIn(`/home?add=sandbox`, `needed`);
+        const arriving = arriveFromPhone(`row-1`, `v`.repeat(43), `/home?add=sandbox`);
+        expect(signInAsk.value?.stage).toEqual({ kind: `arriving` });
+        await arriving;
+        expect(enter).toHaveBeenCalledWith(`/home?add=sandbox`);
+        expect(signInAsk.value).toBeUndefined();
+    });
+
+    // A sandbox's wall on Intentic OS's screen asked the phone for a fresh Google proof: the same account, nothing moves.
+    it(`changes nothing on screen when it only renews the account already signed in`, async () => {
+        user.value = { id: `acct-1` };
+        const { arriveFromPhone, signInAsk } = await load();
+        await arriveFromPhone(`row-1`, `v`.repeat(43), `/agents`);
+        expect(signInAsk.value).toBeUndefined();
+        expect(enter).not.toHaveBeenCalled();
+        expect(reload).not.toHaveBeenCalled();
+    });
+
+    it(`says why a refused one did not sign in, and offers the ways in again`, async () => {
+        refusal = noticeOf(`That sign-in had already expired.`);
+        const { askSignIn, arriveFromPhone, signInAsk } = await load();
+        askSignIn(`/home`, `asked`);
+        await arriveFromPhone(`row-1`, `v`.repeat(43), `/home`);
+        expect(signInAsk.value?.stage).toEqual({ kind: `choose`, notice: refusal });
+        expect(enter).not.toHaveBeenCalled();
+    });
+});

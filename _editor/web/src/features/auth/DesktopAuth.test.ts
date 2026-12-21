@@ -421,6 +421,32 @@ it(`keeps minting for an account that also signs in with Google`, async () => {
     expect(cancelSignIn).not.toHaveBeenCalled();
 });
 
+// Opened from the code Intentic OS's screen shows: the computer finds the hand-off on the platform by itself, so the phone
+// sends no link back to an app it does not have, and says where the sign-in went.
+describe(`on the reader's phone`, () => {
+    it(`hands the sign-in over, and sends the reader back to their computer`, async () => {
+        query.value = { state: `nonce-1`, challenge: `chal-1`, phone: `1` };
+        googleIdToken.mockResolvedValue({ idToken: credential(60 * 60 * 1000) });
+        handoff.mockResolvedValue({ handoff: `row-1` });
+
+        const el = await mount();
+        await nextTick();
+
+        expect(handoff).toHaveBeenCalledWith({ idToken: expect.any(String), challenge: `chal-1` });
+        expect(el.textContent).toContain(`Back to your computer`);
+        expect(el.textContent).not.toContain(`Back to the app`);
+    });
+
+    it(`says what signing in there does before it does it`, async () => {
+        query.value = { state: `nonce-1`, challenge: `chal-1`, phone: `1` };
+
+        const el = await mount();
+
+        expect(el.textContent).toContain(`signs in the computer that showed you the code`);
+        expect(el.textContent).toContain(`Your computer is waiting`);
+    });
+});
+
 // `signin_completed` counts a Google sign-in that went through: here, the credential handed over to the app. One the page
 // refuses to hand over (it names someone else) signed nobody in, and the hand-off the reader then takes counts once.
 describe(`counting the sign-in`, () => {

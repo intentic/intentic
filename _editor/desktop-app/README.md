@@ -1065,7 +1065,9 @@ flowchart LR
   event (an editor from before, the offline page) gets the card too, from the event's own script. With no sandbox docked,
   or no workspace page up, the link goes straight to the card. The sign-in always opens on the card
   (`shell::peek_link`, auth.rs): its finish comes back as an `intentic://auth` link from the page, which a browser in a
-  sandbox could not hand back. A running browser's window stays where it is: the docked sandbox's new windows open on
+  sandbox could not hand back. The workspace's own sign-in surfaces on that screen do not press it for Google: they
+  show a QR code that finishes Google's sign-in on the reader's phone and redeem its hand-off in the page, with no part
+  for the app (2026-12-21, the web's `features/auth/phone/`). A running browser's window stays where it is: the docked sandbox's new windows open on
   the Space on screen (shell/spaces.rs), but sway attests whose a window is, not which of the sandbox's apps drew it, so
   nothing moves an existing browser window to the reader.
 - **The link card, a quick peek** ([src-tauri/src/windows/link_card.rs](src-tauri/src/windows/link_card.rs),

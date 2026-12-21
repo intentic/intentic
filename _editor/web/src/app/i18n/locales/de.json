@@ -1302,7 +1302,11 @@
             "needsGoogleSignIn": "Intentic braucht Ihre Google-Anmeldung, um Ihre Sandbox zu erreichen.",
             "couldntFinishInApp": "Die Anmeldung in der App konnte nicht abgeschlossen werden.",
             "couldntSignInAs": "Anmeldung bei Intentic als {email} fehlgeschlagen.",
-            "useEmailCode": "Kein Google-Konto? Melden Sie sich mit einem E-Mail-Code an."
+            "useEmailCode": "Kein Google-Konto? Melden Sie sich mit einem E-Mail-Code an.",
+            "computerWaiting": "Ihr Computer wartet",
+            "backToComputer": "Zurück zu Ihrem Computer",
+            "phoneSignsInComputer": "Wenn Sie sich hier anmelden, wird der Computer angemeldet, der Ihnen den Code gezeigt hat.",
+            "computerDidntSignIn": "Wenn Ihr Computer nach ein paar Sekunden nicht angemeldet ist, senden Sie es erneut."
         },
         "desktopAuthComplete": {
             "backToSignIn": "Zurück zur Anmeldung",
@@ -1361,9 +1365,7 @@
             "googleDidntComeBack": "Warten Sie noch auf Google? Wenn das Fenster hängt oder geschlossen ist, fahren Sie stattdessen auf Googles Seite fort: Das funktioniert auch, wenn Pop-ups blockiert werden.",
             "googleAnswerRefused": "Google hat geantwortet, aber mit einer Anmeldung, die dieser Computer für bereits abgelaufen hält: Seine Uhr geht womöglich falsch. Fahren Sie stattdessen auf Googles Seite fort.",
             "continueGoogleInBrowser": "Im Browser mit Google weitermachen",
-            "continueGoogle": "Weiter mit Google",
-            "emailCodeHere": "Die Anmeldung mit Google braucht einen Webbrowser, den dieser Computer nicht hat. Melden Sie sich mit einem Code an, den wir Ihnen per E-Mail senden.",
-            "googleNeedsBrowser": "Die Anmeldung mit Google braucht einen Webbrowser, den dieser Computer nicht hat."
+            "continueGoogle": "Weiter mit Google"
         },
         "emailCode": {
             "rateLimited": "Zu viele Codes auf einmal angefordert. Warten Sie eine Minute und versuchen Sie es dann erneut.",
@@ -1417,6 +1419,13 @@
             "continueAs": "Weiter als {email}",
             "stillSignedIn": "Auf diesem Gerät angemeldet",
             "others": "Weitere Konten"
+        },
+        "phoneSignIn": {
+            "scan": "Mit dem Handy scannen",
+            "signInThere": "Dort mit Google anmelden",
+            "follows": "Dieser Bildschirm meldet sich an",
+            "codeLabel": "Code zum Scannen mit dem Handy, um sich anzumelden",
+            "newCode": "Neuer Code"
         }
     },
     "browsers": {

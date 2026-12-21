@@ -1302,7 +1302,11 @@
             "needsGoogleSignIn": "Intentic potrzebuje Twojego logowania Google, żeby dostać się do Twojego sandboxa.",
             "couldntFinishInApp": "Nie udało się dokończyć logowania do aplikacji.",
             "couldntSignInAs": "Nie udało się zalogować do Intentic jako {email}.",
-            "useEmailCode": "Nie masz konta Google? Zaloguj się kodem z e-maila."
+            "useEmailCode": "Nie masz konta Google? Zaloguj się kodem z e-maila.",
+            "computerWaiting": "Twój komputer czeka",
+            "backToComputer": "Wróć do komputera",
+            "phoneSignsInComputer": "Logując się tutaj, logujesz komputer, który pokazał Ci kod.",
+            "computerDidntSignIn": "Jeśli komputer nie zaloguje się w ciągu kilku sekund, wyślij to jeszcze raz."
         },
         "desktopAuthComplete": {
             "backToSignIn": "Wróć do logowania",
@@ -1361,9 +1365,7 @@
             "googleDidntComeBack": "Nadal czekasz na Google? Jeśli jego okno się zawiesiło lub zostało zamknięte, kontynuuj na stronie Google: działa nawet wtedy, gdy wyskakujące okna są blokowane.",
             "googleAnswerRefused": "Google odpowiedział, ale logowaniem, które ten komputer uznaje za już wygasłe: jego zegar może być źle ustawiony. Kontynuuj na stronie Google.",
             "continueGoogleInBrowser": "Kontynuuj przez Google w przeglądarce",
-            "continueGoogle": "Kontynuuj przez Google",
-            "emailCodeHere": "Logowanie przez Google wymaga przeglądarki, której ten komputer nie ma. Zaloguj się kodem wysłanym na Twój e-mail.",
-            "googleNeedsBrowser": "Logowanie przez Google wymaga przeglądarki, której ten komputer nie ma."
+            "continueGoogle": "Kontynuuj przez Google"
         },
         "emailCode": {
             "rateLimited": "Za dużo próśb o kod naraz. Odczekaj minutę i spróbuj ponownie.",
@@ -1417,6 +1419,13 @@
             "continueAs": "Kontynuuj jako {email}",
             "stillSignedIn": "Zalogowane na tym urządzeniu",
             "others": "Inne konta"
+        },
+        "phoneSignIn": {
+            "scan": "Zeskanuj telefonem",
+            "signInThere": "Zaloguj się tam przez Google",
+            "follows": "Ten ekran się zaloguje",
+            "codeLabel": "Kod do zeskanowania telefonem, by się zalogować",
+            "newCode": "Nowy kod"
         }
     },
     "browsers": {

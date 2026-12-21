@@ -13,6 +13,8 @@ import { emailOnly } from "../../client/auth/signInMethods";
 import { useGoogleIdentity } from "../../client/auth/useGoogleIdentity";
 import { readSignInOptions } from "./signInOptions";
 import DesktopAuthRail from "./DesktopAuthRail.vue";
+import { openedOnPhone } from "./phone/phoneLink";
+import { desktopAuthLinkParts } from "./redeemHandoff";
 import { desktopAuthLink, signInThroughBrowser } from "../../app/environments/desktop";
 import { arrivingProfile } from "../../app/useProfile";
 import { useT } from "@intentic/ui/i18n";
@@ -49,6 +51,8 @@ const working = ref(false);
 const stage = ref<`checking` | `signin` | `handing` | `done`>(`checking`);
 // Opened again after its hand-off finished (a restored tab): done, with nothing to redo (handoffSpent.ts).
 const spent = ref(false);
+// On the reader's phone, from Intentic OS's code: no link back, and the words name that computer (phone/phoneLink.ts).
+const onPhone = openedOnPhone(route.query);
 
 // The app's press said "not that account" (`intentic://signin?switch=1`), so every road that answers without asking
 // is refused here and Google's chooser is what this page puts up. The fork below turns it on too.
@@ -154,13 +158,7 @@ const agreed = async (idToken: string, session: boolean): Promise<boolean> => {
     return false;
 };
 
-// What ties this page to the app that opened it: the app's nonce, echoed back on the deep link, and the challenge
-// whose verifier only the app holds. Undefined means a link nobody's app is waiting behind.
-const linkParts = (): { readonly state: string; readonly challenge: string } | undefined => {
-    const state = route.query[`state`];
-    const challenge = route.query[`challenge`];
-    return typeof state === `string` && state !== `` && typeof challenge === `string` && challenge !== `` ? { state, challenge } : undefined;
-};
+const linkParts = () => desktopAuthLinkParts(route.query);
 
 const hand = async (): Promise<void> => {
     const link = linkParts();
@@ -176,7 +174,9 @@ const hand = async (): Promise<void> => {
         stage.value = `done`;
         markHandoffSpent(link.state);
         countHandoffSent();
-        globalThis.location.href = desktopAuthLink(handoff, link.state, arrivingProfile());
+        if (!onPhone) {
+            globalThis.location.href = desktopAuthLink(handoff, link.state, arrivingProfile());
+        }
     };
     working.value = true;
     error.value = undefined;
@@ -307,7 +307,7 @@ onMounted(() => {
                         ><span class="entry-stop">.</span></span
                     >
                     <span class="beat"
-                        ><span class="entry-display">{{ t(`auth.desktopAuth.backToApp`) }}</span
+                        ><span class="entry-display">{{ onPhone ? t(`auth.desktopAuth.backToComputer`) : t(`auth.desktopAuth.backToApp`) }}</span
                         ><span class="entry-stop">.</span></span
                     >
                 </template>
@@ -317,14 +317,14 @@ onMounted(() => {
                         ><span class="entry-stop">.</span></span
                     >
                     <span class="beat"
-                        ><span class="entry-display">{{ t(`auth.desktopAuth.appWaiting`) }}</span
+                        ><span class="entry-display">{{ onPhone ? t(`auth.desktopAuth.computerWaiting`) : t(`auth.desktopAuth.appWaiting`) }}</span
                         ><span class="entry-stop">.</span></span
                     >
                 </template>
             </h1>
 
             <!-- The reason this tab exists, at the size that answers it; it used to be the smallest print on the page. -->
-            <p v-if="stage !== `done` || error" class="hero-sub">{{ t(`auth.desktopAuth.appCantShowGoogles`) }}</p>
+            <p v-if="stage !== `done` || error" class="hero-sub">{{ onPhone ? t(`auth.desktopAuth.phoneSignsInComputer`) : t(`auth.desktopAuth.appCantShowGoogles`) }}</p>
 
             <!-- The one framed object, as on /login: whichever single thing this moment asks of the reader. -->
             <section class="entry-frame gate">
@@ -392,7 +392,7 @@ onMounted(() => {
                         <AppBrand shape="mark" class="entry-seal-mark" />
                     </div>
                     <p class="gate-say" role="status">{{ spent ? t(`auth.desktopAuth.alreadyHandedOver`) : t(`auth.desktopAuth.closeTab`) }}</p>
-                    <p class="gate-aside">{{ t(`auth.desktopAuth.appDidntComeForward`) }}</p><!-- spent too: Chrome may have refused its link without a click -->
+                    <p class="gate-aside">{{ onPhone ? t(`auth.desktopAuth.computerDidntSignIn`) : t(`auth.desktopAuth.appDidntComeForward`) }}</p><!-- spent too: Chrome may have refused its link without a click -->
                     <div class="gate-actions">
                         <Button :label="t(`auth.words.sendItAgain`)" tier="boring" :loading="working" @click="hand" />
                     </div>

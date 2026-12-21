@@ -132,9 +132,9 @@ describe(`in the desktop app's own window`, () => {
     }
 });
 
-// Intentic OS's screen: the app is the whole screen and the machine has no browser, so there is no hand-off to make and
-// Google cannot be finished at all (client/auth/waysIn.ts). The hand-off page is not held to it: it runs in a browser, and
-// on that screen in the app's link card, where the app says nothing about the screen.
+// Intentic OS's screen: the app is the whole screen and the machine has no browser, so there is no hand-off to make there.
+// Google goes through the reader's phone instead: a code to scan, whose sign-in this screen takes by itself
+// (client/auth/waysIn.ts, phone/PhoneSignIn.vue). The hand-off page is not held to it: it runs in a browser, the phone's.
 describe(`on Intentic OS's screen`, () => {
     beforeEach(() => {
         desktopVersion.mockReturnValue(`1.2.3`);
@@ -145,7 +145,7 @@ describe(`on Intentic OS's screen`, () => {
     });
 
     for (const { name, component } of SURFACES.filter((surface) => surface.component !== DesktopAuth)) {
-        it(`${name} never hands sign-in to a browser, and says why Google is not there`, async () => {
+        it(`${name} never hands sign-in to a browser, and offers Google on the phone`, async () => {
             const el = await mount(component);
             for (const control of pressable(el)) {
                 control.click();
@@ -155,13 +155,14 @@ describe(`on Intentic OS's screen`, () => {
             expect(signInThroughBrowser, `${name} reached for a browser this screen does not have`).not.toHaveBeenCalled();
             expect(el.textContent).not.toContain(`Continue with Google`);
             expect(el.textContent).not.toContain(`in your browser`);
-            expect(el.textContent).toContain(`Google sign-in needs a web browser`);
+            expect(el.querySelector(`[data-testid="phone-sign-in"]`), `${name} offered no way to Google`).not.toBeNull();
+            expect(el.textContent).toContain(`Scan with your phone`);
         });
     }
 
-    // The workspace face's own sign-in, over the view (SignInDialog.vue): the emailed code alone, even from a platform
-    // that says it offers Google only (an unanswered ask, as here, reads as that).
-    it(`the desktop app's sign-in dialog offers the emailed code alone`, async () => {
+    // The workspace face's own sign-in, over the view (SignInDialog.vue): the phone's code and the emailed code, even
+    // from a platform that says it offers Google only (an unanswered ask, as here, reads as that).
+    it(`the desktop app's sign-in dialog offers the phone's code and the emailed code`, async () => {
         askSignIn(`/`, `asked`);
         await mount(SignInDialog);
         await new Promise((resolve) => setTimeout(resolve));
@@ -170,7 +171,7 @@ describe(`on Intentic OS's screen`, () => {
         const text = document.body.textContent ?? ``;
         expect(text).not.toContain(`Continue with Google`);
         expect(text).not.toContain(`Finish in your browser`);
-        expect(text).toContain(`Google sign-in needs a web browser`);
+        expect(document.body.querySelector(`[data-testid="phone-sign-in"]`)).not.toBeNull();
         expect(document.body.querySelector(`input[type="email"]`)).not.toBeNull();
         dismissSignIn();
     });

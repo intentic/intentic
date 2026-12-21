@@ -12,6 +12,7 @@ import { toTop } from "../../lib/routes/links";
 import { desktopVersion } from "../../app/environments/desktop";
 import { inNativeShell } from "../../workbench/window/capacitor";
 import EmailCodeSignIn from "../auth/EmailCodeSignIn.vue";
+import PhoneSignIn from "../auth/phone/PhoneSignIn.vue";
 import { GOOGLE_ONLY, readSignInOptions } from "../auth/signInOptions";
 import { onOsScreen, waysInHere } from "../../client/auth/waysIn";
 import { useT } from "@intentic/ui/i18n";
@@ -34,7 +35,8 @@ const previewFailed = ref(false);
 const busy = ref(false);
 const error = ref<NoticeModel>();
 // Which ways in the platform offers: an invited address on a domain Google holds no account for signs in with a code. On
-// Intentic OS's screen, which has no browser to finish Google in, the code alone (client/auth/waysIn.ts).
+// Intentic OS's screen, which has no browser to finish Google in, Google through the reader's phone and the code
+// (client/auth/waysIn.ts).
 const offered = ref<SignInOptions>(GOOGLE_ONLY);
 const options = computed(() => waysInHere(offered.value, onOsScreen()));
 // The desktop app's webview or the iOS shell, where the mail's link opens elsewhere and the code is typed instead.
@@ -187,19 +189,17 @@ const switchAccount = async (): Promise<void> => {
                 <Button v-if="options.google" :label="t(`auth.words.continueGoogle`)" tier="boring" class="mt-6 w-full justify-center" @click="signIn">
                     <template #icon><Icon name="google" /></template>
                 </Button>
-                <!-- Intentic OS's screen, where Google cannot be finished: one line saying why it is not here. -->
-                <p v-if="options.googleWithheld" class="mt-6 mb-3 text-xs leading-snug text-muted" data-testid="invite-google-withheld">
-                    {{ t(`auth.words.emailCodeHere`) }}
-                </p>
+                <!-- Intentic OS's screen, which has no browser: Google on the reader's phone, which brings this invite back. -->
+                <PhoneSignIn v-if="options.phone" class="mt-6" :destination="route.fullPath" />
                 <!-- The invited address, locked: the platform accepts this invite for no other, so no other is offered. -->
                 <template v-if="options.email && invitedEmail !== undefined">
-                    <span v-if="options.google" class="my-3 block text-center text-2xs text-subtle">{{
+                    <span v-if="options.google || options.phone" class="my-3 block text-center text-2xs text-subtle">{{
                         t(`auth.login.or`)
                     }}</span>
                     <!-- The mail's link comes back to this invite: followed rather than typed, it would otherwise land on Home. -->
                     <EmailCodeSignIn
                         surface="invite"
-                        :class="options.google || options.googleWithheld ? `` : `mt-6`"
+                        :class="options.google || options.phone ? `` : `mt-6`"
                         :locked-email="invitedEmail"
                         :in-app="inApp"
                         :google-offered="options.google"

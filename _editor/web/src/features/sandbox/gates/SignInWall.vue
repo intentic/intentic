@@ -7,6 +7,7 @@ import { computed, nextTick, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import { useAuth } from "../../../client/auth/useAuth";
 import { useBrowserHandoff } from "../../auth/browserHandoff";
+import PhoneSignIn from "../../auth/phone/PhoneSignIn.vue";
 import { onOsScreen } from "../../../client/auth/waysIn";
 import { useGoogleIdentity } from "../../../client/auth/useGoogleIdentity";
 import { browserSupportsPasskeys, recoverWithCode, registerPasskey, signInWithPasskey } from "../../../client/session/passkeySignIn";
@@ -197,10 +198,6 @@ const handoff = useBrowserHandoff();
 const waitingInBrowser = computed(() => desktop.value && handoff.waiting.value);
 const signInOutside = (): void => handoff.start(router.currentRoute.value.fullPath);
 
-// On Intentic OS's screen an account with Google has only its email road here, when the sandbox offers one; with none, the
-// card says why there is no Google to press.
-const googleWithheld = computed(() => osScreen && !withoutGoogle.value && emailRoad.value?.kind !== `offered`);
-
 // The state, as the glyph between the reader and the sandbox: locked, a passkey asked, or waiting on the browser.
 const glyph = computed(() => (stepUp.value ? `key` : waitingInBrowser.value ? `external-link` : `lock`));
 
@@ -215,23 +212,24 @@ const stateLine = computed(() => {
         }
         return current.enrolled ? t(`sandbox.signInWall.passkeyAsked`) : t(`sandbox.signInWall.passkeyRequired`);
     }
-    if (googleWithheld.value) {
-        return t(`auth.words.googleNeedsBrowser`);
-    }
     return waitingInBrowser.value ? t(`sandbox.signInWall.finishInBrowser`) : undefined;
 });
 
 // The way in the card leads with; the others sit under it as a compact row. Google, for an account that has it (its own
-// button in a browser, a hand-off from the desktop app, never on Intentic OS's screen); else the email road; else none, and
-// the row stands alone.
-const primary = computed<`google` | `email` | undefined>(() => {
+// button in a browser, a hand-off from the desktop app, never on Intentic OS's screen); else the email road; else, on
+// Intentic OS's screen, Google on the reader's phone (features/auth/phone/PhoneSignIn.vue), whose hand-off is taken in place as
+// the browser's is; else none, and the row stands alone.
+const primary = computed<`google` | `email` | `phone` | undefined>(() => {
     if (waitingInBrowser.value) {
         return undefined;
     }
     if (!withoutGoogle.value && !osScreen) {
         return `google`;
     }
-    return emailRoad.value?.kind === `offered` ? `email` : undefined;
+    if (emailRoad.value?.kind === `offered`) {
+        return `email`;
+    }
+    return osScreen && !withoutGoogle.value ? `phone` : undefined;
 });
 const emailAlternative = computed(() => primary.value === `google` && emailRoad.value?.kind === `offered`);
 const passkeyAlternative = computed(() => passkeyOffered.value && !waitingInBrowser.value);
@@ -388,6 +386,8 @@ const backToSetup = async (): Promise<void> => {
                                 {{ t(`sandbox.signInWall.googleDidntLoad`) }}
                             </p>
                         </template>
+                        <!-- Intentic OS's screen: Google on the reader's phone, which this wall follows. -->
+                        <PhoneSignIn v-else-if="primary === `phone`" :destination="router.currentRoute.value.fullPath" />
                         <!-- The email road leading: the platform vouches for the address above, so nothing else is asked. -->
                         <Button
                             v-else-if="primary === `email`"

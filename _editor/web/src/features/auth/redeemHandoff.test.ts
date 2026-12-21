@@ -11,7 +11,7 @@ jest.mock(`../../client/auth/useGoogleIdentity`, () => ({ useGoogleIdentity: () 
 const redeem = jest.fn<() => Promise<{ ott: string; idToken?: string }>>();
 jest.mock(`../../lib/useApi`, () => ({ apiClient: { desktop: { redeem: () => redeem() } } }));
 
-const { readDesktopHandoff, redeemDesktopHandoff } = await import("./redeemHandoff");
+const { desktopAuthLinkParts, readDesktopHandoff, redeemDesktopHandoff } = await import("./redeemHandoff");
 
 beforeEach(() => {
     track.mockClear();
@@ -20,9 +20,17 @@ beforeEach(() => {
 });
 afterEach(() => unstubAllGlobals());
 
-test(`reads how the hand-off came: the link unless the app says it found it on the platform`, () => {
+test(`reads the nonce and the challenge that tie /desktop-auth to its app, and nothing from a link missing either`, () => {
+    expect(desktopAuthLinkParts({ state: `nonce`, challenge: `chal`, phone: `1` })).toEqual({ state: `nonce`, challenge: `chal` });
+    expect(desktopAuthLinkParts({ state: `nonce` })).toBeUndefined();
+    expect(desktopAuthLinkParts({ state: ``, challenge: `chal` })).toBeUndefined();
+    expect(desktopAuthLinkParts({ state: [`a`, `b`], challenge: `chal` })).toBeUndefined();
+});
+
+test(`reads how the hand-off came: the link unless the app found it on the platform or the reader's phone finished it`, () => {
     expect(readDesktopHandoff({ handoff: `h`, verifier: `v` })?.via).toBe(`link`);
     expect(readDesktopHandoff({ handoff: `h`, verifier: `v`, via: `platform` })?.via).toBe(`platform`);
+    expect(readDesktopHandoff({ handoff: `h`, verifier: `v`, via: `phone` })?.via).toBe(`phone`);
     expect(readDesktopHandoff({ handoff: `h`, verifier: `v`, via: `elsewhere` })?.via).toBe(`link`);
 });
 

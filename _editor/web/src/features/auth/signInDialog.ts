@@ -119,7 +119,7 @@ export const signedIn = async (destination: string): Promise<void> => {
  * fresh Google proof for a sandbox's own sign-in (SignInWall.vue), which the redemption hands to the wait it was for: it
  * says nothing unless that fails, and nobody moves.
  */
-const arriveInPlace = async (query: LocationQuery, here: string): Promise<void> => {
+const arriveInPlace = async (query: LocationQuery, here: string, goingTo?: string): Promise<void> => {
     const before = asked.value;
     const heldBefore = useAuth().user.value?.id;
     heldWhenAsked = heldBefore ?? heldWhenAsked;
@@ -139,7 +139,7 @@ const arriveInPlace = async (query: LocationQuery, here: string): Promise<void> 
     // Begun on This computer: the app redeemed it here out of sight (auth.rs `complete_path`), and the reader is still
     // there. This page stays on the view it shows, now signed in, and tells the app, whose folder waiting on the account
     // carries on. Nobody is moved: not to the folder, not to this page's root.
-    const destination = taken.backToFolder ? here : stored;
+    const destination = taken.backToFolder ? here : (goingTo ?? stored);
     if (taken.backToFolder) {
         tellSignedInOnThisComputer();
     }
@@ -149,6 +149,13 @@ const arriveInPlace = async (query: LocationQuery, here: string): Promise<void> 
     }
     await signedIn(destination);
 };
+
+/**
+ * A sign-in finished on the reader's phone (phone/phoneSignIn.ts), taken over the view on screen as the app's hand-off is, then
+ * on to `destination` (where the surface that drew the code was going). The phone's hand-off carries no `back`.
+ */
+export const arriveFromPhone = (handoff: string, verifier: string, destination: string): Promise<void> =>
+    arriveInPlace({ handoff, verifier, via: `phone` }, destination, destination);
 
 /** What the rule reads of the route asked for. */
 type AskedRoute = Pick<RouteLocationNormalized, `name` | `query`>;

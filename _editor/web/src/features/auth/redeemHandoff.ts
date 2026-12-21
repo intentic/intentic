@@ -24,13 +24,25 @@ export interface DesktopHandoff {
     /** `back=agent`: the sign-in began on a folder of this computer, which gets the reader back once it is done. */
     readonly backToFolder: boolean;
     /** How it reached the app: its `intentic://auth` link, or (`via=platform`) the app asking the platform for it because
-     *  the link never came (auth.rs `watch_platform`). */
+     *  the link never came (auth.rs `watch_platform`), or (`via=phone`) this page asking for one the reader's phone
+     *  finished (phone/phoneSignIn.ts). */
     readonly via: HandoffVia;
 }
 
-export type HandoffVia = `link` | `platform`;
+export type HandoffVia = `link` | `platform` | `phone`;
+
+const viaOf = (via: string | undefined): HandoffVia => (via === `platform` || via === `phone` ? via : `link`);
 
 const HandoffQuerySchema = z.object({ handoff: z.string().min(1), verifier: z.string().min(1), back: z.string().optional(), via: z.string().optional() });
+
+const LinkPartsSchema = z.object({ state: z.string().min(1), challenge: z.string().min(1) });
+
+/** What ties /desktop-auth to the app that opened it: the app's nonce, echoed back on the deep link, and the challenge whose
+ *  verifier only the app holds. Undefined means a link nobody's app is waiting behind. */
+export const desktopAuthLinkParts = (query: LocationQuery): { readonly state: string; readonly challenge: string } | undefined => {
+    const parsed = LinkPartsSchema.safeParse(query);
+    return parsed.success ? { state: parsed.data.state, challenge: parsed.data.challenge } : undefined;
+};
 
 /** The hand-off a completion's query carries; undefined for one missing either half, which no redemption can take. */
 export const readDesktopHandoff = (query: LocationQuery): DesktopHandoff | undefined => {
@@ -40,7 +52,7 @@ export const readDesktopHandoff = (query: LocationQuery): DesktopHandoff | undef
               handoff: parsed.data.handoff,
               verifier: parsed.data.verifier,
               backToFolder: parsed.data.back === `agent`,
-              via: parsed.data.via === `platform` ? `platform` : `link`,
+              via: viaOf(parsed.data.via),
           }
         : undefined;
 };

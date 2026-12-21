@@ -704,11 +704,19 @@ flowchart LR
   opens on the app's link card (`intentic://shell?peek=<page>`), with a notice only where it helps: always for a
   failure, once per sandbox for one not let draw here (with the setup press), and the rest only when the reader pressed
   the card's Open in browser.
-  That screen has no system browser, so Google's sign-in, which the app otherwise hands to one, cannot be finished there:
-  every sign-in surface the app draws (the dialog, `/login`, an invite, the sandbox's sign-in wall) offers the
-  emailed code alone, and says why Google is not there when the platform offers it (`client/auth/waysIn.ts`); the
-  emailed code is shown even by a platform that says it offers Google only. A sandbox's no-access gate offers Try again
-  rather than Switch Google account, and adding an account and Settings' Link Google are not offered there.
+  That screen has no system browser, so Google's sign-in, which the app otherwise hands to one, is finished on the
+  reader's phone (2026-12-21, `features/auth/phone/`): every sign-in surface the app draws
+  there (the dialog, `/login`, an invite, the sandbox's sign-in wall when the sandbox wants a Google proof) shows a QR
+  code beside the emailed code (`client/auth/waysIn.ts`). The page mints the desktop hand-off's attempt itself (a
+  verifier it keeps, its SHA-256 challenge and a nonce), and the code opens `/desktop-auth?state=…&challenge=…&phone=1`
+  on the phone, which signs in there as it would for the app, parks the hand-off and sends no `intentic://` link back
+  (`phone/phoneLink.ts` `openedOnPhone`). The screen asks `desktop.pending` by its verifier every three seconds while the
+  code is up (ten minutes a code, then a press draws a new one) and redeems what it finds in place, as the app's own
+  hand-off is (`signInDialog.ts` `arriveFromPhone`, counted `via=phone`), so a fresh Google proof reaches a sandbox bound
+  with Google. _(2026-12-05 to 2026-12-21) The emailed code was the only way in, with a line saying why Google was not
+  there: an account bound to its sandboxes by Google signed in and then met its own sandbox's wall._ The emailed code is
+  shown even by a platform that says it offers Google only. A sandbox's no-access gate offers Try again rather than
+  Switch Google account, and adding an account and Settings' Link Google are not offered there.
   The sign-in's page, and a link the pinned sandbox's browser cannot take, open on the app's own link card over it (the
   desktop app's `windows/link_card.rs`).
 - **On a phone.** `ShellMobile.vue` shows one screen at a time, and has no tab bar. The first screen is the agents

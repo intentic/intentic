@@ -7,6 +7,7 @@ import { useAuth } from "../../client/auth/useAuth";
 import type { SignInOptions } from "@intentic/api-contract";
 import { useBrowserHandoff } from "./browserHandoff";
 import EmailCodeSignIn from "./EmailCodeSignIn.vue";
+import PhoneSignIn from "./phone/PhoneSignIn.vue";
 import LoginAccounts from "./LoginAccounts.vue";
 import { useLoginAccounts } from "./loginAccounts";
 import { hasFedCm, useGooglePress } from "./googlePress";
@@ -45,7 +46,8 @@ const desktop = computed(() => desktopVersion() !== undefined);
 const inApp = computed(() => desktop.value || inNativeShell());
 
 // Which ways in this platform offers; Google alone until it says, which is what every platform before email offered. On
-// Intentic OS's screen, which has no browser to finish Google in, the emailed code alone (client/auth/waysIn.ts).
+// Intentic OS's screen, which has no browser to finish Google in, Google through the reader's phone and the emailed code
+// (client/auth/waysIn.ts).
 const offered = ref<SignInOptions>(GOOGLE_ONLY);
 onMounted(async () => {
     offered.value = await readSignInOptions();
@@ -282,13 +284,14 @@ watch(
                     </button>
                 </template>
 
-                <!-- Intentic OS's screen, where Google cannot be finished: one line saying why it is not here. -->
-                <p v-if="options.googleWithheld" class="withheld" data-testid="login-google-withheld">{{ t(`auth.words.emailCodeHere`) }}</p>
+                <!-- Intentic OS's screen, which has no browser: Google on the reader's phone, which this screen follows. An
+                     account being added is not: the phone's hand-off signs this window in, it does not add a second one. -->
+                <PhoneSignIn v-if="options.phone && !addAsked" :destination="destination" />
 
                 <!-- The second way in, under Google's: a code mailed to any address. Inside the app it runs in place (the
                      code is typed), so it stays while Google's sign-in waits in the browser. -->
                 <template v-if="options.email">
-                    <p v-if="options.google" class="or" aria-hidden="true">
+                    <p v-if="options.google || (options.phone && !addAsked)" class="or" aria-hidden="true">
                         <span>{{ t(`auth.login.or`) }}</span>
                     </p>
                     <EmailCodeSignIn
@@ -429,14 +432,6 @@ watch(
 }
 
 /* Why Google is not among the ways in on Intentic OS's screen: small print over the email form. */
-.withheld {
-    margin-bottom: 1rem;
-    font-size: 0.8125rem;
-    line-height: 1.5;
-    color: var(--ink-muted);
-    text-wrap: balance;
-}
-
 /* A hairline either side of the word, as the eyebrow's lozenges flank theirs: the two ways in are peers, not a list. */
 .or {
     display: flex;

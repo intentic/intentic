@@ -1302,7 +1302,11 @@
             "needsGoogleSignIn": "Intentic needs your Google sign-in to reach your sandbox.",
             "couldntFinishInApp": "Couldn't finish signing in to the app.",
             "couldntSignInAs": "Couldn't sign in to Intentic as {email}.",
-            "useEmailCode": "No Google account? Sign in with an email code."
+            "useEmailCode": "No Google account? Sign in with an email code.",
+            "computerWaiting": "Your computer is waiting",
+            "backToComputer": "Back to your computer",
+            "phoneSignsInComputer": "Signing in here signs in the computer that showed you the code.",
+            "computerDidntSignIn": "If your computer hasn't signed in after a few seconds, send it again."
         },
         "desktopAuthComplete": {
             "backToSignIn": "Back to sign in",
@@ -1361,9 +1365,7 @@
             "googleDidntComeBack": "Still waiting on Google? If its window is stuck or closed, continue on Google's page instead: it works where pop-ups are blocked.",
             "googleAnswerRefused": "Google answered, but with a sign-in this computer counts as already expired: its clock may be wrong. Continue on Google's page instead.",
             "continueGoogleInBrowser": "Continue with Google in your browser",
-            "continueGoogle": "Continue with Google",
-            "emailCodeHere": "Google sign-in needs a web browser, which this computer doesn't have. Sign in with a code sent to your email.",
-            "googleNeedsBrowser": "Google sign-in needs a web browser, which this computer doesn't have."
+            "continueGoogle": "Continue with Google"
         },
         "emailCode": {
             "rateLimited": "Too many codes asked for at once. Wait a minute, then try again.",
@@ -1417,6 +1419,13 @@
             "continueAs": "Continue as {email}",
             "stillSignedIn": "Signed in on this device",
             "others": "Other accounts"
+        },
+        "phoneSignIn": {
+            "scan": "Scan with your phone",
+            "signInThere": "Sign in with Google there",
+            "follows": "This screen signs in",
+            "codeLabel": "Code to scan with your phone to sign in",
+            "newCode": "New code"
         }
     },
     "browsers": {

@@ -1302,7 +1302,11 @@
             "needsGoogleSignIn": "Intentic necesita tu inicio de sesión de Google para acceder a tu sandbox.",
             "couldntFinishInApp": "No se pudo terminar de iniciar sesión en la app.",
             "couldntSignInAs": "No se pudo iniciar sesión en Intentic como {email}.",
-            "useEmailCode": "¿No tienes cuenta de Google? Inicia sesión con un código por correo."
+            "useEmailCode": "¿No tienes cuenta de Google? Inicia sesión con un código por correo.",
+            "computerWaiting": "Tu ordenador está esperando",
+            "backToComputer": "Vuelve a tu ordenador",
+            "phoneSignsInComputer": "Iniciar sesión aquí inicia sesión en el ordenador que te mostró el código.",
+            "computerDidntSignIn": "Si tu ordenador no ha iniciado sesión en unos segundos, vuelve a enviarlo."
         },
         "desktopAuthComplete": {
             "backToSignIn": "Volver al inicio de sesión",
@@ -1361,9 +1365,7 @@
             "googleDidntComeBack": "¿Sigues esperando a Google? Si su ventana se quedó bloqueada o se cerró, continúa en la página de Google: funciona aunque se bloqueen las ventanas emergentes.",
             "googleAnswerRefused": "Google respondió, pero con un inicio de sesión que este equipo da por caducado: puede que su reloj esté mal. Continúa en la página de Google.",
             "continueGoogleInBrowser": "Continuar con Google en tu navegador",
-            "continueGoogle": "Continuar con Google",
-            "emailCodeHere": "El inicio de sesión con Google necesita un navegador web, y este ordenador no tiene ninguno. Inicia sesión con un código que te enviamos por correo.",
-            "googleNeedsBrowser": "El inicio de sesión con Google necesita un navegador web, y este ordenador no tiene ninguno."
+            "continueGoogle": "Continuar con Google"
         },
         "emailCode": {
             "rateLimited": "Se han pedido demasiados códigos a la vez. Espera un minuto y vuelve a intentarlo.",
@@ -1417,6 +1419,13 @@
             "continueAs": "Continuar como {email}",
             "stillSignedIn": "Con sesión iniciada en este dispositivo",
             "others": "Otras cuentas"
+        },
+        "phoneSignIn": {
+            "scan": "Escanéalo con el móvil",
+            "signInThere": "Inicia sesión allí con Google",
+            "follows": "Esta pantalla inicia sesión",
+            "codeLabel": "Código para escanear con el móvil e iniciar sesión",
+            "newCode": "Código nuevo"
         }
     },
     "browsers": {
