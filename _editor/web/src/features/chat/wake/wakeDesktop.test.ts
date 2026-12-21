@@ -8,7 +8,7 @@ import type { DesktopWakeListener } from "./wakeDesktop";
 // app says again until the page agrees changing nothing the second time.
 
 const links: string[] = [];
-jest.mock(`../../../app/environments/desktop`, () => ({
+jest.doMock(`../../../app/environments/desktop`, () => ({
     ...desktopOriginal,
     desktopApp: () => ({ version: `1.0.0`, installId: `x`, update: null, wake: true }),
     openDesktopLink: (link: string) => links.push(link),

@@ -7,7 +7,7 @@ import { fakeSandboxRpc } from "../../../testing/sandboxRpcFake";
 
 const asked: { agent: string; paths: string[] }[] = [];
 let failNext = false;
-jest.mock(`../../../client/sandbox/sandboxRpc`, () => ({
+jest.doMock(`../../../client/sandbox/sandboxRpc`, () => ({
     sandboxRpc: fakeSandboxRpc({
         workspace: {
             followCheckout: async (input: { agent: string; paths: string[] }) => {
@@ -22,7 +22,7 @@ jest.mock(`../../../client/sandbox/sandboxRpc`, () => ({
     }),
 }));
 const reachable = ref(true);
-jest.mock(`../../../client/sandbox/useSandbox`, () => ({ useSandbox: () => ({ reachable }) }));
+jest.doMock(`../../../client/sandbox/useSandbox`, () => ({ useSandbox: () => ({ reachable }) }));
 
 const { useFollowCheckout } = await import("./useFollowCheckout");
 

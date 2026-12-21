@@ -15,7 +15,7 @@ const BOX = `a1b2c3d4e5f6`;
 const CAPABILITIES_ROUTE = { frame: `inside`, page: `capabilities` } as const;
 
 let query: Record<string, string> = {};
-jest.mock(`vue-router`, () => ({
+jest.doMock(`vue-router`, () => ({
     ...actualVueRouter,
     useRoute: () => ({ meta: CAPABILITIES_ROUTE, params: { sandbox: BOX, entry: `extension` }, query }) as never,
     useRouter: () => ({ push: jest.fn(), replace: jest.fn(), resolve: (to: string) => ({ href: to }) }) as never,
@@ -24,7 +24,7 @@ jest.mock(`vue-router`, () => ({
 const add = jest.fn<(input: AddCapabilityInput) => Promise<void>>(async () => {});
 const readRemoteRefs = jest.fn<(url: string, token?: string, keeping?: string) => Promise<RemoteRefs>>();
 const capabilities = ref<{ id: string; kind: string; status: { state: string }; config: Record<string, string>; secrets: string[] }[]>([]);
-jest.mock(`../../models/capabilities/useCapabilities`, () => ({
+jest.doMock(`../../models/capabilities/useCapabilities`, () => ({
     useCapabilities: () => ({
         recommendationFor: () => undefined,
         capabilities,
@@ -39,20 +39,20 @@ jest.mock(`../../models/capabilities/useCapabilities`, () => ({
     probeCapability: jest.fn(),
     readRemoteRefs: (url: string, token?: string, keeping?: string) => readRemoteRefs(url, token, keeping),
 }));
-jest.mock(`../../models/extensions/useExtensions`, () => ({
+jest.doMock(`../../models/extensions/useExtensions`, () => ({
     useExtensions: () => ({ contributionOf: () => undefined, enabled: ref([]), extensions: ref([]), loaded: ref({ state: `ready`, data: {}, refreshing: false, refreshError: undefined }) }),
 }));
-jest.mock(`../extensions/useRegistry`, () => ({ useRegistry: () => ({ entries: ref([]) }) }));
-jest.mock(`../../models/terminal/useBackgroundProcesses`, () => ({
+jest.doMock(`../extensions/useRegistry`, () => ({ useRegistry: () => ({ entries: ref([]) }) }));
+jest.doMock(`../../models/terminal/useBackgroundProcesses`, () => ({
     useBackgroundProcesses: () => ({ rows: ref([]), busy: ref(undefined), start: jest.fn(), stop: jest.fn() }),
     viewProcessLogs: jest.fn(),
 }));
-jest.mock(`../../models/sandbox/devices/useLiveLinks`, () => ({
+jest.doMock(`../../models/sandbox/devices/useLiveLinks`, () => ({
     importForticlient: jest.fn(),
     useLiveLinks: () => ({ links: ref([]), error: ref(undefined), open: jest.fn(), close: jest.fn() }),
 }));
-jest.mock(`./connect/BrowserProfileDialog.vue`, () => ({ default: defineComponent({ render: () => null }) }));
-jest.mock(`./connect/hosts/HostConnectDialog.vue`, () => ({ default: defineComponent({ render: () => null }) }));
+jest.doMock(`./connect/BrowserProfileDialog.vue`, () => ({ default: defineComponent({ render: () => null }) }));
+jest.doMock(`./connect/hosts/HostConnectDialog.vue`, () => ({ default: defineComponent({ render: () => null }) }));
 
 const { default: Capabilities } = await import("./Capabilities.vue");
 

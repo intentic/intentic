@@ -14,7 +14,7 @@ import * as actualWalletPolicy from "./model/walletPolicy";
 const pushWalletPolicy = jest.fn<(config: Readonly<Record<string, string>>) => Promise<void>>(async () => {});
 // Snapshotted before the mock replaces the module: a namespace is a live binding.
 const realWalletPolicy = { ...actualWalletPolicy };
-jest.mock(`./model/walletPolicy`, () => ({ ...realWalletPolicy, pushWalletPolicy }));
+jest.doMock(`./model/walletPolicy`, () => ({ ...realWalletPolicy, pushWalletPolicy }));
 
 const { useCapabilityForm } = await import("./capabilityForm");
 const { submitOutcome, useCapabilitySubmit } = await import("./capabilitySubmit");

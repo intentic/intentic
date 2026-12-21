@@ -1,6 +1,7 @@
 // What a pane says about the answers it shows (@intentic/ui's FreshnessFrame, fed by reportFreshness): nothing for a
 // routine poll or a quick refresh, a line along its top edge for a slow one, and the shown answer's age once that has
 // gone on past a blip, a refresh failed, or the sandbox stopped answering.
+import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
 import "@intentic/testing/dom";
 import { FreshnessFrame, type ReadFreshness, reportFreshness } from "@intentic/ui";
 import { type App, createApp, defineComponent, h, nextTick, ref } from "vue";
@@ -28,8 +29,10 @@ const mount = async (): Promise<HTMLElement> => {
     await nextTick();
     return el;
 };
+// Async, so the reactive work a timer starts (Vue's scheduler, a microtask) arms its own timer inside the window: Bun's
+// synchronous advanceTimersByTime stopped running promise callbacks between timers in 1.5.
 const settle = async (ms: number): Promise<void> => {
-    jest.advanceTimersByTime(ms);
+    await advanceTimersByTimeAsync(ms);
     await nextTick();
 };
 // The line leaves through a fade (FreshnessFrame's <Transition>), which Vue ends a few animation frames on: the frames

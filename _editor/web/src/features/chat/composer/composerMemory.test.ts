@@ -18,7 +18,7 @@ const TWO = [
 // Two Claude accounts, a Cursor one so a second-provider pick is actually runnable (an unrunnable pick would resolve
 // elsewhere and hide whether it was remembered), and every other connection read answering empty.
 const providerModels = jest.fn<(input: ProcedureInput<`providers.models`>) => Promise<ProcedureOutput<`providers.models`>>>();
-jest.mock("../../../client/sandbox/sandboxRpc", () => ({
+jest.doMock("../../../client/sandbox/sandboxRpc", () => ({
     sandboxRpc: fakeSandboxRpc({
         accounts: {
             accounts: async ({ provider }) => ({
@@ -32,10 +32,10 @@ jest.mock("../../../client/sandbox/sandboxRpc", () => ({
         endpoints: { trial: async () => TrialStatusSchema.parse({ available: false, allowance: 0, used: 0, remaining: 0, health: `unknown` }) },
     }),
 }));
-jest.mock("../../../app/analytics", () => ({ track: jest.fn(), replaySessionId: () => undefined, noteTurnCompleted: jest.fn() }));
+jest.doMock("../../../app/analytics", () => ({ track: jest.fn(), replaySessionId: () => undefined, noteTurnCompleted: jest.fn() }));
 // The app's one active-sandbox ref, as every store reads it.
 activeSandboxId.value = `sb1`;
-jest.mock("../../../client/sandbox/useSandbox", () => {
+jest.doMock("../../../client/sandbox/useSandbox", () => {
     const reachable = ref(false);
     // No platform row: read as the owner, whose own access answer is never asked for.
     const active = ref(undefined);

@@ -11,10 +11,10 @@ import { SandboxHttpError } from "../../../client/sandbox/sandboxHttpError";
 import type { SandboxRpc } from "../../../client/sandbox/sandboxRpc";
 
 const flow = jest.fn<SandboxRpc[`system`][`manageDeviceSandbox`]>();
-jest.mock(`../../../client/sandbox/sandboxRpc`, () => ({ sandboxRpc: fakeSandboxRpc({ system: { manageDeviceSandbox: flow } }) }));
+jest.doMock(`../../../client/sandbox/sandboxRpc`, () => ({ sandboxRpc: fakeSandboxRpc({ system: { manageDeviceSandbox: flow } }) }));
 // Named by useDevices for the routes it still reaches raw, none of which runs here; bun links an ESM import against
 // exactly what this returns.
-jest.mock(`../../../client/sandbox/sandboxClient`, () => ({ sandboxJson: jest.fn(), sandboxRequest: jest.fn(), sandboxError: jest.fn() }));
+jest.doMock(`../../../client/sandbox/sandboxClient`, () => ({ sandboxJson: jest.fn(), sandboxRequest: jest.fn(), sandboxError: jest.fn() }));
 
 const { DeviceFlowLostError, manageDeviceSandbox, swapServingSandbox } = await import("../../../models/sandbox/devices/useDevices");
 

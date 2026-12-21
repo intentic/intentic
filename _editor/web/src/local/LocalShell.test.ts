@@ -15,25 +15,25 @@ const CLOSE = `intentic://window?do=close&confirmed=1`;
 
 // The rail's neighbours and the folder switch are someone else's: stood in for, so the shell is mounted on its own.
 const Nothing = defineComponent({ render: () => null });
-jest.mock(`../shell/AccountPanel.vue`, () => ({ default: Nothing }));
-jest.mock(`./LocalAccountTile.vue`, () => ({ default: Nothing }));
-jest.mock(`../features/sandbox/gates/SandboxSwitcher.vue`, () => ({ default: Nothing }));
-jest.mock(`../shell/rail/OtherSandboxes.vue`, () => ({ default: Nothing }));
-jest.mock(`./LocalMasterRail.vue`, () => ({ default: Nothing }));
-jest.mock(`./LocalSectionPicker.vue`, () => ({ default: Nothing }));
+jest.doMock(`../shell/AccountPanel.vue`, () => ({ default: Nothing }));
+jest.doMock(`./LocalAccountTile.vue`, () => ({ default: Nothing }));
+jest.doMock(`../features/sandbox/gates/SandboxSwitcher.vue`, () => ({ default: Nothing }));
+jest.doMock(`../shell/rail/OtherSandboxes.vue`, () => ({ default: Nothing }));
+jest.doMock(`./LocalMasterRail.vue`, () => ({ default: Nothing }));
+jest.doMock(`./LocalSectionPicker.vue`, () => ({ default: Nothing }));
 // A tile as its section and the corner it carries, so the rail's contents can be read.
-jest.mock(`../shell/rail/RailTile.vue`, () => ({
+jest.doMock(`../shell/rail/RailTile.vue`, () => ({
     default: defineComponent({
         props: { section: { type: String, required: true }, badge: { type: Object, default: undefined } },
         setup: (props: { section: string; badge: { running?: string; tone?: string } | undefined }) => () =>
             h(`a`, { "data-tile": props.section, "data-badge": props.badge?.running === undefined ? (props.badge?.tone ?? ``) : `running` }),
     }),
 }));
-jest.mock(`./folderSwitch`, () => ({ takeFolderSwitches: () => () => undefined }));
-jest.mock(`../client/auth/useAccount`, () => ({ useAccount: () => ({ user: ref(null) }) }));
-jest.mock(`../client/sandbox/useSandbox`, () => ({ useSandbox: () => ({ activeSandboxId: ref(`local-folder`) }) }));
+jest.doMock(`./folderSwitch`, () => ({ takeFolderSwitches: () => () => undefined }));
+jest.doMock(`../client/auth/useAccount`, () => ({ useAccount: () => ({ user: ref(null) }) }));
+jest.doMock(`../client/sandbox/useSandbox`, () => ({ useSandbox: () => ({ activeSandboxId: ref(`local-folder`) }) }));
 // The question as the shell asks it: open or not, what it names, and its two answers as buttons.
-jest.mock(`../features/workspace/tabs/CloseGuardDialog.vue`, () => ({
+jest.doMock(`../features/workspace/tabs/CloseGuardDialog.vue`, () => ({
     default: defineComponent({
         props: { open: Boolean, question: { type: Object, default: undefined } },
         emits: [`cancel`, `confirm`],

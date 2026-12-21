@@ -16,10 +16,10 @@ import { freshImport } from "@intentic/testing/bun";
 })();
 
 // An ordinary browser: the desktop webview's own posture is useGoogleIdentity.desktop.test.ts's subject.
-jest.mock(`../../app/environments/desktop`, () => ({ desktopVersion: () => undefined }));
+jest.doMock(`../../app/environments/desktop`, () => ({ desktopVersion: () => undefined }));
 // The gate's funnel event, recorded rather than sent.
 const track = jest.fn();
-jest.mock(`../../app/analytics`, () => ({ track, replaySessionId: () => undefined }));
+jest.doMock(`../../app/analytics`, () => ({ track, replaySessionId: () => undefined }));
 
 // One module instance per test: a mint nothing settled is still in flight, and GIS still initialized for it.
 type Identity = ReturnType<(typeof import("./useGoogleIdentity"))[`useGoogleIdentity`]>;

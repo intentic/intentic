@@ -13,7 +13,7 @@ import { fakeSandboxRpc } from "../../testing/sandboxRpcFake";
 const probe = jest.fn<(input: ProcedureInput<`capabilities.probe`>) => Promise<CapabilityProbe>>();
 // Snapshotted before the mock replaces the module: a namespace is a live binding.
 const realSandboxRpc = { ...actualSandboxRpc };
-jest.mock(`../../client/sandbox/sandboxRpc`, () => ({ ...realSandboxRpc, sandboxRpc: fakeSandboxRpc({ capabilities: { probe } }) }));
+jest.doMock(`../../client/sandbox/sandboxRpc`, () => ({ ...realSandboxRpc, sandboxRpc: fakeSandboxRpc({ capabilities: { probe } }) }));
 
 const { useCapabilityForm } = await import("./capabilityForm");
 const { useCapabilityProbe } = await import("./capabilityProbe");

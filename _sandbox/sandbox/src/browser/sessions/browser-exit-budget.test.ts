@@ -31,7 +31,7 @@ const parked = (): Promise<() => void> => {
     return ready === undefined ? new Promise((resolve) => waiters.push(resolve)) : Promise.resolve(ready);
 };
 
-jest.mock("../../exit/exit-drivers.js", () => ({
+jest.doMock("../../exit/exit-drivers.js", () => ({
     exitDrivers: {
         tor: {
             missingTool: async () => undefined,

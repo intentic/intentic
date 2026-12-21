@@ -1,11 +1,11 @@
 import { resetSandboxScope } from "@intentic/extension-api";
 import { stubGlobal, unstubAllGlobals } from "@intentic/testing/bun";
 
-jest.mock("../../session/sandboxSession", () => ({
+jest.doMock("../../session/sandboxSession", () => ({
     useSandboxSession: () => ({ getSessionToken: async () => ({ token: `session-token`, kind: `session` }) }),
 }));
 // The real useEndpoint runs on this mock: with no loopback resolved, daemonBase falls through to daemonUrl.
-jest.mock("../useSandbox", () => ({
+jest.doMock("../useSandbox", () => ({
     useSandbox: () => ({ active: { value: { token: `connect` } }, activeSandboxId: { value: `s1` }, daemonUrl: { value: `https://daemon.test` } }),
 }));
 

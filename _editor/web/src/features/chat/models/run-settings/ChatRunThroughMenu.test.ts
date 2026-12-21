@@ -12,8 +12,8 @@ import { installI18n } from "@intentic/ui/i18n";
 const loops = ref<LoopDesign[]>([]);
 const workflows = ref<Workflow[]>([]);
 
-jest.mock(`../../../../models/fleet/useLoopDesigns`, () => ({ useLoopDesigns: () => ({ designs: loops }) }));
-jest.mock(`../../../../models/fleet/useWorkflowRuns`, () => ({ useWorkflowRuns: () => ({ designs: workflows }) }));
+jest.doMock(`../../../../models/fleet/useLoopDesigns`, () => ({ useLoopDesigns: () => ({ designs: loops }) }));
+jest.doMock(`../../../../models/fleet/useWorkflowRuns`, () => ({ useWorkflowRuns: () => ({ designs: workflows }) }));
 
 const { default: ChatRunThroughMenu } = await import("./ChatRunThroughMenu.vue");
 const { extensionsLoaded, extensionStatuses } = await import("../../../../workbench/views/extensionStatuses");

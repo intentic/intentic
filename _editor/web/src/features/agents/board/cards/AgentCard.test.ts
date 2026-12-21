@@ -17,7 +17,7 @@ import { IconStub } from "@intentic/ui/testing";
 // The words in a composer reach a card through this lookup, never through the card's own fields; stubbed so the
 // naming case below needs no tab store.
 const UNSENT_WORDS = `rename the landing page hero`;
-jest.mock("../../../../models/conversations/panel/useChat-strip", () => ({
+jest.doMock("../../../../models/conversations/panel/useChat-strip", () => ({
     chatStrip: { value: { active: undefined, panes: [], tabs: [] } },
     draftsInTransit: { value: [] },
     chatPreviews: { value: { a4: `rename the landing page hero` } },
@@ -25,7 +25,7 @@ jest.mock("../../../../models/conversations/panel/useChat-strip", () => ({
 }));
 
 // A reader the daemon takes every press from, so the card offers what an owner sees (a code review of its work among them).
-jest.mock("../../../../client/sandbox/access/useAccess", () => ({
+jest.doMock("../../../../client/sandbox/access/useAccess", () => ({
     useAccess: () => ({ known: { value: true }, tier: { value: `owner` }, can: () => true, refusal: () => undefined, holds: () => true }),
 }));
 

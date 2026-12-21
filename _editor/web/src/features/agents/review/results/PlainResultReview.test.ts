@@ -12,10 +12,10 @@ import { reviewFileVersion } from "../../../../models/fleet/board/reviewMarks";
 // The conversation's recorded documents as the daemon lists them (agents.documents), and its results' bytes
 // (resultFiles.ts), so nothing here reaches a daemon.
 const documents = jest.fn(async (_input: { id: string }, _options?: unknown): Promise<{ paths: string[] }> => ({ paths: [`pisma/odpowiedz.odt`, `pisma/zestawienie.pdf`] }));
-jest.mock(`../../../../client/sandbox/sandboxRpc`, () => ({ sandboxRpc: { agents: { documents } } }));
+jest.doMock(`../../../../client/sandbox/sandboxRpc`, () => ({ sandboxRpc: { agents: { documents } } }));
 const read = jest.fn(async (_id: string, _path: string, _at?: string): Promise<Blob> => new Blob([`%PDF`], { type: `application/pdf` }));
 const saved = jest.fn(async (_id: string, _path: string, _at?: string): Promise<void> => undefined);
-jest.mock(`../../../../models/workspace/viewers/resultFiles`, () => ({ readResult: read, saveResult: saved }));
+jest.doMock(`../../../../models/workspace/viewers/resultFiles`, () => ({ readResult: read, saveResult: saved }));
 const { default: PlainResultReview } = await import(`./PlainResultReview.vue`);
 
 type Changes = Pick<ReturnType<typeof useAgentChanges>, `count` | `files` | `error` | `conflicts`>;

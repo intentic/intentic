@@ -34,7 +34,7 @@ const state = {
     listFails: undefined as Error | undefined,
 };
 
-jest.mock(`../../../client/sandbox/sandboxClient`, () => ({
+jest.doMock(`../../../client/sandbox/sandboxClient`, () => ({
     sandboxJson: async (path: string, init?: RequestInit) => {
         state.calls.push({ path, init });
         if (path === `/system/passkeys` && init === undefined) {
@@ -56,7 +56,7 @@ jest.mock(`../../../client/sandbox/sandboxClient`, () => ({
         return { ok: true };
     },
 }));
-jest.mock(`../../../client/session/passkeySignIn`, () => ({
+jest.doMock(`../../../client/session/passkeySignIn`, () => ({
     browserSupportsPasskeys: () => state.supported,
     createPasskey: async (options: { challenge: string }) => ({
         id: `new`,
@@ -65,10 +65,10 @@ jest.mock(`../../../client/session/passkeySignIn`, () => ({
         response: { clientDataJSON: options.challenge, attestationObject: `AA` },
     }),
 }));
-jest.mock(`../../../client/session/sandboxSession`, () => ({ useSandboxSession: () => ({ adoptSession: (...args: unknown[]) => state.adopted.push(args) }) }));
-jest.mock(`../../../client/auth/useAuth`, () => ({ useAuth: () => ({ user: ref({ email: `owner@example.com` }) }) }));
+jest.doMock(`../../../client/session/sandboxSession`, () => ({ useSandboxSession: () => ({ adoptSession: (...args: unknown[]) => state.adopted.push(args) }) }));
+jest.doMock(`../../../client/auth/useAuth`, () => ({ useAuth: () => ({ user: ref({ email: `owner@example.com` }) }) }));
 const role = ref<`owner` | `viewer`>(`owner`);
-jest.mock(`../../../client/sandbox/useSandbox`, () => ({ useSandbox: () => ({ active: computed(() => ({ id: `s1`, name: `work`, tier: role.value })) }) }));
+jest.doMock(`../../../client/sandbox/useSandbox`, () => ({ useSandbox: () => ({ active: computed(() => ({ id: `s1`, name: `work`, tier: role.value })) }) }));
 
 const { default: PasskeysSection } = await import("./PasskeysSection.vue");
 const { forgetOperations } = await import("../../../workbench/operations/operations");

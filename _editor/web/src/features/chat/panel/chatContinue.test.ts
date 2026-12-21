@@ -53,7 +53,7 @@ const { agentEntry, setBreakPolicy, sandboxSettings } = await (async () => {
     };
 })();
 // Fleet roster and workflow ledger the pane queries on mount; irrelevant here beyond the break policy, so answered empty.
-jest.mock(`../../../models/fleet/useAgents`, () => {
+jest.doMock(`../../../models/fleet/useAgents`, () => {
     return {
         useAgents: () => ({
             fleet: computed(() => []),
@@ -66,11 +66,11 @@ jest.mock(`../../../models/fleet/useAgents`, () => {
         }),
     };
 });
-jest.mock(`../../../models/sandbox/useSandboxSettings`, () => ({
+jest.doMock(`../../../models/sandbox/useSandboxSettings`, () => ({
     ...useSandboxSettingsOriginal,
     useSandboxSettings: () => ({ settings: sandboxSettings, patch: jest.fn() }),
 }));
-jest.mock(`../../../models/fleet/useWorkflowRuns`, () => ({
+jest.doMock(`../../../models/fleet/useWorkflowRuns`, () => ({
     ...useWorkflowRunsOriginal,
     useWorkflowRuns: () => ({ runs: ref([]), designs: ref([]), start: () => undefined, stop: () => undefined }),
 }));
@@ -81,7 +81,7 @@ const { sandboxReachable, sandboxConnection, ONLINE_CONNECTION } = await (async 
     const online = { phase: `online`, failure: undefined, attempt: 0, retryDelayMs: 0, everOnline: true, unavailableSince: undefined, generation: 0 };
     return { sandboxReachable: vueRef(true), sandboxConnection: vueRef({ ...online }), ONLINE_CONNECTION: online };
 })();
-jest.mock(`../../../client/sandbox/useSandbox`, () => {
+jest.doMock(`../../../client/sandbox/useSandbox`, () => {
     const activeSandboxId = ref<string | undefined>(`sandbox-1`);
     const sandboxes = ref([{ id: `sandbox-1`, name: `test` }]);
     return {
@@ -111,7 +111,7 @@ const { resetOffer, claimReset } = await (async () => {
     // A ref, since a claim retiring the offer must repaint the strip.
     return { resetOffer: vueRef<unknown>(undefined), claimReset: jest.fn() };
 })();
-jest.mock(`../session/limitReset`, () => ({
+jest.doMock(`../session/limitReset`, () => ({
     ...limitResetOriginal,
     askLimitReset: jest.fn().mockResolvedValue(undefined),
     limitResetFor: () => resetOffer.value,

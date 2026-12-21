@@ -27,7 +27,7 @@ globalThis.Element.prototype.scrollIntoView = function scrollIntoView(): void {}
 
 // The board's card for the chat, whatever a case sets; the workflow ledger is irrelevant, and kept out of polling.
 const card = ref<FleetAgent | undefined>();
-jest.mock(`../../../models/fleet/useAgents`, () => {
+jest.doMock(`../../../models/fleet/useAgents`, () => {
     return {
         useAgents: () => ({
             fleet: computed(() => (card.value === undefined ? [] : [card.value])),
@@ -42,13 +42,13 @@ jest.mock(`../../../models/fleet/useAgents`, () => {
 });
 // The board's Stop, caught: what it sends is pinned in useChat-view.test.ts.
 const stopAgent = jest.fn((_id: string, _at?: string) => Promise.resolve());
-jest.mock(`../../../models/fleet/agentActions`, () => ({ ...agentActionsOriginal, stopAgent }));
-jest.mock(`../../../models/fleet/useWorkflowRuns`, () => ({
+jest.doMock(`../../../models/fleet/agentActions`, () => ({ ...agentActionsOriginal, stopAgent }));
+jest.doMock(`../../../models/fleet/useWorkflowRuns`, () => ({
     ...useWorkflowRunsOriginal,
     useWorkflowRuns: () => ({ runs: ref([]), designs: ref([]), start: () => undefined, stop: () => undefined }),
 }));
 // The composer only renders once the sandbox is reachable; mocked online here.
-jest.mock(`../../../client/sandbox/useSandbox`, () => {
+jest.doMock(`../../../client/sandbox/useSandbox`, () => {
     const activeSandboxId = ref<string | undefined>(`sandbox-1`);
     const sandboxes = ref([{ id: `sandbox-1`, name: `test` }]);
     return {

@@ -43,12 +43,12 @@ import { createApp } from "../../app.js";
 import { RECOVERY_WINDOW_MS } from "../../durations.js";
 import * as timersPromisesOriginal from "node:timers/promises";
 
-jest.mock(`./hosted-app-lock.js`, () => ({ withHostedAppLock: fakeHostedAppLock }));
+jest.doMock(`./hosted-app-lock.js`, () => ({ withHostedAppLock: fakeHostedAppLock }));
 
 /* The settle between a machine's config update and its start (hosted.ts SETTLE_MS) is half a second of real time in production, polled up to sixty times.
  * So does the fake app lock's bounded wait: firing at once, a held lock times out. */
 const pause = jest.fn(async (): Promise<undefined> => undefined);
-jest.mock("node:timers/promises", () => ({
+jest.doMock("node:timers/promises", () => ({
     ...timersPromisesOriginal,
     setTimeout: pause,
 }));

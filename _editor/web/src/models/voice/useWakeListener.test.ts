@@ -8,8 +8,8 @@ import type { WakeDeps, WakeRequest } from "./useWakeListener";
 // opening named the agent, another device's claim stands this one down, the name alone makes the next phrase the
 // request, a deaf listener hears nothing, and a page that has not been clicked waits for a click.
 
-jest.mock(`../../app/analytics`, () => ({ track: jest.fn(), replaySessionId: () => undefined }));
-jest.mock(`../../client/sandbox/sandboxRaw`, () => ({ sandboxRaw: () => Promise.reject(new Error(`unmocked`)) }));
+jest.doMock(`../../app/analytics`, () => ({ track: jest.fn(), replaySessionId: () => undefined }));
+jest.doMock(`../../client/sandbox/sandboxRaw`, () => ({ sandboxRaw: () => Promise.reject(new Error(`unmocked`)) }));
 
 const { createWakeListener } = await import(`./useWakeListener`);
 const { PROBE_MS } = await import(`./phraseGate`);

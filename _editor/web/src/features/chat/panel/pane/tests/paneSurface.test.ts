@@ -11,7 +11,7 @@ import { Conversation } from "../../../../../models/conversations/session/conver
 const openWorkspaceRef = jest.fn<(path: string, line?: number, asked?: { readonly agent: string | undefined }) => Promise<void>>(
     async () => undefined,
 );
-jest.mock("../../../../../models/workspace/files/openFileRef", () => ({ openWorkspaceRef, openFileRefFromEvent: jest.fn() }));
+jest.doMock("../../../../../models/workspace/files/openFileRef", () => ({ openWorkspaceRef, openFileRefFromEvent: jest.fn() }));
 const { paneSurface, viewingIn } = await import("../paneSurface");
 const { activeSandboxId } = await import("../../../../../app/storage/activeSandbox");
 const { page, toInside } = await import("../../../../../lib/routes/links");

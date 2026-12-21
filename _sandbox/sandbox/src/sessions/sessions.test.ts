@@ -21,7 +21,7 @@ import { SPAWN_NOTE_HEADER, SPAWN_NOTE_TITLE } from "./vocabulary/prompt-envelop
 const listSessions = jest.fn();
 const getSessionMessages = jest.fn();
 const getSessionInfo = jest.fn();
-jest.mock("@anthropic-ai/claude-agent-sdk", () => ({ listSessions, getSessionMessages, getSessionInfo }));
+jest.doMock("@anthropic-ai/claude-agent-sdk", () => ({ listSessions, getSessionMessages, getSessionInfo }));
 
 // A first prompt as the SDK's `listSessions` really hands it over (`firstPrompt`, and `summary` with no title): every
 // newline a space, trimmed, cut at 200 characters. A mock that kept the newlines let a title come out right for a

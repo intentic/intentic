@@ -24,8 +24,8 @@ const namesEveryone = ref(true);
 const stored = ref<CredentialGate | undefined>(undefined);
 const regenerate = { mutateAsync: jest.fn(async (key: string) => ({ key, length: 43, stored: `sandbox` })) };
 
-jest.mock(`vue-router`, () => ({ RouterLink: { template: `<a><slot /></a>` }, routeLocationKey: Symbol(`route`) }));
-jest.mock(`../../../../models/capabilities/useSecrets`, () => ({
+jest.doMock(`vue-router`, () => ({ RouterLink: { template: `<a><slot /></a>` }, routeLocationKey: Symbol(`route`) }));
+jest.doMock(`../../../../models/capabilities/useSecrets`, () => ({
     reveal: jest.fn(),
     useSecrets: () => ({ remove: { mutateAsync: jest.fn() }, regenerate }),
     useSecretHosts: () => ({ setHosts: { mutateAsync: jest.fn() } }),
@@ -44,16 +44,16 @@ jest.mock(`../../../../models/capabilities/useSecrets`, () => ({
 
 // The keyrings this sandbox reaches: none unless a case gives it some, which is a sandbox with no Type into… at all.
 const keyrings = ref<SandboxKeyring[]>([]);
-jest.mock(`./useKeyrings`, () => ({
+jest.doMock(`./useKeyrings`, () => ({
     useKeyrings: () => ({ keyrings, online: computed(() => keyrings.value.filter((keyring) => keyring.online)) }),
     useTypeInto: () => ({ typeInto: { mutateAsync: jest.fn() } }),
 }));
 
-jest.mock(`./SecretPopover.vue`, () => ({ default: SecretPopoverStub }));
+jest.doMock(`./SecretPopover.vue`, () => ({ default: SecretPopoverStub }));
 
 // The guardrails, in Comfort unless a case sets one secret apart: what a guarded secret answers anywhere off its list.
 const guardrails = guardrailsFake();
-jest.mock(`../../../../models/sandbox/guardrails/useGuardrails`, () => ({ useGuardrails: () => guardrails.model() }));
+jest.doMock(`../../../../models/sandbox/guardrails/useGuardrails`, () => ({ useGuardrails: () => guardrails.model() }));
 
 const { default: SecretEntryRow } = await import("./SecretEntryRow.vue");
 

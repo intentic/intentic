@@ -14,7 +14,7 @@ import { SandboxHttpError } from "../../../../client/sandbox/sandboxHttpError";
 // promise), and a read the viewer cancels fails the way fetch fails it, with an AbortError.
 let answer: (path: string) => WorkspaceFile | Promise<WorkspaceFile> = (path) => ({ present: false, path });
 const reads: { path: string; agent: string | undefined }[] = [];
-jest.mock("../../../../models/workspace/files/fileWindow", () => ({
+jest.doMock("../../../../models/workspace/files/fileWindow", () => ({
     FILE_WINDOW_BYTES: 4 * 1024 * 1024,
     readFileWindow: (path: string, opts?: { signal?: AbortSignal; scope?: { agent: string | undefined } }) => {
         reads.push({ path, agent: opts?.scope?.agent });
@@ -29,7 +29,7 @@ jest.mock("../../../../models/workspace/files/fileWindow", () => ({
 let bytesAnswer: (onProgress: (loaded: number) => void) => Promise<Blob> = () => Promise.resolve(new Blob([`bytes`]));
 // The rest of the client stays real: the viewer's imports reach sandboxJson too.
 const sandboxClient = { ...(await import("../../../../client/sandbox/sandboxClient")) };
-jest.mock("../../../../client/sandbox/sandboxClient", () => ({
+jest.doMock("../../../../client/sandbox/sandboxClient", () => ({
     ...sandboxClient,
     sandboxBlob: (path: string) => Promise.resolve(new Blob([`bytes of ${path}`])),
     sandboxBlobProgress: (_path: string, onProgress: (loaded: number) => void) => bytesAnswer(onProgress),
@@ -40,7 +40,7 @@ jest.mock("../../../../client/sandbox/sandboxClient", () => ({
 const saveText = jest.fn(async (_path: string, _text: string, _baseHash?: string, _view?: ViewScope) => {});
 let saveSurface: ((value: string) => void) | undefined;
 let writable = (path: string): boolean => path.length >= 0;
-jest.mock("../../../../models/workspace/tree/useWorkspaceTree", () => ({
+jest.doMock("../../../../models/workspace/tree/useWorkspaceTree", () => ({
     useWorkspaceTree: () => ({
         saveText,
         run: (work: () => Promise<void>) => work(),
@@ -48,9 +48,9 @@ jest.mock("../../../../models/workspace/tree/useWorkspaceTree", () => ({
         entry: () => undefined,
     }),
 }));
-jest.mock("../../health/scopeTitle", () => ({ useScopeTitle: () => computed(() => ``) }));
+jest.doMock("../../health/scopeTitle", () => ({ useScopeTitle: () => computed(() => ``) }));
 // Monaco and its grammars are the editor's own business: warmed here, never loaded.
-jest.mock("../../files/useMonaco", () => ({
+jest.doMock("../../files/useMonaco", () => ({
     useMonaco: () => ({ ensureMonaco: () => new Promise(() => undefined), ensureLanguage: () => undefined }),
 }));
 
@@ -64,9 +64,9 @@ const surface = (name: string) =>
             return () => h(`section`, { class: name, "data-editable": String(props.editable), "data-path": props.path }, props.code ?? props.source);
         },
     });
-jest.mock("../CodeView.vue", () => ({ default: surface(`code-view`) }));
-jest.mock("../MarkdownViewer.vue", () => ({ default: surface(`markdown-view`) }));
-jest.mock("../DerivedTextView.vue", () => ({
+jest.doMock("../CodeView.vue", () => ({ default: surface(`code-view`) }));
+jest.doMock("../MarkdownViewer.vue", () => ({ default: surface(`markdown-view`) }));
+jest.doMock("../DerivedTextView.vue", () => ({
     default: defineComponent({ props: { path: String }, setup: (props) => () => h(`aside`, { class: `derived-text` }, `text of ${props.path}`) }),
 }));
 

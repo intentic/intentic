@@ -63,7 +63,7 @@ const dropQueuedCommit = jest.fn(async ({ id }: { id: string }) => {
 // Snapshotted before the mock replaces the module: a namespace is a live binding, so spreading it afterwards would
 // spread the stand-in.
 const realSandboxRpc = { ...actualSandboxRpc };
-jest.mock("../../../client/sandbox/sandboxRpc", () => ({
+jest.doMock("../../../client/sandbox/sandboxRpc", () => ({
     ...realSandboxRpc,
     sandboxRpc: fakeSandboxRpc({ git: { changes, viewChanges: changes, stage, unstage, discard, indexRunStart, indexRunState, queueCommit, queuedCommits, dropQueuedCommit } }),
 }));

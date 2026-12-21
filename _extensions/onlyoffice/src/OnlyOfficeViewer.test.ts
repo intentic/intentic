@@ -17,7 +17,7 @@ const control = defineComponent({
             h(`button`, attrs, slots[`default`]?.()),
 });
 const hidden = defineComponent({ setup: () => () => null });
-jest.mock("@intentic/extension-ui", () => ({
+jest.doMock("@intentic/extension-ui", () => ({
     activeLocale: ref(`en`),
     appLink: (href: string) => ({ href }),
     Button: control,
@@ -29,7 +29,7 @@ jest.mock("@intentic/extension-ui", () => ({
     ProgressRing: hidden,
     ui: { textButton: (classes: string) => classes },
 }));
-jest.mock("./i18n.js", () => ({ t: (key: string) => key }));
+jest.doMock("./i18n.js", () => ({ t: (key: string) => key }));
 const { default: OnlyOfficeViewer } = await import("./OnlyOfficeViewer.vue");
 
 const settings = new Map<string, ReturnType<IntenticApi[`settings`][`get`]>>();

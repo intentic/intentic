@@ -14,7 +14,7 @@ const dns = {
     nsQueries: [] as string[],
 };
 
-jest.mock("node:dns/promises", () => {
+jest.doMock("node:dns/promises", () => {
     const notFound = (): never => {
         throw Object.assign(new Error("ENOTFOUND"), { code: "ENOTFOUND" });
     };

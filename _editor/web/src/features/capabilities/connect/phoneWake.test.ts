@@ -4,7 +4,7 @@ import { SandboxHttpError } from "../../../client/sandbox/sandboxHttpError";
 
 // The default hand-over is the typed route's: the path, the id in it and the body come from the contract's table.
 const sandboxJson = jest.fn<(path: string, init?: RequestInit) => Promise<object>>();
-jest.mock(`../../../client/sandbox/sandboxClient`, () => ({ sandboxJson: (path: string, init?: RequestInit) => sandboxJson(path, init) }));
+jest.doMock(`../../../client/sandbox/sandboxClient`, () => ({ sandboxJson: (path: string, init?: RequestInit) => sandboxJson(path, init) }));
 
 const { followPhoneWake, registerPhoneWake, wakeOutcome } = await import(`./phoneWake`);
 

@@ -16,7 +16,7 @@ type StandingConversation = StandingGrants["conversations"][number];
 
 const standing = ref<readonly StandingConversation[]>([]);
 const revoked: GrantRevoke[] = [];
-jest.mock(`./useStandingGrants`, () => ({
+jest.doMock(`./useStandingGrants`, () => ({
     useStandingGrants: () => ({
         conversations: standing,
         // The yeses that name no conversation have a group of their own (SandboxAccess.test.ts covers it); none here.
@@ -43,7 +43,7 @@ const fleet = ref<Agent[]>([]);
 const archived = ref<Agent[]>([]);
 const archiveLoading = ref(false);
 const loadArchived = jest.fn(async () => undefined);
-jest.mock(`../../../models/fleet/useAgents`, () => ({
+jest.doMock(`../../../models/fleet/useAgents`, () => ({
     useAgents: () => ({
         fleet,
         archiveLoading,
@@ -51,7 +51,7 @@ jest.mock(`../../../models/fleet/useAgents`, () => ({
         agentById: (id: string) => fleet.value.find((agent) => agent.id === id) ?? archived.value.find((agent) => agent.id === id),
     }),
 }));
-jest.mock(`../../../client/auth/useAuth`, () => ({ useAuth: () => ({ user: ref({ email: `owner@example.com` }) }) }));
+jest.doMock(`../../../client/auth/useAuth`, () => ({ useAuth: () => ({ user: ref({ email: `owner@example.com` }) }) }));
 
 const { default: StandingGrantsView } = await import("./StandingGrants.vue");
 const { forgetOperations } = await import("../../../workbench/operations/operations");

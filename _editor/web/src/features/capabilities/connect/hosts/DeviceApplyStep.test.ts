@@ -16,11 +16,11 @@ const rebuilding = ref(false);
 const apply = jest.fn(async (..._args: unknown[]): Promise<void> => {});
 const dismiss = jest.fn(async (): Promise<void> => {});
 // allow(editor-module-mock): the live verdict and the sandbox's wait are read off the machines list and /environment; how the step draws each state is this suite's subject.
-jest.mock(`./useLiveApply`, () => ({
+jest.doMock(`./useLiveApply`, () => ({
     useLiveApply: () => ({ offered, wait, asking: { busy: askBusy, failure: askFailure }, rebuilding, apply, dismiss }),
 }));
 // allow(editor-module-mock): the rebuild itself is HostRecreate's own suite; here only how the step asks it to look.
-jest.mock(`./HostRecreate.vue`, () => ({
+jest.doMock(`./HostRecreate.vue`, () => ({
     default: defineComponent({
         props: { text: { type: Boolean, default: false }, label: { type: String, default: undefined } },
         render(): ReturnType<typeof h> {

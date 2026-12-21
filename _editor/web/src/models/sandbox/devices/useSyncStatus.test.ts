@@ -7,13 +7,13 @@ import { effectScope, type EffectScope } from "vue";
 import { SandboxHttpError } from "../../../client/sandbox/sandboxHttpError";
 
 const sandboxJson = jest.fn<(path: string, init?: RequestInit) => Promise<object>>();
-jest.mock(`../../../client/sandbox/sandboxClient`, () => ({
+jest.doMock(`../../../client/sandbox/sandboxClient`, () => ({
     sandboxJson: (path: string, init?: RequestInit) => sandboxJson(path, init),
     sandboxError: jest.fn(),
     sandboxRequest: jest.fn(),
 }));
 // The streaming verbs and the fleet read beside the sync reads are not what this suite is about.
-jest.mock(`./useDevices`, () => ({ manageDeviceSandbox: jest.fn() }));
+jest.doMock(`./useDevices`, () => ({ manageDeviceSandbox: jest.fn() }));
 
 const { useSyncStatus } = await import(`./useSyncStatus`);
 const { useDesktopSync } = await import(`./useDesktopSync`);

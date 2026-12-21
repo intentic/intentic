@@ -20,7 +20,7 @@ import { recordingLogger } from "../../harness/route-fakes.testing.js";
 // The push half, recorded rather than fed to a live /events feed: subscribing for real would start the runtime
 // sampler (tmux, procfs) for a fact this file states in one line.
 const { published } = { published: [] as string[] };
-jest.mock("../../seams/runtime-feed.js", () => ({ publishRuntimeChange: (...domains: string[]) => published.push(...domains) }));
+jest.doMock("../../seams/runtime-feed.js", () => ({ publishRuntimeChange: (...domains: string[]) => published.push(...domains) }));
 
 const report = (hostname: string, overrides: Partial<DeviceReport> = {}): DeviceReport => ({
     hostname,

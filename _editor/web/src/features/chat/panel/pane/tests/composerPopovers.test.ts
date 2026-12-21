@@ -17,7 +17,7 @@ const { ensureProviderCommands, loadAllProviderModels } = {
     ensureProviderCommands: jest.fn<(target: AgentProvider) => Promise<void>>(async () => undefined),
     loadAllProviderModels: jest.fn<() => Promise<void>>(async () => undefined),
 };
-jest.mock("../../../../../models/conversations/accounts/useChat-catalog", () => ({ ...catalogOriginal, ensureProviderCommands, loadAllProviderModels }));
+jest.doMock("../../../../../models/conversations/accounts/useChat-catalog", () => ({ ...catalogOriginal, ensureProviderCommands, loadAllProviderModels }));
 
 const { useComposerPopovers } = await import("../composerPopovers");
 const { Conversation } = await import("../../../../../models/conversations/session/conversation");

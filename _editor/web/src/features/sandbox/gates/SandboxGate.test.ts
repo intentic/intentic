@@ -9,18 +9,18 @@ import { type App, computed, createApp, defineComponent, h, nextTick, ref } from
 import { createMemoryHistory, createRouter, type RouteRecordRaw } from "vue-router";
 
 const stub = (name: string) => ({ default: defineComponent({ render: () => h(`div`, { "data-gate": name }) }) });
-jest.mock(`./SandboxTooOld.vue`, () => stub(`too-old`));
-jest.mock(`./SandboxUnauthorized.vue`, () => stub(`unauthorized`));
-jest.mock(`./SandboxWarming.vue`, () => stub(`warming`));
-jest.mock(`./SandboxConnecting.vue`, () => stub(`connecting`));
+jest.doMock(`./SandboxTooOld.vue`, () => stub(`too-old`));
+jest.doMock(`./SandboxUnauthorized.vue`, () => stub(`unauthorized`));
+jest.doMock(`./SandboxWarming.vue`, () => stub(`warming`));
+jest.doMock(`./SandboxConnecting.vue`, () => stub(`connecting`));
 
 const connection = ref<{ failure?: { kind: string } }>({});
 const reachable = ref(true);
 const established = ref(true);
 const availability = ref(`live`);
-jest.mock(`../../../client/sandbox/useSandbox`, () => ({ useSandbox: () => ({ reachable, connection }) }));
-jest.mock(`./established`, () => ({ useSandboxEstablished: () => computed(() => established.value) }));
-jest.mock(`../overview/useSandboxAvailability`, () => ({ useSandboxAvailability: () => computed(() => availability.value) }));
+jest.doMock(`../../../client/sandbox/useSandbox`, () => ({ useSandbox: () => ({ reachable, connection }) }));
+jest.doMock(`./established`, () => ({ useSandboxEstablished: () => computed(() => established.value) }));
+jest.doMock(`../overview/useSandboxAvailability`, () => ({ useSandboxAvailability: () => computed(() => availability.value) }));
 
 const { setDaemonVersion } = await import("../../../client/sandbox/daemon/useDaemonVersion");
 const { default: SandboxGate } = await import("./SandboxGate.vue");

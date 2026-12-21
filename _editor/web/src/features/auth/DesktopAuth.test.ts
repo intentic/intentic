@@ -9,7 +9,7 @@ import * as actualVueRouter from "vue-router";
 
 // The link's query params carrying the state and challenge the handoff is tied to.
 const query = ref<Record<string, string>>({ state: `nonce-1`, challenge: `chal-1` });
-jest.mock(`vue-router`, () => ({
+jest.doMock(`vue-router`, () => ({
     ...actualVueRouter,
     useRoute: () =>
         ({
@@ -31,22 +31,22 @@ const adoptIdToken = jest.fn<(credential: string) => boolean>().mockReturnValue(
 const refusedCredentials = ref(0);
 // The mint the router starts on arrival, called off for an account with no Google sign-in.
 const cancelSignIn = jest.fn();
-jest.mock(`../../client/auth/useGoogleIdentity`, () => ({
+jest.doMock(`../../client/auth/useGoogleIdentity`, () => ({
     useGoogleIdentity: () => ({ getIdToken, renderButton, adoptIdToken, refusedCredentials, cancelSignIn }),
 }));
 // The stall's funnel event, recorded rather than sent.
 const track = jest.fn();
-jest.mock(`../../app/analytics`, () => ({ track, replaySessionId: () => undefined }));
+jest.doMock(`../../app/analytics`, () => ({ track, replaySessionId: () => undefined }));
 const signInWithGoogle = jest.fn<(callbackPath?: string) => Promise<void>>().mockResolvedValue(undefined);
 // What this window's session resolves to; null means a signed-out browser, covered by the tests below.
 const user = ref<{ email: string; signInMethods?: (`google` | `email`)[] } | null>({ email: `owner@example.com` });
 const refresh = jest.fn<() => Promise<{ email: string } | null>>().mockResolvedValue(null);
 const signInWithGoogleCredential = jest.fn<(idToken: string) => Promise<void>>().mockResolvedValue(undefined);
-jest.mock(`../../client/auth/useAuth`, () => ({ useAuth: () => ({ user, refresh, signInWithGoogle, signInWithGoogleCredential }) }));
+jest.doMock(`../../client/auth/useAuth`, () => ({ useAuth: () => ({ user, refresh, signInWithGoogle, signInWithGoogleCredential }) }));
 const handoff = jest.fn();
 // The credential the platform already holds; undefined means it holds nothing usable.
 const googleIdToken = jest.fn<() => Promise<{ idToken?: string }>>().mockResolvedValue({});
-jest.mock(`../../lib/useApi`, () => ({ apiClient: { desktop: { handoff, googleIdToken } } }));
+jest.doMock(`../../lib/useApi`, () => ({ apiClient: { desktop: { handoff, googleIdToken } } }));
 
 // A Google credential shaped like idTokenClaims actually reads one, so the page's freshness check and its identity
 // check both run for real, not against a stub.

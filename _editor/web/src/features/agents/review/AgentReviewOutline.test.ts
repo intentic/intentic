@@ -10,7 +10,7 @@ import * as actualUi from "@intentic/ui";
 // The only stand-in: the form factor, which the kit reads off matchMedia (desktop under jsdom) and this suite needs
 // both ways.
 const mobile = ref(false);
-jest.mock("@intentic/ui", () => ({
+jest.doMock("@intentic/ui", () => ({
     ...actualUi,
     useDevice: () => ({ mobile }),
 }));

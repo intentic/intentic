@@ -29,7 +29,7 @@ const REPORT = {
 const calls: { path: string; init?: RequestInit }[] = [];
 // Answers the test holds back, by path, so a read or an apply can be left running while the panel comes and goes.
 const held = new Map<string, Promise<unknown>>();
-jest.mock(`../../../client/sandbox/sandboxClient`, () => ({
+jest.doMock(`../../../client/sandbox/sandboxClient`, () => ({
     sandboxJson: (path: string, init?: RequestInit) => {
         calls.push({ path, init });
         const answer = held.get(path);
@@ -56,7 +56,7 @@ jest.mock(`../../../client/sandbox/sandboxClient`, () => ({
     },
 }));
 let upShare = 1;
-jest.mock(`../../../client/sandbox/useSandbox`, () => ({
+jest.doMock(`../../../client/sandbox/useSandbox`, () => ({
     useSandbox: () => ({ active: computed(() => ({ id: `s1`, name: `work` })), update: () => Promise.resolve() }),
 }));
 

@@ -120,7 +120,7 @@ test("a waiting land is tried at once, then on the backoff while it still waits,
     const { state, lands } = watchOver({ waiting: 1 });
     const stop = lands.start();
     lands.waitingAgain();
-    await advanceTimersByTimeAsync(1);
+    await advanceTimersByTimeAsync(0);
     expect(state.retries).toBe(1);
     await advanceTimersByTimeAsync(RETRY_EVERY_MS - 1);
     expect(state.retries).toBe(1);

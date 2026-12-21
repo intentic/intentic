@@ -9,7 +9,7 @@ import { IconStub } from "@intentic/ui/testing";
 const OFFICE = { id: `office`, provider: `fortinet`, state: `idle`, routes: [], autoConnect: false } as unknown as VpnLink;
 const links = ref<VpnLink[]>([OFFICE]);
 const open = jest.fn<(id: string, onLine?: (message: string) => void, otp?: string) => Promise<void>>(async () => undefined);
-jest.mock(`../../models/sandbox/devices/useLiveLinks`, () => ({
+jest.doMock(`../../models/sandbox/devices/useLiveLinks`, () => ({
     useLiveLinks: () => ({ links, error: ref(undefined), open, close: jest.fn(async () => undefined) }),
 }));
 

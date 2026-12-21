@@ -34,7 +34,7 @@ beforeAll(async () => {
     home = await mkdtemp(join(tmpdir(), "intentic-machine-forget-"));
     process.env["HOME"] = home;
     process.env["USERPROFILE"] = home;
-    jest.mock("../resident/resident.js", () => ({ ...residentOriginal, ensureResident: ensured }));
+    jest.doMock("../resident/resident.js", () => ({ ...residentOriginal, ensureResident: ensured }));
     config = await import("./config.js");
     commands = await import("./commands.js");
 });

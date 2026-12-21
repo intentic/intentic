@@ -248,13 +248,13 @@ const gatedClient = (gate: (procedure: readonly string[], input: unknown, contra
 const sandboxRpcModule = await import("../../client/sandbox/sandboxRpc");
 const sandboxClientModule = await import("../../client/sandbox/sandboxClient");
 const sandboxUsageModule = await import("../sandboxUsage");
-jest.mock(`../../client/sandbox/sandboxRpc`, () => ({ ...sandboxRpcModule, gatedSandboxRpc: gatedClient }));
-jest.mock(`../../client/sandbox/sandboxClient`, () => ({
+jest.doMock(`../../client/sandbox/sandboxRpc`, () => ({ ...sandboxRpcModule, gatedSandboxRpc: gatedClient }));
+jest.doMock(`../../client/sandbox/sandboxClient`, () => ({
     ...sandboxClientModule,
     sandboxJson: async () => undefined,
     sandboxRequest: async () => new Response(),
 }));
-jest.mock(`../sandboxUsage`, () => ({
+jest.doMock(`../sandboxUsage`, () => ({
     ...sandboxUsageModule,
     recordSandboxCall: (_id: string, _permissions: readonly string[], method: string, path: string) => void judged.calls.push(`${method} ${path}`),
 }));

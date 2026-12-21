@@ -3,13 +3,13 @@ import type { Services } from "../../composition.js";
 
 // The host as the probe finds it: whether a device runs this sandbox, and what its agent answers.
 const world = { host: undefined as string | undefined, answer: async (): Promise<{ text: string; refused: boolean }> => ({ text: "", refused: false }) };
-jest.mock("../device-reports.js", () => ({
+jest.doMock("../device-reports.js", () => ({
     devices: async () => [],
     callTool: async () => world.answer(),
     stalePull: () => undefined,
     heldHostDevices: async () => [],
 }));
-jest.mock("../self-host.js", () => ({ hostRunningSelf: async () => world.host, ownSlug: () => undefined }));
+jest.doMock("../self-host.js", () => ({ hostRunningSelf: async () => world.host, ownSlug: () => undefined }));
 const { gpuProbeAnswer, gpuProbeCommand, probeDockerGpu } = await import("./docker-gpu-probe.js");
 
 const services = { hostHub: { state: () => ({ facts: { shell: "/bin/bash" } }) } } as unknown as Services;

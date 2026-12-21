@@ -9,9 +9,9 @@ import { sandboxSummary } from "../../../testing/sandboxSummary";
 const sandboxes = ref<SandboxSummary[]>([]);
 const activeSandboxId = ref<string | undefined>(`here`);
 const list = jest.fn(async () => sandboxes.value);
-jest.mock("../../../client/sandbox/useSandbox", () => ({ useSandbox: () => ({ sandboxes, activeSandboxId, list }) }));
-jest.mock("../../../client/sandbox/reachability", () => ({ noteUnreachable: jest.fn() }));
-jest.mock("../../../workbench/window/onScreen", () => ({ onScreen: ref(true) }));
+jest.doMock("../../../client/sandbox/useSandbox", () => ({ useSandbox: () => ({ sandboxes, activeSandboxId, list }) }));
+jest.doMock("../../../client/sandbox/reachability", () => ({ noteUnreachable: jest.fn() }));
+jest.doMock("../../../workbench/window/onScreen", () => ({ onScreen: ref(true) }));
 
 const { createAcrossStore } = await import("./acrossSandboxes");
 

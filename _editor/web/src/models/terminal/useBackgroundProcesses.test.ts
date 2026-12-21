@@ -3,18 +3,18 @@
 // refusal is kept on that row until it is pressed again or put away.
 const stops = { answer: undefined as undefined | { resolve: () => void; reject: (error: Error) => void } };
 
-jest.mock("../extensions/useExtensions", () => ({
+jest.doMock("../extensions/useExtensions", () => ({
     useExtensions: () => ({
         extensions: { value: [{ id: `gateway`, manifest: { contributes: { processes: [{ name: `serve` }] } } }] },
     }),
 }));
-jest.mock("./terminalsQuery", () => ({
+jest.doMock("./terminalsQuery", () => ({
     useTerminalsQuery: () => ({
         sessions: { value: [{ name: `ext-gateway-serve`, kind: `process`, extensionId: `gateway`, processName: `serve`, running: true }] },
         refetch: async () => undefined,
     }),
 }));
-jest.mock("../../client/sandbox/sandboxRpc", () => ({
+jest.doMock("../../client/sandbox/sandboxRpc", () => ({
     sandboxRpc: fakeSandboxRpc({
         extensions: {
             processStop: () =>

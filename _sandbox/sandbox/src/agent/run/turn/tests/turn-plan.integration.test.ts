@@ -38,7 +38,7 @@ const cards = parkedCards(memoryFleet().conversations);
 // The harness arm's credential resolution, which is a question about the owner's accounts rather than about the
 // tree: stubbed so the Claude case below can reach the part this file is actually asserting on. The native arms
 // never call it.
-jest.mock("../../../providers/harness-credentials.js", () => ({
+jest.doMock("../../../providers/harness-credentials.js", () => ({
     resolveHarnessCredentials: async () => ({ ok: true, credentials: { oauthToken: "***", account: "acc-1" } }),
 }));
 

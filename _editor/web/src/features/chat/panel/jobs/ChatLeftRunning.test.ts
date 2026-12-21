@@ -15,15 +15,15 @@ const previewed = jest.fn((_router: unknown, _target?: string) => undefined);
 const watched = jest.fn((_session: string) => undefined);
 const forwarded = jest.fn(async (on: string, port: number, _detail?: string) => ({ id: `port:${on}:${port}` }));
 
-jest.mock("../../../../models/fleet/useAgents", () => ({
+jest.doMock("../../../../models/fleet/useAgents", () => ({
     useAgents: () => ({ agentById: () => ({ jobs: roster.jobs, watches: roster.watches, runner }), stopJob, stopWatching }),
 }));
-jest.mock("../../../../models/conversations/panel/useChat-view", () => ({ usePaneView: () => ({ conversation: shallowRef({ conversationId: `agent-1` }), streaming: pane.streaming }) }));
-jest.mock("../../../../client/sandbox/useSandbox", () => ({ useSandbox: () => ({ reachable: shallowRef(true) }) }));
-jest.mock("../../../../models/conversations/tools/chatToolSurface", () => ({ useChatSurface: () => ({ watchTerminal: watched }) }));
-jest.mock("../../../../workbench/browsers/browsersSurface", () => ({ openPreviewBeside: previewed }));
-jest.mock("vue-router", () => ({ useRouter: () => ({}) }));
-jest.mock("../../../../models/preview/runnerPreviews", () => ({ previewRunnerPort: forwarded }));
+jest.doMock("../../../../models/conversations/panel/useChat-view", () => ({ usePaneView: () => ({ conversation: shallowRef({ conversationId: `agent-1` }), streaming: pane.streaming }) }));
+jest.doMock("../../../../client/sandbox/useSandbox", () => ({ useSandbox: () => ({ reachable: shallowRef(true) }) }));
+jest.doMock("../../../../models/conversations/tools/chatToolSurface", () => ({ useChatSurface: () => ({ watchTerminal: watched }) }));
+jest.doMock("../../../../workbench/browsers/browsersSurface", () => ({ openPreviewBeside: previewed }));
+jest.doMock("vue-router", () => ({ useRouter: () => ({}) }));
+jest.doMock("../../../../models/preview/runnerPreviews", () => ({ previewRunnerPort: forwarded }));
 
 const { default: ChatLeftRunning } = await import("./ChatLeftRunning.vue");
 const { forgetOperations } = await import("../../../../workbench/operations/operations");

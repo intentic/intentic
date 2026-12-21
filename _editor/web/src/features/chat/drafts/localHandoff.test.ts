@@ -4,7 +4,7 @@ import { freshImport } from "@intentic/testing/bun";
 
 // The arrival is a chunk of its own (localHandoffArrival.ts); what the router half owes it is only the call.
 const arrivals: string[] = [];
-jest.mock("./localHandoffArrival", () => ({ startLocalHandoff: () => arrivals.push(`arrive`) }));
+jest.doMock("./localHandoffArrival", () => ({ startLocalHandoff: () => arrivals.push(`arrive`) }));
 
 const { HANDOFF_KEY, HANDOFF_STALE_MS, handoffWaiting, keepHandoff, parseHandoff, receiveHandoff, takeHandoff } = await import("./localHandoff");
 

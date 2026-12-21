@@ -5,7 +5,7 @@ import { join } from "node:path";
 // Models the deployed tree, where prepare-image-trees.sh prunes this dependency; the packed fixture below is a file-URL
 // import and stays visible. Re-declared per case: a factory that throws is honoured once per registration.
 const prunedFromTheImage = (): void => {
-    jest.mock("@cursor/sdk", () => {
+    jest.doMock("@cursor/sdk", () => {
         throw new Error("pruned from the published image");
     });
 };

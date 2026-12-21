@@ -41,11 +41,11 @@ const account = {
 // The browser's other accounts, as the platform lists them: never the one signed in (useAccount.ts).
 const WORK: Other = { token: `t-work`, user: { id: `u2`, email: `ada@company.example`, name: `Ada`, image: null } };
 const SIDE: Other = { token: `t-side`, user: { id: `u3`, email: `ada@side.example`, name: `Ada`, image: null } };
-jest.mock(`../client/auth/useAccount`, () => ({ useAccount: () => account }));
-jest.mock(`../models/hosted-plan/useHostedPlan`, () => ({ useHostedPlan: () => ({ planBadge: ref(undefined) }) }));
-jest.mock(`../features/gettingStarted/useGettingStarted`, () => ({ useGettingStarted: () => ({ reopenable: ref(false), show: async () => undefined }) }));
-jest.mock(`../workbench/commands/useCommands`, () => ({ registerCommand: () => ({ dispose: () => undefined }) }));
-jest.mock(`../models/home/sandboxTrash`, () => ({ useDeletedCount: () => ref(0) }));
+jest.doMock(`../client/auth/useAccount`, () => ({ useAccount: () => account }));
+jest.doMock(`../models/hosted-plan/useHostedPlan`, () => ({ useHostedPlan: () => ({ planBadge: ref(undefined) }) }));
+jest.doMock(`../features/gettingStarted/useGettingStarted`, () => ({ useGettingStarted: () => ({ reopenable: ref(false), show: async () => undefined }) }));
+jest.doMock(`../workbench/commands/useCommands`, () => ({ registerCommand: () => ({ dispose: () => undefined }) }));
+jest.doMock(`../models/home/sandboxTrash`, () => ({ useDeletedCount: () => ref(0) }));
 // The community invitation's state, held here so a case can say whether an ask is waiting (its rules are
 // features/community/communityInvite.test.ts).
 const invite = {
@@ -57,7 +57,7 @@ const invite = {
     answer: jest.fn(),
     open: jest.fn(),
 };
-jest.mock(`../features/community/useCommunityInvite`, () => ({ useCommunityInvite: () => invite }));
+jest.doMock(`../features/community/useCommunityInvite`, () => ({ useCommunityInvite: () => invite }));
 
 const { default: AccountPanel } = await import("./AccountPanel.vue");
 

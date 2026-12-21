@@ -26,7 +26,7 @@ const modelSet = jest.fn<() => boolean>(() => true);
 const RUNG = { provider: "claude", model: "haiku" };
 const RUNG_KEY = modelPinKey(RUNG);
 
-jest.mock("../models/role-model.js", () => ({
+jest.doMock("../models/role-model.js", () => ({
     askRoleModel: async (
         _services: Services,
         execution: AgentExecutionContext,
@@ -45,7 +45,7 @@ jest.mock("../models/role-model.js", () => ({
 const offer = jest.fn<() => ModelOffer>();
 // The reach the offer was read within, as the route handed it over: the asker's AI accounts.
 const offeredWithin = jest.fn<(reach: AccountReach | undefined) => void>();
-jest.mock("../models/auto-offer.js", () => ({
+jest.doMock("../models/auto-offer.js", () => ({
     autoOffer: async (_services: Services, _now?: number, reach?: AccountReach) => {
         offeredWithin(reach);
         return offer();

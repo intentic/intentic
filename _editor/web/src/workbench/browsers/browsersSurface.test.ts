@@ -12,7 +12,7 @@ const SANDBOX = `sbx-1`;
 // the reader's access is one answer for the page, which follows the row rather than reading it once.
 const active = ref<{ tier: string } | undefined>(undefined);
 
-jest.mock(`../../client/sandbox/useSandbox`, () => ({ useSandbox: () => ({ activeSandboxId: { value: SANDBOX }, active }) }));
+jest.doMock(`../../client/sandbox/useSandbox`, () => ({ useSandbox: () => ({ activeSandboxId: { value: SANDBOX }, active }) }));
 
 // Where the reader stands decides whether a tab comes to front in place or the view opens beside.
 // The page the reader stands on, as the route's record names it in either frame.

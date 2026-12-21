@@ -102,11 +102,13 @@ const guarded = (specifier: string, factory: Factory): void | Promise<void> => {
     });
 };
 
-/** Puts the guard in front of `mock.module` and `jest.mock`, the global one included; the shared preload calls it once. */
+/** Puts the guard in front of `mock.module`, `jest.mock` and `jest.doMock`, the global one included; the shared preload
+ * calls it once. Suites write `jest.doMock`: since Bun 1.5 a top-level `jest.mock` is hoisted above the file's imports
+ * and its factory can no longer read them, where `jest.doMock` runs where it is written, as `jest.mock` did before. */
 export const guardModuleMocks = (): void => {
     Object.assign(mock, { module: guarded });
-    Object.assign(jest, { mock: guarded });
+    Object.assign(jest, { mock: guarded, doMock: guarded });
     if (globalThis.jest !== undefined && globalThis.jest !== jest) {
-        Object.assign(globalThis.jest, { mock: guarded });
+        Object.assign(globalThis.jest, { mock: guarded, doMock: guarded });
     }
 };

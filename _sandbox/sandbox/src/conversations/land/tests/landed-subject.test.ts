@@ -10,7 +10,7 @@ const ask = jest.fn<() => Promise<{ value: { subject: string; note: string; brea
 // Whether a model is set for commit messages; checked before the report opens, not caught by the walk.
 const modelSet = jest.fn<() => boolean>(() => true);
 const executions: AgentExecutionContext[] = [];
-jest.mock("../../../git/changes/contract-shrink.js", () => ({ claimedContractShrink: async () => [] }));
+jest.doMock("../../../git/changes/contract-shrink.js", () => ({ claimedContractShrink: async () => [] }));
 const { describeLanding, messageAnswer } = await import("../landed-subject.js");
 
 // Order the user is told in while a landing's sentence writes: the report may only end once there's something to show;

@@ -8,7 +8,7 @@ const NEED: SandboxNeed = { id: `n1`, origin: { kind: `site`, host: `registry.np
 
 let enabled: ComputedRef<boolean> | undefined;
 const data = ref<{ needs: SandboxNeed[] } | undefined>({ needs: [NEED] });
-jest.mock(`../../../client/sandbox/useSandboxQuery`, () => ({
+jest.doMock(`../../../client/sandbox/useSandboxQuery`, () => ({
     useSandboxQuery: (options: { enabled: ComputedRef<boolean> }) => {
         enabled = options.enabled;
         return { query: { data } };

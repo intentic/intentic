@@ -17,7 +17,7 @@ const revert = jest.fn<(input: ProcedureInput<`git.revert`>) => Promise<GitActio
 const log = jest.fn<SandboxRpc["git"]["log"]>();
 // Snapshotted before the mock replaces the module: a namespace is a live binding.
 const realSandboxRpc = { ...actualSandboxRpc };
-jest.mock(`../../client/sandbox/sandboxRpc`, () => ({ ...realSandboxRpc, sandboxRpc: fakeSandboxRpc({ git: { revert, log } }) }));
+jest.doMock(`../../client/sandbox/sandboxRpc`, () => ({ ...realSandboxRpc, sandboxRpc: fakeSandboxRpc({ git: { revert, log } }) }));
 
 const {
     commitShas,

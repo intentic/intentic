@@ -13,7 +13,7 @@ import { IconStub } from "@intentic/ui/testing";
 import * as uiOriginal from "@intentic/ui";
 
 /* The model list itself is the app's own panel and has its own suite. */
-jest.mock(`../ModelPicker.vue`, () => ({
+jest.doMock(`../ModelPicker.vue`, () => ({
     default: defineComponent({
         setup:
             (_props, { emit, slots }) =>
@@ -38,7 +38,7 @@ jest.mock(`../ModelPicker.vue`, () => ({
                 ]),
     }),
 }));
-jest.mock(`../../accounts/PickerAccounts.vue`, () => ({
+jest.doMock(`../../accounts/PickerAccounts.vue`, () => ({
     default: defineComponent({
         setup:
             (_props, { emit }) =>
@@ -47,7 +47,7 @@ jest.mock(`../../accounts/PickerAccounts.vue`, () => ({
     }),
 }));
 // The meter itself is tested elsewhere; this stub checks which rungs the panel hands it and what it emits.
-jest.mock(`../../composer/EffortMeter.vue`, () => ({
+jest.doMock(`../../composer/EffortMeter.vue`, () => ({
     default: defineComponent({
         props: { efforts: { type: Array, default: () => [] } },
         emits: [`pick`],
@@ -64,7 +64,7 @@ jest.mock(`../../composer/EffortMeter.vue`, () => ({
 }));
 // The kit's action button is PrimeVue's underneath and wants its plugin; the commit bar only needs it to carry a
 // label, a disabled state and a click.
-jest.mock(`@intentic/ui`, () => ({
+jest.doMock(`@intentic/ui`, () => ({
     ...uiOriginal,
     Button: defineComponent({
         props: { label: String, disabled: Boolean },
@@ -75,7 +75,7 @@ jest.mock(`@intentic/ui`, () => ({
     }),
 }));
 // The account rows' composable, as the status line reads it too: nothing refused.
-jest.mock(`../../accounts/pickerAccounts`, () => ({
+jest.doMock(`../../accounts/pickerAccounts`, () => ({
     usePickerAccounts: () => ({
         hasContent: computed(() => true),
         unplacedRefusal: computed(() => undefined),

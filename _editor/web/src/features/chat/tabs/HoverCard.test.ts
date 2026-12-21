@@ -8,7 +8,7 @@ import HoverCard from "./HoverCard.vue";
 
 // The card only asks for a path's bytes and draws what comes back; the fetch is stubbed so its produced `src` is
 // what the test reads.
-jest.mock(`../drafts/attachmentPreviews`, () => ({ attachmentPreview: (path: string) => `blob:${path}` }));
+jest.doMock(`../drafts/attachmentPreviews`, () => ({ attachmentPreview: (path: string) => `blob:${path}` }));
 
 // show() measures `event.currentTarget`, so the anchor must be a live element; since jsdom lays nothing out, a
 // placement test hands in the box the anchor would have had.

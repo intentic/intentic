@@ -3,7 +3,7 @@ import { captureUrl } from "./analyticsHost";
 import type { DesktopInfo } from "./desktop";
 
 // The consent event's listener is Tauri's; nothing is said on it here.
-jest.mock("@tauri-apps/api/event", () => ({ listen: jest.fn(async () => () => undefined) }));
+jest.doMock("@tauri-apps/api/event", () => ({ listen: jest.fn(async () => () => undefined) }));
 
 const info = (telemetryInternal: boolean): DesktopInfo => ({
     version: `1.400.0`,

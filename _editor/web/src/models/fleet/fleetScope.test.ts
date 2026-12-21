@@ -5,12 +5,12 @@ import { insidePath, page } from "@intentic/sandbox-contract/app-routes";
 const sandboxes = ref<{ id: string; name: string; image: string | null; lastSeenAt: string | null }[]>([]);
 const activeSandboxId = ref<string | undefined>(`sbx-here`);
 const select = jest.fn();
-jest.mock("../../client/sandbox/useSandbox", () => ({ useSandbox: () => ({ sandboxes, activeSandboxId, select }) }));
+jest.doMock("../../client/sandbox/useSandbox", () => ({ useSandbox: () => ({ sandboxes, activeSandboxId, select }) }));
 
 // The store this reads from, stubbed to the shape its surfaces see; what it does with the network is fleetAcross's own
 // business.
 const otherBoxes = ref<unknown[]>([]);
-jest.mock("../sandbox/live/fleetAcross", () => ({
+jest.doMock("../sandbox/live/fleetAcross", () => ({
     otherBoxes,
     subscribe: jest.fn(),
     refreshAcross: jest.fn(),
@@ -18,7 +18,7 @@ jest.mock("../sandbox/live/fleetAcross", () => ({
 }));
 
 const landOnAfterSwitch = jest.fn();
-jest.mock("../sandbox/sandboxScreen", () => ({ landOnAfterSwitch }));
+jest.doMock("../sandbox/sandboxScreen", () => ({ landOnAfterSwitch }));
 
 const { boxNameOf, isRemote, openInSandbox, otherFleet, sandboxesElsewhere } = await import("./fleetScope");
 const { claim } = await import("./useAgents-provisional");

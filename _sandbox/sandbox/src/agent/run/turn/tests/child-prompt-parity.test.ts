@@ -35,12 +35,12 @@ import { context, harnessServices, turn } from "../turn-plan.testing.js";
    parent's words) rides its brief's note (subagents/starting/child-preamble.ts), not this block. */
 
 const credentials = jest.fn<(...args: unknown[]) => Promise<Record<string, unknown>>>();
-jest.mock("../../../providers/harness-credentials.js", async () => ({
+jest.doMock("../../../providers/harness-credentials.js", async () => ({
     ...harnessCredentialsOriginal,
     resolveHarnessCredentials: (...args: unknown[]) => credentials(...args),
 }));
 const browserServers = jest.fn();
-jest.mock("../../../../browser/tools/browser-tools.js", () => ({
+jest.doMock("../../../../browser/tools/browser-tools.js", () => ({
     ROUTED_BROWSER_SERVER: "browser",
     ANONYMOUS_BROWSER_SERVER: "web",
     browserServersOf: (...args: unknown[]) => browserServers(...args),

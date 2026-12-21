@@ -135,13 +135,13 @@ const unstubbedCopies = (path, text) => {
    that resolves to nothing. Third-party modules and browser globals keep `jest.mock`. */
 
 const EDITOR_TESTS = /^_editor\/web\/src\/.*\.(?:test|spec)\.[cm]?[jt]sx?$/u;
-const MODULE_MOCK = /(?<![\w$.])(jest\.mock|mock\.module)\s*\(\s*(["'`])/gu;
+const MODULE_MOCK = /(?<![\w$.])(jest\.(?:mock|doMock)|mock\.module)\s*\(\s*(["'`])/gu;
 // The app's own modules: a relative path, or the `@/` alias for its src.
 const APP_MODULE = /^(?:\.\.?(?:\/|$)|@\/)/u;
 
 /** Every module mock in `text` that replaces one of the app's own modules by path, as `{ index, why }`. */
 const appModuleMocks = (text) => {
-    if (!text.includes("mock")) {
+    if (!/mock/iu.test(text)) {
         return [];
     }
     const code = codeOf(text);

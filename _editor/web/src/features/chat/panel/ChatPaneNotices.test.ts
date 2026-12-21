@@ -23,8 +23,8 @@ const accounts = ref<OauthAccount[]>([]);
 const servingAccount = ref<ServingAccount | undefined>(undefined);
 
 // The pane's own view, injected as the real strip would from ChatPane, mounted here directly.
-jest.mock(`../../../models/conversations/accounts/useChat-catalog`, () => ({ loadTrialStatus, loadProviderModels: jest.fn(async () => {}) }));
-jest.mock(`../../../models/conversations/panel/useChat-view`, () => ({
+jest.doMock(`../../../models/conversations/accounts/useChat-catalog`, () => ({ loadTrialStatus, loadProviderModels: jest.fn(async () => {}) }));
+jest.doMock(`../../../models/conversations/panel/useChat-view`, () => ({
     usePaneView: () => ({
         // Shallow, as the conversation list holds them (sandboxShallowRef): a deep ref would unwrap the selection's refs.
         conversation: shallowRef({ conversationId: `agent-1`, box: ref(undefined), turn: { resume }, selection: { servingAccount } }),
@@ -41,17 +41,17 @@ jest.mock(`../../../models/conversations/panel/useChat-view`, () => ({
 }));
 // The active sandbox, for the hosted-hours strip: a hosted row its reader owns, or nothing.
 const active = ref<{ id: string; hosted: { region: string; warm: boolean } | null; tier: string } | undefined>(undefined);
-jest.mock(`../../../client/sandbox/useSandbox`, () => ({ useSandbox: () => ({ reachable, active, activeSandboxId: ref<string | undefined>(undefined) }) }));
+jest.doMock(`../../../client/sandbox/useSandbox`, () => ({ useSandbox: () => ({ reachable, active, activeSandboxId: ref<string | undefined>(undefined) }) }));
 // The plan state as the strip reads it: settable, so what counts as low is hostedHours.ts's own rule.
 const hostedPlan = ref<HostedPlanState | undefined>(undefined);
 const planOffered = ref(true);
-jest.mock(`../../../models/hosted-plan/useHostedPlan`, () => ({ useHostedPlan: () => ({ state: hostedPlan, offered: planOffered }) }));
+jest.doMock(`../../../models/hosted-plan/useHostedPlan`, () => ({ useHostedPlan: () => ({ state: hostedPlan, offered: planOffered }) }));
 // An account whose one free machine, s1, has spent `usedMinutes` of the forty free hours.
 const spending = (usedMinutes: number): HostedPlanState =>
     hostedPlanState(hostedLane([hostedMachine(`s1`, spentHours(usedMinutes))], spentHours(usedMinutes)));
 // The conversation's own board row, for what its run has changed so far (the spent trial's Review press).
 const agentRow = ref<{ id: string; status: string; diff?: { files: number; insertions: number; deletions: number } } | undefined>(undefined);
-jest.mock(`../../../models/fleet/useAgents`, () => ({
+jest.doMock(`../../../models/fleet/useAgents`, () => ({
     useAgents: () => ({
         agentById: () => agentRow.value,
         archived: ref([]),
@@ -61,17 +61,17 @@ jest.mock(`../../../models/fleet/useAgents`, () => ({
     }),
 }));
 // The account gate is its own component with its own test; this file is only about the trial strip beneath it.
-jest.mock(`../accounts/ChatAccountPanel.vue`, () => ({ default: defineComponent({ name: `ChatAccountPanel`, setup: () => () => undefined }) }));
+jest.doMock(`../accounts/ChatAccountPanel.vue`, () => ({ default: defineComponent({ name: `ChatAccountPanel`, setup: () => () => undefined }) }));
 // The needs strip reads the sandbox's needs store, which is not what these notices are about.
 // Who asks to read a private conversation is answered through the seal's writes, which pull in the fleet's action layer.
-jest.mock(`./seal/SealAsks.vue`, () => ({ default: defineComponent({ name: `SealAsks`, setup: () => () => undefined }) }));
+jest.doMock(`./seal/SealAsks.vue`, () => ({ default: defineComponent({ name: `SealAsks`, setup: () => () => undefined }) }));
 // The privacy shield's strip reads the shield's own status, and has its own test (privacy/ChatPrivacyStrip.test.ts).
-jest.mock(`./privacy/ChatPrivacyStrip.vue`, () => ({ default: defineComponent({ name: `ChatPrivacyStrip`, setup: () => () => undefined }) }));
+jest.doMock(`./privacy/ChatPrivacyStrip.vue`, () => ({ default: defineComponent({ name: `ChatPrivacyStrip`, setup: () => () => undefined }) }));
 // The land and ship strips have their own tests (landing/); their presses would pull in the fleet's whole action layer
 // and the git review here.
-jest.mock(`./landing/ChatLandStrip.vue`, () => ({ default: defineComponent({ name: `ChatLandStrip`, setup: () => () => undefined }) }));
-jest.mock(`./landing/ChatShipStrip.vue`, () => ({ default: defineComponent({ name: `ChatShipStrip`, setup: () => () => undefined }) }));
-jest.mock(`vue-router`, () => ({
+jest.doMock(`./landing/ChatLandStrip.vue`, () => ({ default: defineComponent({ name: `ChatLandStrip`, setup: () => () => undefined }) }));
+jest.doMock(`./landing/ChatShipStrip.vue`, () => ({ default: defineComponent({ name: `ChatShipStrip`, setup: () => () => undefined }) }));
+jest.doMock(`vue-router`, () => ({
     ...vueRouterOriginal,
     RouterLink: RouterLinkStub as never,
 }));

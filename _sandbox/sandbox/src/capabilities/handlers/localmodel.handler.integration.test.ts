@@ -13,7 +13,7 @@ import * as childProcessOriginal from "node:child_process";
 
 // Must define `promisify.custom`, like the real execFile does; without it promisify falls back to the bare-callback
 // convention and every `.stdout` read comes back undefined instead of throwing.
-jest.mock("node:child_process", async () => {
+jest.doMock("node:child_process", async () => {
     const actual = childProcessOriginal;
     const execFile = (_file: string, _args: readonly string[], done: (error: Error | null, stdout: string, stderr: string) => void): void => {
         done(null, "", "");

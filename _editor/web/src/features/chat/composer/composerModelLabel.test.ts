@@ -7,7 +7,7 @@ import { computed, ref } from "vue";
 // The AI accounts the reader is held to (Access ▸ People); undefined is every one.
 const aiKeys = ref<readonly string[] | undefined>(undefined);
 const realMembers = { ...(await import("../../../client/sandbox/useMembers")) };
-jest.mock("../../../client/sandbox/useMembers", () => ({ ...realMembers, selfAiAccounts: () => computed(() => aiKeys.value) }));
+jest.doMock("../../../client/sandbox/useMembers", () => ({ ...realMembers, selfAiAccounts: () => computed(() => aiKeys.value) }));
 
 const { composerModelName, composerModelReading, stillRunningOn } = await import("./composerModelLabel");
 const { accountsLoaded, providerAccounts, translatorAccounts } = await import("../../../models/providers/providerAccounts");

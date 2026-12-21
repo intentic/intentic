@@ -29,7 +29,7 @@ const chain = (): Promise<void> => {
 const enable = jest.fn(chain);
 const disable = jest.fn(chain);
 
-jest.mock(`../../workbench/push/usePushNotifications`, () => ({
+jest.doMock(`../../workbench/push/usePushNotifications`, () => ({
     usePushNotifications: () => ({
         state,
         busy,
@@ -42,7 +42,7 @@ jest.mock(`../../workbench/push/usePushNotifications`, () => ({
     }),
 }));
 // Reaches the agents fleet at import, which this page never reads; only its test notice is pressed from here.
-jest.mock(`../../shell/browser-tab/desktopSignal`, () => ({ sendTestNotice: jest.fn() }));
+jest.doMock(`../../shell/browser-tab/desktopSignal`, () => ({ sendTestNotice: jest.fn() }));
 
 const { default: SettingsNotifications } = await import(`./SettingsNotifications.vue`);
 

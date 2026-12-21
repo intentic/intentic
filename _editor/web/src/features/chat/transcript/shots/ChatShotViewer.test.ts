@@ -10,7 +10,7 @@ import { type ChatShot, shotKey } from "./shots";
 
 // Snapshotted before the mock replaces the module: a namespace is a live binding.
 const realUi = { ...actualUi };
-jest.mock("@intentic/ui", () => ({
+jest.doMock("@intentic/ui", () => ({
     ...realUi,
     Modal: defineComponent({
         name: `Modal`,
@@ -29,7 +29,7 @@ const originals = new Map<string, string>();
 // Every path a view was asked for, in order: the one on screen and the neighbours fetched ahead of the arrows.
 const viewAsks: string[] = [];
 const downloads: string[] = [];
-jest.mock("../../../../models/workspace/home/thumbnails", () => ({
+jest.doMock("../../../../models/workspace/home/thumbnails", () => ({
     picture: (_agent: string | undefined, path: string, size: string) => {
         if (size === `original`) {
             return originals.has(path) ? { url: originals.get(path) } : undefined;

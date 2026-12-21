@@ -14,11 +14,11 @@ const SANDBOX = `0123456789ab`;
 const PREVIEW = `https://preview-shop-${SANDBOX}.example.test/cart`;
 
 const previewPass = jest.fn(async (_input: { url: string }, _options?: unknown) => ({ url: `https://preview-shop-${SANDBOX}.example.test/__intentic/preview-pass?ticket=t1&to=%2Fcart` }));
-jest.mock(`../../client/sandbox/sandboxRpc`, () => ({
+jest.doMock(`../../client/sandbox/sandboxRpc`, () => ({
     sandboxRpc: fakeSandboxRpc({ ports: { previewPass: (input: { url: string }, options?: unknown) => previewPass(input, options) } }),
 }));
 const list = jest.fn(async (): Promise<readonly { id: string }[]> => [{ id: SANDBOX }]);
-jest.mock(`../../client/sandbox/useSandbox`, () => ({ useSandbox: () => ({ list: () => list() }) }));
+jest.doMock(`../../client/sandbox/useSandbox`, () => ({ useSandbox: () => ({ list: () => list() }) }));
 
 const { default: PreviewPass } = await import("./PreviewPass.vue");
 const { rememberPass } = await import("./previewPassRules");

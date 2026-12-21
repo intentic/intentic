@@ -14,7 +14,7 @@ import { stubGlobal, unstubAllGlobals } from "@intentic/testing/bun";
 const calls: { readonly file: string; readonly args: readonly string[] }[] = [];
 
 // Defines `promisify.custom` like the real execFile, so the install's promisified call is the one recorded.
-jest.mock("node:child_process", async () => {
+jest.doMock("node:child_process", async () => {
     const execFile = (file: string, args: readonly string[], done: (error: Error | null, stdout: string, stderr: string) => void): void => {
         calls.push({ file, args });
         done(null, "", "");

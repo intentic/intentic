@@ -43,7 +43,7 @@ test("a milestone bypasses the chatter window, then starts a new window", async 
     const stop = onRuntimeChange((domains) => heard.push({ at: performance.now() - started, domains: [...domains] }));
     try {
         publishRuntimeChange("subagents");
-        await advanceTimersByTimeAsync(1);
+        await advanceTimersByTimeAsync(0);
         // Chatter inside the window waits for its end, a second away.
         publishRuntimeChange("subagents");
         await advanceTimersByTimeAsync(100);

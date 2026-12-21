@@ -16,7 +16,7 @@ const push = jest.fn();
 const replace = jest.fn();
 // SAFETY: the screen reads only `query` off the route and only push/replace off the router, and renders RouterLink, which
 // the stub stands in for; the casts below are of exactly those.
-jest.mock(`vue-router`, () => ({
+jest.doMock(`vue-router`, () => ({
     ...actualVueRouter,
     useRoute: () => ({ query: {} }) as never,
     useRouter: () => ({ push, replace }) as never,
@@ -24,9 +24,9 @@ jest.mock(`vue-router`, () => ({
 }));
 
 const owner = { id: `u1`, email: `owner@example.com`, name: `Owner`, image: null };
-jest.mock(`../../../client/auth/useAuth`, () => ({ useAuth: () => ({ user: ref(owner) }) }));
+jest.doMock(`../../../client/auth/useAuth`, () => ({ useAuth: () => ({ user: ref(owner) }) }));
 const sandboxes = ref<SandboxSummary[]>([]);
-jest.mock(`../../../client/sandbox/useSandbox`, () => ({ useSandbox: () => ({ sandboxes }) }));
+jest.doMock(`../../../client/sandbox/useSandbox`, () => ({ useSandbox: () => ({ sandboxes }) }));
 
 const intentic: RememberedSandbox = {
     id: `s1`,
@@ -40,7 +40,7 @@ const intentic: RememberedSandbox = {
 };
 const candidates = ref<RememberedSandbox[]>([]);
 const relink = jest.fn<RecoveryDeps[`relink`]>(async () => ({ announce: { state: `registered`, at: 0 } }));
-jest.mock(`./recoveryDeps`, () => ({
+jest.doMock(`./recoveryDeps`, () => ({
     liveRecoveryDeps: () =>
         unstubbed<RecoveryDeps>(`recovery`, {
             candidates: () => candidates.value,

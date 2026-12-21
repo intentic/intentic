@@ -15,12 +15,12 @@ import * as sessionsOriginal from "../../../../../models/conversations/run/useCh
 // one answer, and says what the dock hands its head: the word for what it is, the press to where it was asked, the fold.
 
 const retryHydrate = jest.fn();
-jest.mock("../../../../../models/conversations/run/useChat-sessions", () => ({ ...sessionsOriginal, retryHydrate }));
-jest.mock("../../../../../models/needs/useNeeds", () => ({ useNeeds: () => ({ openFor: () => computed(() => []), byId: () => undefined }) }));
+jest.doMock("../../../../../models/conversations/run/useChat-sessions", () => ({ ...sessionsOriginal, retryHydrate }));
+jest.doMock("../../../../../models/needs/useNeeds", () => ({ useNeeds: () => ({ openFor: () => computed(() => []), byId: () => undefined }) }));
 // Who may answer a need is its own suite's: here nobody may, so a need's card draws its title and whom it waits on.
-jest.mock("../../../../needs/needReach", () => ({ useNeedReach: () => ({ mayAnswer: () => false, waiter: () => `maintainer` }) }));
+jest.doMock("../../../../needs/needReach", () => ({ useNeedReach: () => ({ mayAnswer: () => false, waiter: () => `maintainer` }) }));
 const fleet = ref<FleetAgent[]>([]);
-jest.mock("../../../../../models/fleet/useAgents", () => ({
+jest.doMock("../../../../../models/fleet/useAgents", () => ({
     useAgents: () => ({ fleet, agentById: (id: string) => fleet.value.find((agent) => agent.id === id) }),
 }));
 const StandIn = defineComponent({
@@ -40,7 +40,7 @@ const StandIn = defineComponent({
         };
     },
 });
-jest.mock("../../../transcript/cards/cardComponents", () => ({ CARDS: { question: StandIn, permission: StandIn } }));
+jest.doMock("../../../transcript/cards/cardComponents", () => ({ CARDS: { question: StandIn, permission: StandIn } }));
 
 const { Conversation } = await import("../../../../../models/conversations/session/conversation");
 const { conversationView, PANE_VIEW } = await import("../../../../../models/conversations/panel/useChat-view");

@@ -10,11 +10,11 @@ import { fakeSandboxRpc } from "../../../testing/sandboxRpcFake";
 // Mocks the query client and the daemon client, neither of which the derivation under test touches.
 const sandboxes = ref<{ id: string; name: string; lastSeenAt: string | null; hosted?: null; sleep?: unknown }[]>([]);
 const activeSandboxId = ref<string | undefined>(`sbx-here`);
-jest.mock("../../../client/sandbox/useSandbox", () => ({ useSandbox: () => ({ sandboxes, activeSandboxId }) }));
+jest.doMock("../../../client/sandbox/useSandbox", () => ({ useSandbox: () => ({ sandboxes, activeSandboxId }) }));
 const list = jest.fn();
 const seen = jest.fn();
-jest.mock("../../../client/sandbox/sandboxRpc", () => ({ sandboxRpc: fakeSandboxRpc({ agents: { list, seen } }) }));
-jest.mock("../../../lib/queryPersistence", () => ({ queryClient: { setQueryData: jest.fn() } }));
+jest.doMock("../../../client/sandbox/sandboxRpc", () => ({ sandboxRpc: fakeSandboxRpc({ agents: { list, seen } }) }));
+jest.doMock("../../../lib/queryPersistence", () => ({ queryClient: { setQueryData: jest.fn() } }));
 
 const { boxAttention, markSeenAcross, otherBoxes, refreshAcross, subscribe } = await import("./fleetAcross");
 type BoxFleet = Parameters<typeof boxAttention>[0];

@@ -18,7 +18,7 @@ import * as devinCliOriginal from "./devin-cli.js";
 
 /* How a Devin turn is planned: which account serves, which model the session is put on, and what a dead key says. */
 
-jest.mock("./devin-cli.js", () => ({ ...devinCliOriginal, devinCli: async () => "/opt/devin/bin/devin" }));
+jest.doMock("./devin-cli.js", () => ({ ...devinCliOriginal, devinCli: async () => "/opt/devin/bin/devin" }));
 const { planDevinTurn } = await import("./devin-provider.js");
 
 const ROOT = "/nowhere/devin-plan";

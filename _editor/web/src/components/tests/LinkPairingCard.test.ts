@@ -20,7 +20,7 @@ const row = { tier: `owner`, hosted: null, hostReport: null, sleep: null, lastSe
 const FAR = { ...row, id: `7e8d0ffa8bed`, name: `Ops box`, daemonUrl: `https://sandbox-7e8d0ffa8bed.radarsu.com` };
 const MINTED: PairedLink = { id: `ops-box`, url: FAR.daemonUrl, token: `ilk_minted`, name: FAR.name, sandboxId: FAR.id };
 
-jest.mock(`../../client/sandbox/useSandbox`, () => ({
+jest.doMock(`../../client/sandbox/useSandbox`, () => ({
     useSandbox: () => ({
         sandboxes: ref([FAR, { ...row, id: `here`, name: `here`, daemonUrl: `https://sandbox-here.radarsu.com` }]),
         active: ref({ name: `here` }),
@@ -31,7 +31,7 @@ jest.mock(`../../client/sandbox/useSandbox`, () => ({
 // Snapshotted before the mock replaces the module: a namespace is a live binding.
 const realPairing = { ...actualPairing };
 const pairWith = jest.fn(async (): Promise<PairedLink> => MINTED);
-jest.mock(`../linkPairing`, () => ({ ...realPairing, rolesAt: async () => [], pairWith }));
+jest.doMock(`../linkPairing`, () => ({ ...realPairing, rolesAt: async () => [], pairWith }));
 
 const { default: LinkPairing } = await import("../LinkPairing.vue");
 

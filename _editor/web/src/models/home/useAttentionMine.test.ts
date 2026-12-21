@@ -10,12 +10,12 @@ import { sandboxSummary } from "../../testing/sandboxSummary";
 const attentionMine = jest.fn<(input: ProcedureInput<`agents.attentionMine`>, options?: { context?: SandboxCallContext }) => Promise<ProcedureOutput<`agents.attentionMine`>>>();
 // Snapshotted before the mock replaces the module: a namespace is a live binding.
 const realSandboxRpc = { ...actualSandboxRpc };
-jest.mock(`../../client/sandbox/sandboxRpc`, () => ({ ...realSandboxRpc, sandboxRpc: fakeSandboxRpc({ agents: { attentionMine } }) }));
+jest.doMock(`../../client/sandbox/sandboxRpc`, () => ({ ...realSandboxRpc, sandboxRpc: fakeSandboxRpc({ agents: { attentionMine } }) }));
 
 // What a failed read reports durably, watched rather than sent.
 const reportClient = jest.fn();
 const realDiagnostics = { ...(await import("../../app/clientDiagnostics")) };
-jest.mock(`../../app/clientDiagnostics`, () => ({ ...realDiagnostics, reportClient }));
+jest.doMock(`../../app/clientDiagnostics`, () => ({ ...realDiagnostics, reportClient }));
 
 const { queryClient } = await import("../../lib/queryPersistence");
 const { useSandbox } = await import("../../client/sandbox/useSandbox");

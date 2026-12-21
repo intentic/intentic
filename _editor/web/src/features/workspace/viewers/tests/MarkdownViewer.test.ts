@@ -6,7 +6,7 @@ import { type App, createApp, defineComponent, h, nextTick } from "vue";
 import { IconStub } from "@intentic/ui/testing";
 
 // Monaco is the editor's own business: the source view stands in as what it was handed.
-jest.mock("../CodeView.vue", () => ({
+jest.doMock("../CodeView.vue", () => ({
     default: defineComponent({
         props: { editable: Boolean, code: String },
         setup: (props) => () => h(`section`, { class: `code-view`, "data-editable": String(props.editable) }, props.code),

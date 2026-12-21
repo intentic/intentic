@@ -8,11 +8,11 @@ import { IconStub } from "@intentic/ui/testing";
 import type { DesktopSetupReport } from "../../../app/environments/desktopSetupReport";
 
 const track = jest.fn();
-jest.mock(`../../../app/analytics`, () => ({ track, replaySessionId: () => undefined }));
+jest.doMock(`../../../app/analytics`, () => ({ track, replaySessionId: () => undefined }));
 // What the app says it takes from this page, and the links handed to it.
 let takesProcesses = false;
 const opened = jest.fn((_link: string) => undefined);
-jest.mock(`../../../app/environments/desktop`, () => ({
+jest.doMock(`../../../app/environments/desktop`, () => ({
     DESKTOP_LAUNCHER_LINK: `intentic://launcher`,
     desktopTakesProcesses: () => takesProcesses,
     openDesktopLink: opened,

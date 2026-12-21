@@ -15,21 +15,21 @@ const reader = ref<string | undefined>(`owner@x.com`);
 // Whether each roster read was allowed to ask, in the order the hook asked.
 const asked: boolean[] = [];
 
-jest.mock(`@tanstack/vue-query`, () => ({
+jest.doMock(`@tanstack/vue-query`, () => ({
     ...vueQueryOriginal,
     useQueryClient: () => ({ invalidateQueries: async () => undefined }),
     useMutation: () => ({}),
 }));
-jest.mock(`../../client/sandbox/access/useAccess`, () => ({ useAccess: () => ({ holds: (right: ManageRight) => holdsRight(caller.value, right) }) }));
-jest.mock(`../../client/sandbox/useMembers`, () => ({
+jest.doMock(`../../client/sandbox/access/useAccess`, () => ({ useAccess: () => ({ holds: (right: ManageRight) => holdsRight(caller.value, right) }) }));
+jest.doMock(`../../client/sandbox/useMembers`, () => ({
     useMembers: (options: { enabled: { value: boolean } }) => {
         asked.push(options.enabled.value);
         return { roster: computed(() => (options.enabled.value ? roster.value : undefined)) };
     },
 }));
-jest.mock(`../../client/sandbox/useSandboxQuery`, () => ({ useSandboxQuery: () => ({ query: { data: computed(() => ({ gates: gates.value })) } }) }));
-jest.mock(`../../client/session/sandboxSession`, () => ({ useSandboxSession: () => ({ presentedEmail: reader }) }));
-jest.mock(`../../client/sandbox/sandboxRpc`, () => ({ sandboxRpc: {} }));
+jest.doMock(`../../client/sandbox/useSandboxQuery`, () => ({ useSandboxQuery: () => ({ query: { data: computed(() => ({ gates: gates.value })) } }) }));
+jest.doMock(`../../client/session/sandboxSession`, () => ({ useSandboxSession: () => ({ presentedEmail: reader }) }));
+jest.doMock(`../../client/sandbox/sandboxRpc`, () => ({ sandboxRpc: {} }));
 
 const { approverChoicesOf, useCredentialGates } = await import("./useSecrets");
 

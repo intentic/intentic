@@ -17,7 +17,7 @@ import {
     sweepHostedMigrations,
 } from "./hosted-migrate.js";
 
-jest.mock(`../hosted-app-lock.js`, () => ({ withHostedAppLock: fakeHostedAppLock }));
+jest.doMock(`../hosted-app-lock.js`, () => ({ withHostedAppLock: fakeHostedAppLock }));
 
 /* WHAT THIS SUITE IS FOR. A migration is the one operation that can lose somebody's work, so the cases below are
  * about ordering rather than about arithmetic: the pre-flight snapshot happens before anything else, the old disk is

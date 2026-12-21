@@ -7,7 +7,7 @@ import { PLAN_GROUP } from "@intentic/sandbox-contract/models/allowances";
 
 const keys = ref<readonly string[] | undefined>(undefined);
 const realMembers = { ...(await import("../../client/sandbox/useMembers")) };
-jest.mock("../../client/sandbox/useMembers", () => ({ ...realMembers, selfAiAccounts: () => computed(() => keys.value) }));
+jest.doMock("../../client/sandbox/useMembers", () => ({ ...realMembers, selfAiAccounts: () => computed(() => keys.value) }));
 
 const { mayRunOn, providerWithheld, spentModels } = await import("./aiReach");
 const { accessBadge, anyProviderReady, firstReadyProvider, nothingShared, providerReady, providerReadyOn, providerRunnable, withheldBadge } = await import("./access");

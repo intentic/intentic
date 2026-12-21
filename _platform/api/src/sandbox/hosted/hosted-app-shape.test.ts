@@ -5,7 +5,7 @@ import { fakeHostedAppLock, testIngressConfig } from "../../testing.js";
 import { APP_SHAPE_DESTROYS_PER_PASS, sweepHostedAppShapes } from "./hosted-app-shape.js";
 import { hostedInstanceId } from "./hosted.js";
 
-jest.mock(`./hosted-app-lock.js`, () => ({ withHostedAppLock: fakeHostedAppLock }));
+jest.doMock(`./hosted-app-lock.js`, () => ({ withHostedAppLock: fakeHostedAppLock }));
 
 // The daily hold of every person's app to its one machine and one disk (hosted-app-shape.ts): what it destroys, and
 // everything it only reports.

@@ -13,16 +13,16 @@ import { type App, createApp, h, nextTick, ref } from "vue";
 })();
 
 const activeSandboxId = ref<string | undefined>(`sbx-a`);
-jest.mock(`../../app/storage/activeSandbox`, () => ({
+jest.doMock(`../../app/storage/activeSandbox`, () => ({
     ACTIVE_KEY: `intentic.activeSandboxId`,
     activeSandboxId,
     sandboxKey: (...parts: unknown[]) => [...parts, activeSandboxId],
 }));
-jest.mock(`../../client/sandbox/sandboxClient`, () => ({ sandboxJson: jest.fn() }));
-jest.mock(`../../client/sandbox/useSandbox`, () => ({
+jest.doMock(`../../client/sandbox/sandboxClient`, () => ({ sandboxJson: jest.fn() }));
+jest.doMock(`../../client/sandbox/useSandbox`, () => ({
     useSandbox: () => ({ reachable: ref(true), activeSandboxId }),
 }));
-jest.mock(`./terminalSession`, () => ({
+jest.doMock(`./terminalSession`, () => ({
     createTerminalSession: (name: string) => ({ name, term: { input: jest.fn() } }),
     mountTerminalSession: jest.fn(),
     parkTerminalSession: jest.fn(),
@@ -36,7 +36,7 @@ jest.mock(`./terminalSession`, () => ({
 // The shared list as the daemon's push frames leave it; a case assigns it to play a frame arriving.
 const pushed = ref<unknown[]>([]);
 // Query cache reaches the network on its own schedule; stubbed down to the two writes the strip makes.
-jest.mock(`../../models/terminal/terminalsQuery`, () => ({
+jest.doMock(`../../models/terminal/terminalsQuery`, () => ({
     useTerminalsQuery: () => ({ sessions: pushed, refetch: jest.fn() }),
     addPendingTerminal: jest.fn(),
     dropPendingTerminal: jest.fn(),

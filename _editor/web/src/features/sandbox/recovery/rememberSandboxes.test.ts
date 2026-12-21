@@ -10,9 +10,9 @@ import { sandboxSummary } from "../../../testing/sandboxSummary";
 
 const owner: User = { id: `u1`, email: `owner@example.com`, name: `Owner`, image: null };
 const user = ref<User | null>(owner);
-jest.mock(`../../../client/auth/useAuth`, () => ({ useAuth: () => ({ user }) }));
+jest.doMock(`../../../client/auth/useAuth`, () => ({ useAuth: () => ({ user }) }));
 const lookup = jest.fn<(input: { sandboxIds: string[] }) => Promise<SandboxLookup>>();
-jest.mock(`../../../lib/useApi`, () => ({ apiClient: { sandbox: { lookup } } }));
+jest.doMock(`../../../lib/useApi`, () => ({ apiClient: { sandbox: { lookup } } }));
 stubGlobal(`fetch`, async () => new Response(JSON.stringify({ identity: `id-1`, since: `2026-10-01T22:42:40.466Z` }), { status: 200 }));
 
 const { localIdsOf, startRememberingSandboxes } = await import(`./rememberSandboxes`);

@@ -9,7 +9,7 @@ const state = {
     rejected: [] as string[],
 };
 
-jest.mock("../../session/sandboxSession", () => ({
+jest.doMock("../../session/sandboxSession", () => ({
     useSandboxSession: () => ({
         getSessionToken: async () => {
             const token = state.bearers.shift();
@@ -20,7 +20,7 @@ jest.mock("../../session/sandboxSession", () => ({
         },
     }),
 }));
-jest.mock("../useSandbox", () => ({
+jest.doMock("../useSandbox", () => ({
     useSandbox: () => ({ active: { value: { token: `connect` } }, activeSandboxId: { value: `s1` }, daemonUrl: { value: `https://daemon.test` } }),
 }));
 

@@ -4,12 +4,12 @@ import "@intentic/testing/dom";
 import { stubGlobal, unstubAllGlobals } from "@intentic/testing/bun";
 
 const track = jest.fn();
-jest.mock(`../../app/analytics`, () => ({ track }));
+jest.doMock(`../../app/analytics`, () => ({ track }));
 const refresh = jest.fn(async () => ({ email: `ana@corp.example` }));
-jest.mock(`../../client/auth/useAuth`, () => ({ useAuth: () => ({ refresh }) }));
-jest.mock(`../../client/auth/useGoogleIdentity`, () => ({ useGoogleIdentity: () => ({ adoptIdToken: () => true }) }));
+jest.doMock(`../../client/auth/useAuth`, () => ({ useAuth: () => ({ refresh }) }));
+jest.doMock(`../../client/auth/useGoogleIdentity`, () => ({ useGoogleIdentity: () => ({ adoptIdToken: () => true }) }));
 const redeem = jest.fn<() => Promise<{ ott: string; idToken?: string }>>();
-jest.mock(`../../lib/useApi`, () => ({ apiClient: { desktop: { redeem: () => redeem() } } }));
+jest.doMock(`../../lib/useApi`, () => ({ apiClient: { desktop: { redeem: () => redeem() } } }));
 
 const { desktopAuthLinkParts, readDesktopHandoff, redeemDesktopHandoff } = await import("./redeemHandoff");
 

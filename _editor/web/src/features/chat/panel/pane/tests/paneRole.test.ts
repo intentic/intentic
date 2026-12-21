@@ -20,15 +20,15 @@ const { roles, signedIn } = await (async () => {
         signedIn: vueRef<readonly string[]>([]),
     };
 })();
-jest.mock("../../../../../models/sandbox/roles/useRoles", () => ({
+jest.doMock("../../../../../models/sandbox/roles/useRoles", () => ({
     ...useRolesOriginal,
     useRoles: () => ({ roles, isConnected: (capability: string) => signedIn.value.includes(capability) }),
 }));
 // The board's summary of each conversation: the role its last turn wore, or the one a person switched it to.
 const fleet = ref<{ id: string; lastActsAs?: string }[]>([]);
-jest.mock("../../../../../models/fleet/useAgents", () => ({ useAgents: () => ({ agentById: (id: string) => fleet.value.find((agent) => agent.id === id) }) }));
+jest.doMock("../../../../../models/fleet/useAgents", () => ({ useAgents: () => ({ agentById: (id: string) => fleet.value.find((agent) => agent.id === id) }) }));
 // Claude connected, so a card's Claude model is one this sandbox can run.
-jest.mock("../../../../../models/providers/roleModel", () => ({ ...roleModelOriginal, roleSources: ref([{ provider: `claude`, ready: true, models: [] }]) }));
+jest.doMock("../../../../../models/providers/roleModel", () => ({ ...roleModelOriginal, roleSources: ref([{ provider: `claude`, ready: true, models: [] }]) }));
 
 const { usePaneRole } = await import("../paneRole");
 const { Conversation } = await import("../../../../../models/conversations/session/conversation");

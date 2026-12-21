@@ -7,7 +7,7 @@ import { fakeHostedAppLock } from "../../testing.js";
 import { stopOverBudgetHosted } from "./hosted-meter.js";
 
 // The meter's stop takes the app's lock without waiting; the in-process one stands in for Postgres's.
-jest.mock(`./hosted-app-lock.js`, () => ({ withHostedAppLock: fakeHostedAppLock }));
+jest.doMock(`./hosted-app-lock.js`, () => ({ withHostedAppLock: fakeHostedAppLock }));
 
 const STANDARD = hostedTier(`standard`);
 

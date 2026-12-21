@@ -15,7 +15,7 @@ const requestMock = jest.fn((_url: URL, _opts: unknown, _cb: (res: unknown) => v
     req.destroy = (err) => void req.emit("error", err);
     return req;
 });
-jest.mock("node:https", () => ({ request: (...args: unknown[]) => requestMock(...(args as Parameters<typeof requestMock>)) }));
+jest.doMock("node:https", () => ({ request: (...args: unknown[]) => requestMock(...(args as Parameters<typeof requestMock>)) }));
 
 const { callIngress } = await import("./platform-client.js");
 

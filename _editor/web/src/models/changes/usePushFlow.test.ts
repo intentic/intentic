@@ -12,7 +12,7 @@ import { refusalSummary } from "../workspace/push/refusalSummary";
 
 /* The watcher's count of change batches, which decides whether a verdict is still about the tree in front of the user.
    A count, not a clock: a write in the same millisecond as the verdict is still a write since it. */
-jest.mock(`../workspace/changes/useWorkspaceLive`, () => {
+jest.doMock(`../workspace/changes/useWorkspaceLive`, () => {
     let changes = 1;
     return {
         workspaceChangeMark: () => changes,
@@ -23,7 +23,7 @@ jest.mock(`../workspace/changes/useWorkspaceLive`, () => {
     };
 });
 
-jest.mock(`./useChanges`, () => {
+jest.doMock(`./useChanges`, () => {
     // One of each, shared like the real module's singletons, and the same whichever copy the flow reads: the flow reads
     // useChanges's module-level halves, each named with the copy it is about, which `sentViews` records for a send.
     const actionBusy = ref(false);
@@ -52,7 +52,7 @@ jest.mock(`./useChanges`, () => {
 
 // Push runs live behind useChanges (mocked above); this seam only tracks the terminal a refused push ran in,
 // one per repo, like the daemon.
-jest.mock(`../workspace/push/usePushRun`, () => {
+jest.doMock(`../workspace/push/usePushRun`, () => {
     const sessions = new Map<string, string>();
     return {
         usePushRun: (repo: string) => ({ terminal: computed(() => sessions.get(repo)), showTerminal: jest.fn() }),

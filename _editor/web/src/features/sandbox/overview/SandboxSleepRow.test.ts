@@ -7,14 +7,14 @@ import { type App, computed, createApp, h, nextTick, ref } from "vue";
 
 // A sandbox row: `hosted` present means Intentic runs the machine, whose idle stop is the plan's and not this switch's.
 const active = ref<{ hosted: { region: string } | null } | undefined>({ hosted: null });
-jest.mock(`../../../client/sandbox/useSandbox`, () => ({ useSandbox: () => ({ active }) }));
+jest.doMock(`../../../client/sandbox/useSandbox`, () => ({ useSandbox: () => ({ active }) }));
 const canShip = ref(true);
-jest.mock(`../../../client/sandbox/useTier`, () => ({ useTier: () => ({ canShip }) }));
+jest.doMock(`../../../client/sandbox/useTier`, () => ({ useTier: () => ({ canShip }) }));
 // The schema's defaults with the one field this row reads; undefined is a daemon whose settings predate it.
 const defaults = SandboxSettingsSchema.parse({});
 const sleepWhenUnused = ref<boolean | undefined>(true);
 const patch = jest.fn<(fields: Partial<SandboxSettings>) => void>();
-jest.mock(`../../../models/sandbox/useSandboxSettings`, () => ({
+jest.doMock(`../../../models/sandbox/useSandboxSettings`, () => ({
     useSandboxSettings: () => ({
         settings: computed(() => ({ ...defaults, sleepWhenUnused: sleepWhenUnused.value })),
         patch,

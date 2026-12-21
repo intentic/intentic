@@ -55,7 +55,7 @@ describe("reachability grant", () => {
 
     it("answers every grant in the shared fixture as it states, and garbage with undefined rather than a throw", () => {
         // Both verdicts, so the loop below can never pass by holding only one kind of case.
-        expect(new Set(FIXTURE.grants.map(({ claim }) => (claim === null ? "refused" : "accepted")))).toEqual(new Set(["accepted", "refused"]));
+        expect(new Set<string>(FIXTURE.grants.map(({ claim }) => (claim === null ? "refused" : "accepted")))).toEqual(new Set(["accepted", "refused"]));
         for (const { token, claim } of FIXTURE.grants) {
             expect({ token, claim: verifyReachabilityGrant(FIXTURE.publicKey, token) ?? null }).toEqual({ token, claim });
         }
@@ -104,7 +104,7 @@ describe("hybrid reachability grant (ig2)", () => {
         const fixtureKeys = { publicKey: FIXTURE.publicKey, publicKeyPq: hybridPublicKeyOf(FIXTURE.publicKeyPq) };
         // Lengths, not toMatchObject: Bun's asymmetric matcher on these Buffer views left the key unusable afterwards.
         expect([fixtureKeys.publicKeyPq?.ed25519.length, fixtureKeys.publicKeyPq?.pq.length]).toEqual([32, 2592]);
-        expect(new Set(FIXTURE.grantsPq.map(({ claim }) => (claim === null ? "refused" : "accepted")))).toEqual(new Set(["accepted", "refused"]));
+        expect(new Set<string>(FIXTURE.grantsPq.map(({ claim }) => (claim === null ? "refused" : "accepted")))).toEqual(new Set(["accepted", "refused"]));
         for (const { token, claim } of [...FIXTURE.grants, ...FIXTURE.grantsPq]) {
             expect({ token, claim: verifyAnyReachabilityGrant(fixtureKeys, token) ?? null }).toEqual({ token, claim });
         }

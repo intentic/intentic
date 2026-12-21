@@ -11,7 +11,7 @@ const PREVIEW = `https://preview-shop-0123456789ab.example.test`;
 const LINK = `${PREVIEW}/__intentic/preview-pass?ticket=t1&to=%2Fcart`;
 
 const previewPass = jest.fn(async (input: { url: string }) => ({ url: `${PREVIEW}/__intentic/preview-pass?ticket=t1&to=${encodeURIComponent(new URL(input.url).pathname)}` }));
-jest.mock(`../../client/sandbox/sandboxRpc`, () => ({
+jest.doMock(`../../client/sandbox/sandboxRpc`, () => ({
     sandboxRpc: fakeSandboxRpc({ ports: { previewPass: (input: { url: string }) => previewPass(input) } }),
 }));
 

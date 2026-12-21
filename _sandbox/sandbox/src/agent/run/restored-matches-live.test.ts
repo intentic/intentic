@@ -11,7 +11,7 @@ import { parkedCards } from "../../conversations/actor/parked-cards.js";
 import { memoryFleet } from "../../conversations/registry/agents-registry.testing.js";
 
 // Stands in for the installed CLI's preset, so a turn here never spawns one to read it.
-jest.mock("../prompt/preset-prompt.js", () => ({
+jest.doMock("../prompt/preset-prompt.js", () => ({
     presetSystemPrompt: async () => ({ text: "For actions that are hard to reverse, confirm first.", version: "2.1.0" }),
 }));
 

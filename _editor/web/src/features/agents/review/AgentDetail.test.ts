@@ -23,7 +23,7 @@ const routerCalls = { push: jest.fn(), replace: jest.fn() };
 // The header's back link is a real RouterLink now, which needs a router this bare mount never installs.
 // Every factory below is synchronous: a jest.mock factory runs in place, and awaiting inside one that replaces a
 // module already in this file's graph never returns.
-jest.mock("vue-router", () => ({
+jest.doMock("vue-router", () => ({
     ...actualVueRouter,
     // `query` too: the page reads `?sandbox=`, and vue-router never produces a route object without one.
     // SAFETY: the two fields the page reads of its route; vue-router's full route object is not what is under test.
@@ -38,7 +38,7 @@ const realUi = { ...actualUi };
 const realAgentActions = { ...actualAgentActions };
 const realNativeApp = { ...actualNativeApp };
 
-jest.mock("@intentic/ui", () => {
+jest.doMock("@intentic/ui", () => {
     const empty = (name: string) => defineComponent({ name, render: () => null });
     return {
         ...realUi,
@@ -52,25 +52,25 @@ jest.mock("@intentic/ui", () => {
     };
 });
 
-jest.mock("../../chat/panel/ChatPanel.vue", () => ({ default: { render: () => null } }));
-jest.mock("./AgentReviewPanel.vue", () => ({ default: { render: () => null } }));
-jest.mock("../board/session/AgentSessionMenu.vue", () => ({ default: { render: () => null } }));
-jest.mock("../board/session/SessionChip.vue", () => ({ default: { render: () => null } }));
-jest.mock("../board/session/SessionIdentity.vue", () => ({ default: { render: () => null } }));
+jest.doMock("../../chat/panel/ChatPanel.vue", () => ({ default: { render: () => null } }));
+jest.doMock("./AgentReviewPanel.vue", () => ({ default: { render: () => null } }));
+jest.doMock("../board/session/AgentSessionMenu.vue", () => ({ default: { render: () => null } }));
+jest.doMock("../board/session/SessionChip.vue", () => ({ default: { render: () => null } }));
+jest.doMock("../board/session/SessionIdentity.vue", () => ({ default: { render: () => null } }));
 // The phone's chats sheet hangs off the title; a header test only cares that the title is its handle.
-jest.mock("../../chat/tabs/ChatSwitcherSheet.vue", () => ({ default: { render: () => null } }));
+jest.doMock("../../chat/tabs/ChatSwitcherSheet.vue", () => ({ default: { render: () => null } }));
 
-jest.mock("../../../models/agent-status/agentStatus-meta", () => ({
+jest.doMock("../../../models/agent-status/agentStatus-meta", () => ({
     agentStatusMeta: () => ({ icon: `spinner`, spin: true, label: `Running`, class: `text-link` }),
 }));
-jest.mock("../../../models/agent-status/agentStatus-standing", () => ({
+jest.doMock("../../../models/agent-status/agentStatus-standing", () => ({
     unregistered: () => false,
     writingNow: () => true,
     blocked: () => false,
     turnInFlight: () => false,
 }));
 
-jest.mock("../../../models/fleet/useAgents", () => {
+jest.doMock("../../../models/fleet/useAgents", () => {
     const agent = { id: `agent-1`, branch: `agent/agent-1`, status: `running`, title: `Readable mobile title` };
     return {
         useAgents: () => ({
@@ -87,7 +87,7 @@ jest.mock("../../../models/fleet/useAgents", () => {
     };
 });
 
-jest.mock("../../../models/conversations/run/useChat", () => {
+jest.doMock("../../../models/conversations/run/useChat", () => {
     return {
         useChat: () => ({
             // `peek`/`unsent` are what the phone's focus-leave sweep checks (AgentDetail.sweepPeek); this agent is one
@@ -117,14 +117,14 @@ jest.mock("../../../models/conversations/run/useChat", () => {
     };
 });
 // Stubbed strip (nothing open) so this mount skips standing up the whole tab store for a header test.
-jest.mock("../../../models/conversations/panel/useChat-strip", () => ({
+jest.doMock("../../../models/conversations/panel/useChat-strip", () => ({
     chatStrip: { value: { active: undefined, panes: [], tabs: [] } },
     draftsInTransit: { value: [] },
     chatPreviews: { value: {} },
     previewOf: () => undefined,
 }));
 
-jest.mock("./useAgentChanges", () => {
+jest.doMock("./useAgentChanges", () => {
     return {
         useAgentChanges: () => ({
             actionBusy: ref(false),
@@ -140,10 +140,10 @@ jest.mock("./useAgentChanges", () => {
     };
 });
 
-jest.mock("../../../models/fleet/agentActions", () => ({ ...realAgentActions, requestLandAgent: jest.fn(async () => {}), startAgent: jest.fn() }));
-jest.mock("../../../client/sandbox/useTier", () => ({ useTier: () => ({ canDrive: true, canReview: true, canShip: true }) }));
+jest.doMock("../../../models/fleet/agentActions", () => ({ ...realAgentActions, requestLandAgent: jest.fn(async () => {}), startAgent: jest.fn() }));
+jest.doMock("../../../client/sandbox/useTier", () => ({ useTier: () => ({ canDrive: true, canReview: true, canShip: true }) }));
 // Whether the page is the Android app's WebView, which the page reads once as it is set up.
-jest.mock("../../../app/environments/nativeApp", () => ({ ...realNativeApp, embedded: () => knobs.inApp }));
+jest.doMock("../../../app/environments/nativeApp", () => ({ ...realNativeApp, embedded: () => knobs.inApp }));
 
 const { default: AgentDetail } = await import("./AgentDetail.vue");
 

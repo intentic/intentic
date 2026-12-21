@@ -14,7 +14,7 @@ const checked = jest.fn(async (_path: string) => new Response(null, { status: 40
 const reachable = ref(true);
 const presentedEmail = ref<string | undefined>(`ada@example.com`);
 
-jest.mock("../../../../client/sandbox/sandboxClient", () => ({
+jest.doMock("../../../../client/sandbox/sandboxClient", () => ({
     sandboxBlob: async (path: string) => {
         const page = new URLSearchParams(path.slice(path.indexOf(`?`) + 1)).get(`path`) ?? ``;
         const text = stored.get(page);
@@ -25,10 +25,10 @@ jest.mock("../../../../client/sandbox/sandboxClient", () => ({
     },
     sandboxRequest: (path: string) => checked(path),
 }));
-jest.mock("../../../../client/sandbox/useSandbox", () => ({ useSandbox: () => ({ reachable }) }));
-jest.mock("../../../../client/session/sandboxSession", () => ({ useSandboxSession: () => ({ presentedEmail }) }));
-jest.mock("../../../../client/endpoint/useEndpoint", () => ({ useEndpoint: () => ({ daemonBase }) }));
-jest.mock("../../../../client/sandbox/sandboxRpc", () => ({ sandboxRpc: { pages: { mediaTicket } } }));
+jest.doMock("../../../../client/sandbox/useSandbox", () => ({ useSandbox: () => ({ reachable }) }));
+jest.doMock("../../../../client/session/sandboxSession", () => ({ useSandboxSession: () => ({ presentedEmail }) }));
+jest.doMock("../../../../client/endpoint/useEndpoint", () => ({ useEndpoint: () => ({ daemonBase }) }));
+jest.doMock("../../../../client/sandbox/sandboxRpc", () => ({ sandboxRpc: { pages: { mediaTicket } } }));
 
 type PageDocument = typeof import("./pageDocument");
 const load = (): Promise<PageDocument> => freshImport<PageDocument>("./pageDocument", import.meta.url);

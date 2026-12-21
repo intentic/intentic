@@ -6,7 +6,7 @@ import { type App, createApp, defineComponent, h, nextTick, ref } from "vue";
 import { IconStub } from "@intentic/ui/testing";
 
 // Stubbed: the model list has its own suite; this stub renders the footer slot and can answer with a pick.
-jest.mock(`../../../chat/models/ModelPicker.vue`, () => ({
+jest.doMock(`../../../chat/models/ModelPicker.vue`, () => ({
     __esModule: true,
     default: defineComponent({
         props: { provider: String, model: String, unpickable: Function },
@@ -33,10 +33,10 @@ let unpickable: ((entry: { provider: string; value: string }) => boolean) | unde
 let ticked: { readonly provider?: string; readonly model?: string } | undefined;
 
 // Only used as the floor when adding, where there's no entry to read a provider off.
-jest.mock(`../../../../models/conversations/run/useChat`, () => ({ useChat: () => ({ provider: ref(`claude`), model: ref(`claude-haiku-4-5`) }) }));
+jest.doMock(`../../../../models/conversations/run/useChat`, () => ({ useChat: () => ({ provider: ref(`claude`), model: ref(`claude-haiku-4-5`) }) }));
 // Empty: puts every model on the static effort scale with no `fast` badge; the badge case sets its own catalog below.
 const catalog = ref<Record<string, readonly { value: string; label: string; badges?: readonly string[]; efforts?: readonly string[] }[]>>({});
-jest.mock(`../../../../models/providers/providerCatalog`, () => ({
+jest.doMock(`../../../../models/providers/providerCatalog`, () => ({
     providerModels: catalog,
     providerDisplayLabel: (provider: string) => provider.toUpperCase(),
     // <ProviderLogo> names it; bun links an ESM import against exactly what this factory returns.
@@ -47,7 +47,7 @@ jest.mock(`../../../../models/providers/providerCatalog`, () => ({
 
 // The composer's account rows, stubbed to the two presses a setup entry answers: an account, and "Any account".
 // allow(editor-module-mock): the rows read every account, reading and refusal off the network, and what they draw is PickerAccountList.test.ts's subject; this suite is about what an entry does with their two presses.
-jest.mock(`../../../chat/accounts/PickerAccounts.vue`, () => ({
+jest.doMock(`../../../chat/accounts/PickerAccounts.vue`, () => ({
     default: defineComponent({
         props: { account: String, anyAccount: Boolean },
         emits: [`selectAccount`, `selectAny`, `selectCredential`],
@@ -61,11 +61,11 @@ jest.mock(`../../../chat/accounts/PickerAccounts.vue`, () => ({
     }),
 }));
 // allow(editor-module-mock): the rows' header reads the same accounts off the network as the rows above; it says nothing this suite asks about.
-jest.mock(`../../../chat/accounts/PickerStatus.vue`, () => ({ default: defineComponent({ setup: () => () => h(`span`) }) }));
+jest.doMock(`../../../chat/accounts/PickerStatus.vue`, () => ({ default: defineComponent({ setup: () => () => h(`span`) }) }));
 // Whether the provider has accounts to choose between: two sign-ins, unless a case says one.
 const choosable = ref(true);
 // allow(editor-module-mock): whether there is a choice is read off the accounts the network lists; the cases set it directly.
-jest.mock(`../../../chat/accounts/pickerAccounts`, () => ({ usePickerAccounts: () => ({ choosable }) }));
+jest.doMock(`../../../chat/accounts/pickerAccounts`, () => ({ usePickerAccounts: () => ({ choosable }) }));
 
 const { default: ModelPinPickerBody } = await import("./ModelPinPickerBody.vue");
 const { advertisedLoops } = await import("../../../../models/providers/offeredLoops");

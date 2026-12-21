@@ -36,12 +36,12 @@ import { LANDING_CHECKS_NOTE_HEADER, WORKTREE_NOTE_HEADER } from "../../../../se
 const credentials = jest.fn<(...args: unknown[]) => Promise<Record<string, unknown>>>();
 // Only the resolution is faked. The rest of the module stands, because the pre-dispatch context check reads its
 // model-resolution rule (routedModel) and a mock that replaced the whole module left that undefined.
-jest.mock("../../../providers/harness-credentials.js", async () => ({
+jest.doMock("../../../providers/harness-credentials.js", async () => ({
     ...harnessCredentialsOriginal,
     resolveHarnessCredentials: (...args: unknown[]) => credentials(...args),
 }));
 const browserServers = jest.fn();
-jest.mock("../../../../browser/tools/browser-tools.js", () => ({
+jest.doMock("../../../../browser/tools/browser-tools.js", () => ({
     ROUTED_BROWSER_SERVER: "browser",
     ANONYMOUS_BROWSER_SERVER: "web",
     browserServersOf: (...args: unknown[]) => browserServers(...args),

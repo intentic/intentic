@@ -6,8 +6,8 @@ import { type App, createApp, h, nextTick, ref } from "vue";
 
 const set = jest.fn<(input: { key: string; value: string }) => Promise<void>>().mockResolvedValue(undefined);
 const setCapability = jest.fn<(input: { id: string; value: string }) => Promise<void>>().mockResolvedValue(undefined);
-jest.mock(`../../models/capabilities/useSecrets`, () => ({ useSecrets: () => ({ set: { mutateAsync: set } }) }));
-jest.mock(`../../models/capabilities/useCapabilities`, () => ({ useCapabilitySecret: () => ({ mutateAsync: setCapability }) }));
+jest.doMock(`../../models/capabilities/useSecrets`, () => ({ useSecrets: () => ({ set: { mutateAsync: set } }) }));
+jest.doMock(`../../models/capabilities/useCapabilities`, () => ({ useCapabilitySecret: () => ({ mutateAsync: setCapability }) }));
 const { default: SecretField } = await import(`./SecretField.vue`);
 
 let app: App | undefined;

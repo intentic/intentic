@@ -5,7 +5,7 @@ import type { DeliveryHost, WakeConversation } from "./wakeDelivery";
 // by themselves when the moment passes or at once on a press, go to the other place when switched, go nowhere when
 // dropped, and what they went to becomes the exchange the next words go on in.
 
-jest.mock(`../../../app/analytics`, () => ({ track: jest.fn(), replaySessionId: () => undefined }));
+jest.doMock(`../../../app/analytics`, () => ({ track: jest.fn(), replaySessionId: () => undefined }));
 
 const { GLANCE_MS, WakeDelivery } = await import(`./wakeDelivery`);
 

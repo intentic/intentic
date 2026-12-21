@@ -15,15 +15,15 @@ import * as hostedUsageOriginal from "./hosted-usage.js";
  * Rust by golden/update-probation.json (the contract's own suite); these hold what the platform does with its verdicts: which
  * machines it looks at, what a look is, what it writes, and when it puts the earlier image back. */
 
-jest.mock(`./hosted-app-lock.js`, () => ({ withHostedAppLock: fakeHostedAppLock }));
+jest.doMock(`./hosted-app-lock.js`, () => ({ withHostedAppLock: fakeHostedAppLock }));
 // The rollback is the gate's (state-gate.test.ts and hosted.test.ts hold it to the machine); here it is a call to count.
 const rollbackHosted = jest.fn(async (..._args: unknown[]): Promise<void> => undefined);
-jest.mock(`./hosted.js`, () => ({ ...hostedOriginal, rollbackHosted }));
+jest.doMock(`./hosted.js`, () => ({ ...hostedOriginal, rollbackHosted }));
 // The owner has hours to spend unless a case says otherwise.
 const hostedBudgetOf = jest.fn(async (..._args: unknown[]): Promise<{ metered: boolean; remainingMinutes: number }> => ({ metered: false, remainingMinutes: 600 }));
 const settleHostedStretch = jest.fn(async (..._args: unknown[]): Promise<void> => undefined);
 const openHostedStretch = jest.fn(async (..._args: unknown[]): Promise<boolean> => true);
-jest.mock(`./hosted-usage.js`, () => ({ ...hostedUsageOriginal, hostedBudgetOf, settleHostedStretch, openHostedStretch }));
+jest.doMock(`./hosted-usage.js`, () => ({ ...hostedUsageOriginal, hostedBudgetOf, settleHostedStretch, openHostedStretch }));
 
 // SAFETY: the watch reads only the Fly token and the secrets key off the config.
 const config = { hosted: { flyApiToken: `fly` }, secrets: { key: `` } } as Config;

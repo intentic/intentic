@@ -14,9 +14,9 @@ const refresh = jest.fn(async () => sandboxes.value);
 const select = jest.fn((id: string) => {
     activeSandboxId.value = id;
 });
-jest.mock("../client/sandbox/useSandbox", () => ({ useSandbox: () => ({ sandboxes, activeSandboxId, list, refresh, select }) }));
+jest.doMock("../client/sandbox/useSandbox", () => ({ useSandbox: () => ({ sandboxes, activeSandboxId, list, refresh, select }) }));
 const report = jest.fn();
-jest.mock("../workbench/notifications/notifications", () => ({ useNotifications: () => ({ report }) }));
+jest.doMock("../workbench/notifications/notifications", () => ({ useNotifications: () => ({ report }) }));
 
 const { selectRouteSandbox } = await import("./shellGates");
 

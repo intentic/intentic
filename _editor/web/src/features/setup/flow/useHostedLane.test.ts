@@ -11,7 +11,7 @@ import { forgetOperations } from "../../../workbench/operations/operations";
 import { forgetHostedWaits, type HostedLaneHost, useHostedLane } from "./useHostedLane";
 import { type SetupRowHost, useSetupRow } from "./useSetupRow";
 
-jest.mock(`../../../app/analytics`, () => ({ track: jest.fn() }));
+jest.doMock(`../../../app/analytics`, () => ({ track: jest.fn() }));
 
 // Pins the hosted lane headlessly: a provision lands only on the lane, rung and row it was asked for; stepping off the
 // rung mid-provision waits only for the platform to take the machine back and ignores the provision's late answer; a

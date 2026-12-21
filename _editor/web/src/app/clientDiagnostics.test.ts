@@ -18,20 +18,20 @@ class RecordingRequest extends Request {
 }
 stubGlobal(`Request`, RecordingRequest);
 
-jest.mock(`../client/sandbox/sandboxTarget`, () => ({ currentSandboxTarget: () => currentTarget }));
-jest.mock(`../client/sandbox/sandboxAuthFetch`, () => ({
+jest.doMock(`../client/sandbox/sandboxTarget`, () => ({ currentSandboxTarget: () => currentTarget }));
+jest.doMock(`../client/sandbox/sandboxAuthFetch`, () => ({
     sandboxAuthenticatedFetch: async (request: Request) => {
         fetched.push({ body: JSON.parse(await request.clone().text()), requestId: request.headers.get(`x-intentic-request-id`) });
         return new Response(`{}`);
     },
 }));
-jest.mock(`./buildEpoch`, () => ({ buildId: () => `test-build` }));
+jest.doMock(`./buildEpoch`, () => ({ buildId: () => `test-build` }));
 // The SDK's own session id, once it has loaded; undefined is the page before its first idle moment.
 let liveReplay: string | undefined;
-jest.mock(`./analytics`, () => ({ replaySessionId: () => liveReplay }));
+jest.doMock(`./analytics`, () => ({ replaySessionId: () => liveReplay }));
 // What the reload gate hands its watcher (reloadReason.ts), caught here so a test can play a reload to it.
 let reloadWatcher: ((reload: AutomaticReload) => void) | undefined;
-jest.mock(`@intentic/ui/reload-reason`, () => ({
+jest.doMock(`@intentic/ui/reload-reason`, () => ({
     watchAutomaticReloads: (watch: (reload: AutomaticReload) => void) => {
         reloadWatcher = watch;
     },

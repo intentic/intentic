@@ -8,13 +8,13 @@ import { type App, createApp, defineComponent, nextTick, ref } from "vue";
 
 const state = ref<Environment | undefined>(undefined);
 const refetch = jest.fn(async (): Promise<void> => undefined);
-jest.mock(`../../../../models/sandbox/environment/useEnvironment`, () => ({
+jest.doMock(`../../../../models/sandbox/environment/useEnvironment`, () => ({
     ENVIRONMENT_KEY: [`environment`],
     useEnvironment: () => ({ state, query: { refetch } }),
 }));
 const queryClient = new QueryClient();
 const sandboxJson = jest.fn(async (_path: string, _init?: RequestInit): Promise<Environment> => ({ waitsForAgents: true }));
-jest.mock(`../../../../client/sandbox/sandboxClient`, () => ({ sandboxJson: (path: string, init?: RequestInit) => sandboxJson(path, init) }));
+jest.doMock(`../../../../client/sandbox/sandboxClient`, () => ({ sandboxJson: (path: string, init?: RequestInit) => sandboxJson(path, init) }));
 
 const { useRebuildWhenIdle } = await import("./useRebuildWhenIdle");
 

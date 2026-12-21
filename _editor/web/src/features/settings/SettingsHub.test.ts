@@ -10,19 +10,19 @@ import { createMemoryHistory, createRouter, type Router } from "vue-router";
 
 // The plan read still in flight: `enabled` unanswered, so the Billing row has nothing to be drawn from yet.
 const planLoading = ref(true);
-jest.mock(`../../models/hosted-plan/useHostedPlan`, () => ({
+jest.doMock(`../../models/hosted-plan/useHostedPlan`, () => ({
     useHostedPlan: () => ({ offered: ref(false), isLoading: planLoading }),
 }));
 
 // A jest.mock specifier must be a literal string, so the section list cannot be looped over here.
 const stub = (slug: string) => ({ default: defineComponent({ render: () => h(`section`, { "data-section": slug }) }) });
-jest.mock(`./SettingsProfile.vue`, () => stub(`profile`));
-jest.mock(`./SettingsBilling.vue`, () => stub(`billing`));
-jest.mock(`./SettingsAppearance.vue`, () => stub(`appearance`));
-jest.mock(`./SettingsNotifications.vue`, () => stub(`notifications`));
-jest.mock(`./SettingsKeybindings.vue`, () => stub(`keybindings`));
-jest.mock(`./SettingsData.vue`, () => stub(`data`));
-jest.mock(`./SettingsVoice.vue`, () => stub(`voice`));
+jest.doMock(`./SettingsProfile.vue`, () => stub(`profile`));
+jest.doMock(`./SettingsBilling.vue`, () => stub(`billing`));
+jest.doMock(`./SettingsAppearance.vue`, () => stub(`appearance`));
+jest.doMock(`./SettingsNotifications.vue`, () => stub(`notifications`));
+jest.doMock(`./SettingsKeybindings.vue`, () => stub(`keybindings`));
+jest.doMock(`./SettingsData.vue`, () => stub(`data`));
+jest.doMock(`./SettingsVoice.vue`, () => stub(`voice`));
 
 const { default: SettingsHub } = await import("./SettingsHub.vue");
 

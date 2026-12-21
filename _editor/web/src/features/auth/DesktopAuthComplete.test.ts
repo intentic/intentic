@@ -26,7 +26,7 @@ interface CompleteQuery {
 
 // Written per test, by property: the mock reads it at every `useRoute`.
 const query: CompleteQuery = { handoff: `row-1`, verifier: `v`.repeat(43) };
-jest.mock(`vue-router`, () => ({
+jest.doMock(`vue-router`, () => ({
     ...actualVueRouter,
     // SAFETY: the page reads nothing of the router but `replace`, and nothing of the route but its query.
     useRouter: () => ({ push: jest.fn(), replace }) as never,
@@ -34,13 +34,13 @@ jest.mock(`vue-router`, () => ({
     useRoute: () => ({ query }) as never,
 }));
 const refresh = jest.fn(async () => ({ email: `ana@corp.example` }));
-jest.mock(`../../client/auth/useAuth`, () => ({ useAuth: () => ({ user: ref(null), refresh }) }));
+jest.doMock(`../../client/auth/useAuth`, () => ({ useAuth: () => ({ user: ref(null), refresh }) }));
 const adoptIdToken = jest.fn<(credential: string) => boolean>();
-jest.mock(`../../client/auth/useGoogleIdentity`, () => ({ useGoogleIdentity: () => ({ adoptIdToken }) }));
+jest.doMock(`../../client/auth/useGoogleIdentity`, () => ({ useGoogleIdentity: () => ({ adoptIdToken }) }));
 const redeem = jest.fn<(input: { handoff: string; verifier: string }) => Promise<{ ott: string; idToken?: string }>>();
-jest.mock(`../../lib/useApi`, () => ({ apiClient: { desktop: { redeem: (input: { handoff: string; verifier: string }) => redeem(input) } } }));
+jest.doMock(`../../lib/useApi`, () => ({ apiClient: { desktop: { redeem: (input: { handoff: string; verifier: string }) => redeem(input) } } }));
 let handoffDestination = `/`;
-jest.mock(`./browserHandoff`, () => ({ takeBrowserHandoffDestination: () => handoffDestination }));
+jest.doMock(`./browserHandoff`, () => ({ takeBrowserHandoffDestination: () => handoffDestination }));
 
 const { default: DesktopAuthComplete } = await import("./DesktopAuthComplete.vue");
 

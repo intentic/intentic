@@ -12,7 +12,7 @@ import * as actualVueRouter from "vue-router";
 const replace = jest.fn();
 // What the mail's link carried.
 const query = ref<Record<string, string>>({});
-jest.mock(`vue-router`, () => ({
+jest.doMock(`vue-router`, () => ({
     ...actualVueRouter,
     // SAFETY: the page reads nothing of the router but `replace`, and nothing of the route but its query.
     useRouter: () => ({ push: jest.fn(), replace }) as never,
@@ -27,10 +27,10 @@ jest.mock(`vue-router`, () => ({
 
 const signInWithEmailCode = jest.fn<(email: string, otp: string) => Promise<void>>();
 const sendEmailCode = jest.fn<(email: string, options?: { returnTo?: string | undefined }) => Promise<void>>();
-jest.mock(`../../client/auth/useAuth`, () => ({ useAuth: () => ({ user: ref(null), signInWithEmailCode, sendEmailCode }) }));
+jest.doMock(`../../client/auth/useAuth`, () => ({ useAuth: () => ({ user: ref(null), signInWithEmailCode, sendEmailCode }) }));
 
 const track = jest.fn();
-jest.mock(`../../app/analytics`, () => ({ track, replaySessionId: () => undefined }));
+jest.doMock(`../../app/analytics`, () => ({ track, replaySessionId: () => undefined }));
 
 const { default: LoginConfirm } = await import("./LoginConfirm.vue");
 const { EmailCodeError } = await import("../../client/auth/emailCode");

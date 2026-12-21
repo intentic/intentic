@@ -25,7 +25,7 @@ const card = (id: string, startIn: string, over: Partial<FleetAgent> = {}): Flee
 });
 
 const fleet = ref<readonly FleetAgent[]>([]);
-jest.mock("../useAgents", () => ({ useAgents: () => ({ fleet, heldWakes: ref([]), attention: ref(1) }) }));
+jest.doMock("../useAgents", () => ({ useAgents: () => ({ fleet, heldWakes: ref([]), attention: ref(1) }) }));
 
 const { askForAttention, attentionAsk, attentionOutsideProject, trackScopeInputs } = await import("./attentionOutside");
 

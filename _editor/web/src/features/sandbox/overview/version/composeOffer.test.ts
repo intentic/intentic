@@ -1,6 +1,6 @@
 import { composeOfferOf } from "./composeOffer";
 
-jest.mock(`../../../../models/sandbox/useSandboxVersion`, () => ({ useSandboxVersion: () => ({}) }));
+jest.doMock(`../../../../models/sandbox/useSandboxVersion`, () => ({ useSandboxVersion: () => ({}) }));
 
 const own = { hosted: false, composeManaged: false, slug: `demo` };
 

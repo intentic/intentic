@@ -9,9 +9,9 @@ import { IconStub } from "@intentic/ui/testing";
 import { sandboxSummary } from "../../../../testing/sandboxSummary";
 
 const hostedRollback = jest.fn(async (_input: { sandboxId: string }): Promise<{ ok: boolean }> => ({ ok: true }));
-jest.mock(`../../../../lib/useApi`, () => ({ apiClient: { sandbox: { hostedRollback } } }));
+jest.doMock(`../../../../lib/useApi`, () => ({ apiClient: { sandbox: { hostedRollback } } }));
 const refresh = jest.fn(async (): Promise<SandboxSummary[]> => []);
-jest.mock(`../../../../client/sandbox/useSandbox`, () => ({ useSandbox: () => ({ refresh }) }));
+jest.doMock(`../../../../client/sandbox/useSandbox`, () => ({ useSandbox: () => ({ refresh }) }));
 
 const { forgetRestarts, restartExpected } = await import("../../../../models/sandbox/live/sandboxRestart");
 const { forgetOperations } = await import("../../../../workbench/operations/operations");

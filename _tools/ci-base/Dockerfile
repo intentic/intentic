@@ -70,7 +70,7 @@ RUN ocr=/opt/privacy-models/pp-ocrv6 \
 # a glibc this image satisfies.
 # The pin is one of _tools/scripts/tools/tool-pins.mjs's, moved with the sandbox image's, the platform api's and the
 # `bun` catalog entry's by the tool bump; the `tool-pins` check refuses a hand edit that moves only some of them.
-COPY --from=oven/bun:1.4.5-slim@sha256:b780593f3e10918cbdaec3d5a08d52224b9198069a65eb47812085c2ec007643 /usr/local/bin/bun /usr/local/bin/bun
+COPY --from=oven/bun:1.5.0-slim@sha256:87bb0c95059d336a4f0eeb75385e4035a6027e7323ac0d91587c2fa83e44123d /usr/local/bin/bun /usr/local/bin/bun
 
 # ruff and pyright, the two binaries the daemon's python check runs on every `.py` edit
 # (_sandbox/sandbox/src/agent/verification/python/python-diagnostics.ts). Its integration suite spawns the real ones,

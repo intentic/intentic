@@ -7,12 +7,12 @@ import { type App, createApp, h, nextTick, ref } from "vue";
 
 const known = ref(true);
 const maySet = ref(true);
-jest.mock(`../../../client/sandbox/access/useAccess`, () => ({
+jest.doMock(`../../../client/sandbox/access/useAccess`, () => ({
     useAccess: () => ({ known, can: (route: string) => known.value && route === `settings.set` && maySet.value }),
 }));
 const settings = ref<{ productAnalytics: boolean } | undefined>({ productAnalytics: false });
 const patch = jest.fn();
-jest.mock(`../../../models/sandbox/useSandboxSettings`, () => ({ useSandboxSettings: () => ({ settings, patch, refusal: ref(undefined) }) }));
+jest.doMock(`../../../models/sandbox/useSandboxSettings`, () => ({ useSandboxSettings: () => ({ settings, patch, refusal: ref(undefined) }) }));
 
 const { default: SandboxAnalytics } = await import("./SandboxAnalytics.vue");
 

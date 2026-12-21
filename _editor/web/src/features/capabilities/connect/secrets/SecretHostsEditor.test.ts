@@ -16,11 +16,11 @@ const setHosts = {
 // Whether the reader runs secrets: the owner, Full access, or someone given Secrets.
 const runsSecrets = ref(true);
 
-jest.mock(`../../../../models/capabilities/useSecrets`, () => ({
+jest.doMock(`../../../../models/capabilities/useSecrets`, () => ({
     useCredentialGates: () => ({ runsSecrets }),
     useSecretHosts: () => ({ setHosts }),
 }));
-jest.mock(`./SecretPopover.vue`, () => ({ default: SecretPopoverStub }));
+jest.doMock(`./SecretPopover.vue`, () => ({ default: SecretPopoverStub }));
 
 const { default: SecretHostsEditor } = await import("./SecretHostsEditor.vue");
 

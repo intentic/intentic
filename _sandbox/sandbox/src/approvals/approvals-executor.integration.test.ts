@@ -38,7 +38,7 @@ const performByExtension = jest.fn(
     async (_services: Services, _item: ActionApprovalSummary, _yes: SpentApproval): Promise<ApprovedActionOutcome> => ({ outcome: "done", result: "RPW/12/2026" }),
 );
 
-jest.mock("../seams/runtime-feed.js", () => ({ publishRuntimeChange: jest.fn() }));
+jest.doMock("../seams/runtime-feed.js", () => ({ publishRuntimeChange: jest.fn() }));
 // The enabled extensions as the daemon lists them: the in-repo discord and social extensions, as their manifests are.
 const inRepo = (name: string): InstalledExtension => {
     const dir = join(repoRoot(import.meta.url), "_extensions", name);
@@ -47,8 +47,8 @@ const inRepo = (name: string): InstalledExtension => {
     return { id: `intentic.${name}`, dir, manifest, source: "builtin", enabled: true } as InstalledExtension;
 };
 const enabled = { extensions: [inRepo("discord"), inRepo("social")] };
-jest.mock("../capabilities/contributions.js", () => ({ cachedEnabledExtensions: async () => enabled.extensions }));
-jest.mock("./approval-performers.js", () => ({
+jest.doMock("../capabilities/contributions.js", () => ({ cachedEnabledExtensions: async () => enabled.extensions }));
+jest.doMock("./approval-performers.js", () => ({
     performApprovedAction: (services: Services, item: ActionApprovalSummary, yes: SpentApproval) => performByExtension(services, item, yes),
     publishApprovedPost: (services: Services, extension: string, item: PublishedPost, yes: SpentApproval) => publishByExtension(services, extension, item, yes),
 }));

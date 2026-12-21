@@ -11,7 +11,7 @@ const set = jest.fn(async (_key: IDBValidKey, _client: PersistedClient): Promise
 });
 // What the disk holds: nothing, unless a case says otherwise.
 const get = jest.fn(async (_key: IDBValidKey): Promise<PersistedClient | undefined> => undefined);
-jest.mock(`idb-keyval`, () => ({ get, set, del: async () => undefined, keys: async () => [] }));
+jest.doMock(`idb-keyval`, () => ({ get, set, del: async () => undefined, keys: async () => [] }));
 
 const { queryClient, restorePersistedQueries } = await import(`../queryPersistence`);
 

@@ -9,9 +9,9 @@ import { IconStub } from "@intentic/ui/testing";
 import { createApp, defineComponent, h, nextTick, ref } from "vue";
 
 const answer = { mutateAsync: jest.fn(async (_input: { id: string; answer: { kind: string; remedy?: string } }): Promise<void> => undefined) };
-jest.mock(`../../models/needs/useNeeds`, () => ({ useNeeds: () => ({ answer }) }));
+jest.doMock(`../../models/needs/useNeeds`, () => ({ useNeeds: () => ({ answer }) }));
 // The need's answer runs its task, as the operations ledger would.
-jest.mock(`./needAnswer`, () => ({
+jest.doMock(`./needAnswer`, () => ({
     useNeedAnswer: () => ({
         busy: ref(false),
         notice: ref(undefined),
@@ -22,11 +22,11 @@ jest.mock(`./needAnswer`, () => ({
     }),
 }));
 // A command as text: highlighting is the code view's own suite.
-jest.mock(`@intentic/ui`, () => ({
+jest.doMock(`@intentic/ui`, () => ({
     Code: defineComponent({ props: { code: { type: String, required: true }, lang: String }, setup: (props) => () => h(`pre`, { "data-lang": props.lang }, props.code) }),
     Notice: defineComponent({ setup: () => () => h(`div`) }),
 }));
-jest.mock(`../../components/ChatDecisionButton.vue`, () => ({
+jest.doMock(`../../components/ChatDecisionButton.vue`, () => ({
     default: defineComponent({
         props: { disabled: Boolean },
         emits: [`click`],

@@ -10,7 +10,7 @@ import * as actualDesktop from "../../../app/environments/desktop";
 
 // Mounting reads matchMedia (ui) and window.env (environment.ts) at module scope; see Setup.test.ts.
 
-jest.mock(`vue-router`, () => ({
+jest.doMock(`vue-router`, () => ({
     ...actualVueRouter,
     // SAFETY: the page reads nothing of the router but push/replace, and nothing of the route but its token.
     useRouter: () => ({ push: jest.fn(), replace: jest.fn() }) as never,
@@ -18,10 +18,10 @@ jest.mock(`vue-router`, () => ({
     useRoute: () => ({ params: { token: `tok-1` }, fullPath: `/invite/tok-1` }) as never,
 }));
 const preview = jest.fn(async () => ({ status: `pending`, invitedEmail: `ana@corp.example`, sandboxName: `notes`, tier: `collaborator` }));
-jest.mock(`../../../lib/useApi`, () => ({ apiClient: { invite: { preview: () => preview(), accept: jest.fn() } } }));
+jest.doMock(`../../../lib/useApi`, () => ({ apiClient: { invite: { preview: () => preview(), accept: jest.fn() } } }));
 const signInWithGoogle = jest.fn<(path?: string) => Promise<void>>().mockResolvedValue(undefined);
 const sendEmailCode = jest.fn<(email: string, options?: { returnTo?: string | undefined }) => Promise<void>>().mockResolvedValue(undefined);
-jest.mock(`../../../client/auth/useAuth`, () => ({
+jest.doMock(`../../../client/auth/useAuth`, () => ({
     useAuth: () => ({
         user: ref(null),
         refresh: jest.fn(async () => null),
@@ -31,13 +31,13 @@ jest.mock(`../../../client/auth/useAuth`, () => ({
         signInWithEmailCode: jest.fn(),
     }),
 }));
-jest.mock(`../../../client/sandbox/useSandbox`, () => ({ useSandbox: () => ({ refresh: jest.fn(), select: jest.fn() }) }));
-jest.mock(`../../../models/sandbox/sandboxScreen`, () => ({ sandboxEntryPath: () => `/agents` }));
+jest.doMock(`../../../client/sandbox/useSandbox`, () => ({ useSandbox: () => ({ refresh: jest.fn(), select: jest.fn() }) }));
+jest.doMock(`../../../models/sandbox/sandboxScreen`, () => ({ sandboxEntryPath: () => `/agents` }));
 // An ordinary browser. Partial, over the real module, for Login.test.ts's reason.
-jest.mock(`../../../app/environments/desktop`, () => ({ ...actualDesktop, desktopVersion: () => undefined }));
+jest.doMock(`../../../app/environments/desktop`, () => ({ ...actualDesktop, desktopVersion: () => undefined }));
 const GOOGLE_ONLY = { google: true, email: false };
 const readSignInOptions = jest.fn<() => Promise<{ google: boolean; email: boolean }>>();
-jest.mock(`../../auth/signInOptions`, () => ({ GOOGLE_ONLY, readSignInOptions: () => readSignInOptions() }));
+jest.doMock(`../../auth/signInOptions`, () => ({ GOOGLE_ONLY, readSignInOptions: () => readSignInOptions() }));
 
 const { default: AcceptInvite } = await import("../AcceptInvite.vue");
 

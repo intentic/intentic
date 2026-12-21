@@ -29,7 +29,7 @@ const procedureOf =
     (name: string) =>
     (...call: [input?: unknown, options?: CallOptions]): never =>
         daemon(name, ...call) as never;
-jest.mock("../../../client/sandbox/sandboxRpc", () => ({
+jest.doMock("../../../client/sandbox/sandboxRpc", () => ({
     sandboxRpc: fakeSandboxRpc({
         accounts: {
             accounts: procedureOf(`accounts.accounts`),
@@ -71,13 +71,13 @@ const daemonRefusal = (status: number, message = `Request failed (${status}).`):
 // The field of a call's input a test answers by: which provider, which conversation.
 const field = (input: unknown, name: string): unknown => (input as Record<string, unknown> | undefined)?.[name];
 // Avoids the window.env chain; send() only needs track() mocked.
-jest.mock("../../../app/analytics", () => ({ track: jest.fn(), replaySessionId: () => undefined, noteTurnCompleted: jest.fn() }));
+jest.doMock("../../../app/analytics", () => ({ track: jest.fn(), replaySessionId: () => undefined, noteTurnCompleted: jest.fn() }));
 // Avoids the window.env chain; tab persistence only reads activeSandboxId + reachable. The id is the app's own one ref,
 // as in the app, since the run view restores from it too.
 activeSandboxId.value = `sb1`;
 // Whether the sandbox reads as reachable; false unless a test says otherwise.
 const sandboxReachable = ref(false);
-jest.mock("../../../client/sandbox/useSandbox", () => {
+jest.doMock("../../../client/sandbox/useSandbox", () => {
     // sandboxKey included: hydrate's transcript cache read is keyed by sandbox, and needs it defined. `active` and
     // `daemonUrl` too: an attach takes a stream slot, whose capacity useEndpoint reads from the sandbox's address.
     return {

@@ -19,7 +19,7 @@ const patch = jest.fn((fields: Partial<SandboxSettings>) => {
     settings.value = { ...settings.value, ...fields };
 });
 
-jest.mock(`../../../../models/sandbox/useSandboxSettings`, () => ({
+jest.doMock(`../../../../models/sandbox/useSandboxSettings`, () => ({
     useSandboxSettings: () => ({
         settings,
         patch,
@@ -31,7 +31,7 @@ jest.mock(`../../../../models/sandbox/useSandboxSettings`, () => ({
         save: { mutate: patch, isPending: ref(false), error: saveError },
     }),
 }));
-jest.mock(`../../usage/useSavings`, () => ({ useSavings: () => ({ savings: ref(undefined) }) }));
+jest.doMock(`../../usage/useSavings`, () => ({ useSavings: () => ({ savings: ref(undefined) }) }));
 
 const builtinPrompt = jest.fn<(input: ProcedureInput<`settings.builtinPrompt`>) => Promise<BuiltinPromptText>>(async () => ({
     text: `You are Intentic's agent.`,
@@ -39,14 +39,14 @@ const builtinPrompt = jest.fn<(input: ProcedureInput<`settings.builtinPrompt`>) 
 }));
 // Snapshotted before the mock replaces the module: a namespace is a live binding.
 const realSandboxRpc = { ...actualSandboxRpc };
-jest.mock(`../../../../client/sandbox/sandboxRpc`, () => ({ ...realSandboxRpc, sandboxRpc: fakeSandboxRpc({ settings: { builtinPrompt } }) }));
+jest.doMock(`../../../../client/sandbox/sandboxRpc`, () => ({ ...realSandboxRpc, sandboxRpc: fakeSandboxRpc({ settings: { builtinPrompt } }) }));
 
 // The document surface is `@intentic/ui`'s own and has its own suite; what is under test is what this page hands it.
 let doc: { readonly modelValue?: string; readonly stored?: string; readonly maxChars?: number } | undefined;
 let saveDoc: ((text: string) => void) | undefined;
 // A keystroke in the document, as the page's v-model hears it.
 let typed: ((text: string) => void) | undefined;
-jest.mock(`@intentic/ui`, () => ({
+jest.doMock(`@intentic/ui`, () => ({
     ...uiOriginal,
     MarkdownDocument: defineComponent({
         props: { modelValue: String, stored: String, maxChars: Number, placeholder: String, label: String, editable: Boolean, saving: Boolean },

@@ -23,7 +23,7 @@ import { resetRunnerSpend } from "./runner-spend.js";
 // what the runner's branch brings into the mirror, which the dispatch delivers before it relays the turn's `done`.
 let relayed: readonly AgentEvent[] = [];
 let delivered = new Map<string, string>();
-jest.mock("../placement/runner-child-note.js", () => ({
+jest.doMock("../placement/runner-child-note.js", () => ({
     async *dispatchToRunner (_services: unknown, _input: unknown, _runner: unknown, worktree: ConversationWorktree): AsyncGenerator<AgentEvent> {
         for (const frame of relayed) {
             if (frame.kind === "done") {

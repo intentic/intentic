@@ -24,20 +24,20 @@ const fixtureOf = (services: Services): TitleFixture => {
     if (fixture === undefined) { throw new Error("unregistered pure title fixture"); }
     return fixture;
 };
-jest.mock("../models/title-namer.js", () => ({
+jest.doMock("../models/title-namer.js", () => ({
     ...originalTitles,
     nameAgentTitle: (services: Services, execution: AgentExecutionContext, conversationId: string, prompt: string) =>
         fixtureOf(services).title(execution, conversationId, prompt),
 }));
-jest.mock("../../sessions/turn-transcript.js", () => ({
+jest.doMock("../../sessions/turn-transcript.js", () => ({
     ...originalTranscripts,
     turnStartIndex: (services: Services) => fixtureOf(services).index(),
 }));
 const { streamAgent } = await import("./stream-agent.js");
 afterEach(() => fixtures.clear());
 afterAll(() => {
-    jest.mock("../models/title-namer.js", () => originalTitles);
-    jest.mock("../../sessions/turn-transcript.js", () => originalTranscripts);
+    jest.doMock("../models/title-namer.js", () => originalTitles);
+    jest.doMock("../../sessions/turn-transcript.js", () => originalTranscripts);
 });
 
 const deferred = <T>() => {

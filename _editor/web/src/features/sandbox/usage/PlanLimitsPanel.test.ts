@@ -11,7 +11,7 @@ import { RouterLinkStub } from "../../../testing/routerLinkStub";
 
 // SAFETY: the panel's one link passes a string `to`, which the stub renders as the anchor RouterLink would; vue-router's
 // own type describes the whole component API, which no stub can claim to be.
-jest.mock(`vue-router`, () => ({ ...vueRouterOriginal, RouterLink: RouterLinkStub as never }));
+jest.doMock(`vue-router`, () => ({ ...vueRouterOriginal, RouterLink: RouterLinkStub as never }));
 
 // Import chain touches window.matchMedia (@intentic/ui useDevice) and window.env (environment.ts) at import time.
 

@@ -22,15 +22,15 @@ const SHOT = `${STATE_DIR}/records/artifacts/attachments/7f1c/image.png`;
 const NOTES = `notes/plan.md`;
 
 // Pictures resolve the way a sent prompt's do; a file that is not one has no picture to draw.
-jest.mock("../../drafts/attachmentPreviews", () => ({
+jest.doMock("../../drafts/attachmentPreviews", () => ({
     attachmentPreview: (path: string) => (path.endsWith(`.png`) ? `blob:${path}` : undefined),
     attachmentKind: (path: string) => (path.endsWith(`.png`) ? `image` : undefined),
     attachmentAudio: () => undefined,
 }));
-jest.mock("../../drafts/attachmentQuickLooks", () => ({ attachmentQuickLook: () => undefined }));
+jest.doMock("../../drafts/attachmentQuickLooks", () => ({ attachmentQuickLook: () => undefined }));
 
 // A 16 GiB box a connected device can reshape, on a 64 GiB engine: room for the raise's 4 GiB step.
-jest.mock("../../../../models/sandbox/devices/useSelfResources", () => ({
+jest.doMock("../../../../models/sandbox/devices/useSelfResources", () => ({
     useSelfResources: () => ({
         slug: computed(() => `box`),
         current: computed(() => ({ memoryBytes: 16 * 1024 ** 3 })),
@@ -46,7 +46,7 @@ jest.mock("../../../../models/sandbox/devices/useSelfResources", () => ({
 // sandbox's settings are not loaded, so the wall's own default answers for it (turnBreak.ts).
 const memoryOverride = ref<`wait` | `resend` | undefined>();
 const setBreakPolicy = jest.fn(async () => undefined);
-jest.mock("../../../../models/fleet/useAgents", () => ({
+jest.doMock("../../../../models/fleet/useAgents", () => ({
     useAgents: () => ({
         agentById: () => (memoryOverride.value === undefined ? undefined : { memoryPolicy: memoryOverride.value }),
         setBreakPolicy,
@@ -54,10 +54,10 @@ jest.mock("../../../../models/fleet/useAgents", () => ({
         fleet: computed(() => []),
     }),
 }));
-jest.mock("../../../../models/sandbox/useSandboxSettings", () => ({ useSandboxSettings: () => ({ settings: computed(() => undefined) }) }));
+jest.doMock("../../../../models/sandbox/useSandboxSettings", () => ({ useSandboxSettings: () => ({ settings: computed(() => undefined) }) }));
 // Reachable, so the question can be answered: the state the press and the answer are both about.
 const realUseSandbox = useSandboxOriginal.useSandbox;
-jest.mock("../../../../client/sandbox/useSandbox", () => ({
+jest.doMock("../../../../client/sandbox/useSandbox", () => ({
     ...useSandboxOriginal,
     useSandbox: () => ({ ...realUseSandbox(), reachable: computed(() => true) }),
 }));

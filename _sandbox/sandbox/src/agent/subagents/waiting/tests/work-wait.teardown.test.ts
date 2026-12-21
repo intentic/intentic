@@ -11,7 +11,7 @@ const realWhenFileAppears = fileAppearsOriginal.whenFileAppears;
 const realJobInputWait = backgroundJobsOriginal.jobInputWait;
 
 const open = new Set<string>();
-jest.mock("../../../tools/file-appears.js", () => ({
+jest.doMock("../../../tools/file-appears.js", () => ({
     ...fileAppearsOriginal,
     whenFileAppears: (path: string, onAppear: () => void) => {
         const stop = realWhenFileAppears(path, onAppear);
@@ -29,7 +29,7 @@ jest.mock("../../../tools/file-appears.js", () => ({
 // The job already at a prompt, as the input-wait follower reports one; finding it for real takes a terminal and /proc
 // (input-wait.integration.test.ts).
 let prompting: string | undefined;
-jest.mock("../../../tools/jobs/background-jobs.js", () => ({
+jest.doMock("../../../tools/jobs/background-jobs.js", () => ({
     ...backgroundJobsOriginal,
     jobInputWait: (job: backgroundJobsOriginal.BackgroundJob) => (job.dir === prompting ? { since: 0, pid: 4242, program: "npx create-thing" } : realJobInputWait(job)),
 }));

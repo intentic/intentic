@@ -6,15 +6,15 @@ import { ref } from "vue";
 const panelsRead = ref<Loaded<unknown>>({ state: `waiting`, since: 0, retry: undefined });
 const publicRead = ref<Loaded<unknown>>({ state: `waiting`, since: 0, retry: undefined });
 
-jest.mock(`@tanstack/vue-query`, () => ({ useQueryClient: () => ({ invalidateQueries: async () => undefined }) }));
-jest.mock(`../../models/extensions/usePanels`, () => ({
+jest.doMock(`@tanstack/vue-query`, () => ({ useQueryClient: () => ({ invalidateQueries: async () => undefined }) }));
+jest.doMock(`../../models/extensions/usePanels`, () => ({
     usePanels: () => ({ panels: ref([]), loaded: panelsRead, start: async () => undefined, stop: async () => undefined, invalidate: async () => undefined }),
 }));
-jest.mock(`../../models/workspace/push/usePublicOutbox`, () => ({ usePublicOutbox: () => ({ files: ref([]), loaded: publicRead }) }));
-jest.mock(`../../models/sandbox/environment/usePorts`, () => ({ usePorts: () => ({ offered: ref([]) }) }));
-jest.mock(`../../client/sandbox/useSandboxQuery`, () => ({ useSandboxQuery: () => ({ query: { data: ref(undefined) } }) }));
-jest.mock(`../../client/sandbox/sandboxRpc`, () => ({ sandboxRpc: {} }));
-jest.mock(`../../models/fleet/useAgents-actions`, () => ({ stopJob: async () => ({ stopped: true }) }));
+jest.doMock(`../../models/workspace/push/usePublicOutbox`, () => ({ usePublicOutbox: () => ({ files: ref([]), loaded: publicRead }) }));
+jest.doMock(`../../models/sandbox/environment/usePorts`, () => ({ usePorts: () => ({ offered: ref([]) }) }));
+jest.doMock(`../../client/sandbox/useSandboxQuery`, () => ({ useSandboxQuery: () => ({ query: { data: ref(undefined) } }) }));
+jest.doMock(`../../client/sandbox/sandboxRpc`, () => ({ sandboxRpc: {} }));
+jest.doMock(`../../models/fleet/useAgents-actions`, () => ({ stopJob: async () => ({ stopped: true }) }));
 
 const { usePreviewTargets } = await import("./usePreviewTargets");
 

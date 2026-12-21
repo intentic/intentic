@@ -8,7 +8,7 @@ import { type MaybeRefOrGetter, ref, toValue } from "vue";
 
 const asked: { enabled?: MaybeRefOrGetter<boolean> }[] = [];
 const answer = ref<OrgPolicyState | undefined>(undefined);
-jest.mock(`../../client/sandbox/useSandboxQuery`, () => ({
+jest.doMock(`../../client/sandbox/useSandboxQuery`, () => ({
     useSandboxQuery: (options: { enabled?: MaybeRefOrGetter<boolean> }) => {
         asked.push(options);
         return { query: { data: answer } };

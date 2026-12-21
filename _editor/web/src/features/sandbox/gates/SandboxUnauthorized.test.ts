@@ -11,28 +11,28 @@ import { installI18n } from "@intentic/ui/i18n";
 
 const clearCredential = jest.fn();
 const getIdToken = jest.fn<(options?: { pick?: boolean }) => Promise<string | undefined>>();
-jest.mock(`../../../client/auth/useGoogleIdentity`, () => ({
+jest.doMock(`../../../client/auth/useGoogleIdentity`, () => ({
     useGoogleIdentity: () => ({ clearCredential, getIdToken: (options?: { pick?: boolean }) => getIdToken(options) }),
 }));
 // A Google account unless a test says it signs in by email code alone.
 const user = ref<{ email: string; signInMethods?: (`google` | `email`)[] }>({ email: `owner@example.com` });
-jest.mock(`../../../client/auth/useAuth`, () => ({ useAuth: () => ({ user }) }));
+jest.doMock(`../../../client/auth/useAuth`, () => ({ useAuth: () => ({ user }) }));
 
 const invalidateSession = jest.fn();
 const getSessionToken = jest.fn<() => Promise<unknown>>();
 // Why the sandbox last refused an email sign-in; nothing unless a test says so.
 const emailRefusal = ref<string | undefined>(undefined);
 const retryEmailSignIn = jest.fn();
-jest.mock(`../../../client/session/sandboxSession`, () => ({
+jest.doMock(`../../../client/session/sandboxSession`, () => ({
     useSandboxSession: () => ({ presentedEmail: ref(`someone.else@example.com`), invalidateSession, getSessionToken, emailRefusal, retryEmailSignIn }),
 }));
-jest.mock(`../../../client/sandbox/useSandbox`, () => ({ useSandbox: () => ({ active: ref({ name: `workspace`, tier: `owner` }) }) }));
+jest.doMock(`../../../client/sandbox/useSandbox`, () => ({ useSandbox: () => ({ active: ref({ name: `workspace`, tier: `owner` }) }) }));
 
 const signInThroughBrowser = jest.fn<(options?: { pickAccount?: boolean }) => void>();
 const desktopVersion = jest.fn<() => string | undefined>();
 // The app's own word on the window: Intentic OS's screen (`osShell`) only where a test says so.
 const osShell = jest.fn<() => boolean>();
-jest.mock(`../../../app/environments/desktop`, () => ({
+jest.doMock(`../../../app/environments/desktop`, () => ({
     DESKTOP_SIGN_IN_LINK: `intentic://signin`,
     desktopApp: () => (desktopVersion() === undefined ? undefined : { version: desktopVersion(), osShell: osShell() }),
     desktopVersion: () => desktopVersion(),

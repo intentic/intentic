@@ -10,22 +10,22 @@ import { type App, createApp, h, nextTick } from "vue";
 
 const reads: string[] = [];
 let answer: (path: string) => WorkspaceFile = (path) => ({ present: false, path });
-jest.mock("../../models/workspace/files/fileWindow", () => ({
+jest.doMock("../../models/workspace/files/fileWindow", () => ({
     readFileWindow: (path: string) => {
         reads.push(path);
         return Promise.resolve(answer(path));
     },
 }));
-jest.mock("../../models/workspace/files/resolveFileRef", () => ({ resolveWorkspaceRef: () => Promise.resolve(undefined) }));
+jest.doMock("../../models/workspace/files/resolveFileRef", () => ({ resolveWorkspaceRef: () => Promise.resolve(undefined) }));
 const opened: unknown[][] = [];
-jest.mock("../../models/workspace/files/openFileRef", () => ({
+jest.doMock("../../models/workspace/files/openFileRef", () => ({
     openWorkspaceRef: (...args: unknown[]) => {
         opened.push(args);
         return Promise.resolve();
     },
     sharedStatePath: (path: string) => path.startsWith(`${STATE_DIR}/`),
 }));
-jest.mock("../../client/sandbox/sandboxRpc", () => ({
+jest.doMock("../../client/sandbox/sandboxRpc", () => ({
     sandboxRpc: { workspace: { children: () => Promise.resolve({ entries: [], hidden: 0 }) } },
 }));
 

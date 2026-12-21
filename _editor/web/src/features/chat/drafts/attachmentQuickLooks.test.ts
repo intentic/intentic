@@ -6,8 +6,8 @@ import type { WorkspaceFile } from "@intentic/sandbox-contract/schemas/workspace
 const readWindow = jest.fn<(path: string, opts?: { offset?: number; limit?: number }) => Promise<WorkspaceFile>>();
 const daemonBase = ref<string | undefined>(`https://sandbox-1.example`);
 
-jest.mock("../../../models/workspace/files/fileWindow", () => ({ readFileWindow: (path: string, opts?: object) => readWindow(path, opts) }));
-jest.mock("../../../client/endpoint/useEndpoint", () => ({ useEndpoint: () => ({ daemonBase }) }));
+jest.doMock("../../../models/workspace/files/fileWindow", () => ({ readFileWindow: (path: string, opts?: object) => readWindow(path, opts) }));
+jest.doMock("../../../client/endpoint/useEndpoint", () => ({ useEndpoint: () => ({ daemonBase }) }));
 
 const { attachmentQuickLook } = await import("./attachmentQuickLooks");
 

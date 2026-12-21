@@ -19,7 +19,7 @@ import type { Credentials } from "../../../wallet/walletPasskey";
 import { fakeAuthenticator } from "../../../wallet/walletPasskey.testing";
 
 const role = ref<MemberTier>(`owner`);
-jest.mock(`../../../../client/sandbox/useTier`, () => ({ useTier: () => ({ isOwner: computed(() => role.value === `owner`) }) }));
+jest.doMock(`../../../../client/sandbox/useTier`, () => ({ useTier: () => ({ isOwner: computed(() => role.value === `owner`) }) }));
 
 // The platform's wallet and this browser's passkeys, as the card reaches them (WALLET_APPROVAL_DOORS): what the wallet
 // holds, the approvals it was asked for, and the authenticator a test made.

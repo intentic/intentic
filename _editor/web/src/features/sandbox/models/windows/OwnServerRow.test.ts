@@ -10,7 +10,7 @@ import PrimeVue from "primevue/config";
 import { createApp, h, nextTick } from "vue";
 import { fakeSandboxRpc } from "../../../../testing/sandboxRpcFake";
 
-jest.mock(`vue-router`, () => ({ RouterLink: { template: `<a><slot /></a>` } }));
+jest.doMock(`vue-router`, () => ({ RouterLink: { template: `<a><slot /></a>` } }));
 
 const { queryClient } = await import("../../../../lib/queryPersistence");
 const { activeSandboxScope, SANDBOX_SCOPE } = await import("../../../../client/sandbox/scope/useSandboxScope");

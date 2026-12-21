@@ -9,9 +9,9 @@ import type { ChatMessage } from "../../../../models/conversations/transcript/tr
 
 // The pane this card is drawn in, the markdown it renders (not what this suite is about) and the needs store.
 const open = ref<readonly Need[]>([]);
-jest.mock("../../../../models/conversations/panel/useChat-view", () => ({ usePaneView: () => ({ conversation: ref({ conversationId: `conv-plan`, scope: ref(undefined) }) }) }));
-jest.mock("../../../../lib/markdown/useMarkdown", () => ({ useMarkdown: () => ref([]) }));
-jest.mock("../../../../models/needs/useNeeds", () => ({ useNeeds: () => ({ openFor: () => computed(() => open.value) }) }));
+jest.doMock("../../../../models/conversations/panel/useChat-view", () => ({ usePaneView: () => ({ conversation: ref({ conversationId: `conv-plan`, scope: ref(undefined) }) }) }));
+jest.doMock("../../../../lib/markdown/useMarkdown", () => ({ useMarkdown: () => ref([]) }));
+jest.doMock("../../../../models/needs/useNeeds", () => ({ useNeeds: () => ({ openFor: () => computed(() => open.value) }) }));
 
 const { default: ChatPlanCard } = await import("./ChatPlanCard.vue");
 

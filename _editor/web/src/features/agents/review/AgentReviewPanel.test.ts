@@ -25,8 +25,8 @@ import { REVEAL_DELAY_MS } from "@intentic/ui/loading-reveal";
 
 // The only stand-ins: FileDiffPane's two inner viewers. Monaco is real but decides nothing this suite cares
 // about; the list is the subject.
-jest.mock("../../workspace/viewers/DiffView.vue", () => ({ default: { render: () => null } }));
-jest.mock("../../workspace/viewers/BinaryDiffView.vue", () => ({ default: { render: () => null } }));
+jest.doMock("../../workspace/viewers/DiffView.vue", () => ({ default: { render: () => null } }));
+jest.doMock("../../workspace/viewers/BinaryDiffView.vue", () => ({ default: { render: () => null } }));
 
 const { default: AgentReviewPanel } = await import("./AgentReviewPanel.vue");
 // The comment toggle that decides which reading every badge prints, imported once globals are in place.

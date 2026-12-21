@@ -5,7 +5,7 @@ import { waitFor } from "@intentic/testing/bun";
 import { effectScope, type EffectScope, ref } from "vue";
 
 const sandboxJson = jest.fn<(path: string, init?: RequestInit) => Promise<object>>();
-jest.mock(`../sandboxClient`, () => ({ sandboxJson: (path: string, init?: RequestInit) => sandboxJson(path, init) }));
+jest.doMock(`../sandboxClient`, () => ({ sandboxJson: (path: string, init?: RequestInit) => sandboxJson(path, init) }));
 
 const { grantMember, revokeMember, useMembers } = await import(`../useMembers`);
 const { signalConnection } = await import(`../useSandbox`);

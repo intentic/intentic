@@ -16,7 +16,7 @@ const tokenized = (() => {
 // Snapshotted before the mock below replaces the module: a namespace is a live binding, so calling through it
 // afterwards would re-enter the stand-in rather than reach the real one.
 const realUi = { ...actualUi };
-jest.mock("@intentic/ui", () => {
+jest.doMock("@intentic/ui", () => {
     return {
         ...realUi,
         useHighlighter: () => ({

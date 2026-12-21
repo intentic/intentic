@@ -6,7 +6,7 @@ import { fakeHostedAppLock } from "../../testing.js";
 import { reapIdleHosted } from "./hosted-idle.js";
 import { DAY_MS } from "../../durations.js";
 
-jest.mock(`./hosted-app-lock.js`, () => ({ withHostedAppLock: fakeHostedAppLock }));
+jest.doMock(`./hosted-app-lock.js`, () => ({ withHostedAppLock: fakeHostedAppLock }));
 
 const logger = { info: jest.fn(), warn: jest.fn(), error: jest.fn() } as never;
 

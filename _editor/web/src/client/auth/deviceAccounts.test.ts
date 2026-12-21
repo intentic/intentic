@@ -28,16 +28,16 @@ const auth = {
     signOut: jest.fn(async (): Promise<void> => undefined),
     deleteAccount: jest.fn(async (_sandboxes: readonly SandboxSummary[], _options?: { readonly continuing?: boolean }): Promise<void> => undefined),
 };
-jest.mock(`./useAuth`, () => ({ useAuth: () => auth }));
+jest.doMock(`./useAuth`, () => ({ useAuth: () => auth }));
 const forgetAccountTraces = jest.fn(async (): Promise<void> => undefined);
-jest.mock(`./accountTeardown`, () => ({ forgetAccountTraces }));
+jest.doMock(`./accountTeardown`, () => ({ forgetAccountTraces }));
 const forgetAccount = jest.fn((_email: string): void => undefined);
-jest.mock(`../directory/deviceDirectory`, () => ({ forgetAccount }));
+jest.doMock(`../directory/deviceDirectory`, () => ({ forgetAccount }));
 const leaveFor = jest.fn((_next: Pick<User, `id`> | undefined, _destination: string): void => undefined);
 const leaveForNobody = jest.fn((): void => undefined);
-jest.mock(`../../lib/accounts/accountBoundary`, () => ({ leaveFor, leaveForNobody }));
+jest.doMock(`../../lib/accounts/accountBoundary`, () => ({ leaveFor, leaveForNobody }));
 const invalidatePlatformAuth = jest.fn(async (): Promise<void> => undefined);
-jest.mock(`../../lib/authLifecycle`, () => ({ invalidatePlatformAuth }));
+jest.doMock(`../../lib/authLifecycle`, () => ({ invalidatePlatformAuth }));
 
 // The module keeps the last list it heard and how many accounts the browser holds, so each case starts from its own.
 const load = async () => {

@@ -8,7 +8,7 @@ import { CHAT_SURFACE } from "../../../models/conversations/tools/chatToolSurfac
 import type { PendingAttachment } from "../drafts/useChatAttachments";
 import ChatAttachmentStrip from "./ChatAttachmentStrip.vue";
 
-jest.mock("../drafts/attachmentQuickLooks", () => ({
+jest.doMock("../drafts/attachmentQuickLooks", () => ({
     attachmentQuickLook: () => ({
         present: true,
         size: 2_400_000,

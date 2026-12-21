@@ -12,7 +12,7 @@ import { RouterLinkStub } from "../../../testing/routerLinkStub";
 
 const known = ref(true);
 const mayApply = ref(true);
-jest.mock(`../../../client/sandbox/access/useAccess`, () => ({
+jest.doMock(`../../../client/sandbox/access/useAccess`, () => ({
     useAccess: () => ({ known, can: (route: string) => known.value && route === `compliance.applyPreset` && mayApply.value }),
 }));
 
@@ -28,12 +28,12 @@ const item = (id: string, group: PresetItem[`group`]): PresetItem => ({
 });
 const report = ref<ComplianceReport | undefined>({ generatedAt: `2026-10-29T09:00:00Z`, flows: [], measures: [measure(`retention`, `off`)] });
 const items = ref<readonly PresetItem[] | undefined>([item(`retention.cacheDays`, `retention`)]);
-jest.mock(`./useCompliance`, () => ({
+jest.doMock(`./useCompliance`, () => ({
     useComplianceReport: () => ({ report, isLoading: computed(() => false) }),
     usePreset: () => ({ items, error: ref(undefined), isLoading: computed(() => false), apply: { isPending: ref(false), mutateAsync: jest.fn() } }),
 }));
 // SAFETY: the stub renders the one prop the step passes (`to`), which is all a RouterLink is asked for here.
-jest.mock(`vue-router`, () => ({ ...vueRouterOriginal, RouterLink: RouterLinkStub as never }));
+jest.doMock(`vue-router`, () => ({ ...vueRouterOriginal, RouterLink: RouterLinkStub as never }));
 
 const { default: ProtectionsStep } = await import("./ProtectionsStep.vue");
 

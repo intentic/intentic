@@ -5,10 +5,10 @@
 // runs and what failed only where no form already says it.
 const clones = { answers: [] as { resolve: () => void; reject: (error: Error) => void }[] };
 
-jest.mock("@tanstack/vue-query", () => ({
+jest.doMock("@tanstack/vue-query", () => ({
     useQueryClient: () => ({ invalidateQueries: async () => undefined }),
 }));
-jest.mock("../../../../client/sandbox/sandboxRpc", () => ({
+jest.doMock("../../../../client/sandbox/sandboxRpc", () => ({
     sandboxRpc: fakeSandboxRpc({
         workspace: {
             addRepo: () =>

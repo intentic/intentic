@@ -6,7 +6,7 @@ import { effectScope } from "vue";
 // files still keeps the platform from opening them, and a drag the page started itself is never read as files.
 
 const uploads = { enqueueFromDataTransfer: jest.fn((dir: string, dataTransfer: DataTransfer) => [dir, dataTransfer]) };
-jest.mock(`../../files/upload/useUploadQueue`, () => ({ useUploadQueue: () => uploads }));
+jest.doMock(`../../files/upload/useUploadQueue`, () => ({ useUploadQueue: () => uploads }));
 const { useRootDrop } = await import(`./useRootDrop`);
 
 // An OS drag as the surface reads it: what it offers, and what the surface answers.

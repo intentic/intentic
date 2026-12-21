@@ -7,7 +7,7 @@ import type { ChatTurn } from "../../../../models/conversations/transcript/trans
 
 const plain = new Set<string>();
 const forgotten: string[] = [];
-jest.mock("./shotLooks", () => ({
+jest.doMock("./shotLooks", () => ({
     shotLook: (_agent: string | undefined, path: string) => ({ plain: plain.has(path), print: path }),
     forgetShot: (_agent: string | undefined, path: string) => forgotten.push(path),
 }));

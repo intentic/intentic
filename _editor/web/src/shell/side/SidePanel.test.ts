@@ -19,7 +19,7 @@ const setChatFilled = (filled: boolean): void => {
 // Set once the side panel's tabs are imported below: the chat covers the page only with nothing opened beside it.
 let tabsOnScreen = (): boolean => false;
 const chatFills = computed(() => chatInSidePanel.value && !chatTucked.value && chatFilled.value && !tabsOnScreen());
-jest.mock("../../models/conversations/panel/chatPanelLayout", () => ({
+jest.doMock("../../models/conversations/panel/chatPanelLayout", () => ({
     chatFills,
     chatInSidePanel,
     chatParked,
@@ -30,7 +30,7 @@ jest.mock("../../models/conversations/panel/chatPanelLayout", () => ({
     showPage: () => setChatFilled(false),
 }));
 // The strip's own marks read the open chats; with none open it draws none.
-jest.mock("../../models/conversations/run/useChat", () => ({ useChat: () => ({ conversations: ref([]) }) }));
+jest.doMock("../../models/conversations/run/useChat", () => ({ useChat: () => ({ conversations: ref([]) }) }));
 
 const { default: SidePanel } = await import("./SidePanel.vue");
 const { activateTab, closeAllTabs, closeTab, openBeside, setTucked, sideTabId, useSidePanel } = await import("../../workbench/side/sideTabs");

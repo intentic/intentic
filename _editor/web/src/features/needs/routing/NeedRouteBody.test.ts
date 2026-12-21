@@ -24,15 +24,15 @@ const sandboxes = ref([
     { id: `sbx-here`, name: `ops`, daemonUrl: `https://sandbox-aaaaaaaaaaaa.sbx.test` },
     { id: `sbx-far`, name: `app`, daemonUrl: `https://sandbox-bbbbbbbbbbbb.sbx.test` },
 ]);
-jest.mock(`../../../models/needs/useNeeds`, () => ({ useNeeds: () => ({ answer }) }));
-jest.mock(`../../../client/auth/useAuth`, () => ({ useAuth: () => ({ user }) }));
-jest.mock(`../../../client/sandbox/useSandbox`, () => ({ useSandbox: () => ({ active, sandboxes }) }));
+jest.doMock(`../../../models/needs/useNeeds`, () => ({ useNeeds: () => ({ answer }) }));
+jest.doMock(`../../../client/auth/useAuth`, () => ({ useAuth: () => ({ user }) }));
+jest.doMock(`../../../client/sandbox/useSandbox`, () => ({ useSandbox: () => ({ active, sandboxes }) }));
 // The far daemon here predates contacts (no `POST /s2s/contacts/paired`), so the press takes the pairing path these
 // tests are about; components/tests/contactPairing.test.ts covers the contact path.
-jest.mock(`../../../client/sandbox/useDaemonRoutes`, () => ({ supportsRoute: () => false }));
-jest.mock(`../../../client/sandbox/useTier`, () => ({ useTier: () => ({ canShip: computed(() => true) }) }));
-jest.mock(`../../../client/sandbox/sandboxClient`, () => ({ sandboxJson, sandboxJsonAt }));
-jest.mock(`../needAnswer`, () => ({
+jest.doMock(`../../../client/sandbox/useDaemonRoutes`, () => ({ supportsRoute: () => false }));
+jest.doMock(`../../../client/sandbox/useTier`, () => ({ useTier: () => ({ canShip: computed(() => true) }) }));
+jest.doMock(`../../../client/sandbox/sandboxClient`, () => ({ sandboxJson, sandboxJsonAt }));
+jest.doMock(`../needAnswer`, () => ({
     useNeedAnswer: () => ({
         busy: ref(false),
         notice: ref(undefined),
@@ -42,8 +42,8 @@ jest.mock(`../needAnswer`, () => ({
         },
     }),
 }));
-jest.mock(`@intentic/ui`, () => ({ Notice: defineComponent({ setup: () => () => h(`div`) }) }));
-jest.mock(`../../../components/ChatDecisionButton.vue`, () => ({
+jest.doMock(`@intentic/ui`, () => ({ Notice: defineComponent({ setup: () => () => h(`div`) }) }));
+jest.doMock(`../../../components/ChatDecisionButton.vue`, () => ({
     default: defineComponent({
         props: { disabled: Boolean },
         emits: [`click`],

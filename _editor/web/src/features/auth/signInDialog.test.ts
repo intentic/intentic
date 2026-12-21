@@ -8,17 +8,17 @@ import { ref } from "vue";
 import type { LocationQuery } from "vue-router";
 
 let inApp = true;
-jest.mock(`../../app/environments/desktopWorkspace`, () => ({ desktopWorkspace: () => inApp }));
+jest.doMock(`../../app/environments/desktopWorkspace`, () => ({ desktopWorkspace: () => inApp }));
 const tellSignedInOnThisComputer = jest.fn();
-jest.mock(`../../app/environments/desktop`, () => ({ tellSignedInOnThisComputer: () => tellSignedInOnThisComputer(), signInThroughBrowser: jest.fn() }));
+jest.doMock(`../../app/environments/desktop`, () => ({ tellSignedInOnThisComputer: () => tellSignedInOnThisComputer(), signInThroughBrowser: jest.fn() }));
 const user = ref<{ id: string } | null>(null);
-jest.mock(`../../client/auth/useAuth`, () => ({ useAuth: () => ({ user }) }));
+jest.doMock(`../../client/auth/useAuth`, () => ({ useAuth: () => ({ user }) }));
 
 // The redemption itself is redeemHandoff.ts's (and DesktopAuthComplete.test.ts's); here it signs in as `signsInAs`, or
 // answers the refusal it is given.
 let signsInAs = `acct-1`;
 let refusal: NoticeModel | undefined;
-jest.mock(`./redeemHandoff`, () => ({
+jest.doMock(`./redeemHandoff`, () => ({
     readDesktopHandoff: (query: LocationQuery) =>
         query[`handoff`] === undefined ? undefined : { handoff: `row-1`, verifier: `v`, backToFolder: query[`back`] === `agent` },
     redeemDesktopHandoff: async () => {

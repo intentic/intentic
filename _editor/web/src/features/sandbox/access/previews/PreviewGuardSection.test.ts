@@ -21,11 +21,11 @@ const setGuard = jest.fn(async (input: z.input<typeof PreviewGuardSchema>): Prom
     guard.value = PreviewGuardSchema.parse(input);
     return guard.value;
 });
-jest.mock(`../../../../client/sandbox/sandboxRpc`, () => ({
+jest.doMock(`../../../../client/sandbox/sandboxRpc`, () => ({
     sandboxRpc: fakeSandboxRpc({ ports: { previewGuard: () => readGuard(), setPreviewGuard: (input: z.input<typeof PreviewGuardSchema>) => setGuard(input) } }),
 }));
 const role = ref<`owner` | `maintainer` | `writer`>(`owner`);
-jest.mock(`../../../../client/sandbox/useSandbox`, () => ({
+jest.doMock(`../../../../client/sandbox/useSandbox`, () => ({
     useSandbox: () => ({ active: computed(() => ({ id: `s1`, name: `work`, tier: role.value })), activeSandboxId: ref(`s1`), reachable: ref(true) }),
 }));
 

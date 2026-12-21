@@ -35,7 +35,7 @@ subscribeCiFeed((event) => void heardFeed.push(event));
 // The push half, recorded rather than fed to a live /events feed: subscribing for real would start the runtime
 // sampler (tmux, procfs) for a fact these tests state in one line.
 const { published } = { published: [] as string[] };
-jest.mock("../seams/runtime-feed.js", () => ({ publishRuntimeChange: (...domains: string[]) => published.push(...domains) }));
+jest.doMock("../seams/runtime-feed.js", () => ({ publishRuntimeChange: (...domains: string[]) => published.push(...domains) }));
 
 const run = (id: number, conclusion: string | null, branch = "main", status = "completed") => ({
     id,

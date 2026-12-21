@@ -20,8 +20,8 @@ const BUNDLE: ConversationBundle = {
 
 const sandboxRaw = jest.fn(async (..._args: unknown[]): Promise<ConversationBundle> => BUNDLE);
 const sandboxJsonAt = jest.fn(async (..._args: unknown[]): Promise<ConversationBundle> => BUNDLE);
-jest.mock(`../../../client/sandbox/sandboxRaw`, () => ({ sandboxRaw: (...args: unknown[]) => sandboxRaw(...args) }));
-jest.mock(`../../../client/sandbox/sandboxClient`, () => ({ sandboxJsonAt: (...args: unknown[]) => sandboxJsonAt(...args) }));
+jest.doMock(`../../../client/sandbox/sandboxRaw`, () => ({ sandboxRaw: (...args: unknown[]) => sandboxRaw(...args) }));
+jest.doMock(`../../../client/sandbox/sandboxClient`, () => ({ sandboxJsonAt: (...args: unknown[]) => sandboxJsonAt(...args) }));
 
 const { bundleFileName, downloadBundle } = await import("./agentBundle");
 

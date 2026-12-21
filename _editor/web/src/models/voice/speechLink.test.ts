@@ -8,8 +8,8 @@ import { SandboxHttpError } from "../../client/sandbox/sandboxHttpError";
 // gets one WAV per phrase once its model is on disk, and a socket lost mid-phrase costs that phrase, not the session. The
 // stream is a live socket, so it is pinged and dialled again after a drop; the clock below runs it in milliseconds.
 
-jest.mock(`../../client/sandbox/streams/wsTicket`, () => ({ socketUrl: async () => undefined }));
-jest.mock(`../../client/sandbox/sandboxClient`, () => ({ sandboxJson: () => Promise.reject(new Error(`unmocked`)) }));
+jest.doMock(`../../client/sandbox/streams/wsTicket`, () => ({ socketUrl: async () => undefined }));
+jest.doMock(`../../client/sandbox/sandboxClient`, () => ({ sandboxJson: () => Promise.reject(new Error(`unmocked`)) }));
 
 const { openSpeechLink } = await import(`./speechLink`);
 type Events = Parameters<typeof openSpeechLink>[1];

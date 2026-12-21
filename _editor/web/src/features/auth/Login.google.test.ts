@@ -23,25 +23,25 @@ import * as actualDesktop from "../../app/environments/desktop";
 const replace = jest.fn();
 // The address's query, which a case sets: `{ add: "1" }` is the account menu's "Add another account".
 const query: Record<string, string> = {};
-jest.mock(`vue-router`, () => ({
+jest.doMock(`vue-router`, () => ({
     ...actualVueRouter,
     useRouter: () => ({ push: jest.fn(), replace }) as never,
     useRoute: () => ({ query }) as never,
 }));
 // Leaving for the account just added, beside the one signed in (client/auth/deviceAccounts.ts).
 const arriveAsAdded = jest.fn(async (_destination: string): Promise<void> => undefined);
-jest.mock(`../../client/auth/deviceAccounts`, () => ({ useDeviceAccounts: () => ({ arriveAsAdded, continueAs: jest.fn() }) }));
+jest.doMock(`../../client/auth/deviceAccounts`, () => ({ useDeviceAccounts: () => ({ arriveAsAdded, continueAs: jest.fn() }) }));
 const signInWithGoogle = jest.fn().mockResolvedValue(undefined);
 const signInWithGoogleCredential = jest.fn().mockResolvedValue(undefined);
-jest.mock(`../../client/auth/useAuth`, () => ({
+jest.doMock(`../../client/auth/useAuth`, () => ({
     useAuth: () => ({ user: ref(null), refresh: async () => null, listDeviceSessions: async () => [], signInWithGoogle, signInWithGoogleCredential }),
 }));
 // An ordinary browser: the desktop webview never shows Google's button at all (signInSurfaces.test.ts). Partial, over
 // the real module, for Login.test.ts's reason.
-jest.mock(`../../app/environments/desktop`, () => ({ ...actualDesktop, desktopVersion: () => undefined }));
-jest.mock(`../../app/environments/desktopDownloads`, () => ({ desktopInstaller: () => undefined }));
+jest.doMock(`../../app/environments/desktop`, () => ({ ...actualDesktop, desktopVersion: () => undefined }));
+jest.doMock(`../../app/environments/desktopDownloads`, () => ({ desktopInstaller: () => undefined }));
 const track = jest.fn();
-jest.mock(`../../app/analytics`, () => ({ track, replaySessionId: () => undefined }));
+jest.doMock(`../../app/analytics`, () => ({ track, replaySessionId: () => undefined }));
 
 const { default: Login } = await import("./Login.vue");
 const { useGoogleIdentity } = await import("../../client/auth/useGoogleIdentity");

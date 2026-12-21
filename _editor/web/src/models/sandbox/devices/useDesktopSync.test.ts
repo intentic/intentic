@@ -1,7 +1,7 @@
 // What Enable sends the sandbox when it mints a sync pairing: the folder and takeover ride with the mint, and the
 // sandbox refuses a folder that is empty.
 const sandboxJson = jest.fn(async (_path: string, _init?: RequestInit) => ({ token: `pair`, mode: `sync`, code: `ABCD1234`, expiresIn: 600 }));
-jest.mock(`../../../client/sandbox/sandboxClient`, () => ({ sandboxJson: (path: string, init?: RequestInit) => sandboxJson(path, init) }));
+jest.doMock(`../../../client/sandbox/sandboxClient`, () => ({ sandboxJson: (path: string, init?: RequestInit) => sandboxJson(path, init) }));
 
 import { mintSyncPairing } from "./useDesktopSync";
 

@@ -50,11 +50,11 @@ const freePort = jest.fn(async (): Promise<number> => 41_000);
 const killGroup = jest.fn();
 const enabledExtensions = jest.fn(async (): Promise<InstalledExtension[]> => [extension]);
 
-jest.mock("../../workload/workload-class.js", () => ({ ...workloadOriginal, spawnAs: () => spawnAs() }));
-jest.mock("@intentic/base/fs", () => ({ ...fsOriginal, freePort: () => freePort() }));
-jest.mock("../../workload/process-group.js", () => ({ ...processGroupOriginal, killGroup: (child: ChildProcess) => killGroup(child) }));
-jest.mock("../../capabilities/extension-inventory/installed-extensions.js", () => ({ ...installedOriginal, enabledExtensions: () => enabledExtensions() }));
-jest.mock("../listener/listener-state.js", () => ({
+jest.doMock("../../workload/workload-class.js", () => ({ ...workloadOriginal, spawnAs: () => spawnAs() }));
+jest.doMock("@intentic/base/fs", () => ({ ...fsOriginal, freePort: () => freePort() }));
+jest.doMock("../../workload/process-group.js", () => ({ ...processGroupOriginal, killGroup: (child: ChildProcess) => killGroup(child) }));
+jest.doMock("../../capabilities/extension-inventory/installed-extensions.js", () => ({ ...installedOriginal, enabledExtensions: () => enabledExtensions() }));
+jest.doMock("../listener/listener-state.js", () => ({
     ...listenerOriginal,
     listenerOwnershipOf: async () => ({ owners: new Map(), refused: new Map() }),
 }));

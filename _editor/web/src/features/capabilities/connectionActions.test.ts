@@ -11,7 +11,7 @@ import type { DeviceConnection } from "./model/deviceConnections";
 const revokeSyncDevice = jest.fn<(machine: string) => Promise<void>>(async () => {});
 // Snapshotted before the mock replaces the module: a namespace is a live binding.
 const realUseDevices = { ...actualUseDevices };
-jest.mock(`../../models/sandbox/devices/useDevices`, () => ({ ...realUseDevices, revokeSyncDevice }));
+jest.doMock(`../../models/sandbox/devices/useDevices`, () => ({ ...realUseDevices, revokeSyncDevice }));
 
 const { useConnectionActions } = await import("./connectionActions");
 const { forgetOperations } = await import("../../workbench/operations/operations");

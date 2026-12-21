@@ -12,7 +12,7 @@ process.env["HOME"] = mkdtempSync(join(tmpdir(), "exit-links-home-"));
 
 const STOP_FAILURE = "could not stop tor (pid 4242): Operation not permitted";
 
-jest.mock("./exit-drivers.js", () => ({
+jest.doMock("./exit-drivers.js", () => ({
     exitDrivers: {
         tor: {
             missingTool: async () => undefined,

@@ -14,7 +14,7 @@ import { installI18n } from "@intentic/ui/i18n";
 const replace = jest.fn();
 // Where the guard that turned somebody away wrote the page they were headed to (lib/routes/signIn.ts).
 const query = ref<Record<string, string>>({});
-jest.mock(`vue-router`, () => ({
+jest.doMock(`vue-router`, () => ({
     ...actualVueRouter,
     useRouter: () => ({ push: jest.fn(), replace }) as never,
     useRoute: () =>
@@ -30,22 +30,22 @@ const signInWithGoogleCredential = jest.fn().mockResolvedValue(undefined);
 // The emailed-code road's two platform calls (useAuth.ts), answered as each test says.
 const sendEmailCode = jest.fn<(email: string, options?: { returnTo?: string | undefined }) => Promise<void>>().mockResolvedValue(undefined);
 const signInWithEmailCode = jest.fn<(email: string, otp: string) => Promise<void>>().mockResolvedValue(undefined);
-jest.mock(`../../client/auth/useAuth`, () => ({
+jest.doMock(`../../client/auth/useAuth`, () => ({
     useAuth: () => ({ user: ref(null), refresh: async () => null, listDeviceSessions: async () => [], signInWithGoogle, signInWithGoogleCredential, sendEmailCode, signInWithEmailCode }),
 }));
 // Which ways in the platform offers: Google alone, as every platform before email sign-in, unless a test says more.
 const GOOGLE_ONLY = { google: true, email: false };
 const readSignInOptions = jest.fn<() => Promise<{ google: boolean; email: boolean }>>();
-jest.mock(`./signInOptions`, () => ({ GOOGLE_ONLY, readSignInOptions: () => readSignInOptions() }));
+jest.doMock(`./signInOptions`, () => ({ GOOGLE_ONLY, readSignInOptions: () => readSignInOptions() }));
 
 const getIdToken = jest.fn<(options?: { gate?: boolean }) => Promise<string | undefined>>();
 const renderButton = jest.fn<(parent: HTMLElement) => Promise<boolean>>();
 // Bumped by the module each time it refuses an answer Google gave (useGoogleIdentity.refused.test.ts).
 const refusedCredentials = ref(0);
-jest.mock(`../../client/auth/useGoogleIdentity`, () => ({ useGoogleIdentity: () => ({ getIdToken, renderButton, refusedCredentials }) }));
+jest.doMock(`../../client/auth/useGoogleIdentity`, () => ({ useGoogleIdentity: () => ({ getIdToken, renderButton, refusedCredentials }) }));
 // The stall's funnel event, recorded rather than sent.
 const track = jest.fn();
-jest.mock(`../../app/analytics`, () => ({ track, replaySessionId: () => undefined }));
+jest.doMock(`../../app/analytics`, () => ({ track, replaySessionId: () => undefined }));
 // Available desktop build for this visitor; undefined is the default, overridden only where a test needs one.
 const desktopInstaller = jest.fn<() => { platform: string; label: string; href: string } | undefined>(() => undefined);
 // Partial, over the real module: the page reaches for whatever the desktop lane grows next, and a mock listing its
@@ -55,7 +55,7 @@ const desktopVersion = jest.fn<() => string | undefined>(() => undefined);
 const signInThroughBrowser = jest.fn();
 // The app's local window on its folder, asked for by link (desktop.ts `openThisComputer`).
 const openThisComputer = jest.fn();
-jest.mock(`../../app/environments/desktop`, () => ({
+jest.doMock(`../../app/environments/desktop`, () => ({
     ...actualDesktop,
     DESKTOP_SIGN_IN_LINK: ``,
     desktopVersion: () => desktopVersion(),
@@ -63,7 +63,7 @@ jest.mock(`../../app/environments/desktop`, () => ({
     signInThroughBrowser: () => signInThroughBrowser(),
     openThisComputer: () => openThisComputer(),
 }));
-jest.mock(`../../app/environments/desktopDownloads`, () => ({ desktopInstaller: () => desktopInstaller() }));
+jest.doMock(`../../app/environments/desktopDownloads`, () => ({ desktopInstaller: () => desktopInstaller() }));
 
 const { takeBrowserHandoffDestination, useBrowserHandoff } = await import("./browserHandoff");
 const { default: Login } = await import("./Login.vue");

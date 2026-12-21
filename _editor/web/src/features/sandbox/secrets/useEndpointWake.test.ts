@@ -12,11 +12,11 @@ const TUNNEL = `https://s1.tunnel.test`;
 const ID = await sandboxIdOf(TOKEN);
 const LOCAL = `https://${HOSTNAME}:${localDaemonPort(ID)}`;
 
-jest.mock("../../../client/endpoint/localShortcut", () => ({
+jest.doMock("../../../client/endpoint/localShortcut", () => ({
     shortcutAnswer: async () => `allowed` as const,
     useLocalShortcut: () => ({ ask: () => undefined }),
 }));
-jest.mock("../../../client/sandbox/useSandbox", () => ({
+jest.doMock("../../../client/sandbox/useSandbox", () => ({
     useSandbox: () => ({
         active: ref({ token: TOKEN, hosted: null, localHostname: HOSTNAME }),
         activeSandboxId: ref(`s1`),

@@ -40,14 +40,14 @@ const PIPELINE_FIX: ModelRoleEntry = {
 };
 const MODEL_ROLES: readonly ModelRoleEntry[] = [...coreModelRoleEntries(), PIPELINE_FIX];
 const served = ref<readonly ModelRoleEntry[] | undefined>(MODEL_ROLES);
-jest.mock(`../../../../models/jobs/useModelRoles`, () => ({ useModelRoles: () => ({ roles: served }) }));
+jest.doMock(`../../../../models/jobs/useModelRoles`, () => ({ useModelRoles: () => ({ roles: served }) }));
 
 const settings = ref<SandboxSettings>(SandboxSettingsSchema.parse({ roleSetups: {} }));
 const patch = jest.fn((fields: Partial<SandboxSettings>) => {
     settings.value = { ...settings.value, ...fields };
 });
 
-jest.mock(`../../../../models/sandbox/useSandboxSettings`, () => ({
+jest.doMock(`../../../../models/sandbox/useSandboxSettings`, () => ({
     useSandboxSettings: () => ({
         settings,
         patch,
@@ -60,7 +60,7 @@ jest.mock(`../../../../models/sandbox/useSandboxSettings`, () => ({
 
 // What the guardrails answer for a flagged sandbox command: allow is the judge off (Comfort's default), ask is it on.
 const commands = ref<`allow` | `ask`>(`allow`);
-jest.mock(`../../../../models/sandbox/guardrails/useGuardrails`, () => ({
+jest.doMock(`../../../../models/sandbox/guardrails/useGuardrails`, () => ({
     useGuardrails: () => ({ served: { value: true }, decide: () => ({ rule: commands.value, source: `posture` }) }),
 }));
 
@@ -73,11 +73,11 @@ const CATALOGS: Record<string, readonly { value: string; label: string }[]> = {
 const connected = ref<readonly string[]>([`codex`, `claude`]);
 const accessKnown = ref(true);
 
-jest.mock(`../../../../models/providers/access`, () => ({ accessKnown, providerReady: (provider: string) => connected.value.includes(provider) }));
+jest.doMock(`../../../../models/providers/access`, () => ({ accessKnown, providerReady: (provider: string) => connected.value.includes(provider) }));
 // Empty `providerModels` unless a test fills it: puts every model on the static effort scale, the state every fixture
 // here assumes, and leaves the presets nothing to suggest from.
 const providerModels = ref<Record<string, readonly { value: string; label: string; helperOnly?: string }[]>>({});
-jest.mock(`../../../../models/providers/providerCatalog`, () => ({
+jest.doMock(`../../../../models/providers/providerCatalog`, () => ({
     ...providerCatalogOriginal,
     endpointProviders: ref([]),
     providerModels,
@@ -103,7 +103,7 @@ let opened:
       }
     | undefined;
 let answer: { pick: (pin: unknown) => void; configure: (pin: unknown) => void } | undefined;
-jest.mock(`./ModelPinPicker.vue`, () => ({
+jest.doMock(`./ModelPinPicker.vue`, () => ({
     // `__esModule` so the SFC interop reads `.default` the way it would off the real component.
     __esModule: true,
     default: defineComponent({
@@ -123,7 +123,7 @@ let doc: { readonly modelValue?: string; readonly stored?: string; readonly maxC
 let saveDoc: ((text: string) => void) | undefined;
 // The job panel's frame measures its anchor and shuts on a zero-size one, which every element in this DOM is; what is
 // under test is the panel's content and what its choices write, so the frame just draws its slot while open.
-jest.mock(`@intentic/ui`, () => ({
+jest.doMock(`@intentic/ui`, () => ({
     ...uiOriginal,
     ResponsiveOverlay: defineComponent({
         props: { modelValue: Boolean, anchor: Object, header: String, panelClass: String, side: String },

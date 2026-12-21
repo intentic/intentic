@@ -18,7 +18,7 @@ import { IconStub } from "@intentic/ui/testing";
 // Daemon fetch stubbed at the viewer's seam (bytes only, not auth). `same` returns one identical body for both
 // sides, the case this viewer must call out explicitly.
 const fetched: string[] = [];
-jest.mock("../../../../client/sandbox/sandboxClient", () => ({
+jest.doMock("../../../../client/sandbox/sandboxClient", () => ({
     sandboxBlob: (path: string) => {
         fetched.push(path);
         if (path.includes(`missing`)) {

@@ -20,11 +20,11 @@ const sandboxes = ref([
     { id: `sbx-here`, name: `app`, daemonUrl: `https://sandbox-aaaaaaaaaaaa.sbx.test` },
     { id: `sbx-ops`, name: `ops`, daemonUrl: `https://sandbox-bbbbbbbbbbbb.sbx.test` },
 ]);
-jest.mock(`../../../models/needs/useNeeds`, () => ({ useNeeds: () => ({ answer }) }));
-jest.mock(`../../../models/fleet/agentActions`, () => ({ startAgent }));
-jest.mock(`../../../client/auth/useAuth`, () => ({ useAuth: () => ({ user }) }));
-jest.mock(`../../../client/sandbox/useSandbox`, () => ({ useSandbox: () => ({ sandboxes }) }));
-jest.mock(`../needAnswer`, () => ({
+jest.doMock(`../../../models/needs/useNeeds`, () => ({ useNeeds: () => ({ answer }) }));
+jest.doMock(`../../../models/fleet/agentActions`, () => ({ startAgent }));
+jest.doMock(`../../../client/auth/useAuth`, () => ({ useAuth: () => ({ user }) }));
+jest.doMock(`../../../client/sandbox/useSandbox`, () => ({ useSandbox: () => ({ sandboxes }) }));
+jest.doMock(`../needAnswer`, () => ({
     useNeedAnswer: () => ({
         busy: ref(false),
         notice: ref(undefined),
@@ -38,8 +38,8 @@ jest.mock(`../needAnswer`, () => ({
         },
     }),
 }));
-jest.mock(`@intentic/ui`, () => ({ Notice: defineComponent({ setup: () => () => h(`div`) }) }));
-jest.mock(`../../../components/ChatDecisionButton.vue`, () => ({
+jest.doMock(`@intentic/ui`, () => ({ Notice: defineComponent({ setup: () => () => h(`div`) }) }));
+jest.doMock(`../../../components/ChatDecisionButton.vue`, () => ({
     default: defineComponent({
         props: { disabled: Boolean },
         emits: [`click`],

@@ -245,12 +245,12 @@ process.env["TMPDIR"] = join(base, "tmp");
 process.env["HOME"] = join(base, "home");
 // The machine's live dev previews too (processes/dev-previews.ts), whose idle stop keeps the reaper's clock running.
 process.env["INTENTIC_PREVIEWS_DIR"] = join(base, "previews");
-jest.mock("node:os", () => ({ ...realOs, homedir: () => process.env["HOME"] ?? realOs.homedir() }));
+jest.doMock("node:os", () => ({ ...realOs, homedir: () => process.env["HOME"] ?? realOs.homedir() }));
 
 // A container holding nothing but the daemon: no runner, job or orphan for a scan to find, whatever runs beside this
 // suite on the machine (a live sandbox's own agents among them).
 const processScan = await import("../system/resources/process-scan.js");
-jest.mock("../system/resources/process-scan.js", () => ({
+jest.doMock("../system/resources/process-scan.js", () => ({
     ...processScan,
     listPids: async () => [process.pid],
     scanProcesses: async () => [],
@@ -260,14 +260,14 @@ jest.mock("../system/resources/process-scan.js", () => ({
 // A container with no network share mounted, whatever the machine running the suite mounts: the thread pool's probe runs
 // on an idle daemon only while one is (netdisk/network-mounts.ts).
 const mountinfo = await import("../netdisk/mountinfo.js");
-jest.mock("../netdisk/mountinfo.js", () => ({ ...mountinfo, readMountinfo: async () => [] }));
+jest.doMock("../netdisk/mountinfo.js", () => ({ ...mountinfo, readMountinfo: async () => [] }));
 
 // The container as built, born hours ago with nothing installed since: the drift probe would otherwise walk the host's
 // own install prefixes (a real walk of tens of thousands of files, still running when the hour it began in is over) and
 // read its birth as the clock less its uptime, a fake clock against a real /proc/uptime.
 const drift = await import("../environment/drift.js");
 const BORN_AT = Date.now() - 6 * HOUR_MS;
-jest.mock("../environment/drift.js", () => ({
+jest.doMock("../environment/drift.js", () => ({
     ...drift,
     containerBornAtMs: async () => BORN_AT,
     computeDrift: async () => ({ bornAt: BORN_AT, at: Date.now(), apt: [], paths: [] }),
@@ -425,7 +425,7 @@ const fakeChildProcess = {
         return { pid: 0, output: [null, "", ""], stdout: "", stderr: "", status: 0, signal: null };
     },
 };
-jest.mock("node:child_process", () => ({ ...realChildProcess, ...fakeChildProcess }));
+jest.doMock("node:child_process", () => ({ ...realChildProcess, ...fakeChildProcess }));
 
 // Every read and write the daemon has in flight through node:fs/promises (its callback API serves only the thread pool's
 // probe): the settle below waits for them as it waits for timers and processes, so fake time never runs past a read the
@@ -446,7 +446,7 @@ const counted =
     };
 // The real functions, taken before the mock patches the loaded module in place.
 const fsPromises = { ...realFsPromises };
-jest.mock("node:fs/promises", () => ({
+jest.doMock("node:fs/promises", () => ({
     ...fsPromises,
     access: counted(fsPromises.access),
     appendFile: counted(fsPromises.appendFile),

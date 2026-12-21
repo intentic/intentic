@@ -17,12 +17,12 @@ const commitRepos = jest.fn(async () => {
     repos.value = [repo({ unstaged: [], origins: {}, remote: { remote: `origin`, upstream: `origin/main`, ahead: 1, behind: 0 } })];
     return true;
 });
-jest.mock(`../../../../models/changes/useChanges`, () => ({
+jest.doMock(`../../../../models/changes/useChanges`, () => ({
     COMMIT_RUN: `changes/commit`,
     useChanges: () => ({ repos, committing, commitRepos, actionBusy: ref(false), loaded: ref(true) }),
 }));
 const askSync = jest.fn();
-jest.mock(`../../../../models/changes/usePushFlow`, () => ({
+jest.doMock(`../../../../models/changes/usePushFlow`, () => ({
     usePushFlow: () => ({
         running: ref(false),
         pending: ref(undefined),
@@ -34,7 +34,7 @@ jest.mock(`../../../../models/changes/usePushFlow`, () => ({
     }),
 }));
 const openChanges = jest.fn();
-jest.mock(`../../../../models/changes/openChanges`, () => ({ openChanges }));
+jest.doMock(`../../../../models/changes/openChanges`, () => ({ openChanges }));
 
 const { default: ChatShipStrip } = await import("./ChatShipStrip.vue");
 const { SHARED_SCOPE } = await import("../../../../app/workspaceScope");

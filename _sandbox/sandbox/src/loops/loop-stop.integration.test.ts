@@ -18,7 +18,7 @@ const ask = jest.fn<(prompt: string, signal: AbortSignal) => Promise<string>>();
 const modelSet = jest.fn<() => boolean>(() => true);
 const executions: AgentExecutionContext[] = [];
 const roles: string[] = [];
-jest.mock("../agent/models/role-model.js", () => ({
+jest.doMock("../agent/models/role-model.js", () => ({
     askRoleModel: async (_services: Services, execution: AgentExecutionContext, role: string, request: RoleAsk<StopVerdict>, signal: AbortSignal) => {
         assertAgentExecutionContext(execution);
         executions.push(execution);

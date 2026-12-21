@@ -15,16 +15,16 @@ stubGlobal(`localStorage`, {
 
 // The switch itself: the one ref the whole app scopes by.
 const activeSandboxId = ref<string | undefined>(`sbx-a`);
-jest.mock("../../app/storage/activeSandbox", () => ({
+jest.doMock("../../app/storage/activeSandbox", () => ({
     ACTIVE_KEY: `intentic.activeSandboxId`,
     activeSandboxId,
     sandboxKey: (...parts: unknown[]) => [...parts, activeSandboxId],
 }));
-jest.mock("../../client/sandbox/sandboxRpc", () => ({ sandboxRpc: fakeSandboxRpc() }));
-jest.mock("../../client/sandbox/useSandbox", () => ({
+jest.doMock("../../client/sandbox/sandboxRpc", () => ({ sandboxRpc: fakeSandboxRpc() }));
+jest.doMock("../../client/sandbox/useSandbox", () => ({
     useSandbox: () => ({ reachable: ref(true), activeSandboxId }),
 }));
-jest.mock("./terminalSession", () => ({
+jest.doMock("./terminalSession", () => ({
     createTerminalSession: (name: string) => ({ kind: `terminal`, name }),
     mountTerminalSession: jest.fn(),
     parkTerminalSession: jest.fn(),

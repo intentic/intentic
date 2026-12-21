@@ -8,7 +8,7 @@ import { activeSandboxId } from "../../app/storage/activeSandbox";
 import { treeCache, treeCacheModule } from "../../testing/treeCache";
 
 // The container-root lookup reads the workspace-tree query: a real cache, seeded under the explorer's own key.
-jest.mock("../queryPersistence", treeCacheModule);
+jest.doMock("../queryPersistence", treeCacheModule);
 const { workspaceTreeKeyFor } = await import("../files/workspaceTreeCache");
 const seed = (tree: { root: string; tree: unknown[] }, agent?: string): void => {
     treeCache.setQueryData(workspaceTreeKeyFor({ agent }), tree);

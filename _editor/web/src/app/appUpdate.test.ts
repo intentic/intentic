@@ -30,7 +30,7 @@ const load = async (options: {
         options.desktopUpdate === undefined ? undefined : { version: `1.0.0`, installId: `id`, update: options.desktopUpdate };
     window.__INTENTIC_LOCAL__ =
         options.local === true ? { daemonUrl: `http://127.0.0.1:4100`, token: `t`, id: `f`, name: `notes`, path: `/home/me/notes` } : undefined;
-    jest.mock(`./buildEpoch`, () => ({ buildId: () => options.running, dropOutdatedMirrors: () => undefined }));
+    jest.doMock(`./buildEpoch`, () => ({ buildId: () => options.running, dropOutdatedMirrors: () => undefined }));
     return await freshImport<typeof import("./appUpdate")>("./appUpdate", import.meta.url);
 };
 

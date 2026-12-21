@@ -20,7 +20,7 @@ import * as desktopOriginal from "../../app/environments/desktop";
 
 // What the floating window does to ITSELF goes through one seam (browser: the DOM; desktop app: a link, desktop.test.ts);
 // here only that it is asked, and when.
-jest.mock(`../../app/environments/desktop`, () => ({
+jest.doMock(`../../app/environments/desktop`, () => ({
     ...desktopOriginal,
     closeOwnWindow: jest.fn(),
     raiseOwnWindow: jest.fn(),

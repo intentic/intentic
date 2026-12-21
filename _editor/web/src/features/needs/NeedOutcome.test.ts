@@ -7,12 +7,12 @@ import type { Need } from "@intentic/sandbox-contract/schemas/needs";
 import { IconStub } from "@intentic/ui/testing";
 import { type App, createApp, h, nextTick, ref } from "vue";
 
-jest.mock(`../../client/session/sandboxSession`, () => ({ useSandboxSession: () => ({ presentedEmail: ref(`me@acme.dev`) }) }));
+jest.doMock(`../../client/session/sandboxSession`, () => ({ useSandboxSession: () => ({ presentedEmail: ref(`me@acme.dev`) }) }));
 // A Windows PC whose tile's extension is off: its switches still read in their words, from the fields every device carries.
-jest.mock(`../../models/capabilities/useCapabilities`, () => ({
+jest.doMock(`../../models/capabilities/useCapabilities`, () => ({
     useCapabilities: () => ({ capabilities: ref([{ id: `omen`, kind: `device`, status: { state: `active` }, config: {}, secrets: [] }]) }),
 }));
-jest.mock(`../../models/extensions/useExtensions`, () => ({ useExtensions: () => ({ enabled: ref([]) }) }));
+jest.doMock(`../../models/extensions/useExtensions`, () => ({ useExtensions: () => ({ enabled: ref([]) }) }));
 
 const { default: NeedOutcome } = await import("./NeedOutcome.vue");
 

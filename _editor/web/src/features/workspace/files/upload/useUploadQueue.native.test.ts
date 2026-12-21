@@ -11,7 +11,7 @@ import type { NativeDrop, NativeEvent } from "./nativeCopy";
 
 const sandboxJson = jest.fn((path: string) => Promise.resolve(path === `/workspace/upload-diff` ? { skip: [] } : { ok: true as const }));
 const sandboxUpload = jest.fn((path: string, body: Blob) => Promise.resolve(void [path, body]));
-jest.mock(`../../../../client/sandbox/sandboxClient`, () => ({
+jest.doMock(`../../../../client/sandbox/sandboxClient`, () => ({
     sandboxJson,
     sandboxUpload,
     sandboxRequest: () => Promise.reject(new Error(`sandboxRequest is not this suite's`)),
@@ -19,12 +19,12 @@ jest.mock(`../../../../client/sandbox/sandboxClient`, () => ({
     sandboxBlob: () => Promise.reject(new Error(`sandboxBlob is not this suite's`)),
 }));
 const install = jest.fn((input: { readonly dirs: readonly string[] }) => Promise.resolve({ queued: [...input.dirs] }));
-jest.mock(`../../../../client/sandbox/sandboxRpc`, () => ({ sandboxRpc: fakeSandboxRpc({ workspace: { install } }) }));
+jest.doMock(`../../../../client/sandbox/sandboxRpc`, () => ({ sandboxRpc: fakeSandboxRpc({ workspace: { install } }) }));
 
 // The app, scripted: what it says to each drop handed to it.
 let script: readonly NativeEvent[] | "declined" = `declined`;
 const handed: { target: string }[] = [];
-jest.mock(`./nativeCopy`, () => ({
+jest.doMock(`./nativeCopy`, () => ({
     captureNativeDrop: (): NativeDrop => ({ files: [new File([`x`], `marketing`)], port: 28_123 }),
     copyNatively: async (_drop: NativeDrop, target: string, _signal: AbortSignal, onEvent: (event: NativeEvent) => void) => {
         handed.push({ target });

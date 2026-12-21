@@ -4,7 +4,7 @@ import { treeCache, treeCacheModule } from "../../testing/treeCache";
 
 // A real query cache, the tree seeded under the explorer's own key (testing/treeCache.ts), so a reader that drifts from
 // that key fails here rather than in every chat.
-jest.mock("../queryPersistence", treeCacheModule);
+jest.doMock("../queryPersistence", treeCacheModule);
 
 const { FILE_REF, parseRef, resolveInTree, toWorkspacePath } = await import("./fileRefs");
 const { workspaceTreeKeyFor } = await import("./workspaceTreeCache");

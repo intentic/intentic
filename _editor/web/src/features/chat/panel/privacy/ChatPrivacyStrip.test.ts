@@ -21,7 +21,7 @@ const lastFailure = ref<{ code: string; text?: string } | undefined>(undefined);
 const resumeQueue = jest.fn(async () => {});
 const streaming = ref(false);
 const runner = ref<string | undefined>(undefined);
-jest.mock(`../../../../models/conversations/panel/useChat-view`, () => ({
+jest.doMock(`../../../../models/conversations/panel/useChat-view`, () => ({
     usePaneView: () => ({
         conversation: shallowRef({ conversationId: `vivid-rowan-moks`, runner }),
         provider,
@@ -33,10 +33,10 @@ jest.mock(`../../../../models/conversations/panel/useChat-view`, () => ({
     }),
 }));
 const reachable = ref(true);
-jest.mock(`../../../../client/sandbox/useSandbox`, () => ({ useSandbox: () => ({ reachable }) }));
+jest.doMock(`../../../../client/sandbox/useSandbox`, () => ({ useSandbox: () => ({ reachable }) }));
 // The reader's tier and the parts they were given: granting is for whoever runs the shield (sandbox-contract `holdsRight`).
 const caller = ref<{ tier: MemberTier; manages?: ManageRight[] }>({ tier: `owner` });
-jest.mock(`../../../../client/sandbox/access/useAccess`, () => ({ useAccess: () => ({ holds: (right: ManageRight) => holdsRight(caller.value, right) }) }));
+jest.doMock(`../../../../client/sandbox/access/useAccess`, () => ({ useAccess: () => ({ holds: (right: ManageRight) => holdsRight(caller.value, right) }) }));
 
 const policy = ref<PrivacyShieldPolicy>({ ...DEFAULT_PRIVACY_SHIELD, mode: `on` });
 const status = ref<PrivacyShieldStatus | undefined>(undefined);
@@ -51,11 +51,11 @@ const updatePolicy = jest.fn(async (change: (current: PrivacyShieldPolicy) => Pr
     written.push(policy.value);
     status.value = statusOf(policy.value);
 });
-jest.mock(`../../../../models/sandbox/usePrivacyShield`, () => ({
+jest.doMock(`../../../../models/sandbox/usePrivacyShield`, () => ({
     usePrivacyShield: () => ({ status, updatePolicy, isSaving: ref(false) }),
 }));
 // SAFETY: the stub renders the one prop the strip passes (`to`), which is all a RouterLink is asked for here.
-jest.mock(`vue-router`, () => ({ ...vueRouterOriginal, RouterLink: RouterLinkStub as never }));
+jest.doMock(`vue-router`, () => ({ ...vueRouterOriginal, RouterLink: RouterLinkStub as never }));
 
 const statusOf = (current: PrivacyShieldPolicy): PrivacyShieldStatus => ({
     policy: current,

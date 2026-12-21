@@ -13,7 +13,7 @@ import { IconStub } from "@intentic/ui/testing";
 
 // Starting a turn opens a chat through app-wide singletons; this captures the press instead.
 const started: string[] = [];
-jest.mock(`../../../models/fleet/agentActions`, () => ({ startAgent: (prompt: string) => started.push(prompt) }));
+jest.doMock(`../../../models/fleet/agentActions`, () => ({ startAgent: (prompt: string) => started.push(prompt) }));
 
 const { activeSandboxId } = await import("../../../app/storage/activeSandbox");
 const { default: RuntimeInstalls } = await import("./RuntimeInstalls.vue");

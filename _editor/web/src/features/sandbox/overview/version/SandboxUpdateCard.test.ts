@@ -24,7 +24,7 @@ const skipServed = ref(true);
 const slug = ref<string | undefined>(`demo`);
 const composeManaged = ref(false);
 const skipVersion = jest.fn(async (_version: string | null): Promise<void> => undefined);
-jest.mock(`../../../../models/sandbox/useSandboxVersion`, () => ({
+jest.doMock(`../../../../models/sandbox/useSandboxVersion`, () => ({
     useSandboxVersion: () => ({
         info,
         installed: computed(() => info.value.version),
@@ -50,21 +50,21 @@ jest.mock(`../../../../models/sandbox/useSandboxVersion`, () => ({
 const starting = ref(false);
 let slugByCard: () => string | undefined = () => undefined;
 const followed = (): string | undefined => slugByCard();
-jest.mock(`./download/backgroundDownload`, () => ({
+jest.doMock(`./download/backgroundDownload`, () => ({
     useBackgroundDownload: (slug: () => string | undefined) => {
         slugByCard = slug;
         return { starting };
     },
 }));
-jest.mock(`../../../../models/fleet/useAgents`, () => ({ useAgents: () => ({ fleet: ref([]) }) }));
+jest.doMock(`../../../../models/fleet/useAgents`, () => ({ useAgents: () => ({ fleet: ref([]) }) }));
 type ActiveRow = { id: string; tier: string; hosted?: { region: string; warm: boolean; canRollBack?: boolean } };
 const active = ref<ActiveRow>({ id: `sb1`, tier: `owner` });
 // useEndpoint reads the active sandbox and its address as it loads (its stream carrier), so the mock carries both.
-jest.mock(`../../../../client/sandbox/useSandbox`, () => ({ useSandbox: () => ({ active, activeSandboxId: ref(undefined), daemonUrl: ref(undefined) }) }));
+jest.doMock(`../../../../client/sandbox/useSandbox`, () => ({ useSandbox: () => ({ active, activeSandboxId: ref(undefined), daemonUrl: ref(undefined) }) }));
 // The platform's restart, held back by a test that leaves it running while the card closes and opens again.
 let hostedAnswer: Promise<undefined> | undefined;
 const hostedRestarts: string[] = [];
-jest.mock(`../../../../lib/useApi`, () => ({
+jest.doMock(`../../../../lib/useApi`, () => ({
     apiClient: {
         sandbox: {
             hostedRestart: ({ sandboxId }: { sandboxId: string }) => {
@@ -76,7 +76,7 @@ jest.mock(`../../../../lib/useApi`, () => ({
 }));
 // Marked, not mounted: which executor the card chose is the whole subject, and each reaches a device on its own. It
 // draws what the card lays in its row (`beside`), and a press on its own fold stands in for the command it would open.
-jest.mock(`../../../capabilities/connect/hosts/HostRecreate.vue`, () => ({
+jest.doMock(`../../../capabilities/connect/hosts/HostRecreate.vue`, () => ({
     default: defineComponent({
         props: {
             action: { type: String, default: `` },
@@ -95,9 +95,9 @@ jest.mock(`../../../capabilities/connect/hosts/HostRecreate.vue`, () => ({
         },
     }),
 }));
-jest.mock(`../../environment/rebuild/DevRebuild.vue`, () => ({ default: defineComponent({ render: () => h(`div`, { "data-executor": `checkout` }) }) }));
+jest.doMock(`../../environment/rebuild/DevRebuild.vue`, () => ({ default: defineComponent({ render: () => h(`div`, { "data-executor": `checkout` }) }) }));
 // The platform's question, marked by whom it would ask about; the dialog's own behaviour is its own suite's.
-jest.mock(`./HostedRollbackDialog.vue`, () => ({
+jest.doMock(`./HostedRollbackDialog.vue`, () => ({
     default: defineComponent({
         // SAFETY: the card hands this its own platform row or nothing, and the row's id is all the mark reads.
         props: { sandbox: { type: Object as () => ActiveRow | undefined, default: undefined } },
@@ -108,7 +108,7 @@ jest.mock(`./HostedRollbackDialog.vue`, () => ({
 }));
 
 // allow(editor-module-mock): the drift report reads the machines list and the sandbox's environment off the network, and what it says is VersionDrift.test.ts's subject; this suite is about where the card draws it and what the card stops saying beside it.
-jest.mock(`./VersionDrift.vue`, () => ({
+jest.doMock(`./VersionDrift.vue`, () => ({
     default: defineComponent({
         props: { updateBeside: { type: Boolean, default: false } },
         render(): ReturnType<typeof h> {

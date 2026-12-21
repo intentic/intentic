@@ -5,7 +5,7 @@ import { fakeHostedAppLock } from "../../testing.js";
 import { reconcileHostedPool } from "./hosted-pool.js";
 import { hostedInstanceId } from "./hosted.js";
 
-jest.mock("./hosted-app-lock.js", () => ({ withHostedAppLock: fakeHostedAppLock }));
+jest.doMock("./hosted-app-lock.js", () => ({ withHostedAppLock: fakeHostedAppLock }));
 
 // Pins the pool's promises: warm machines never boot the sandbox, stock converges on the target per region, a drifted
 // image is rebuilt, and switching the pool off empties it rather than stranding it behind the reaper.

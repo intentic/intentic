@@ -7,7 +7,7 @@ import * as routesOriginal from "../../client/sandbox/useDaemonRoutes";
 // `GET /settings/model-roles` (2026-11-26), the table it held.
 
 const supported = ref(true);
-jest.mock(`../../client/sandbox/useDaemonRoutes`, () => ({ ...routesOriginal, supportsRoute: () => supported.value, supportsRouteAt: () => supported.value }));
+jest.doMock(`../../client/sandbox/useDaemonRoutes`, () => ({ ...routesOriginal, supportsRoute: () => supported.value, supportsRouteAt: () => supported.value }));
 
 const { queryClient } = await import("../../lib/queryPersistence");
 const { rpcKey } = await import("../../lib/queryKeys");

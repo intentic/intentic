@@ -12,7 +12,7 @@ import { type App, type Component, computed, createApp, h, nextTick, ref } from 
 import { createMemoryHistory, createRouter } from "vue-router";
 import type { MessagesApi } from "../../../../models/messages/messagesApi";
 
-jest.mock(`../../../../client/sandbox/useSandbox`, () => ({
+jest.doMock(`../../../../client/sandbox/useSandbox`, () => ({
     useSandbox: () => ({ active: computed(() => ({ id: `s1`, name: `ada`, tier: `owner` })), activeSandboxId: ref(`s1`), reachable: ref(true) }),
 }));
 

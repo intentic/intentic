@@ -9,9 +9,9 @@ import type { MemberAudience } from "@intentic/sandbox-contract/schemas/settings
 let settings: Ref<MemberAudience | undefined> = ref(undefined);
 const sent: unknown[] = [];
 
-jest.mock(`./useSandboxQuery`, () => ({ useSandboxQuery: () => ({ query: { data: settings } }) }));
-jest.mock(`./rpcQuery`, () => ({ rpcQuery: () => ({}) }));
-jest.mock(`./sandboxRpc`, () => ({
+jest.doMock(`./useSandboxQuery`, () => ({ useSandboxQuery: () => ({ query: { data: settings } }) }));
+jest.doMock(`./rpcQuery`, () => ({ rpcQuery: () => ({}) }));
+jest.doMock(`./sandboxRpc`, () => ({
     sandboxRpc: {
         settings: {
             setAudience: async (input: unknown) => {
@@ -21,8 +21,8 @@ jest.mock(`./sandboxRpc`, () => ({
         },
     },
 }));
-jest.mock(`../../lib/queryPersistence`, () => ({ queryClient: { invalidateQueries: async () => undefined } }));
-jest.mock(`./useDaemonRoutes`, () => ({ supportsRoute: () => true }));
+jest.doMock(`../../lib/queryPersistence`, () => ({ queryClient: { invalidateQueries: async () => undefined } }));
+jest.doMock(`./useDaemonRoutes`, () => ({ supportsRoute: () => true }));
 
 const { adoptSandboxMode, useAudience } = await import("../../app/useAudience");
 

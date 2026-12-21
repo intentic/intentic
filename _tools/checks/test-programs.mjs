@@ -25,7 +25,7 @@ const runsSuites = (pkg) => /\bsuites\b/.test(pkg.scripts?.test ?? "");
 // `typeof import()` that erases before the suite runs.
 const runtimeText = (source) =>
     source
-        .replace(/jest\.mock\([^)]*\)/g, "")
+        .replace(/jest\.(?:mock|doMock)\([^)]*\)/g, "")
         .replace(/\bimport\s+type\s[\s\S]*?from\s*["'][^"']+["'];?/g, "")
         .replace(/\btypeof\s+import\(\s*["'][^"']+["']\s*\)/g, "");
 

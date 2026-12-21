@@ -13,7 +13,7 @@ const takeover = ref(false);
 // Whether the daemon has said this sandbox can sync; undefined while the one read of it is in flight.
 const available = ref<boolean | undefined>(true);
 const enable = jest.fn(async () => {});
-jest.mock(`../../../../models/sandbox/devices/useDesktopSync`, () => ({
+jest.doMock(`../../../../models/sandbox/devices/useDesktopSync`, () => ({
     useDesktopSync: () => ({
         canOperate,
         available,
@@ -41,7 +41,7 @@ const devices = ref<Device[]>([]);
 const installCalls: { hostId: string; command: string; ask?: { mode?: string; localDir?: string } }[] = [];
 // An answer the test holds back, for an install still running when the card closes.
 let pending: Promise<{ ok: boolean; message: string }> | undefined;
-jest.mock(`../../../../models/sandbox/devices/useDevices`, () => ({
+jest.doMock(`../../../../models/sandbox/devices/useDevices`, () => ({
     useDevices: () => ({ devices, error: ref(undefined), isLoading: ref(false), refetch: () => {} }),
     runDeviceCommand: (hostId: string, command: string, ask?: { mode?: string; localDir?: string }) => {
         installCalls.push({ hostId, command, ask });
@@ -50,7 +50,7 @@ jest.mock(`../../../../models/sandbox/devices/useDevices`, () => ({
         return answer;
     },
 }));
-jest.mock(`../../../../components/ScriptSourceSwitch.vue`, () => ({ default: defineComponent({ render: () => null }) }));
+jest.doMock(`../../../../components/ScriptSourceSwitch.vue`, () => ({ default: defineComponent({ render: () => null }) }));
 
 const { default: DesktopSyncCard } = await import("./DesktopSyncCard.vue");
 const { forgetOperations } = await import("../../../../workbench/operations/operations");

@@ -6,11 +6,11 @@ import { ref } from "vue";
 
 // Mocks the router, analytics and sandbox client so only the wire between the stream router and the fleet store is
 // exercised.
-jest.mock("../../../router", () => ({ router: { push: jest.fn() } }));
-jest.mock("../../../app/analytics", () => ({ track: jest.fn(), replaySessionId: () => undefined, noteTurnCompleted: jest.fn() }));
+jest.doMock("../../../router", () => ({ router: { push: jest.fn() } }));
+jest.doMock("../../../app/analytics", () => ({ track: jest.fn(), replaySessionId: () => undefined, noteTurnCompleted: jest.fn() }));
 const activeSandboxId = ref<string | undefined>(undefined);
 const reachable = ref(false);
-jest.mock("../../../client/sandbox/useSandbox", () => ({
+jest.doMock("../../../client/sandbox/useSandbox", () => ({
     useSandbox: () => ({ activeSandboxId, reachable }),
     sandboxKey: (...parts: unknown[]) => [...parts, `sbx-1`],
 }));
@@ -19,7 +19,7 @@ jest.mock("../../../client/sandbox/useSandbox", () => ({
 const sandboxJsonMock = jest.fn(async (..._args: unknown[]): Promise<unknown> => ({}));
 // Every name the app's graph imports from the daemon client, since bun links an ESM import against exactly what
 // this factory returns; only the two below are ever called here.
-jest.mock("../../../client/sandbox/sandboxClient", () => ({
+jest.doMock("../../../client/sandbox/sandboxClient", () => ({
     sandboxJson: (...args: unknown[]) => sandboxJsonMock(...args),
     sandboxRequest: jest.fn(),
     sandboxBlob: jest.fn(),

@@ -27,7 +27,7 @@ const devicesRead = ref<{ state: string }>({ state: `ready` });
 // doors and only the checkout's path picks between them.
 const askedAbout: (string | undefined)[] = [];
 const runDeviceCommand = jest.fn();
-jest.mock(`../../../../models/sandbox/devices/useDevices`, () => ({
+jest.doMock(`../../../../models/sandbox/devices/useDevices`, () => ({
     useHostHolding: (_slug: () => string | undefined, path: () => string | undefined) => {
         askedAbout.push(path());
         return hostId;
@@ -36,19 +36,19 @@ jest.mock(`../../../../models/sandbox/devices/useDevices`, () => ({
     runDeviceCommand,
 }));
 // useEndpoint reads the daemon's address as it loads (its stream carrier), so the mock carries one.
-jest.mock(`../../../../client/sandbox/useSandbox`, () => ({ useSandbox: () => ({ activeSandboxId: ref(`sbx-1`), daemonUrl: ref(undefined), active: ref(undefined) }) }));
+jest.doMock(`../../../../client/sandbox/useSandbox`, () => ({ useSandbox: () => ({ activeSandboxId: ref(`sbx-1`), daemonUrl: ref(undefined), active: ref(undefined) }) }));
 // What the restart will interrupt, and whether it hands it back: both are read at the moment of asking, so both are
 // driven from here. `turnInFlight` stays real — what counts as mid-turn is not this card's opinion.
 const fleet = ref<{ status: string }[]>([]);
-jest.mock(`../../../../models/fleet/useAgents`, () => ({ useAgents: () => ({ fleet }) }));
+jest.doMock(`../../../../models/fleet/useAgents`, () => ({ useAgents: () => ({ fleet }) }));
 const settings = ref<{ autoResumeOnRestart: boolean } | undefined>(undefined);
-jest.mock(`../../../../models/sandbox/useSandboxSettings`, () => ({ useSandboxSettings: () => ({ settings }) }));
+jest.doMock(`../../../../models/sandbox/useSandboxSettings`, () => ({ useSandboxSettings: () => ({ settings }) }));
 
 // The sandbox's own wait for an idle fleet, read off /environment: driven from here, so no query client is needed.
 const idleWait = ref<{ phase: string; waitingOn: string[] } | undefined>(undefined);
 const askIdle = jest.fn();
 const withdrawIdle = jest.fn();
-jest.mock(`./useDevSwapWhenIdle`, () => ({
+jest.doMock(`./useDevSwapWhenIdle`, () => ({
     useDevSwapWhenIdle: () => ({ wait: idleWait }),
     askSwapWhenIdle: askIdle,
     withdrawSwapWhenIdle: withdrawIdle,

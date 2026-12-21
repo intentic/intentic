@@ -24,7 +24,7 @@ const discard = jest.fn(() => Promise.resolve({ ok: true as const }));
 let backedUp: BackupStatus | undefined;
 const backup = jest.fn(() => (backedUp === undefined ? Promise.reject(new Error(`no such route`)) : Promise.resolve(backedUp)));
 const realSandboxRpc = { ...actualSandboxRpc };
-jest.mock("../../../../client/sandbox/sandboxRpc", () => ({ ...realSandboxRpc, sandboxRpc: fakeSandboxRpc({ git: { changes, viewChanges: changes, discard, backup } }) }));
+jest.doMock("../../../../client/sandbox/sandboxRpc", () => ({ ...realSandboxRpc, sandboxRpc: fakeSandboxRpc({ git: { changes, viewChanges: changes, discard, backup } }) }));
 
 const { default: SavePanel } = await import("./SavePanel.vue");
 

@@ -11,7 +11,7 @@ const tiles = new Map<string, { url: string | undefined }>();
 // Every path a strip asked a tile or a view of, in order.
 const tileAsks: string[] = [];
 const viewAsks: string[] = [];
-jest.mock("../../../../models/workspace/home/thumbnails", () => ({
+jest.doMock("../../../../models/workspace/home/thumbnails", () => ({
     picture: (_agent: string | undefined, path: string, size: string) => {
         if (size === `view`) {
             viewAsks.push(path);
@@ -25,13 +25,13 @@ jest.mock("../../../../models/workspace/home/thumbnails", () => ({
 // What each picture was judged (shotLook.ts) by path; a path not set is an ordinary picture, unset in `unjudged` still coming.
 const judged = new Map<string, { plain: boolean; print: string | undefined }>();
 const unjudged = new Set<string>();
-jest.mock("./shotLooks", () => ({
+jest.doMock("./shotLooks", () => ({
     shotLook: (_agent: string | undefined, path: string) => (unjudged.has(path) ? undefined : (judged.get(path) ?? { plain: false, print: path })),
 }));
 
 // The viewport is the observer's to judge, which jsdom has none of: each case says when its strip comes near.
 const nearing: (() => void)[] = [];
-jest.mock("../../../../models/workspace/home/nearViewport", () => ({
+jest.doMock("../../../../models/workspace/home/nearViewport", () => ({
     whenNear: (_el: Element, near: () => void) => nearing.push(near),
     stopWaiting: () => {},
 }));

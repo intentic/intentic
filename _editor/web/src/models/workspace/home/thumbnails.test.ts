@@ -11,11 +11,11 @@ const daemonBase = ref<string | undefined>(`https://sandbox-1.example`);
 // A daemon refusal, as the raw client throws it.
 const refusal = (status: number): SandboxHttpError => new SandboxHttpError(status, `Request failed (${status}).`);
 
-jest.mock("../../../client/sandbox/sandboxClient", () => ({ sandboxBlob: (path: string, init?: RequestInit) => blob(path, init) }));
-jest.mock("../../../client/endpoint/useEndpoint", () => ({ useEndpoint: () => ({ daemonBase }) }));
+jest.doMock("../../../client/sandbox/sandboxClient", () => ({ sandboxBlob: (path: string, init?: RequestInit) => blob(path, init) }));
+jest.doMock("../../../client/endpoint/useEndpoint", () => ({ useEndpoint: () => ({ daemonBase }) }));
 // A video the daemon cannot cut a frame of is handed to a player, which streams it on a ticket.
 const mediaTicket = jest.fn(async () => ({ ticket: `t-1`, expiresAt: 0 }));
-jest.mock("../../../client/sandbox/sandboxRpc", () => ({ sandboxRpc: { workspace: { mediaTicket } } }));
+jest.doMock("../../../client/sandbox/sandboxRpc", () => ({ sandboxRpc: { workspace: { mediaTicket } } }));
 
 type Pictures = typeof import("./thumbnails");
 // Fresh per case: the caches and the AVIF answer live for a page, and each case is its own page.

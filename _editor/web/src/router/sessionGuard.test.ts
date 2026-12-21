@@ -4,7 +4,7 @@ import type { RouteLocationNormalized } from "vue-router";
 
 const user = ref<User | null>(null);
 const refresh = jest.fn<() => Promise<User | null>>();
-jest.mock(`../client/auth/useAuth`, () => ({ useAuth: () => ({ user, refresh }) }));
+jest.doMock(`../client/auth/useAuth`, () => ({ useAuth: () => ({ user, refresh }) }));
 
 const { requireAuth } = await import("./sessionGuard");
 

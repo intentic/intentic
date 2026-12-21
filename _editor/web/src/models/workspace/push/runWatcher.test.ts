@@ -13,7 +13,7 @@ const openFocused = jest.fn(() => {
 const setOpen = jest.fn((open: boolean) => {
     panelOpen.value = open;
 });
-jest.mock(`../../terminal/useTerminalPanel`, () => ({ useTerminalPanel: () => ({ openFocused, setOpen, open: panelOpen }) }));
+jest.doMock(`../../terminal/useTerminalPanel`, () => ({ useTerminalPanel: () => ({ openFocused, setOpen, open: panelOpen }) }));
 
 const IDLE: CommandRun = { status: `idle`, command: ``, output: `` };
 const running = (session?: string): CommandRun => ({

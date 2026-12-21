@@ -11,7 +11,7 @@ const asked: string[] = [];
 // Snapshotted before the mock replaces the module: a namespace is a live binding, so spreading it afterwards would
 // spread the stand-in. The render's ledger key is the module's own.
 const realDerivedDiff = { ...(await import("../derivedDiff")) };
-jest.mock("../derivedDiff", () => ({
+jest.doMock("../derivedDiff", () => ({
     ...realDerivedDiff,
     readDerivedDiff: (source: { path: string }) => {
         asked.push(source.path);

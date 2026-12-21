@@ -17,7 +17,7 @@ import { SETTLES, waitFor } from "@intentic/testing/bun";
 // Closing runAgent's frames waits for its pump, which ends only once the SDK is aborted, so the attempt must be stopped
 // before its frames are closed: the refusal is said at once, as the provider's, rather than as the deadline 20s later.
 
-jest.mock("../../prompt/preset-prompt.js", () => ({
+jest.doMock("../../prompt/preset-prompt.js", () => ({
     presetSystemPrompt: async () => ({ text: "preset", version: "2.1.0" }),
 }));
 

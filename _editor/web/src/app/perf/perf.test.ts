@@ -90,7 +90,8 @@ describe(`longFrameFields`, () => {
 // every report that leaves the browser says which, as a field, so the two are split without parsing `page.served`.
 describe(`buildMode`, () => {
     const reported: Record<string, string | number | boolean>[] = [];
-    const devFlag = process.env[`DEV`];
+    // The flag perf.ts reads: since Bun 1.5 `import.meta.env` is its own object (DEV a boolean), not `process.env`.
+    const devFlag = import.meta.env.DEV;
 
     beforeEach(() => {
         reported.length = 0;
@@ -101,11 +102,7 @@ describe(`buildMode`, () => {
 
     afterEach(() => {
         installPerfReporter(() => {});
-        if (devFlag === undefined) {
-            delete process.env[`DEV`];
-        } else {
-            process.env[`DEV`] = devFlag;
-        }
+        import.meta.env.DEV = devFlag;
     });
 
     it(`stamps a slow boot from a dev server as dev, beside the span's own fields`, () => {
@@ -114,7 +111,7 @@ describe(`buildMode`, () => {
     });
 
     it(`stamps a production build's slow call and long frame as production`, () => {
-        delete process.env[`DEV`];
+        import.meta.env.DEV = false;
         expect(buildMode()).toBe(`production`);
         recordPerf(`rpc.request`, 2_000, { path: `/agents` });
         expect(reported[0]?.[`mode`]).toBe(`production`);

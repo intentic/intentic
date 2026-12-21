@@ -5,7 +5,7 @@ import { ZodError } from "zod";
 
 const sandboxJson = jest.fn<(path: string, init?: RequestInit) => Promise<object>>();
 const sandboxUpload = jest.fn<(path: string, body: Blob, options?: object) => Promise<void>>();
-jest.mock(`../sandboxClient`, () => ({
+jest.doMock(`../sandboxClient`, () => ({
     sandboxJson: (path: string, init?: RequestInit) => sandboxJson(path, init),
     sandboxUpload: (path: string, body: Blob, options?: object) => sandboxUpload(path, body, options),
 }));

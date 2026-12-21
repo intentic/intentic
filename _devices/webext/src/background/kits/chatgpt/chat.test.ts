@@ -13,7 +13,7 @@ interface Kept {
     readonly text: string;
 }
 let kept: Kept[] = [];
-jest.mock("../../tools/media.js", () => ({
+jest.doMock("../../tools/media.js", () => ({
     saveMediaFromTab: async (_from: string, _tabId: number, _url: string, name: string) => ({ path: `/work/.intentic/records/artifacts/chrome/${name}.png`, bytes: 2_934_112, mimeType: "image/png" }),
     saveBytes: async (_from: string, data: Uint8Array, type: string, name: string) => {
         kept.push({ name, type, text: new TextDecoder().decode(data) });

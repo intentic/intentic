@@ -14,8 +14,8 @@ const TREE = [dir(`docs`, [SUB, A, B])];
 
 let current = fakeTreeStore(TREE);
 const uploads = { enqueue: jest.fn(() => Promise.resolve()), enqueueFromDataTransfer: jest.fn() };
-jest.mock(`../../../models/workspace/tree/useWorkspaceTree`, () => ({ useWorkspaceTree: () => current.store }));
-jest.mock(`../files/upload/useUploadQueue`, () => ({ useUploadQueue: () => uploads }));
+jest.doMock(`../../../models/workspace/tree/useWorkspaceTree`, () => ({ useWorkspaceTree: () => current.store }));
+jest.doMock(`../files/upload/useUploadQueue`, () => ({ useUploadQueue: () => uploads }));
 const { useHomeActions } = await import(`./useHomeActions`);
 const { homeKeyVerb } = await import(`./homeKeys`);
 

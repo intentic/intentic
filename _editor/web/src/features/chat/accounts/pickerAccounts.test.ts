@@ -10,8 +10,8 @@ import { fakeSandboxRpc } from "../../../testing/sandboxRpcFake";
 
 // pickerAccounts reaches useChat for live account lists; stub its side-effecting seams so import
 // stays inert.
-jest.mock("../../../client/sandbox/sandboxRpc", () => ({ sandboxRpc: fakeSandboxRpc() }));
-jest.mock("../../../models/conversations/accounts/useChat-accounts", () => ({
+jest.doMock("../../../client/sandbox/sandboxRpc", () => ({ sandboxRpc: fakeSandboxRpc() }));
+jest.doMock("../../../models/conversations/accounts/useChat-accounts", () => ({
     accountsOf: jest.fn(() => []),
     refreshConnections: jest.fn(async () => {}),
     subscriptionOnly: jest.fn(() => false),

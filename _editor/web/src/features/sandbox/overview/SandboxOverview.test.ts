@@ -26,14 +26,14 @@ const update = jest
     .mockResolvedValue(undefined);
 // Undefined by default, which leaves the facts block (image, version, URL) undrawn; a test about one of its lines sets it.
 const daemonUrl = ref<string | undefined>(undefined);
-jest.mock(`../../../client/sandbox/useSandbox`, () => ({
+jest.doMock(`../../../client/sandbox/useSandbox`, () => ({
     useSandbox: () => ({ active, update, daemonUrl, reachable: ref(true) }),
 }));
 // This container as its machine lists it. Undefined is a sandbox whose machine is not a connected device, which draws
 // no Resources line at all; stubbed so the subject is who is offered the form, not how the row was found.
 const selfRow = ref<DeviceSandboxRow | undefined>(undefined);
 const pending = ref<`apply` | `save` | undefined>(undefined);
-jest.mock(`../../../models/sandbox/devices/useSelfResources`, () => ({
+jest.doMock(`../../../models/sandbox/devices/useSelfResources`, () => ({
     useSelfResources: () => ({
         row: selfRow,
         slug: computed(() => selfRow.value?.slug),
@@ -52,35 +52,35 @@ const versionInfo = ref<{ image: string } | undefined>(undefined);
 const installedVersion = ref<string | undefined>(undefined);
 const latestVersion = ref<string | undefined>(undefined);
 const updateAvailable = ref(false);
-jest.mock(`../../../models/sandbox/useSandboxVersion`, () => ({
+jest.doMock(`../../../models/sandbox/useSandboxVersion`, () => ({
     useSandboxVersion: () => ({ info: versionInfo, installed: installedVersion, latest: latestVersion, updateAvailable }),
 }));
-jest.mock(`../../../models/workspace/tree/useWorkspaceTree`, () => ({ useWorkspaceTree: () => ({ hasSnapshot: ref(true) }) }));
+jest.doMock(`../../../models/workspace/tree/useWorkspaceTree`, () => ({ useWorkspaceTree: () => ({ hasSnapshot: ref(true) }) }));
 const availability = ref<`live` | `warming` | `busy`>(`live`);
-jest.mock(`./useSandboxAvailability`, () => ({ useSandboxAvailability: () => availability }));
+jest.doMock(`./useSandboxAvailability`, () => ({ useSandboxAvailability: () => availability }));
 // Where the sandbox runs is read off the fleet and the transport; stubbed for the same reason as the rest, so this
 // suite mounts the identity block alone rather than the devices query behind it.
 const placement = ref<{ kind: string; icon: string; label: string; detail: string } | undefined>(undefined);
-jest.mock(`./useSandboxPlacement`, () => ({ useSandboxPlacement: () => placement }));
+jest.doMock(`./useSandboxPlacement`, () => ({ useSandboxPlacement: () => placement }));
 // The hosted plan's state is a plain ref here, not a query; the sentence read off it is hostedHours.ts's own.
 const hostedPlan = ref<HostedPlanState | undefined>(undefined);
 const planOffered = ref(false);
-jest.mock(`../../../models/hosted-plan/useHostedPlan`, () => ({ useHostedPlan: () => ({ state: hostedPlan, offered: planOffered }) }));
+jest.doMock(`../../../models/hosted-plan/useHostedPlan`, () => ({ useHostedPlan: () => ({ state: hostedPlan, offered: planOffered }) }));
 // The sections under the card, marked so a test can read the order they stand in; each says what it says in its own suite.
 const section = (name: string) => ({ default: defineComponent({ render: () => h(`div`, { "data-section": name }) }) });
-jest.mock(`./version/SandboxUpdateCard.vue`, () => section(`version`));
-jest.mock(`./manifest/SandboxManifestCard.vue`, () => section(`settings-files`));
-jest.mock(`./storage/SandboxStorageCard.vue`, () => section(`disk`));
+jest.doMock(`./version/SandboxUpdateCard.vue`, () => section(`version`));
+jest.doMock(`./manifest/SandboxManifestCard.vue`, () => section(`settings-files`));
+jest.doMock(`./storage/SandboxStorageCard.vue`, () => section(`disk`));
 // Reads the daemon's settings; pinned in SandboxSleepRow.test.ts.
-jest.mock(`./SandboxSleepRow.vue`, () => ({ default: defineComponent({ render: () => null }) }));
-jest.mock(`./SandboxGpuRow.vue`, () => ({ default: defineComponent({ render: () => null }) }));
+jest.doMock(`./SandboxSleepRow.vue`, () => ({ default: defineComponent({ render: () => null }) }));
+jest.doMock(`./SandboxGpuRow.vue`, () => ({ default: defineComponent({ render: () => null }) }));
 const fileToSvgDataUrl = jest.fn<(file: File) => Promise<string>>().mockResolvedValue(`data:image/svg+xml,%3Csvg%3E%3C%2Fsvg%3E`);
-jest.mock(`../../../lib/imageDataUrl`, () => ({ fileToSvgDataUrl }));
+jest.doMock(`../../../lib/imageDataUrl`, () => ({ fileToSvgDataUrl }));
 // jsdom decodes no pictures; the cropper's own behaviour is pinned in SandboxLogoCropDialog.test.ts, so here it is a
 // stand-in whose one button saves what a crop would.
 const loadPicture = jest.fn<(file: Blob) => Promise<{ url: string; image: object; width: number; height: number }>>().mockResolvedValue({ url: `blob:picked`, image: {}, width: 10, height: 10 });
-jest.mock(`./logo/logoCrop`, () => ({ loadPicture }));
-jest.mock(`./logo/SandboxLogoCropDialog.vue`, () => ({
+jest.doMock(`./logo/logoCrop`, () => ({ loadPicture }));
+jest.doMock(`./logo/SandboxLogoCropDialog.vue`, () => ({
     default: defineComponent({
         props: { write: { type: Function as PropType<(image: string) => Promise<void>>, required: true } },
         emits: [`close`],

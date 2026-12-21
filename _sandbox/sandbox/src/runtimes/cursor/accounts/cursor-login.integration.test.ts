@@ -5,7 +5,7 @@ import { waitFor } from "@intentic/testing/bun";
 import { createLogger } from "../../../logger.js";
 
 const sdk = { login: jest.fn() };
-jest.mock("../cursor-sdk.js", () => ({ ensureCursorSdk: async () => ({ Cursor: { auth: { login: sdk.login } } }) }));
+jest.doMock("../cursor-sdk.js", () => ({ ensureCursorSdk: async () => ({ Cursor: { auth: { login: sdk.login } } }) }));
 
 const { fileCursorStore, startCursorLogin } = await import("./cursor-credentials.js");
 

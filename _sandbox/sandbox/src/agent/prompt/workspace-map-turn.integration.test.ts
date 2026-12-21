@@ -38,7 +38,7 @@ const cards = parkedCards(memoryFleet().conversations);
 // sent once per conversation, honoured on every runtime, and built against the run's actual tree, not the shared
 // checkout.
 
-jest.mock("../providers/harness-credentials.js", () => ({
+jest.doMock("../providers/harness-credentials.js", () => ({
     resolveHarnessCredentials: async () => ({ ok: true, credentials: { oauthToken: "***", account: "acc-1" } }),
 }));
 

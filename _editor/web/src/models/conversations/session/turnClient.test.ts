@@ -41,14 +41,14 @@ const queueRemove = jest.fn<SandboxRpc["agent"]["queueRemove"]>();
 const switchAccount = jest.fn<SandboxRpc["agent"]["switchAccount"]>();
 const queueSchedule = jest.fn<SandboxRpc["agent"]["queueSchedule"]>();
 const queueContinue = jest.fn<SandboxRpc["agent"]["queueContinue"]>();
-jest.mock("../../../client/sandbox/sandboxRpc", () => ({
+jest.doMock("../../../client/sandbox/sandboxRpc", () => ({
     sandboxRpc: fakeSandboxRpc({ agent: { run, attach, stop, resume, queueResume, queueRemove, switchAccount, queueSchedule, queueContinue } }),
 }));
 // Reading a chat again (useChat-sessions.hydrateOnce), and the open chats it is found among, by the client it holds.
 const hydrateOnce = jest.fn();
 const openChats = shallowRef<readonly { readonly turn: unknown }[]>([]);
-jest.mock("../run/useChat-sessions", () => ({ hydrateOnce }));
-jest.mock("../tabs/useChat-tabs", () => ({ conversations: openChats }));
+jest.doMock("../run/useChat-sessions", () => ({ hydrateOnce }));
+jest.doMock("../tabs/useChat-tabs", () => ({ conversations: openChats }));
 
 const { TurnClient } = await import("./turnClient");
 const { TranscriptView } = await import("./transcriptView");

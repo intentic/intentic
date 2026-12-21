@@ -4,7 +4,7 @@ import { ref } from "vue";
 // Pins that the cache is one sandbox's: an answer that left before a switch is not filed under the sandbox switched
 // to, whose next ask fetches afresh. The daemon's address is stood in for; nothing here waits on one resolving.
 
-jest.mock("../../endpoint/useEndpoint", () => ({ useEndpoint: () => ({ daemonBase: ref(`https://box-a.test`) }) }));
+jest.doMock("../../endpoint/useEndpoint", () => ({ useEndpoint: () => ({ daemonBase: ref(`https://box-a.test`) }) }));
 const { lazyByPath } = await import("../lazyByPath");
 
 // A load held open until the test answers it, one answer per ask.

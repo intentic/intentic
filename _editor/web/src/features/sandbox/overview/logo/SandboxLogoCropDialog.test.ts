@@ -9,7 +9,7 @@ import type { CropView, Picture } from "./logoCrop";
 // jsdom has no 2d canvas: the pixels' trim and the encode are stood in for, the geometry between them is the real one.
 const trimmedRect = jest.fn<(picture: Picture) => actual.Rect | undefined>();
 const encodeView = jest.fn<(source: CanvasImageSource, size: actual.Size, view: CropView, frame: number) => string>();
-jest.mock(`./logoCrop`, () => ({ ...actual, trimmedRect, encodeView }));
+jest.doMock(`./logoCrop`, () => ({ ...actual, trimmedRect, encodeView }));
 const { default: SandboxLogoCropDialog } = await import("./SandboxLogoCropDialog.vue");
 
 let app: App | undefined;

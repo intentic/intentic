@@ -8,12 +8,12 @@ import { IconStub } from "@intentic/ui/testing";
 
 const reports = ref<ManifestProblemReport[]>([]);
 const repair = jest.fn<(request: ManifestRepair) => Promise<void>>(async () => undefined);
-jest.mock(`../../extensions/useManifestProblems`, () => ({
+jest.doMock(`../../extensions/useManifestProblems`, () => ({
     useManifestProblems: () => ({ reports, hasProblems: computed(() => reports.value.length > 0), repair }),
 }));
 
 const opened = jest.fn();
-jest.mock(`../../../../models/workspace/files/openFileRef`, () => ({ openWorkspaceRef: (path: string) => opened(path) }));
+jest.doMock(`../../../../models/workspace/files/openFileRef`, () => ({ openWorkspaceRef: (path: string) => opened(path) }));
 
 const { default: SandboxManifestCard } = await import("./SandboxManifestCard.vue");
 const { forgetOperations } = await import("../../../../workbench/operations/operations");

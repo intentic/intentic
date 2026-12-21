@@ -166,7 +166,7 @@ RUN curl -fsSL --retry 5 --retry-all-errors https://get.pnpm.io/install.sh -o /t
 # release dies with SIGILL. -slim is trixie, this image's own release, so the glibc it links against is here.
 # The pin is one of _tools/scripts/tools/tool-pins.mjs's: the tool bump moves it with ci-base's, the platform api's
 # and the catalog's, and the `tool-pins` check refuses a hand edit that moves only some of them.
-COPY --from=oven/bun:1.4.5-slim@sha256:b780593f3e10918cbdaec3d5a08d52224b9198069a65eb47812085c2ec007643 /usr/local/bin/bun /usr/local/bin/bun
+COPY --from=oven/bun:1.5.0-slim@sha256:87bb0c95059d336a4f0eeb75385e4035a6027e7323ac0d91587c2fa83e44123d /usr/local/bin/bun /usr/local/bin/bun
 RUN ln -s bun /usr/local/bin/bunx && bun --version && bunx --version
 # Pin node-gyp and bump it with the Node base so native builds use compatible headers.
 # Every npm install mounts ~/.npm as a BuildKit cache: tarballs survive rebuilds without duplicating package bytes in image layers.

@@ -8,7 +8,7 @@ import { type App, type Component, computed, createApp, h, nextTick } from "vue"
 
 const opened = jest.fn((_conversationId: string, _title?: string) => undefined);
 // Two of the reading's conversations are on the board, under their titles; the rest are named by their ids.
-jest.mock("../../../models/fleet/useAgents", () => ({
+jest.doMock("../../../models/fleet/useAgents", () => ({
     useAgents: () => ({
         agentById: (id: string) =>
             id === `a1`
@@ -18,7 +18,7 @@ jest.mock("../../../models/fleet/useAgents", () => ({
                   : undefined,
     }),
 }));
-jest.mock("../../../models/fleet/useAgents-actions", () => ({ openById: opened }));
+jest.doMock("../../../models/fleet/useAgents-actions", () => ({ openById: opened }));
 
 const { default: SessionMetrics } = await import("./SessionMetrics.vue");
 const { default: SandboxMetricsSummary } = await import("./SandboxMetricsSummary.vue");

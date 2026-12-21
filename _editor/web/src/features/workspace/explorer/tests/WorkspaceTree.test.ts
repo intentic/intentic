@@ -64,14 +64,14 @@ const OK = { ok: true } as const;
 // Snapshotted before the mock replaces the module: a namespace is a live binding, so spreading it afterwards would
 // spread the stand-in. The factory is synchronous, since awaiting in one that replaces a loaded module never returns.
 const realSandboxClient = { ...actualSandboxClient };
-jest.mock("../../../../client/sandbox/sandboxClient", () => {
+jest.doMock("../../../../client/sandbox/sandboxClient", () => {
     return {
         ...realSandboxClient,
         sandboxJson: (path: string): Promise<unknown> => exchange({ path }, OK),
     };
 });
 const realSandboxRpc = { ...actualSandboxRpc };
-jest.mock("../../../../client/sandbox/sandboxRpc", () => {
+jest.doMock("../../../../client/sandbox/sandboxRpc", () => {
     return {
         ...realSandboxRpc,
         sandboxRpc: fakeSandboxRpc({

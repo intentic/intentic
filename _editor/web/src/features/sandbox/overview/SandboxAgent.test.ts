@@ -8,8 +8,8 @@ import { createMemoryHistory, createRouter, type Router } from "vue-router";
 import { IconStub } from "@intentic/ui/testing";
 
 // Settings already loaded and sandbox reachable, so the blocked notice never renders.
-jest.mock(`../../../client/sandbox/useSandbox`, () => ({ useSandbox: () => ({ reachable: ref(true) }) }));
-jest.mock(`../../../models/sandbox/useSandboxSettings`, () => ({
+jest.doMock(`../../../client/sandbox/useSandbox`, () => ({ useSandbox: () => ({ reachable: ref(true) }) }));
+jest.doMock(`../../../models/sandbox/useSandboxSettings`, () => ({
     useSandboxSettings: () => ({
         settings: ref({}),
         loaded: ref({ state: `ready`, data: {} }),
@@ -21,27 +21,27 @@ jest.mock(`../../../models/sandbox/useSandboxSettings`, () => ({
 
 // A mock.module specifier must be a literal string, so the group list cannot be looped over.
 const stub = (name: string) => ({ default: defineComponent({ render: () => h(`section`, { "data-group": name }) }) });
-jest.mock(`../agent-settings/models/AgentModels.vue`, () => stub(`Jobs`));
-jest.mock(`../agent-settings/skills/AgentInstructions.vue`, () => stub(`Instructions`));
-jest.mock(`../agent-settings/skills/AgentSkills.vue`, () => stub(`Skills`));
-jest.mock(`../agent-settings/memory/AgentMemory.vue`, () => stub(`Memory`));
-jest.mock(`../agent-settings/behaviour/AgentChatPages.vue`, () => stub(`Chat pages`));
-jest.mock(`../agent-settings/behaviour/AgentVoice.vue`, () => stub(`Voice`));
-jest.mock(`../agent-settings/behaviour/AgentDocumentSearch.vue`, () => stub(`Document search`));
-jest.mock(`../agent-settings/behaviour/AgentClock.vue`, () => stub(`Clock`));
-jest.mock(`../agent-settings/behaviour/AgentNightHours.vue`, () => stub(`Night hours`));
+jest.doMock(`../agent-settings/models/AgentModels.vue`, () => stub(`Jobs`));
+jest.doMock(`../agent-settings/skills/AgentInstructions.vue`, () => stub(`Instructions`));
+jest.doMock(`../agent-settings/skills/AgentSkills.vue`, () => stub(`Skills`));
+jest.doMock(`../agent-settings/memory/AgentMemory.vue`, () => stub(`Memory`));
+jest.doMock(`../agent-settings/behaviour/AgentChatPages.vue`, () => stub(`Chat pages`));
+jest.doMock(`../agent-settings/behaviour/AgentVoice.vue`, () => stub(`Voice`));
+jest.doMock(`../agent-settings/behaviour/AgentDocumentSearch.vue`, () => stub(`Document search`));
+jest.doMock(`../agent-settings/behaviour/AgentClock.vue`, () => stub(`Clock`));
+jest.doMock(`../agent-settings/behaviour/AgentNightHours.vue`, () => stub(`Night hours`));
 // It reads the guardrails' own route, which this suite does not serve, and is no category's group.
-jest.mock(`../agent-settings/behaviour/AgentProceed.vue`, () => ({ default: defineComponent({ render: () => null }) }));
-jest.mock(`../agent-settings/behaviour/AgentCodeSearch.vue`, () => stub(`Code search`));
-jest.mock(`../agent-settings/behaviour/AgentRepoChecks.vue`, () => stub(`Checks after edits`));
-jest.mock(`../agent-settings/behaviour/AgentCommandOutput.vue`, () => stub(`Command output`));
-jest.mock(`../agent-settings/behaviour/offload/AgentOffload.vue`, () => stub(`Where heavy work runs`));
-jest.mock(`../agent-settings/behaviour/AgentRecovery.vue`, () => stub(`When a turn breaks`));
-jest.mock(`../agent-settings/behaviour/AgentFinishedWork.vue`, () => stub(`Finished work`));
-jest.mock(`../agent-settings/commits/AgentCommitAuthor.vue`, () => stub(`Commit author`));
-jest.mock(`../agent-settings/behaviour/AgentChangelog.vue`, () => stub(`Changelog`));
+jest.doMock(`../agent-settings/behaviour/AgentProceed.vue`, () => ({ default: defineComponent({ render: () => null }) }));
+jest.doMock(`../agent-settings/behaviour/AgentCodeSearch.vue`, () => stub(`Code search`));
+jest.doMock(`../agent-settings/behaviour/AgentRepoChecks.vue`, () => stub(`Checks after edits`));
+jest.doMock(`../agent-settings/behaviour/AgentCommandOutput.vue`, () => stub(`Command output`));
+jest.doMock(`../agent-settings/behaviour/offload/AgentOffload.vue`, () => stub(`Where heavy work runs`));
+jest.doMock(`../agent-settings/behaviour/AgentRecovery.vue`, () => stub(`When a turn breaks`));
+jest.doMock(`../agent-settings/behaviour/AgentFinishedWork.vue`, () => stub(`Finished work`));
+jest.doMock(`../agent-settings/commits/AgentCommitAuthor.vue`, () => stub(`Commit author`));
+jest.doMock(`../agent-settings/behaviour/AgentChangelog.vue`, () => stub(`Changelog`));
 // The Simple side, what the answers decide; it reads the guardrails' route, pinned in its own place.
-jest.mock(`../agent-settings/AgentFromAnswers.vue`, () => stub(`From your answers`));
+jest.doMock(`../agent-settings/AgentFromAnswers.vue`, () => stub(`From your answers`));
 
 // Categories the strip offers; the coverage test walks this array instead of a hand-copied list.
 const EVERY_SECTION = [`jobs`, `instructions`, `tools`, `finishing`];

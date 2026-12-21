@@ -3,9 +3,9 @@ import { ref } from "vue";
 
 // Needs jsdom: the stream router's import chain reaches the app's environment read at module eval.
 
-jest.mock("../../../router", () => ({ router: { push: jest.fn() } }));
-jest.mock("../../../app/analytics", () => ({ track: jest.fn(), replaySessionId: () => undefined, noteTurnCompleted: jest.fn() }));
-jest.mock("../../../client/sandbox/useSandbox", () => {
+jest.doMock("../../../router", () => ({ router: { push: jest.fn() } }));
+jest.doMock("../../../app/analytics", () => ({ track: jest.fn(), replaySessionId: () => undefined, noteTurnCompleted: jest.fn() }));
+jest.doMock("../../../client/sandbox/useSandbox", () => {
     return {
         useSandbox: () => ({ activeSandboxId: ref<string | undefined>(undefined), reachable: ref(false) }),
         sandboxKey: (...parts: unknown[]) => [...parts, `sbx-1`],
@@ -13,7 +13,7 @@ jest.mock("../../../client/sandbox/useSandbox", () => {
 });
 // Every name the app's graph imports from the daemon client, since bun links an ESM import against exactly what
 // this factory returns; only the two below are ever called here.
-jest.mock("../../../client/sandbox/sandboxClient", () => ({
+jest.doMock("../../../client/sandbox/sandboxClient", () => ({
     sandboxJson: jest.fn(),
     sandboxRequest: jest.fn(),
     sandboxBlob: jest.fn(),

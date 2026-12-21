@@ -5,7 +5,7 @@ import { runHostedCanary } from "./hosted-canary.js";
 import { forgetProviderCapacity, noteProviderAtCapacity } from "./hosted-capacity.js";
 import { fakeHostedAppLock, testIngressConfig } from "../../testing.js";
 
-jest.mock(`./hosted-app-lock.js`, () => ({ withHostedAppLock: fakeHostedAppLock }));
+jest.doMock(`./hosted-app-lock.js`, () => ({ withHostedAppLock: fakeHostedAppLock }));
 
 // Catches a lane that's intact but broken: the health sweep only notices a machine going missing, not one that never
 // checks in at all.

@@ -42,21 +42,21 @@ const pureTurn = (services: Services): PureTurn => {
     return turn;
 };
 
-jest.mock("./harness/turn-env.js", () => ({
+jest.doMock("./harness/turn-env.js", () => ({
     ...originalEnvironment,
     turnCliEnv: async (services: Services) => {
         pureTurn(services).operations.push("environment");
         return {};
     },
 }));
-jest.mock("../../workspace/layout/sync-repos.js", () => ({
+jest.doMock("../../workspace/layout/sync-repos.js", () => ({
     ...originalRepoSync,
     syncWorkspaceRepos: async (services: Services) => {
         pureTurn(services).operations.push("repo-sync");
         return [];
     },
 }));
-jest.mock("./turn/turn-plan.js", () => ({
+jest.doMock("./turn/turn-plan.js", () => ({
     ...originalPlanning,
     planTurn: async (services: Services, _input: TurnInput, context: TurnContext) => {
         const turn = pureTurn(services);
@@ -71,9 +71,9 @@ const { streamAgent } = await import("./stream-agent.js");
 afterEach(() => turns.clear());
 afterAll(() => {
     // suites also uses --isolate, but return these exports for a caller running several files in one registry.
-    jest.mock("./harness/turn-env.js", () => originalEnvironment);
-    jest.mock("../../workspace/layout/sync-repos.js", () => originalRepoSync);
-    jest.mock("./turn/turn-plan.js", () => originalPlanning);
+    jest.doMock("./harness/turn-env.js", () => originalEnvironment);
+    jest.doMock("../../workspace/layout/sync-repos.js", () => originalRepoSync);
+    jest.doMock("./turn/turn-plan.js", () => originalPlanning);
 });
 
 const ROOT = "/pure-stream-workspace";

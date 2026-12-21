@@ -11,7 +11,7 @@ import type { ChatDeliverable } from "./deliverables";
 // The conversation's results as the daemon serves them (resultFiles.ts), so a press here is a call to read, not a fetch.
 const read = jest.fn(async (_id: string, _path: string, _at?: string): Promise<Blob> => new Blob([`%PDF`], { type: `application/pdf` }));
 const saved = jest.fn(async (_id: string, _path: string, _at?: string): Promise<void> => undefined);
-jest.mock(`../../../../models/workspace/viewers/resultFiles`, () => ({ readResult: read, saveResult: saved }));
+jest.doMock(`../../../../models/workspace/viewers/resultFiles`, () => ({ readResult: read, saveResult: saved }));
 const { default: ChatTurnDeliverables } = await import(`./ChatTurnDeliverables.vue`);
 const { settleShareLink, shareLinkAsk } = await import(`../../../../models/share-links/shareLinkAsk`);
 

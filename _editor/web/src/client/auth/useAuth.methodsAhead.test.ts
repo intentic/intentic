@@ -8,19 +8,19 @@ import { ref } from "vue";
 
 type ClientAnswer = { data?: unknown; error?: { status?: number; code?: string; message?: string } | null };
 const getSession = jest.fn<() => Promise<ClientAnswer>>();
-jest.mock(`better-auth/client`, () => ({ createAuthClient: () => ({ getSession: () => getSession() }) }));
+jest.doMock(`better-auth/client`, () => ({ createAuthClient: () => ({ getSession: () => getSession() }) }));
 const meGet = jest.fn<(input?: undefined, options?: { context?: { ahead?: boolean } }) => Promise<User | null>>();
-jest.mock(`../../lib/useApi`, () => ({
+jest.doMock(`../../lib/useApi`, () => ({
     apiClient: { me: { get: (input?: undefined, options?: { context?: { ahead?: boolean } }) => meGet(input, options) } },
 }));
-jest.mock(`../session/sandboxSession`, () => ({ useSandboxSession: () => ({ clearSessions: jest.fn(), retireAccountAccess: jest.fn() }) }));
-jest.mock(`./useGoogleIdentity`, () => ({ useGoogleIdentity: () => ({ clearCredential: jest.fn() }) }));
-jest.mock(`../../lib/queryPersistence`, () => ({ clearPersistedQueries: jest.fn(async () => undefined) }));
-jest.mock(`../../app/environments/local`, () => ({ localFace: () => undefined }));
-jest.mock(`../../app/environments/desktop`, () => ({ announceDesktopRoster: jest.fn(), desktopVersion: () => undefined }));
-jest.mock(`../directory/deviceDirectory`, () => ({ forgetAccount: jest.fn() }));
-jest.mock(`../directory/directState`, () => ({ directMode: ref(false) }));
-jest.mock(`@intentic/ui/skeleton-store`, () => ({ clearImprints: jest.fn(async () => undefined) }));
+jest.doMock(`../session/sandboxSession`, () => ({ useSandboxSession: () => ({ clearSessions: jest.fn(), retireAccountAccess: jest.fn() }) }));
+jest.doMock(`./useGoogleIdentity`, () => ({ useGoogleIdentity: () => ({ clearCredential: jest.fn() }) }));
+jest.doMock(`../../lib/queryPersistence`, () => ({ clearPersistedQueries: jest.fn(async () => undefined) }));
+jest.doMock(`../../app/environments/local`, () => ({ localFace: () => undefined }));
+jest.doMock(`../../app/environments/desktop`, () => ({ announceDesktopRoster: jest.fn(), desktopVersion: () => undefined }));
+jest.doMock(`../directory/deviceDirectory`, () => ({ forgetAccount: jest.fn() }));
+jest.doMock(`../directory/directState`, () => ({ directMode: ref(false) }));
+jest.doMock(`@intentic/ui/skeleton-store`, () => ({ clearImprints: jest.fn(async () => undefined) }));
 
 const { useAuth } = await import(`./useAuth`);
 const { accountWaysIn } = await import(`./signInMethods`);

@@ -15,12 +15,12 @@ import type { AttachOutcome } from "../setupAttach";
 // code, deletes a row whose start was refused before reaching a machine, and keeps one a machine already has.
 
 const relays = ref<{ sandboxId: string; devices: Device[] }[]>([]);
-jest.mock(`../../sandbox/live/useDeviceRelays`, () => ({
+jest.doMock(`../../sandbox/live/useDeviceRelays`, () => ({
     useDeviceRelays: () => ({ relays: computed(() => relays.value), looking: ref(false), look: jest.fn(async () => {}) }),
 }));
 const manageDeviceSandbox = jest.fn(async (..._args: unknown[]) => `Set up.`);
-jest.mock(`../../../models/sandbox/devices/useDevices`, () => ({ manageDeviceSandbox }));
-jest.mock(`../../../app/analytics`, () => ({ track: jest.fn() }));
+jest.doMock(`../../../models/sandbox/devices/useDevices`, () => ({ manageDeviceSandbox }));
+jest.doMock(`../../../app/analytics`, () => ({ track: jest.fn() }));
 
 const { ATTACH, COMMAND, HOSTED, nameProblem, pickOf, useAddSandbox } = await import("./useAddSandbox");
 const { HERE } = await import("../flow/useSetupOnMachine");

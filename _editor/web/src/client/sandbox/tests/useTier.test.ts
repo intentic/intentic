@@ -3,7 +3,7 @@ import type { MemberTier } from "@intentic/sandbox-contract/schemas/shared";
 
 // The four affordance flags per tier, as one table: a guest drives its own chats but never reviews, ships or owns.
 const tier = ref<MemberTier | undefined>(`owner`);
-jest.mock(`../useSandbox`, () => ({
+jest.doMock(`../useSandbox`, () => ({
     useSandbox: () => ({ active: computed(() => (tier.value === undefined ? undefined : { tier: tier.value })) }),
 }));
 
@@ -11,7 +11,7 @@ jest.mock(`../useSandbox`, () => ({
 // said by the tier alone.
 const agents = ref<string | undefined>(undefined);
 const lands = ref(false);
-jest.mock(`../useMembers`, () => ({
+jest.doMock(`../useMembers`, () => ({
     selfAgents: () => computed(() => agents.value),
     selfLands: () => computed(() => lands.value),
     selfMember: () => computed(() => undefined),

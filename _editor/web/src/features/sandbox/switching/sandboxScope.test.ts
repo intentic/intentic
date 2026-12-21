@@ -9,18 +9,18 @@ const record = (name: string) => (): void => void calls.push(name);
 
 // What the roster store was asked to keep on the way out, and what the scope still held when it was asked.
 const kept: { readonly sandboxId: string; readonly held: readonly string[] }[] = [];
-jest.mock(`../../../models/fleet/useAgents-registry`, () => ({
+jest.doMock(`../../../models/fleet/useAgents-registry`, () => ({
     loadArchived: record(`loadArchived`),
     saveRoster: (sandboxId: string) => void kept.push({ sandboxId, held: roster.value }),
 }));
-jest.mock(`../../../models/conversations/accounts/useChat-accounts`, () => ({ loadAccountStatus: record(`loadAccountStatus`) }));
+jest.doMock(`../../../models/conversations/accounts/useChat-accounts`, () => ({ loadAccountStatus: record(`loadAccountStatus`) }));
 
 // Stands in for useSandbox so the switch can be exercised without the platform client, sandbox list or a connection.
 const { activeSandboxId, reachable } = await (async () => {
     const { ref } = await import(`vue`);
     return { activeSandboxId: ref<string | undefined>(undefined), reachable: ref(false) };
 })();
-jest.mock(`../../../client/sandbox/useSandbox`, () => ({ useSandbox: () => ({ activeSandboxId, reachable }) }));
+jest.doMock(`../../../client/sandbox/useSandbox`, () => ({ useSandbox: () => ({ activeSandboxId, reachable }) }));
 
 await import("./sandboxScope");
 const { nextTick } = await import("vue");

@@ -1,7 +1,7 @@
 // The facts line's per-kind table sits beside connectionRows.ts rather than in the editor's slot registry
 // (kinds/kindSlots.ts), which imports every pairing dialog and form part: the Sandbox map reads these lines through
 // connectionRows.ts, and must not pull the Connections page's components in with them.
-jest.mock(`../kinds/kindSlots`, () => {
+jest.doMock(`../kinds/kindSlots`, () => {
     throw new Error(`connectionRows.ts must not import the slot registry`);
 });
 

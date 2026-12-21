@@ -28,7 +28,7 @@ const { roster, hydrateOnce, refreshAfterSleep, onScreen } = await (async () => 
 })();
 // Held before the mock replaces the module's binding, which would otherwise answer with the mock itself.
 const { useAgents } = useAgentsOriginal;
-jest.mock("../../../../../models/fleet/useAgents", () => ({
+jest.doMock("../../../../../models/fleet/useAgents", () => ({
     ...useAgentsOriginal,
     // Every card the daemon sends carries its attention block; a row here names only the waits it is about.
     useAgents: () => ({
@@ -39,8 +39,8 @@ jest.mock("../../../../../models/fleet/useAgents", () => ({
         },
     }),
 }));
-jest.mock("../../../../../models/conversations/run/useChat-sessions", () => ({ ...sessionsOriginal, hydrateOnce, refreshAfterSleep }));
-jest.mock("../../../../../workbench/window/onScreen", () => ({ onScreen }));
+jest.doMock("../../../../../models/conversations/run/useChat-sessions", () => ({ ...sessionsOriginal, hydrateOnce, refreshAfterSleep }));
+jest.doMock("../../../../../workbench/window/onScreen", () => ({ onScreen }));
 
 const { startChatQueues } = await import("../../../session/chatQueues");
 const { usePaneAttach } = await import("../paneAttach");

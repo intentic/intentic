@@ -18,7 +18,7 @@ import { movedByPick, servedApart } from "./waitingRouting";
 // what they did until 2026-10-20 under a divider naming the new pick.
 
 const queueReroute = jest.fn<SandboxRpc["agent"]["queueReroute"]>();
-jest.mock("../../../client/sandbox/sandboxRpc", () => ({ sandboxRpc: fakeSandboxRpc({ agent: { queueReroute } }) }));
+jest.doMock("../../../client/sandbox/sandboxRpc", () => ({ sandboxRpc: fakeSandboxRpc({ agent: { queueReroute } }) }));
 
 const { followPick } = await import("./queueCalls");
 const { ComposerSelection } = await import("./composerSelection");

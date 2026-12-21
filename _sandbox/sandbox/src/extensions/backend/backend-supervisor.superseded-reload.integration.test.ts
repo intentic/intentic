@@ -35,11 +35,11 @@ const spawnAs = jest.fn((): FakeHost => {
 });
 let enabled: InstalledExtension[] = [v1];
 
-jest.mock("../../workload/workload-class.js", () => ({ ...workloadOriginal, spawnAs: () => spawnAs() }));
-jest.mock("@intentic/base/fs", () => ({ ...fsOriginal, freePort: async () => 41_000 }));
-jest.mock("../../workload/process-group.js", () => ({ ...processGroupOriginal, killGroup: () => {} }));
-jest.mock("../../capabilities/extension-inventory/installed-extensions.js", () => ({ ...installedOriginal, enabledExtensions: async () => enabled }));
-jest.mock("../listener/listener-state.js", () => ({
+jest.doMock("../../workload/workload-class.js", () => ({ ...workloadOriginal, spawnAs: () => spawnAs() }));
+jest.doMock("@intentic/base/fs", () => ({ ...fsOriginal, freePort: async () => 41_000 }));
+jest.doMock("../../workload/process-group.js", () => ({ ...processGroupOriginal, killGroup: () => {} }));
+jest.doMock("../../capabilities/extension-inventory/installed-extensions.js", () => ({ ...installedOriginal, enabledExtensions: async () => enabled }));
+jest.doMock("../listener/listener-state.js", () => ({
     ...listenerOriginal,
     listenerOwnershipOf: async () => ({ owners: new Map(), refused: new Map() }),
 }));

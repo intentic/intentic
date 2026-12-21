@@ -15,7 +15,7 @@ const sandboxJson = jest.fn((path: string, init?: RequestInit) =>
 const sandboxUpload = jest.fn((path: string, body: Blob, options?: { readonly signal?: AbortSignal; readonly whole?: boolean }) =>
     Promise.resolve(void [path, body, options]),
 );
-jest.mock(`../../../../client/sandbox/sandboxClient`, () => ({
+jest.doMock(`../../../../client/sandbox/sandboxClient`, () => ({
     sandboxJson,
     sandboxUpload,
     sandboxRequest: () => Promise.reject(new Error(`sandboxRequest is not this suite's`)),
@@ -23,7 +23,7 @@ jest.mock(`../../../../client/sandbox/sandboxClient`, () => ({
     sandboxBlob: () => Promise.reject(new Error(`sandboxBlob is not this suite's`)),
 }));
 const install = jest.fn((input: { readonly dirs: readonly string[] }) => Promise.resolve({ queued: [...input.dirs] }));
-jest.mock(`../../../../client/sandbox/sandboxRpc`, () => ({ sandboxRpc: fakeSandboxRpc({ workspace: { install } }) }));
+jest.doMock(`../../../../client/sandbox/sandboxRpc`, () => ({ sandboxRpc: fakeSandboxRpc({ workspace: { install } }) }));
 
 const { setDaemonRoutes } = await import(`../../../../client/sandbox/useDaemonRoutes`);
 const { useUploadQueue } = await import(`./useUploadQueue`);

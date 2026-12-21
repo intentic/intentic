@@ -55,7 +55,7 @@ const procedureOf =
     (name: string) =>
     (input: unknown, options?: CallOptions): never =>
         daemon(name, input, options) as never;
-jest.mock("../../../client/sandbox/sandboxRpc", () => ({
+jest.doMock("../../../client/sandbox/sandboxRpc", () => ({
     sandboxRpc: fakeSandboxRpc({
         agent: {
             run: procedureOf(`agent.run`),
@@ -82,7 +82,7 @@ const wire = (input: unknown): Record<string, unknown> => JSON.parse(JSON.string
 // Stubs useChat-catalog's reload so a model-invalid error doesn't pull in the whole chat store.
 const loadProviderModelsMock = jest.fn(async () => {});
 const loadTrialStatusMock = jest.fn(async () => {});
-jest.mock("../accounts/useChat-catalog", () => ({ loadProviderModels: loadProviderModelsMock, loadTrialStatus: loadTrialStatusMock }));
+jest.doMock("../accounts/useChat-catalog", () => ({ loadProviderModels: loadProviderModelsMock, loadTrialStatus: loadTrialStatusMock }));
 
 // turnDefaults is a module singleton; reseed before each test.
 const seedTurnDefaults = (): void => {

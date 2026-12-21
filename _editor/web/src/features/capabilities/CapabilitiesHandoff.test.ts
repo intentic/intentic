@@ -22,14 +22,14 @@ let entry = `linux`;
 let query: PageRoute[`query`] = {};
 const push = jest.fn();
 const replace = jest.fn();
-jest.mock(`vue-router`, () => ({
+jest.doMock(`vue-router`, () => ({
     ...actualVueRouter,
     useRoute: () => ({ meta: CAPABILITIES_ROUTE, params: { sandbox: BOX, entry }, query }) as never,
     useRouter: () => ({ push, replace }) as never,
 }));
 
 // Both entrys are contributed, not static; a device's permission switches come from the catalog, not the manifest.
-jest.mock(`../../models/extensions/useExtensions`, () => ({
+jest.doMock(`../../models/extensions/useExtensions`, () => ({
     useExtensions: () => ({
         contributionOf: () => undefined,
         extensions: ref([]),
@@ -79,7 +79,7 @@ const add = jest.fn<(input: AddCapabilityInput) => Promise<void>>(async (input) 
         { id: input.id, kind: entry === `linux` ? `device` : `browser`, status: applied, config: input.config, secrets: [] },
     ];
 });
-jest.mock(`../../models/capabilities/useCapabilities`, () => ({
+jest.doMock(`../../models/capabilities/useCapabilities`, () => ({
     useCapabilities: () => ({
         recommendationFor: () => undefined,
         capabilities,
@@ -97,18 +97,18 @@ jest.mock(`../../models/capabilities/useCapabilities`, () => ({
     probeCapability: jest.fn(),
 }));
 // Extension entry's signpost reads the registry cache; nothing here has browsed it.
-jest.mock(`../extensions/useRegistry`, () => ({ useRegistry: () => ({ entries: ref([]) }) }));
-jest.mock(`../../models/terminal/useBackgroundProcesses`, () => ({
+jest.doMock(`../extensions/useRegistry`, () => ({ useRegistry: () => ({ entries: ref([]) }) }));
+jest.doMock(`../../models/terminal/useBackgroundProcesses`, () => ({
     useBackgroundProcesses: () => ({ rows: ref([]), busy: ref(undefined), start: jest.fn(), stop: jest.fn() }),
     viewProcessLogs: jest.fn(),
 }));
 // LiveLinkRows opens as well as lists, so `error` must be present or the render throws.
-jest.mock(`../../models/sandbox/devices/useLiveLinks`, () => ({
+jest.doMock(`../../models/sandbox/devices/useLiveLinks`, () => ({
     importForticlient: jest.fn(),
     useLiveLinks: () => ({ links: ref([]), error: ref(undefined), open: jest.fn(), close: jest.fn() }),
 }));
 // The two dialogs mint real credentials against a daemon; the stubs render only what's open and on what.
-jest.mock(`./connect/hosts/HostConnectDialog.vue`, () => ({
+jest.doMock(`./connect/hosts/HostConnectDialog.vue`, () => ({
     default: defineComponent({
         props: { visible: Boolean, id: String, platform: String, permissions: String },
         render() {
@@ -116,7 +116,7 @@ jest.mock(`./connect/hosts/HostConnectDialog.vue`, () => ({
         },
     }),
 }));
-jest.mock(`./connect/BrowserProfileDialog.vue`, () => ({
+jest.doMock(`./connect/BrowserProfileDialog.vue`, () => ({
     default: defineComponent({
         props: { visible: Boolean, capability: String, label: String, mode: String },
         render() {

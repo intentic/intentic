@@ -45,7 +45,7 @@ const revokeCalls: string[] = [];
 // The one control that starts a turn rather than a command, recorded the same way: pins that it's offered and
 // what it hands the agent.
 const startedTurns: string[] = [];
-jest.mock(`../../../models/fleet/agentActions`, () => ({ startAgent: (prompt?: string) => startedTurns.push(prompt ?? ``) }));
+jest.doMock(`../../../models/fleet/agentActions`, () => ({ startAgent: (prompt?: string) => startedTurns.push(prompt ?? ``) }));
 // Container verbs, recorded the same way: which op left for which machine, and for `reshape`, what the form
 // asked for.
 const verbCalls: { hostId: string; slug: string; op: string; resources?: unknown; shape?: unknown; when?: string; to?: string }[] = [];
@@ -60,7 +60,7 @@ const agentCalls: { hostId: string; op: string }[] = [];
 // What each side answers the flow with; the default is an ordinary update, and a test that wants a refusal replaces it.
 const AGENT_UPDATED = { message: `Upgraded the agent: 1.183.0 → 1.186.0.`, settled: true };
 let agentAnswer: (hostId: string) => Promise<{ message: string | undefined; settled: boolean }> = () => Promise.resolve(AGENT_UPDATED);
-jest.mock(`../../../models/sandbox/devices/useDevices`, () => {
+jest.doMock(`../../../models/sandbox/devices/useDevices`, () => {
     // deviceQuiet is real, so a row's freshness reads the same rule the app uses. Imported statically: a module
     // loaded inside a mock factory deadlocks bun's synchronous link of the graph that named it.
     return {
@@ -123,7 +123,7 @@ jest.mock(`../../../models/sandbox/devices/useDevices`, () => {
 // Reconnecting an unreachable machine mints a credential rather than running anything, so the pairing door is
 // recorded, not opened: which machine this page asked a command for is the whole of what it decides.
 const pairingsAsked: string[] = [];
-jest.mock(`../../../models/sandbox/devices/usePeerConnect`, () => ({
+jest.doMock(`../../../models/sandbox/devices/usePeerConnect`, () => ({
     // The door's own descriptor is real, so the dialog is mounted on the same one the app opens.
     ...usePeerConnectOriginal,
     usePeerConnect: () => ({
@@ -146,7 +146,7 @@ jest.mock(`../../../models/sandbox/devices/usePeerConnect`, () => ({
 // machine and revoking another device's access are maintainer and up at the daemon (its operating gate, `ownerDenied`),
 // so a maintainer who is not the owner is the reader that tells the two flags apart.
 const role = ref<MemberTier>(`owner`);
-jest.mock(`../../../client/sandbox/useTier`, () => ({
+jest.doMock(`../../../client/sandbox/useTier`, () => ({
     useTier: () => ({
         canShip: computed(() => tierAtLeast(role.value, `maintainer`)),
         isOwner: computed(() => role.value === `owner`),
@@ -158,29 +158,29 @@ jest.mock(`../../../client/sandbox/useTier`, () => ({
 const daemon = ref<string | undefined>();
 // The account's sandbox list: what a container's row is named from, matched by the first label of each daemon URL.
 const account = ref<{ name: string; daemonUrl: string | null }[]>([]);
-jest.mock(`../../../client/sandbox/useSandbox`, () => ({
+jest.doMock(`../../../client/sandbox/useSandbox`, () => ({
     useSandbox: () => ({ daemonUrl: daemon, sandboxes: account }),
     sandboxKey: (name: string) => [name],
 }));
 // The release this sandbox knows about; mocked like useDevices since the subject is what a row says, and
 // staleness is part of that.
 const latest = ref<string | undefined>(`1.183.0`);
-jest.mock(`../../../models/sandbox/useSandboxVersion`, () => ({ useSandboxVersion: () => ({ latest }) }));
+jest.doMock(`../../../models/sandbox/useSandboxVersion`, () => ({ useSandboxVersion: () => ({ latest }) }));
 // The owner's per-device switches, so a row can say "Manage sandboxes is off" before a click; mocked since the
 // real hook needs vue-query's injected client.
 const capabilities = ref<{ id: string; kind: string; config: Record<string, string> }[]>([]);
-jest.mock(`../../../models/capabilities/useCapabilities`, () => ({ useCapabilities: () => ({ capabilities }) }));
+jest.doMock(`../../../models/capabilities/useCapabilities`, () => ({ useCapabilities: () => ({ capabilities }) }));
 // ContainerHealthCard needs the active sandbox's boot report, which this file's useSandbox stub omits.
-jest.mock(`./health/ContainerHealthCard.vue`, () => ({ default: defineComponent({ render: () => null }) }));
-jest.mock(`./sync/DesktopSyncCard.vue`, () => ({ default: defineComponent({ render: () => null }) }));
-jest.mock(`../access/ControlTokensSection.vue`, () => ({ default: defineComponent({ render: () => null }) }));
+jest.doMock(`./health/ContainerHealthCard.vue`, () => ({ default: defineComponent({ render: () => null }) }));
+jest.doMock(`./sync/DesktopSyncCard.vue`, () => ({ default: defineComponent({ render: () => null }) }));
+jest.doMock(`../access/ControlTokensSection.vue`, () => ({ default: defineComponent({ render: () => null }) }));
 // A machine's Sound and Camera parts load when pressed, which these never are; a watching session's page is the tab's own,
 // and its models are models/sandbox/camera/, tested there.
-jest.mock(`./camera/WatchingSession.vue`, () => ({ default: defineComponent({ render: () => null }) }));
+jest.doMock(`./camera/WatchingSession.vue`, () => ({ default: defineComponent({ render: () => null }) }));
 // The machine's ports count who is hearing or seeing through it now, read off the sandbox's live watches: streams this
 // bare app has no daemon for, so no one is.
-jest.mock(`../../../models/sandbox/audio/listeningWatch`, () => ({ useListening: () => ref(undefined) }));
-jest.mock(`../../../models/sandbox/camera/watchingWatch`, () => ({ useWatching: () => ref(undefined) }));
+jest.doMock(`../../../models/sandbox/audio/listeningWatch`, () => ({ useListening: () => ref(undefined) }));
+jest.doMock(`../../../models/sandbox/camera/watchingWatch`, () => ({ useWatching: () => ref(undefined) }));
 // Which machine is on screen lives in the URL, so the harness carries a real (reactive) one: the tab reads
 // `?device=`, and its own auto-select writes it back through `replace`.
 const route = reactive<{ query: Record<string, string> }>({ query: {} });
@@ -189,7 +189,7 @@ const navigate = (to: RouteLocationRaw): void => {
     // `?device=` is the only param the tab reads, and it is always a string.
     route.query = Object.fromEntries(Object.entries(asked ?? {}).filter((entry): entry is [string, string] => typeof entry[1] === `string`));
 };
-jest.mock(`vue-router`, () => ({
+jest.doMock(`vue-router`, () => ({
     ...vueRouterOriginal,
     useRoute: () => route as never,
     useRouter: () => ({ push: navigate, replace: navigate }) as never,
@@ -201,7 +201,7 @@ jest.mock(`vue-router`, () => ({
 let derivations = 0;
 // Taken before the mock: the namespace reflects the mock once it is installed, so the wrapper would call itself.
 const realAgentStalled = sandboxContractOriginal.agentStalled;
-jest.mock(`@intentic/sandbox-contract/schemas/devices`, () => ({
+jest.doMock(`@intentic/sandbox-contract/schemas/devices`, () => ({
     ...sandboxContractOriginal,
     agentStalled: ((...args: Parameters<typeof realAgentStalled>) => {
         derivations += 1;
@@ -216,7 +216,7 @@ const runnersList = ref<{ id: string; host?: string; online: boolean; parity?: s
 );
 // How adding a runner goes on the machine, swapped by a test that has to leave one running.
 let createRunnerFlow: (onLine?: (line: string) => void) => Promise<string> = () => Promise.resolve(`made`);
-jest.mock(`../../../models/sandbox/devices/useRunners`, () => ({
+jest.doMock(`../../../models/sandbox/devices/useRunners`, () => ({
     useRunners: () => ({ runners: runnersList, ready: runnersList, isLoading: ref(false), refetch: () => {} }),
     createRunner: (_host: string, _name: string, onLine?: (line: string) => void) => createRunnerFlow(onLine),
     removeRunner: () => Promise.resolve(`removed`),

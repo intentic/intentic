@@ -15,7 +15,7 @@ const readFile = jest.fn(async (input: { readonly repo: string; readonly path: s
     content: input.repo,
 }));
 const settings = jest.fn(async () => SandboxSettingsSchema.parse({}));
-jest.mock(`../sandboxRpc`, () => ({ sandboxRpc: fakeSandboxRpc({ git: { readFile }, settings: { get: settings } }) }));
+jest.doMock(`../sandboxRpc`, () => ({ sandboxRpc: fakeSandboxRpc({ git: { readFile }, settings: { get: settings } }) }));
 
 const { rpcQuery } = await import(`../rpcQuery`);
 

@@ -11,11 +11,11 @@ import { type FailureHost, TurnFailures } from "./turnFailures";
 
 // The sandbox's account list, as a give-up or a clean turn asks it again; late imported by the module under test.
 const refreshAccounts = jest.fn(async () => []);
-jest.mock("../accounts/useChat-accounts", () => ({ refreshAccounts }));
+jest.doMock("../accounts/useChat-accounts", () => ({ refreshAccounts }));
 // The catalog a refused model or trial reads again; late imported by the module under test, recorded here.
 const loadTrialStatus = jest.fn(async () => {});
 const loadProviderModels = jest.fn(async (_provider: AgentProvider) => {});
-jest.mock("../accounts/useChat-catalog", () => ({ loadTrialStatus, loadProviderModels }));
+jest.doMock("../accounts/useChat-catalog", () => ({ loadTrialStatus, loadProviderModels }));
 
 // A failure host whose turn records what the failure asked of it; nothing here writes a transcript line, so that seam
 // names itself if a case reaches for it.

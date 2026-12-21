@@ -4,10 +4,10 @@ import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
 import { createMemoryHistory, createRouter, type RouteLocationNormalized } from "vue-router";
 
 const refresh = jest.fn<() => Promise<{ id: string } | null>>();
-jest.mock(`./useAuth`, () => ({ useAuth: () => ({ refresh }) }));
+jest.doMock(`./useAuth`, () => ({ useAuth: () => ({ refresh }) }));
 // What this device remembers of the account (deviceDirectory.ts): nothing, unless a test says otherwise.
 let remembered: { sandboxes: readonly unknown[] } | undefined;
-jest.mock(`../directory/deviceDirectory`, () => ({ rememberedAccount: () => remembered }));
+jest.doMock(`../directory/deviceDirectory`, () => ({ rememberedAccount: () => remembered }));
 
 const { ENTRY_BUDGET_MS, platformRetry, retryOnEntry } = await import(`./platformRetry`);
 

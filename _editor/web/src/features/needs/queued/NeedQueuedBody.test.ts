@@ -10,10 +10,10 @@ import { createMemoryHistory, createRouter } from "vue-router";
 import type { WalletApprovalDoors } from "../../wallet/walletApproval";
 
 const answer = { mutateAsync: jest.fn(async (_input: { id: string; answer: { kind: string; approvalId?: string } }): Promise<void> => undefined) };
-jest.mock(`../../../models/needs/useNeeds`, () => ({ useNeeds: () => ({ answer }) }));
+jest.doMock(`../../../models/needs/useNeeds`, () => ({ useNeeds: () => ({ answer }) }));
 // The need's answer runs its task, as the operations ledger would, keeping a refusal as the ledger would say it.
 const failures: Error[] = [];
-jest.mock(`../needAnswer`, () => ({
+jest.doMock(`../needAnswer`, () => ({
     useNeedAnswer: () => ({
         busy: ref(false),
         notice: ref(undefined),
@@ -54,11 +54,11 @@ const doors: WalletApprovalDoors = {
     rpId: () => `app.intentic.test`,
 };
 // The call as text, with the grammar it is coloured in: highlighting is the code view's own suite.
-jest.mock(`@intentic/ui`, () => ({
+jest.doMock(`@intentic/ui`, () => ({
     Code: defineComponent({ props: { code: { type: String, required: true }, lang: String }, setup: (props) => () => h(`pre`, { "data-lang": props.lang ?? `plain` }, props.code) }),
     Notice: defineComponent({ setup: () => () => h(`div`) }),
 }));
-jest.mock(`../../../components/ChatDecisionButton.vue`, () => ({
+jest.doMock(`../../../components/ChatDecisionButton.vue`, () => ({
     default: defineComponent({
         props: { disabled: Boolean },
         emits: [`click`],

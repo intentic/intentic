@@ -7,7 +7,7 @@ import { settingUp, startSettingUpRelease } from "../../../models/sandbox/live/s
 import { sandboxSummary } from "../../../testing/sandboxSummary";
 import { type SetupRowHost, useSetupRow } from "./useSetupRow";
 
-jest.mock(`../../../app/analytics`, () => ({ track: jest.fn() }));
+jest.doMock(`../../../app/analytics`, () => ({ track: jest.fn() }));
 
 // Pins the row this visit sets up: created under the next free name once at a time, failing into a notice rather than a
 // throw, a check-in baseline that follows the row, a connection that selects before entering and enters only once the

@@ -9,8 +9,8 @@ import { assertHostedIdentity, HostedProvisionCancelled, reconcileHostedCleanup,
 import { provisionHosted } from "./hosted.js";
 import * as hostedImageOriginal from "./build/hosted-image.js";
 
-jest.mock(`./hosted-app-lock.js`, () => ({ withHostedAppLock: fakeHostedAppLock }));
-jest.mock(`./build/hosted-image.js`, () => ({
+jest.doMock(`./hosted-app-lock.js`, () => ({ withHostedAppLock: fakeHostedAppLock }));
+jest.doMock(`./build/hosted-image.js`, () => ({
     ...hostedImageOriginal,
     resolveHostedImage: async () => `registry.test/sandbox@sha256:abc`,
 }));

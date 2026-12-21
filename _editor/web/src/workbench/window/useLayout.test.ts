@@ -20,7 +20,7 @@ const session = store(`sessionStorage`);
 
 const activeSandboxId = ref<string | undefined>(`sb1`);
 
-jest.mock("../../app/storage/activeSandbox", () => ({ activeSandboxId }));
+jest.doMock("../../app/storage/activeSandbox", () => ({ activeSandboxId }));
 
 const { MIN_CHAT_WIDTH, MIN_PANE_PX, maxChatWidth, roomBesideRail, useLayout } = await import("./useLayout");
 

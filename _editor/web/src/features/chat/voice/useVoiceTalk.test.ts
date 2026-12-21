@@ -9,7 +9,7 @@ import type { CardWords } from "./voiceCards";
 // and answered by what they say next, the mic resting while the voice speaks, and talking over it stopping it when the
 // owner allowed that.
 
-jest.mock(`../../../client/sandbox/streams/wsTicket`, () => ({ socketUrl: async () => undefined }));
+jest.doMock(`../../../client/sandbox/streams/wsTicket`, () => ({ socketUrl: async () => undefined }));
 
 const { useVoiceTalk } = await import(`./useVoiceTalk`);
 

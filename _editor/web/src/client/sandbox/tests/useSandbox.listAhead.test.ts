@@ -7,7 +7,7 @@ import { stubGlobal, mocked } from "@intentic/testing/bun";
 
 stubGlobal(`localStorage`, { getItem: () => null, setItem: () => {}, removeItem: () => {} });
 type ListOptions = { context?: { ahead?: boolean; answeredAs?: (account: string | null) => void } };
-jest.mock("../../../lib/useApi", () => ({ apiClient: { sandbox: { list: jest.fn() } } }));
+jest.doMock("../../../lib/useApi", () => ({ apiClient: { sandbox: { list: jest.fn() } } }));
 const { apiClient } = await import("../../../lib/useApi");
 const listMock = mocked(apiClient.sandbox.list);
 const { queryClient } = await import("../../../lib/queryPersistence");

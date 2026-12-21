@@ -8,7 +8,7 @@ import { openAccountPartition, resetAccountPartitionForTests } from "../../app/s
 
 // The one IndexedDB store idb-keyval writes to, as a map.
 const store = new Map<string, PersistedClient | string>();
-jest.mock(`idb-keyval`, () => ({
+jest.doMock(`idb-keyval`, () => ({
     get: async (key: string) => store.get(key),
     set: async (key: string, value: PersistedClient) => {
         store.set(key, value);

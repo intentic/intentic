@@ -15,10 +15,10 @@ const WORK = `unsloth/Qwen3.8-27B-GGUF/Qwen3.8-27B-UD-Q4_K_M.gguf`;
 const capabilities = ref<CapabilitySummary[]>([]);
 const add = jest.fn(async () => undefined);
 const remove = { mutateAsync: jest.fn(async (_id: string) => undefined) };
-jest.mock(`../../../models/capabilities/useCapabilities`, () => ({ useCapabilities: () => ({ capabilities, add, remove }) }));
+jest.doMock(`../../../models/capabilities/useCapabilities`, () => ({ useCapabilities: () => ({ capabilities, add, remove }) }));
 const deleteLocalModelWeights = jest.fn(async (_model: string) => undefined);
-jest.mock(`./useLocalModelFit`, () => ({ deleteLocalModelWeights }));
-jest.mock(`vue-router`, () => ({ RouterLink: { template: `<a><slot /></a>` } }));
+jest.doMock(`./useLocalModelFit`, () => ({ deleteLocalModelWeights }));
+jest.doMock(`vue-router`, () => ({ RouterLink: { template: `<a><slot /></a>` } }));
 
 const refresh = jest.fn(async () => undefined);
 const { startLocalModelWatch } = await import("./localModelWatch");

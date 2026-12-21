@@ -22,20 +22,20 @@ await startAppI18n();
 // Read inside the mock factories, so a test can set the grant and the plan before mounting.
 const state = { canShip: true, planOffered: true };
 
-jest.mock(`../../models/extensions/usePanels`, () => {
+jest.doMock(`../../models/extensions/usePanels`, () => {
     return { usePanels: () => ({ panels: ref([]), allPanels: ref([]), isLoading: ref(false), loaded: ref({ state: `ready`, data: {}, refreshing: false, refreshError: undefined }) }) };
 });
-jest.mock(`../../models/capabilities/useCapabilities`, () => {
+jest.doMock(`../../models/capabilities/useCapabilities`, () => {
     return { useCapabilities: () => ({ capabilities: ref([]), loaded: ref({ state: `ready`, data: {}, refreshing: false, refreshError: undefined }) }) };
 });
-jest.mock(`../../client/sandbox/useTier`, () => {
+jest.doMock(`../../client/sandbox/useTier`, () => {
     return { useTier: () => ({ canShip: ref(state.canShip), isGuest: ref(false), homeOnly: ref(false) }) };
 });
-jest.mock(`../../models/hosted-plan/useHostedPlan`, () => {
+jest.doMock(`../../models/hosted-plan/useHostedPlan`, () => {
     return { useHostedPlan: () => ({ offered: ref(state.planOffered) }) };
 });
 const requestAddSandbox = jest.fn();
-jest.mock(`../../models/sandbox/addSandbox`, () => ({ useRequestAddSandbox: () => requestAddSandbox }));
+jest.doMock(`../../models/sandbox/addSandbox`, () => ({ useRequestAddSandbox: () => requestAddSandbox }));
 
 // Only used inside handlers (router.push), so one catch-all route covers the whole dependency.
 const catchAll = (): Router => createRouter({ history: createMemoryHistory(), routes: [{ path: `/:all(.*)*`, component: { render: () => null } }] });

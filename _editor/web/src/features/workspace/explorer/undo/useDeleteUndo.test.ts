@@ -7,7 +7,7 @@ import type { DeleteBatch } from "../../../../models/workspace/tree/deleteUndo";
 
 // What the undo asked of the daemon's store, in order.
 const asked: string[] = [];
-jest.mock("../../../../models/workspace/tree/useWorkspaceTree", () => ({
+jest.doMock("../../../../models/workspace/tree/useWorkspaceTree", () => ({
     useWorkspaceTree: () => ({
         run: async (task: () => Promise<void>): Promise<void> => task(),
         restoreDeleted: async (): Promise<{ landed: readonly string[]; gone: number }> => ({ landed: [], gone: 0 }),

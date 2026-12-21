@@ -12,17 +12,17 @@ import { runningTurn } from "../../../../testing/runningTurn";
 
 // What agents.transcript answers, per test; the upload stays on the raw client, which carries bytes.
 const transcript = jest.fn();
-jest.mock("../../../../client/sandbox/sandboxRpc", () => ({ sandboxRpc: fakeSandboxRpc({ agents: { transcript } }) }));
-jest.mock("../../../../client/sandbox/sandboxClient", () => ({
+jest.doMock("../../../../client/sandbox/sandboxRpc", () => ({ sandboxRpc: fakeSandboxRpc({ agents: { transcript } }) }));
+jest.doMock("../../../../client/sandbox/sandboxClient", () => ({
     sandboxRequest: jest.fn(),
     sandboxError: jest.fn(),
     sandboxJson: jest.fn(),
     sandboxUpload: jest.fn(),
 }));
 // Same window.env chain via analytics; the action only fires a milestone event through track.
-jest.mock("../../../../app/analytics", () => ({ track: jest.fn(), replaySessionId: () => undefined, noteTurnCompleted: jest.fn() }));
+jest.doMock("../../../../app/analytics", () => ({ track: jest.fn(), replaySessionId: () => undefined, noteTurnCompleted: jest.fn() }));
 // Same window.env chain via useSandbox; the tab persistence only reads activeSandboxId and reachable.
-jest.mock("../../../../client/sandbox/useSandbox", () => {
+jest.doMock("../../../../client/sandbox/useSandbox", () => {
     const activeSandboxId = ref<string | undefined>(`sb1`);
     const reachable = ref(false);
     return { useSandbox: () => ({ activeSandboxId, reachable }) };
@@ -31,7 +31,7 @@ jest.mock("../../../../client/sandbox/useSandbox", () => {
 // takes from it, and this mock is also the assertion hook that the composed chat is shown.
 // Listed by hand rather than spread over the real module: importing it here would load its graph before the mocks
 // below, which is the one thing this file's seams cannot survive.
-jest.mock("../../../../models/fleet/agentActions", () => ({ revealConversation: jest.fn(), openConversation: jest.fn() }));
+jest.doMock("../../../../models/fleet/agentActions", () => ({ revealConversation: jest.fn(), openConversation: jest.fn() }));
 
 // The node test environment has neither storage; conversations persist their tab snapshot on every change.
 const store = (name: "localStorage" | "sessionStorage"): Map<string, string> => {

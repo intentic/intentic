@@ -13,7 +13,7 @@ const me = ref<string | undefined>(`ada@example.com`);
 
 // The factory is synchronous: a jest.mock factory runs in place, and awaiting inside one that replaces a module
 // already in this file's graph never returns.
-jest.mock("@intentic/ui", () => {
+jest.doMock("@intentic/ui", () => {
     return {
         ui: {
             iconButton: () => ``,
@@ -34,10 +34,10 @@ jest.mock("@intentic/ui", () => {
         useDevice: () => ({ mobile: ref(false) }),
     };
 });
-jest.mock("../../../../models/fleet/agentActions", () => ({ reactToAgent: reacted }));
-jest.mock("../../../../models/fleet/useAgents", () => ({ useAgents: () => ({ refresh, notice: ref(undefined) }) }));
-jest.mock("../../../../models/sandbox/live/fleetAcross", () => ({ refreshAcross: jest.fn() }));
-jest.mock("../../../../client/session/sandboxSession", () => ({ useSandboxSession: () => ({ presentedEmail: me }) }));
+jest.doMock("../../../../models/fleet/agentActions", () => ({ reactToAgent: reacted }));
+jest.doMock("../../../../models/fleet/useAgents", () => ({ useAgents: () => ({ refresh, notice: ref(undefined) }) }));
+jest.doMock("../../../../models/sandbox/live/fleetAcross", () => ({ refreshAcross: jest.fn() }));
+jest.doMock("../../../../client/session/sandboxSession", () => ({ useSandboxSession: () => ({ presentedEmail: me }) }));
 
 const { default: AgentReactions } = await import("./AgentReactions.vue");
 

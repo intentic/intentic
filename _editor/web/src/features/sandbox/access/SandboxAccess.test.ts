@@ -45,7 +45,7 @@ const quiet = (path: unknown) => {
     }
 };
 const sandboxJson = jest.fn(async (...args: unknown[]): Promise<unknown> => quiet(args[0]));
-jest.mock(`../../../client/sandbox/sandboxClient`, () => ({ sandboxJson: (...args: unknown[]) => sandboxJson(...(args as [])) }));
+jest.doMock(`../../../client/sandbox/sandboxClient`, () => ({ sandboxJson: (...args: unknown[]) => sandboxJson(...(args as [])) }));
 // The door inventory's reads (automations, workflows, CI, devices) fail unless a test answers them, so a door counts as
 // unknown by default; runners ride sandboxJson, whose default answer does not parse as a runner list.
 const unread = async (): Promise<never> => {
@@ -89,7 +89,7 @@ const connected = {
         entries: [{ key: `DATABASE_URL`, kind: `env` as const, status: `set` as const, storedAt: `the sandbox`, revealable: true }],
     })),
 };
-jest.mock(`../../../client/sandbox/sandboxRpc`, () => ({
+jest.doMock(`../../../client/sandbox/sandboxRpc`, () => ({
     sandboxRpc: fakeSandboxRpc({
         accessProfiles: { list: async () => ({ profiles: profileList.value }), save: (profile: unknown) => saveProfile(profile) },
         services: {
@@ -126,7 +126,7 @@ const create = jest.fn();
 const list = jest.fn(async (): Promise<{ members: unknown[] }> => ({ members: [] }));
 const setTier = jest.fn();
 const resend = jest.fn();
-jest.mock(`../../../lib/useApi`, () => ({
+jest.doMock(`../../../lib/useApi`, () => ({
     apiClient: {
         invite: {
             list: () => list(),
@@ -137,9 +137,9 @@ jest.mock(`../../../lib/useApi`, () => ({
     },
 }));
 
-jest.mock(`../../../client/auth/useAuth`, () => ({ useAuth: () => ({ user: ref({ email: `owner@example.com` }) }) }));
+jest.doMock(`../../../client/auth/useAuth`, () => ({ useAuth: () => ({ user: ref({ email: `owner@example.com` }) }) }));
 const role = ref<MemberTier>(`owner`);
-jest.mock(`../../../client/sandbox/useSandbox`, () => ({
+jest.doMock(`../../../client/sandbox/useSandbox`, () => ({
     useSandbox: () => ({
         active: computed(() => ({ name: `radarsu-mig`, tier: role.value })),
         activeSandboxId: ref(`s1`),
@@ -150,7 +150,7 @@ jest.mock(`../../../client/sandbox/useSandbox`, () => ({
 }));
 // One role, started in the support folder: which folders hand it over is read off where it starts, never picked.
 const roles = ref([{ id: `support`, label: `Support`, capabilities: [], workspace: { startIn: `support` } }]);
-jest.mock(`../../../models/sandbox/roles/useRoles`, () => ({ useRoles: () => ({ roles, connected: ref([]), isConnected: () => false }) }));
+jest.doMock(`../../../models/sandbox/roles/useRoles`, () => ({ useRoles: () => ({ roles, connected: ref([]), isConnected: () => false }) }));
 // Two stored areas, one folder each: one the role above starts in, one no role starts in — the two answers a fence
 // can give.
 const areas = ref([
@@ -158,7 +158,7 @@ const areas = ref([
     { id: `finance`, label: `Finance`, folders: [`finance`] },
 ]);
 const idle = { mutateAsync: async () => ({ ok: true }), isPending: ref(false) };
-jest.mock(`../../../models/sandbox/access/useAreas`, () => ({
+jest.doMock(`../../../models/sandbox/access/useAreas`, () => ({
     useAreas: () => ({
         areas,
         labelOf: (id: string) => areas.value.find((area) => area.id === id)?.label ?? id,
@@ -167,10 +167,10 @@ jest.mock(`../../../models/sandbox/access/useAreas`, () => ({
         remove: idle,
     }),
 }));
-jest.mock(`../../../workbench/presence/usePresence`, () => ({ presenceOthers: [], presenceActivity: () => `` }));
+jest.doMock(`../../../workbench/presence/usePresence`, () => ({ presenceOthers: [], presenceActivity: () => `` }));
 // Session module touches GIS/localStorage at eval; needs only its expiry. Fixed date avoids timezone drift.
 const sessionExpiresAt = ref<number | undefined>(Date.parse(`2026-09-24T12:00:00.000Z`));
-jest.mock(`../../../client/session/sandboxSession`, () => ({ useSandboxSession: () => ({ sessionExpiresAt }) }));
+jest.doMock(`../../../client/session/sandboxSession`, () => ({ useSandboxSession: () => ({ sessionExpiresAt }) }));
 // What conversations were allowed inside their access: none unless a test lists one. Its take-back is a vue-query
 // mutation, and this page mounts without a query client.
 const standing = ref<readonly StandingConversation[]>([]);
@@ -178,19 +178,22 @@ const standing = ref<readonly StandingConversation[]>([]);
 const ownerWide = ref<readonly OwnerGrant[]>([]);
 const unreadable = ref<readonly OwnerGrantKind[]>([]);
 const takeBackGrant = jest.fn(async (..._args: unknown[]): Promise<void> => undefined);
-jest.mock(`./useStandingGrants`, () => ({
+jest.doMock(`./useStandingGrants`, () => ({
     useStandingGrants: () => ({ conversations: standing, ownerWide, unreadable, error: ref(undefined), revoke: { mutateAsync: (...args: unknown[]) => takeBackGrant(...args) } }),
 }));
 
 // The AI notice reads the sandbox's settings, which no test here is about.
 const quietGroup = { default: { render: () => null } };
-jest.mock(`../ai-literacy/AiLiteracySettings.vue`, () => quietGroup);
+jest.doMock(`../ai-literacy/AiLiteracySettings.vue`, () => quietGroup);
 
 // Most tests here are about a picker Simple keeps folded away, so the page opens on Advanced; the page's own tests switch
 // back and leave it Advanced again.
 storeJson(`intentic:agent-tools-detail`, { "page:access": `advanced` });
 
 const { default: SandboxAccess } = await import("./SandboxAccess.vue");
+// The parts the tests open, loaded ahead: a lazy part's first load (compiling its .vue) outlasts settle()'s ticks once
+// Bun (1.5 on) runs a 0 ms timer at once.
+await Promise.all([import("./parts/AccessPeople.vue"), import("./parts/AccessSignIn.vue")]);
 const { setDaemonRoutes } = await import("../../../client/sandbox/useDaemonRoutes");
 const { forgetOperations } = await import("../../../workbench/operations/operations");
 const { forgetAutosaves } = await import("../../../workbench/autosave/autosave");

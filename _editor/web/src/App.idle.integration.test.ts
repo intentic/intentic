@@ -273,8 +273,9 @@ describe(`the editor left alone`, () => {
     });
 
     it(`boots signed in to the sandbox's board, with its event stream open`, async () => {
-        // As a production build: no dev stylesheet.
+        // As a production build: no dev stylesheet. The app reads import.meta.env, its own object since Bun 1.5.
         process.env[`DEV`] = ``;
+        import.meta.env.DEV = false;
         void import(`./main`);
         for (let minute = 0; minute < BOOT_MS / MINUTE_MS; minute += 1) {
             await advanceTimersByTimeAsync(MINUTE_MS);

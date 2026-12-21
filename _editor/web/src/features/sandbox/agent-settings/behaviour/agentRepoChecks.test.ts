@@ -11,7 +11,7 @@ import { timeAgo } from "@intentic/ui";
 const repos = ref<RepoChecksSummary[] | undefined>([]);
 const adopt = jest.fn();
 
-jest.mock(`../../../../models/sandbox/environment/useRepoChecks`, () => ({
+jest.doMock(`../../../../models/sandbox/environment/useRepoChecks`, () => ({
     useRepoChecks: () => ({
         repos,
         adopt,

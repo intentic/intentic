@@ -12,20 +12,20 @@ const user = ref<{ name: string; image: string | null; email?: string; signInMet
     image: null,
 });
 const updateProfile = jest.fn<(input: { name?: string; image?: string }) => Promise<void>>().mockResolvedValue(undefined);
-jest.mock(`../../client/auth/useAccount`, () => ({
+jest.doMock(`../../client/auth/useAccount`, () => ({
     useAccount: () => ({ user, updateProfile }),
 }));
 
 const fileToSquareDataUrl = jest.fn<(file: File, fit: `cover` | `contain`) => Promise<string>>().mockResolvedValue(`data:image/webp;base64,NEW`);
-jest.mock(`../../lib/imageDataUrl`, () => ({ fileToSquareDataUrl }));
+jest.doMock(`../../lib/imageDataUrl`, () => ({ fileToSquareDataUrl }));
 
 // Plan chip words are pinned in hostedHours.test.ts; mocked here to avoid needing a query client.
 const planBadge = ref<{ label: string; variant: string; detail: string } | undefined>(undefined);
-jest.mock(`../../models/hosted-plan/useHostedPlan`, () => ({ useHostedPlan: () => ({ planBadge }) }));
+jest.doMock(`../../models/hosted-plan/useHostedPlan`, () => ({ useHostedPlan: () => ({ planBadge }) }));
 
 // Linking Google is the platform's sign-in client's, loaded at the press.
 const linkGoogle = jest.fn<(callbackPath?: string) => Promise<void>>().mockResolvedValue(undefined);
-jest.mock(`../../client/auth/useAuth`, () => ({ useAuth: () => ({ linkGoogle }) }));
+jest.doMock(`../../client/auth/useAuth`, () => ({ useAuth: () => ({ linkGoogle }) }));
 
 const { default: SettingsProfile } = await import(`./SettingsProfile.vue`);
 

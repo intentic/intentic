@@ -11,7 +11,7 @@ import type { DeviceOps } from "../runners/deviceOps";
 import type { DeviceRow, MachineRow } from "../../../../models/sandbox/devices/deviceRows";
 import { forgetSyncSetups } from "./syncSetup";
 
-jest.mock(`../../../../client/sandbox/useSandbox`, () => ({
+jest.doMock(`../../../../client/sandbox/useSandbox`, () => ({
     useSandbox: () => ({ active: { value: { name: `work` } }, daemonUrl: { value: `https://sandbox-82789f4106b4.radarsu.com` } }),
 }));
 

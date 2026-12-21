@@ -6,11 +6,11 @@ import { hostedArrival, hostedArrivalPath, hostedEntry, hostedStartRoute } from 
 
 // The session and the account's list, answered per case.
 const resolveUser = jest.fn();
-jest.mock(`./sessionGuard`, () => ({ resolveUser: (to: unknown) => resolveUser(to) }));
+jest.doMock(`./sessionGuard`, () => ({ resolveUser: (to: unknown) => resolveUser(to) }));
 const list = jest.fn<() => Promise<readonly SandboxSummary[]>>();
-jest.mock(`../client/sandbox/useSandbox`, () => ({ useSandbox: () => ({ list }) }));
+jest.doMock(`../client/sandbox/useSandbox`, () => ({ useSandbox: () => ({ list }) }));
 // The screen this window last left a sandbox on, which the guard opens it back onto.
-jest.mock(`../models/sandbox/sandboxScreen`, () => ({ sandboxEntryPath: (sandboxId: string) => `/s/${sandboxId}/chat/c1` }));
+jest.doMock(`../models/sandbox/sandboxScreen`, () => ({ sandboxEntryPath: (sandboxId: string) => `/s/${sandboxId}/chat/c1` }));
 
 // The cloud entry every "Start in your browser" on intentic.dev links to: it opens the reader's own cloud sandbox when
 // they have one, finishes one left unfinished, and otherwise asks Home for a new one on a machine of ours. A returning

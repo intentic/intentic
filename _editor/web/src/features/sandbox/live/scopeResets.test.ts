@@ -11,11 +11,11 @@ import { fakeSandboxRpc } from "../../../testing/sandboxRpcFake";
 // workspace replaced under the same sandbox id (the hello) and a switch to another sandbox (sandboxScope.ts). The
 // sandboxes' own reads answer with nothing; the stores, the hello and the switch are the real ones.
 
-jest.mock("../../../router", () => ({ router: { push: jest.fn() } }));
-jest.mock("../../../app/analytics", () => ({ track: jest.fn(), replaySessionId: () => undefined, noteTurnCompleted: jest.fn() }));
+jest.doMock("../../../router", () => ({ router: { push: jest.fn() } }));
+jest.doMock("../../../app/analytics", () => ({ track: jest.fn(), replaySessionId: () => undefined, noteTurnCompleted: jest.fn() }));
 const reachable = ref(false);
-jest.mock("../../../client/sandbox/useSandbox", () => ({ useSandbox: () => ({ activeSandboxId, reachable, active: ref(undefined) }) }));
-jest.mock("../../../client/sandbox/sandboxRpc", () => ({
+jest.doMock("../../../client/sandbox/useSandbox", () => ({ useSandbox: () => ({ activeSandboxId, reachable, active: ref(undefined) }) }));
+jest.doMock("../../../client/sandbox/sandboxRpc", () => ({
     sandboxRpc: fakeSandboxRpc({
         agents: { list: async () => ({ agents: [], rev: 0, held: [] }), archived: async () => ({ agents: [], rev: 0, held: [] }) },
     }),

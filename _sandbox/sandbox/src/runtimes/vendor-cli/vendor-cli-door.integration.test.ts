@@ -28,7 +28,7 @@ exit 0
 let root = "";
 let script = "";
 
-jest.mock("./vendor-cli.js", () => ({ ...vendorCliOriginal, ensureCli: async () => script }));
+jest.doMock("./vendor-cli.js", () => ({ ...vendorCliOriginal, ensureCli: async () => script }));
 const { cliAccountDoor } = await import("./vendor-cli-door.js");
 const { fileCliStore } = await import("./vendor-cli-store.js");
 

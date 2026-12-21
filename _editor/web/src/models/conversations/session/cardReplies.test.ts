@@ -12,7 +12,7 @@ import { fakeSandboxRpc } from "../../../testing/sandboxRpcFake";
 
 // The daemon's reply route, the only call an answer makes; a test holds it open or refuses it.
 const { replyRoute } = { replyRoute: jest.fn<SandboxRpc["agent"]["reply"]>(async () => ({ ok: true as const })) };
-jest.mock("../../../client/sandbox/sandboxRpc", () => ({ sandboxRpc: fakeSandboxRpc({ agent: { reply: replyRoute } }) }));
+jest.doMock("../../../client/sandbox/sandboxRpc", () => ({ sandboxRpc: fakeSandboxRpc({ agent: { reply: replyRoute } }) }));
 
 const { CardReplies, SKIP_CALL, afterReply, composerAnswer, planFeedback, refusalOf, requestIdOf } = await import("./cardReplies");
 const { TranscriptClock } = await import("../transcript/transcriptClock");

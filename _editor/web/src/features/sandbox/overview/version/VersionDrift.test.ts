@@ -14,7 +14,7 @@ import { IconStub } from "@intentic/ui/testing";
 
 // Sandbox slug the printed restart command names, so it targets this machine's sandbox specifically, and the checkout
 // the dev image was built from, which is the folder the restart runs in.
-jest.mock(`../../../../models/sandbox/environment/useEnvironment`, () => ({
+jest.doMock(`../../../../models/sandbox/environment/useEnvironment`, () => ({
     useEnvironment: () => ({ slug: ref(`sandbox-abc123`), localImage: ref({ base: `intentic-sandbox:dev`, root: `/home/ada/intentic` }) }),
 }));
 
@@ -25,7 +25,7 @@ const severingCalls: string[] = [];
 // The daemon's device list, which the card's fallback reads to find a machine already talking to this sandbox:
 // empty stands for "nothing to offer", where only the command remains.
 const fleet = ref<Device[]>([]);
-jest.mock(`../../../../models/sandbox/devices/useDevices`, () => ({
+jest.doMock(`../../../../models/sandbox/devices/useDevices`, () => ({
     useHostHolding: () => hostId,
     useDevices: () => ({ devices: fleet, readAt: ref(0), error: ref(undefined), isLoading: ref(false), refetch: jest.fn() }),
     runSeveringDeviceCommand: (id: string, command: string) => {

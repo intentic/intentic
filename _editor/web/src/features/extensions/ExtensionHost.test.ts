@@ -18,25 +18,25 @@ const capabilitiesRead = ref<Loaded<unknown>>(READY);
 const activations = shallowRef<unknown[]>([]);
 const replace = jest.fn(async () => undefined);
 
-jest.mock(`vue-router`, () => ({
+jest.doMock(`vue-router`, () => ({
     ...actualVueRouter,
     // SAFETY: ExtensionHost reads only `params` and the frame off the route; nothing else of a resolved location is touched.
     useRoute: () => ({ params: { sandbox: `box`, ext: `deployments`, key: `komodo` }, query: {}, meta: { frame: `inside`, page: `extension` } }) as never,
     // SAFETY: ExtensionHost only calls `replace` on the router.
     useRouter: () => ({ replace }) as never,
 }));
-jest.mock(`../../workbench/views/extensionStatuses`, () => ({ extensionsLoaded: loaded, extensionStatuses: shallowRef([]) }));
-jest.mock(`../../models/extensions/usePanels`, () => ({ usePanels: () => ({ panels: ref([]), loaded: panelsRead }) }));
-jest.mock(`../../models/capabilities/useCapabilities`, () => ({
+jest.doMock(`../../workbench/views/extensionStatuses`, () => ({ extensionsLoaded: loaded, extensionStatuses: shallowRef([]) }));
+jest.doMock(`../../models/extensions/usePanels`, () => ({ usePanels: () => ({ panels: ref([]), loaded: panelsRead }) }));
+jest.doMock(`../../models/capabilities/useCapabilities`, () => ({
     useCapabilities: () => ({ capabilities: ref([]), loaded: capabilitiesRead }),
 }));
-jest.mock(`../../models/extensions/useExtensions`, () => ({ useExtensions: () => ({ extensions: ref([]) }) }));
+jest.doMock(`../../models/extensions/useExtensions`, () => ({ useExtensions: () => ({ extensions: ref([]) }) }));
 // No extension contributes the view unless a test hands one: the page is either still waiting or, once settled, empty.
 // The view ids and the path a view is linked at are read by modules the page imports (the Inbox's area among them), so the
 // mock keeps them as the registry has them.
 const { extensionPath, INBOX_VIEW_ID } = await import("../../workbench/views/registry");
-jest.mock(`../../workbench/views/registry`, () => ({ detectActivations: () => activations.value, registeredViews: () => [], extensionPath, INBOX_VIEW_ID }));
-jest.mock(`../../app/clientDiagnostics`, () => ({ describeError: () => ({ message: ``, fields: {} }), reportClient: () => undefined }));
+jest.doMock(`../../workbench/views/registry`, () => ({ detectActivations: () => activations.value, registeredViews: () => [], extensionPath, INBOX_VIEW_ID }));
+jest.doMock(`../../app/clientDiagnostics`, () => ({ describeError: () => ({ message: ``, fields: {} }), reportClient: () => undefined }));
 
 const { default: ExtensionHost } = await import("./ExtensionHost.vue");
 const { t } = await import("@intentic/ui/i18n");

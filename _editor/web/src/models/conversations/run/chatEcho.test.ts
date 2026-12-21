@@ -7,7 +7,7 @@ import type { Strip, TabFacts } from "../tabs/tabFacts";
 
 // Sandbox id is pinned, since every case here turns on which sandbox a strip is believed to name; useSandbox reaches
 // window.env through useApi, which no node suite has.
-jest.mock("../../../client/sandbox/useSandbox", () => {
+jest.doMock("../../../client/sandbox/useSandbox", () => {
     const activeSandboxId = ref<string | undefined>(`sb1`);
     return { useSandbox: () => ({ activeSandboxId, reachable: ref(false) }) };
 });

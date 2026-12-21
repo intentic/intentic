@@ -14,13 +14,13 @@ const readFile = jest.fn(async (path: string) => files.get(path));
 const saveText = jest.fn(async (path: string, text: string): Promise<void> => {
     files.set(path, text);
 });
-jest.mock(`../../../../models/workspace/tree/useWorkspaceTree`, () => ({
+jest.doMock(`../../../../models/workspace/tree/useWorkspaceTree`, () => ({
     useWorkspaceTree: () => ({ tree, hasSnapshot: computed(() => loaded.value), readFile, saveText }),
 }));
 
 const revealSideView = jest.fn();
-jest.mock(`../../../../workbench/side/sideViews`, () => ({ revealSideView }));
-jest.mock(`../../../../workbench/side/sideTabs`, () => ({ sideDocked: ref(true) }));
+jest.doMock(`../../../../workbench/side/sideViews`, () => ({ revealSideView }));
+jest.doMock(`../../../../workbench/side/sideTabs`, () => ({ sideDocked: ref(true) }));
 
 const { default: AgentMemory } = await import("./AgentMemory.vue");
 const { useMemoryDocument } = await import("./useMemoryDocument");

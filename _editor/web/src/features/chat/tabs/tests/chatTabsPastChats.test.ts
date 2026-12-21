@@ -15,7 +15,7 @@ const STORED = [
 const list = jest.fn(async (_input: ProcedureInput<`sessions.list`>) => ({ sessions: STORED }));
 // Snapshotted before the mock replaces the module: a namespace is a live binding.
 const realSandboxRpc = { ...actualSandboxRpc };
-jest.mock(`../../../../client/sandbox/sandboxRpc`, () => ({ ...realSandboxRpc, sandboxRpc: fakeSandboxRpc({ sessions: { list } }) }));
+jest.doMock(`../../../../client/sandbox/sandboxRpc`, () => ({ ...realSandboxRpc, sandboxRpc: fakeSandboxRpc({ sessions: { list } }) }));
 
 const { default: ChatTabs } = await import("../ChatTabs.vue");
 const { installUi } = await import("@intentic/ui");

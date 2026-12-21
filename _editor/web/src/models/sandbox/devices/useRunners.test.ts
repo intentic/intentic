@@ -5,9 +5,9 @@ import { waitFor } from "@intentic/testing/bun";
 import { effectScope, type EffectScope } from "vue";
 
 const sandboxJson = jest.fn(async (_path: string) => ({ runners: [] }));
-jest.mock(`../../../client/sandbox/sandboxClient`, () => ({ sandboxJson, sandboxError: jest.fn(), sandboxRequest: jest.fn() }));
+jest.doMock(`../../../client/sandbox/sandboxClient`, () => ({ sandboxJson, sandboxError: jest.fn(), sandboxRequest: jest.fn() }));
 // The streaming verbs beside the list are not what this suite is about.
-jest.mock(`./useDevices`, () => ({ manageDeviceSandbox: jest.fn() }));
+jest.doMock(`./useDevices`, () => ({ manageDeviceSandbox: jest.fn() }));
 
 const { useRunners } = await import(`./useRunners`);
 const { signalConnection } = await import(`../../../client/sandbox/useSandbox`);

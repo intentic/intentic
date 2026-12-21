@@ -24,14 +24,14 @@ const plugin = (overrides?: Partial<PushNotificationsPlugin>): PushNotifications
     }) as PushNotificationsPlugin;
 
 const shell = { current: undefined as PushNotificationsPlugin | undefined };
-jest.mock(`../window/capacitor`, () => ({
+jest.doMock(`../window/capacitor`, () => ({
     inNativeShell: () => shell.current !== undefined,
     pushPlugin: () => shell.current,
 }));
 
 const register = jest.fn();
 const unregister = jest.fn();
-jest.mock(`../../lib/useApi`, () => ({ apiClient: { push: { register, unregister } } }));
+jest.doMock(`../../lib/useApi`, () => ({ apiClient: { push: { register, unregister } } }));
 
 const storage = new Map<string, string>();
 

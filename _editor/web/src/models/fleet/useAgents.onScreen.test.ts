@@ -3,8 +3,8 @@ import { resetSandboxScope } from "@intentic/extension-api";
 import { fakeSandboxRpc } from "../../testing/sandboxRpcFake";
 
 // Same edges useAgents.test.ts cuts: importing the fleet store pulls in useChat and the app shell behind it.
-jest.mock("../../app/analytics", () => ({ track: jest.fn(), replaySessionId: () => undefined, noteTurnCompleted: jest.fn() }));
-jest.mock("../../client/sandbox/useSandbox", () => {
+jest.doMock("../../app/analytics", () => ({ track: jest.fn(), replaySessionId: () => undefined, noteTurnCompleted: jest.fn() }));
+jest.doMock("../../client/sandbox/useSandbox", () => {
     return {
         useSandbox: () => ({ activeSandboxId: ref<string | undefined>(undefined), reachable: ref(false) }),
         sandboxKey: (...parts: unknown[]) => [...parts, `sbx-1`],
@@ -12,8 +12,8 @@ jest.mock("../../client/sandbox/useSandbox", () => {
 });
 // The read marker, the one daemon write this gate decides.
 const seen = jest.fn();
-jest.mock("../../client/sandbox/sandboxRpc", () => ({ sandboxRpc: fakeSandboxRpc({ agents: { seen } }) }));
-jest.mock("../../client/sandbox/sandboxClient", () => ({ sandboxJson: jest.fn(), sandboxRequest: jest.fn() }));
+jest.doMock("../../client/sandbox/sandboxRpc", () => ({ sandboxRpc: fakeSandboxRpc({ agents: { seen } }) }));
+jest.doMock("../../client/sandbox/sandboxClient", () => ({ sandboxJson: jest.fn(), sandboxRequest: jest.fn() }));
 
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
 import { nextTick, ref } from "vue";

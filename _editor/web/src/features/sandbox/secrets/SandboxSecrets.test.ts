@@ -16,7 +16,7 @@ import { fakeSandboxRpc } from "../../../testing/sandboxRpcFake";
 // Import chain touches window.matchMedia (@intentic/ui useDevice) and window.env (environment.ts) at import time.
 
 const inventory = ref<SecretInventoryEntry[]>([]);
-jest.mock(`../../../models/capabilities/useSecrets`, () => ({
+jest.doMock(`../../../models/capabilities/useSecrets`, () => ({
     useSecretInventory: () => ({
         inventory,
         loaded: computed(() => ({ state: `ready`, data: { entries: inventory.value }, refreshing: false, refreshError: undefined })),
@@ -45,11 +45,11 @@ jest.mock(`../../../models/capabilities/useSecrets`, () => ({
 // secret, and each open row's own, read as their answers.
 const guardrails = guardrailsFake();
 guardrails.canSet.value = false;
-jest.mock(`../../../models/sandbox/guardrails/useGuardrails`, () => ({ useGuardrails: () => guardrails.model() }));
+jest.doMock(`../../../models/sandbox/guardrails/useGuardrails`, () => ({ useGuardrails: () => guardrails.model() }));
 
 // No keyring anywhere unless a case gives the sandbox some: the view most sandboxes have.
 const keyrings = ref<SandboxKeyring[]>([]);
-jest.mock(`../../capabilities/connect/secrets/useKeyrings`, () => ({
+jest.doMock(`../../capabilities/connect/secrets/useKeyrings`, () => ({
     useKeyrings: () => ({
         keyrings,
         online: computed(() => keyrings.value.filter((keyring) => keyring.online)),
@@ -60,23 +60,23 @@ jest.mock(`../../capabilities/connect/secrets/useKeyrings`, () => ({
 
 // No agent waits on a credential unless a case says so.
 const needs = ref<SandboxNeed[]>([]);
-jest.mock(`./useWants`, () => ({ useWants: () => ({ needs }) }));
+jest.doMock(`./useWants`, () => ({ useWants: () => ({ needs }) }));
 
 const capabilities = ref<CapabilitySummary[]>([]);
-jest.mock(`../../../models/capabilities/useCapabilities`, () => ({
+jest.doMock(`../../../models/capabilities/useCapabilities`, () => ({
     useCapabilities: () => ({ capabilities }),
     useCapabilitySecret: () => ({ mutateAsync: jest.fn() }),
 }));
 
 const extensions = ref<ExtensionSummary[]>([]);
-jest.mock(`../../../models/extensions/useExtensions`, () => ({ useExtensions: () => ({ enabled: extensions }) }));
+jest.doMock(`../../../models/extensions/useExtensions`, () => ({ useExtensions: () => ({ enabled: extensions }) }));
 
 // Reached only by generating a value, which nothing here presses: faked because the client has no environment here.
-jest.mock(`../../../client/sandbox/sandboxRpc`, () => ({ sandboxRpc: fakeSandboxRpc() }));
+jest.doMock(`../../../client/sandbox/sandboxRpc`, () => ({ sandboxRpc: fakeSandboxRpc() }));
 
 // The two "Manage..." controls are links now, so the mock carries a stand-in for them. No `?add=` on the address: the
 // page arrives with the add row folded, as from the rail.
-jest.mock(`vue-router`, () => ({
+jest.doMock(`vue-router`, () => ({
     ...vueRouterOriginal,
     useRouter: () => ({ push: jest.fn() }) as never,
     useRoute: () => ({ query: {} }) as never,

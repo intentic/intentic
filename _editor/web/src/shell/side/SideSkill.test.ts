@@ -8,14 +8,14 @@ const keepTab = jest.fn();
 const closeTabs = jest.fn();
 const revealSideView = jest.fn();
 
-jest.mock(`../../workbench/side/sideTabs`, () => ({
+jest.doMock(`../../workbench/side/sideTabs`, () => ({
     keepTab,
     closeTabs,
     sideTabId: (view: string, input: Record<string, string>) => `${view}:${input[`skill`]}`,
 }));
-jest.mock(`../../workbench/side/sideViews`, () => ({ revealSideView }));
+jest.doMock(`../../workbench/side/sideViews`, () => ({ revealSideView }));
 // The page itself is SkillPage's own test; this stands in for it with one button per thing it reports.
-jest.mock(`../../features/sandbox/agent-settings/skills/SkillPage.vue`, () => ({
+jest.doMock(`../../features/sandbox/agent-settings/skills/SkillPage.vue`, () => ({
     default: defineComponent({
         emits: [`edited`, `open-file`, `gone`],
         setup: (_, { emit }) => () =>

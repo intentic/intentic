@@ -24,7 +24,7 @@ const daemon = { calls: [] as { procedure: ProcedureName; input: unknown }[] };
 // Snapshotted before the mock replaces the module: a namespace is a live binding, so spreading it afterwards would
 // spread the stand-in.
 const realSandboxRpc = { ...actualSandboxRpc };
-jest.mock("../../../../client/sandbox/sandboxRpc", () => {
+jest.doMock("../../../../client/sandbox/sandboxRpc", () => {
     return {
         ...realSandboxRpc,
         sandboxRpc: fakeSandboxRpc({
@@ -41,7 +41,7 @@ jest.mock("../../../../client/sandbox/sandboxRpc", () => {
 // Signed-in member's tier, switched per test; mocked directly since the subject is what the explorer does with it.
 // The tier that writes is `writer`, below the operating one: a collaborator is read-only in the tree.
 const role = { canWrite: false };
-jest.mock("../../../../client/sandbox/useTier", () => {
+jest.doMock("../../../../client/sandbox/useTier", () => {
     return {
         useTier: () => ({
             tier: computed(() => (role.canWrite ? `writer` : `collaborator`)),
@@ -55,7 +55,7 @@ jest.mock("../../../../client/sandbox/useTier", () => {
 
 // The person's own access answer: a writer edits everything they see here, anyone else nothing.
 const realMembers = { ...(await import("../../../../client/sandbox/useMembers")) };
-jest.mock("../../../../client/sandbox/useMembers", () => ({
+jest.doMock("../../../../client/sandbox/useMembers", () => ({
     ...realMembers,
     selfMember: () =>
         computed(() => (role.canWrite ? { tier: `writer`, agents: `off`, edit: `all` } : { tier: `collaborator`, agents: `run`, edit: `none` })),

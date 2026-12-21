@@ -16,7 +16,7 @@ const authState = {
     // What each ask for a credential said about who is waiting, and which box it was for.
     asked: [] as { base: string; background: boolean | undefined }[],
 };
-jest.mock("../../session/sandboxSession", () => ({
+jest.doMock("../../session/sandboxSession", () => ({
     useSandboxSession: () => ({
         // A bearer names which credential it is, so a 401 can be attributed without re-reading storage.
         getSessionToken: async (target: { base: string }, options?: { background?: boolean }) => {
@@ -39,7 +39,7 @@ const sandbox = {
     daemonUrl: ref<string | undefined>(`https://daemon.test`),
     sandboxes: ref([{ id: `s2`, daemonUrl: `https://other.test`, token: `other-connect`, tier: `collaborator`, hosted: null }]),
 };
-jest.mock("../useSandbox", () => ({ useSandbox: () => sandbox }));
+jest.doMock("../useSandbox", () => ({ useSandbox: () => sandbox }));
 
 const { sandboxRpc, gatedSandboxRpc, daemonErrorMessage, daemonErrorStatus } = await import("../sandboxRpc");
 const { SandboxUnaddressedError } = await import("../sandboxAuthFetch");

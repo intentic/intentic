@@ -31,7 +31,7 @@ const save = jest.fn<(role: RoleWrite) => Promise<unknown>>().mockImplementation
 });
 const remove = jest.fn<(id: string) => Promise<unknown>>().mockResolvedValue({ ok: true });
 
-jest.mock(`../../../models/sandbox/roles/useRoles`, () => ({
+jest.doMock(`../../../models/sandbox/roles/useRoles`, () => ({
     useRoles: () => ({
         roles,
         connected,
@@ -45,14 +45,14 @@ jest.mock(`../../../models/sandbox/roles/useRoles`, () => ({
 }));
 
 const accounts = ref<BrowserAccount[]>([]);
-jest.mock(`../../extensions/useBrowserAccounts`, () => ({
+jest.doMock(`../../extensions/useBrowserAccounts`, () => ({
     useBrowserAccounts: () => ({ accounts, accountOf: (id: string) => accounts.value.find((entry) => entry.id === id) }),
 }));
 
 
 // Stubbed separately from the query mock below, which answers everything with a workspace tree; this suite is about the
 // role, so the kit answers empty.
-jest.mock(`./useRoleKit`, () => {
+jest.doMock(`./useRoleKit`, () => {
     const idle = { mutateAsync: jest.fn().mockResolvedValue({ ok: true }), isPending: shallow(false) };
     return {
         useRoleKit: () => ({
@@ -72,12 +72,12 @@ jest.mock(`./useRoleKit`, () => {
 const tree = ref<WorkspaceTreeEntry[]>([]);
 const nestedRepos = ref<string[]>([]);
 // <FolderPicker>'s lazy listing, the one daemon call the page itself makes.
-jest.mock(`../../../client/sandbox/sandboxRpc`, () => ({
+jest.doMock(`../../../client/sandbox/sandboxRpc`, () => ({
     sandboxRpc: fakeSandboxRpc({ workspace: { children: jest.fn(async () => ({ entries: [], hidden: 0 })) } }),
 }));
 // Every name the graph imports from the raw client, since bun links an ESM import against exactly what this factory
 // returns; nothing here calls it.
-jest.mock(`../../../client/sandbox/sandboxClient`, () => ({
+jest.doMock(`../../../client/sandbox/sandboxClient`, () => ({
     sandboxJson: jest.fn(),
     sandboxRequest: jest.fn(),
     sandboxError: jest.fn(async () => new Error(`unused`)),
@@ -86,8 +86,8 @@ jest.mock(`../../../client/sandbox/sandboxClient`, () => ({
 // held as them. Holds the `docs` folder of the tree below, so a role starting there is one this area hands over.
 const areas = ref([{ id: `handbook`, label: `Handbook`, folders: [`docs`] }]);
 const saveArea = jest.fn(async (_area: unknown) => ({ ok: true }));
-jest.mock(`../../../models/sandbox/access/useAreas`, () => ({ useAreas: () => ({ areas, save: { mutateAsync: saveArea, isPending: ref(false) } }) }));
-jest.mock(`../../../client/sandbox/useSandboxQuery`, () => {
+jest.doMock(`../../../models/sandbox/access/useAreas`, () => ({ useAreas: () => ({ areas, save: { mutateAsync: saveArea, isPending: ref(false) } }) }));
+jest.doMock(`../../../client/sandbox/useSandboxQuery`, () => {
     const answer = computed(() => ({ root: WORKSPACE_ROOT, tree: tree.value, hidden: 0, repos: nestedRepos.value }));
     return {
         useSandboxQuery: () => ({
@@ -104,11 +104,11 @@ const saveProfile = jest.fn<(profile: AccessProfile) => Promise<unknown>>().mock
     profiles.value = profiles.value.map((entry) => (entry.id === profile.id ? { ...profile, origin: entry.origin } : entry));
     return { ok: true, holders: [] };
 });
-jest.mock(`../../../models/sandbox/access/useAccessProfiles`, () => ({
+jest.doMock(`../../../models/sandbox/access/useAccessProfiles`, () => ({
     useAccessProfiles: () => ({ available: computed(() => true), profiles, save: { mutateAsync: saveProfile, isPending: ref(false) } }),
 }));
 const peopleRight = ref(true);
-jest.mock(`../../../client/sandbox/access/useAccess`, () => ({ useAccess: () => ({ holds: () => peopleRight.value, tier: computed(() => `owner`) }) }));
+jest.doMock(`../../../client/sandbox/access/useAccess`, () => ({ useAccess: () => ({ holds: () => peopleRight.value, tier: computed(() => `owner`) }) }));
 
 const { default: SandboxRoles } = await import("./SandboxRoles.vue");
 const { forgetAutosaves } = await import("../../../workbench/autosave/autosave");

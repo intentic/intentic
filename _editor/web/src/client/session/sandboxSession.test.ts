@@ -34,9 +34,9 @@ const state = {
 };
 
 // The passkey ceremonies are the gate's; here only the offer the sign-in moment asks for is answered.
-jest.mock("./passkeySignIn", () => ({ passkeyOffered: async () => state.passkeyOffered }));
+jest.doMock("./passkeySignIn", () => ({ passkeyOffered: async () => state.passkeyOffered }));
 
-jest.mock("../auth/useGoogleIdentity", () => ({
+jest.doMock("../auth/useGoogleIdentity", () => ({
     useGoogleIdentity: () => ({
         getIdToken: async (options?: { interactive?: boolean }) => {
             // interactive:false is a caller with no standing to interrupt: silence or nothing, never a prompt to count.
@@ -62,18 +62,18 @@ jest.mock("../auth/useGoogleIdentity", () => ({
 }));
 // Stubs the reachability check at the seam rather than a real /health response; endpoint.ts tests that check
 // itself, and target resolution underneath is otherwise real.
-jest.mock("../endpoint/endpoint", () => ({
+jest.doMock("../endpoint/endpoint", () => ({
     ...endpointOriginal,
     healthAnswers: async () => state.daemonAnswers,
     sandboxIdOf: async () => `sb-1`,
 }));
 // The platform's half of the email road (and the owner ticket's): what it mints is whatever a test says.
 const identityAssertion = jest.fn<(input: { sandboxId: string }) => Promise<{ assertion: string; expiresAt: string }>>();
-jest.mock("../../lib/useApi", () => ({
+jest.doMock("../../lib/useApi", () => ({
     apiClient: { sandbox: { identityAssertion: (input: { sandboxId: string }) => identityAssertion(input), ownerTicket: jest.fn() } },
 }));
 // A real ref, not a getter, since the module watches the active sandbox to settle a parked mint on a switch.
-jest.mock("../sandbox/useSandbox", () => {
+jest.doMock("../sandbox/useSandbox", () => {
     const activeSandboxId = ref(state.sandboxId);
     state.select = (id) => {
         activeSandboxId.value = id;

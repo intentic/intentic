@@ -13,17 +13,17 @@ stubGlobal(`localStorage`, {
     setItem: (key: string, value: string) => store.set(key, value),
     removeItem: (key: string) => store.delete(key),
 });
-jest.mock("../../client/sandbox/sandboxRpc", () => ({ sandboxRpc: fakeSandboxRpc() }));
+jest.doMock("../../client/sandbox/sandboxRpc", () => ({ sandboxRpc: fakeSandboxRpc() }));
 // Every remembered key is filed under the sandbox it belongs to; the ids below are this test's sandbox.
-jest.mock("../../app/storage/activeSandbox", () => ({
+jest.doMock("../../app/storage/activeSandbox", () => ({
     ACTIVE_KEY: `intentic.activeSandboxId`,
     activeSandboxId: ref(`sbx-1`),
     sandboxKey: (...parts: unknown[]) => [...parts, `sbx-1`],
 }));
-jest.mock("../../client/sandbox/useSandbox", () => ({
+jest.doMock("../../client/sandbox/useSandbox", () => ({
     useSandbox: () => ({ reachable: ref(true), activeSandboxId: ref(`sbx-1`) }),
 }));
-jest.mock("./terminalSession", () => ({
+jest.doMock("./terminalSession", () => ({
     createTerminalSession: (name: string) => ({ kind: `terminal`, name }),
     mountTerminalSession: jest.fn(),
     parkTerminalSession: jest.fn(),

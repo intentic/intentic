@@ -7,7 +7,7 @@ const roster = { jobs: undefined as AgentJob[] | undefined };
 const opened = jest.fn((_session: string) => undefined);
 
 // The overlay's placement is the kit's own suite; here only whether its contents are drawn.
-jest.mock("@intentic/ui", async () => {
+jest.doMock("@intentic/ui", async () => {
     const vue = await import("vue");
     // The kit's real formatters, from the subpath this mock does not replace: the rows word their times through them.
     const { formatElapsed } = await import("@intentic/ui/format");
@@ -25,10 +25,10 @@ jest.mock("@intentic/ui", async () => {
         ui: { iconButton: (extra: string) => extra },
     };
 });
-jest.mock("../../../../models/fleet/useAgents", () => ({ useAgents: () => ({ agentById: () => ({ jobs: roster.jobs }) }) }));
-jest.mock("../../../../models/conversations/panel/useChat-view", () => ({ usePaneView: () => ({ conversation: shallowRef({ conversationId: `agent-1` }) }) }));
+jest.doMock("../../../../models/fleet/useAgents", () => ({ useAgents: () => ({ agentById: () => ({ jobs: roster.jobs }) }) }));
+jest.doMock("../../../../models/conversations/panel/useChat-view", () => ({ usePaneView: () => ({ conversation: shallowRef({ conversationId: `agent-1` }) }) }));
 // The pane's Watch, which turns a runner conversation's session into its runner tab (paneSurface.ts).
-jest.mock("../../../../models/conversations/tools/chatToolSurface", () => ({ useChatSurface: () => ({ watchTerminal: opened }) }));
+jest.doMock("../../../../models/conversations/tools/chatToolSurface", () => ({ useChatSurface: () => ({ watchTerminal: opened }) }));
 
 const { default: ChatJobsReadout } = await import("./ChatJobsReadout.vue");
 

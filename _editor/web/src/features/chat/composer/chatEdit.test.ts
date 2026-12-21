@@ -25,7 +25,7 @@ import * as useWorkflowRunsOriginal from "../../../models/fleet/useWorkflowRuns"
     globalThis.Element.prototype.scrollIntoView = function scrollIntoView(): void {};
 })();
 
-jest.mock(`../../../models/fleet/useAgents`, () => {
+jest.doMock(`../../../models/fleet/useAgents`, () => {
     return {
         useAgents: () => ({
             fleet: computed(() => []),
@@ -37,12 +37,12 @@ jest.mock(`../../../models/fleet/useAgents`, () => {
         }),
     };
 });
-jest.mock(`../../../models/fleet/useWorkflowRuns`, () => ({
+jest.doMock(`../../../models/fleet/useWorkflowRuns`, () => ({
     ...useWorkflowRunsOriginal,
     useWorkflowRuns: () => ({ runs: ref([]), designs: ref([]), start: () => undefined, stop: () => undefined }),
 }));
 // Import-time globals a mounted chat surface needs.
-jest.mock(`../../../client/sandbox/useSandbox`, () => {
+jest.doMock(`../../../client/sandbox/useSandbox`, () => {
     const activeSandboxId = ref<string | undefined>(`sandbox-1`);
     const sandboxes = ref([{ id: `sandbox-1`, name: `test` }]);
     return {

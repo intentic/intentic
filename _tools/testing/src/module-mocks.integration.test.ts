@@ -15,12 +15,12 @@ writeFileSync(join(dir, "analytics.ts"), "export const track = (): string => 're
 writeFileSync(join(dir, "diagnostics.ts"), "import { replaySessionId, track } from './analytics';\nexport const send = (): string => track();\nexport const session = (): string => replaySessionId();\n");
 
 test("an export the factory left out links, and throws by name only when called", async () => {
-    jest.mock(join(dir, "analytics.ts"), () => ({ track: () => "mocked" }));
+    jest.doMock(join(dir, "analytics.ts"), () => ({ track: () => "mocked" }));
     const diagnostics = await import(join(dir, "diagnostics.ts"));
     expect(diagnostics.send()).toBe("mocked");
     expect(() => diagnostics.session()).toThrow(`replaySessionId from "${join(dir, "analytics.ts")}" was called, and the jest.mock of it in this file does not provide it`);
 });
 
 test("a mock of a path that names no module fails where it is declared", () => {
-    expect(() => jest.mock("./moved-away-long-ago", () => ({}))).toThrow(/jest\.mock\("\.\/moved-away-long-ago"\) in .*module-mocks\.integration\.test\.ts names no module from there/);
+    expect(() => jest.doMock("./moved-away-long-ago", () => ({}))).toThrow(/jest\.mock\("\.\/moved-away-long-ago"\) in .*module-mocks\.integration\.test\.ts names no module from there/);
 });

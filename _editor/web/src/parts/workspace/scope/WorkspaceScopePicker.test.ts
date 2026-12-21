@@ -27,13 +27,13 @@ const copy = (id: string, over: Partial<FleetAgent> = {}): FleetAgent => ({
 });
 
 const fleet = ref<FleetAgent[]>([]);
-jest.mock(`../../../models/fleet/useAgents`, () => ({
+jest.doMock(`../../../models/fleet/useAgents`, () => ({
     useAgents: () => ({ fleet, agentById: (id: string) => fleet.value.find((agent) => agent.id === id) }),
 }));
 
 // Each repository's branches as the list reads them once it opens; none unless a test names some.
 const branches = ref<BranchChoice[]>([]);
-jest.mock(`./useBranchChoices`, () => ({ useBranchChoices: () => ({ choices: branches, loading: ref(false) }) }));
+jest.doMock(`./useBranchChoices`, () => ({ useBranchChoices: () => ({ choices: branches, loading: ref(false) }) }));
 
 const { default: WorkspaceScopePicker } = await import("./WorkspaceScopePicker.vue");
 

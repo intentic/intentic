@@ -20,7 +20,7 @@ const stub = {
     stoppedJobs: new Set<string>(),
 };
 
-jest.mock("../../../models/fleet/useAgents", () => ({
+jest.doMock("../../../models/fleet/useAgents", () => ({
     useAgents: () => ({
         fleet: stub.fleet,
         refresh: async () => undefined,
@@ -39,15 +39,15 @@ jest.mock("../../../models/fleet/useAgents", () => ({
         agentById: (id: string) => stub.agents.get(id),
     }),
 }));
-jest.mock("../../../models/fleet/fleetScope", () => ({ otherFleet: { value: [] } }));
-jest.mock("../../../workbench/notifications/notifications", () => ({
+jest.doMock("../../../models/fleet/fleetScope", () => ({ otherFleet: { value: [] } }));
+jest.doMock("../../../workbench/notifications/notifications", () => ({
     useNotifications: () => ({
         say: (message: string) => stub.said.push(message),
     }),
 }));
-jest.mock("../../../models/sandbox/live/fleetAcross", () => ({ refreshAcross: () => undefined, otherBoxes: { value: [] } }));
-jest.mock("../../../models/fleet/useAgents-registry", () => ({ registry: { value: [] } }));
-jest.mock("../../../models/fleet/agentActions", () => ({
+jest.doMock("../../../models/sandbox/live/fleetAcross", () => ({ refreshAcross: () => undefined, otherBoxes: { value: [] } }));
+jest.doMock("../../../models/fleet/useAgents-registry", () => ({ registry: { value: [] } }));
+jest.doMock("../../../models/fleet/agentActions", () => ({
     askAgentToResolve: jest.fn(() => new Promise((settle) => stub.asks.push(settle))),
     landAgent: jest.fn(() => new Promise((settle) => stub.lands.push(settle))),
     discardAgent: jest.fn(async () => undefined),
@@ -57,8 +57,8 @@ jest.mock("../../../models/fleet/agentActions", () => ({
 }));
 
 // The question before a press on somebody else's card (foreignPress): the real module, over a signed-in reader.
-jest.mock("../../../client/auth/useAuth", () => ({ useAuth: () => ({ user: { value: { email: `me@example.com` } } }) }));
-jest.mock("../../../workbench/presence/usePresence", () => ({ presenceOthers: { value: [] } }));
+jest.doMock("../../../client/auth/useAuth", () => ({ useAuth: () => ({ user: { value: { email: `me@example.com` } } }) }));
+jest.doMock("../../../workbench/presence/usePresence", () => ({ presenceOthers: { value: [] } }));
 
 const { askAgentToResolve, landAgent } = await import("../../../models/fleet/agentActions");
 const { answerForeign, foreignAsk } = await import("../../../models/fleet/presses/foreignPress");

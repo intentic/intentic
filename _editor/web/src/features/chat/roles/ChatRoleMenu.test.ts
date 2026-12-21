@@ -20,13 +20,13 @@ const isGuest = ref(false);
 // and never to a guest, whose tier is below every other (useTier's `canShip`).
 const maintainer = ref(true);
 const canShip = computed(() => maintainer.value && !isGuest.value);
-jest.mock(`../../../client/sandbox/useTier`, () => ({ useTier: () => ({ isGuest, canShip }) }));
+jest.doMock(`../../../client/sandbox/useTier`, () => ({ useTier: () => ({ isGuest, canShip }) }));
 
 // What each card may reach: the access profiles listing it.
 const profiles = ref<AccessProfile[]>([]);
-jest.mock(`../../../models/sandbox/access/useAccessProfiles`, () => ({ useAccessProfiles: () => ({ profiles }) }));
+jest.doMock(`../../../models/sandbox/access/useAccessProfiles`, () => ({ useAccessProfiles: () => ({ profiles }) }));
 
-jest.mock(`../../../models/sandbox/roles/useRoles`, () => ({
+jest.doMock(`../../../models/sandbox/roles/useRoles`, () => ({
     useRoles: () => ({
         roles,
         connected,
@@ -37,7 +37,7 @@ jest.mock(`../../../models/sandbox/roles/useRoles`, () => ({
 }));
 
 // Router stub keeps real hrefs on "manage roles" links; a push spy wouldn't see them at all.
-jest.mock(`vue-router`, () => ({
+jest.doMock(`vue-router`, () => ({
     ...vueRouterOriginal,
     useRouter: () => ({ push: jest.fn() }) as never,
     RouterLink: RouterLinkStub as never,

@@ -27,7 +27,7 @@ const versioned = { ...versionLanded };
 const emitted = [] as WorkspaceEvent[];
 const reconciled = [] as DependencyLandOrigin[];
 const drafted = [] as string[];
-jest.mock("../../conversations/land/version-landed.js", () => ({
+jest.doMock("../../conversations/land/version-landed.js", () => ({
     ...versioned,
     settleLandingInBackground: (_services: unknown, id: string) => void drafted.push(id),
 }));

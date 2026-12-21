@@ -28,7 +28,7 @@ const cancelSignIn = jest.fn(() => {
 });
 // Connecting is a maintainer's; most of these tests read as one.
 const canShip = ref(true);
-jest.mock(`../../../client/sandbox/useTier`, () => ({ useTier: () => ({ canShip }) }));
+jest.doMock(`../../../client/sandbox/useTier`, () => ({ useTier: () => ({ canShip }) }));
 const dismissSignInFailure = jest.fn(() => {
     signInFailure.value = undefined;
 });
@@ -47,17 +47,17 @@ const startConnect = jest.fn();
 const connectTranslator = jest.fn();
 
 // The two reads `accessKnown` needs, mocked at their source so `accessKnown` itself runs unmocked.
-jest.mock(`../../../models/providers/providerAccounts`, () => ({
+jest.doMock(`../../../models/providers/providerAccounts`, () => ({
     ...providerAccountsOriginal,
     accountsLoaded,
 }));
-jest.mock(`../../../models/providers/providerCatalog`, () => ({
+jest.doMock(`../../../models/providers/providerCatalog`, () => ({
     ...providerCatalogOriginal,
     endpointsLoaded,
 }));
 
 // The pane's view the real panel injects from ChatPane; mounted bare here and handed over directly.
-jest.mock(`../../../models/conversations/run/useChat`, () => ({
+jest.doMock(`../../../models/conversations/run/useChat`, () => ({
     useChat: () => ({
         nativeConnectFlow,
         translatorConnectFlow,
@@ -80,7 +80,7 @@ jest.mock(`../../../models/conversations/run/useChat`, () => ({
         completeTranslator: () => {},
     }),
 }));
-jest.mock(`../../../models/conversations/panel/useChat-view`, () => ({
+jest.doMock(`../../../models/conversations/panel/useChat-view`, () => ({
     usePaneView: () => ({
         connected,
         provider,
@@ -95,11 +95,11 @@ jest.mock(`../../../models/conversations/panel/useChat-view`, () => ({
 }));
 // The providers the reader may not run (Access ▸ People, aiReach.ts), named outright rather than built from a roster.
 const withheld = ref<readonly string[]>([]);
-jest.mock(`../../../models/providers/aiReach`, () => ({
+jest.doMock(`../../../models/providers/aiReach`, () => ({
     ...aiReachOriginal,
     providerWithheld: (target: string) => withheld.value.includes(target),
 }));
-jest.mock(`vue-router`, () => ({
+jest.doMock(`vue-router`, () => ({
     ...vueRouterOriginal,
     useRouter: () => ({ push: jest.fn() }) as never,
     RouterLink: RouterLinkStub as never,

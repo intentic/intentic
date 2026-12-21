@@ -14,7 +14,7 @@ const providersList = jest.fn();
 const providerModels = jest.fn();
 const endpointModels = jest.fn();
 const trial = jest.fn();
-jest.mock("../../../client/sandbox/sandboxRpc", () => ({
+jest.doMock("../../../client/sandbox/sandboxRpc", () => ({
     sandboxRpc: fakeSandboxRpc({ providers: { list: providersList, models: providerModels }, endpoints: { models: endpointModels, trial } }),
 }));
 

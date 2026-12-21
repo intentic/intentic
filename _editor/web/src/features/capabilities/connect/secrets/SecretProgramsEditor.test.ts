@@ -18,7 +18,7 @@ const setPrograms = {
 const runsSecrets = ref(true);
 const guards = ref<SecretProgramGuard[]>([]);
 
-jest.mock(`../../../../models/capabilities/useSecrets`, () => ({
+jest.doMock(`../../../../models/capabilities/useSecrets`, () => ({
     useCredentialGates: () => ({ runsSecrets }),
     useSecretPrograms: () => ({
         programsFor: (subject: string) => guards.value.find((guard) => guard.subject === subject),
@@ -26,7 +26,7 @@ jest.mock(`../../../../models/capabilities/useSecrets`, () => ({
     }),
 }));
 
-jest.mock(`./SecretPopover.vue`, () => ({ default: SecretPopoverStub }));
+jest.doMock(`./SecretPopover.vue`, () => ({ default: SecretPopoverStub }));
 
 const { default: SecretProgramsEditor } = await import("./SecretProgramsEditor.vue");
 

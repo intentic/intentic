@@ -15,8 +15,8 @@ import type { DiagnosisNotice } from "../diagnosis/presentation";
 const SLUG = `sandbox-3c469e9d6c58`;
 const active = ref(sandboxSummary({ id: `quiet`, name: `Quiet`, tier: `owner` }));
 const lab = sandboxSummary({ id: `lab`, name: `Lab`, tier: `owner` });
-jest.mock(`../../../client/sandbox/useSandbox`, () => ({ useSandbox: () => ({ active, sandboxes: computed(() => [active.value, lab]), select: jest.fn() }) }));
-jest.mock(`../../../models/sandbox/environment/servingSlug`, () => ({ useServingSlug: () => computed(() => SLUG) }));
+jest.doMock(`../../../client/sandbox/useSandbox`, () => ({ useSandbox: () => ({ active, sandboxes: computed(() => [active.value, lab]), select: jest.fn() }) }));
+jest.doMock(`../../../models/sandbox/environment/servingSlug`, () => ({ useServingSlug: () => computed(() => SLUG) }));
 // The owner's machine found nothing yet and the diagnosis hands out the fix: the case every rule below varies.
 const stuck: DiagnosisNotice = {
     title: `Quiet isn't answering`,
@@ -31,18 +31,18 @@ const stuck: DiagnosisNotice = {
     sayAtOnce: false,
 };
 const notice = ref<DiagnosisNotice>(stuck);
-jest.mock(`./useVisibleOutage`, () => ({ useDiagnosisNotice: () => computed(() => notice.value), useVisibleOutage: () => ({}) }));
+jest.doMock(`./useVisibleOutage`, () => ({ useDiagnosisNotice: () => computed(() => notice.value), useVisibleOutage: () => ({}) }));
 // Inside the desktop app, where the app's own fix, Repair and an agent on this computer can be offered.
 const openDesktopLink = jest.fn();
 const desktopActual = await import(`../../../app/environments/desktop`);
-jest.mock(`../../../app/environments/desktop`, () => ({ ...desktopActual, desktopVersion: () => `1.0.0`, openDesktopLink }));
+jest.doMock(`../../../app/environments/desktop`, () => ({ ...desktopActual, desktopVersion: () => `1.0.0`, openDesktopLink }));
 const relays = ref<{ sandboxId: string; devices: Device[] }[]>([]);
 const looking = ref(false);
-jest.mock(`../live/useDeviceRelays`, () => ({ useDeviceRelays: () => ({ relays: computed(() => relays.value), looking, look: async () => {} }) }));
+jest.doMock(`../live/useDeviceRelays`, () => ({ useDeviceRelays: () => ({ relays: computed(() => relays.value), looking, look: async () => {} }) }));
 const manageDeviceSandbox = jest.fn(async () => `Restarted.`);
-jest.mock(`../../../models/sandbox/devices/useDevices`, () => ({ manageDeviceSandbox }));
-jest.mock(`../../../models/sandbox/live/sandboxRestart`, () => ({ expectRestart: () => () => {} }));
-jest.mock(`../overview/version/HostedRollbackDialog.vue`, () => ({ default: defineComponent({ render: () => null }) }));
+jest.doMock(`../../../models/sandbox/devices/useDevices`, () => ({ manageDeviceSandbox }));
+jest.doMock(`../../../models/sandbox/live/sandboxRestart`, () => ({ expectRestart: () => () => {} }));
+jest.doMock(`../overview/version/HostedRollbackDialog.vue`, () => ({ default: defineComponent({ render: () => null }) }));
 
 const { scriptSource } = await import("../../../app/environments/scriptCommand");
 // Where this window last reached a sandbox over loopback, it is on this very computer (onThisComputer.ts).

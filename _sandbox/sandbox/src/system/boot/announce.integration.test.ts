@@ -54,7 +54,7 @@ const requestMock = jest.fn((url: URL, _opts: unknown, cb: (res: EventEmitter & 
     };
     return req;
 });
-jest.mock("node:https", () => ({ request: (...args: unknown[]) => requestMock(...(args as Parameters<typeof requestMock>)) }));
+jest.doMock("node:https", () => ({ request: (...args: unknown[]) => requestMock(...(args as Parameters<typeof requestMock>)) }));
 
 const { createAnnouncer, HEARTBEAT_MS } = await import("./announce.js");
 

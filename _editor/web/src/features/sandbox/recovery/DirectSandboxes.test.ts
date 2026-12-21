@@ -12,20 +12,20 @@ import * as actualDirectMode from "./directMode";
 // Mounting reads matchMedia (ui) and window.env (environment.ts) at module scope; see Setup.test.ts.
 
 const replace = jest.fn();
-jest.mock(`vue-router`, () => ({
+jest.doMock(`vue-router`, () => ({
     ...actualVueRouter,
     // SAFETY: the screen reads nothing of the router but `replace`.
     useRouter: () => ({ replace }) as never,
 }));
 const getIdToken = jest.fn<() => Promise<string | undefined>>();
-jest.mock(`../../../client/auth/useGoogleIdentity`, () => ({ useGoogleIdentity: () => ({ getIdToken: () => getIdToken() }) }));
-jest.mock(`../../../client/endpoint/endpoint`, () => ({ healthAnswers: async () => true }));
+jest.doMock(`../../../client/auth/useGoogleIdentity`, () => ({ useGoogleIdentity: () => ({ getIdToken: () => getIdToken() }) }));
+jest.doMock(`../../../client/endpoint/endpoint`, () => ({ healthAnswers: async () => true }));
 // A device that remembers no account: the platform was down before this one ever listed.
-jest.mock(`../../../client/directory/deviceDirectory`, () => ({ rememberedAccount: () => undefined }));
+jest.doMock(`../../../client/directory/deviceDirectory`, () => ({ rememberedAccount: () => undefined }));
 const heldSession = jest.fn<(sandboxId: string) => DaemonSession | undefined>();
 const heldSessionEmail = jest.fn<(sandboxId: string) => string | undefined>();
 const adoptSession = jest.fn<(sandboxId: string, session: DaemonSession) => void>();
-jest.mock(`../../../client/session/sandboxSession`, () => ({
+jest.doMock(`../../../client/session/sandboxSession`, () => ({
     useSandboxSession: () => ({
         heldSession: (id: string) => heldSession(id),
         heldSessionEmail: (id: string) => heldSessionEmail(id),
@@ -33,10 +33,10 @@ jest.mock(`../../../client/session/sandboxSession`, () => ({
     }),
 }));
 const signInWithPasskey = jest.fn<(target: unknown) => Promise<DaemonSession>>();
-jest.mock(`../../../client/session/passkeySignIn`, () => ({ browserSupportsPasskeys: () => true, signInWithPasskey: (target: unknown) => signInWithPasskey(target) }));
+jest.doMock(`../../../client/session/passkeySignIn`, () => ({ browserSupportsPasskeys: () => true, signInWithPasskey: (target: unknown) => signInWithPasskey(target) }));
 const enterDirectMode = jest.fn<(account: RememberedAccount, sandbox: RememberedSandbox) => void>();
 // Partial, over the real module: naming the account and the linked sandbox are its own, only the switch is watched.
-jest.mock(`./directMode`, () => ({
+jest.doMock(`./directMode`, () => ({
     ...actualDirectMode,
     enterDirectMode: (account: RememberedAccount, sandbox: RememberedSandbox) => enterDirectMode(account, sandbox),
 }));

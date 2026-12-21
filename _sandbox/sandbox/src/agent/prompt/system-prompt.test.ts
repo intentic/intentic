@@ -18,7 +18,7 @@ const PRESET = [
 ].join("\n\n");
 const INTENTIC = intenticPromptOf(PRESET);
 const asked: (string | undefined)[] = [];
-jest.mock("./preset-prompt.js", () => ({
+jest.doMock("./preset-prompt.js", () => ({
     presetSystemPrompt: async (_cwd: string, model?: string) => {
         asked.push(model);
         return { text: PRESET, version: "2.1.0" };

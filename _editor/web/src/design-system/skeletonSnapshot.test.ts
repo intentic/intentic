@@ -482,13 +482,14 @@ describe(`the imprint store`, () => {
         expect(saves).toEqual([]);
 
         jest.advanceTimersByTime(2_000);
-        jest.advanceTimersByTime(0);
+        // The idle hop is a 0 ms timer set from inside the window's own, due a millisecond on since Bun 1.5: run it.
+        jest.runOnlyPendingTimers();
         expect(saves).toEqual([[`sandbox-a`, [`list`, `rail`]]]);
 
         // Taken again a minute later, the same: nothing to write.
         rememberImprint(`sandbox-a`, `list`, { ...imprintOfList(), at: 61_000 });
         jest.advanceTimersByTime(2_000);
-        jest.advanceTimersByTime(0);
+        jest.runOnlyPendingTimers();
         expect(saves).toHaveLength(1);
     });
 

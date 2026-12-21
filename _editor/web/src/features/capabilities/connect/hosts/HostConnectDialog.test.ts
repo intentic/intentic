@@ -11,26 +11,26 @@ import { installI18n } from "@intentic/ui/i18n";
 
 // The composable reads only the sandbox's address and a minted pairing token (and, for the roster read, that the sandbox is
 // answering); everything else in the command is built here.
-jest.mock(`../../../../client/sandbox/useSandbox`, () => ({ useSandbox: () => ({ daemonUrl: ref(`https://sandbox-abc.intentic.dev`), reachable: ref(true) }) }));
+jest.doMock(`../../../../client/sandbox/useSandbox`, () => ({ useSandbox: () => ({ daemonUrl: ref(`https://sandbox-abc.intentic.dev`), reachable: ref(true) }) }));
 // The roster a test connects a machine into; the pair route answers a token regardless.
 const roster = ref<unknown[]>([]);
 const sandboxJson = jest.fn(async (path: string) =>
     path.startsWith(`/system/hosts/pair`) ? { token: `pair-token`, expiresIn: 600 } : { hosts: roster.value },
 );
-jest.mock(`../../../../client/sandbox/sandboxClient`, () => ({ sandboxJson }));
+jest.doMock(`../../../../client/sandbox/sandboxClient`, () => ({ sandboxJson }));
 // Taking the hostname is a rename, which is the capabilities composable's; this spies on the call rather than on the wire.
 const renamed = jest.fn(async (_: { id: string; to: string }) => ({}));
-jest.mock(`../../../../models/capabilities/useCapabilities`, () => ({ useCapabilities: () => ({ rename: { mutateAsync: renamed } }) }));
+jest.doMock(`../../../../models/capabilities/useCapabilities`, () => ({ useCapabilities: () => ({ rename: { mutateAsync: renamed } }) }));
 // The fleet the dialog reads Windows PCs' distros off; empty unless a test connects one.
 const fleet = ref<Device[]>([]);
-jest.mock(`../../../../models/sandbox/devices/useDevices`, () => ({
+jest.doMock(`../../../../models/sandbox/devices/useDevices`, () => ({
     useDevices: () => ({ devices: computed(() => fleet.value), readAt: ref(0), error: ref(undefined), isLoading: ref(false), refetch: () => {} }),
 }));
 
 // The desktop app, as the page sees it: whether this build pairs a device itself, and the links handed to it.
 const appPairs = ref(false);
 const opened: string[] = [];
-jest.mock(`../../../../app/environments/desktop`, () => ({
+jest.doMock(`../../../../app/environments/desktop`, () => ({
     desktopPairsDevices: () => appPairs.value,
     desktopDevicePairLink: (url: string, pair: string) => `intentic://device-pair?${new URLSearchParams({ url, pair }).toString()}`,
     openDesktopLink: (link: string) => opened.push(link),

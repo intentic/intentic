@@ -15,17 +15,17 @@ import { homePath, page } from "@intentic/sandbox-contract/app-routes";
 // platform that hosts nothing gets no card at all.
 
 const active = ref<Partial<SandboxSummary> | undefined>(undefined);
-jest.mock(`../../../client/sandbox/useSandbox`, () => ({ useSandbox: () => ({ active }) }));
+jest.doMock(`../../../client/sandbox/useSandbox`, () => ({ useSandbox: () => ({ active }) }));
 const hostedPlan = ref<HostedPlanState | undefined>(undefined);
 const planOffered = ref(true);
-jest.mock(`../../../models/hosted-plan/useHostedPlan`, () => ({
+jest.doMock(`../../../models/hosted-plan/useHostedPlan`, () => ({
     useHostedPlan: () => ({ state: hostedPlan, offered: planOffered, changePlan: jest.fn() }),
 }));
 // The change dialog is its own surface (Stripe, the platform's writes); here only the card that opens it is read.
-jest.mock(`../../settings/hosted-plan/PlanDialog.vue`, () => ({ default: { name: `PlanDialog`, render: () => null } }));
+jest.doMock(`../../settings/hosted-plan/PlanDialog.vue`, () => ({ default: { name: `PlanDialog`, render: () => null } }));
 // SAFETY: the card's one link passes a string `to`, which the stub renders as the anchor RouterLink would; vue-router's
 // own type describes the whole component API, which no stub can claim to be.
-jest.mock(`vue-router`, () => ({ ...vueRouterOriginal, RouterLink: RouterLinkStub as never }));
+jest.doMock(`vue-router`, () => ({ ...vueRouterOriginal, RouterLink: RouterLinkStub as never }));
 
 const { default: SandboxHoursCard } = await import("./SandboxHoursCard.vue");
 

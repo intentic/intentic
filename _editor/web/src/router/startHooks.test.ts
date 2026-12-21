@@ -7,7 +7,7 @@ import { createMemoryHistory, createRouter, type RouteLocationNormalized } from 
 // `guards` link.
 
 const shellChunks = { loadWorkspaceShell: jest.fn(async () => ({})), loadShellDesktop: jest.fn(async () => ({})), loadShellMobile: jest.fn(async () => ({})) };
-jest.mock(`../shell/shellChunks`, () => shellChunks);
+jest.doMock(`../shell/shellChunks`, () => shellChunks);
 
 const { activeSandboxId } = await import(`../app/storage/activeSandbox`);
 const { asyncView } = await import(`../components/asyncView`);

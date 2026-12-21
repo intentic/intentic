@@ -9,7 +9,7 @@ import { inSetup, provided } from "../../../testing/inSetup";
 const attentionMine = jest.fn<(input: ProcedureInput<`agents.attentionMine`>, options?: { context?: SandboxCallContext }) => Promise<ProcedureOutput<`agents.attentionMine`>>>();
 // Snapshotted before the mock replaces the module: a namespace is a live binding.
 const realSandboxRpc = { ...actualSandboxRpc };
-jest.mock(`../sandboxRpc`, () => ({ ...realSandboxRpc, sandboxRpc: fakeSandboxRpc({ agents: { attentionMine } }) }));
+jest.doMock(`../sandboxRpc`, () => ({ ...realSandboxRpc, sandboxRpc: fakeSandboxRpc({ agents: { attentionMine } }) }));
 
 const { activeSandboxId } = await import("../../../app/storage/activeSandbox");
 const { rpcKey } = await import("../../../lib/queryKeys");

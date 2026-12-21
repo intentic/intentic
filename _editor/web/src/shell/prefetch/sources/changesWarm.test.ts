@@ -10,8 +10,8 @@ const route = ref<{ meta: { page?: string } }>({ meta: { page: `workspace` } });
 const sidebarPanel = ref(`changes`);
 const sidebarCollapsed = ref(false);
 
-jest.mock(`../../../workbench/navigation/navigation`, () => ({ navigation: () => ({ currentRoute: route }) }));
-jest.mock(`../../../workbench/window/useLayout`, () => ({ useLayout: () => ({ sidebarPanel, sidebarCollapsed }) }));
+jest.doMock(`../../../workbench/navigation/navigation`, () => ({ navigation: () => ({ currentRoute: route }) }));
+jest.doMock(`../../../workbench/window/useLayout`, () => ({ useLayout: () => ({ sidebarPanel, sidebarCollapsed }) }));
 
 const { queryClient } = await import(`../../../lib/queryPersistence`);
 const { changesKey } = await import(`../../../models/changes/useChanges`);

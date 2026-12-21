@@ -23,7 +23,7 @@ import { StripeError, type StripeGateway } from "./sandbox/hosted/plan/hosted-pl
 import { accountHoursOf } from "./sandbox/hosted/hosted-usage.js";
 import { fakeAccountStore, fakeHostedAppLock, testIngressConfig } from "./testing.js";
 
-jest.mock(`./sandbox/hosted/hosted-app-lock.js`, () => ({ withHostedAppLock: fakeHostedAppLock }));
+jest.doMock(`./sandbox/hosted/hosted-app-lock.js`, () => ({ withHostedAppLock: fakeHostedAppLock }));
 
 // One erase for both deletions: every hosted app the account owns queued and destroyed, the Stripe customer ended
 // with retries that outlive the account, and the hosted standing carried to whoever signs in with the same Google

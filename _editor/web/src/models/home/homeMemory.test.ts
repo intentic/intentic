@@ -10,7 +10,7 @@ const startFreshHome = jest.fn<() => Promise<{ ok: true }>>();
 const clearHomeHistory = jest.fn<() => Promise<{ dropped: number }>>();
 // Snapshotted before the mock replaces the module: a namespace is a live binding.
 const realSandboxRpc = { ...actualSandboxRpc };
-jest.mock(`../../client/sandbox/sandboxRpc`, () => ({
+jest.doMock(`../../client/sandbox/sandboxRpc`, () => ({
     ...realSandboxRpc,
     sandboxRpc: fakeSandboxRpc({ agents: { startFreshHome, clearHomeHistory } }),
 }));

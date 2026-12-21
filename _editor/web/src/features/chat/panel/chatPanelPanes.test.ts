@@ -38,10 +38,10 @@ import * as useWorkflowRunsOriginal from "../../../models/fleet/useWorkflowRuns"
 const runs = ref<WorkflowRun[]>([]);
 // An empty roster avoids driving the real fleet queries in a test about which chat the panel shows; none of these
 // fixtures fork.
-jest.mock(`../../../models/fleet/useAgents`, () => {
+jest.doMock(`../../../models/fleet/useAgents`, () => {
     return { useAgents: () => ({ fleet: computed(() => []), agentById: () => undefined }) };
 });
-jest.mock(`../../../models/fleet/useWorkflowRuns`, () => ({
+jest.doMock(`../../../models/fleet/useWorkflowRuns`, () => ({
     ...useWorkflowRunsOriginal,
     useWorkflowRuns: () => ({ runs, designs: ref([]), start: () => undefined, stop: () => undefined }),
 }));

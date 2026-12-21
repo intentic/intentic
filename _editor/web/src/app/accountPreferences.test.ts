@@ -12,7 +12,7 @@ import { type Ref, ref } from "vue";
 
 // Whether this page is the Android app's WebView, per test.
 let inApp = false;
-jest.mock(`./environments/nativeApp`, () => ({ embedded: () => inApp }));
+jest.doMock(`./environments/nativeApp`, () => ({ embedded: () => inApp }));
 
 // What this window holds, under the names the editor stores them by. Every test starts them at what nothing stored
 // reads as.

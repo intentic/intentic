@@ -14,7 +14,7 @@ const NO_TRIAL = TrialStatusSchema.parse({ available: false, allowance: 0, used:
 const refreshPlanLimits = jest.fn<(input: { force?: boolean }) => Promise<PlanLimitsRefreshed>>();
 const trial = jest.fn(async (): Promise<TrialStatusResponse> => NO_TRIAL);
 const models = jest.fn(async (_input: { provider: string }) => ({ models: [], default: `` }));
-jest.mock("../../../client/sandbox/sandboxRpc", () => ({
+jest.doMock("../../../client/sandbox/sandboxRpc", () => ({
     sandboxRpc: fakeSandboxRpc({
         usage: { refreshPlanLimits },
         accounts: { accounts: async () => ({ accounts: [] }) },

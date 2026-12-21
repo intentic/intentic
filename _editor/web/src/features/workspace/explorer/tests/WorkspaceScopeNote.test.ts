@@ -6,12 +6,12 @@ import type { Tip } from "@intentic/ui";
 import { type App, computed, createApp, type DirectiveBinding, h, nextTick, ref } from "vue";
 
 const scope = ref(``);
-jest.mock(`../../../../app/workspaceScope`, () => ({ workspaceDir: computed(() => scope.value) }));
+jest.doMock(`../../../../app/workspaceScope`, () => ({ workspaceDir: computed(() => scope.value) }));
 const setProjectScope = jest.fn();
-jest.mock(`../../../../app/projectScope`, () => ({ setProjectScope: (project: string | undefined) => setProjectScope(project) }));
+jest.doMock(`../../../../app/projectScope`, () => ({ setProjectScope: (project: string | undefined) => setProjectScope(project) }));
 
 // The line about another copy on screen is its own component's to say (WorkspaceViewNote.vue).
-jest.mock(`../WorkspaceViewNote.vue`, () => ({ default: { render: () => null } }));
+jest.doMock(`../WorkspaceViewNote.vue`, () => ({ default: { render: () => null } }));
 
 const { default: WorkspaceScopeNote } = await import("../WorkspaceScopeNote.vue");
 

@@ -19,12 +19,12 @@ const refresh = jest.fn(async () => {
     directMode.value = false;
     return authUser.value;
 });
-jest.mock(`../../../client/auth/useAuth`, () => ({ useAuth: () => ({ enterDirect, refresh, user: authUser }) }));
+jest.doMock(`../../../client/auth/useAuth`, () => ({ useAuth: () => ({ enterDirect, refresh, user: authUser }) }));
 // The platform is down: any list it is asked for fails, which is what direct mode must never trip over.
 const list = jest.fn(async (): Promise<{ sandboxes: SandboxSummary[] }> => {
     throw new Error(`the platform cannot be reached`);
 });
-jest.mock(`../../../lib/useApi`, () => ({ apiClient: { sandbox: { list } } }));
+jest.doMock(`../../../lib/useApi`, () => ({ apiClient: { sandbox: { list } } }));
 
 const { accountFromProof, enterDirectMode, enterFromMemory, pickRemembered, sandboxAt, summaryOf } = await import(`./directMode`);
 const { useSandbox } = await import(`../../../client/sandbox/useSandbox`);

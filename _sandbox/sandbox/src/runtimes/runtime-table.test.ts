@@ -18,8 +18,8 @@ const piAccess = jest.fn<(path: unknown) => Promise<void>>(async () => {
 });
 const cursorList = jest.fn<(input: { runtime: string; cwd: string }) => Promise<{ items: { agentId: string }[] }>>(async () => ({ items: [] }));
 const cursorSdk = jest.fn(async () => ({ Agent: { list: cursorList } }));
-jest.mock("node:fs/promises", () => ({ ...filesystemOriginal, access: piAccess }));
-jest.mock("./cursor/cursor-sdk.js", () => ({ ...cursorSdkOriginal, cursorSdk }));
+jest.doMock("node:fs/promises", () => ({ ...filesystemOriginal, access: piAccess }));
+jest.doMock("./cursor/cursor-sdk.js", () => ({ ...cursorSdkOriginal, cursorSdk }));
 beforeEach(() => {
     jest.clearAllMocks();
     cursorSdk.mockImplementation(async () => ({ Agent: { list: cursorList } }));
@@ -27,12 +27,12 @@ beforeEach(() => {
 
 // opencode's health checks whether the feature pack is installed on the machine running the suite (present locally,
 // absent in CI); stubbed present so the tests only cover the credential logic.
-jest.mock("../engines/engine-resolve.js", async () => ({
+jest.doMock("../engines/engine-resolve.js", async () => ({
     ...engineResolveOriginal,
     engineBinary: async () => "/usr/bin/opencode",
     engineReady: async () => true,
 }));
-jest.mock("../image/on-path.js", async () => ({
+jest.doMock("../image/on-path.js", async () => ({
     ...onPathOriginal,
     onPath: async () => true,
 }));

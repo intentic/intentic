@@ -11,7 +11,7 @@ import { takeBrowserHandoffDestination } from "../../auth/browserHandoff";
 // Needs jsdom: ui reads matchMedia at module scope, and environment.ts reads window.env and throws without it.
 
 const push = jest.fn();
-jest.mock(`vue-router`, () => ({
+jest.doMock(`vue-router`, () => ({
     ...vueRouterOriginal,
     // The view the wall stands over, which its hand-off to the browser comes back to.
     // SAFETY: the wall reads nothing of the router but `push` and the current route's address.
@@ -22,20 +22,20 @@ jest.mock(`vue-router`, () => ({
 const needsSignIn = ref(true);
 const renderButton = jest.fn<() => Promise<boolean>>().mockResolvedValue(true);
 const cancelSignIn = jest.fn();
-jest.mock(`../../../client/auth/useGoogleIdentity`, () => ({ useGoogleIdentity: () => ({ needsSignIn, renderButton, cancelSignIn }) }));
-jest.mock(`../../../client/auth/useAuth`, () => ({ useAuth: () => ({ user: ref({ email: `owner@example.com` }) }) }));
+jest.doMock(`../../../client/auth/useGoogleIdentity`, () => ({ useGoogleIdentity: () => ({ needsSignIn, renderButton, cancelSignIn }) }));
+jest.doMock(`../../../client/auth/useAuth`, () => ({ useAuth: () => ({ user: ref({ email: `owner@example.com` }) }) }));
 // The sandbox the prompts below are for, as the platform lists it: its name is the card's title.
 const SANDBOX = { id: `sb-1`, name: `acme-shop`, image: null, color: null };
 // A sandbox still being set up unless a test says it has answered before (`lastSeenAt`).
 type ActiveRow = typeof SANDBOX & { tier: string; lastSeenAt?: string | null; removedAt?: string | null };
 const activeSandbox = ref<ActiveRow | undefined>({ ...SANDBOX, tier: `owner` });
-jest.mock(`../../../client/sandbox/useSandbox`, () => ({
+jest.doMock(`../../../client/sandbox/useSandbox`, () => ({
     useSandbox: () => ({ activeSandboxId: ref(undefined), active: activeSandbox, sandboxes: ref([SANDBOX]) }),
 }));
 
 const signInThroughBrowser = jest.fn();
 const desktopVersion = jest.fn<() => string | undefined>();
-jest.mock(`../../../app/environments/desktop`, () => ({
+jest.doMock(`../../../app/environments/desktop`, () => ({
     DESKTOP_SIGN_IN_LINK: `intentic://signin`,
     desktopVersion: () => desktopVersion(),
     openDesktopLink: jest.fn(),
@@ -49,7 +49,7 @@ const signInWithPasskey = jest.fn<() => Promise<DaemonSession>>();
 // The ceremonies' seams, typed as the gate calls them: the target, the step-up's bearer, and what was typed.
 const registerPasskey = jest.fn<(target: unknown, bearer: () => Promise<string>, label: string | undefined) => Promise<{ passkey: unknown; session?: DaemonSession }>>();
 const recoverWithCode = jest.fn<(target: unknown, bearer: () => Promise<string>, code: string) => Promise<DaemonSession & { remaining: number }>>();
-jest.mock(`../../../client/session/passkeySignIn`, () => ({
+jest.doMock(`../../../client/session/passkeySignIn`, () => ({
     browserSupportsPasskeys: () => supportsPasskeys(),
     signInWithPasskey: (...args: unknown[]) => signInWithPasskey(...(args as [])),
     registerPasskey: (...args: Parameters<typeof registerPasskey>) => registerPasskey(...args),

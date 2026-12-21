@@ -11,16 +11,16 @@ import { type App, createApp, h, nextTick, ref } from "vue";
 const build = ref<HostedBuildState | undefined>(undefined);
 const applied = ref<string | undefined>(undefined);
 const rebuild = jest.fn().mockResolvedValue({ state: `building`, hash: `h1`, startedAt: `2026-09-04T10:00:00.000Z` });
-jest.mock(`../../secrets/useHostedBuild`, () => ({ useHostedBuild: () => ({ build, applied, rebuild, isLoading: ref(false) }) }));
+jest.doMock(`../../secrets/useHostedBuild`, () => ({ useHostedBuild: () => ({ build, applied, rebuild, isLoading: ref(false) }) }));
 // The sandbox's own wait for its agents (2026-12-19), and the agents it would wait for.
 const wait = ref<EnvironmentRebuildWait | undefined>(undefined);
 const ask = jest.fn(async () => undefined);
 const cancel = jest.fn(async () => undefined);
 // allow(editor-module-mock): the sandbox's rebuild wait is read off the network (/environment); this suite is about what the step draws from it.
-jest.mock(`../../../capabilities/connect/hosts/useRebuildWhenIdle`, () => ({ useRebuildWhenIdle: () => ({ wait, supported: ref(true), ask, cancel }) }));
+jest.doMock(`../../../capabilities/connect/hosts/useRebuildWhenIdle`, () => ({ useRebuildWhenIdle: () => ({ wait, supported: ref(true), ask, cancel }) }));
 const fleet = ref<{ status: string }[]>([]);
 // allow(editor-module-mock): the fleet is the sandbox's agents read off the network; only how many are mid-turn matters here.
-jest.mock(`../../../../models/fleet/useAgents`, () => ({ useAgents: () => ({ fleet }) }));
+jest.doMock(`../../../../models/fleet/useAgents`, () => ({ useAgents: () => ({ fleet }) }));
 
 const { default: HostedRebuild } = await import("./HostedRebuild.vue");
 const { forgetOperations } = await import("../../../../workbench/operations/operations");

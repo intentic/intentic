@@ -13,10 +13,10 @@ const BOX = `a1b2c3d4e5f6`;
 const OVERVIEW = insidePath(BOX, appPage.sandboxSettings(`overview`));
 
 const slug = ref<string | undefined>(`sandbox-3c469e9d6c58`);
-jest.mock(`../../models/sandbox/environment/servingSlug`, () => ({ useServingSlug: () => slug }));
+jest.doMock(`../../models/sandbox/environment/servingSlug`, () => ({ useServingSlug: () => slug }));
 // The connected machine running it, when this sandbox reaches one; none unless a case says so.
 const runsOn = ref<string | undefined>(undefined);
-jest.mock(`../../models/sandbox/devices/useDevices`, () => ({ useHostRunning: () => runsOn }));
+jest.doMock(`../../models/sandbox/devices/useDevices`, () => ({ useHostRunning: () => runsOn }));
 
 const { default: SandboxOutdatedNotice } = await import("./SandboxOutdatedNotice.vue");
 const { scriptSource } = await import("../../app/environments/scriptCommand");

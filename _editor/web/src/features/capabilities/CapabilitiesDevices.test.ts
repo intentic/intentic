@@ -17,7 +17,7 @@ import * as actualUseDevices from "../../models/sandbox/devices/useDevices";
 const NOW = 1_700_000_000_000;
 
 const push = jest.fn();
-jest.mock(`vue-router`, () => ({
+jest.doMock(`vue-router`, () => ({
     ...actualVueRouter,
     useRoute: () => ({ meta: CAPABILITIES_ROUTE, params: { sandbox: BOX, entry: `linux` }, query: {} }) as never,
     useRouter: () => ({ push, replace: jest.fn() }) as never,
@@ -25,7 +25,7 @@ jest.mock(`vue-router`, () => ({
 
 // No capabilities at all: the tile exists, and nothing is connected on it. The machine below is the only row it can
 // possibly draw, so anything on screen came from the device list.
-jest.mock(`../../models/capabilities/useCapabilities`, () => ({
+jest.doMock(`../../models/capabilities/useCapabilities`, () => ({
     useCapabilities: () => ({
         recommendationFor: () => undefined,
         capabilities: ref([]),
@@ -60,7 +60,7 @@ const devicesExtension = {
         },
     },
 };
-jest.mock(`../../models/extensions/useExtensions`, () => ({
+jest.doMock(`../../models/extensions/useExtensions`, () => ({
     useExtensions: () => ({
         contributionOf: () => undefined,
         enabled: ref([devicesExtension]),
@@ -68,24 +68,24 @@ jest.mock(`../../models/extensions/useExtensions`, () => ({
         loaded: ref({ state: `ready`, data: {}, refreshing: false, refreshError: undefined }),
     }),
 }));
-jest.mock(`../extensions/useRegistry`, () => ({ useRegistry: () => ({ entries: ref([]) }) }));
-jest.mock(`../../models/terminal/useBackgroundProcesses`, () => ({
+jest.doMock(`../extensions/useRegistry`, () => ({ useRegistry: () => ({ entries: ref([]) }) }));
+jest.doMock(`../../models/terminal/useBackgroundProcesses`, () => ({
     useBackgroundProcesses: () => ({ rows: ref([]), busy: ref(undefined), start: jest.fn(), stop: jest.fn() }),
     viewProcessLogs: jest.fn(),
 }));
-jest.mock(`../../models/sandbox/devices/useLiveLinks`, () => ({
+jest.doMock(`../../models/sandbox/devices/useLiveLinks`, () => ({
     importForticlient: jest.fn(),
     useLiveLinks: () => ({ links: ref([]), error: ref(undefined), open: jest.fn(), close: jest.fn() }),
 }));
-jest.mock(`./connect/BrowserProfileDialog.vue`, () => ({ default: defineComponent({ render: () => null }) }));
-jest.mock(`./connect/hosts/HostConnectDialog.vue`, () => ({ default: defineComponent({ render: () => null }) }));
+jest.doMock(`./connect/BrowserProfileDialog.vue`, () => ({ default: defineComponent({ render: () => null }) }));
+jest.doMock(`./connect/hosts/HostConnectDialog.vue`, () => ({ default: defineComponent({ render: () => null }) }));
 
 // The daemon's device registry, the list both screens now read. Only `useDevices` and the revoke are replaced;
 // everything else in that module keeps working for whatever else the page mounts.
 const fleet = ref<Device[]>([]);
 // Which machine the tile asked the daemon to cut off; no device connection needed, unlike everything else here.
 const revoked: string[] = [];
-jest.mock(`../../models/sandbox/devices/useDevices`, () => ({
+jest.doMock(`../../models/sandbox/devices/useDevices`, () => ({
     ...actualUseDevices,
     useDevices: () => ({
         devices: computed(() => fleet.value),

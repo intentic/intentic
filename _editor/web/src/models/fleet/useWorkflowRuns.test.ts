@@ -11,12 +11,12 @@ import { insideRun, laneOfRun, runIdsInLedger, runMatches, runsInLane, useWorkfl
 
 // Importing these functions pulls in the fleet store, which reads `window.env` at import time; mocked here even
 // though this file never touches it.
-jest.mock("../../app/analytics", () => ({ track: jest.fn(), replaySessionId: () => undefined, noteTurnCompleted: jest.fn() }));
+jest.doMock("../../app/analytics", () => ({ track: jest.fn(), replaySessionId: () => undefined, noteTurnCompleted: jest.fn() }));
 // The two filing verbs this file presses; any other call names itself.
 const archiveRun = jest.fn();
 const unarchiveRun = jest.fn();
-jest.mock("../../client/sandbox/sandboxRpc", () => ({ sandboxRpc: fakeSandboxRpc({ workflows: { archiveRun, unarchiveRun } }) }));
-jest.mock("../../client/sandbox/useSandboxQuery", () => ({ useSandboxQuery: jest.fn() }));
+jest.doMock("../../client/sandbox/sandboxRpc", () => ({ sandboxRpc: fakeSandboxRpc({ workflows: { archiveRun, unarchiveRun } }) }));
+jest.doMock("../../client/sandbox/useSandboxQuery", () => ({ useSandboxQuery: jest.fn() }));
 
 // The grouping rule alone: the pure half of a run row shared by the board's lanes, the board's archive, and the
 // floating rail.

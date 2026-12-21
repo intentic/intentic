@@ -23,7 +23,7 @@ const refusal = ref<NoticeModel | undefined>(undefined);
 const revealSideView = jest.fn((_view: string, _input: object, _options: object) => true);
 const push = jest.fn();
 
-jest.mock(`../../environment/useSkills`, () => ({
+jest.doMock(`../../environment/useSkills`, () => ({
     useSkills: () => ({
         skills,
         settings,
@@ -32,14 +32,14 @@ jest.mock(`../../environment/useSkills`, () => ({
         refusal,
     }),
 }));
-jest.mock(`../../../../models/capabilities/useCapabilities`, () => ({ useCapabilities: () => ({ capabilities }) }));
-jest.mock(`../../../../models/extensions/useExtensions`, () => ({ useExtensions: () => ({ enabled: ref<ExtensionSummary[]>([]) }) }));
+jest.doMock(`../../../../models/capabilities/useCapabilities`, () => ({ useCapabilities: () => ({ capabilities }) }));
+jest.doMock(`../../../../models/extensions/useExtensions`, () => ({ useExtensions: () => ({ enabled: ref<ExtensionSummary[]>([]) }) }));
 // A desktop window: the shell has docked a side panel to open things beside the section.
-jest.mock(`../../../../workbench/side/sideTabs`, () => ({ sideDocked: ref(true) }));
-jest.mock(`../../../../workbench/side/sideViews`, () => ({ revealSideView }));
-jest.mock(`vue-router`, () => ({ useRouter: () => ({ push }) }));
+jest.doMock(`../../../../workbench/side/sideTabs`, () => ({ sideDocked: ref(true) }));
+jest.doMock(`../../../../workbench/side/sideViews`, () => ({ revealSideView }));
+jest.doMock(`vue-router`, () => ({ useRouter: () => ({ push }) }));
 // The page is SkillPage's own test; here it only matters that a phone would get one.
-jest.mock(`./SkillPage.vue`, () => ({ default: { name: `SkillPageStub`, render: () => null } }));
+jest.doMock(`./SkillPage.vue`, () => ({ default: { name: `SkillPageStub`, render: () => null } }));
 
 const { default: AgentSkills } = await import("./AgentSkills.vue");
 

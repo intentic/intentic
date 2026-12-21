@@ -13,16 +13,16 @@ import { type ChatMessage, turnsOf } from "../transcript/transcript";
 
 // The daemon's rewind, the one call these ways back make; a test refuses it.
 const { rewind } = { rewind: jest.fn<SandboxRpc["agent"]["rewind"]>(async () => ({ snapshot: `cp-1`, dropped: 2 })) };
-jest.mock("../../../client/sandbox/sandboxRpc", () => ({ sandboxRpc: fakeSandboxRpc({ agent: { rewind } }) }));
+jest.doMock("../../../client/sandbox/sandboxRpc", () => ({ sandboxRpc: fakeSandboxRpc({ agent: { rewind } }) }));
 // The mirror's writes, heard rather than made: there is no IndexedDB here, and a write lands at once, not when idle.
 const { saveTranscript } = { saveTranscript: jest.fn(async (..._args: unknown[]) => undefined) };
-jest.mock("../transcript/transcriptCache", () => ({
+jest.doMock("../transcript/transcriptCache", () => ({
     saveTranscript,
     readTranscript: async () => undefined,
     dropTranscript: async () => undefined,
     mirrorKeyOf: () => `box-2/c1`,
 }));
-jest.mock("../../../lib/whenIdle", () => ({ whenIdle: (task: () => void) => task() }));
+jest.doMock("../../../lib/whenIdle", () => ({ whenIdle: (task: () => void) => task() }));
 
 const { TranscriptView } = await import("./transcriptView");
 type Host = ConstructorParameters<typeof TranscriptView>[1];

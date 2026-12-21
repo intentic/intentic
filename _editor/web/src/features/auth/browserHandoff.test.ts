@@ -6,7 +6,7 @@ import { takeBrowserHandoffDestination, useBrowserHandoff, WAITING_LONG_MS } fro
 // browser has it still says so, rather than offering the button a second time.
 
 const signInThroughBrowser = jest.fn();
-jest.mock(`../../app/environments/desktop`, () => ({ signInThroughBrowser: () => signInThroughBrowser() }));
+jest.doMock(`../../app/environments/desktop`, () => ({ signInThroughBrowser: () => signInThroughBrowser() }));
 
 const mounted = () => {
     const scope = effectScope();

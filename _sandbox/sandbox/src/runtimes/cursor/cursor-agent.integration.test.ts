@@ -32,7 +32,7 @@ class UnknownAgentError extends Error {}
 // The mocked SDK's error classes, reached by the anchored turns below to throw one "in the runtime".
 class AgentNotFoundError extends Error {}
 
-jest.mock("./cursor-sdk.js", () => ({
+jest.doMock("./cursor-sdk.js", () => ({
     CURSOR_SDK_MISSING: `missing sdk`,
     cursorSdkEntry: async () => SDK_ENTRY,
     cursorSdk: async () => ({

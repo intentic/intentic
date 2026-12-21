@@ -11,7 +11,7 @@ import { type App, type Component, createApp, defineComponent, h, nextTick, reac
 import { startAppI18n } from "../../app/i18n";
 import { platformHealth } from "../../lib/platform/platformHealth";
 
-jest.mock(`../../app/clientDiagnostics`, () => ({
+jest.doMock(`../../app/clientDiagnostics`, () => ({
     describeError: (error: unknown) => ({ message: String(error), fields: {} }),
     reportClient: () => undefined,
 }));

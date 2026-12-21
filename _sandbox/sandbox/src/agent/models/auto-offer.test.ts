@@ -13,7 +13,7 @@ import { claudeLimitRefusal } from "../providers/claude/claude-usage.testing.js"
 const ready = jest.fn<() => Record<string, boolean>>();
 const accountLists = jest.fn<() => Record<string, readonly OauthAccount[]>>();
 
-jest.mock("../providers/provider-registry.js", () => ({
+jest.doMock("../providers/provider-registry.js", () => ({
     providerReadiness: async () => ready(),
 }));
 

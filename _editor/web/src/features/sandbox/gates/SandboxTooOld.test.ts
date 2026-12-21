@@ -9,14 +9,14 @@ import { IconStub } from "@intentic/ui/testing";
 import { type App, createApp, defineComponent, h, nextTick, ref } from "vue";
 
 const active = ref<{ name?: string; hosted: object | null } | undefined>({ name: `workspace`, hosted: null });
-jest.mock(`../../../client/sandbox/useSandbox`, () => ({ useSandbox: () => ({ active }) }));
+jest.doMock(`../../../client/sandbox/useSandbox`, () => ({ useSandbox: () => ({ active }) }));
 const slug = ref<string | undefined>(`sandbox-3c469e9d6c58`);
-jest.mock(`../../../models/sandbox/environment/servingSlug`, () => ({ useServingSlug: () => slug }));
+jest.doMock(`../../../models/sandbox/environment/servingSlug`, () => ({ useServingSlug: () => slug }));
 // The connected machine running it, when this sandbox reaches one; none unless a case says so.
 const runsOn = ref<string | undefined>(undefined);
-jest.mock(`../../../models/sandbox/devices/useDevices`, () => ({ useHostRunning: () => runsOn }));
+jest.doMock(`../../../models/sandbox/devices/useDevices`, () => ({ useHostRunning: () => runsOn }));
 // The update card is the Sandbox page's own, with its own tests; here it only has to be there.
-jest.mock(`../overview/version/SandboxUpdateCard.vue`, () => ({
+jest.doMock(`../overview/version/SandboxUpdateCard.vue`, () => ({
     default: defineComponent({ render: () => h(`div`, { "data-update-card": `` }) }),
 }));
 

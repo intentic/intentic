@@ -23,13 +23,13 @@ const STALL_STARTUP_BUDGET_MS = 90_000;
 // Capture the original exports before the mocks rebind these imports.
 const productionStallGuard = stallGuarded;
 const productionWatchdog = { ...watchdog };
-jest.mock("../runtimes/decorators/stall-guard.js", () => ({
+jest.doMock("../runtimes/decorators/stall-guard.js", () => ({
     stallGuarded: (...[request, run, options]: Parameters<typeof stallGuarded>) => {
         const window = stallWindow.current;
         return productionStallGuard(request, run, window === undefined ? options : { ...options, silenceMs: window.ms });
     },
 }));
-jest.mock("../runtimes/decorators/turn-watchdog.js", () => ({
+jest.doMock("../runtimes/decorators/turn-watchdog.js", () => ({
     ...productionWatchdog,
     turnWatchdog: (timeouts: watchdog.TurnTimeouts): watchdog.TurnWatchdog => {
         const clock = productionWatchdog.turnWatchdog(timeouts);
@@ -42,7 +42,7 @@ jest.mock("../runtimes/decorators/turn-watchdog.js", () => ({
     },
 }));
 // The harness planner hands back the loop the Claude provider composed.
-jest.mock("../agent/run/harness/harness-plan.js", () => ({
+jest.doMock("../agent/run/harness/harness-plan.js", () => ({
     planHarnessTurn: async (services: { readonly agent: unknown }) => services.agent,
 }));
 

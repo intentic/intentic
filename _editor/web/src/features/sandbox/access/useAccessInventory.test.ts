@@ -10,7 +10,7 @@ const unread = async (): Promise<never> => {
     throw new Error(`not answered in this test`);
 };
 const reads = { automations: jest.fn(), workflows: jest.fn(), ci: jest.fn(), devices: jest.fn(), runners: jest.fn() };
-jest.mock(`../../../client/sandbox/sandboxRpc`, () => ({
+jest.doMock(`../../../client/sandbox/sandboxRpc`, () => ({
     sandboxRpc: fakeSandboxRpc({
         automations: { list: () => reads.automations() },
         workflows: { list: () => reads.workflows() },
@@ -19,7 +19,7 @@ jest.mock(`../../../client/sandbox/sandboxRpc`, () => ({
     }),
 }));
 const sandboxJson = jest.fn<(path: string, init?: RequestInit) => Promise<object>>();
-jest.mock(`../../../client/sandbox/sandboxClient`, () => ({ sandboxJson: (path: string, init?: RequestInit) => sandboxJson(path, init) }));
+jest.doMock(`../../../client/sandbox/sandboxClient`, () => ({ sandboxJson: (path: string, init?: RequestInit) => sandboxJson(path, init) }));
 
 const { useAccessInventory } = await import(`./useAccessInventory`);
 const { signalConnection } = await import(`../../../client/sandbox/useSandbox`);

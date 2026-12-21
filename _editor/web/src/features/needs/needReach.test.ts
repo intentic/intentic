@@ -10,7 +10,7 @@ const known = ref(true);
 const refused = ref<AccessReason | undefined>(undefined);
 const email = ref<string | undefined>(`viewer@acme.dev`);
 const tier = ref<MemberTier | undefined>(undefined);
-jest.mock("../../client/sandbox/access/useAccess", () => ({
+jest.doMock("../../client/sandbox/access/useAccess", () => ({
     useAccess: () => ({
         known,
         tier: computed(() => tier.value),
@@ -18,7 +18,7 @@ jest.mock("../../client/sandbox/access/useAccess", () => ({
         can: () => known.value && refused.value === undefined,
     }),
 }));
-jest.mock("../../client/session/sandboxSession", () => ({ useSandboxSession: () => ({ presentedEmail: email }) }));
+jest.doMock("../../client/session/sandboxSession", () => ({ useSandboxSession: () => ({ presentedEmail: email }) }));
 
 const { useNeedReach } = await import("./needReach");
 

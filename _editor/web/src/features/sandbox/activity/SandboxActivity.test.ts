@@ -12,14 +12,14 @@ import { insidePath, page } from "@intentic/sandbox-contract/app-routes";
 
 const canShip = ref(true);
 const hiddenAgent = ref(false);
-jest.mock(`../../../client/sandbox/useTier`, () => ({ useTier: () => ({ canShip: computed(() => canShip.value) }) }));
-jest.mock(`../../organisations/useOrgPolicy`, () => ({
+jest.doMock(`../../../client/sandbox/useTier`, () => ({ useTier: () => ({ canShip: computed(() => canShip.value) }) }));
+jest.doMock(`../../organisations/useOrgPolicy`, () => ({
     useOrgPolicy: () => ({ modeOf: (slug: string) => (hiddenAgent.value && slug !== `activity` ? `hidden` : `open`) }),
 }));
 
 const stub = (name: string) => ({ default: defineComponent({ render: () => h(`section`, { "data-part": name }) }) });
-jest.mock(`../guardrails/AgentSafetyLog.vue`, () => stub(`commands`));
-jest.mock(`../privacy-shield/PrivacyShieldRecord.vue`, () => stub(`personal`));
+jest.doMock(`../guardrails/AgentSafetyLog.vue`, () => stub(`commands`));
+jest.doMock(`../privacy-shield/PrivacyShieldRecord.vue`, () => stub(`personal`));
 
 const { activeSandboxId } = await import("../../../app/storage/activeSandbox");
 const { default: SandboxActivity } = await import("./SandboxActivity.vue");

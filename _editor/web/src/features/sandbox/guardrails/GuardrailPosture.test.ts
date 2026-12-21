@@ -8,7 +8,7 @@ import { IconStub } from "@intentic/ui/testing";
 import { guardrailsFake } from "../../../testing/guardrailsFake";
 
 const guardrails = guardrailsFake();
-jest.mock(`../../../models/sandbox/guardrails/useGuardrails`, () => ({ useGuardrails: () => guardrails.model() }));
+jest.doMock(`../../../models/sandbox/guardrails/useGuardrails`, () => ({ useGuardrails: () => guardrails.model() }));
 
 const { default: GuardrailPosture } = await import("./GuardrailPosture.vue");
 

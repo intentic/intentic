@@ -7,13 +7,13 @@ import type { MemberSelf } from "@intentic/sandbox-contract/schemas/members";
 
 const platformTier = ref<MemberTier | undefined>(undefined);
 const daemonSays = ref<MemberSelf | undefined>(undefined);
-jest.mock(`../../useSandbox`, () => ({
+jest.doMock(`../../useSandbox`, () => ({
     useSandbox: () => ({
         active: computed(() => (platformTier.value === undefined ? undefined : { id: `s1`, tier: platformTier.value })),
         refresh: async () => [],
     }),
 }));
-jest.mock(`../../useMembers`, () => ({ selfMember: () => computed(() => daemonSays.value) }));
+jest.doMock(`../../useMembers`, () => ({ selfMember: () => computed(() => daemonSays.value) }));
 
 const { useAccess } = await import(`../useAccess`);
 const { forecastRefusal } = await import(`../forecast`);

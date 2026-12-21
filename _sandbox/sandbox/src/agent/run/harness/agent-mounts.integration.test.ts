@@ -21,11 +21,11 @@ import { context, harnessServices, turn } from "../turn/turn-plan.testing.js";
 import { planHarnessTurn } from "./harness-plan.js";
 
 // Only the credential and the browser bring-up are faked; neither has a say in what a turn mounts.
-jest.mock("../../providers/harness-credentials.js", async () => ({
+jest.doMock("../../providers/harness-credentials.js", async () => ({
     ...harnessCredentialsOriginal,
     resolveHarnessCredentials: async () => ({ ok: true, credentials: { oauthToken: "***", account: "acc-1" } }),
 }));
-jest.mock("../../../browser/tools/browser-tools.js", () => ({
+jest.doMock("../../../browser/tools/browser-tools.js", () => ({
     ROUTED_BROWSER_SERVER: "browser",
     ANONYMOUS_BROWSER_SERVER: "web",
     browserServersOf: async () => ({ servers: [], accounts: {}, ports: {}, passkeys: {} }),

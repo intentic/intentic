@@ -31,7 +31,7 @@ const seam: JobPlacementSeam = {
 
 // The panel's frame measures its anchor and shuts on a zero-size one, which every element in this DOM is; it just draws
 // its slot while open.
-jest.mock(`@intentic/ui`, () => ({
+jest.doMock(`@intentic/ui`, () => ({
     ...uiOriginal,
     ResponsiveOverlay: defineComponent({
         props: { modelValue: Boolean, anchor: Object, panelClass: String, side: String },

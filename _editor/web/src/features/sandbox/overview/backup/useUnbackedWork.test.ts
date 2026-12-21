@@ -15,19 +15,19 @@ const remoteRepos = jest.fn<SandboxRpc[`git`][`remoteRepos`]>();
 const tree = jest.fn<SandboxRpc[`workspace`][`tree`]>();
 const log = jest.fn<SandboxRpc[`git`][`log`]>();
 const changes = jest.fn<SandboxRpc[`git`][`changes`]>();
-jest.mock("../../../../client/sandbox/sandboxRpc", () => ({
+jest.doMock("../../../../client/sandbox/sandboxRpc", () => ({
     sandboxRpc: fakeSandboxRpc({ git: { remoteRepos, log, changes }, workspace: { tree } }),
 }));
 // Every name the import graph takes from the raw client, since bun links an ESM import against exactly what this
 // factory returns; nothing here calls it.
-jest.mock("../../../../client/sandbox/sandboxClient", () => ({
+jest.doMock("../../../../client/sandbox/sandboxClient", () => ({
     sandboxJson: jest.fn(),
     sandboxRequest: jest.fn(),
     sandboxBlob: jest.fn(),
     sandboxUpload: jest.fn(),
     sandboxError: jest.fn(async () => new Error(`unused`)),
 }));
-jest.mock("../../../../client/sandbox/useSandbox", () => ({
+jest.doMock("../../../../client/sandbox/useSandbox", () => ({
     sandboxKey: (...parts: unknown[]) => [...parts, `sbx-1`],
     useSandbox: () => ({ activeSandboxId: ref(`sbx-1`), reachable: ref(true) }),
 }));

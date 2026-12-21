@@ -9,10 +9,10 @@ const connection = ref({ failure: { kind: `network` as const, message: `offline`
 const active = ref({ id: `box`, tier: `owner`, hosted: null, removedAt: null });
 const activeWakeRefused = ref(undefined);
 
-jest.mock("@intentic/ui/async", () => ({ useNow: () => clock }));
-jest.mock("../../../client/sandbox/useSandbox", () => ({ useSandbox: () => ({ active, connection, reachable, activeWakeRefused }) }));
-jest.mock("../../../models/sandbox/live/sandboxRestart", () => ({ restartExpected: () => undefined }));
-jest.mock("../diagnosis/useDiagnosis", () => ({ useDiagnosis: () => computed(() => undefined) }));
+jest.doMock("@intentic/ui/async", () => ({ useNow: () => clock }));
+jest.doMock("../../../client/sandbox/useSandbox", () => ({ useSandbox: () => ({ active, connection, reachable, activeWakeRefused }) }));
+jest.doMock("../../../models/sandbox/live/sandboxRestart", () => ({ restartExpected: () => undefined }));
+jest.doMock("../diagnosis/useDiagnosis", () => ({ useDiagnosis: () => computed(() => undefined) }));
 const { useRecoveryDue, useVisibleOutage } = await import("./useVisibleOutage");
 
 // Hidden as onScreen says it: here the desktop app's word, which is the one a Windows window in the tray gives, its

@@ -16,7 +16,7 @@ const CAPABILITIES_ROUTE = { frame: `inside`, page: `capabilities` } as const;
 
 // URL-driven: the route names the vpn tile and nothing navigates. Empty `query` isn't padding, the rail and grid
 // filter read off it, so a route without one is one vue-router never hands out.
-jest.mock(`vue-router`, () => ({
+jest.doMock(`vue-router`, () => ({
     ...actualVueRouter,
     useRoute: () => ({ meta: CAPABILITIES_ROUTE, params: { sandbox: BOX, entry: `vpn` }, query: {} }) as never,
     useRouter: () => ({ push: jest.fn(), replace: jest.fn() }) as never,
@@ -24,7 +24,7 @@ jest.mock(`vue-router`, () => ({
 
 // Stubbed to an empty-but-settled sandbox (no capabilities, no extension tiles, no tunnels); the vpn tile comes
 // from the static catalog regardless, so it, its form, and the import block are the whole subject.
-jest.mock(`../../models/capabilities/useCapabilities`, () => ({
+jest.doMock(`../../models/capabilities/useCapabilities`, () => ({
     useCapabilities: () => ({
         recommendationFor: () => undefined,
         capabilities: ref([]),
@@ -41,24 +41,24 @@ jest.mock(`../../models/capabilities/useCapabilities`, () => ({
     readRemoteRefs: jest.fn(async () => ({ refs: [] })),
     probeCapability: jest.fn(),
 }));
-jest.mock(`../../models/extensions/useExtensions`, () => ({
+jest.doMock(`../../models/extensions/useExtensions`, () => ({
     useExtensions: () => ({ contributionOf: () => undefined, enabled: ref([]), extensions: ref([]), loaded: ref({ state: `ready`, data: {}, refreshing: false, refreshError: undefined }) }),
 }));
 // The Extension tile's signpost reads two counts from here; empty renders the sentence without them, a first-visit
 // state.
-jest.mock(`../extensions/useRegistry`, () => ({ useRegistry: () => ({ entries: ref([]) }) }));
-jest.mock(`../../models/terminal/useBackgroundProcesses`, () => ({
+jest.doMock(`../extensions/useRegistry`, () => ({ useRegistry: () => ({ entries: ref([]) }) }));
+jest.doMock(`../../models/terminal/useBackgroundProcesses`, () => ({
     useBackgroundProcesses: () => ({ rows: ref([]), busy: ref(undefined), start: jest.fn(), stop: jest.fn() }),
     viewProcessLogs: jest.fn(),
 }));
-jest.mock(`./connect/BrowserProfileDialog.vue`, () => ({ default: defineComponent({ render: () => null }) }));
-jest.mock(`./connect/hosts/HostConnectDialog.vue`, () => ({ default: defineComponent({ render: () => null }) }));
+jest.doMock(`./connect/BrowserProfileDialog.vue`, () => ({ default: defineComponent({ render: () => null }) }));
+jest.doMock(`./connect/hosts/HostConnectDialog.vue`, () => ({ default: defineComponent({ render: () => null }) }));
 
 // The one daemon call the import makes; what the spy receives (XML, not a filename) proves the file was actually
 // read here.
 const importForticlient = jest.fn<(xml: string) => Promise<ForticlientConnection[]>>();
 // The whole composable, not just its list: <LiveLinkRows> both opens and lists, reading `error` on every render.
-jest.mock(`../../models/sandbox/devices/useLiveLinks`, () => ({
+jest.doMock(`../../models/sandbox/devices/useLiveLinks`, () => ({
     importForticlient: (xml: string) => importForticlient(xml),
     useLiveLinks: () => ({ links: ref([]), error: ref(undefined), open: jest.fn(), close: jest.fn() }),
 }));

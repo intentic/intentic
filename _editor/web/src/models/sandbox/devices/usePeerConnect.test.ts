@@ -7,7 +7,7 @@ import { effectScope, type EffectScope } from "vue";
 import { SandboxHttpError } from "../../../client/sandbox/sandboxHttpError";
 
 const sandboxJson = jest.fn<(path: string, init?: RequestInit) => Promise<object>>();
-jest.mock(`../../../client/sandbox/sandboxClient`, () => ({ sandboxJson: (path: string, init?: RequestInit) => sandboxJson(path, init) }));
+jest.doMock(`../../../client/sandbox/sandboxClient`, () => ({ sandboxJson: (path: string, init?: RequestInit) => sandboxJson(path, init) }));
 
 const { HOST_DOOR, PHONE_DOOR, WEBEXT_DOOR, usePeerConnect } = await import(`./usePeerConnect`);
 const { signalConnection } = await import(`../../../client/sandbox/useSandbox`);

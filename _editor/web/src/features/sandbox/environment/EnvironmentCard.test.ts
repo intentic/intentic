@@ -45,8 +45,8 @@ const contentsGroups = ref<ContentsGroup[]>([]);
 const slug = ref<string | undefined>(`demo`);
 // Where the reader is; the attention list's link carries the rebuild's anchor.
 const route = reactive({ fullPath: `/sandbox/environment`, hash: `` });
-jest.mock(`vue-router`, () => ({ useRoute: () => route, routeLocationKey: Symbol(`route`) }));
-jest.mock(`../../../models/sandbox/environment/useEnvironment`, () => ({
+jest.doMock(`vue-router`, () => ({ useRoute: () => route, routeLocationKey: Symbol(`route`) }));
+jest.doMock(`../../../models/sandbox/environment/useEnvironment`, () => ({
     ENVIRONMENT_KEY: [`environment`],
     useEnvironment: () => ({
         state,
@@ -63,7 +63,7 @@ jest.mock(`../../../models/sandbox/environment/useEnvironment`, () => ({
     }),
 }));
 
-jest.mock(`./useEnvironmentContents`, () => ({
+jest.doMock(`./useEnvironmentContents`, () => ({
     useEnvironmentContents: () => ({
         groups: contentsGroups,
         contents: computed(() =>
@@ -81,30 +81,30 @@ jest.mock(`./useEnvironmentContents`, () => ({
 }));
 // The active sandbox as the platform describes it; `hosted` selects the rebuild executor.
 const active = ref<{ id: string; tier: string; hosted?: { region: string; warm: boolean } | null }>({ id: `sb1`, tier: `owner` });
-jest.mock(`../../../client/sandbox/useSandbox`, () => ({
+jest.doMock(`../../../client/sandbox/useSandbox`, () => ({
     useSandbox: () => ({ active, daemonUrl: ref(undefined), reachable: ref(true) }),
     sandboxKey: (name: string) => [name],
 }));
 // The rest of vue-query stays real: the card's imports reach queryPersistence.ts, which needs more than useQueryClient.
 const vueQuery = { ...(await import(`@tanstack/vue-query`)) };
-jest.mock(`@tanstack/vue-query`, () => ({ ...vueQuery, useQueryClient: () => ({ setQueryData: () => {}, invalidateQueries: async () => {} }) }));
+jest.doMock(`@tanstack/vue-query`, () => ({ ...vueQuery, useQueryClient: () => ({ setQueryData: () => {}, invalidateQueries: async () => {} }) }));
 // Every decision the card posts is refused, so a test can see where the refusal is said.
 const sandboxJson = jest.fn(async (..._request: unknown[]): Promise<Environment> => {
     throw new Error(`the daemon said no`);
 });
-jest.mock(`../../../client/sandbox/sandboxClient`, () => ({ sandboxJson: (...request: unknown[]) => sandboxJson(...request) }));
+jest.doMock(`../../../client/sandbox/sandboxClient`, () => ({ sandboxJson: (...request: unknown[]) => sandboxJson(...request) }));
 // Mocked as a module: agentActions reaches the shared query client and chat broadcast singletons, which
 // are out of this suite's subject and fail at import if left real.
 // The brief a "Move to Nix" press opens an agent with is read back off this.
 const startAgent = jest.fn((..._opening: unknown[]): string => ``);
-jest.mock(`../../../models/fleet/agentActions`, () => ({ startAgent: (...opening: unknown[]) => startAgent(...opening) }));
+jest.doMock(`../../../models/fleet/agentActions`, () => ({ startAgent: (...opening: unknown[]) => startAgent(...opening) }));
 // Each reaches the daemon on its own; mocked here only so mounting the card doesn't.
-jest.mock(`../../workspace/viewers/DiffView.vue`, () => ({ default: defineComponent({ render: () => null }) }));
-jest.mock(`../../workspace/viewers/DiffToolbar.vue`, () => ({ default: defineComponent({ render: () => null }) }));
+jest.doMock(`../../workspace/viewers/DiffView.vue`, () => ({ default: defineComponent({ render: () => null }) }));
+jest.doMock(`../../workspace/viewers/DiffToolbar.vue`, () => ({ default: defineComponent({ render: () => null }) }));
 // Marks each executor with data-executor, so a test can tell which one rendered without mounting it. The device one
 // (apply or rebuild, DeviceApplyStep.vue, its own suite) carries out whether a decision waits above it (`deferred`).
 // allow(editor-module-mock): the device step reads the machines list and the sandbox's rebuild wait off the network; this suite is about where the card draws it.
-jest.mock(`../../capabilities/connect/hosts/DeviceApplyStep.vue`, () => ({
+jest.doMock(`../../capabilities/connect/hosts/DeviceApplyStep.vue`, () => ({
     default: defineComponent({
         props: { deferred: { type: Boolean, default: false } },
         render(): ReturnType<typeof h> {
@@ -112,14 +112,14 @@ jest.mock(`../../capabilities/connect/hosts/DeviceApplyStep.vue`, () => ({
         },
     }),
 }));
-jest.mock(`./rebuild/HostedRebuild.vue`, () => ({ default: defineComponent({ render: () => h(`div`, { "data-executor": `hosted` }) }) }));
+jest.doMock(`./rebuild/HostedRebuild.vue`, () => ({ default: defineComponent({ render: () => h(`div`, { "data-executor": `hosted` }) }) }));
 // Whether the approved change can go in without a restart (useLiveApply reads the daemon's verdict and the machine's
 // features); false is every sandbox before live apply, and every change that edits or removes a step.
 const liveOffered = ref(false);
 // An apply under way, as the sandbox holds it; none unless a test starts one.
 const liveWait = ref<{ phase: `rebuilding` } | undefined>(undefined);
 // allow(editor-module-mock): the live verdict reads the machines list and the sandbox's rebuild wait off the network; this suite is about the words the card picks from it.
-jest.mock(`../../capabilities/connect/hosts/useLiveApply`, () => ({ useLiveApply: () => ({ applies: liveOffered, wait: liveWait }) }));
+jest.doMock(`../../capabilities/connect/hosts/useLiveApply`, () => ({ useLiveApply: () => ({ applies: liveOffered, wait: liveWait }) }));
 
 const { activeSandboxId } = await import("../../../app/storage/activeSandbox");
 const { default: EnvironmentCard } = await import("./EnvironmentCard.vue");

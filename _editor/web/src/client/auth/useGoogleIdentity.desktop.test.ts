@@ -19,13 +19,13 @@ import { ref } from "vue";
 })();
 
 const desktopVersion = jest.fn<() => string | undefined>();
-jest.mock(`../../app/environments/desktop`, () => ({ desktopVersion: () => desktopVersion() }));
+jest.doMock(`../../app/environments/desktop`, () => ({ desktopVersion: () => desktopVersion() }));
 
 // The platform's half of the desktop app's silent attempt: who is signed in, and the credential it holds for them.
 const signedIn = ref<{ email: string } | null>(null);
-jest.mock(`./useAuth`, () => ({ useAuth: () => ({ user: signedIn }) }));
+jest.doMock(`./useAuth`, () => ({ useAuth: () => ({ user: signedIn }) }));
 const platformToken = jest.fn<() => Promise<{ idToken?: string }>>();
-jest.mock(`../../lib/useApi`, () => ({ apiClient: { desktop: { googleIdToken: () => platformToken() } } }));
+jest.doMock(`../../lib/useApi`, () => ({ apiClient: { desktop: { googleIdToken: () => platformToken() } } }));
 
 const { useGoogleIdentity } = await import("./useGoogleIdentity");
 

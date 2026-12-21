@@ -9,7 +9,7 @@ const reads = { answer: [] as { name: string; description: string }[] };
 
 // The one seam under test: a provider's commands as the daemon last recorded them. Any other read throws naming itself.
 const commandReads = jest.fn(async (_input: ProcedureInput<`agent.commands`>) => ({ commands: reads.answer }));
-jest.mock(`../../../client/sandbox/sandboxRpc`, () => ({ sandboxRpc: fakeSandboxRpc({ agent: { commands: commandReads } }) }));
+jest.doMock(`../../../client/sandbox/sandboxRpc`, () => ({ sandboxRpc: fakeSandboxRpc({ agent: { commands: commandReads } }) }));
 
 import { providerCommands } from "../../../models/providers/providerCatalog";
 import { ensureProviderCommands } from "../../../models/conversations/accounts/useChat-catalog";

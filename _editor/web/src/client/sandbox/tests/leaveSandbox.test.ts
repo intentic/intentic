@@ -6,8 +6,8 @@ import type { SandboxSummary } from "@intentic/api-contract";
 const calls: string[] = [];
 const retireSandboxAccess = jest.fn<(sandbox: SandboxSummary) => Promise<void>>();
 const leave = jest.fn<(input: { sandboxId: string }) => Promise<{ ok: true }>>();
-jest.mock(`../../session/sandboxSession`, () => ({ useSandboxSession: () => ({ retireSandboxAccess: (sandbox: SandboxSummary) => retireSandboxAccess(sandbox) }) }));
-jest.mock(`../../../lib/useApi`, () => ({ apiClient: { sandbox: { leave: (input: { sandboxId: string }) => leave(input) } } }));
+jest.doMock(`../../session/sandboxSession`, () => ({ useSandboxSession: () => ({ retireSandboxAccess: (sandbox: SandboxSummary) => retireSandboxAccess(sandbox) }) }));
+jest.doMock(`../../../lib/useApi`, () => ({ apiClient: { sandbox: { leave: (input: { sandboxId: string }) => leave(input) } } }));
 
 const { leaveSandbox } = await import(`../leaveSandbox`);
 

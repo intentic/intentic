@@ -12,7 +12,7 @@ const environment: WebEnvironment = {
     analytics: { posthogKey: ``, posthogHost: `` },
     afterSignOut: ``,
 };
-jest.mock("./environment", () => ({ environment }));
+jest.doMock("./environment", () => ({ environment }));
 
 const { SCRIPT_PATHS, bashCommand, oneLiner, psCommand, scriptSource } = await import("./scriptCommand");
 

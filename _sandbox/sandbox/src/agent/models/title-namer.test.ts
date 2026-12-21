@@ -15,7 +15,7 @@ const modelSet = jest.fn<() => boolean>(() => true);
 const executions: AgentExecutionContext[] = [];
 const requests: RoleAsk<string>[] = [];
 const pages: Parameters<Services["transcripts"]["page"]>[] = [];
-jest.mock("./role-model.js", () => ({
+jest.doMock("./role-model.js", () => ({
     askRoleModel: async (_services: Services, execution: AgentExecutionContext, _role: string, request: RoleAsk<string>) => {
         assertAgentExecutionContext(execution);
         executions.push(execution);

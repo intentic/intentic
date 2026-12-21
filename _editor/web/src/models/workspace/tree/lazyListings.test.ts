@@ -10,7 +10,7 @@ import { fakeSandboxRpc } from "../../../testing/sandboxRpcFake";
 // Every read of a folder, parked until the test answers it.
 const reads: { readonly path: string; readonly answer: (listing: WorkspaceChildren) => void }[] = [];
 const realSandboxRpc = { ...actualSandboxRpc };
-jest.mock("../../../client/sandbox/sandboxRpc", () => ({
+jest.doMock("../../../client/sandbox/sandboxRpc", () => ({
     ...realSandboxRpc,
     sandboxRpc: fakeSandboxRpc({
         workspace: {

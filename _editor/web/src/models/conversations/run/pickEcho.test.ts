@@ -10,9 +10,9 @@ import { fakeSandboxRpc } from "../../../testing/sandboxRpcFake";
 const run = jest.fn(async () => {
     throw new SandboxHttpError(404, `Request failed (404).`);
 });
-jest.mock("../../../client/sandbox/sandboxRpc", () => ({ sandboxRpc: fakeSandboxRpc({ agent: { run } }) }));
-jest.mock("../../../app/analytics", () => ({ track: jest.fn(), replaySessionId: () => undefined, noteTurnCompleted: jest.fn() }));
-jest.mock("../../../client/sandbox/useSandbox", () => {
+jest.doMock("../../../client/sandbox/sandboxRpc", () => ({ sandboxRpc: fakeSandboxRpc({ agent: { run } }) }));
+jest.doMock("../../../app/analytics", () => ({ track: jest.fn(), replaySessionId: () => undefined, noteTurnCompleted: jest.fn() }));
+jest.doMock("../../../client/sandbox/useSandbox", () => {
     const activeSandboxId = ref<string | undefined>(`sb1`);
     const reachable = ref(false);
     // What useEndpoint.ts reads as it loads: no sandbox row, so no daemon URL.

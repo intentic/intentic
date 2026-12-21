@@ -9,14 +9,14 @@ import { forgetPushStates, usePushNotifications } from "./usePushNotifications";
 
 const reachable = ref(true);
 const activeSandboxId = ref<string | undefined>(`box`);
-jest.mock(`../../client/sandbox/useSandbox`, () => ({ useSandbox: () => ({ reachable, activeSandboxId }) }));
+jest.doMock(`../../client/sandbox/useSandbox`, () => ({ useSandbox: () => ({ reachable, activeSandboxId }) }));
 
 // The daemon's push routes: what a device needs to subscribe, and the registration writes.
 const config = jest.fn();
 const subscribe = jest.fn();
 const unsubscribe = jest.fn();
 const pushTest = jest.fn();
-jest.mock(`../../client/sandbox/sandboxRpc`, () => ({ sandboxRpc: fakeSandboxRpc({ push: { config, subscribe, unsubscribe, test: pushTest } }) }));
+jest.doMock(`../../client/sandbox/sandboxRpc`, () => ({ sandboxRpc: fakeSandboxRpc({ push: { config, subscribe, unsubscribe, test: pushTest } }) }));
 
 // Two valid uncompressed P-256 points (0x04 || X || Y), base64url: only their bytes matter here.
 const KEY_A = `B${`A`.repeat(85)}Q`;

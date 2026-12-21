@@ -6,7 +6,7 @@ import { forgetProviderCapacity, noteProviderAtCapacity } from "./hosted-capacit
 import { fakeHostedAppLock } from "../../testing.js";
 import { hostedInstanceId } from "./hosted.js";
 
-jest.mock(`./hosted-app-lock.js`, () => ({ withHostedAppLock: fakeHostedAppLock }));
+jest.doMock(`./hosted-app-lock.js`, () => ({ withHostedAppLock: fakeHostedAppLock }));
 
 // Every other sweep here acts on the gap between the platform's rows and Fly, but never reported the gap itself. These
 // tests pin what this watch has to say out loud.

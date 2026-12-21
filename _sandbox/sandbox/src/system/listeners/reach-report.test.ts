@@ -14,7 +14,7 @@ const requestMock = jest.fn((url: URL, _opts: unknown, cb: (res: { statusCode: n
     };
     return req;
 });
-jest.mock("node:https", () => ({ request: (...args: unknown[]) => requestMock(...(args as Parameters<typeof requestMock>)) }));
+jest.doMock("node:https", () => ({ request: (...args: unknown[]) => requestMock(...(args as Parameters<typeof requestMock>)) }));
 
 const { createReachReporter, probeSelf } = await import("./reach-report.js");
 const { sandboxIdFromToken } = await import("@intentic/sandbox-contract/tunnel-ids");

@@ -7,11 +7,11 @@ import { SandboxHttpError } from "../../client/sandbox/sandboxHttpError";
 // while it downloads is written out when it arrives, in order, never lost.
 
 const sandboxJson = jest.fn((path: string, _init?: RequestInit): Promise<unknown> => Promise.reject(new Error(`unexpected ${path}`)));
-jest.mock(`../../client/sandbox/sandboxClient`, () => ({ sandboxJson }));
+jest.doMock(`../../client/sandbox/sandboxClient`, () => ({ sandboxJson }));
 // No socket in a test: the link falls back to the WAV door, which this file's sandboxJson answers.
-jest.mock(`../../client/sandbox/streams/wsTicket`, () => ({ socketUrl: async () => undefined }));
+jest.doMock(`../../client/sandbox/streams/wsTicket`, () => ({ socketUrl: async () => undefined }));
 const track = jest.fn();
-jest.mock(`../../app/analytics`, () => ({ track, replaySessionId: () => undefined }));
+jest.doMock(`../../app/analytics`, () => ({ track, replaySessionId: () => undefined }));
 
 const { useVoiceInput, voiceUnsupported } = await import(`./useVoiceInput`);
 

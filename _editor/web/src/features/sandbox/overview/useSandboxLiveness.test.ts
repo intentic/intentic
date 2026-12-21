@@ -27,11 +27,11 @@ const events = jest.fn(async (_input: { clientId: string }, _options: { signal: 
     throw new Error(`no stream scripted`);
 });
 
-jest.mock("../../../client/sandbox/useSandbox", () => ({
+jest.doMock("../../../client/sandbox/useSandbox", () => ({
     useSandbox: () => ({ daemonUrl, connection, activeSandboxId, refresh }),
     signalConnection: (signal: Signal) => signals.push(signal),
 }));
-jest.mock("../../../client/endpoint/useEndpoint", () => ({
+jest.doMock("../../../client/endpoint/useEndpoint", () => ({
     useEndpoint: () => ({
         daemonBase,
         usingLocal,
@@ -41,32 +41,32 @@ jest.mock("../../../client/endpoint/useEndpoint", () => ({
         recheckAfterWake: () => undefined,
     }),
 }));
-jest.mock("../../../client/sandbox/sandboxRpc", () => ({
+jest.doMock("../../../client/sandbox/sandboxRpc", () => ({
     sandboxRpc: { system: { events } },
     daemonErrorStatus: (error: unknown) => (error instanceof Refused ? error.status : undefined),
     daemonErrorMessage: (error: unknown) => (error instanceof Error ? error.message : String(error)),
 }));
-jest.mock("../../../client/sandbox/sandboxAuthFetch", () => ({ SandboxUnaddressedError: class extends Error {} }));
-jest.mock("../../../client/session/sandboxSession", () => ({ useSandboxSession: () => ({ invalidateSession: () => undefined }) }));
-jest.mock("../../../client/sandbox/edgeVerdict", () => ({ forgetEdgeVerdict: () => undefined, lastEdgeVerdict: () => undefined }));
+jest.doMock("../../../client/sandbox/sandboxAuthFetch", () => ({ SandboxUnaddressedError: class extends Error {} }));
+jest.doMock("../../../client/session/sandboxSession", () => ({ useSandboxSession: () => ({ invalidateSession: () => undefined }) }));
+jest.doMock("../../../client/sandbox/edgeVerdict", () => ({ forgetEdgeVerdict: () => undefined, lastEdgeVerdict: () => undefined }));
 // What the loop asked to hear when the page comes back from a sleep; a case calls it as the page would.
 const wakeHandlers: (() => void)[] = [];
-jest.mock("../../../client/sandbox/pageWake", () => ({
+jest.doMock("../../../client/sandbox/pageWake", () => ({
     watchPageWake: (woke: () => void) => {
         wakeHandlers.push(woke);
         return () => wakeHandlers.splice(wakeHandlers.indexOf(woke), 1);
     },
     refVisibility: () => undefined,
 }));
-jest.mock("../../../app/hotReload", () => ({ reloadOnHotUpdate: () => undefined }));
-jest.mock("../../../lib/queryPersistence", () => ({ queryClient: { removeQueries: () => undefined } }));
-jest.mock("../../../workbench/presence/usePresence", () => ({ clearPresence: () => undefined, presenceStreamOpened: () => undefined }));
-jest.mock("../../../models/fleet/useAgents", () => ({ desyncAgents: () => undefined }));
+jest.doMock("../../../app/hotReload", () => ({ reloadOnHotUpdate: () => undefined }));
+jest.doMock("../../../lib/queryPersistence", () => ({ queryClient: { removeQueries: () => undefined } }));
+jest.doMock("../../../workbench/presence/usePresence", () => ({ clearPresence: () => undefined, presenceStreamOpened: () => undefined }));
+jest.doMock("../../../models/fleet/useAgents", () => ({ desyncAgents: () => undefined }));
 // Every frame the loop applied, and for which sandbox.
 const applied: { readonly frame: unknown; readonly sandboxId: string }[] = [];
-jest.mock("../live/systemEvents", () => ({ applySystemEvent: (frame: unknown, sandboxId: string) => applied.push({ frame, sandboxId }) }));
-jest.mock("../live/systemEventRouting", () => ({ sandboxQueryPredicate: () => () => false }));
-jest.mock("../diagnosis/useDiagnosis", () => ({ sandboxSeemsAlive: () => seemsAlive, startDiagnosis: () => undefined, stopDiagnosis: () => undefined }));
+jest.doMock("../live/systemEvents", () => ({ applySystemEvent: (frame: unknown, sandboxId: string) => applied.push({ frame, sandboxId }) }));
+jest.doMock("../live/systemEventRouting", () => ({ sandboxQueryPredicate: () => () => false }));
+jest.doMock("../diagnosis/useDiagnosis", () => ({ sandboxSeemsAlive: () => seemsAlive, startDiagnosis: () => undefined, stopDiagnosis: () => undefined }));
 
 const { useSandboxLiveness } = await import("./useSandboxLiveness");
 const { closeAllWakeWindows, openWakeWindow } = await import("../../../client/sandbox/wake/wakeWindow");

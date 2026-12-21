@@ -3,7 +3,7 @@ const diagnostics = { reportClient: jest.fn(), describeError: jest.fn(() => ({ m
 const appUpdate = { reportIncompleteBundle: jest.fn() };
 
 // Listed by hand rather than spread over the barrel: pulling it in here would cost mermaid, shiki and vue-flow.
-jest.mock("@intentic/ui", () => ({
+jest.doMock("@intentic/ui", () => ({
     useHighlighter: () => highlighter,
     useTheme: () => ({ scheme: { value: `light` } }),
 }));
@@ -12,15 +12,15 @@ jest.mock("@intentic/ui", () => ({
 // a document, and these cases are about grammar registration, so they run without one. Stubbed on the SUBPATHS,
 // which is how the modules under test reach them: a plain state module takes the kit's own entry point rather
 // than the barrel, so that holding a preference does not drag mermaid, shiki and vue-flow in with it.
-jest.mock("@intentic/ui/text-size", () => ({ useTextSize: () => ({ scale: { value: 1 } }) }));
-jest.mock("@intentic/ui/theme", () => ({ useTheme: jest.fn() }));
+jest.doMock("@intentic/ui/text-size", () => ({ useTextSize: () => ({ scale: { value: 1 } }) }));
+jest.doMock("@intentic/ui/theme", () => ({ useTheme: jest.fn() }));
 // The two app-wide channels a failure reaches, stubbed because the real ones talk to the daemon and to the
 // notification host: what matters here is that a grammar that never arrived reaches both.
-jest.mock("../../../app/clientDiagnostics", () => diagnostics);
+jest.doMock("../../../app/clientDiagnostics", () => diagnostics);
 // Every chunk Monaco needs arrives through the kit's one loader; stubbed so a case can make it fail.
 const chunk = { loadChunk: jest.fn((): Promise<unknown> => Promise.reject(new TypeError(`Failed to fetch dynamically imported module`))) };
-jest.mock("@intentic/ui/chunk", () => chunk);
-jest.mock("../../../app/appUpdate", () => appUpdate);
+jest.doMock("@intentic/ui/chunk", () => chunk);
+jest.doMock("../../../app/appUpdate", () => appUpdate);
 
 const { useMonaco } = await import("./useMonaco");
 

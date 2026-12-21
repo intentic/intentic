@@ -33,7 +33,7 @@ const PROMPT: ConversationPrompt = {
 let asked: { enabled?: unknown } | undefined;
 const data = ref<ConversationPrompt | undefined>(undefined);
 
-jest.mock(`../../../../client/sandbox/useSandboxQuery`, () => ({
+jest.doMock(`../../../../client/sandbox/useSandboxQuery`, () => ({
     useSandboxQuery: (options: { enabled?: unknown }) => {
         asked = options;
         return {
@@ -42,7 +42,7 @@ jest.mock(`../../../../client/sandbox/useSandboxQuery`, () => ({
         };
     },
 }));
-jest.mock(`../../../../client/sandbox/sandboxRpc`, () => ({ sandboxRpc: fakeSandboxRpc() }));
+jest.doMock(`../../../../client/sandbox/sandboxRpc`, () => ({ sandboxRpc: fakeSandboxRpc() }));
 
 let app: App | undefined;
 

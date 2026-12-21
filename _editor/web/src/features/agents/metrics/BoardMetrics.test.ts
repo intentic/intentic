@@ -4,7 +4,7 @@ import { IconStub } from "@intentic/ui/testing";
 import { type App, createApp, h, nextTick } from "vue";
 
 // The overlay's placing and dismissing are the kit's own suite; here only what the board's header draws and when it opens.
-jest.mock("@intentic/ui", async () => {
+jest.doMock("@intentic/ui", async () => {
     const vue = await import("vue");
     return {
         Meter: vue.defineComponent({ setup: () => () => vue.h(`div`, { "data-meter": `` }) }),
@@ -23,8 +23,8 @@ jest.mock("@intentic/ui", async () => {
     };
 });
 // The readout's session rows name conversations the way the board does; none are open in this suite.
-jest.mock("../../../models/fleet/useAgents", () => ({ useAgents: () => ({ agentById: (_id: string) => undefined }) }));
-jest.mock("../../../models/fleet/useAgents-actions", () => ({ openById: () => undefined }));
+jest.doMock("../../../models/fleet/useAgents", () => ({ useAgents: () => ({ agentById: (_id: string) => undefined }) }));
+jest.doMock("../../../models/fleet/useAgents-actions", () => ({ openById: () => undefined }));
 
 const { default: BoardMetrics } = await import("./BoardMetrics.vue");
 const { metricsAsked } = await import("./boardMetricsAsk");

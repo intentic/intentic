@@ -9,13 +9,13 @@ import * as usageOriginal from "../hosted-usage.js";
 
 const wakeHosted = jest.fn(async (..._args: Parameters<typeof hostedOriginal.wakeHosted>) => false);
 const forgetHostedMachine = jest.fn(async (..._args: Parameters<typeof hostedOriginal.forgetHostedMachine>) => {});
-jest.mock("../hosted.js", () => ({ ...hostedOriginal, wakeHosted, forgetHostedMachine }));
+jest.doMock("../hosted.js", () => ({ ...hostedOriginal, wakeHosted, forgetHostedMachine }));
 const settleHostedStretch = jest.fn(async (..._args: Parameters<typeof usageOriginal.settleHostedStretch>) => {});
 const hostedBudgetOf = jest.fn(async (..._args: Parameters<typeof usageOriginal.hostedBudgetOf>): Promise<usageOriginal.HostedBudget> => ({
     kind: "free", tier: "free", metered: true, allowanceMinutes: 600, remainingMinutes: 600, usedMinutes: 0,
 }));
 const openHostedStretch = jest.fn(async (..._args: Parameters<typeof usageOriginal.openHostedStretch>) => true);
-jest.mock("../hosted-usage.js", () => ({ ...usageOriginal, settleHostedStretch, hostedBudgetOf, openHostedStretch }));
+jest.doMock("../hosted-usage.js", () => ({ ...usageOriginal, settleHostedStretch, hostedBudgetOf, openHostedStretch }));
 const { wakeHostedSandbox } = await import("./hosted-wake.js");
 
 const logger = pino({ level: "silent" });

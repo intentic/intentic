@@ -11,16 +11,16 @@ const drawsChat = ref(true);
 const currentRoute = ref({ matched: [{ path: `/` }, { path: `/workspace/:path(.*)*` }] });
 const started: string[] = [];
 const said: { kind: string; text: string }[] = [];
-jest.mock("../../../client/sandbox/useSandbox", () => ({ useSandbox: () => ({ activeSandboxId: ref(`box-1`), reachable }) }));
-jest.mock("../../../models/conversations/run/chatEcho", () => ({ drawsChat }));
-jest.mock("../../../workbench/navigation/navigation", () => ({ navigation: () => ({ currentRoute }) }));
-jest.mock("../../../models/fleet/agentActions", () => ({
+jest.doMock("../../../client/sandbox/useSandbox", () => ({ useSandbox: () => ({ activeSandboxId: ref(`box-1`), reachable }) }));
+jest.doMock("../../../models/conversations/run/chatEcho", () => ({ drawsChat }));
+jest.doMock("../../../workbench/navigation/navigation", () => ({ navigation: () => ({ currentRoute }) }));
+jest.doMock("../../../models/fleet/agentActions", () => ({
     startAgent: () => {
         started.push(`c-${started.length + 1}`);
         return `c-${started.length}`;
     },
 }));
-jest.mock("../../../workbench/notifications/notifications", () => ({
+jest.doMock("../../../workbench/notifications/notifications", () => ({
     useNotifications: () => ({
         say: (text: string) => said.push({ kind: `say`, text }),
         warn: (text: string) => said.push({ kind: `warn`, text }),

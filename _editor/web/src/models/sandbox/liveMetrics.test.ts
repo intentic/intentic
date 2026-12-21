@@ -26,13 +26,13 @@ const reading: SandboxMetrics = {
 };
 const measure = jest.fn<SandboxRpc[`system`][`metrics`]>(async () => reading);
 
-jest.mock("../../client/sandbox/useSandboxQuery", () => ({
+jest.doMock("../../client/sandbox/useSandboxQuery", () => ({
     useSandboxQuery: (options: CapturedOptions) => {
         captured.options = options;
         return { query: { data }, error: { value: undefined } };
     },
 }));
-jest.mock("../../client/sandbox/sandboxRpc", () => ({ sandboxRpc: fakeSandboxRpc({ system: { metrics: measure } }) }));
+jest.doMock("../../client/sandbox/sandboxRpc", () => ({ sandboxRpc: fakeSandboxRpc({ system: { metrics: measure } }) }));
 
 const { allProcessesOf, cardUsages, heaviestRoles, heaviestSessions, LIVE_METRICS_POLL_MS, restOf, showLiveMetrics, useLiveMetrics } = await import("./liveMetrics");
 const { setDaemonRoutes } = await import("../../client/sandbox/useDaemonRoutes");

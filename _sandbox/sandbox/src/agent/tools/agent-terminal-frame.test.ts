@@ -14,7 +14,7 @@ const actors = memoryFleet().conversations;
 const cards = parkedCards(actors);
 
 // Stands in for the installed CLI's preset, so a turn here never spawns one to read it.
-jest.mock("../prompt/preset-prompt.js", () => ({
+jest.doMock("../prompt/preset-prompt.js", () => ({
     presetSystemPrompt: async () => ({ text: "For actions that are hard to reverse, confirm first.", version: "2.1.0" }),
 }));
 
@@ -24,7 +24,7 @@ jest.mock("../prompt/preset-prompt.js", () => ({
 // emit is exercised. Only the gate's own path is lied about because everything else in this test's import
 // graph deserves the truth: version.ts finds its package.json by walking up with existsSync, and an
 // always-true stub stops that walk at src/ and fails the whole suite on a module far from the tmux gate.
-jest.mock("node:fs", async () => {
+jest.doMock("node:fs", async () => {
     // Bun rewires the imported namespace when installing the mock; capture the original functions first.
     const actual = { ...fsOriginal };
     return {

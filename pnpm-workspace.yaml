@@ -196,19 +196,19 @@ minimumReleaseAgeExclude:
   - monaco-editor-core@0.57.0
   - "@muse-code/sdk@1.5.0"
   - marked@18.1.0
-  - "@oven/bun-darwin-aarch64@1.4.5"
-  - "@oven/bun-darwin-x64@1.4.5"
-  - "@oven/bun-freebsd-aarch64@1.4.5"
-  - "@oven/bun-freebsd-x64@1.4.5"
-  - "@oven/bun-linux-aarch64-android@1.4.5"
-  - "@oven/bun-linux-aarch64-musl@1.4.5"
-  - "@oven/bun-linux-aarch64@1.4.5"
-  - "@oven/bun-linux-x64-android@1.4.5"
-  - "@oven/bun-linux-x64-musl@1.4.5"
-  - "@oven/bun-linux-x64@1.4.5"
-  - "@oven/bun-windows-aarch64@1.4.5"
-  - "@oven/bun-windows-x64@1.4.5"
-  - bun@1.4.5
+  - "@oven/bun-darwin-aarch64@1.5.0"
+  - "@oven/bun-darwin-x64@1.5.0"
+  - "@oven/bun-freebsd-aarch64@1.5.0"
+  - "@oven/bun-freebsd-x64@1.5.0"
+  - "@oven/bun-linux-aarch64-android@1.5.0"
+  - "@oven/bun-linux-aarch64-musl@1.5.0"
+  - "@oven/bun-linux-aarch64@1.5.0"
+  - "@oven/bun-linux-x64-android@1.5.0"
+  - "@oven/bun-linux-x64-musl@1.5.0"
+  - "@oven/bun-linux-x64@1.5.0"
+  - "@oven/bun-windows-aarch64@1.5.0"
+  - "@oven/bun-windows-x64@1.5.0"
+  - bun@1.5.0
   - music-metadata@12.3.2
   - "@cursor/sdk-darwin-arm64@1.6.1"
   - "@cursor/sdk-darwin-x64@1.6.1"
@@ -344,7 +344,7 @@ catalog:
     "@tauri-apps/api": 2.12.4
     "@tauri-apps/cli": 2.12.3
     "@tauri-apps/plugin-dialog": 2.8.3
-    "@types/bun": 1.4.4
+    "@types/bun": 1.5.0
     "@types/node": 24.19.2
     "@types/pg": 8.23.1
     "@types/semver": 7.8.0
@@ -361,7 +361,7 @@ catalog:
     "@xterm/xterm": 6.0.0
     astro: 7.4.7
     better-auth: 1.7.12
-    bun: 1.4.5
+    bun: 1.5.0
     chokidar: 6.0.0
     croner: 10.0.1
     discord.js: 14.27.0

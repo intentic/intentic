@@ -12,7 +12,7 @@ import type { HubRowView } from "../../../models/hub/connectionHub";
 import { IconStub } from "@intentic/ui/testing";
 
 // Row reaches a router only through the rebuild hand-off, which none of these cases takes.
-jest.mock(`vue-router`, () => ({
+jest.doMock(`vue-router`, () => ({
     useRouter: () => ({ push: () => undefined }),
     RouterLink: { template: `<a><slot /></a>` },
     // A computer's access form reads the address for a search landing (parts/sandbox/detailLevel.ts).

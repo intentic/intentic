@@ -6,10 +6,10 @@ import type { SandboxSummary } from "@intentic/api-contract";
 
 const active = ref<SandboxSummary | undefined>({ id: `sbx-1`, name: `Guest`, image: null, lastSeenAt: null, tier: `owner` } as SandboxSummary);
 const reachable = ref(true);
-jest.mock("../../client/sandbox/useSandbox", () => ({ useSandbox: () => ({ active, reachable }) }));
+jest.doMock("../../client/sandbox/useSandbox", () => ({ useSandbox: () => ({ active, reachable }) }));
 
 const sandboxJson = jest.fn<(_path: string) => Promise<unknown>>();
-jest.mock("../../client/sandbox/sandboxClient", () => ({ sandboxJson: (...args: Parameters<typeof sandboxJson>) => sandboxJson(...args) }));
+jest.doMock("../../client/sandbox/sandboxClient", () => ({ sandboxJson: (...args: Parameters<typeof sandboxJson>) => sandboxJson(...args) }));
 
 const { queryClient } = await import("../../lib/queryPersistence");
 const { useSandboxSharedAccess } = await import("./useSandboxSharedAccess");

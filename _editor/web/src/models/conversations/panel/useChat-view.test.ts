@@ -17,7 +17,7 @@ import { runningTurn } from "../../../testing/runningTurn";
 
 const stop = jest.fn<SandboxRpc["agent"]["stop"]>();
 const chooseHandoff = jest.fn<SandboxRpc["agent"]["chooseHandoff"]>();
-jest.mock("../../../client/sandbox/sandboxRpc", () => ({ sandboxRpc: fakeSandboxRpc({ agent: { stop, chooseHandoff } }) }));
+jest.doMock("../../../client/sandbox/sandboxRpc", () => ({ sandboxRpc: fakeSandboxRpc({ agent: { stop, chooseHandoff } }) }));
 
 const { Conversation } = await import("../session/conversation");
 const { conversationView } = await import("./useChat-view");

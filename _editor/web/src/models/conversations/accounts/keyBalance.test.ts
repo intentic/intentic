@@ -3,7 +3,7 @@ import { balanceLabel, balanceLow, balanceTip } from "./keyBalance";
 import { endpointProviders } from "../../providers/providerCatalog";
 
 // Nothing here reads the daemon; stubbed only so importing the query wrapper doesn't pull in the daemon client.
-jest.mock("../../../client/sandbox/sandboxRpc", () => ({ sandboxRpc: {} }));
+jest.doMock("../../../client/sandbox/sandboxRpc", () => ({ sandboxRpc: {} }));
 
 const AT = Date.parse(`2026-11-06T12:00:00Z`);
 

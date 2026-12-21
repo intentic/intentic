@@ -21,7 +21,7 @@ import { context, harnessServices } from "../turn-plan.testing.js";
    session the conversation had is the one the turn resumes. */
 
 const credentials = jest.fn<(...args: unknown[]) => Promise<Record<string, unknown>>>();
-jest.mock("../../../providers/harness-credentials.js", async () => ({
+jest.doMock("../../../providers/harness-credentials.js", async () => ({
     ...harnessCredentialsOriginal,
     resolveHarnessCredentials: (...args: unknown[]) => credentials(...args),
 }));

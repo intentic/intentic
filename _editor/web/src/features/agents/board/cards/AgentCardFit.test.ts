@@ -10,7 +10,7 @@ import type { FleetAgent } from "../../../../models/fleet/useAgents-fleet";
 import type { CardFit } from "../view/boardGrid";
 
 // A reader the daemon takes every press from, so the card offers what an owner sees.
-jest.mock("../../../../client/sandbox/access/useAccess", () => ({
+jest.doMock("../../../../client/sandbox/access/useAccess", () => ({
     useAccess: () => ({ known: { value: true }, tier: { value: `owner` }, can: () => true, refusal: () => undefined, holds: () => true }),
 }));
 

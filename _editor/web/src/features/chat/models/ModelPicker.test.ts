@@ -10,14 +10,14 @@ import * as vueRouterOriginal from "vue-router";
 import { RouterLinkStub } from "../../../testing/routerLinkStub";
 
 // Catalogs are daemon-owned and refreshed on open; mocked to no-ops so the mount reflects only seeded state.
-jest.mock(`../../../models/conversations/accounts/useChat-catalog`, () => ({
+jest.doMock(`../../../models/conversations/accounts/useChat-catalog`, () => ({
     loadAllProviderModels: () => Promise.resolve(),
     loadProviderModels: () => Promise.resolve(),
 }));
-jest.mock(`../../../models/conversations/accounts/useChat-accounts`, () => ({ refreshConnections: () => Promise.resolve() }));
+jest.doMock(`../../../models/conversations/accounts/useChat-accounts`, () => ({ refreshConnections: () => Promise.resolve() }));
 // The runtime-health probe is the daemon's; silent here, which is its own "not probed yet" state.
-jest.mock(`../../../models/sandbox/useSandboxVersion`, () => ({ useSandboxVersion: () => ({ runtimeIssue: () => undefined, pairIssue: () => undefined }) }));
-jest.mock(`vue-router`, () => ({
+jest.doMock(`../../../models/sandbox/useSandboxVersion`, () => ({ useSandboxVersion: () => ({ runtimeIssue: () => undefined, pairIssue: () => undefined }) }));
+jest.doMock(`vue-router`, () => ({
     ...vueRouterOriginal,
     useRouter: () => ({ push: jest.fn() }) as never,
     RouterLink: RouterLinkStub as never,
@@ -26,7 +26,7 @@ jest.mock(`vue-router`, () => ({
 // The AI accounts the reader is held to (Access ▸ People); undefined is every one, as for an owner.
 const aiKeys = ref<readonly string[] | undefined>(undefined);
 const realMembers = { ...(await import("../../../client/sandbox/useMembers")) };
-jest.mock(`../../../client/sandbox/useMembers`, () => ({ ...realMembers, selfAiAccounts: () => computed(() => aiKeys.value) }));
+jest.doMock(`../../../client/sandbox/useMembers`, () => ({ ...realMembers, selfAiAccounts: () => computed(() => aiKeys.value) }));
 
 const { providerAccounts, setCapacitySnapshot, setProviderCapacity, translatorAccounts } = await import("../../../models/providers/providerAccounts");
 const { acpProviders, endpointProviders, perProvider, providerModels, trialStatus } = await import("../../../models/providers/providerCatalog");

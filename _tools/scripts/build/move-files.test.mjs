@@ -93,7 +93,7 @@ test("an import of a moved file is re-aimed, and an untouched one is left byte-i
     const source = [
         `import { plan } from "./turn-plan.js";`,
         `import { services } from "../composition.js";`,
-        `jest.mock("./turn-plan.js", () => ({}));`,
+        `jest.doMock("./turn-plan.js", () => ({}));`,
         `const late = await import("./turn-plan.js");`,
         `const label = "./turn-plan.js is not an import";`,
     ].join("\n");

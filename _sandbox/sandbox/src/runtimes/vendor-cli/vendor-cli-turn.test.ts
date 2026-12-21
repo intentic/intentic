@@ -21,7 +21,7 @@ import * as vendorCliOriginal from "./vendor-cli.js";
 
 /* How a turn on a vendor CLI's loop is planned: which account's home serves, which model, and what a dead sign-in says. */
 
-jest.mock("./vendor-cli.js", () => ({ ...vendorCliOriginal, cliBinary: async () => "/opt/cli/bin/cli" }));
+jest.doMock("./vendor-cli.js", () => ({ ...vendorCliOriginal, cliBinary: async () => "/opt/cli/bin/cli" }));
 const { planCliTurn } = await import("./vendor-cli-turn.js");
 
 const ROOT = "/nowhere/cli-plan";

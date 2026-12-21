@@ -9,15 +9,15 @@ import { type App, computed, createApp, defineComponent, h, nextTick, ref, shall
 import { createMemoryHistory, createRouter } from "vue-router";
 
 const stub = (attribute: string) => ({ default: defineComponent({ render: () => h(`div`, { [attribute]: `` }) }) });
-jest.mock(`./HomeChatSlot.vue`, () => stub(`data-home-slot`));
-jest.mock(`./HomeDetour.vue`, () => stub(`data-home-detour`));
-jest.mock(`./HomeNoSandbox.vue`, () => stub(`data-home-none`));
-jest.mock(`../chat/panel/ChatPane.vue`, () => stub(`data-chat-pane`));
-jest.mock(`../sandbox/gates/SandboxConnecting.vue`, () => stub(`data-connecting`));
-jest.mock(`../sandbox/gates/SandboxWarming.vue`, () => stub(`data-warming`));
-jest.mock(`../sandbox/gates/SandboxTooOld.vue`, () => stub(`data-too-old`));
+jest.doMock(`./HomeChatSlot.vue`, () => stub(`data-home-slot`));
+jest.doMock(`./HomeDetour.vue`, () => stub(`data-home-detour`));
+jest.doMock(`./HomeNoSandbox.vue`, () => stub(`data-home-none`));
+jest.doMock(`../chat/panel/ChatPane.vue`, () => stub(`data-chat-pane`));
+jest.doMock(`../sandbox/gates/SandboxConnecting.vue`, () => stub(`data-connecting`));
+jest.doMock(`../sandbox/gates/SandboxWarming.vue`, () => stub(`data-warming`));
+jest.doMock(`../sandbox/gates/SandboxTooOld.vue`, () => stub(`data-too-old`));
 // The notice has its own place in the app; here it only has to be there, saying what Home goes without.
-jest.mock(`../../parts/sandbox/SandboxOutdatedNotice.vue`, () => ({
+jest.doMock(`../../parts/sandbox/SandboxOutdatedNotice.vue`, () => ({
     default: defineComponent({ props: { missing: { type: String, required: true } }, setup: (props) => () => h(`div`, { "data-outdated": `` }, props.missing) }),
 }));
 
@@ -25,22 +25,22 @@ const box = { id: `box-1`, name: `workspace`, lastSeenAt: `2026-10-27T00:00:00Z`
 const sandboxes = ref([box]);
 const activeSandboxId = ref<string | undefined>(box.id);
 const reachable = ref(true);
-jest.mock(`../../client/sandbox/useSandbox`, () => ({
+jest.doMock(`../../client/sandbox/useSandbox`, () => ({
     useSandbox: () => ({ sandboxes, activeSandboxId, reachable, active: computed(() => box) }),
 }));
 const home = jest.fn<(input: undefined, options: unknown) => Promise<HomeConversation>>();
-jest.mock(`../../client/sandbox/sandboxRpc`, () => ({ sandboxRpc: { agents: { home } } }));
-jest.mock(`../../models/home/homeChat`, () => ({
+jest.doMock(`../../client/sandbox/sandboxRpc`, () => ({ sandboxRpc: { agents: { home } } }));
+jest.doMock(`../../models/home/homeChat`, () => ({
     homeConversation: shallowRef(),
     homeShownFor: shallowRef(),
     homeConversationFor: (_sandboxId: string, answer: { conversationId: string }) => ({ conversationId: answer.conversationId }),
 }));
-jest.mock(`../../models/fleet/useAgents-registry`, () => ({ registry: ref([]) }));
-jest.mock(`../../models/home/homeFacts`, () => ({ workLedger: () => [] }));
-jest.mock(`../../client/sandbox/useTier`, () => ({ useTier: () => ({ canLandHome: computed(() => true) }) }));
-jest.mock(`../../models/workspace/tree/useWorkspaceTree`, () => ({ useWorkspaceTree: () => ({ hasSnapshot: ref(true) }) }));
-jest.mock(`../sandbox/overview/useSandboxAvailability`, () => ({ useSandboxAvailability: () => computed(() => `ready`) }));
-jest.mock(`../../models/sandbox/sandboxScreen`, () => ({ sandboxEntryPath: (id: string) => `/agents?in=${id}` }));
+jest.doMock(`../../models/fleet/useAgents-registry`, () => ({ registry: ref([]) }));
+jest.doMock(`../../models/home/homeFacts`, () => ({ workLedger: () => [] }));
+jest.doMock(`../../client/sandbox/useTier`, () => ({ useTier: () => ({ canLandHome: computed(() => true) }) }));
+jest.doMock(`../../models/workspace/tree/useWorkspaceTree`, () => ({ useWorkspaceTree: () => ({ hasSnapshot: ref(true) }) }));
+jest.doMock(`../sandbox/overview/useSandboxAvailability`, () => ({ useSandboxAvailability: () => computed(() => `ready`) }));
+jest.doMock(`../../models/sandbox/sandboxScreen`, () => ({ sandboxEntryPath: (id: string) => `/agents?in=${id}` }));
 
 const { setDaemonRoutes } = await import("../../client/sandbox/useDaemonRoutes");
 const { setDaemonVersion } = await import("../../client/sandbox/daemon/useDaemonVersion");

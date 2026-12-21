@@ -47,9 +47,11 @@ const NEW: LocalProjectPreview = {
 
 const setup = ref<LocalFolderSetup | undefined>(undefined);
 
-const fakeProject = (preview: LocalProjectPreview, started: Promise<`started` | `opened`> = Promise.resolve(`started`)) => {
+// `started` is made when create is called, not before: a rejection made up front sat unhandled across the awaits ahead
+// of create, which Bun (1.5 on) reports against the test.
+const fakeProject = (preview: LocalProjectPreview, started: () => Promise<`started` | `opened`> = async () => `started`) => {
     const asked = jest.fn(async () => preview);
-    const create = jest.fn(async (_project: string) => started);
+    const create = jest.fn(async (_project: string) => started());
     const act = jest.fn(async (_action: string) => undefined);
     const open = jest.fn(async () => undefined);
     const project: LocalProjectHost = { preview: asked, create, setup, open, act, detailsPath: `/device` };
@@ -146,7 +148,7 @@ it(`asks for the sign-in at the same press when nobody is signed in, the folder 
 });
 
 it(`keeps the app's own reason on the page when the folder could not be asked for`, async () => {
-    fakeProject(NEW, Promise.reject(new Error(`This folder can't be used to name a folder in a sandbox.`)));
+    fakeProject(NEW, () => Promise.reject(new Error(`This folder can't be used to name a folder in a sandbox.`)));
     const flow = (await load()).useLocalProject();
     await flow.weigh();
     await flow.create();

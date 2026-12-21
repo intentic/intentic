@@ -17,7 +17,7 @@ const pair = {
     ),
 };
 const keyrings = ref<SandboxKeyring[]>([]);
-jest.mock(`../../capabilities/connect/secrets/useKeyrings`, () => ({
+jest.doMock(`../../capabilities/connect/secrets/useKeyrings`, () => ({
     useKeyrings: () => ({ keyrings, online: computed(() => keyrings.value.filter((keyring) => keyring.online)), pair }),
 }));
 

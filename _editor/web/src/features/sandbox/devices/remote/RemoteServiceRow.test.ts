@@ -12,8 +12,8 @@ import type { RemoteServiceChange, RemoteServiceState } from "../../../../models
 import { deviceRow } from "../../../../models/sandbox/devices/deviceRows";
 import { fakeSandboxRpc } from "../../../../testing/sandboxRpcFake";
 
-jest.mock(`../../../../client/sandbox/sandboxRpc`, () => ({ sandboxRpc: fakeSandboxRpc() }));
-jest.mock(`../../../../client/sandbox/useSandbox`, () => ({
+jest.doMock(`../../../../client/sandbox/sandboxRpc`, () => ({ sandboxRpc: fakeSandboxRpc() }));
+jest.doMock(`../../../../client/sandbox/useSandbox`, () => ({
     useSandbox: () => ({ active: computed(() => ({ id: `s1`, name: `work`, tier: `owner` })), activeSandboxId: ref(`s1`), reachable: ref(true) }),
 }));
 

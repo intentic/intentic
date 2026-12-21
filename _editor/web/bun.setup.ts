@@ -68,6 +68,7 @@ window.env ??= {
 // Source-first aliases shared with vite.config.ts, so app and test resolution cannot fork: a subpath alias wins over
 // its own barrel, and a bare key also covers `<key>/…` as Vite's string aliases do.
 const aliases = Object.entries(sourceAliases());
+const SOURCE_FILE = /\.(?:[cm]?[jt]sx?|vue)$/u;
 
 // Vite-only import forms: a `?worker` import yields a Worker constructor, a stylesheet yields nothing a test can read, and
 // main.ts's dev stylesheet module (vite.shared.ts) installs nothing, as in a production build.
@@ -78,7 +79,10 @@ plugin({
     name: `web-test-resolution`,
     setup(build) {
         build.onResolve({ filter: /^@intentic\// }, ({ path }) => {
-            const hit = aliases.find(([key]) => path === key || path.startsWith(`${key}/`));
+            // `<key>/…` only below a folder: a barrel file has no subpaths, so `…/ingress/share-schemas` is left to the
+            // next resolver (share-viewer's own alias) rather than read as `ingress/index.ts/share-schemas`, which Bun
+            // 1.5 asks this plugin about first.
+            const hit = aliases.find(([key, target]) => path === key || (path.startsWith(`${key}/`) && !SOURCE_FILE.test(target)));
             return hit === undefined ? undefined : { path: hit[1] + path.slice(hit[0].length) };
         });
         build.onResolve({ filter: /\?worker$/ }, ({ path }) => ({ path, namespace: `worker-stub` }));

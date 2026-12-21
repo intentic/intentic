@@ -7,7 +7,7 @@ import { createMemoryHistory, createRouter, type RouteRecordRaw } from "vue-rout
 
 const rows = [{ id: `first` }, { id: `second` }];
 const list = jest.fn(async () => rows);
-jest.mock("../client/sandbox/useSandbox", () => ({ useSandbox: () => ({ list }) }));
+jest.doMock("../client/sandbox/useSandbox", () => ({ useSandbox: () => ({ list }) }));
 
 const { activeSandboxId } = await import("../app/storage/activeSandbox");
 const { pageRoutes } = await import("./pageRoutes");

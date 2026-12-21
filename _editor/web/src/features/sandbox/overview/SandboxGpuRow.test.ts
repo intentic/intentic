@@ -6,16 +6,16 @@ import PrimeVue from "primevue/config";
 import { type App, computed, createApp, h, nextTick, ref } from "vue";
 
 const canShip = ref(true);
-jest.mock(`../../../client/sandbox/useTier`, () => ({ useTier: () => ({ canShip }) }));
+jest.doMock(`../../../client/sandbox/useTier`, () => ({ useTier: () => ({ canShip }) }));
 // The Docker capability as its echo lists it: `gpu` is the owner's ask, a boolean.
 const dockerGpu = ref(true);
-jest.mock(`../../../models/capabilities/useCapabilities`, () => ({
+jest.doMock(`../../../models/capabilities/useCapabilities`, () => ({
     useCapabilities: () => ({ capabilities: computed(() => [{ id: `docker`, kind: `docker`, config: { gpu: dockerGpu.value } }]) }),
 }));
 const defaults = SandboxSettingsSchema.parse({});
 const gpu = ref<GpuSettings | undefined>(GpuSettingsSchema.parse({}));
 const patch = jest.fn<(fields: Partial<SandboxSettings>) => void>();
-jest.mock(`../../../models/sandbox/useSandboxSettings`, () => ({
+jest.doMock(`../../../models/sandbox/useSandboxSettings`, () => ({
     useSandboxSettings: () => ({
         settings: computed(() => ({ ...defaults, gpu: gpu.value })),
         patch,

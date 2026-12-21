@@ -15,7 +15,7 @@ import { createMemoryHistory, createRouter } from "vue-router";
 import { directoryHit } from "../../../models/messages/directory.testing";
 import type { MessagesApi, S2sContactAddInput, S2sDirectorySearch } from "../../../models/messages/messagesApi";
 
-jest.mock(`../../../client/sandbox/useSandbox`, () => ({
+jest.doMock(`../../../client/sandbox/useSandbox`, () => ({
     useSandbox: () => ({
         active: computed(() => ({ id: `s1`, name: `here`, tier: `owner` })),
         activeSandboxId: ref(`s1`),

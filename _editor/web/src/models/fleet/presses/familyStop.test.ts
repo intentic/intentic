@@ -5,9 +5,9 @@ import { fakeSandboxRpc } from "../../../testing/sandboxRpcFake";
 // what its receipt says was stopped.
 
 const stopFamily = jest.fn(async (_input: { readonly id: string; readonly run?: string }) => ({ turn: false, runs: 1, agents: 3 }));
-jest.mock("../../../client/sandbox/sandboxRpc", () => ({ sandboxRpc: fakeSandboxRpc({ agents: { stopFamily } }) }));
+jest.doMock("../../../client/sandbox/sandboxRpc", () => ({ sandboxRpc: fakeSandboxRpc({ agents: { stopFamily } }) }));
 const receipts: string[] = [];
-jest.mock("../../../workbench/operations/operations", () => ({
+jest.doMock("../../../workbench/operations/operations", () => ({
     startOperation: async (_key: string, options: { readonly task: () => Promise<never>; readonly done: (value: never) => string }) => {
         receipts.push(options.done(await options.task()));
         return undefined;

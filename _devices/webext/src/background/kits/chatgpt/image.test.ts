@@ -16,7 +16,7 @@ interface Saved {
     readonly name: string;
 }
 let saved: Saved[] = [];
-jest.mock("../../tools/media.js", () => ({
+jest.doMock("../../tools/media.js", () => ({
     saveMediaFromTab: async (_from: string, tabId: number, url: string, name: string) => {
         saved.push({ tabId, url, name });
         return { path: `/work/.intentic/records/artifacts/chrome/${name}.png`, bytes: 2_934_112, mimeType: "image/png" };

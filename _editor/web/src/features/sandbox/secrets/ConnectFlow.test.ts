@@ -28,7 +28,7 @@ const completeConnect = jest.fn(async () => true);
 const completeTranslator = jest.fn(async () => true);
 
 // The chat store is a module singleton the panel reads directly; this is the whole of what it needs from it.
-jest.mock(`../../../models/conversations/run/useChat`, () => ({
+jest.doMock(`../../../models/conversations/run/useChat`, () => ({
     useChat: () => ({
         nativeConnectFlow,
         translatorConnectFlow,
@@ -41,7 +41,7 @@ jest.mock(`../../../models/conversations/run/useChat`, () => ({
     }),
 }));
 // Stubbed, not imported, so assertions test the panel's own markup, not <Button>'s current rendering.
-jest.mock(`@intentic/ui`, () => ({
+jest.doMock(`@intentic/ui`, () => ({
     // The real recipes: plain class builders, and a stand-in drifts every time the kit grows a variant.
     ui: recipes,
     // `as`/`href` honoured since the panel's first control is a link to the provider, and its target is asserted here.
@@ -61,7 +61,7 @@ jest.mock(`@intentic/ui`, () => ({
     // The kit's own tag: the signs the provider's pages will show are drawn with it.
     StatusBadge,
 }));
-jest.mock(`../../../parts/providers/ProviderLogo.vue`, () => ({ default: defineComponent({ render: () => h(`svg`) }) }));
+jest.doMock(`../../../parts/providers/ProviderLogo.vue`, () => ({ default: defineComponent({ render: () => h(`svg`) }) }));
 
 let app: App | undefined;
 afterEach(() => {

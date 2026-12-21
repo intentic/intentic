@@ -20,10 +20,10 @@ import {
 import * as timersPromisesOriginal from "node:timers/promises";
 
 // The gate holds the app's lock throughout; the in-process one stands in for Postgres's.
-jest.mock(`../hosted-app-lock.js`, () => ({ withHostedAppLock: fakeHostedAppLock }));
+jest.doMock(`../hosted-app-lock.js`, () => ({ withHostedAppLock: fakeHostedAppLock }));
 
 /* The settles around a probe and a start are half a second of real time each in production, polled many times. */
-jest.mock("node:timers/promises", () => ({
+jest.doMock("node:timers/promises", () => ({
     ...timersPromisesOriginal,
     setTimeout: async () => undefined,
 }));

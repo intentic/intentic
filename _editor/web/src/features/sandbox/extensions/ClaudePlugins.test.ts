@@ -10,7 +10,7 @@ import { activeSandboxId } from "../../../app/storage/activeSandbox";
 import { linkOf } from "../../../lib/routes/links";
 
 const push = jest.fn();
-jest.mock(`vue-router`, () => ({ ...actualVueRouter, useRouter: () => ({ push }) }));
+jest.doMock(`vue-router`, () => ({ ...actualVueRouter, useRouter: () => ({ push }) }));
 
 const card = (id: string, kind: CapabilitySummary[`kind`], config: Record<string, string>): CapabilitySummary => ({
     id,

@@ -7,9 +7,9 @@ import type { Heard, VoiceError, VoiceInput, VoiceState } from "../../../../mode
 // the model's download is a progress row while the mic already listens, and a failure stays on screen with the one way
 // past it, offered only to a reader who may take it.
 
-jest.mock(`../../../../client/sandbox/sandboxClient`, () => ({ sandboxJson: () => Promise.reject(new Error(`unmocked`)) }));
-jest.mock(`../../../../client/sandbox/streams/wsTicket`, () => ({ socketUrl: async () => undefined }));
-jest.mock(`../../../../app/analytics`, () => ({ track: jest.fn(), replaySessionId: () => undefined }));
+jest.doMock(`../../../../client/sandbox/sandboxClient`, () => ({ sandboxJson: () => Promise.reject(new Error(`unmocked`)) }));
+jest.doMock(`../../../../client/sandbox/streams/wsTicket`, () => ({ socketUrl: async () => undefined }));
+jest.doMock(`../../../../app/analytics`, () => ({ track: jest.fn(), replaySessionId: () => undefined }));
 
 const { useComposerVoice } = await import(`./useComposerVoice`);
 const { voiceSend } = await import(`../../../../models/voice/voiceSend`);

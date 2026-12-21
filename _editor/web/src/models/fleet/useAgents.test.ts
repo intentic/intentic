@@ -4,15 +4,15 @@ import { fakeSandboxRpc } from "../../testing/sandboxRpcFake";
 
 // canArchive is pure, but the fleet store it lives beside pulls useChat and the app shell at import time. These
 // mocks cut the edges that reach `window.env` (analytics, sandbox client) without touching what's tested.
-jest.mock("../../app/analytics", () => ({ track: jest.fn(), replaySessionId: () => undefined, noteTurnCompleted: jest.fn() }));
-jest.mock("../../client/sandbox/useSandbox", () => {
+jest.doMock("../../app/analytics", () => ({ track: jest.fn(), replaySessionId: () => undefined, noteTurnCompleted: jest.fn() }));
+jest.doMock("../../client/sandbox/useSandbox", () => {
     return { useSandbox: () => ({ activeSandboxId: ref<string | undefined>(undefined), reachable: ref(false) }) };
 });
 // Pins the scoping rule to a fixed id so assertions below can spell out the whole key.
-jest.mock("../../app/storage/activeSandbox", () => ({ activeSandboxId: ref<string | undefined>(undefined), sandboxKey: (...parts: unknown[]) => [...parts, `sbx-1`] }));
-jest.mock("../../client/sandbox/sandboxClient", () => ({ sandboxJson: jest.fn(), sandboxRequest: jest.fn() }));
+jest.doMock("../../app/storage/activeSandbox", () => ({ activeSandboxId: ref<string | undefined>(undefined), sandboxKey: (...parts: unknown[]) => [...parts, `sbx-1`] }));
+jest.doMock("../../client/sandbox/sandboxClient", () => ({ sandboxJson: jest.fn(), sandboxRequest: jest.fn() }));
 // The rail's Attention count asks whether the reader runs the sandbox (useAgents-fleet.ts); an owner hears every card.
-jest.mock("../../client/sandbox/access/useAccess", () => ({
+jest.doMock("../../client/sandbox/access/useAccess", () => ({
     useAccess: () => ({ known: { value: true }, tier: { value: `owner` }, can: () => true, refusal: () => undefined, holds: () => true }),
 }));
 // The fleet's daemon calls, one mock per procedure a case can reach. resetDaemon handles them as the one seam they used
@@ -43,7 +43,7 @@ const reportUnsent = jest.fn().mockResolvedValue(undefined);
 const reactDraft = jest.fn(async ({ emoji, on }: { id: string; emoji: string; on: boolean }) => ({
     reactions: on ? [{ emoji, by: [{ email: `ada@example.com`, at: 1 }] }] : [],
 }));
-jest.mock("../../client/sandbox/sandboxRpc", () => ({
+jest.doMock("../../client/sandbox/sandboxRpc", () => ({
     sandboxRpc: fakeSandboxRpc({
         agents: {
             list: daemon.list,
@@ -58,7 +58,7 @@ jest.mock("../../client/sandbox/sandboxRpc", () => ({
     }),
 }));
 // And the fourth: auditRoster reports through sandboxTarget, which reads window.env on import.
-jest.mock("../../app/clientDiagnostics", () => ({ reportClient: jest.fn() }));
+jest.doMock("../../app/clientDiagnostics", () => ({ reportClient: jest.fn() }));
 
 import { AgentsListSchema } from "@intentic/sandbox-contract/schemas/agents-list";
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";

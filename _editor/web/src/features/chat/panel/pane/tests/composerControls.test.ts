@@ -20,11 +20,11 @@ const { runners, rostered } = await (async () => {
 })();
 // Held before the mocks replace the modules' bindings, which would otherwise answer with the mocks themselves.
 const { useAgents } = useAgentsOriginal;
-jest.mock("../../../../../models/fleet/useAgents", () => ({
+jest.doMock("../../../../../models/fleet/useAgents", () => ({
     ...useAgentsOriginal,
     useAgents: () => ({ ...useAgents(), agentById: (id: string) => (rostered.value.includes(id) ? { id, status: `idle` } : undefined) }),
 }));
-jest.mock("../../../../../models/sandbox/devices/useRunners", () => ({ ...useRunnersOriginal, useRunners: () => ({ runners }) }));
+jest.doMock("../../../../../models/sandbox/devices/useRunners", () => ({ ...useRunnersOriginal, useRunners: () => ({ runners }) }));
 
 const { useComposerControls } = await import("../composerControls");
 const { Conversation } = await import("../../../../../models/conversations/session/conversation");

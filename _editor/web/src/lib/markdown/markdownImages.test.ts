@@ -6,7 +6,7 @@ import { treeCache, treeCacheModule } from "../../testing/treeCache";
 
 // The link half of the decorator reads the workspace tree's query for its container root, as does a prose picture named
 // by its container path; empty unless a test seeds it.
-jest.mock("../queryPersistence", treeCacheModule);
+jest.doMock("../queryPersistence", treeCacheModule);
 const { workspaceTreeKeyFor } = await import("../files/workspaceTreeCache");
 
 const { PENDING_PICTURE, picturePathIn, prosePicturePath } = await import("./markdownImages");

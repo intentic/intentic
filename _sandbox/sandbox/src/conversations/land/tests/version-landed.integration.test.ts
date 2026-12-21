@@ -15,20 +15,20 @@ import { opt } from "../../../opt.js";
 import * as changesOriginal from "../../../git/changes/changes.js";
 
 const describeLanding = jest.fn<() => Promise<void>>();
-jest.mock("../landed-subject.js", () => ({ describeLanding: () => describeLanding() }));
+jest.doMock("../landed-subject.js", () => ({ describeLanding: () => describeLanding() }));
 const commitOnly = jest.fn<(dir: string, paths: readonly string[], subject: string) => Promise<boolean>>(async () => true);
 // Who signed each commit, kept apart so the assertions on what a commit says stay about its words.
 const signers: CommitSigner[] = [];
-jest.mock("../../../git/changes/changes-index.js", () => ({
+jest.doMock("../../../git/changes/changes-index.js", () => ({
     commitOnly: (dir: string, paths: readonly string[], subject: string, signer: CommitSigner) => {
         signers.push(signer);
         return commitOnly(dir, paths, subject);
     },
 }));
-jest.mock("../../../git/remote/root-repo.js", () => ({ commitWorktreeRemainder: async () => false }));
+jest.doMock("../../../git/remote/root-repo.js", () => ({ commitWorktreeRemainder: async () => false }));
 // The commit a home files is read off HEAD right after it is made; only that read is stood in for.
 const HEAD = "f".repeat(40);
-jest.mock("../../../git/changes/changes.js", () => ({ ...changesOriginal, headSha: async () => HEAD }));
+jest.doMock("../../../git/changes/changes.js", () => ({ ...changesOriginal, headSha: async () => HEAD }));
 
 const rule = (over: Partial<Rule> & Pick<Rule, "id" | "moment" | "action">): Rule => ({ label: over.id, enabled: true, ...over });
 

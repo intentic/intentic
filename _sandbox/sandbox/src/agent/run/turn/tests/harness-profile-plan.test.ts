@@ -13,12 +13,12 @@ import { planTurn } from "../turn-plan.js";
 
 // Only the resolution is faked, as in turn-plan.test.ts: the rest of the module stands.
 const credentials = jest.fn<(...args: unknown[]) => Promise<Record<string, unknown>>>();
-jest.mock("../../../providers/harness-credentials.js", async () => ({
+jest.doMock("../../../providers/harness-credentials.js", async () => ({
     ...harnessCredentialsOriginal,
     resolveHarnessCredentials: (...args: unknown[]) => credentials(...args),
 }));
 const browserServers = jest.fn();
-jest.mock("../../../../browser/tools/browser-tools.js", () => ({
+jest.doMock("../../../../browser/tools/browser-tools.js", () => ({
     ROUTED_BROWSER_SERVER: "browser",
     ANONYMOUS_BROWSER_SERVER: "web",
     browserServersOf: (...args: unknown[]) => browserServers(...args),

@@ -6,7 +6,7 @@ import { NO_PRODUCT_WORDS, type ProductWords } from "./analyticsEvents/productWo
 // Plain ref stands in for useAuth's module singleton, handed to every boot as main.ts hands in the real one, so
 // re-imported analytics modules (one evaluation per test) watch the same instance.
 const user = ref<User | null>(null);
-jest.mock("posthog-js", () => ({
+jest.doMock("posthog-js", () => ({
     posthog: { init: jest.fn(), identify: jest.fn(), reset: jest.fn(), capture: jest.fn(), opt_in_capturing: jest.fn(), opt_out_capturing: jest.fn(), startSessionRecording: jest.fn(), stopSessionRecording: jest.fn(), register: jest.fn(), unregister: jest.fn(), alias: jest.fn(), get_property: jest.fn(), get_distinct_id: jest.fn(() => `anonymous`) },
 }));
 
@@ -19,7 +19,7 @@ const environment = {
     analytics: { posthogKey: ``, posthogHost: `https://app.intentic.dev/wire`, posthogUiHost: `https://eu.posthog.com` },
     afterSignOut: ``,
 };
-jest.mock("./environments/environment", () => ({ environment }));
+jest.doMock("./environments/environment", () => ({ environment }));
 
 // What the router answers, as main.ts hands it over: the workspace route, and nothing else.
 const routePatternOf = (path: string): string | undefined => (path.startsWith(`/workspace`) ? `/workspace/:path*` : undefined);

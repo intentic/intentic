@@ -15,8 +15,8 @@ stubGlobal(`localStorage`, { getItem: () => null, setItem: () => {}, removeItem:
 const terminals = jest.fn();
 // The daemon's answer to a kill, scripted per case.
 const killTerminalRpc = jest.fn(async () => ({ ok: true as const }));
-jest.mock("../../client/sandbox/sandboxRpc", () => ({ sandboxRpc: fakeSandboxRpc({ system: { terminals, killTerminal: killTerminalRpc } }) }));
-jest.mock("../../client/sandbox/useSandbox", () => ({
+jest.doMock("../../client/sandbox/sandboxRpc", () => ({ sandboxRpc: fakeSandboxRpc({ system: { terminals, killTerminal: killTerminalRpc } }) }));
+jest.doMock("../../client/sandbox/useSandbox", () => ({
     sandboxKey: (...parts: unknown[]) => [...parts, `sbx-1`],
     useSandbox: () => ({ reachable: ref(true) }),
 }));

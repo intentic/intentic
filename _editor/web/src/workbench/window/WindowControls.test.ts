@@ -13,7 +13,7 @@ import * as desktopOriginal from "../../app/environments/desktop";
 
 // Partial, over the real module: the component reaches for whatever the desktop lane grows next, and a mock listing
 // its exports by hand fails the mount the day one is added.
-jest.mock("../../app/environments/desktop", () => ({
+jest.doMock("../../app/environments/desktop", () => ({
     ...desktopOriginal,
     desktopFrameless: () => true,
     // Both fire on mount; the real ones navigate to an `intentic://` link jsdom cannot follow.
@@ -21,7 +21,7 @@ jest.mock("../../app/environments/desktop", () => ({
     announceDesktopMode: jest.fn(),
 }));
 
-jest.mock("vue-router", () => ({ useRoute: () => ({ fullPath: `/workspace` }) }));
+jest.doMock("vue-router", () => ({ useRoute: () => ({ fullPath: `/workspace` }) }));
 
 const RESERVE = `padding-inline-end`;
 

@@ -26,8 +26,8 @@ import { translatorAccounts } from "../../providers/providerAccounts";
 // during the window before catalogs adopt it.
 
 // modelPicker imports conversation.ts for the live catalogs; stub its side-effects so the import is inert.
-jest.mock("../../../client/sandbox/sandboxClient", () => ({ sandboxRequest: jest.fn() }));
-jest.mock("./useChat-catalog", () => ({ loadProviderModels: jest.fn(async () => {}) }));
+jest.doMock("../../../client/sandbox/sandboxClient", () => ({ sandboxRequest: jest.fn() }));
+jest.doMock("./useChat-catalog", () => ({ loadProviderModels: jest.fn(async () => {}) }));
 
 const entry = (provider: AgentProvider, value: string, label: string): PickerEntry => ({ key: `${provider}:${value}`, provider, value, label });
 

@@ -7,7 +7,7 @@ import type { FleetAgent } from "../useAgents-fleet";
 const setBreakPolicy = jest.fn(async () => {});
 const resumeHeldTurn = jest.fn(async () => {});
 const notice = ref<string | undefined>();
-jest.mock("../useAgents", () => ({
+jest.doMock("../useAgents", () => ({
     useAgents: () => ({ setBreakPolicy, resumeHeldTurn, refresh: async () => {}, notice, dismissNotice: () => (notice.value = undefined) }),
 }));
 

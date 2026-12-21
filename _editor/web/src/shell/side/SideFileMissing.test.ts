@@ -6,8 +6,8 @@ import type { WorkspaceResolve } from "@intentic/sandbox-contract/schemas/worksp
 import { type App, computed, createApp, h, nextTick } from "vue";
 
 const lookUpWorkspaceRef = jest.fn(async (_path: string, _scope: { agent: string | undefined }): Promise<WorkspaceResolve | undefined> => ({}));
-jest.mock("../../models/workspace/files/resolveFileRef", () => ({ lookUpWorkspaceRef }));
-jest.mock("../../features/workspace/health/scopeTitle", () => ({ useScopeTitle: () => computed(() => `Intentic bare-metal OS`) }));
+jest.doMock("../../models/workspace/files/resolveFileRef", () => ({ lookUpWorkspaceRef }));
+jest.doMock("../../features/workspace/health/scopeTitle", () => ({ useScopeTitle: () => computed(() => `Intentic bare-metal OS`) }));
 
 const { default: SideFileMissing } = await import("./SideFileMissing.vue");
 const { closeAllTabs, useSidePanel } = await import("../../workbench/side/sideTabs");

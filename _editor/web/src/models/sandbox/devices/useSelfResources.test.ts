@@ -11,14 +11,14 @@ const devices = ref<Device[]>([]);
 // The machine's answer, held back by the test so a reshape can be left mid-flight while surfaces come and go.
 let answer: Promise<string> = Promise.resolve(`done`);
 const sent: { hostId: string; slug: string; op: string; payload: DeviceSandboxPayload | undefined }[] = [];
-jest.mock(`./useDevices`, () => ({
+jest.doMock(`./useDevices`, () => ({
     useDevices: () => ({ devices, refetch: () => {} }),
     manageDeviceSandbox: (hostId: string, slug: string, op: string, payload?: DeviceSandboxPayload) => {
         sent.push({ hostId, slug, op, payload });
         return answer;
     },
 }));
-jest.mock(`../../../client/sandbox/useSandbox`, () => ({
+jest.doMock(`../../../client/sandbox/useSandbox`, () => ({
     useSandbox: () => ({
         active: ref({ id: `sbx-1`, name: `box` }),
         daemonUrl: ref(`https://box.example.dev`),

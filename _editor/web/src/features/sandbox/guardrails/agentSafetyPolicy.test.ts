@@ -8,7 +8,7 @@ import * as uiOriginal from "@intentic/ui";
 const saveError = ref<Error | null>(null);
 const answered = ref(true);
 const readError = ref<string | undefined>(undefined);
-jest.mock(`../environment/useSafetyPolicy`, () => ({
+jest.doMock(`../environment/useSafetyPolicy`, () => ({
     useSafetyPolicy: () => ({
         text: computed(() => `Ask before deleting anything.\n`),
         custom: computed(() => true),
@@ -21,7 +21,7 @@ jest.mock(`../environment/useSafetyPolicy`, () => ({
 }));
 
 // The document surface is `@intentic/ui`'s own and has its own suite; this page only hands it the text.
-jest.mock(`@intentic/ui`, () => ({
+jest.doMock(`@intentic/ui`, () => ({
     ...uiOriginal,
     MarkdownDocument: defineComponent({
         props: { modelValue: String, editable: Boolean, stored: String },

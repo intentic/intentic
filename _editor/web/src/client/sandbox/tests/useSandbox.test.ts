@@ -5,7 +5,7 @@ import { stubGlobal, mocked, waitFor } from "@intentic/testing/bun";
 import { nextTick } from "vue";
 
 stubGlobal(`localStorage`, { getItem: () => null, setItem: () => {}, removeItem: () => {} });
-jest.mock("../../../lib/useApi", () => ({
+jest.doMock("../../../lib/useApi", () => ({
     apiClient: {
         sandbox: { list: jest.fn(), delete: jest.fn(), leave: jest.fn(), hostedProvision: jest.fn(), hostedRelease: jest.fn(), wake: jest.fn() },
     },
@@ -14,14 +14,14 @@ jest.mock("../../../lib/useApi", () => ({
 let desktop: { sandboxWakes?: boolean } | undefined;
 const handed: string[] = [];
 const desktopModule = { ...(await import("../../../app/environments/desktop")) };
-jest.mock("../../../app/environments/desktop", () => ({
+jest.doMock("../../../app/environments/desktop", () => ({
     ...desktopModule,
     desktopApp: () => desktop,
     openDesktopLink: (link: string) => handed.push(link),
 }));
 // The leave action, which a member's removal goes through (loaded when one happens): its own suite pins what it does.
 const leaveSandbox = jest.fn();
-jest.mock("../leaveSandbox", () => ({ leaveSandbox: (...args: unknown[]) => leaveSandbox(...args) }));
+jest.doMock("../leaveSandbox", () => ({ leaveSandbox: (...args: unknown[]) => leaveSandbox(...args) }));
 const { apiClient } = await import("../../../lib/useApi");
 const listMock = mocked(apiClient.sandbox.list);
 const { queryClient } = await import("../../../lib/queryPersistence");

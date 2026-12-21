@@ -19,9 +19,9 @@ import * as swapLandingOriginal from "./swapLanding";
 
 const reachable = ref(true);
 const fleet = ref<{ id: string; title: string; status: string }[]>([]);
-jest.mock(`../../../../models/fleet/useAgents`, () => ({ useAgents: () => ({ fleet, refresh: async () => undefined }) }));
+jest.doMock(`../../../../models/fleet/useAgents`, () => ({ useAgents: () => ({ fleet, refresh: async () => undefined }) }));
 const autoResume = ref(false);
-jest.mock(`../../../../models/sandbox/useSandboxSettings`, () => ({
+jest.doMock(`../../../../models/sandbox/useSandboxSettings`, () => ({
     useSandboxSettings: () => ({ settings: computed(() => ({ autoResumeOnRestart: autoResume.value })) }),
 }));
 // What the sandbox answering right now runs (/info `running`): a checkout build, whose version reads 0.0.0 before and
@@ -37,20 +37,20 @@ const swappedOnto = (overlay?: string): void => {
 };
 // What a daemon older than `running` says instead (answering undefined): its version, and the overlay it was built from.
 let older: swapLandingOriginal.Answered = {};
-jest.mock(`./swapLanding`, () => ({ ...swapLandingOriginal, answering: async () => answering, olderAnswer: async () => older }));
+jest.doMock(`./swapLanding`, () => ({ ...swapLandingOriginal, answering: async () => answering, olderAnswer: async () => older }));
 const swapServingSandbox = jest.fn(async (_hostId: string, _slug: string, _op: string, _payload?: unknown): Promise<string | undefined> => undefined);
 // Imported statically and spread: a module loaded inside a mock factory deadlocks bun's link of the graph naming it.
 // The machine this page can ask directly; undefined is one it cannot reach, where the command is the way.
 const hostRunning = ref<string | undefined>(`host-1`);
-jest.mock(`../../../../models/sandbox/devices/useDevices`, () => ({ ...useDevicesOriginal, swapServingSandbox, useHostRunning: () => hostRunning }));
+jest.doMock(`../../../../models/sandbox/devices/useDevices`, () => ({ ...useDevicesOriginal, swapServingSandbox, useHostRunning: () => hostRunning }));
 const scope = { ...activeSandboxScope, id: ref(`sb1`), reachable };
-jest.mock(`../../../../parts/sandbox/ConnectDeviceHint.vue`, () => ({ default: defineComponent({ render: () => null }) }));
+jest.doMock(`../../../../parts/sandbox/ConnectDeviceHint.vue`, () => ({ default: defineComponent({ render: () => null }) }));
 // The rebuild the sandbox holds for idle agents, and whether it can: off, as an older sandbox answers.
 const idleWait = ref<EnvironmentRebuildWait | undefined>(undefined);
 const waitsForAgents = ref(false);
 const askIdle = jest.fn(async (_host: string, _hash: string): Promise<void> => undefined);
 const cancelIdle = jest.fn(async (): Promise<void> => undefined);
-jest.mock(`./useRebuildWhenIdle`, () => ({ useRebuildWhenIdle: () => ({ wait: idleWait, slug: ref(`work`), followWait: () => undefined, supported: waitsForAgents, ask: askIdle, cancel: cancelIdle }) }));
+jest.doMock(`./useRebuildWhenIdle`, () => ({ useRebuildWhenIdle: () => ({ wait: idleWait, slug: ref(`work`), followWait: () => undefined, supported: waitsForAgents, ask: askIdle, cancel: cancelIdle }) }));
 
 const { forgetRestarts, restartExpected } = await import("../../../../models/sandbox/live/sandboxRestart");
 const { operationAt, forgetOperations } = await import("../../../../workbench/operations/operations");

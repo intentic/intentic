@@ -11,7 +11,7 @@ import type { ChatAttachment } from "../../../../../models/conversations/transcr
 // Pins when Cmd/Ctrl+Enter's draft leaves for a new agent, and what it takes with it.
 
 const startAgent = jest.fn((..._args: unknown[]) => `new`);
-jest.mock(`../../../../../models/fleet/agentActions`, () => ({ startAgent: (...args: unknown[]) => startAgent(...args) }));
+jest.doMock(`../../../../../models/fleet/agentActions`, () => ({ startAgent: (...args: unknown[]) => startAgent(...args) }));
 
 const { useFreshAgentSend } = await import(`../freshAgentSend`);
 

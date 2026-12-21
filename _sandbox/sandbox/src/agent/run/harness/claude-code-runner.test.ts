@@ -28,7 +28,7 @@ import { THROTTLE_WORDS } from "../frames/limits/limit-cause.testing.js";
 import { FANOUT_TOOL_ALIASES } from "../../subagents/workflows/fanout-tool-names.js";
 
 // Stands in for the installed CLI's preset, so a turn here never spawns one to read it.
-jest.mock("../../prompt/preset-prompt.js", () => ({
+jest.doMock("../../prompt/preset-prompt.js", () => ({
     presetSystemPrompt: async () => ({ text: "For actions that are hard to reverse, confirm first.", version: "2.1.0" }),
 }));
 

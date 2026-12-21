@@ -7,7 +7,7 @@ import { IconStub } from "@intentic/ui/testing";
 const entries = ref<SafetyLogEntry[]>([]);
 const error = ref<string | undefined>(undefined);
 
-jest.mock(`../environment/useSafetyPolicy`, () => ({
+jest.doMock(`../environment/useSafetyPolicy`, () => ({
     useSafetyLog: () => ({
         entries,
         loaded: computed(() =>
@@ -20,7 +20,7 @@ jest.mock(`../environment/useSafetyPolicy`, () => ({
 
 // What the guardrails answer for a flagged sandbox command: allow is the judge off, ask is the judge reading each one.
 const commands = ref<`allow` | `ask`>(`allow`);
-jest.mock(`../../../models/sandbox/guardrails/useGuardrails`, () => ({
+jest.doMock(`../../../models/sandbox/guardrails/useGuardrails`, () => ({
     useGuardrails: () => ({ served: computed(() => true), decide: () => ({ rule: commands.value, source: `posture` }) }),
 }));
 

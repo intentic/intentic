@@ -9,7 +9,7 @@ import type { FromWorker, ToWorker } from "../../models/browsers/media/worker/wo
 
 // The ticket mint is an HTTP round trip; only the socket's URL matters to this suite.
 const socketUrl = jest.fn(async (): Promise<string | undefined> => `wss://sandbox.test/system/browser-view`);
-jest.mock(`../../client/sandbox/streams/wsTicket`, () => ({ socketUrl }));
+jest.doMock(`../../client/sandbox/streams/wsTicket`, () => ({ socketUrl }));
 
 const { useBrowserView } = await import(`./useBrowserView`);
 const { signalConnection } = await import(`../../client/sandbox/useSandbox`);

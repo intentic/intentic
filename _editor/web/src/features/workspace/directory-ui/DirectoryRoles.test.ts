@@ -12,7 +12,7 @@ import { IconStub } from "@intentic/ui/testing";
 const roles = ref<Role[]>([]);
 const save = jest.fn<(role: Role) => Promise<unknown>>().mockResolvedValue({ ok: true });
 
-jest.mock(`../../../models/sandbox/roles/useRoles`, () => ({
+jest.doMock(`../../../models/sandbox/roles/useRoles`, () => ({
     useRoles: () => ({
         roles,
         connected: ref([]),
@@ -26,7 +26,7 @@ jest.mock(`../../../models/sandbox/roles/useRoles`, () => ({
 
 // What each card may reach: the access profiles listing it.
 const profiles = ref<AccessProfile[]>([]);
-jest.mock(`../../../models/sandbox/access/useAccessProfiles`, () => ({ useAccessProfiles: () => ({ profiles }) }));
+jest.doMock(`../../../models/sandbox/access/useAccessProfiles`, () => ({ useAccessProfiles: () => ({ profiles }) }));
 
 const { default: DirectoryRoles } = await import("./DirectoryRoles.vue");
 

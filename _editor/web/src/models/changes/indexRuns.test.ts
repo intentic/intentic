@@ -5,11 +5,11 @@ import { fakeSandboxRpc } from "../../testing/sandboxRpcFake";
 // short of passing, a reconnect mid-run, and the slow-run event. The daemon is a script of states.
 
 const track = jest.fn();
-jest.mock("../../app/analytics", () => ({ track }));
+jest.doMock("../../app/analytics", () => ({ track }));
 
 // Which routes the daemon advertises (useDaemonRoutes): all of them unless a test says otherwise.
 let served = (_route: string): boolean => true;
-jest.mock("../../client/sandbox/useDaemonRoutes", () => ({ supportsRoute: (route: string) => served(route) }));
+jest.doMock("../../client/sandbox/useDaemonRoutes", () => ({ supportsRoute: (route: string) => served(route) }));
 
 const starts: Omit<IndexRunStart, `repo`>[] = [];
 // The one-request calls a daemon from before the runs answers instead.
@@ -43,7 +43,7 @@ const rpc = fakeSandboxRpc({
         },
     },
 });
-jest.mock("../../client/sandbox/sandboxRpc", () => ({ sandboxRpc: rpc }));
+jest.doMock("../../client/sandbox/sandboxRpc", () => ({ sandboxRpc: rpc }));
 
 const { cancelIndexRun, followedRuns, holdQuestions, runIndexJob, SLOW_GIT_OP_MS } = await import("./indexRuns");
 

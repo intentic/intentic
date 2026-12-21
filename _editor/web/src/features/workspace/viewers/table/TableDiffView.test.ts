@@ -9,7 +9,7 @@ import type { TableDiffArgs } from "./tableDiffClient";
 
 // Answered at once, as a small pair is; a test standing in for the worker holds one answer back instead.
 const diffTables = jest.fn<(args: TableDiffArgs) => SheetDiff[] | Promise<SheetDiff[]>>(({ before, after }) => tableDiff(before, after));
-jest.mock(`./tableDiffClient`, () => ({ diffTables }));
+jest.doMock(`./tableDiffClient`, () => ({ diffTables }));
 
 const { default: TableDiffView } = await import(`./TableDiffView.vue`);
 

@@ -11,15 +11,15 @@ import * as desktopOriginal from "../../../../app/environments/desktop";
 import type { ProcessReport } from "../../../../app/environments/processes/processReport";
 
 const links: string[] = [];
-jest.mock(`../../../../app/environments/desktop`, () => ({
+jest.doMock(`../../../../app/environments/desktop`, () => ({
     ...desktopOriginal,
     desktopTakesProcesses: () => true,
     openDesktopLink: (link: string) => void links.push(link),
 }));
 // The app's list as this page hears it.
 const list = ref<readonly ProcessReport[]>([]);
-jest.mock(`../../../../models/processes/faceProcesses`, () => ({ useFaceProcesses: () => ({ list, act: () => undefined }) }));
-jest.mock(`../../../../client/sandbox/useSandbox`, () => ({ useSandbox: () => ({ activeSandboxId: ref(`sb1`) }) }));
+jest.doMock(`../../../../models/processes/faceProcesses`, () => ({ useFaceProcesses: () => ({ list, act: () => undefined }) }));
+jest.doMock(`../../../../client/sandbox/useSandbox`, () => ({ useSandbox: () => ({ activeSandboxId: ref(`sb1`) }) }));
 
 const { forgetRestarts, restartExpected } = await import("../../../../models/sandbox/live/sandboxRestart");
 const { default: AppRecreateButton } = await import("./AppRecreateButton.vue");

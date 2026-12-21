@@ -6,8 +6,8 @@ import type { ProcedureInput } from "../../client/sandbox/sandboxRpc";
 import { fakeSandboxRpc } from "../../testing/sandboxRpcFake";
 
 const requestMock = jest.fn(async (_report: ProcedureInput<`system.presence`>) => ({ ok: true as const }));
-jest.mock("../../client/sandbox/sandboxRpc", () => ({ sandboxRpc: fakeSandboxRpc({ system: { presence: requestMock } }) }));
-jest.mock("../../client/auth/useAuth", () => ({ useAuth: () => ({ user: ref({ id: `u`, email: `Me@x.com`, name: `Me`, image: null }) }) }));
+jest.doMock("../../client/sandbox/sandboxRpc", () => ({ sandboxRpc: fakeSandboxRpc({ system: { presence: requestMock } }) }));
+jest.doMock("../../client/auth/useAuth", () => ({ useAuth: () => ({ user: ref({ id: `u`, email: `Me@x.com`, name: `Me`, image: null }) }) }));
 const { presenceOthers, presenceStreamOpened, reportOpenPath, reportView, clearPresence, setPresenceUsers, viewersOfPath, viewersOfSession } =
     await import("./usePresence");
 

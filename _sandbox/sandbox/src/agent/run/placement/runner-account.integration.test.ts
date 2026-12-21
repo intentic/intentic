@@ -17,7 +17,7 @@ import { streamAgent } from "../stream-agent.js";
 
 const sent: RoutedTurn[] = [];
 let relayed: readonly AgentEvent[] = [];
-jest.mock("./runner-child-note.js", () => ({
+jest.doMock("./runner-child-note.js", () => ({
     mirrorOpensOnParent: () => false,
     async *dispatchToRunner(_services: unknown, input: RoutedTurn): AsyncGenerator<AgentEvent> {
         sent.push(input);

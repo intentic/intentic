@@ -64,13 +64,13 @@ const tab = (id: string) => ({
 
 // When the tab being opened has its transcript on screen; held open by the one case about what happens meanwhile.
 const painting = { until: undefined as Promise<void> | undefined };
-jest.mock("../conversations/run/useChat-sessions", () => ({ transcriptShown: () => painting.until ?? Promise.resolve() }));
+jest.doMock("../conversations/run/useChat-sessions", () => ({ transcriptShown: () => painting.until ?? Promise.resolve() }));
 
 // The daemon clients stay real, the typed one included: the bug under test lived in the gap between agentActions and the
 // actual request. Everything else mocked here is what agentActions's other actions need for a browser (device,
 // sandbox).
-jest.mock("@intentic/ui", () => ({ useDevice: () => ({ mobile: { value: false } }) }));
-jest.mock("../conversations/run/useChat", () => ({
+jest.doMock("@intentic/ui", () => ({ useDevice: () => ({ mobile: { value: false } }) }));
+jest.doMock("../conversations/run/useChat", () => ({
     // `active` and `releaseDone` are both reached by module-scope watchers in useAgents the moment that module loads.
     useChat: () => ({
         conversations: chat.conversations,
@@ -79,7 +79,7 @@ jest.mock("../conversations/run/useChat", () => ({
     }),
 }));
 // The strip the fleet reads at module load; empty so no draft card competes with the registry rows under test.
-jest.mock("../conversations/panel/useChat-strip", () => ({
+jest.doMock("../conversations/panel/useChat-strip", () => ({
     chatStrip: { value: { active: undefined, panes: [], tabs: [] } },
     draftsInTransit: { value: [] },
     chatPreviews: { value: {} },
@@ -92,7 +92,7 @@ const draftSelection = (servingState?: AccountState) => ({
     servingState: { value: servingState },
 });
 const draft = { value: { conversationId: `c1`, selection: draftSelection() } };
-jest.mock("../conversations/panel/useChat-reveal", () => ({
+jest.doMock("../conversations/panel/useChat-reveal", () => ({
     // `actsAs` is on the stub since startAgent pins the draft before summoning it, including to `undefined` when
     // pressing Anyone un-pins a role.
     draftConversation: () => ({
@@ -109,7 +109,7 @@ jest.mock("../conversations/panel/useChat-reveal", () => ({
 // so a summoned turn runs here, as summonTurn does in any window drawing the chat.
 // Every summons a press made, in order: what the other windows would have heard.
 const summoned: Summons[] = [];
-jest.mock("../conversations/run/summon", () => ({
+jest.doMock("../conversations/run/summon", () => ({
     summonChat: (summons: Summons) => summoned.push(summons),
     summonTurn: (
         conversation: { turn: { say: (prompt: string) => void; schedule: (prompt: string, booking: unknown) => void } },
@@ -118,13 +118,13 @@ jest.mock("../conversations/run/summon", () => ({
         booking?: unknown,
     ) => (booking === undefined ? conversation.turn.say(prompt) : conversation.turn.schedule(prompt, booking)),
 }));
-jest.mock("../../lib/queryPersistence", () => ({
+jest.doMock("../../lib/queryPersistence", () => ({
     queryClient: { invalidateQueries: async () => undefined },
     UNPERSISTED: `unpersisted`,
     // The sandbox client registers how a refused read is told from a failure (client/sandbox/access/accessReason.ts).
     readRefusalsWith: () => undefined,
 }));
-jest.mock("../../client/sandbox/useSandbox", () => ({
+jest.doMock("../../client/sandbox/useSandbox", () => ({
     useSandbox: () => ({
         active: { value: { token: `connect` } },
         activeSandboxId: { value: `s1` },
@@ -133,10 +133,10 @@ jest.mock("../../client/sandbox/useSandbox", () => ({
     sandboxKey: (...parts: unknown[]) => parts,
 }));
 // The rail's Attention count asks whether the reader runs the sandbox (useAgents-fleet.ts); an owner hears every card.
-jest.mock("../../client/sandbox/access/useAccess", () => ({
+jest.doMock("../../client/sandbox/access/useAccess", () => ({
     useAccess: () => ({ known: { value: true }, tier: { value: `owner` }, can: () => true, refusal: () => undefined, holds: () => true }),
 }));
-jest.mock("../../client/session/sandboxSession", () => ({
+jest.doMock("../../client/session/sandboxSession", () => ({
     useSandboxSession: () => ({ getSessionToken: async () => ({ token: `session-token`, kind: `session` }) }),
 }));
 

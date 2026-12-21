@@ -18,7 +18,7 @@ const browser = { verdict: `prompt` as LoopbackPermission };
 const browserSays = (verdict: LoopbackPermission): void => {
     browser.verdict = verdict;
 };
-jest.mock("./loopbackPermission", () => ({ loopbackPermission: async () => browser.verdict }));
+jest.doMock("./loopbackPermission", () => ({ loopbackPermission: async () => browser.verdict }));
 
 // A fresh module over the same localStorage is what a reload is.
 const load = async () => {

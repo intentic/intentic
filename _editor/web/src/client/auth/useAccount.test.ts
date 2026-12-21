@@ -7,7 +7,7 @@ import { LINK_HOST, type LocalAccount, type LocalDeviceAccount, type LocalHost }
 // The workspace's own session, as useAuth.ts holds it: what the account is everywhere but a local window.
 const workspaceUser = ref<User | null>({ id: `u1`, email: `ada@example.com`, name: `Ada`, image: null });
 const workspaceSignOut = jest.fn<() => Promise<void>>().mockResolvedValue(undefined);
-jest.mock(`./useAuth`, () => ({
+jest.doMock(`./useAuth`, () => ({
     useAuth: () => ({
         user: workspaceUser,
         refresh: () => Promise.resolve(workspaceUser.value),
@@ -19,8 +19,8 @@ jest.mock(`./useAuth`, () => ({
     }),
 }));
 // What a sign-out forgets of the account in this browser, which reaches the app's environment: not this suite's.
-jest.mock(`./accountTeardown`, () => ({ forgetAccountTraces: () => Promise.resolve() }));
-jest.mock(`../directory/deviceDirectory`, () => ({ forgetAccount: () => undefined }));
+jest.doMock(`./accountTeardown`, () => ({ forgetAccountTraces: () => Promise.resolve() }));
+jest.doMock(`../directory/deviceDirectory`, () => ({ forgetAccount: () => undefined }));
 
 const { invalidatePlatformAuth } = await import(`../../lib/authLifecycle`);
 

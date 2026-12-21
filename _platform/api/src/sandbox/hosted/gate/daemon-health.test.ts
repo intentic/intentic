@@ -18,7 +18,7 @@ import {
 import * as timersPromisesOriginal from "node:timers/promises";
 
 /* The poll's pause is two seconds of real time in production; the wait is bounded by a count of looks as well. */
-jest.mock("node:timers/promises", () => ({
+jest.doMock("node:timers/promises", () => ({
     ...timersPromisesOriginal,
     setTimeout: async () => undefined,
 }));

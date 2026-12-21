@@ -14,7 +14,7 @@ const RUN_7 = insidePath(BOX, page.extension(`ci`, undefined, { query: { run: `7
 // Where "Open in …" and a phone's fallback go, stood in for: the route itself is the router's business.
 const push = jest.fn((_path: string) => Promise.resolve());
 const router = { push, currentRoute: { value: { name: `agents` } }, resolve: (path: string) => ({ href: path, fullPath: path }) };
-jest.mock("../../workbench/navigation/navigation", () => ({ navigation: () => router }));
+jest.doMock("../../workbench/navigation/navigation", () => ({ navigation: () => router }));
 
 const { createExtensionApi, deactivateExtension } = await import("../apiImpl");
 const { claimLink, describeTab, homeOf, sideViewOf } = await import("../../workbench/side/sideViews");

@@ -15,7 +15,7 @@ let listing: Promise<SandboxSummary[]> | undefined;
 const user = ref<{ email: string } | null>({ email: `ada@example.com` });
 // The rows the account's list holds once it has answered: none until a test lists some.
 let listed: readonly Pick<SandboxSummary, `id`>[] = [];
-jest.mock(`../../../client/sandbox/useSandbox`, () => ({
+jest.doMock(`../../../client/sandbox/useSandbox`, () => ({
     useSandbox: () => ({
         sandboxes: {
             get value() {
@@ -28,7 +28,7 @@ jest.mock(`../../../client/sandbox/useSandbox`, () => ({
         },
     }),
 }));
-jest.mock(`../../../client/auth/useAccount`, () => ({ useAccount: () => ({ user }) }));
+jest.doMock(`../../../client/auth/useAccount`, () => ({ useAccount: () => ({ user }) }));
 
 const opened: string[] = [];
 const signIns: string[] = [];

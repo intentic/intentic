@@ -14,19 +14,19 @@ const route = ref<RebuildRoute | undefined>(`device`);
 const pending = ref<{ content: string; hash: string } | undefined>({ content: `RUN true`, hash: `sha256:abc` });
 const liveOffered = ref(true);
 // allow(editor-module-mock): the needs store reaches the daemon; Approve's press is not this suite's subject.
-jest.mock(`../../models/needs/useNeeds`, () => ({ useNeeds: () => ({ answer: { mutateAsync: jest.fn() } }) }));
+jest.doMock(`../../models/needs/useNeeds`, () => ({ useNeeds: () => ({ answer: { mutateAsync: jest.fn() } }) }));
 // allow(editor-module-mock): the answer's ledger reaches the operations store; this suite is about what the card draws.
-jest.mock(`./needAnswer`, () => ({ useNeedAnswer: () => ({ busy: ref(false), notice: ref(undefined), answer: jest.fn() }) }));
+jest.doMock(`./needAnswer`, () => ({ useNeedAnswer: () => ({ busy: ref(false), notice: ref(undefined), answer: jest.fn() }) }));
 // allow(editor-module-mock): the lane is read off /environment, the platform row and the reader's tier; rebuildRoute.ts has its own suite.
-jest.mock(`../../models/sandbox/environment/useRebuildRoute`, () => ({
+jest.doMock(`../../models/sandbox/environment/useRebuildRoute`, () => ({
     useRebuildRoute: () => ({ route, pending, slug: ref(`demo`), hosted: ref(`sb1`) }),
 }));
 // allow(editor-module-mock): the live verdict reads the machines list off the network; here only the words it picks.
-jest.mock(`../capabilities/connect/hosts/useLiveApply`, () => ({ useLiveApply: () => ({ applies: liveOffered }) }));
+jest.doMock(`../capabilities/connect/hosts/useLiveApply`, () => ({ useLiveApply: () => ({ applies: liveOffered }) }));
 // allow(editor-module-mock): the steps themselves have their own suites; here only which one the card draws.
-jest.mock(`../capabilities/connect/hosts/DeviceApplyStep.vue`, () => ({ default: defineComponent({ render: () => h(`div`, { "data-executor": `device` }) }) }));
+jest.doMock(`../capabilities/connect/hosts/DeviceApplyStep.vue`, () => ({ default: defineComponent({ render: () => h(`div`, { "data-executor": `device` }) }) }));
 // allow(editor-module-mock): an answer drawn as a link carries where it goes; the real one needs a router.
-jest.mock(`../../components/ChatDecisionButton.vue`, () => ({
+jest.doMock(`../../components/ChatDecisionButton.vue`, () => ({
     default: defineComponent({
         props: { to: { type: String, default: undefined } },
         setup: (props, { slots }) => () => (props.to === undefined ? h(`button`, { type: `button` }, slots[`default`]?.()) : h(`a`, { href: props.to }, slots[`default`]?.())),

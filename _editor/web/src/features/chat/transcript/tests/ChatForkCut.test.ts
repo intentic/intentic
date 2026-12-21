@@ -28,7 +28,7 @@ const shown = { model: [] as MenuItem[], opened: 0 };
     // The fleet read below reaches the environment chain every component test must stand up.
 })();
 
-jest.mock("@intentic/ui", () => {
+jest.doMock("@intentic/ui", () => {
     return {
         useDevice: () => ({ mobile: vueRef(false) }),
         // Stub that records the model instead of rendering a popup; jsdom has no layout for PrimeVue's overlay.
@@ -47,9 +47,9 @@ jest.mock("@intentic/ui", () => {
         }),
     };
 });
-jest.mock("../../../../models/changes/useHistory", () => ({ invalidateWorkspace: jest.fn() }));
+jest.doMock("../../../../models/changes/useHistory", () => ({ invalidateWorkspace: jest.fn() }));
 // Built fresh per mount: a computed over the plain `state` object would otherwise cache its first reading.
-jest.mock("../../../../models/conversations/panel/useChat-view", () => {
+jest.doMock("../../../../models/conversations/panel/useChat-view", () => {
     return {
         usePaneView: () => ({
             // Whether the chat works in a copy of its own decides how many forks the menu offers.
@@ -61,12 +61,12 @@ jest.mock("../../../../models/conversations/panel/useChat-view", () => {
         }),
     };
 });
-jest.mock("../../../../models/conversations/run/useChat", () => {
+jest.doMock("../../../../models/conversations/run/useChat", () => {
     return { useChat: () => ({ conversations: computed(() => []), setActive: (id: string) => opened.ids.push(id) }) };
 });
-jest.mock("../../../../models/conversations/panel/useChat-reveal", () => ({ openAgentConversation: (agent: { id: string }) => opened.ids.push(agent.id) }));
+jest.doMock("../../../../models/conversations/panel/useChat-reveal", () => ({ openAgentConversation: (agent: { id: string }) => opened.ids.push(agent.id) }));
 // Forks are read off the fleet, not open tabs, so a closed tab or a colleague's fork still counts.
-jest.mock("../../../../models/fleet/useAgents", () => {
+jest.doMock("../../../../models/fleet/useAgents", () => {
     return { useAgents: () => ({ fleet: computed(() => state.fleet), agentById: (id: string) => state.fleet.find((agent) => agent.id === id) }) };
 });
 

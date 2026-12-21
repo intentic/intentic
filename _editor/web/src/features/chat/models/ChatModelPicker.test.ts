@@ -12,7 +12,7 @@ import { IconStub } from "@intentic/ui/testing";
 // ModelPicker is tested on its own; stubbed to its footer slot so only the footer mounts here. Its props are kept
 // because the lead row (Auto) is a prop, not footer markup, and this binding is what decides whether it exists.
 const pickerProps = ref<Record<string, unknown>>({});
-jest.mock(`./ModelPicker.vue`, () => ({
+jest.doMock(`./ModelPicker.vue`, () => ({
     default: defineComponent({
         inheritAttrs: false,
         setup: (_props, { slots, attrs }) => {
@@ -22,9 +22,9 @@ jest.mock(`./ModelPicker.vue`, () => ({
     }),
 }));
 // Account catalogs live in the shared block; stubbed empty so the footer shows only the runtime's own rows.
-jest.mock(`../accounts/PickerAccounts.vue`, () => ({ default: defineComponent({ setup: () => () => h(`div`) }) }));
+jest.doMock(`../accounts/PickerAccounts.vue`, () => ({ default: defineComponent({ setup: () => () => h(`div`) }) }));
 // The account rows' composable, as the status line reads it too: nothing refused.
-jest.mock(`../accounts/pickerAccounts`, () => ({
+jest.doMock(`../accounts/pickerAccounts`, () => ({
     usePickerAccounts: () => ({
         hasContent: computed(() => false),
         unplacedRefusal: computed(() => undefined),

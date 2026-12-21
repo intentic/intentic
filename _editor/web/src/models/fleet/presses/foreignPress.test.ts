@@ -6,14 +6,14 @@ interface StubCard {
 }
 const stub = { cards: new Map<string, StubCard>() };
 
-jest.mock("../../../client/auth/useAuth", () => ({ useAuth: () => ({ user: { value: { email: `me@example.com` } } }) }));
-jest.mock("../../../workbench/presence/usePresence", () => ({ presenceOthers: { value: [{ email: `anna@example.com`, name: `Anna Kowalska` }] } }));
-jest.mock("../../sandbox/live/fleetAcross", () => ({
+jest.doMock("../../../client/auth/useAuth", () => ({ useAuth: () => ({ user: { value: { email: `me@example.com` } } }) }));
+jest.doMock("../../../workbench/presence/usePresence", () => ({ presenceOthers: { value: [{ email: `anna@example.com`, name: `Anna Kowalska` }] } }));
+jest.doMock("../../sandbox/live/fleetAcross", () => ({
     otherBoxes: { value: [{ sandbox: { id: `box-2` }, agents: [{ id: `far`, owner: { email: `anna@example.com` } }] }] },
 }));
 
 const setAutoLand = jest.fn(async (_id: string, _on: boolean | null) => undefined);
-jest.mock("../useAgents", () => ({ useAgents: () => ({ agentById: (id: string) => stub.cards.get(id), setAutoLand }) }));
+jest.doMock("../useAgents", () => ({ useAgents: () => ({ agentById: (id: string) => stub.cards.get(id), setAutoLand }) }));
 
 const { answerForeign, asksFirst, cleared, foreignAsk, foreignOwner, foreignShare } = await import("./foreignPress");
 const { pressAutoLand } = await import("./autoLandPress");

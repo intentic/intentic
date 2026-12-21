@@ -84,8 +84,18 @@ export const unstubAllEnvs = (): void => {
     envStubs.clear();
 };
 
-// One timer per step, each after a yield so a continuation's timer exists, never past `ms` (bun's `advanceTimersByTime(0)` moves 1 ms).
+// One timer per step, each after a yield so a continuation's timer exists, never past `ms`. Zero fires what is due now
+// and moves no clock, as `advanceTimersByTime(0)` does since Bun 1.5 (which also runs a 0 ms timer at once, not 1 ms on).
 export const advanceTimersByTimeAsync = async (ms: number): Promise<void> => {
+    if (ms <= 0) {
+        await realYield();
+        // Also a plain yield in suites on the real clock, where there is nothing fake to fire.
+        if (jest.isFakeTimers()) {
+            jest.advanceTimersByTime(0);
+            await realYield();
+        }
+        return;
+    }
     const deadline = Date.now() + ms;
     for (;;) {
         await realYield();

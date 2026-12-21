@@ -57,7 +57,7 @@ import { rootExecution } from "../workload/agent-execution.testing.js";
    loop's CLI (claude, opencode, pi, codex) on PATH. */
 
 const browserServers = jest.fn();
-jest.mock("../browser/tools/browser-tools.js", () => ({
+jest.doMock("../browser/tools/browser-tools.js", () => ({
     ROUTED_BROWSER_SERVER: "browser",
     ANONYMOUS_BROWSER_SERVER: "web",
     browserServersOf: (...args: unknown[]) => browserServers(...args),

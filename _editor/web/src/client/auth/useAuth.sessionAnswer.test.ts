@@ -6,15 +6,15 @@ import { ref } from "vue";
 
 const getSession = jest.fn<() => Promise<{ data: unknown; error: null }>>();
 const clearSessions = jest.fn();
-jest.mock(`better-auth/client`, () => ({ createAuthClient: () => ({ getSession }) }));
-jest.mock(`../session/sandboxSession`, () => ({ useSandboxSession: () => ({ clearSessions, retireAccountAccess: jest.fn() }) }));
-jest.mock(`./useGoogleIdentity`, () => ({ useGoogleIdentity: () => ({ clearCredential: jest.fn() }) }));
-jest.mock(`../../lib/queryPersistence`, () => ({ clearPersistedQueries: jest.fn(async () => undefined) }));
-jest.mock(`../../app/environments/local`, () => ({ localFace: () => undefined }));
-jest.mock(`../../app/environments/desktop`, () => ({ announceDesktopRoster: jest.fn() }));
-jest.mock(`../directory/deviceDirectory`, () => ({ forgetAccount: jest.fn() }));
-jest.mock(`../directory/directState`, () => ({ directMode: ref(false) }));
-jest.mock(`@intentic/ui/skeleton-store`, () => ({ clearImprints: jest.fn(async () => undefined) }));
+jest.doMock(`better-auth/client`, () => ({ createAuthClient: () => ({ getSession }) }));
+jest.doMock(`../session/sandboxSession`, () => ({ useSandboxSession: () => ({ clearSessions, retireAccountAccess: jest.fn() }) }));
+jest.doMock(`./useGoogleIdentity`, () => ({ useGoogleIdentity: () => ({ clearCredential: jest.fn() }) }));
+jest.doMock(`../../lib/queryPersistence`, () => ({ clearPersistedQueries: jest.fn(async () => undefined) }));
+jest.doMock(`../../app/environments/local`, () => ({ localFace: () => undefined }));
+jest.doMock(`../../app/environments/desktop`, () => ({ announceDesktopRoster: jest.fn() }));
+jest.doMock(`../directory/deviceDirectory`, () => ({ forgetAccount: jest.fn() }));
+jest.doMock(`../directory/directState`, () => ({ directMode: ref(false) }));
+jest.doMock(`@intentic/ui/skeleton-store`, () => ({ clearImprints: jest.fn(async () => undefined) }));
 
 const { useAuth } = await import(`./useAuth`);
 const { platformHealth } = await import(`../../lib/platform/platformHealth`);

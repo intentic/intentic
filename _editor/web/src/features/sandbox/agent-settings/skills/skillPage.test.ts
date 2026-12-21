@@ -28,7 +28,7 @@ const invalidateQueries = jest.fn(async () => undefined);
 
 const ready = <T,>(data: T) => ({ state: `ready` as const, data, refreshing: false, refreshError: undefined });
 
-jest.mock(`../../environment/useSkills`, () => ({
+jest.doMock(`../../environment/useSkills`, () => ({
     useSkills: () => ({
         skills,
         settings,
@@ -39,17 +39,17 @@ jest.mock(`../../environment/useSkills`, () => ({
         refusal,
     }),
 }));
-jest.mock(`../../../../client/sandbox/useSandboxQuery`, () => ({
+jest.doMock(`../../../../client/sandbox/useSandboxQuery`, () => ({
     useSandboxQuery: () => ({ query: { data: body }, loaded: computed(() => ready(body.value)) }),
 }));
 const vueQuery = await import(`@tanstack/vue-query`);
-jest.mock(`@tanstack/vue-query`, () => ({ ...vueQuery, useQueryClient: () => ({ invalidateQueries }) }));
-jest.mock(`vue-router`, () => ({
+jest.doMock(`@tanstack/vue-query`, () => ({ ...vueQuery, useQueryClient: () => ({ invalidateQueries }) }));
+jest.doMock(`vue-router`, () => ({
     useRouter: () => ({ push: jest.fn() }),
     RouterLink: defineComponent({ props: { to: { type: [String, Object], required: true } }, setup: (_, { slots }) => () => h(`a`, {}, slots[`default`]?.()) }),
 }));
-jest.mock(`../../../../models/capabilities/useCapabilities`, () => ({ useCapabilities: () => ({ capabilities: ref<CapabilitySummary[]>([]) }) }));
-jest.mock(`../../../../models/extensions/useExtensions`, () => ({ useExtensions: () => ({ enabled: ref<ExtensionSummary[]>([]) }) }));
+jest.doMock(`../../../../models/capabilities/useCapabilities`, () => ({ useCapabilities: () => ({ capabilities: ref<CapabilitySummary[]>([]) }) }));
+jest.doMock(`../../../../models/extensions/useExtensions`, () => ({ useExtensions: () => ({ enabled: ref<ExtensionSummary[]>([]) }) }));
 
 const { default: SkillPage } = await import("./SkillPage.vue");
 const { dropDraft, heldDraft, holdDraft, NEW_SKILL } = await import("./skillDrafts");

@@ -32,10 +32,10 @@ import * as useWorkflowRunsOriginal from "../../../models/fleet/useWorkflowRuns"
 })();
 
 // An empty roster and an empty ledger: neither the fleet nor a workflow run is what these tests are about.
-jest.mock(`../../../models/fleet/useAgents`, () => {
+jest.doMock(`../../../models/fleet/useAgents`, () => {
     return { useAgents: () => ({ fleet: computed(() => []), agentById: () => undefined }) };
 });
-jest.mock(`../../../models/fleet/useWorkflowRuns`, () => ({
+jest.doMock(`../../../models/fleet/useWorkflowRuns`, () => ({
     ...useWorkflowRunsOriginal,
     useWorkflowRuns: () => ({ runs: ref([]), designs: ref([]), start: () => undefined, stop: () => undefined }),
 }));

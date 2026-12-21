@@ -19,7 +19,7 @@ import { SandboxHttpError } from "../../../../client/sandbox/sandboxHttpError";
 // answer FROM the daemon, carrying the status the composable branches on.
 
 const runDeviceCommand = jest.fn();
-jest.mock(`../../../../models/sandbox/devices/useDevices`, () => ({ runDeviceCommand }));
+jest.doMock(`../../../../models/sandbox/devices/useDevices`, () => ({ runDeviceCommand }));
 
 const { OUT_OF_CONTACT_MS, outOfContact, rebuildRunning, useDevRebuild: followRebuild } = await import("./useDevRebuild");
 const { REBUILD_POLICY } = await import("./devRebuildLevers");

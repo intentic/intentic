@@ -11,7 +11,7 @@ interface AttachOptions {
     readonly context?: { readonly heard?: () => void };
 }
 const attach = jest.fn<(input: unknown, options?: AttachOptions) => Promise<AsyncIterable<AttachFrame>>>();
-jest.mock("../sandboxRpc", () => ({
+jest.doMock("../sandboxRpc", () => ({
     sandboxRpc: fakeSandboxRpc({
         agent: {
             // SAFETY: the suite scripts attach's answer itself; the client's own option and answer types are waived here only.

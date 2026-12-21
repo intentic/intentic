@@ -4,7 +4,7 @@ import { type App, createApp, h, nextTick } from "vue";
 import * as vueRouterOriginal from "vue-router";
 import { RouterLinkStub } from "../../../../../testing/routerLinkStub";
 
-jest.mock(`vue-router`, () => ({
+jest.doMock(`vue-router`, () => ({
     ...vueRouterOriginal,
     RouterLink: RouterLinkStub as never,
 }));

@@ -44,8 +44,8 @@ class FakeChannel {
 stubGlobal(`BroadcastChannel`, FakeChannel);
 
 // Nothing here establishes a session, so the ways of proving one are inert.
-jest.mock(`./passkeySignIn`, () => ({ passkeyOffered: async () => false }));
-jest.mock(`../auth/useGoogleIdentity`, () => ({
+jest.doMock(`./passkeySignIn`, () => ({ passkeyOffered: async () => false }));
+jest.doMock(`../auth/useGoogleIdentity`, () => ({
     useGoogleIdentity: () => ({
         getIdToken: async () => undefined,
         signedInEmail: ref(undefined),
@@ -53,8 +53,8 @@ jest.mock(`../auth/useGoogleIdentity`, () => ({
         cancelSignIn: () => undefined,
     }),
 }));
-jest.mock(`../../lib/useApi`, () => ({ apiClient: {} }));
-jest.mock(`../sandbox/useSandbox`, () => {
+jest.doMock(`../../lib/useApi`, () => ({ apiClient: {} }));
+jest.doMock(`../sandbox/useSandbox`, () => {
     const activeSandboxId = ref(`sb-1`);
     return {
         useSandbox: () => ({

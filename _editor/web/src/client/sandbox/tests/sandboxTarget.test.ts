@@ -7,7 +7,7 @@ const active = ref<{ token?: string } | undefined>({ token: `connect-here` });
 const activeSandboxId = ref<string | undefined>(`sbx-here`);
 const daemonUrl = ref<string | undefined>(`https://here.test`);
 const sandboxes = ref<{ id: string; daemonUrl: string | null; token: string; hosted?: { region: string; warm: boolean }; tier?: string }[]>([]);
-jest.mock("../useSandbox", () => ({ useSandbox: () => ({ active, activeSandboxId, daemonUrl, sandboxes }) }));
+jest.doMock("../useSandbox", () => ({ useSandbox: () => ({ active, activeSandboxId, daemonUrl, sandboxes }) }));
 
 // The real useEndpoint runs on this mock: with no loopback resolved, daemonBase falls to daemonUrl.
 const { currentSandboxTarget, targetFor } = await import("../sandboxTarget");

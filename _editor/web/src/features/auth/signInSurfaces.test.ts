@@ -9,7 +9,7 @@ import * as actualDesktop from "../../app/environments/desktop";
 
 // Mounting reads matchMedia (ui) and window.env (environment.ts) at module scope; see Setup.test.ts.
 
-jest.mock(`vue-router`, () => ({
+jest.doMock(`vue-router`, () => ({
     ...actualVueRouter,
     useRoute: () => ({ query: { state: `nonce`, challenge: `chal` }, params: {} }) as never,
     // The view a surface stands over, which a hand-off to the browser comes back to (SignInWall.vue).
@@ -24,7 +24,7 @@ const desktopVersion = jest.fn<() => string | undefined>();
 const signInThroughBrowser = jest.fn<(options?: { pickAccount?: boolean }) => void>();
 // Partial, over the real module: a surface reaches for whatever the desktop lane grows next, and a mock listing its
 // exports by hand fails the link the day one is added.
-jest.mock(`../../app/environments/desktop`, () => ({
+jest.doMock(`../../app/environments/desktop`, () => ({
     ...actualDesktop,
     DESKTOP_SIGN_IN_LINK: `intentic://signin`,
     DESKTOP_DOWNLOADS: {},
@@ -38,7 +38,7 @@ jest.mock(`../../app/environments/desktop`, () => ({
 
 const renderButton = jest.fn<() => Promise<boolean>>();
 const needsSignIn = ref(true);
-jest.mock(`../../client/auth/useGoogleIdentity`, () => ({
+jest.doMock(`../../client/auth/useGoogleIdentity`, () => ({
     useGoogleIdentity: () => ({
         needsSignIn,
         renderButton,
@@ -48,7 +48,7 @@ jest.mock(`../../client/auth/useGoogleIdentity`, () => ({
         refusedCredentials: ref(0),
     }),
 }));
-jest.mock(`../../client/auth/useAuth`, () => ({
+jest.doMock(`../../client/auth/useAuth`, () => ({
     useAuth: () => ({
         user: ref({ email: `owner@example.com` }),
         refresh: async () => null,
@@ -57,10 +57,10 @@ jest.mock(`../../client/auth/useAuth`, () => ({
         signInWithGoogleCredential: jest.fn(),
     }),
 }));
-jest.mock(`../../client/sandbox/useSandbox`, () => ({
+jest.doMock(`../../client/sandbox/useSandbox`, () => ({
     useSandbox: () => ({ activeSandboxId: ref(undefined), active: ref(undefined), sandboxes: ref([]) }),
 }));
-jest.mock(`../../lib/useApi`, () => ({ apiClient: { desktop: { handoff: jest.fn() } } }));
+jest.doMock(`../../lib/useApi`, () => ({ apiClient: { desktop: { handoff: jest.fn() } } }));
 
 const { default: Login } = await import("./Login.vue");
 const { default: DesktopAuth } = await import("./DesktopAuth.vue");

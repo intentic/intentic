@@ -11,7 +11,7 @@ import { forgetOperations } from "../../../workbench/operations/operations";
 const relays = ref<{ sandboxId: string; devices: Device[] }[]>([]);
 const look = jest.fn(async () => {});
 const followed: (() => boolean)[] = [];
-jest.mock(`../../sandbox/live/useDeviceRelays`, () => ({
+jest.doMock(`../../sandbox/live/useDeviceRelays`, () => ({
     useDeviceRelays: (options: { follow?: () => boolean } = {}) => {
         if (options.follow !== undefined) {
             followed.push(options.follow);
@@ -20,8 +20,8 @@ jest.mock(`../../sandbox/live/useDeviceRelays`, () => ({
     },
 }));
 const manageDeviceSandbox = jest.fn(async () => `Set up.`);
-jest.mock(`../../../models/sandbox/devices/useDevices`, () => ({ manageDeviceSandbox }));
-jest.mock(`../../../app/analytics`, () => ({ track: jest.fn() }));
+jest.doMock(`../../../models/sandbox/devices/useDevices`, () => ({ manageDeviceSandbox }));
+jest.doMock(`../../../app/analytics`, () => ({ track: jest.fn() }));
 
 const { HERE, useSetupOnMachine } = await import("./useSetupOnMachine");
 

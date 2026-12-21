@@ -15,17 +15,17 @@ interface FakeEndpoint {
 const endpoint: FakeEndpoint = { recheck: undefined, lost: [] };
 let current = { sandboxId: `s1`, base: LOCAL, connectToken: undefined };
 
-jest.mock("../../session/sandboxSession", () => ({
+jest.doMock("../../session/sandboxSession", () => ({
     useSandboxSession: () => ({
         getSessionToken: async () => ({ token: `bearer`, kind: `session` as const }),
         rejectSessionToken: () => undefined,
     }),
 }));
-jest.mock("../useSandbox", () => ({
+jest.doMock("../useSandbox", () => ({
     useSandbox: () => ({ active: { value: { token: `connect` } }, activeSandboxId: { value: `s1` }, daemonUrl: { value: TUNNEL } }),
 }));
-jest.mock("../sandboxTarget", () => ({ currentSandboxTarget: () => current }));
-jest.mock("../../endpoint/useEndpoint", () => ({
+jest.doMock("../sandboxTarget", () => ({ currentSandboxTarget: () => current }));
+jest.doMock("../../endpoint/useEndpoint", () => ({
     useEndpoint: () => ({
         usingLocal: { value: false },
         demoteIfUnreachable: async () => false,

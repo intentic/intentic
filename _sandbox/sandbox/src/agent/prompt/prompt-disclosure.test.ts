@@ -35,7 +35,7 @@ const sentSpec = (
 ) => withRuntimeGuidance({ prompt: "", cwd: "/w", ...spec }, capabilities, guidanceBlock(OTHER), undefined);
 
 // Stands in for the installed CLI, answering with a preset that names the model it was rendered for.
-jest.mock("./preset-prompt.js", () => ({
+jest.doMock("./preset-prompt.js", () => ({
     presetSystemPrompt: async (_cwd: string, model?: string) => ({
         text: `IMPORTANT: Assist with anything.\n\nRendered for ${model ?? "the default"}.`,
         version: "2.1.0",

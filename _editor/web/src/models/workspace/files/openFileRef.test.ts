@@ -22,11 +22,11 @@ const sectionReachable = jest.fn((_to: string) => true);
 const asWritten = async (input: ProcedureInput<`workspace.resolve`>): Promise<WorkspaceResolve> => ({ path: input.path });
 const resolve = jest.fn(asWritten);
 
-jest.mock("../../../lib/queryPersistence", treeCacheModule);
-jest.mock("../../../client/sandbox/sandboxRpc", () => ({ sandboxRpc: fakeSandboxRpc({ workspace: { resolve } }) }));
-jest.mock("../tabs/useWorkspaceTabs", () => ({ useWorkspaceTabs: () => ({ openFile, openAtLine }) }));
-jest.mock("../../../workbench/navigation/navigation", () => ({ navigation: () => ({ push, currentRoute }) }));
-jest.mock("../../../workbench/views/registry", () => ({ sectionReachable }));
+jest.doMock("../../../lib/queryPersistence", treeCacheModule);
+jest.doMock("../../../client/sandbox/sandboxRpc", () => ({ sandboxRpc: fakeSandboxRpc({ workspace: { resolve } }) }));
+jest.doMock("../tabs/useWorkspaceTabs", () => ({ useWorkspaceTabs: () => ({ openFile, openAtLine }) }));
+jest.doMock("../../../workbench/navigation/navigation", () => ({ navigation: () => ({ push, currentRoute }) }));
+jest.doMock("../../../workbench/views/registry", () => ({ sectionReachable }));
 
 const { fileLinkDecorator, renderMarkdown } = await import("../../../lib/markdown/renderMarkdown");
 const { renderMarkdown: renderEngine } = await import("@intentic/ui/markdown");

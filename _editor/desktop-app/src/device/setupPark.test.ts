@@ -45,14 +45,14 @@ const answered = (): Promise<OnboardingCheck> => {
         );
     });
 };
-jest.mock(`../onboarding/pc`, () => ({
+jest.doMock(`../onboarding/pc`, () => ({
     pcParts: () => pc,
     currentPcCheck: () => answered(),
     followPcSetup: () => pc.setup,
     setUpThisPc: (from?: string) => pc.setUp(from),
 }));
 const sent: { event: string; properties: Record<string, unknown> | undefined }[] = [];
-jest.mock(`../analytics`, () => ({
+jest.doMock(`../analytics`, () => ({
     track: (event: string, properties?: Record<string, unknown>) => sent.push({ event, properties }),
     trackBeforeExit: async (event: string, properties?: Record<string, unknown>) => {
         sent.push({ event, properties });

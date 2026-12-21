@@ -24,7 +24,7 @@ const answer = (value: WorkspaceDerived): Promise<WorkspaceDerived> =>
               refuse = reject;
           })
         : Promise.resolve(value);
-jest.mock("../../files/derivedText", () => ({
+jest.doMock("../../files/derivedText", () => ({
     readDerivedText: () => answer(answers.read),
     deriveText: (path: string) => {
         derived(path);
@@ -35,7 +35,7 @@ jest.mock("../../files/derivedText", () => ({
 // `derivedEpoch` is a real ref, since a plain field would not re-trigger the watch and the test would pass on a
 // component that never re-reads — which is the bug being covered.
 const derivedEpoch = ref(0);
-jest.mock("../../../../models/workspace/changes/useWorkspaceLive", () => ({
+jest.doMock("../../../../models/workspace/changes/useWorkspaceLive", () => ({
     changeEpochOf: () => 0,
     derivedEpochOf: () => derivedEpoch.value,
 }));

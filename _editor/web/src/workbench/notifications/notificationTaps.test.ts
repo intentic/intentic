@@ -1,7 +1,7 @@
 import "@intentic/testing/dom";
 import { createMemoryHistory, createRouter } from "vue-router";
 
-jest.mock("../window/capacitor.js", () => ({ inNativeShell: () => false, pushPlugin: () => undefined }));
+jest.doMock("../window/capacitor.js", () => ({ inNativeShell: () => false, pushPlugin: () => undefined }));
 const { installNotificationTaps } = await import("./notificationTaps");
 
 const routerForTest = () => createRouter({

@@ -3,7 +3,7 @@ import { createSpeechPlayer, type PlayerAudio, type PlayerBuffer, type PlayerSou
 // Pins the page's one voice: an utterance asked over the socket, its audio scheduled back to back on the audio clock
 // as it arrives, settled once the last of it has played; a new one stops the old; a failure says why.
 
-jest.mock(`../../client/sandbox/streams/wsTicket`, () => ({ socketUrl: async () => undefined }));
+jest.doMock(`../../client/sandbox/streams/wsTicket`, () => ({ socketUrl: async () => undefined }));
 
 type Listener = (event: MessageEvent) => void;
 

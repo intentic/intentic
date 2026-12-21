@@ -131,7 +131,7 @@ const resizers = [] as { readonly targets: Element[]; readonly fire: (target: El
 
 // Imported as a namespace since this file already binds `h`/`defineComponent`, which a destructured factory would
 // shadow.
-jest.mock("@intentic/ui", async () => {
+jest.doMock("@intentic/ui", async () => {
     const vue = await import("vue");
     // The kit's real formatters, from the subpath this mock does not replace: a row words its times through them.
     const { formatElapsed, timeAgo } = await import("@intentic/ui/format");
@@ -229,47 +229,47 @@ jest.mock("@intentic/ui", async () => {
 });
 // Stub renders one prose run naming its source, enough to tell a drawn document from a folded one without a real
 // parser.
-jest.mock("@intentic/ui/markdown", () => ({
+jest.doMock("@intentic/ui/markdown", () => ({
     copyCodeFromEvent: jest.fn(),
     parseMarkdownParts: (source: string) => source,
     renderParsedMarkdown: (source: string) => [{ kind: `html`, html: `<p>${source}</p>` }],
 }));
 // The whole surface, since the question card stages answer files through useChatAttachments, which imports the rest.
-jest.mock("../../drafts/attachmentPreviews", () => ({
+jest.doMock("../../drafts/attachmentPreviews", () => ({
     attachmentPreview: () => undefined,
     attachmentAudio: () => undefined,
     attachmentKind: () => undefined,
     rememberMedia: () => undefined,
     forgetMedia: () => undefined,
 }));
-jest.mock("../../../../models/agent-status/agentStatus-meta", () => ({ agentStatusMeta, CLOCK_FROM_MS }));
-jest.mock("../../../../models/agent-status/agentStatus-standing", () => ({ effectiveAutoLand: () => false }));
+jest.doMock("../../../../models/agent-status/agentStatus-meta", () => ({ agentStatusMeta, CLOCK_FROM_MS }));
+jest.doMock("../../../../models/agent-status/agentStatus-standing", () => ({ effectiveAutoLand: () => false }));
 // changedNothing stays real: it decides whether a checklist is drawn at all, which is a card's own reading.
-jest.mock("../../../../models/conversations/transcript/transcript", () => ({ foldsIntoTurn: (message: ChatMessage) => errandOf(message) !== undefined, changedNothing }));
-jest.mock("../../../../lib/markdown/useMarkdown", () => {
+jest.doMock("../../../../models/conversations/transcript/transcript", () => ({ foldsIntoTurn: (message: ChatMessage) => errandOf(message) !== undefined, changedNothing }));
+jest.doMock("../../../../lib/markdown/useMarkdown", () => {
     return { useMarkdown: () => computed(() => markdown.parts) };
 });
-jest.mock("../../../../models/workspace/files/openFileRef", () => ({ openFileRefFromEvent: jest.fn(), openWorkspaceRef: jest.fn() }));
-jest.mock("../../../../models/terminal/portPreview", () => ({ openLoopbackPreview }));
+jest.doMock("../../../../models/workspace/files/openFileRef", () => ({ openFileRefFromEvent: jest.fn(), openWorkspaceRef: jest.fn() }));
+jest.doMock("../../../../models/terminal/portPreview", () => ({ openLoopbackPreview }));
 // The conversation runs here: its `localhost:` links preview this sandbox's own ports.
-jest.mock("../../../../models/placement/runnerPlacement", () => ({ runnerOf: () => undefined }));
-jest.mock("../../../../models/changes/useHistory", () => ({ restoreSnapshot: jest.fn(), invalidateWorkspace: jest.fn() }));
-jest.mock("../../tools/toolGrouping", () => ({ groupConsecutiveTools: () => [] }));
+jest.doMock("../../../../models/placement/runnerPlacement", () => ({ runnerOf: () => undefined }));
+jest.doMock("../../../../models/changes/useHistory", () => ({ restoreSnapshot: jest.fn(), invalidateWorkspace: jest.fn() }));
+jest.doMock("../../tools/toolGrouping", () => ({ groupConsecutiveTools: () => [] }));
 // The shield's marks read the privacy settings and a daemon query per pane; which words they mark is shieldedWords'
 // own suite, so a reply here is drawn as written.
-jest.mock("../../panel/privacy/useShieldedWords", async () => {
+jest.doMock("../../panel/privacy/useShieldedWords", async () => {
     const vue = await import("vue");
     return { useShieldedMarks: (body: unknown) => ({ shown: vue.computed(() => vue.toValue(body)), onHover: () => {} }) };
 });
-jest.mock("../../composer/ChatAttachmentStrip.vue", () => ({ default: { render: () => undefined } }));
-jest.mock("../ChatTodoList.vue", () => ({ default: { render: () => undefined } }));
-jest.mock("../../tools/ChatToolCard.vue", () => ({ default: { render: () => undefined } }));
-jest.mock("../../tools/ChatToolGroup.vue", () => ({ default: { render: () => undefined } }));
+jest.doMock("../../composer/ChatAttachmentStrip.vue", () => ({ default: { render: () => undefined } }));
+jest.doMock("../ChatTodoList.vue", () => ({ default: { render: () => undefined } }));
+jest.doMock("../../tools/ChatToolCard.vue", () => ({ default: { render: () => undefined } }));
+jest.doMock("../../tools/ChatToolGroup.vue", () => ({ default: { render: () => undefined } }));
 // A need's card reads the sandbox's needs store and carries a connection's whole form; its states are the needs suites'.
-jest.mock("../../../needs/NeedCard.vue", () => ({ default: { render: () => undefined } }));
+jest.doMock("../../../needs/NeedCard.vue", () => ({ default: { render: () => undefined } }));
 
 // Stubs the pane's own view, not the focused one (useChat's PANE_VIEW), since this row reads its pane's conversation.
-jest.mock("../../../../models/conversations/panel/useChat-view", () => {
+jest.doMock("../../../../models/conversations/panel/useChat-view", () => {
     const conversation = shallowRef({
         conversationId: `agent-1`,
         turn: {
@@ -323,7 +323,7 @@ jest.mock("../../../../models/conversations/panel/useChat-view", () => {
 
 // Roster count of this conversation's live subagents, which the loader reports waiting on, and the outside conditions
 // it is parked on, which a watch's own notice row reads to say whether it is still waiting.
-jest.mock("../../../../models/fleet/useAgents", () => ({
+jest.doMock("../../../../models/fleet/useAgents", () => ({
     useAgents: () => ({
         agentById: () => ({
             subagents: { running: roster.running, total: roster.running },
@@ -337,7 +337,7 @@ jest.mock("../../../../models/fleet/useAgents", () => ({
     }),
 }));
 
-jest.mock("../../../../models/sandbox/useSandboxSettings", () => {
+jest.doMock("../../../../models/sandbox/useSandboxSettings", () => {
     return {
         useSandboxSettings: () => ({ settings: ref(undefined), save: { mutateAsync: jest.fn() } }),
     };
@@ -346,7 +346,7 @@ jest.mock("../../../../models/sandbox/useSandboxSettings", () => {
 // A 16 GiB box a connected device can reshape, on an engine a test may resize; 64 GiB leaves a raise room to offer.
 const ROOMY_ENGINE = { memoryBytes: 64 * 1024 ** 3, cpus: 8 };
 const selfEngine = ref(ROOMY_ENGINE);
-jest.mock("../../../../models/sandbox/devices/useSelfResources", () => ({
+jest.doMock("../../../../models/sandbox/devices/useSelfResources", () => ({
     useSelfResources: () => ({
         slug: computed(() => `box`),
         current: computed(() => ({ memoryBytes: 16 * 1024 ** 3 })),

@@ -17,8 +17,8 @@ const save = jest.fn(async (role: ProcedureInput<`roles.save`>) => {
     return { ok: true as const };
 });
 const invalidateQueries = jest.fn(async () => undefined);
-jest.mock("../../../lib/queryPersistence", () => ({ queryClient: { invalidateQueries } }));
-jest.mock("../../../client/sandbox/sandboxRpc", () => ({ sandboxRpc: fakeSandboxRpc({ roles: { list, save } }) }));
+jest.doMock("../../../lib/queryPersistence", () => ({ queryClient: { invalidateQueries } }));
+jest.doMock("../../../client/sandbox/sandboxRpc", () => ({ sandboxRpc: fakeSandboxRpc({ roles: { list, save } }) }));
 
 const { ensureProjectRole, projectRoleRole, projectRoleId } = await import("./projectRole");
 

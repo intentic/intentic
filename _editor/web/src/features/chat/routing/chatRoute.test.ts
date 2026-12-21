@@ -12,7 +12,7 @@ import { fakeSandboxRpc } from "../../../testing/sandboxRpcFake";
 // what a send does with the answer. The daemon's own choosing is not what this tests.
 
 const settings = ref<SandboxSettings>(SandboxSettingsSchema.parse({}));
-jest.mock(`../../../models/sandbox/useSandboxSettings`, () => ({ useSandboxSettings: () => ({ settings }) }));
+jest.doMock(`../../../models/sandbox/useSandboxSettings`, () => ({ useSandboxSettings: () => ({ settings }) }));
 
 // `backend` names its own model, `social` names none: the two cases that decide whether a routed role answers the
 // model question itself.
@@ -27,18 +27,18 @@ const roles = ref<Role[]>([
     },
     { id: `social`, capabilities: [] },
 ]);
-jest.mock(`../../../models/sandbox/roles/useRoles`, () => ({ useRoles: () => ({ roles }) }));
+jest.doMock(`../../../models/sandbox/roles/useRoles`, () => ({ useRoles: () => ({ roles }) }));
 
 // A guest is never routed onto a role: its chat wears one of its own from the start.
 const isGuest = ref(false);
-jest.mock(`../../../client/sandbox/useTier`, () => ({ useTier: () => ({ isGuest }) }));
+jest.doMock(`../../../client/sandbox/useTier`, () => ({ useTier: () => ({ isGuest }) }));
 
 // The one daemon read under test: the reading itself.
 const routeChat = jest.fn<(input: ProcedureInput<`agent.routeChat`>) => Promise<ChatRoute>>();
-jest.mock(`../../../client/sandbox/sandboxRpc`, () => ({ sandboxRpc: fakeSandboxRpc({ agent: { routeChat } }) }));
+jest.doMock(`../../../client/sandbox/sandboxRpc`, () => ({ sandboxRpc: fakeSandboxRpc({ agent: { routeChat } }) }));
 
 // Claude connected, nothing else: the backend role's ladder resolves to its one pin.
-jest.mock(`../../../models/providers/roleModel`, () => ({ roleSources: ref([{ provider: `claude`, ready: true, models: [] }]) }));
+jest.doMock(`../../../models/providers/roleModel`, () => ({ roleSources: ref([{ provider: `claude`, ready: true, models: [] }]) }));
 
 const { SEND_WAIT_MS, chatRouteWait, useChatRoute } = await import("./chatRoute");
 type Chat = Parameters<typeof useChatRoute>[0] extends () => infer C ? C : never;

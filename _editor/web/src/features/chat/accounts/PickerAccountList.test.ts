@@ -11,15 +11,15 @@ import { fakeSandboxRpc } from "../../../testing/sandboxRpcFake";
 
 // The provider's connected accounts, in the provider's own order, as the daemon lists them.
 let listed: OauthAccount[] = [];
-jest.mock("../../../client/sandbox/sandboxRpc", () => ({ sandboxRpc: fakeSandboxRpc() }));
-jest.mock("../../../models/conversations/accounts/useChat-accounts", () => ({
+jest.doMock("../../../client/sandbox/sandboxRpc", () => ({ sandboxRpc: fakeSandboxRpc() }));
+jest.doMock("../../../models/conversations/accounts/useChat-accounts", () => ({
     accountsOf: (provider: AgentProvider) => (provider === `claude` ? listed : []),
     refreshConnections: jest.fn(async () => {}),
     // Codex runs on the translator's subscriptions alone, as it does in a sandbox.
     subscriptionOnly: (provider: AgentProvider) => provider === `codex`,
 }));
 // A sandbox new enough to judge its own accounts, which is every one this list is drawn for.
-jest.mock("../../../models/providers/accountsOutdated", () => ({ accountsOutdated: computed(() => false) }));
+jest.doMock("../../../models/providers/accountsOutdated", () => ({ accountsOutdated: computed(() => false) }));
 const { default: PickerAccounts } = await import("./PickerAccounts.vue");
 const { default: PickerStatus } = await import("./PickerStatus.vue");
 const { endpointProviders, providerModels } = await import("../../../models/providers/providerCatalog");

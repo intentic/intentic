@@ -2,12 +2,12 @@ import type { ProcessReport } from "../../app/environments/processes/processRepo
 
 const opened: string[] = [];
 let takesProcesses = true;
-jest.mock(`../../app/environments/desktop`, () => ({
+jest.doMock(`../../app/environments/desktop`, () => ({
     desktopTakesProcesses: () => takesProcesses,
     openDesktopLink: (link: string) => opened.push(link),
 }));
-jest.mock(`../../app/environments/local`, () => ({ localFace: () => undefined }));
-jest.mock(`../../app/environments/localHost`, () => ({ localHost: () => ({}) }));
+jest.doMock(`../../app/environments/local`, () => ({ localFace: () => undefined }));
+jest.doMock(`../../app/environments/localHost`, () => ({ localHost: () => ({}) }));
 
 const report: ProcessReport = { id: `sandbox-setup:sbx_7`, kind: `sandbox-setup`, state: `running`, origin: `app`, subject: `shop` };
 

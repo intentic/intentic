@@ -10,7 +10,7 @@ import * as actualThisComputer from "../../../app/environments/thisComputer";
 const replace = jest.fn();
 // Where the reader was headed; an /open link to a sandbox lands here carrying its address.
 const query = { returnTo: `/workspace` };
-jest.mock(`vue-router`, () => ({
+jest.doMock(`vue-router`, () => ({
     ...actualVueRouter,
     useRouter: () => ({ replace }) as never,
     useRoute: () => ({ query }) as never,
@@ -18,10 +18,10 @@ jest.mock(`vue-router`, () => ({
 
 // The shared rule has its own suite (client/auth/platformRetry.test.ts); here it only stands for "the platform answered".
 const platformRetry = jest.fn<() => Promise<string | undefined>>();
-jest.mock(`../../../client/auth/platformRetry`, () => ({ platformRetry: () => platformRetry() }));
+jest.doMock(`../../../client/auth/platformRetry`, () => ({ platformRetry: () => platformRetry() }));
 // Whether the app offers this computer's sandboxes is the real module's reading of the window; only the press is watched.
 const openedThisComputer = jest.fn();
-jest.mock(`../../../app/environments/thisComputer`, () => ({ ...actualThisComputer, openThisComputersSandboxes: () => openedThisComputer() }));
+jest.doMock(`../../../app/environments/thisComputer`, () => ({ ...actualThisComputer, openThisComputersSandboxes: () => openedThisComputer() }));
 
 const { default: PlatformUnavailable } = await import(`../PlatformUnavailable.vue`);
 // The same module instances the screen reads, to give the device something to remember and to see what opened.

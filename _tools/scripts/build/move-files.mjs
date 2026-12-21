@@ -14,7 +14,7 @@ const EMITTED = { ".ts": ".js", ".tsx": ".js", ".mts": ".mjs", ".cts": ".cjs" };
 const CODE = /\.(ts|tsx|mts|cts|js|mjs|cjs|vue|astro)$/;
 
 // Matches real import syntax only, skipping a computed `${...}` specifier and matching typeof-import args too.
-const SPECIFIER = /(?<=\bfrom\s*|\bimport\s*\(\s*|\brequire\(\s*|\bimport\s+|\bjest\.mock\s*\(\s*)(["'`])([^"'`\n$]+)\1/g;
+const SPECIFIER = /(?<=\bfrom\s*|\bimport\s*\(\s*|\brequire\(\s*|\bimport\s+|\bjest\.(?:mock|doMock)\s*\(\s*)(["'`])([^"'`\n$]+)\1/g;
 
 const posix = (path) => path.split("\\").join("/");
 const withoutExtension = (path) => path.replace(/\.[^./]+$/, "");

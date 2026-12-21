@@ -20,7 +20,7 @@ import { runningTurn } from "../../../testing/runningTurn";
 })();
 
 // Fleet roster and workflow ledger are irrelevant here; empty mocks keep polling out of it.
-jest.mock(`../../../models/fleet/useAgents`, () => {
+jest.doMock(`../../../models/fleet/useAgents`, () => {
     return {
         useAgents: () => ({
             fleet: computed(() => []),
@@ -33,12 +33,12 @@ jest.mock(`../../../models/fleet/useAgents`, () => {
         }),
     };
 });
-jest.mock(`../../../models/fleet/useWorkflowRuns`, () => ({
+jest.doMock(`../../../models/fleet/useWorkflowRuns`, () => ({
     ...useWorkflowRunsOriginal,
     useWorkflowRuns: () => ({ runs: ref([]), designs: ref([]), start: () => undefined, stop: () => undefined }),
 }));
 // The composer only renders once the sandbox is reachable; mocked online here.
-jest.mock(`../../../client/sandbox/useSandbox`, () => {
+jest.doMock(`../../../client/sandbox/useSandbox`, () => {
     const activeSandboxId = ref<string | undefined>(`sandbox-1`);
     const sandboxes = ref([{ id: `sandbox-1`, name: `test` }]);
     return {

@@ -15,7 +15,7 @@ import type { BranchLink, FreshLink } from "../run/turnRequest";
 
 const run = jest.fn<(input: ProcedureInput<`agent.run`>) => Promise<MessageReceipt>>();
 const realSandboxRpc = { ...actualSandboxRpc };
-jest.mock(`../../../client/sandbox/sandboxRpc`, () => ({ ...realSandboxRpc, sandboxRpc: fakeSandboxRpc({ agent: { run } }) }));
+jest.doMock(`../../../client/sandbox/sandboxRpc`, () => ({ ...realSandboxRpc, sandboxRpc: fakeSandboxRpc({ agent: { run } }) }));
 
 const { postTurn } = await import("./turnPost");
 const { SandboxHttpError } = await import("../../../client/sandbox/sandboxHttpError");

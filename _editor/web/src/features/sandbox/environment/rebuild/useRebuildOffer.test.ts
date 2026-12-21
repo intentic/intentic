@@ -10,15 +10,15 @@ const active = ref<{ id: string; tier: string; hosted: { region: string; warm: b
     hosted: { region: `iad`, warm: true },
 });
 // useEndpoint reads the active sandbox and its address as it loads (its stream carrier), so the mock carries both.
-jest.mock(`../../../../client/sandbox/useSandbox`, () => ({ useSandbox: () => ({ active, activeSandboxId: ref(undefined), daemonUrl: ref(undefined) }) }));
+jest.doMock(`../../../../client/sandbox/useSandbox`, () => ({ useSandbox: () => ({ active, activeSandboxId: ref(undefined), daemonUrl: ref(undefined) }) }));
 const pending = ref<{ hash: string; content: string } | undefined>({ hash: `h1`, content: `RUN true` });
 const proposal = ref<{ hash: string; content: string } | undefined>(undefined);
-jest.mock(`../../../../models/sandbox/environment/useEnvironment`, () => ({ useEnvironment: () => ({ pending, proposal }) }));
+jest.doMock(`../../../../models/sandbox/environment/useEnvironment`, () => ({ useEnvironment: () => ({ pending, proposal }) }));
 const build = ref<HostedBuildState | undefined>(undefined);
 const rebuild = jest.fn().mockResolvedValue({ state: `building`, hash: `h1`, startedAt: `2026-10-06T12:00:00.000Z` });
-jest.mock(`../../secrets/useHostedBuild`, () => ({ useHostedBuild: () => ({ build, applied: ref(undefined), rebuild }) }));
+jest.doMock(`../../secrets/useHostedBuild`, () => ({ useHostedBuild: () => ({ build, applied: ref(undefined), rebuild }) }));
 const fleet = ref<{ status: string }[]>([]);
-jest.mock(`../../../../models/fleet/useAgents`, () => ({ useAgents: () => ({ fleet }) }));
+jest.doMock(`../../../../models/fleet/useAgents`, () => ({ useAgents: () => ({ fleet }) }));
 
 const { useRebuildOffer } = await import("./useRebuildOffer");
 const { forgetOperations } = await import("../../../../workbench/operations/operations");

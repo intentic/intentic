@@ -3,7 +3,7 @@
 import "@intentic/testing/dom";
 import type { DevRebuildRun } from "../environment/rebuild/useDevRebuild";
 
-jest.mock(`../../../router`, () => ({ router: { push: jest.fn(), currentRoute: { value: { name: `chat`, params: {} } } } }));
+jest.doMock(`../../../router`, () => ({ router: { push: jest.fn(), currentRoute: { value: { name: `chat`, params: {} } } } }));
 
 const { heldCard, rebuildReceipt } = await import("./restartWatch");
 

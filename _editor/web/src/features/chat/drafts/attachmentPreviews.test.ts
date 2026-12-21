@@ -13,8 +13,8 @@ const daemonBase = ref<string | undefined>(undefined);
 // A daemon refusal, as the raw client throws it.
 const refusal = (status: number): SandboxHttpError => new SandboxHttpError(status, `Request failed (${status}).`);
 
-jest.mock("../../../client/sandbox/sandboxClient", () => ({ sandboxBlob: (path: string) => blob(path) }));
-jest.mock("../../../client/endpoint/useEndpoint", () => ({ useEndpoint: () => ({ daemonBase }) }));
+jest.doMock("../../../client/sandbox/sandboxClient", () => ({ sandboxBlob: (path: string) => blob(path) }));
+jest.doMock("../../../client/endpoint/useEndpoint", () => ({ useEndpoint: () => ({ daemonBase }) }));
 
 const { attachmentAudio, attachmentPreview, forgetMedia, rememberMedia } = await import("./attachmentPreviews");
 

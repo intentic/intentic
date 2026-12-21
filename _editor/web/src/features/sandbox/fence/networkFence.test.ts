@@ -14,9 +14,9 @@ const assertPasskey = jest.fn(async (options: { challenge: string; rpId: string 
     type: `public-key` as const,
     response: { clientDataJSON: options.challenge, authenticatorData: `a`, signature: `s` },
 }));
-jest.mock(`../../../client/sandbox/sandboxRpc`, () => ({ sandboxRpc: { system: { egressOwnerKeys: read } } }));
-jest.mock(`../../../client/session/passkeySignIn`, () => ({ assertPasskey, browserSupportsPasskeys: () => true }));
-jest.mock(`../../../models/sandbox/devices/useDevices`, () => ({
+jest.doMock(`../../../client/sandbox/sandboxRpc`, () => ({ sandboxRpc: { system: { egressOwnerKeys: read } } }));
+jest.doMock(`../../../client/session/passkeySignIn`, () => ({ assertPasskey, browserSupportsPasskeys: () => true }));
+jest.doMock(`../../../models/sandbox/devices/useDevices`, () => ({
     manageDeviceSandbox: async (_host: string, _slug: string, op: DeviceSandboxOp, payload: Record<string, unknown>) => {
         sent.push({ op, payload });
         return `done`;

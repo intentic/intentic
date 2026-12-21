@@ -11,12 +11,12 @@ const patch = jest.fn((fields: Partial<SandboxSettings>) => {
     settings.value = { ...settings.value, ...fields };
 });
 
-jest.mock(`../../../../models/sandbox/useSandboxSettings`, () => ({
+jest.doMock(`../../../../models/sandbox/useSandboxSettings`, () => ({
     useSandboxSettings: () => ({ settings, patch, dropped: ref(undefined), error: ref(undefined), isLoading: ref(false), save: { mutate: patch } }),
 }));
 
 // Two repos, since the per-repo half is what's worth proving: one row must not write the other's name.
-jest.mock(`../../../../models/workspace/tree/useRepos`, () => ({
+jest.doMock(`../../../../models/workspace/tree/useRepos`, () => ({
     useRepos: () => ({
         options: computed(() => [`root`, `vendor/widget`, `extensions/a`, `extensions/b`]),
         nested: computed(() => [`vendor/widget`]),

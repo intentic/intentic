@@ -23,7 +23,7 @@ const state = {
     settingsLoad: (_id: string): Promise<void> => Promise.resolve(),
 };
 
-jest.mock(`../apiImpl`, () => ({
+jest.doMock(`../apiImpl`, () => ({
     createExtensionApi: (summary: { id: string }) => {
         state.activated.push(summary.id);
         return { api: {}, context: { extensionId: summary.id, subscriptions: [] } };
@@ -31,19 +31,19 @@ jest.mock(`../apiImpl`, () => ({
     deactivateExtension: () => {},
     deactivateAllExtensions: () => void (state.deactivatedAll += 1),
 }));
-jest.mock(`../builtins`, () => ({ builtinModules: state.builtins }));
-jest.mock(`../../features/extensions/useExtensionSettings`, () => ({
+jest.doMock(`../builtins`, () => ({ builtinModules: state.builtins }));
+jest.doMock(`../../features/extensions/useExtensionSettings`, () => ({
     extensionSettingsStore: (id: string) => ({ load: () => state.settingsLoad(id) }),
 }));
-jest.mock(`../../client/sandbox/sandboxRpc`, () => ({ sandboxRpc: fakeSandboxRpc({ extensions: { list: () => state.list() } }) }));
-jest.mock(`../../client/sandbox/sandboxClient`, () => ({
+jest.doMock(`../../client/sandbox/sandboxRpc`, () => ({ sandboxRpc: fakeSandboxRpc({ extensions: { list: () => state.list() } }) }));
+jest.doMock(`../../client/sandbox/sandboxClient`, () => ({
     sandboxRequest: () => Promise.resolve(new Response(``)),
     sandboxError: (response: Response) => new Error(String(response.status)),
 }));
 
 // What the loader tells the daemon's client log about an extension whose code did not run.
 const reported: { event: string; message: string; fields?: Record<string, unknown> }[] = [];
-jest.mock(`../../app/clientDiagnostics`, () => ({
+jest.doMock(`../../app/clientDiagnostics`, () => ({
     reportClient: (event: string, message: string, options: { fields?: Record<string, unknown> } = {}) =>
         reported.push({ event, message, fields: options.fields }),
 }));

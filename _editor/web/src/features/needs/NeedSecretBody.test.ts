@@ -9,9 +9,9 @@ import PrimeVue from "primevue/config";
 import { computed, createApp, defineComponent, h, nextTick, ref } from "vue";
 
 const provideSecret = { mutateAsync: jest.fn(async (_input: { id: string; value: string; keepOn?: { device: string; mode: string } }): Promise<void> => undefined) };
-jest.mock(`../../models/needs/useNeeds`, () => ({ useNeeds: () => ({ provideSecret, answer: { mutateAsync: jest.fn() } }) }));
+jest.doMock(`../../models/needs/useNeeds`, () => ({ useNeeds: () => ({ provideSecret, answer: { mutateAsync: jest.fn() } }) }));
 // The need's answer runs its task and says how it ended, as the operations ledger would.
-jest.mock(`./needAnswer`, () => ({
+jest.doMock(`./needAnswer`, () => ({
     useNeedAnswer: () => ({
         busy: ref(false),
         notice: ref(undefined),
@@ -22,13 +22,13 @@ jest.mock(`./needAnswer`, () => ({
     }),
 }));
 const keyrings = ref<SandboxKeyring[]>([]);
-jest.mock(`../capabilities/connect/secrets/useKeyrings`, () => ({
+jest.doMock(`../capabilities/connect/secrets/useKeyrings`, () => ({
     useKeyrings: () => ({ keyrings, online: computed(() => keyrings.value.filter((keyring) => keyring.online)) }),
 }));
 const say = jest.fn((_message: string) => undefined);
-jest.mock(`../../workbench/notifications/notifications`, () => ({ useNotifications: () => ({ say }) }));
+jest.doMock(`../../workbench/notifications/notifications`, () => ({ useNotifications: () => ({ say }) }));
 // The masked field is its own component with its own suite; here it is only somewhere to type.
-jest.mock(`../../parts/capabilities/SecretField.vue`, () => ({
+jest.doMock(`../../parts/capabilities/SecretField.vue`, () => ({
     default: defineComponent({
         props: { modelValue: { type: String, default: `` }, multiline: Boolean },
         emits: [`update:modelValue`],
@@ -44,7 +44,7 @@ jest.mock(`../../parts/capabilities/SecretField.vue`, () => ({
             }),
     }),
 }));
-jest.mock(`../../components/ChatDecisionButton.vue`, () => ({
+jest.doMock(`../../components/ChatDecisionButton.vue`, () => ({
     default: defineComponent({
         props: { disabled: Boolean },
         setup: (props, { slots }) => () => h(`button`, { type: `button`, disabled: props.disabled }, slots[`default`]?.()),

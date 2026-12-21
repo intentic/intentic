@@ -19,7 +19,7 @@ const stub = {
     droppedFixes: new Array<unknown>(),
 };
 
-jest.mock("../../../workbench/notifications/notifications", () => ({
+jest.doMock("../../../workbench/notifications/notifications", () => ({
     useNotifications: () => ({
         say: (message: string) => stub.said.push(message),
         report: (receipt: { readonly title: string }) => stub.reported.push(receipt.title),
@@ -28,7 +28,7 @@ jest.mock("../../../workbench/notifications/notifications", () => ({
     }),
 }));
 // The sandbox's list of queued fixes is the one cache entry the review writes: a press amends it as the push would.
-jest.mock("../../../lib/queryPersistence", () => ({
+jest.doMock("../../../lib/queryPersistence", () => ({
     queryClient: {
         fetchQuery: jest.fn(),
         setQueryData: (_key: unknown, change: (fixes: readonly QueuedFix[]) => readonly QueuedFix[]) => (heldFixes.value = change(heldFixes.value)),
@@ -36,7 +36,7 @@ jest.mock("../../../lib/queryPersistence", () => ({
     },
     UNPERSISTED: `unpersisted`,
 }));
-jest.mock("../../../client/sandbox/sandboxRpc", () => ({
+jest.doMock("../../../client/sandbox/sandboxRpc", () => ({
     sandboxRpc: fakeSandboxRpc({
         git: {
             changes: async () => ({
@@ -70,7 +70,7 @@ jest.mock("../../../client/sandbox/sandboxRpc", () => ({
         },
     }),
 }));
-jest.mock("../../../client/sandbox/useSandboxQuery", () => ({
+jest.doMock("../../../client/sandbox/useSandboxQuery", () => ({
     useSandboxQuery: (options: { readonly queryKey: { readonly value: readonly unknown[] } }) => ({
         query: {
             // What the daemon last answered for agents.diff, or its list of queued fixes, set per case; read at call
@@ -82,7 +82,7 @@ jest.mock("../../../client/sandbox/useSandboxQuery", () => ({
         error: { value: undefined },
     }),
 }));
-jest.mock("../../../models/fleet/agentActions", () => ({
+jest.doMock("../../../models/fleet/agentActions", () => ({
     agentWork: (id: string) => `agents/${id}`,
     askAgentToResolve: jest.fn(),
     discardAgent: jest.fn(),
@@ -92,7 +92,7 @@ jest.mock("../../../models/fleet/agentActions", () => ({
 }));
 // `agentById` answers from the card each case puts on the board: whether that card is in a turn is what an ask lives as
 // long as. Read at call time, so the map below is in place by then.
-jest.mock("../../../models/fleet/useAgents", () => ({
+jest.doMock("../../../models/fleet/useAgents", () => ({
     useAgents: () => ({ archive: jest.fn(), setAutoLand: jest.fn(), agentById: (id: string) => cards.value.get(id) }),
 }));
 

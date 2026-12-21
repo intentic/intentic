@@ -23,10 +23,10 @@ import { ENV_PROJECT_DIR } from "../hosted-project.js";
 import * as timersPromisesOriginal from "node:timers/promises";
 
 // The state gate holds the app's lock around a swap; the in-process one stands in for Postgres's.
-jest.mock(`../hosted-app-lock.js`, () => ({ withHostedAppLock: fakeHostedAppLock }));
+jest.doMock(`../hosted-app-lock.js`, () => ({ withHostedAppLock: fakeHostedAppLock }));
 
 /* The settle between a machine's config update and its start (hosted.ts SETTLE_MS) is half a second of real time in production, polled up to sixty times. */
-jest.mock("node:timers/promises", () => ({
+jest.doMock("node:timers/promises", () => ({
     ...timersPromisesOriginal,
     setTimeout: async () => undefined,
 }));

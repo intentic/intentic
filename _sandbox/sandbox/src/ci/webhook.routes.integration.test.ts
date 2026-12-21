@@ -33,7 +33,7 @@ import { guardrailsAt } from "../guardrails/guardrails.testing.js";
 // The push half, recorded rather than fed to a live /events feed: subscribing for real would start the runtime
 // sampler (tmux, procfs) for a fact these tests state in one line.
 const { published } = { published: [] as string[] };
-jest.mock("../seams/runtime-feed.js", () => ({ publishRuntimeChange: (...domains: string[]) => published.push(...domains) }));
+jest.doMock("../seams/runtime-feed.js", () => ({ publishRuntimeChange: (...domains: string[]) => published.push(...domains) }));
 
 // What a program reading GET /ci/feed hears (ci-feed.ts): every frame since the suite began; a test empties it first.
 const heardFeed: CiFeedEvent[] = [];

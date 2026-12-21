@@ -10,7 +10,7 @@ import { SandboxHttpError } from "../../../client/sandbox/sandboxHttpError";
 // The ask and the claim, as the daemon answers each.
 const answers = jest.fn();
 const claims = jest.fn();
-jest.mock("../../../client/sandbox/sandboxRpc", () => ({ sandboxRpc: fakeSandboxRpc({ usage: { limitReset: answers, claimLimitReset: claims } }) }));
+jest.doMock("../../../client/sandbox/sandboxRpc", () => ({ sandboxRpc: fakeSandboxRpc({ usage: { limitReset: answers, claimLimitReset: claims } }) }));
 
 const { askLimitReset, claimAndPick, claimLimitReset, limitResetFor, limitResetKey, limitResetNote, limitResetRun } = await import("./limitReset");
 const { providerAccounts, setAccountUsage } = await import("../../../models/providers/providerAccounts");

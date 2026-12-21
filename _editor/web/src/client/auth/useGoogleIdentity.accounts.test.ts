@@ -17,9 +17,9 @@ import { freshImport } from "@intentic/testing/bun";
 })();
 
 // An ordinary browser: the desktop webview's own posture is useGoogleIdentity.desktop.test.ts's subject.
-jest.mock(`../../app/environments/desktop`, () => ({ desktopVersion: () => undefined }));
+jest.doMock(`../../app/environments/desktop`, () => ({ desktopVersion: () => undefined }));
 // The gate's funnel event, recorded rather than sent.
-jest.mock(`../../app/analytics`, () => ({ track: jest.fn(), replaySessionId: () => undefined }));
+jest.doMock(`../../app/analytics`, () => ({ track: jest.fn(), replaySessionId: () => undefined }));
 
 const { enterAccount, resetAccountBoundaryForTests } = await import(`../../lib/accounts/accountBoundary`);
 const { resetAccountPartitionForTests } = await import(`../../app/storage/browserStorage`);

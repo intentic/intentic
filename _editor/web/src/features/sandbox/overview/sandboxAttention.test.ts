@@ -17,48 +17,48 @@ import { activeSandboxId } from "../../../app/storage/activeSandbox";
 // whether a turn can run, which is the only question these tests ask.
 // The computers the daemon told the owner are gone (HostSummary.away): none unless a test says so.
 const awayComputers = shallowRef<{ id: string; since: number; left?: { removing: `agent` | `link`; reason: string } }[]>([]);
-jest.mock(`../../../models/sandbox/devices/useDevices`, () => ({
+jest.doMock(`../../../models/sandbox/devices/useDevices`, () => ({
     useSyncHealth: () => ({ stoppedOn: { value: [] }, heldPorts: { value: [] } }),
     useAwayComputers: () => awayComputers,
 }));
 // An approved recipe not yet built, only where a test says so; and the hosted build of it, none unless a test starts one.
 const pending: { value: { hash: string; content: string } | undefined } = { value: undefined };
-jest.mock(`../../../models/sandbox/environment/useEnvironment`, () => ({ useEnvironment: () => ({ pending, proposal: { value: undefined }, slug: { value: `demo` } }) }));
+jest.doMock(`../../../models/sandbox/environment/useEnvironment`, () => ({ useEnvironment: () => ({ pending, proposal: { value: undefined }, slug: { value: `demo` } }) }));
 // Whether the waiting change can go in without a restart, and an apply under way: neither unless a test says so.
 const liveOffered: { value: boolean } = { value: false };
 const liveWait: { value: { phase: `rebuilding` } | undefined } = { value: undefined };
 // allow(editor-module-mock): the live verdict reads the machines list and /environment off the network; here only which row it picks.
-jest.mock(`../../capabilities/connect/hosts/useLiveApply`, () => ({ useLiveApply: () => ({ applies: liveOffered, wait: liveWait }) }));
+jest.doMock(`../../capabilities/connect/hosts/useLiveApply`, () => ({ useLiveApply: () => ({ applies: liveOffered, wait: liveWait }) }));
 const hostedBuild: { value: { state: `building`; hash: string; startedAt: string } | undefined } = { value: undefined };
-jest.mock(`../secrets/useHostedBuild`, () => ({ useHostedBuild: () => ({ build: hostedBuild, applied: { value: undefined } }) }));
-jest.mock(`../../../client/sandbox/useSandbox`, () => ({
+jest.doMock(`../secrets/useHostedBuild`, () => ({ useHostedBuild: () => ({ build: hostedBuild, applied: { value: undefined } }) }));
+jest.doMock(`../../../client/sandbox/useSandbox`, () => ({
     useSandbox: () => ({ active: { value: { id: `sb1`, hosted: { region: `iad`, warm: true } } }, reachable: { value: true } }),
 }));
 // No update unless a test offers one.
 const update = { available: false, staged: false };
 // Work held here alone, with no repository to push it to, only where a test says so.
 const unbacked = { value: false };
-jest.mock(`./backup/useUnbackedWork`, () => ({ useUnbackedWork: () => ({ unbacked }) }));
-jest.mock(`../../../models/sandbox/useSandboxVersion`, () => ({
+jest.doMock(`./backup/useUnbackedWork`, () => ({ useUnbackedWork: () => ({ unbacked }) }));
+jest.doMock(`../../../models/sandbox/useSandboxVersion`, () => ({
     useSandboxVersion: () => ({ updateAvailable: { value: update.available }, updateStaged: { value: update.staged } }),
 }));
 
 // The settings' GPU part: nothing paused unless a test says the host reported a GPU reset.
 const gpu: Partial<GpuSettings> = {};
-jest.mock(`../../../models/sandbox/useSandboxSettings`, () => ({
+jest.doMock(`../../../models/sandbox/useSandboxSettings`, () => ({
     useSandboxSettings: () => ({ settings: { value: { gpu: { shells: `on-request`, ...gpu } } } }),
 }));
 // The disk watch's last reading, none unless a test sets one.
 const disk = shallowRef<DiskPressure | undefined>();
-jest.mock(`./storage/useDiskPressure`, () => ({ useDiskPressure: () => ({ pressure: disk }) }));
+jest.doMock(`./storage/useDiskPressure`, () => ({ useDiskPressure: () => ({ pressure: disk }) }));
 // The Messages tab's threads: nothing unread and no contact request waiting unless a test says so.
 const unreadThreads = shallowRef(0);
 const contactRequests = shallowRef(0);
-jest.mock(`../../../models/messages/useMessages`, () => ({ useThreads: () => ({ unread: unreadThreads, requests: contactRequests }) }));
+jest.doMock(`../../../models/messages/useMessages`, () => ({ useThreads: () => ({ unread: unreadThreads, requests: contactRequests }) }));
 
 // What the Connections page recommends for the Extension tile: nothing unless a test offers a moved extension.
 const extensionOffer = shallowRef<{ entry: string; evidence: string; reason: string; prefill: Record<string, string> } | undefined>();
-jest.mock(`../../../models/capabilities/useCapabilities`, () => ({
+jest.doMock(`../../../models/capabilities/useCapabilities`, () => ({
     useCapabilities: () => ({ recommendationFor: (tile: string) => (tile === `extension` ? extensionOffer.value : undefined) }),
 }));
 

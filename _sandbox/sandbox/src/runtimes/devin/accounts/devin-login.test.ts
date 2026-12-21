@@ -40,7 +40,7 @@ const nextCli = (): Promise<FakeCli> =>
         spawned = resolve;
     });
 
-jest.mock("../../../workload/workload-class.js", () => ({
+jest.doMock("../../../workload/workload-class.js", () => ({
     ...workloadOriginal,
     spawnAs: (_workload: unknown, _command: string, _args: readonly string[], options: { readonly cwd: string }) => {
         const cli = new FakeCli(options.cwd);

@@ -7,10 +7,10 @@ import type { Deck } from "./deck-model";
 const slideOf = (number: number) => ({ number, background: undefined, boxes: [], notes: [] });
 const deck: Deck = { width: 1280, height: 720, slides: [slideOf(1), slideOf(2), slideOf(3)] };
 
-jest.mock("@intentic/extension-ui", () => ({ Icon: defineComponent({ setup: () => () => null }) }));
-jest.mock("../i18n.js", () => ({ t: (key: string, values?: Record<string, unknown>) => (values === undefined ? key : `${key} ${JSON.stringify(values)}`) }));
+jest.doMock("@intentic/extension-ui", () => ({ Icon: defineComponent({ setup: () => () => null }) }));
+jest.doMock("../i18n.js", () => ({ t: (key: string, values?: Record<string, unknown>) => (values === undefined ? key : `${key} ${JSON.stringify(values)}`) }));
 // Loads at once, with no spinner and no stale mark: what the show does with a drawn deck is what is under test.
-jest.mock("../load/useViewerLoad.js", () => ({
+jest.doMock("../load/useViewerLoad.js", () => ({
     useViewerLoad: () => ({
         loading: ref(false),
         error: ref(undefined),
@@ -20,8 +20,8 @@ jest.mock("../load/useViewerLoad.js", () => ({
         },
     }),
 }));
-jest.mock("../zip/unzip", () => ({ unzipParts: async () => ({}) }));
-jest.mock("./deck", () => ({ readDeck: () => deck }));
+jest.doMock("../zip/unzip", () => ({ unzipParts: async () => ({}) }));
+jest.doMock("./deck", () => ({ readDeck: () => deck }));
 // The viewer fits its slides to the pane it measures; the test DOM has nothing to measure with, and needs nothing.
 stubGlobal(
     `ResizeObserver`,

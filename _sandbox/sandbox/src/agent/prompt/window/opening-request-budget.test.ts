@@ -33,7 +33,7 @@ import {
    on every loop as measured (STANDARD_OVER); it is held at its floor until the profile carries less. */
 
 const browserServers = jest.fn();
-jest.mock("../../../browser/tools/browser-tools.js", () => ({
+jest.doMock("../../../browser/tools/browser-tools.js", () => ({
     ROUTED_BROWSER_SERVER: "browser",
     ANONYMOUS_BROWSER_SERVER: "web",
     browserServersOf: (...args: unknown[]) => browserServers(...args),

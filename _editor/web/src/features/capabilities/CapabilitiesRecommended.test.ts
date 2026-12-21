@@ -18,7 +18,7 @@ const CAPABILITIES_ROUTE = { frame: `inside`, page: `capabilities` } as const;
 let entry = ``;
 let setup: string | undefined;
 const push = jest.fn();
-jest.mock(`vue-router`, () => ({
+jest.doMock(`vue-router`, () => ({
     ...actualVueRouter,
     useRoute: () => ({ meta: CAPABILITIES_ROUTE, params: { sandbox: BOX, entry }, query: setup === undefined ? {} : { setup } }) as never,
     useRouter: () => ({ push, replace: jest.fn() }) as never,
@@ -26,8 +26,8 @@ jest.mock(`vue-router`, () => ({
 
 // The gitlab entry is contributed, not static, with its instance url as the field the scan can answer. The registry
 // cache backs the Extension entry's counts; nothing here has browsed it.
-jest.mock(`../extensions/useRegistry`, () => ({ useRegistry: () => ({ entries: ref([]) }) }));
-jest.mock(`../../models/extensions/useExtensions`, () => ({
+jest.doMock(`../extensions/useRegistry`, () => ({ useRegistry: () => ({ entries: ref([]) }) }));
+jest.doMock(`../../models/extensions/useExtensions`, () => ({
     useExtensions: () => ({
         contributionOf: () => undefined,
         extensions: ref([]),
@@ -57,7 +57,7 @@ jest.mock(`../../models/extensions/useExtensions`, () => ({
 
 const recommendations = ref<CapabilityRecommendation[]>([]);
 const dismiss = jest.fn();
-jest.mock(`../../models/capabilities/useCapabilities`, () => ({
+jest.doMock(`../../models/capabilities/useCapabilities`, () => ({
     useCapabilities: () => ({
         recommendationFor: (id: string) => recommendations.value.find((recommendation) => recommendation.entry === id),
         capabilities: ref([]),
@@ -74,17 +74,17 @@ jest.mock(`../../models/capabilities/useCapabilities`, () => ({
     readRemoteRefs: jest.fn(async () => ({ refs: [] })),
     probeCapability: jest.fn(),
 }));
-jest.mock(`../../models/terminal/useBackgroundProcesses`, () => ({
+jest.doMock(`../../models/terminal/useBackgroundProcesses`, () => ({
     useBackgroundProcesses: () => ({ rows: ref([]), busy: ref(undefined), start: jest.fn(), stop: jest.fn() }),
     viewProcessLogs: jest.fn(),
 }));
 // LiveLinkRows opens as well as lists, so `error` must be present or the render throws.
-jest.mock(`../../models/sandbox/devices/useLiveLinks`, () => ({
+jest.doMock(`../../models/sandbox/devices/useLiveLinks`, () => ({
     importForticlient: jest.fn(),
     useLiveLinks: () => ({ links: ref([]), error: ref(undefined), open: jest.fn(), close: jest.fn() }),
 }));
-jest.mock(`./connect/BrowserProfileDialog.vue`, () => ({ default: defineComponent({ render: () => null }) }));
-jest.mock(`./connect/hosts/HostConnectDialog.vue`, () => ({ default: defineComponent({ render: () => null }) }));
+jest.doMock(`./connect/BrowserProfileDialog.vue`, () => ({ default: defineComponent({ render: () => null }) }));
+jest.doMock(`./connect/hosts/HostConnectDialog.vue`, () => ({ default: defineComponent({ render: () => null }) }));
 
 const { default: Capabilities } = await import("./Capabilities.vue");
 

@@ -11,15 +11,15 @@ import PrimeVue from "primevue/config";
 import { createApp, defineComponent, h, nextTick, ref } from "vue";
 
 const needNotice = ref<{ tone: string; title: string } | undefined>(undefined);
-jest.mock(`../../models/needs/useNeeds`, () => ({ useNeeds: () => ({ answer: { mutateAsync: jest.fn() } }) }));
-jest.mock(`./needAnswer`, () => ({
+jest.doMock(`../../models/needs/useNeeds`, () => ({ useNeeds: () => ({ answer: { mutateAsync: jest.fn() } }) }));
+jest.doMock(`./needAnswer`, () => ({
     useNeedAnswer: () => ({ busy: ref(false), notice: needNotice, lines: ref([]), answer: jest.fn(async () => ({ state: `done` })) }),
 }));
-jest.mock(`../../models/capabilities/useCapabilities`, () => ({ useCapabilities: () => ({ capabilities: ref([]), add: jest.fn(), remove: jest.fn() }) }));
+jest.doMock(`../../models/capabilities/useCapabilities`, () => ({ useCapabilities: () => ({ capabilities: ref([]), add: jest.fn(), remove: jest.fn() }) }));
 // The form's key and secret fields read the daemon's secrets; here only whether the form is drawn matters.
 const field = { default: defineComponent({ setup: () => () => h(`span`) }) };
-jest.mock(`../../parts/capabilities/SshKeyField.vue`, () => field);
-jest.mock(`../../parts/capabilities/SecretField.vue`, () => field);
+jest.doMock(`../../parts/capabilities/SshKeyField.vue`, () => field);
+jest.doMock(`../../parts/capabilities/SecretField.vue`, () => field);
 // Google Workspace's card, as its extension contributes it (the parts the card reads).
 const google = {
     id: `google`,
@@ -34,9 +34,9 @@ const google = {
     ],
 };
 const enabled = ref<unknown[]>([]);
-jest.mock(`../../models/extensions/useExtensions`, () => ({ useExtensions: () => ({ enabled }) }));
+jest.doMock(`../../models/extensions/useExtensions`, () => ({ useExtensions: () => ({ enabled }) }));
 
-jest.mock(`../../components/ChatDecisionButton.vue`, () => ({
+jest.doMock(`../../components/ChatDecisionButton.vue`, () => ({
     default: defineComponent({ setup: (_props, { slots }) => () => h(`button`, { type: `button` }, slots[`default`]?.()) }),
 }));
 // The one-press parts have their own suites; here each says what it was drawn with and raises its notice on a press.
@@ -52,8 +52,8 @@ const part = (name: string) =>
                     h(`button`, { "data-raise": name, onClick: () => emit(`notice`, { tone: `danger`, title: `${name} refused` }) }),
                 ]),
     });
-jest.mock(`../../components/LinkPairing.vue`, () => ({ default: part(`LinkPairing`) }));
-jest.mock(`../capabilities/connect/FleetAllow.vue`, () => ({ default: part(`FleetAllow`) }));
+jest.doMock(`../../components/LinkPairing.vue`, () => ({ default: part(`LinkPairing`) }));
+jest.doMock(`../capabilities/connect/FleetAllow.vue`, () => ({ default: part(`FleetAllow`) }));
 
 const { default: NeedCapabilityBody } = await import("./NeedCapabilityBody.vue");
 

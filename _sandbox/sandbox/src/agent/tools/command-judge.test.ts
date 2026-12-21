@@ -13,7 +13,7 @@ const asked = jest.fn<() => Promise<{ value: { verdict: { decision: "allow"; sen
 const executions: AgentExecutionContext[] = [];
 // What the judge was asked, word for word.
 const prompts: string[] = [];
-jest.mock("../models/role-model.js", () => ({
+jest.doMock("../models/role-model.js", () => ({
     askRoleModel: (_services: Services, execution: AgentExecutionContext, _role: string, request: { readonly prompt: string }) => {
         assertAgentExecutionContext(execution);
         executions.push(execution);

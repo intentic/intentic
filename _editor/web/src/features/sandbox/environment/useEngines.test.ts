@@ -5,8 +5,8 @@ import { waitFor, stubGlobal, mocked, advanceTimersByTimeAsync } from "@intentic
 import { createApp, defineComponent, h, ref } from "vue";
 
 stubGlobal(`localStorage`, { getItem: () => null, setItem: () => {}, removeItem: () => {} });
-jest.mock("../../../client/sandbox/sandboxClient", () => ({ sandboxJson: jest.fn() }));
-jest.mock("../../../client/sandbox/useSandbox", () => ({
+jest.doMock("../../../client/sandbox/sandboxClient", () => ({ sandboxJson: jest.fn() }));
+jest.doMock("../../../client/sandbox/useSandbox", () => ({
     sandboxKey: (...parts: unknown[]) => [...parts, `sbx-1`],
     useSandbox: () => ({ reachable: ref(true), activeSandboxId: ref(undefined) }),
 }));

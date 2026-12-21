@@ -7,18 +7,18 @@ const role = ref(`owner`);
 const asked: { enabled?: { value: boolean } }[] = [];
 const read = ref<Loaded<unknown>>({ state: `failed`, error: `Forbidden`, retry: undefined });
 
-jest.mock(`@tanstack/vue-query`, () => ({
+jest.doMock(`@tanstack/vue-query`, () => ({
     useQueryClient: () => ({ invalidateQueries: async () => undefined }),
     useMutation: () => ({}),
 }));
-jest.mock(`../../client/sandbox/useTier`, () => ({ useTier: () => ({ canShip: computed(() => role.value === `owner` || role.value === `maintainer`) }) }));
-jest.mock(`../../client/sandbox/useSandboxQuery`, () => ({
+jest.doMock(`../../client/sandbox/useTier`, () => ({ useTier: () => ({ canShip: computed(() => role.value === `owner` || role.value === `maintainer`) }) }));
+jest.doMock(`../../client/sandbox/useSandboxQuery`, () => ({
     useSandboxQuery: (options: { enabled?: { value: boolean } }) => {
         asked.push(options);
         return { query: { data: ref(undefined), isLoading: ref(false), refetch: async () => undefined }, error: ref(undefined), loaded: read };
     },
 }));
-jest.mock(`../../client/sandbox/sandboxRpc`, () => ({ sandboxRpc: {} }));
+jest.doMock(`../../client/sandbox/sandboxRpc`, () => ({ sandboxRpc: {} }));
 
 const { useCapabilities } = await import("./useCapabilities");
 
