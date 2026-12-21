@@ -53,7 +53,7 @@ const headings = [
     <h2 id="how-to-read-one">How to read one</h2>
     <p>
         A stream is a response that stays open. Frames are separated by a blank line and each carries one <code>data:</code> line holding
-        JSON. Anything that can read a line can read one; in a browser it is <code>EventSource</code> for the GET routes and a plain
+        JSON. Anything that can read a line can read one; in a browser it is <code>EventSource</code> for the GET routes and a plain{" "}
         <code>fetch</code> reader for the POST ones.
     </p>
     <DocsCodeBlock code={events} lang="bash" title="The live feed, on the command line" />
@@ -64,7 +64,7 @@ const headings = [
 
     <h2 id="which-routes">Which routes stream</h2>
     <p>
-        Found from the contract rather than listed here, so this table cannot fall behind: a route streams when it answers
+        Found from the contract rather than listed here, so this table cannot fall behind: a route streams when it answers{" "}
         <code>text/event-stream</code>, and every one that does is below.
     </p>
     <table>

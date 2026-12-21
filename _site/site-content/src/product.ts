@@ -266,7 +266,7 @@ export const productPages: ProductPage[] = [
         },
         hero: {
             name: "chat-plan",
-            alt: "The docked chat: the task as the person wrote it, the agent's thinking, its four-step plan for adding Stripe checkout, and the bar pinned over the composer that waits for a yes: Approve, Keep planning or Read plan.",
+            alt: "The docked chat: the task as the person wrote it, the agent's thinking, its four-step plan for adding Stripe checkout, and the bar pinned over the composer that waits for a yes: Approve, Keep planning, or Show in chat to read the plan.",
             frame: "bare",
         },
         facts: [

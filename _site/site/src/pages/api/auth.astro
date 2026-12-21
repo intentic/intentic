@@ -128,7 +128,7 @@ const headings = [
     <p>
         A CI job holding a <code>drive</code> token can start a turn, wait for it to settle and read how it ended, without learning the
         API: the Marketplace action <code>intentic/gate-action</code> and <code>npx @intentic/gate run</code> do the three calls
-        (<code>POST /agent</code>, <code>GET /agents/&#123;id&#125;</code> until the card settles, <code>POST /agents/&#123;id&#125;/land</code>
+        (<code>POST /agent</code>, <code>GET /agents/&#123;id&#125;</code> until the card settles, <code>POST /agents/&#123;id&#125;/land</code>{" "}
         when asked). The turn runs in its own conversation and branch, one per workflow run; a <code>land</code> token may also merge
         it. The step ends <code>completed</code>, <code>parked</code> (the agent asked a person for something), <code>failed</code>,
         or <code>timeout</code> (the deadline decided, and the agent keeps working).

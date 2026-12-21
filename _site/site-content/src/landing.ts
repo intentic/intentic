@@ -253,7 +253,7 @@ export const landingContent: LandingContent = {
         eyebrow: "Getting started",
         heading: "Three steps to your first agent.",
         // Same sequence as /download/ and the quickstart; the command and the hosted workspace are labelled alternatives.
-        sub: "Install the app, sign in, and click Run on this computer.",
+        sub: "Install the app, sign in, and press Create sandbox.",
         steps: [
             {
                 title: "Install the app",
@@ -264,7 +264,7 @@ export const landingContent: LandingContent = {
                 body: "No password and no card.",
             },
             {
-                title: "Click Run on this computer",
+                title: "Press Create sandbox",
                 // Defines "sandbox" (not "container") in plain words: the product's only noun for the thing, first used
                 // here.
                 body: "Your sandbox, the room your agents work in, starts on your machine.",

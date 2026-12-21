@@ -59,12 +59,12 @@ docker logs --tail 200 intentic-sandbox-<SLUG>
     <DocsCodeBlock code={fixUnix} lang="bash" title="macOS, Linux, WSL" />
     <DocsCodeBlock code={fixWin} lang="powershell" title="Windows · PowerShell" />
     <p>
-        It runs <code>ic sandbox fix</code>, which checks every layer in order: Windows prerequisites, Docker Desktop, Docker's engine, WSL, disk
+        It runs <code>ic sandbox fix</code>, which checks every layer in order: Windows prerequisites, the container engine (the intentic engine on Windows, or Docker Desktop where sandboxes still run on it), WSL, disk
         space, the sandbox's container, its daemon, its registration with Intentic, the network and the tunnel. It fixes what is safe to fix
-        without asking: it starts Docker Desktop, clears images that updates left behind when the disk is full, starts a sandbox that stopped by
+        without asking: it starts the engine, clears images that updates left behind when the disk is full, starts a sandbox that stopped by
         itself, finishes an interrupted update, and restarts a sandbox that gave up registering with Intentic. Anything that could interrupt other work is asked
-        first, in the same terminal. That covers restarting Docker Desktop (every sandbox on the machine restarts with it), restarting WSL,
-        switching Docker back to Linux containers, rolling back an update, giving the sandbox more memory, and starting a sandbox you stopped
+        first, in the same terminal. That covers restarting the engine (every sandbox on the machine restarts with it), restarting WSL,
+        switching Docker Desktop back to Linux containers, rolling back an update, giving the sandbox more memory, and starting a sandbox you stopped
         yourself. The code in the command lets the page follow the run as it goes, and it expires after 30 minutes; without it the command still
         fixes, but the page cannot watch.
     </p>
@@ -76,8 +76,8 @@ docker logs --tail 200 intentic-sandbox-<SLUG>
     </p>
     <p>
         Usually none of this reaches you. The Intentic agent on your computer runs the same checks by itself: half a minute after you sign in,
-        every five minutes after that, and within a minute of losing a sandbox there. It applies only the fixes that need no yes. While it works, the page says what it is doing
-        ("rog is starting Docker Desktop"), including when you are looking from another device. <code>intentic-machine sandbox keeper off</code>{" "}
+        every five minutes after that, and within a minute of losing a sandbox there. It applies only the fixes that need no yes. While it works, the page says what it is doing,
+        such as starting the engine, including when you are looking from another device. <code>intentic-machine sandbox keeper off</code>{" "}
         turns that off. In the <a href="/download/">desktop app</a> the command is a button. A sandbox Intentic hosts has no command: its panel
         offers <strong>Restart</strong>, and <strong>Roll back</strong> when the last update is what broke it.
     </p>
@@ -91,39 +91,55 @@ docker logs --tail 200 intentic-sandbox-<SLUG>
         install Docker yourself and re-run it without. Everything after that step is a docker or curl call your own user can make.
     </p>
 
-    <h3 id="windows-docker">On Windows, the install stopped over Docker</h3>
+    <h3 id="windows-docker">On Windows, the setup stopped before the sandbox started</h3>
     <p>
-        Docker on Windows runs Linux containers inside <strong>WSL2</strong>, which in turn needs hardware virtualization and two Windows
-        features. The setup checks all of it before it starts and tells you, in one list, exactly what is missing, so the answer is whatever
-        that list says rather than a guess. Most of it it does for you, once, after asking:
+        On Windows, sandboxes run on <strong>the intentic engine</strong>: the open-source Docker engine in a small WSL2 distro of ours,
+        named <code>intentic-engine</code>. WSL2 needs hardware virtualization and two Windows features. Before it starts, the setup checks
+        all of it and shows one list of what is missing, so the answer is whatever that list says. It does most of it for you:
     </p>
     <ul>
         <li>
-            <strong>WSL2 or its Windows features are off</strong>: turned on for you (Windows asks for permission), then your PC restarts
-            once. If Windows was already waiting to restart for its own updates, that same restart finishes them too. The desktop app saves the setup and picks it up again after the restart; from a terminal, run the same command once you are back.
-            The restart is an ordinary one: a program with unsaved work gets to ask about it first, and if you cancel, the setup waits
-            until you restart. If the app shows "can't reach the internet" right after you sign in, it keeps trying by itself while
-            Wi-Fi connects.
+            <strong>WSL2's Windows features are off</strong>: turned on for you (Windows asks for permission once), then your PC restarts
+            once. If Windows was already waiting to restart for its own updates, that same restart finishes both. The desktop app saves the
+            setup and picks it up again after the restart. From a terminal, run the same command once you are back. The restart is an
+            ordinary one: a program with unsaved work gets to ask first, and if you cancel, the setup waits until you restart. If the app
+            shows "can't reach the internet" right after you sign in, it keeps trying by itself while Wi-Fi connects.
         </li>
+        <li><strong>WSL2 is installed but out of date</strong>: updated for you. Windows asks for permission once, and no restart is needed.</li>
         <li>
-            <strong>Docker Desktop isn't installed</strong>: installed for you. The installer is downloaded straight from docker.com, with
-            its progress shown as it goes, and run only once its Docker signature checks out. Windows asks for permission when the download
-            is done; if the setup says it is waiting for that and you see no prompt, look for a flashing shield on the taskbar.
+            <strong>The intentic engine isn't installed</strong>: downloaded and installed for your account, with no administrator
+            permission. If WSL2 still needs a restart, this step waits until after it.
         </li>
+        <li><strong>The engine is installed but not answering</strong>: started and waited for.</li>
         <li>
-            <strong>Docker is installed but the engine isn't up</strong>: started and waited for. If Docker Desktop is showing you its
-            first-run screens, finish those and run the setup again.
-        </li>
-        <li>
-            <strong>Docker is in Windows-container mode</strong>: switched back to Linux containers, which is what a sandbox is.
+            <strong>Your sandboxes still run on Docker Desktop</strong>: moved to the intentic engine. Each one stops while its files copy,
+            and Docker Desktop keeps its copy for 7 days. You don't need Docker Desktop after that.
         </li>
     </ul>
-    <p>
-        Two of them are not ours to fix, and the setup says so plainly rather than retrying. <strong>Virtualization switched off in your
-        PC's firmware</strong> is a BIOS/UEFI setting (no software can change it from inside Windows), so the setup prints the steps,
-        including the key to press for your make of PC. And if this Windows is itself a <strong>virtual machine</strong>, nested
-        virtualization has to be enabled on the machine hosting it, with the VM shut down.
-    </p>
+    <p>Some of them are not ours to fix, and the setup says so plainly rather than retrying:</p>
+    <table>
+        <thead>
+            <tr><th>The setup says</th><th>What to do</th></tr>
+        </thead>
+        <tbody>
+            <tr>
+                <td>Virtualization is switched off in the firmware</td>
+                <td>Turn it on in the BIOS/UEFI settings. No software can change it from inside Windows, so the setup prints the steps, including the key to press for your make of PC.</td>
+            </tr>
+            <tr>
+                <td>This Windows runs inside a virtual machine</td>
+                <td>Switch nested virtualization on for this VM, on the computer hosting it, with the VM shut down.</td>
+            </tr>
+            <tr>
+                <td>Less than 7 GiB of memory, Windows in S mode, or Windows older than 10 21H2</td>
+                <td>Use another PC, or a <a href="/docs/quickstart/#cloud">cloud sandbox</a>.</td>
+            </tr>
+            <tr>
+                <td>Less than 5 GB free on the system drive</td>
+                <td>Free up space (Settings, then System, then Storage), then check again.</td>
+            </tr>
+        </tbody>
+    </table>
     <p>
         You can ask for the diagnosis on its own at any time, without changing anything:{" "}
         <code>ic docker prepare --dry-run</code>.

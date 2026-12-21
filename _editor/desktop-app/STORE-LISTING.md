@@ -63,8 +63,8 @@ Intentic gives you a sandbox — a private box on this computer holding your rep
 agent that works in it. Every agent gets its own git worktree, so two of them can work at once without
 touching each other's files, and you land the result when you are happy with it.
 
-This app is the no-terminal way to run one. Install it, sign in, and press "Run on this computer": it checks
-whether Docker is there, sets it up if it is not, pulls the image, starts your sandbox and opens your
+This app is the no-terminal way to run one. Install it, sign in, and press "Create sandbox": it sets up the
+engine your sandbox runs on (Docker on Linux, intentic's own engine on Windows), pulls the image, starts your sandbox and opens your
 workspace. After that it is the thing that keeps the sandbox running and updated — start, stop, logs, disk,
 memory and CPU limits, roll back to the previous image — from a window instead of a command line.
 
