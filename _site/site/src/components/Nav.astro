@@ -552,12 +552,22 @@ const shownPreview = (index: number): string | undefined => {
         right: 0;
         left: 0;
         z-index: 100;
-        background: transparent;
-        transition: background-color 0.3s ease;
     }
-    .bar[data-lifted] {
+    /* The lifted bar's fill and blur sit on a layer under it, not on the bar: an element with a backdrop-filter is a
+       backdrop root, and the menu's glass inside it would then blur only the bar, never the page. */
+    .bar::before {
+        content: "";
+        position: absolute;
+        inset: 0;
+        z-index: -1;
         background: var(--role-bar-fill);
         backdrop-filter: blur(14px) saturate(1.15);
+        opacity: 0;
+        transition: opacity 0.3s ease;
+        pointer-events: none;
+    }
+    .bar[data-lifted]::before {
+        opacity: 1;
     }
     /* The bar's foot, once lifted: the app's quiet rule, edge to edge. */
     .bar::after {
@@ -624,8 +634,8 @@ const shownPreview = (index: number): string | undefined => {
             background-color var(--motion-quick) var(--ease-smooth),
             opacity var(--motion-quick) var(--ease-smooth);
     }
-    /* The pointer lays the app's hover wash under a link; the section you are in is picked, so it stands on the app's
-       plate in full ink and keeps it under the pointer (`.ui-row-select-on`). */
+    /* The pointer lays the app's hover wash under a link; the section you are in keeps a flat wash a step deeper, in full
+       ink, under the pointer too. No plate: the bar and its menu are one level. */
     .bar-link:hover,
     .menu[data-open] .menu-trigger {
         background-color: var(--ui-hover-wash);
@@ -633,8 +643,7 @@ const shownPreview = (index: number): string | undefined => {
     }
     .bar-link.active,
     .bar-link.active:hover {
-        background: var(--ui-plate);
-        box-shadow: var(--ui-plate-shadow);
+        background: var(--role-nav-pick);
         opacity: 1;
     }
     .chev {
@@ -654,26 +663,17 @@ const shownPreview = (index: number): string | undefined => {
         position: relative;
     }
 
-    /* THE SHEET: the app's overlay, a slab a step above the page with a hairline of light for its edge. Two layers,
-       because a clipped shape has no border of its own: the element is the edge, and its ::before is the fill laid a
-       pixel inside it. Padding is that pixel, so a body measured at its own size fits inside the edge. */
+    /* THE SHEET: glass, the bar's own material hanging below it. Its edge and drop are inset and outer shadows on the
+       one element, because a filter or a clip-path on it or any ancestor would cut the blur off from the page. The
+       padding is the edge's pixel, so a body measured at its own size fits inside it. */
     .menu-panel,
     .flyout-surface {
-        --cut: 12px;
-        isolation: isolate;
         padding: 1px;
-        background: var(--role-nav-gilt-edge);
-        clip-path: inset(0 round var(--cut));
-    }
-    .menu-panel::before,
-    .flyout-surface::before {
-        --inner: calc(var(--cut) - 0.41px);
-        content: "";
-        position: absolute;
-        inset: 1px;
-        z-index: -1;
-        background: var(--role-nav-sheen), var(--role-nav-lacquer);
-        clip-path: inset(0 round var(--inner));
+        overflow: hidden;
+        border-radius: 14px;
+        background: var(--role-nav-glass);
+        backdrop-filter: var(--role-nav-glass-blur);
+        box-shadow: var(--role-nav-glass-shadow);
     }
 
     /* Menu body spacing moves with the shared panel. */
@@ -726,12 +726,11 @@ const shownPreview = (index: number): string | undefined => {
         pointer-events: auto;
         transition-delay: 0s;
     }
-    /* The moving part owns the gap below the bar, and throws the sheet's shadow: a clipped element cannot cast one. */
+    /* The moving part owns the gap below the bar. */
     .flyout-shift {
         --gap: 0.7rem;
         position: relative;
         padding-top: var(--gap);
-        filter: var(--role-nav-shadow);
         transform: translateX(var(--fx, 0));
         transition: transform 0.42s cubic-bezier(0.22, 0.68, 0.24, 1);
     }
@@ -820,18 +819,25 @@ const shownPreview = (index: number): string | undefined => {
         list-style: none;
     }
 
-    /* A ROW IS A TILE AND ITS WORDS. Under the pointer the row takes the app's hover wash and its glyph lights; the page
-       you are on keeps its tile lit at rest, which is how the app's rail marks the picked tile. */
+    /* A ROW IS A GLYPH AND ITS WORDS, on the glass with nothing under either: one level, so the eye goes to the words.
+       The glyph rests in the quiet accent and lights under the pointer, which also lays the hover wash; the page you
+       are on keeps both, its wash a step deeper. */
+    .menu-section,
+    .menu-strip {
+        --niche-plate: none;
+        --niche-plate-shadow: none;
+        --niche-ink: var(--role-nav-ink);
+    }
     .menu-item {
-        --niche-size: 3rem;
-        --glyph-size: 1.8rem;
+        --niche-size: 1.5rem;
+        --glyph-size: 1.4rem;
         position: relative;
         isolation: isolate;
         display: grid;
         grid-template-columns: auto minmax(0, 1fr);
         align-items: center;
-        column-gap: 0.95rem;
-        padding: 0.45rem 1.1rem 0.45rem 0.45rem;
+        column-gap: 0.9rem;
+        padding: 0.65rem 1.1rem 0.65rem 0.85rem;
         text-decoration: none;
     }
     .menu-item::before {
@@ -857,15 +863,11 @@ const shownPreview = (index: number): string | undefined => {
     .menu-item:focus-visible {
         outline-offset: -2px;
     }
-    /* The page you are on stands on the app's plate, its glyph lit: the app's picked row (`.ui-row-select-on`). */
     .menu-item.current {
         --niche-lit: 1;
     }
     .menu-item.current::before {
-        background: var(--ui-plate);
-        box-shadow: var(--ui-plate-shadow);
-        clip-path: none;
-        border-radius: var(--cut);
+        background: var(--role-nav-pick);
         opacity: 1;
         transition: none;
     }
@@ -877,7 +879,7 @@ const shownPreview = (index: number): string | undefined => {
     .menu-item-label {
         font-family: var(--font-sans);
         font-size: 1rem;
-        font-weight: var(--font-weight-semibold);
+        font-weight: var(--font-weight-medium);
         line-height: 1.3;
         color: var(--color-content);
     }
@@ -899,7 +901,7 @@ const shownPreview = (index: number): string | undefined => {
     .menu-strip {
         margin-top: 0.7rem;
         padding-top: 0.6rem;
-        background: linear-gradient(var(--ui-overlay-line), var(--ui-overlay-line)) top / 100% 1px no-repeat;
+        background: linear-gradient(var(--role-nav-glass-edge), var(--role-nav-glass-edge)) top / 100% 1px no-repeat;
     }
     .menu-strip ul {
         display: grid;
@@ -910,8 +912,8 @@ const shownPreview = (index: number): string | undefined => {
         list-style: none;
     }
     .menu-tile {
-        --niche-size: 2.4rem;
-        --glyph-size: 1.45rem;
+        --niche-size: 1.5rem;
+        --glyph-size: 1.4rem;
         position: relative;
         isolation: isolate;
         display: flex;
@@ -947,10 +949,7 @@ const shownPreview = (index: number): string | undefined => {
         --niche-lit: 1;
     }
     .menu-tile.current::before {
-        background: var(--ui-plate);
-        box-shadow: var(--ui-plate-shadow);
-        clip-path: none;
-        border-radius: var(--cut);
+        background: var(--role-nav-pick);
         opacity: 1;
         transition: none;
     }
@@ -958,7 +957,7 @@ const shownPreview = (index: number): string | undefined => {
         margin-top: 0.55rem;
         font-family: var(--font-sans);
         font-size: 0.9375rem;
-        font-weight: var(--font-weight-semibold);
+        font-weight: var(--font-weight-medium);
         line-height: 1.3;
         color: var(--color-content);
     }
@@ -1032,12 +1031,10 @@ const shownPreview = (index: number): string | undefined => {
         /* Out to the edge on three sides: the lintel spans the sheet, and the sheet's own cut corners finish it. */
         margin: 0.55rem -0.7rem -0.7rem;
         padding: 0.85rem 1.25rem 0.9rem 1.15rem;
-        background:
-            linear-gradient(var(--ui-overlay-line), var(--ui-overlay-line)) top / 100% 1px no-repeat,
-            var(--role-nav-foot);
+        background: linear-gradient(var(--role-nav-glass-edge), var(--role-nav-glass-edge)) top / 100% 1px no-repeat;
         font-family: var(--font-sans);
         font-size: 0.9375rem;
-        font-weight: var(--font-weight-semibold);
+        font-weight: var(--font-weight-medium);
         color: var(--color-gold-bright);
         text-decoration: none;
         transition: color 0.16s ease;

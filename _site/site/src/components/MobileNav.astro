@@ -219,11 +219,10 @@ const stars = await githubStars();
     .mobile-nav-heading.active:hover {
         color: var(--color-content);
     }
-    /* A heading that is itself the page you are on (a plain link, not a group) stands on the plate as a row does. */
+    /* A heading that is itself the page you are on (a plain link, not a group) takes the picked wash as a row does. */
     a.mobile-nav-heading.active {
         border-radius: var(--radius-lg);
-        background: var(--ui-plate);
-        box-shadow: var(--ui-plate-shadow);
+        background: var(--role-nav-pick);
     }
     .mobile-nav-heading:focus-visible {
         outline-offset: -2px;
@@ -270,15 +269,19 @@ const stars = await githubStars();
     }
 
     /* ── Rows: the bar panel's row, a step smaller ─────── */
+    /* The glyph stands on the sheet with no tile under it, as in the bar's menus. */
     .mobile-nav-row {
-        --niche-size: 2.625rem;
-        --glyph-size: 1.625rem;
+        --niche-size: 1.5rem;
+        --glyph-size: 1.5rem;
+        --niche-plate: none;
+        --niche-plate-shadow: none;
+        --niche-ink: var(--role-nav-ink);
         position: relative;
         isolation: isolate;
         display: flex;
         align-items: center;
         gap: 0.9rem;
-        padding: 0.4rem 0.5rem;
+        padding: 0.6rem 0.75rem;
         text-decoration: none;
     }
     .mobile-nav-row::before {
@@ -304,15 +307,12 @@ const stars = await githubStars();
     .mobile-nav-row:focus-visible {
         outline-offset: -2px;
     }
-    /* The page you are on stands on the app's plate, its glyph lit: the app's picked row (`.ui-row-select-on`). */
+    /* The page you are on keeps a flat wash a step deeper than the hover's, its glyph lit. */
     .mobile-nav-row.current {
         --niche-lit: 1;
     }
     .mobile-nav-row.current::before {
-        background: var(--ui-plate);
-        box-shadow: var(--ui-plate-shadow);
-        clip-path: none;
-        border-radius: var(--cut);
+        background: var(--role-nav-pick);
         opacity: 1;
         transition: none;
     }
@@ -327,7 +327,7 @@ const stars = await githubStars();
         gap: 0.4rem;
         font-family: var(--font-sans);
         font-size: 1.0625rem;
-        font-weight: var(--font-weight-semibold);
+        font-weight: var(--font-weight-medium);
         line-height: 1.3;
         color: var(--color-content);
     }

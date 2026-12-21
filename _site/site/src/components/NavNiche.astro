@@ -3,7 +3,9 @@
    in the accent's ink (lib/navIcons.ts). The row that holds it decides its state through custom properties, so the
    bar's panel and the phone sheet light it the same way without reaching into this file:
      --niche-lit    0 or 1, the glyph takes the bright ink (hover, focus, the current page)
-   The current page's row stands on the app's plate itself; the tile takes no tint of its own.
+     --niche-plate, --niche-plate-shadow  the tile, the app's plate unless the row says otherwise; the bar's menus and the
+                    phone sheet set none, so the glyph stands on the glass and the sheet keeps one level
+     --niche-ink    the glyph's ink at rest, the accent's unless the row quietens it
    Its measure comes from --niche-size and --glyph-size, which the row sets. */
 import { navGlyphMarkup } from "../lib/navIcons";
 
@@ -31,15 +33,15 @@ const markup = navGlyphMarkup(Astro.props.icon);
         width: var(--niche-size, 3rem);
         height: var(--niche-size, 3rem);
         border-radius: calc(var(--niche-size, 3rem) * 0.26);
-        background: var(--ui-plate);
-        box-shadow: var(--ui-plate-shadow);
+        background: var(--niche-plate, var(--ui-plate));
+        box-shadow: var(--niche-plate-shadow, var(--ui-plate-shadow));
     }
     .glyph {
         position: relative;
         width: var(--glyph-size, 1.8rem);
         height: var(--glyph-size, 1.8rem);
         overflow: visible;
-        color: color-mix(in oklab, var(--role-niche-ink-lit) calc(var(--niche-lit, 0) * 100%), var(--role-niche-ink));
+        color: color-mix(in oklab, var(--role-niche-ink-lit) calc(var(--niche-lit, 0) * 100%), var(--niche-ink, var(--role-niche-ink)));
         transition: color var(--motion-quick) var(--ease-smooth);
     }
     /* The layers arrive as markup, so they carry no scope of this file. The plane was the gilt rendering's; a line

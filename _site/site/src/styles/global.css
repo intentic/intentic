@@ -212,9 +212,21 @@
     --role-nav-sheen: linear-gradient(transparent, transparent);
     --role-nav-gilt-edge: linear-gradient(var(--ui-overlay-line), var(--ui-overlay-line));
     --role-nav-shadow: drop-shadow(0 2px 6px rgb(6 4 2 / 0.35)) drop-shadow(0 22px 32px rgb(6 4 2 / 0.55));
-    /* The panel's foot, a step lighter than the sheet above it, and the wash a row takes. */
-    --role-nav-foot: color-mix(in srgb, var(--color-content) 3%, transparent);
+    /* The wash a row takes under the pointer. */
     --role-nav-row: var(--ui-hover-wash);
+    /* THE BAR'S MENUS ARE GLASS: the bar's own translucent material, a step denser, so the sheet reads as the bar
+       hanging down rather than a slab laid over it. Dense enough that the page behind is colour, never words. */
+    --role-nav-glass: linear-gradient(180deg, rgb(255 246 228 / 0.03), transparent 45%),
+        color-mix(in oklab, var(--ui-overlay-fill) 58%, transparent);
+    --role-nav-glass-blur: blur(20px) saturate(1.7);
+    --role-nav-glass-edge: rgb(255 240 210 / 0.1);
+    --role-nav-glass-shadow: inset 0 0 0 1px var(--role-nav-glass-edge), inset 0 1px 0 rgb(255 246 228 / 0.07),
+        0 2px 6px rgb(6 4 2 / 0.3), 0 30px 60px -18px rgb(6 4 2 / 0.75);
+    /* What marks the page you are on in a menu, and the section you are in on the bar: a flat wash a step over the
+       hover's, never a raised plate, so the sheet keeps one level. */
+    --role-nav-pick: rgb(255 246 228 / 0.06);
+    /* A menu glyph at rest: the accent, quietened. It takes the bright accent under the pointer and on your page. */
+    --role-nav-ink: color-mix(in oklab, var(--color-gold) 50%, var(--color-muted));
     /* The bar once lifted: the canvas, translucent, blurred by the bar itself. */
     --role-bar-fill: color-mix(in oklab, var(--color-canvas) 82%, transparent);
     --role-bar-glow: none;
