@@ -6,6 +6,7 @@ import {
     frontierLineOf,
     isFrontierModel,
     latestInLine,
+    modelRungOf,
     namesThinking,
     releaseOf,
     sameRelease,
@@ -259,7 +260,7 @@ test.each([
     "grok-3",
     "grok-4-fast",
     "grok-code-fast-1",
-    // Ids no tier word ranks: modelRungOf puts them on the top rung, and this table does not trust them unlisted.
+    // Ids no tier word ranks, which this table does not trust unlisted.
     "kimi-k3",
     "glm-5",
     "muse-spark-1.2",
@@ -332,4 +333,21 @@ test("a renamed line's unnumbered id is newer than the numbered ones it replaced
         "gemini-4-hydrogen",
         "gemini-3.8-flash",
     ]);
+});
+
+test.each([
+    ["claude-opus-5-6", 0],
+    ["gpt-6.1-terra", 1],
+    ["kimi-k3", 0],
+    // Makers whose best is not a frontier model, one rung below what the name says.
+    ["grok-4.7", 1],
+    ["xai/grok-4.7", 1],
+    ["grok-5-heavy", 1],
+    ["grok-4-fast", 2],
+    ["muse-wonder-full-1.0", 1],
+    ["muse-ember-1.1", 2],
+    ["glm-5.4", 1],
+    ["glm-5.3-flash", 2],
+])("%s stands on rung %d", (id, rung) => {
+    expect(modelRungOf(id)).toBe(rung);
 });

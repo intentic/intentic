@@ -92,6 +92,7 @@ export const roleLadder = (settings: SetupSettings, role: ModelRole, suggested: 
 export const ladderIsEmpty = (ladder: SetupLadder): boolean => ladder.kind === `pins` && ladder.pins.length === 0;
 
 const PRESET_RUNG = { high: 0, medium: 1, low: 2 } as const satisfies Record<PresetSetup, number>;
+const RUNG_PRESET = ["high", "medium", "low"] as const satisfies readonly PresetSetup[];
 
 // One place on a preset: a provider, and what it is suggested to run there.
 interface PresetSeat {
@@ -116,15 +117,22 @@ interface PresetSeat {
    because its whole Gemini family draws on one weekly allowance: titles spent on Flash-Lite are Helium turns gone. On Medium
    the free models run at the most effort they have, since it costs nothing. Kimi is
    last on both, having mostly missed the 20s deadline of the helper jobs that reached it; High keeps it behind Claude and
-   Codex, since 12 of its 33 turns there stopped on a spent allowance, 8 of them half way through. */
+   Codex, since 12 of its 33 turns there stopped on a spent allowance, 8 of them half way through.
+
+   Meta, Z.ai and Grok have no seat on High (the scores are at model-order.ts MAKERS_A_RUNG_DOWN) and close Medium in the
+   order they score, behind Kimi. Meta's Ember leads the subscriptions on Low: it scores over Haiku and Luna, answers
+   soonest and costs least of them, $0.09 a task on that index against $2.28 and $0.27. Grok has no seat on Low: 4.7 is
+   xAI's one current line, at $14.89 a task. */
 const PRESET_SEATS: Readonly<Record<PresetSetup, readonly PresetSeat[]>> = {
     low: [
         { provider: "devin" },
         { provider: "gemini", line: "gemini-flash-lite", effort: "minimal" },
+        { provider: "meta", line: "muse-ember", effort: "low" },
         { provider: "codex", line: "gpt-luna", effort: "low" },
         { provider: "claude", line: "claude-haiku", effort: "low" },
         // The owner's pick over K3, which needs a paid plan and is what the plain line would follow to.
         { provider: "kimi", exact: "kimi-k2.6", line: "kimi", effort: "low" },
+        { provider: "zai", line: "glm-flash", effort: "low" },
     ],
     medium: [
         { provider: "gemini", line: "gemini-helium", effort: "max" },
@@ -134,6 +142,10 @@ const PRESET_SEATS: Readonly<Record<PresetSetup, readonly PresetSeat[]>> = {
         { provider: "claude", line: "claude-sonnet", effort: "high" },
         // Its strongest model thinking little, rather than plain K3 thinking hard.
         { provider: "kimi", line: "kimi-pro", effort: "low" },
+        { provider: "meta", line: "muse-wonder", effort: "high" },
+        { provider: "zai", line: "glm", effort: "high" },
+        // Named, since xAI still lists grok-4.20-multi-agent, whose number reads as newer than 4.7's.
+        { provider: "grok", line: "grok", effort: "high" },
     ],
     high: [
         // Named, since Fable shares its rung and costs more.
@@ -144,12 +156,13 @@ const PRESET_SEATS: Readonly<Record<PresetSetup, readonly PresetSeat[]>> = {
     ],
 };
 
-// Every seat a preset has: with the free ones first, a list cut shorter would drop the subscriptions behind them.
+// Enough for every seat down to Kimi's on Medium: with the free ones first, a list cut shorter would drop the
+// subscriptions behind them.
 const PRESET_LENGTH = 5;
 
 // The rungs a preset turns to when nothing connected has a model on its own, nearest first. Low never
 // climbs to the frontier: a title is not worth an Opus call, and its jobs do without a model where there is none.
-const NEXT_RUNGS = { high: [1, 2], medium: [0, 2], low: [1] } as const satisfies Record<PresetSetup, readonly number[]>;
+const NEXT_RUNGS = { high: [1, 2], medium: [0, 2], low: [1] } as const satisfies Record<PresetSetup, readonly (0 | 1 | 2)[]>;
 
 // A model its provider names as the slow one, which it gives away for that.
 const SLOW = /(?:^|[-_])slow(?:$|[-_])/i;
@@ -223,7 +236,11 @@ export const presetPins = (preset: PresetSetup, sources: readonly ModelSource[])
     // Everything connected sits on another rung (Z.ai's one line, say): suggested from there, not from nowhere.
     for (const rung of NEXT_RUNGS[preset]) {
         const near = connected.flatMap((source) => {
-            const model = newestOnRung(source.models.filter((id) => !SLOW.test(id)), rung);
+            const quick = source.models.filter((id) => !SLOW.test(id));
+            // The line it is seated on there, while that line does stand on the rung (Kimi's Medium one is a frontier model).
+            const line = PRESET_SEATS[RUNG_PRESET[rung]].find((seat) => seat.provider === source.provider)?.line;
+            const seated = line === undefined ? undefined : latestInLine(quick, line);
+            const model = seated !== undefined && modelRungOf(seated) === rung ? seated : newestOnRung(quick, rung);
             return model === undefined ? [] : [suggestedPin(source, model)];
         });
         if (near.length > 0) {

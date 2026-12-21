@@ -110,6 +110,8 @@ const TIER_RANK: Readonly<Record<string, number>> = {
     hydrogen: 1,
     helium: 1,
     mini: 1,
+    // Meta's low-cost line, beside Spark and Wonder.
+    ember: 1,
     // Efficient: the cheap/fast end, the rung that costs less than the one above it.
     haiku: 2,
     // An open-weights model re-served beside a vendor's line (gpt-oss on Google's) is this rung by construction.
@@ -229,17 +231,30 @@ export const latestInLine = (models: readonly string[], id: string): string | un
 // Exported so a settings row can label a pinned thinking variant.
 export const namesThinking = (id: string): boolean => thinkingRankOf(familyOf(id)) > UNSTATED_THINKING;
 
+/* MAKERS WHOSE BEST MODEL IS NOT A FRONTIER ONE (2026-12-21), by the word their ids open with: each of their models
+   stands one rung below where its name puts it. Their flagships carry no tier word, so they read as the frontier, and
+   Grok was suggested for High beside Opus. On the Artificial Analysis Intelligence Index that day, each at its most effort:
+
+     High      Opus 5.6 65, GPT-6.3 Astra 61, Gemini 4 Neon 59
+     Medium    Sonnet 5.6 59, Gemini Helium 55, GPT-6.1 Terra 47
+     Low       Haiku 5.5 34, GPT-6 Luna 24
+     Meta      Muse Wonder Full 46, Wonder 40, Ember 1.1 37
+     Z.ai      GLM-5.4 37, GLM-5.3-Flash 26
+     xAI       Grok 4.7 34
+
+   A maker that catches up with the High row comes off this list. */
+const MAKERS_A_RUNG_DOWN: ReadonlySet<string> = new Set(["grok", "muse", "glm"]);
+const CHEAPEST_RUNG = 2;
+
 // Which of three rungs an id stands on: 0 the frontier, 1 the everyday workhorse, 2 the cheap end. A tier word decides
 // where there is one, a release-local ladder (sol, terra, luna) where there is not, and an id with neither is read as
-// the frontier, the rung the catalog order already files it on. What the preset setups are worked out from.
+// the frontier, the rung the catalog order already files it on; then its maker's place above. What the preset setups are
+// worked out from.
 export const modelRungOf = (id: string): number => {
-    const family = familyOf(id);
+    const family = familyOf(bareId(id));
     const tier = tierRankOf(family);
-    if (tier !== UNRANKED) {
-        return tier;
-    }
-    const release = releaseTierRankOf(family);
-    return release === UNRANKED ? 0 : release;
+    const named = Math.max(0, tier === UNRANKED ? releaseTierRankOf(family) : tier);
+    return MAKERS_A_RUNG_DOWN.has(family.split("-")[0] ?? family) ? Math.min(named + 1, CHEAPEST_RUNG) : named;
 };
 
 /* THE FRONTIER, RECORDED (2026-12-07).
@@ -249,7 +264,7 @@ export const modelRungOf = (id: string): number => {
    only describes its setup, while a weaker one does better under a product's rules (Sonnet 5.5: 41.6% under Claude Code's
    presets against 34.9% under FreeHand's own). Nothing recorded which models are which. A catalog row holds only what its
    provider reports (schemas/providers/provider-oauth.ts ModelSchema), and modelRungOf above reads a rung off the tier word in
-   an id, putting an id it cannot read (kimi-k3, glm-5, muse-spark) on the top rung. That suits a picker leading with a new
+   an id, putting an id it cannot read (kimi-k3) on the top rung. That suits a picker leading with a new
    flagship. It does not suit deciding which model works without rules.
 
    So the frontier is this table: one row per model line, keyed by its family (familyOf: the id without its version

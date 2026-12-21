@@ -90,8 +90,8 @@ describe(`a preset worked out from what is connected`, () => {
         const local: ModelSource = { provider: endpointProvider(`ollama`), ready: true, models: [`qwen-coder`] };
         const grok: ModelSource = { provider: `grok`, ready: true, models: [`grok-5-heavy`] };
         const zai: ModelSource = { provider: `zai`, ready: true, models: [`glm-5`] };
-        expect(presetPins(`high`, [{ ...CLAUDE, ready: false }, local, grok, CODEX, GEMINI]).map((pin) => pin.provider)).toEqual([`codex`, `gemini`, `grok`]);
-        expect(presetPins(`high`, [...EVERYTHING, grok, zai])).toHaveLength(5);
+        expect(presetPins(`high`, [{ ...CLAUDE, ready: false }, local, grok, CODEX, GEMINI]).map((pin) => pin.provider)).toEqual([`codex`, `gemini`]);
+        expect(suggested(`medium`, [...EVERYTHING, grok, zai])).toEqual(suggested(`medium`, EVERYTHING));
     });
 
     test(`takes a provider's own model over one it serves from another maker`, () => {
@@ -121,7 +121,30 @@ describe(`a preset worked out from what is connected`, () => {
 
     test(`takes the nearest rung when nothing connected has a model on its own`, () => {
         const zai: ModelSource = { provider: `zai`, ready: true, models: [`glm-5`, `glm-4.6`] };
-        expect([suggested(`low`, [zai]), suggested(`medium`, [zai]), suggested(`high`, [zai])]).toEqual([[], [`glm-5`], [`glm-5`]]);
+        expect([suggested(`low`, [zai]), suggested(`medium`, [zai]), suggested(`high`, [zai])]).toEqual([[`glm-5`], [`glm-5`], [`glm-5`]]);
+    });
+
+    // 2026-12-21: with no tier word in their ids, Grok 4.7, GLM-5.4 and Muse were suggested for High beside Opus, on
+    // benchmark scores below GPT-6.1 Terra's.
+    describe(`Grok, Meta and Z.ai`, () => {
+        const grok: ModelSource = { provider: `grok`, ready: true, models: [`grok-4.20-multi-agent-0309`, `grok-4.7`, `grok-4.6`] };
+        const meta: ModelSource = { provider: `meta`, ready: true, models: [`muse-spark-1.3`, `muse-wonder-1.0`, `muse-ember-1.1`] };
+        const zai: ModelSource = { provider: `zai`, ready: true, models: [`glm-5.4`, `glm-5.3`, `glm-5.3-flash`] };
+        const behind = [grok, zai, meta];
+
+        test(`stay off High beside a frontier subscription, and close Medium`, () => {
+            expect(suggested(`high`, [...behind, LIVE.claude])).toEqual([`claude-opus-5-6`]);
+            expect(suggested(`medium`, [...behind, LIVE.claude])).toEqual([`claude-sonnet-5-6`, `muse-wonder-1.0`, `glm-5.4`, `grok-4.7`]);
+        });
+
+        test(`are suggested on Low by their cheap lines, which Grok has none of`, () => {
+            expect(suggested(`low`, [...behind, LIVE.claude])).toEqual([`muse-ember-1.1`, `claude-haiku-5-5`, `glm-5.3-flash`]);
+        });
+
+        test(`still serve every rung where they are all there is`, () => {
+            expect(suggested(`high`, behind)).toEqual([`muse-wonder-1.0`, `glm-5.4`, `grok-4.7`]);
+            expect([suggested(`low`, [grok]), suggested(`medium`, [grok]), suggested(`high`, [grok])]).toEqual([[`grok-4.7`], [`grok-4.7`], [`grok-4.7`]]);
+        });
     });
 
     test(`is empty while nothing is connected`, () => {

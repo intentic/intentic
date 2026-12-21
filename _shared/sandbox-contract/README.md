@@ -290,7 +290,8 @@ held for extensions until 2026-11-26 stay recorded as they were (`EXTENSION_ROLE
 
 A preset's list comes from `PRESET_SEATS` (`src/models/model-setups.ts`): one row per provider naming the line it runs
 there (or one `exact` release) and the effort, in try order. Low and Medium lead with the providers whose access is `free` (Devin, Google), High
-with Claude and Codex. A sandbox with free sign-ins alone gets Medium's models after High's own. A model whose id says
+with Claude and Codex. Grok, Meta and Z.ai stand one rung below what their names say (`MAKERS_A_RUNG_DOWN` in
+`src/models/model-order.ts`, with the scores behind it), so High names them only where no stronger subscription is connected. A sandbox with free sign-ins alone gets Medium's models after High's own. A model whose id says
 `slow` is suggested only on Low, and only where its provider lists nothing quicker there.
 
 An entry with `latest` runs the newest version its provider lists in the line of its `model` (`latestInLine` in
