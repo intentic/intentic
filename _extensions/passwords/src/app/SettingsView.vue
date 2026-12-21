@@ -19,7 +19,8 @@ import type {
     UnlockWay,
     VaultPlatform,
 } from "./port.js";
-import { fixProgressLine, fixProgressPercent, inWindowsWords, originLabel } from "./words.js";
+import { browserLines } from "./browsers/stores.js";
+import { fixProgressLine, fixProgressPercent, inWindowsWords, nextUnlockLine, originLabel } from "./words.js";
 
 const {
     port,
@@ -111,6 +112,37 @@ const onLockMinutes = (event: Event): void => {
         void update(`autoLock`, { autoLockMinutes: Number(event.target.value) });
     }
 };
+
+/* STAYING UNLOCKED (a keyring from 2026-12-21 on; absent from an older one, which offers neither choice): days an unlock
+   lasts across restarts, 0 for the auto-lock above, and how long one password is not asked about again once confirmed.
+   Raising either is asked on the computer, which the waiting state shows. A value set elsewhere is offered as it is. */
+const KEEP_DAYS = [1, 7, 30] as const;
+const UNTIL_LOCK = 3650;
+const ASK_AGAIN = [0, 5, 10, 30] as const;
+type Choice = { readonly value: number; readonly label: string };
+const withCurrent = (options: readonly Choice[], current: number | undefined, label: (value: number) => string): Choice[] =>
+    current === undefined || options.some((option) => option.value === current) ? [...options] : [...options, { value: current, label: label(current) }];
+const dayLabel = (days: number): string => t(`app.settings.days`, { count: days }, days);
+const keepOptions = computed(() =>
+    withCurrent(
+        [...KEEP_DAYS.map((days) => ({ value: days, label: dayLabel(days) })), { value: UNTIL_LOCK, label: t(`app.settings.untilLock`) }, { value: 0, label: t(`app.settings.lockAfterChoice`) }],
+        settings.value?.keepUnlockedDays,
+        dayLabel,
+    ),
+);
+const askLabel = (minutes: number): string => (minutes === 0 ? t(`app.settings.askEveryTime`) : t(`app.settings.askAfter`, { count: minutes }, minutes));
+const askOptions = computed(() => withCurrent(ASK_AGAIN.map((minutes) => ({ value: minutes, label: askLabel(minutes) })), settings.value?.askAgainMinutes, askLabel));
+// The auto-lock's minutes matter only where an unlock does not last for days.
+const locksAfterMinutes = computed(() => (settings.value?.keepUnlockedDays ?? 0) === 0);
+const onSelect =
+    (what: `keepUnlocked` | `askAgain`) =>
+    (event: Event): void => {
+        if (event.target instanceof HTMLSelectElement) {
+            const value = Number(event.target.value);
+            void update(what, what === `keepUnlocked` ? { keepUnlockedDays: value } : { askAgainMinutes: value });
+        }
+    };
+const lockCost = computed(() => nextUnlockLine(unlock, platform));
 
 // On Linux the daily unlock is polkit's check, which the keyring's `unlock` does not list (it names Hello and the
 // passphrase alone): the system says it.
@@ -209,10 +241,11 @@ const forget = (origin: KeyringOrigin): Promise<void> =>
                 <div v-for="source in sources" :key="source.source" class="flex items-center gap-3 px-4 py-3">
                     <div class="flex min-w-0 flex-1 flex-col">
                         <span class="text-sm text-content">
-                            {{ t(`app.settings.sources.${source.source}`) }}<span v-if="source.detail" class="text-muted"> · {{ source.detail }}</span>
+                            {{ t(`app.settings.sources.${source.source}`) }}<span v-if="source.detail && browserLines(source).length === 0" class="text-muted"> · {{ source.detail }}</span>
                         </span>
                         <span class="text-2xs text-subtle">{{ t(`app.settings.sourceHelp.${source.source}`) }}</span>
                         <span class="text-2xs" :class="source.available ? `text-muted` : `text-subtle`">{{ sourceState(source) }}</span>
+                        <span v-for="line in browserLines(source)" :key="line.text" class="text-2xs" :class="line.tone">{{ line.text }}</span>
                         <span v-if="source.ready && source.pending" class="text-2xs text-warning">{{ source.pending }}</span>
                     </div>
                     <Icon v-if="waiting === `source:${source.source}`" name="spinner" spin class="text-info" />
@@ -310,19 +343,32 @@ const forget = (origin: KeyringOrigin): Promise<void> =>
                         @cancel="passphraseOpen = false"
                     />
                 </div>
-                <label class="flex items-center gap-3 px-4 py-3">
+                <label v-if="settings.keepUnlockedDays !== undefined" class="flex items-center gap-3 px-4 py-3" data-setting="keep-unlocked">
+                    <span class="flex min-w-0 flex-1 flex-col">
+                        <span class="text-sm text-content">{{ t(`app.settings.stayUnlocked`) }}</span>
+                        <span class="text-2xs text-subtle">{{ locksAfterMinutes ? lockCost : `${t(`app.settings.stayUnlockedHelp`)} ${lockCost}` }}</span>
+                    </span>
+                    <Icon v-if="waiting === `keepUnlocked`" name="spinner" spin class="text-info" />
+                    <select :class="ui.input({ size: `sm` }, `w-auto`)" :value="settings.keepUnlockedDays" :disabled="waiting !== undefined" @change="onSelect(`keepUnlocked`)($event)">
+                        <option v-for="option in keepOptions" :key="option.value" :value="option.value">{{ option.label }}</option>
+                    </select>
+                </label>
+                <label v-if="locksAfterMinutes" class="flex items-center gap-3 px-4 py-3">
                     <span class="flex-1 text-sm text-content">{{ t(`app.settings.autoLock`) }}</span>
+                    <Icon v-if="waiting === `autoLock`" name="spinner" spin class="text-info" />
                     <select :class="ui.input({ size: `sm` }, `w-auto`)" :value="settings.autoLockMinutes" :disabled="waiting !== undefined" @change="onLockMinutes">
                         <option v-for="option in lockOptions" :key="option.value" :value="option.value">{{ option.label }}</option>
                     </select>
                 </label>
-                <label class="flex items-center gap-3 px-4 py-3">
-                    <span class="flex-1 text-sm text-content">{{ t(`app.settings.lockOnSleep`) }}</span>
-                    <ToggleSwitch
-                        :model-value="settings.lockOnSleep"
-                        :disabled="waiting !== undefined"
-                        @update:model-value="(on: boolean) => update(`sleep`, { lockOnSleep: on })"
-                    />
+                <label v-if="settings.askAgainMinutes !== undefined" class="flex items-center gap-3 px-4 py-3" data-setting="ask-again">
+                    <span class="flex min-w-0 flex-1 flex-col">
+                        <span class="text-sm text-content">{{ t(`app.settings.askAgain`) }}</span>
+                        <span class="text-2xs text-subtle">{{ t(`app.settings.askAgainHelp`) }}</span>
+                    </span>
+                    <Icon v-if="waiting === `askAgain`" name="spinner" spin class="text-info" />
+                    <select :class="ui.input({ size: `sm` }, `w-auto`)" :value="settings.askAgainMinutes" :disabled="waiting !== undefined" @change="onSelect(`askAgain`)($event)">
+                        <option v-for="option in askOptions" :key="option.value" :value="option.value">{{ option.label }}</option>
+                    </select>
                 </label>
             </div>
         </Section>

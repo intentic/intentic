@@ -1,16 +1,18 @@
 <!-- THE PASSWORDS APP, as any host mounts it with a PasswordsPort: the first run, then an index, a list and a password, with Requests and Settings in the same frame. -->
 <script setup lang="ts">
 import { Button, ConfirmDialog, Icon, messageOr, Modal, Notice, SearchBar, SegmentedControl, SplitView, ui, useNarrow, useNow } from "@intentic/extension-ui";
-import { formatClock } from "@intentic/extension-ui/format";
 import { computed, nextTick, ref, shallowRef, watch } from "vue";
 import { t } from "../i18n.js";
+import { bringInRun } from "./browsers/bringInRun.js";
+import BringInView from "./browsers/BringInView.vue";
+import { type HiddenOffers, hideOffers, keepHiddenOffers, readHiddenOffers, storesToBringIn } from "./browsers/stores.js";
 import FirstRun from "./FirstRun.vue";
 import { filterKey, filterOf, indexCounts, recentlySaved, visibleItems } from "./model.js";
 import PasswordDetail from "./PasswordDetail.vue";
 import PasswordEditor from "./PasswordEditor.vue";
 import PasswordIndex from "./PasswordIndex.vue";
 import PasswordList from "./PasswordList.vue";
-import type { PasswordsPort, SandboxRef, VaultStatus } from "./port.js";
+import type { PasswordsPort, PasswordStore, SandboxRef, VaultStatus } from "./port.js";
 import type { PasswordsSelection } from "./selection.js";
 import RemovedView from "./RemovedView.vue";
 import RequestsView from "./RequestsView.vue";
@@ -18,6 +20,7 @@ import SettingsView from "./SettingsView.vue";
 import { usePasswordsState } from "./state.js";
 import ToastStack from "./ToastStack.vue";
 import UnavailablePanel from "./UnavailablePanel.vue";
+import { lockChipLine, nextUnlockLine } from "./words.js";
 
 const { port, selection = {} } = defineProps<{ port: PasswordsPort; selection?: PasswordsSelection }>();
 const emit = defineEmits<{ "update:selection": [selection: PasswordsSelection] }>();
@@ -53,6 +56,7 @@ const filter = computed(() => filterOf(current.value));
 const onSettings = computed(() => current.value === SETTINGS);
 const onRequests = computed(() => filter.value.kind === `requests`);
 const onRemoved = computed(() => filter.value.kind === `removed` && port.recentlyDeleted !== undefined);
+const onBringIn = computed(() => filter.value.kind === `bring-in` && port.bringIn !== undefined);
 // Removing is undoable where the vault keeps Recently deleted (a keyring from 2026-11-09 on) and the port can put it back.
 const removedCount = computed(() => ready.value?.recentlyDeleted ?? 0);
 const undoable = computed(() => ready.value?.recentlyDeleted !== undefined && port.undoRemove !== undefined);
@@ -133,17 +137,22 @@ const saved = async (name: string): Promise<void> => {
     view(name);
 };
 
-/* THE LOCK. */
+/* THE LOCK. An unlock that lasts days says the day it locks; Lock says what the next unlock asks for, since it forgets
+   the unlock that would have lasted. */
 const lockChip = computed(() => {
     const vault = ready.value;
     if (vault === undefined) {
         return undefined;
     }
-    if (vault.locked) {
-        return t(`app.lock.locked`);
-    }
-    return vault.unlockedUntil === undefined ? t(`app.lock.unlocked`) : t(`app.lock.unlockedUntil`, { time: formatClock(vault.unlockedUntil) });
+    return vault.locked ? t(`app.lock.locked`) : lockChipLine(vault.unlockedUntil, now.value);
 });
+const lockCost = computed(() => (ready.value === undefined ? undefined : nextUnlockLine(ready.value.unlock, platform.value)));
+// Where an unlock does not last for days, it lasts the auto-lock's minutes (the agent's own default was an hour).
+const unlockNow = async (): Promise<void> => {
+    // allow(silent-catch): settings that cannot be read leave the keyring's own length of an unlock
+    const settings = await port.settings().catch(() => undefined);
+    await port.unlock(settings === undefined || (settings.keepUnlockedDays ?? 0) > 0 ? undefined : settings.autoLockMinutes);
+};
 const lockError = ref<string | undefined>(undefined);
 const locking = ref(false);
 // Busy until the status is read again, not only until the keyring answers: the read is another trip to the agent, and
@@ -152,7 +161,7 @@ const toggleLock = async (): Promise<void> => {
     locking.value = true;
     lockError.value = undefined;
     try {
-        await (ready.value?.locked === true ? port.unlock() : port.lock());
+        await (ready.value?.locked === true ? unlockNow() : port.lock());
     } catch (failure) {
         lockError.value = failure instanceof Error ? failure.message : t(`app.error.act`);
     } finally {
@@ -244,6 +253,39 @@ const rememberAll = async (): Promise<void> => {
     }
 };
 
+/* THE BROWSERS HERE, read when the vault is ready and again whenever its count of passwords moves (an import, a capture):
+   Attention offers to bring in what one holds that Passwords lacks, until hidden, and again once a browser holds more
+   than when it was hidden. Hidden on this computer's webview, not in the vault. A browser's export brought in, from
+   whichever view, is read in at once. */
+const stores = shallowRef<readonly PasswordStore[]>([]);
+const hidden = shallowRef<HiddenOffers>(readHiddenOffers());
+const readStores = async (): Promise<void> => {
+    if (port.stores === undefined || ready.value === undefined) {
+        return;
+    }
+    try {
+        stores.value = await port.stores();
+    } catch {
+        // allow(silent-catch): browsers that cannot be counted are simply not offered
+        stores.value = [];
+    }
+};
+watch(() => [ready.value !== undefined, items.value.length] as const, () => void readStores(), { immediate: true });
+watch(
+    () => bringInRun.value?.stage.kind,
+    (kind) => {
+        if (kind === `done`) {
+            void state.load();
+        }
+    },
+);
+const offerBringIn = computed(() => port.bringIn !== undefined && storesToBringIn(stores.value, items.value, hidden.value).length > 0);
+const hideBringIn = (): void => {
+    hidden.value = hideOffers(stores.value, items.value, hidden.value);
+    keepHiddenOffers(hidden.value);
+    pick(`all`);
+};
+
 // The compact index a narrow window shows above the body, in place of the rail.
 const compactOptions = computed(() => [
     { label: t(`app.index.all`), value: `all` },
@@ -253,6 +295,7 @@ const compactOptions = computed(() => [
     { label: t(`app.index.fresh`), value: `fresh`, badge: counts.value.fresh },
     { label: t(`app.index.requests`), value: `requests`, badge: counts.value.requests },
     ...(removedCount.value > 0 ? [{ label: t(`app.index.removed`), value: `removed`, badge: removedCount.value }] : []),
+    ...(offerBringIn.value ? [{ label: t(`app.bringIn.title`), value: `bring-in` }] : []),
 ]);
 
 const emptyText = computed(() => {
@@ -317,6 +360,7 @@ watch(item, async (found) => {
                         type="button"
                         :class="ui.textButton({ tone: `quiet` })"
                         :disabled="locking"
+                        :title="ready.locked ? undefined : lockCost"
                         @click="toggleLock()"
                     >
                         <Icon v-if="locking" name="spinner" spin />{{ ready.locked ? t(`app.lock.unlock`) : t(`app.lock.lockNow`) }}
@@ -367,7 +411,7 @@ watch(item, async (found) => {
             </template>
 
             <template #rail>
-                <PasswordIndex :counts="counts" :sandboxes="knownSandboxes" :current="current" :removed="removedCount" @pick="pick" />
+                <PasswordIndex :counts="counts" :sandboxes="knownSandboxes" :current="current" :removed="removedCount" :bring-in="offerBringIn" @pick="pick" />
             </template>
 
             <template #detail>
@@ -383,6 +427,7 @@ watch(item, async (found) => {
                     @close="pick(`all`)"
                 />
                 <RemovedView v-else-if="onRemoved" :port="port" :now="now" :count="removedCount" @changed="state.load()" />
+                <BringInView v-else-if="onBringIn" :port="port" :stores="stores" @changed="state.load()" @hide="hideBringIn()" />
                 <RequestsView v-else-if="onRequests" :requests="requests" :items="items" :port="port" :now="now" @answered="state.load()" />
                 <div v-else ref="body" class="relative flex min-h-0 flex-1 gap-6">
                     <div v-if="showList" class="flex min-h-0 flex-col" :class="narrow ? `flex-1` : `w-80 shrink-0`">

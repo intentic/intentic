@@ -16,6 +16,14 @@ import type * as z from "zod";
 /** The name the extension connects to (`chrome.runtime.connectNative`), and the native host's manifest declares. */
 export const KEYRING_NATIVE_HOST = "dev.intentic.keyring";
 
+/**
+ * What a host lists in its answer to a hello (`features`) once it keeps each browser's word on whether it saves
+ * sign-ins (`capturing`, `off`, `extension` on a hello). A host from before 2026-12-21 (keyring 1.444 and earlier)
+ * reads a hello strictly and refuses one carrying a field it does not know, so the extension sends those fields only
+ * to a host that listed this, on the port it listed it on.
+ */
+export const KEYRING_NATIVE_BROWSER_STATUS = "browser-status";
+
 const id = string().min(1).max(64);
 const host = string().min(1).max(253);
 
@@ -41,10 +49,15 @@ export const KeyringNativeOutcomeSchema = zEnum(["saved", "updated", "unchanged"
 
 export const KeyringNativeRequestSchema = discriminatedUnion("type", [
     // What the extension needs before it shows anything: whether remembering is on for browsers, and the vault's state.
+    // With `capturing`, also how this browser stands, which the host keeps for Passwords to show; only to a host that
+    // listed KEYRING_NATIVE_BROWSER_STATUS.
     object({
         type: literal("hello"),
         id,
         browser: string().min(1).max(100).describe("The browser's own name, `Brave`, for the title line."),
+        capturing: boolean().optional().describe("Whether this browser saves sign-ins now: saving switched on in the extension and its capture script registered on every site."),
+        off: boolean().optional().describe("The person turned saving off in this browser's extension, rather than never turning it on."),
+        extension: string().min(1).max(40).optional().describe("The extension's own version."),
     }).strict(),
     // A sign-in, sign-up or password change the page just submitted.
     object({
@@ -68,7 +81,10 @@ export const KeyringNativeRequestSchema = discriminatedUnion("type", [
 ]);
 export type KeyringNativeRequest = z.infer<typeof KeyringNativeRequestSchema>;
 
-const refused = object({ ok: literal(false), code: KeyringNativeRefusalCodeSchema, refusal: string() });
+// What the host understands beyond the first version of these messages, on a hello's answer (KEYRING_NATIVE_BROWSER_STATUS).
+const features = array(string().max(40)).max(16).optional();
+
+const refused = object({ ok: literal(false), code: KeyringNativeRefusalCodeSchema, refusal: string(), features });
 
 export const KeyringNativeCandidateSchema = object({ name: KeyringNativeNameSchema, title: string(), username: string().optional() });
 export type KeyringNativeCandidate = z.infer<typeof KeyringNativeCandidateSchema>;
@@ -83,6 +99,7 @@ export const KeyringNativeResponseSchema = union([
         locked: boolean(),
         remember: boolean().describe("Whether the person turned on remembering for browsers."),
         version: string(),
+        features,
     }),
     object({
         type: literal("capture"),

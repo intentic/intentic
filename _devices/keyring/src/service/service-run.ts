@@ -1,4 +1,5 @@
 import { appendFile } from "node:fs/promises";
+import { join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { sleep } from "@intentic/base/async";
 import { errorMessage } from "@intentic/base/errors";
@@ -7,6 +8,7 @@ import { fileAudit } from "../audit.js";
 import { BackendReader } from "../backends.js";
 import type { Consent } from "../consent/consent.js";
 import type { Dpapi } from "../dpapi.js";
+import { fileStanding, STANDING_FILE, type StandingSeal } from "./standing.js";
 import { Keyring } from "../core.js";
 import { fetchSandboxKeys } from "../keyring-fetch.js";
 import { loadKeys, saveKeys } from "../keys.js";
@@ -41,6 +43,8 @@ export interface ServiceRun {
     readonly afterSetup?: (vaultKey: Buffer, link: HelperLink) => Promise<void>;
     // DPAPI for the service's account, which the Windows Hello wrap keeps its secret under (dpapi.ts): Windows only.
     readonly dpapi?: Dpapi;
+    // How an unlock kept across restarts is sealed for the service's account (standing.ts); absent, restarts lock.
+    readonly standingSeal?: StandingSeal;
     // The door file written where the user can read it, and nobody else.
     readonly publish: (door: DoorFile, log: (message: string) => void) => Promise<void>;
 }
@@ -120,6 +124,7 @@ export const runService = async (run: ServiceRun, runner: Runner): Promise<never
         helloCredential: await run.helloCredential(files),
         dpapi: run.dpapi,
         log,
+        standing: run.standingSeal === undefined ? undefined : fileStanding(join(files.dir, STANDING_FILE), files.dir, run.standingSeal, log),
     });
     const token = randomBytes(32).toString("base64url");
     const { port } = await serveDoor(

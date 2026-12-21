@@ -1,19 +1,19 @@
-import { readFile, stat } from "node:fs/promises";
-import { connect, type Socket } from "node:net";
+import { stat } from "node:fs/promises";
 import { type Backoff, createBackoff, sleep, whenAborted } from "@intentic/base/async";
 import { claimPidFile } from "@intentic/local-agent";
 import { keyringPaths } from "../address.js";
 import { type ChoicePrompt, type HelloDriver, type PassphrasePrompt, type ValuePrompt, WRONG_PROOF } from "../consent/consent.js";
-import { KEYRING_RESPONSES, type KeyringOp, type KeyringRequest, type KeyringResponse } from "../protocol.js";
+import type { KeyringOp, KeyringRequest, KeyringResponse } from "../protocol.js";
 import { realRunner, type Runner } from "../run.js";
 import { serveKeyring } from "../server.js";
 import type { Typist } from "../typing/typist.js";
 import { KEYRING_VERSION } from "../version.js";
 import { type AppsWatch, appsWatchFor } from "../watch/apps.js";
-import { type Challenge, ChallengeSchema, type DoorFile, DoorFileSchema, type HelperCall, HelperCallSchema, type HelperReply, type Proof, VerdictSchema } from "./door.js";
+import { carryRequest, dial, readDoor, throughDoor } from "./carry.js";
+import { type Challenge, ChallengeSchema, type DoorFile, type HelperCall, HelperCallSchema, type HelperReply, type Proof, VerdictSchema } from "./door.js";
 import { LineSocket } from "./lines.js";
 import { asRecoveryKey } from "./recovery.js";
-import { neededPerson, ProofGate, proofAsked } from "./proof-gate.js";
+import { ProofGate } from "./proof-gate.js";
 import { watchPath } from "./path-watch.js";
 import { passphraseNoticeOf } from "./remote.js";
 
@@ -37,7 +37,6 @@ const UNASKED_TRIES = 6;
 // How many recovery keys the sign-in proof takes in a row before it waits for the next need, as the service's own
 // prompt does (consent.ts PASSPHRASE_TRIES).
 const PROOF_TRIES = 3;
-const REQUEST_DEADLINE_MS = 135_000;
 
 // What differs between Windows and Linux (session-windows.ts, session-linux.ts).
 export interface SessionPlatform {
@@ -75,33 +74,6 @@ export interface Hands {
     readonly choose: ChoicePrompt | undefined;
     readonly typist: Typist;
 }
-
-const readDoor = async (path: string): Promise<DoorFile | undefined> => {
-    try {
-        const parsed = DoorFileSchema.safeParse(JSON.parse(await readFile(path, "utf8")));
-        return parsed.success ? parsed.data : undefined;
-    } catch {
-        // allow(silent-catch): no door yet is the service not having started, which the caller waits out
-        return undefined;
-    }
-};
-
-const dial = (door: DoorFile): Socket => ("port" in door ? connect({ host: "127.0.0.1", port: door.port }) : connect(door.socket));
-
-// One request carried to the service and its answer back, parsed as the op's own (protocol.ts).
-const throughDoor = async (door: DoorFile, request: KeyringRequest): Promise<KeyringResponse<KeyringOp>> => {
-    const socket = dial(door);
-    const lines = new LineSocket(socket);
-    await new Promise<void>((resolve, reject) => {
-        socket.once("connect", resolve);
-        socket.once("error", reject);
-    });
-    lines.send({ door: door.token, as: "request" });
-    lines.send(request);
-    const answer = await lines.nextOf(KEYRING_RESPONSES[request.op], REQUEST_DEADLINE_MS);
-    lines.end();
-    return answer ?? { ok: false, code: "unavailable", refusal: "Passwords' service did not answer: is it running?" };
-};
 
 const UNAVAILABLE_HELLO = { ok: false, cancelled: false, reason: "Windows Hello is not on this computer" } as const;
 
@@ -144,7 +116,7 @@ export const answerCall = async (hands: Hands, call: HelperCall): Promise<Helper
 
 const PROOF_NOTICE = {
     title: "Confirm it's you",
-    message: "Once per sign-in, so Passwords can ask you things and type for you.",
+    message: "Once until you sign out, so Passwords can ask you things and type for you here.",
 };
 
 /** What the helper answers a challenge with: `problem` says what went wrong with the last recovery key. Exported for its test. */
@@ -386,6 +358,9 @@ export interface Proving {
     readonly retryMs?: number;
     // Stops it, for a test; a session's runs until the process ends.
     readonly signal?: AbortSignal;
+    // Asks nobody at the start: looks at what the service asks, proving only where nothing needs a person (no vault
+    // yet), and otherwise waits for a request that needs one (proof-gate.ts). A session's does since 2026-12-21.
+    readonly startQuiet?: boolean;
 }
 
 // One connection to the service behind the door file, its challenge answered as `look` says.
@@ -473,7 +448,8 @@ const nextLook = async (proving: Proving, tally: Tally, outcome: LineOutcome, to
         // service may yet, behind the same door.
         const missing = await doorMissing(proving.doorFile);
         await untilDoorChanges(proving.doorFile, { retryMs: missing ? undefined : tally.lost.next(), fallbackMs: tally.retryMs, signal: proving.signal });
-        return { quiet: false };
+        // A session that asks nobody at the start asks nobody after an update or a restart of the service either.
+        return { quiet: proving.startQuiet === true };
     }
     tally.lost.reset();
     if (outcome === "wrong-key" && tally.wrongKeys < PROOF_TRIES) {
@@ -486,6 +462,7 @@ const nextLook = async (proving: Proving, tally: Tally, outcome: LineOutcome, to
     }
     tally.wrongKeys = 0;
     tally.unasked = 0;
+    proving.gate.gaveUp();
     proving.log(outcome === "passed-over" ? "the service wants a person: not asking until something needs one" : "not asking again until something needs a person here");
     return await waitForNeed(proving, token);
 };
@@ -494,7 +471,7 @@ const nextLook = async (proving: Proving, tally: Tally, outcome: LineOutcome, to
 export const keepProving = async (proving: Proving): Promise<void> => {
     const retryMs = proving.retryMs ?? RETRY_MS;
     const tally: Tally = { wrongKeys: 0, unasked: 0, lost: createBackoff({ floorMs: retryMs, capMs: Math.max(retryMs, RETRY_CAP_MS) }), retryMs };
-    let look: Look | undefined = { quiet: false };
+    let look: Look | undefined = { quiet: proving.startQuiet === true };
     // allow(product-polling): what waits in here (nextLook) is a retry after a failure, a service that did not answer
     // or a proof nobody could be asked about yet, never a timer while all is well
     while (look !== undefined && proving.signal?.aborted !== true) {
@@ -527,23 +504,7 @@ export const runSession = async (platformOf: (runner: Runner) => Promise<Session
     let method: Challenge["method"] | undefined;
     await serveKeyring(
         {
-            handle: async (request) => {
-                const door = await readDoor(platform.doorFile);
-                if (door === undefined) {
-                    return { ok: false, code: "no-keyring", refusal: platform.noService };
-                }
-                const answer = await throughDoor(door, request);
-                remember.seen(request, answer);
-                // Nobody at the screen yet: the service's own "nobody is signed in to ask" is the truth, and the helper
-                // proves itself once someone is.
-                if (gate.proven || gate.away || !neededPerson(answer)) {
-                    return answer;
-                }
-                // Nobody here to ask, because the person turned the sign-in proof down: ask for it again now, and say where.
-                log(`${request.op} needed a person: asking this session to prove itself again`);
-                gate.want();
-                return { ...answer, refusal: proofAsked(method) };
-            },
+            handle: carryRequest({ doorFile: platform.doorFile, noService: platform.noService, gate, log, method: () => method, seen: remember.seen }),
         },
         own.address,
         log,
@@ -551,6 +512,7 @@ export const runSession = async (platformOf: (runner: Runner) => Promise<Session
     void remember.recheck();
     let lastDoor: string | undefined;
     await keepProving({
+        startQuiet: true,
         doorFile: platform.doorFile,
         hands: platform.hands,
         gate,

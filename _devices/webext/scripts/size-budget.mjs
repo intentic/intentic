@@ -31,7 +31,11 @@ const BUDGETS = {
     // 2026-12-14: 347.3 kB (down 3.5 kB from 350.9) with chatgpt_image retired for the daemon's make_image; the chat
     // engine it began as stays for chatgpt_send, so only its tool, its words and its input left. The ceiling, lowered
     // to match, leaves 1.7 kB.
-    "background.js": 349_000,
+    // 2026-12-21: 356.3 kB (up 7.3 kB from 349.0, measured against main's sources) for saving sign-ins that switches on:
+    // the once-only nudge and its page's commands (passwords/nudge.ts), the browser's own "Save password?"
+    // (passwords/browser-saving.ts), the status each hello to Passwords carries and its negotiation (passwords/passwords.ts, passwords/native.ts), and
+    // a two-step sign-in's user name (passwords/sign-in-steps.ts). The ceiling again leaves 1.7 kB.
+    "background.js": 358_000,
     // Injected into the editor's pages (app.intentic.dev), so it stays a few constants and a listener. 374 bytes before
     // 2026-11-24, when it gained the app-origin check.
     "pair-bridge.js": 4_000,
@@ -41,6 +45,9 @@ const BUDGETS = {
     "popup.js": 36_000,
     // Injected on all sites while Passwords is on: capture, fill UI, and toast only (no zod).
     "passwords.js": 18_000,
+    // The Passwords page (passwords.html), opened once to turn saving on: the popup's DOM helpers and its Passwords
+    // words, no schema surface.
+    "passwords-page.js": 6_000,
 };
 
 const dist = join(import.meta.dirname, "..", "dist");
@@ -56,7 +63,19 @@ for (const [file, budget] of Object.entries(BUDGETS)) {
 
 // An unexpected file in dist/ is uploaded to the store as-is: a stray source map or scratch file ships to users.
 // `fonts/` and `faces.css` are the app's own face for the popup (Public Sans, ~45 kB), from _tools/scripts/fonts.mjs.
-const EXPECTED = new Set(["background.js", "pair-bridge.js", "passwords.js", "popup.js", "popup.html", "faces.css", "fonts", "manifest.json", "icons"]);
+const EXPECTED = new Set([
+    "background.js",
+    "pair-bridge.js",
+    "passwords.js",
+    "passwords-page.js",
+    "passwords.html",
+    "popup.js",
+    "popup.html",
+    "faces.css",
+    "fonts",
+    "manifest.json",
+    "icons",
+]);
 const strays = readdirSync(dist).filter((entry) => !EXPECTED.has(entry));
 
 if (over.length > 0 || strays.length > 0) {

@@ -1,7 +1,9 @@
 import {
     detectPasswordForm,
+    detectUsernameStep,
     fillInputValue,
     hostFromLocation,
+    isContinueLike,
     isIncognitoContext,
     pageTitleForCapture,
 } from "./password-heuristics.js";
@@ -37,6 +39,28 @@ chrome.runtime.onMessage.addListener((message) => {
 let lastCapture: { host: string; username: string; at: number } | undefined;
 let hadPasswordFilled = false;
 
+// A sign-in in two steps (Google, Microsoft): the user name the first step took, for the password step that has no
+// field for it. Kept in this page's memory for the step that stays in one document, and told to the worker
+// (background/passwords/sign-in-steps.ts) for the one that loads another; neither keeps it beyond a few minutes, nor in storage.
+const STEP_MS = 5 * 60_000;
+let stepName: { host: string; username: string; at: number } | undefined;
+
+const noteUsernameStep = (): void => {
+    if (isIncognitoContext()) {
+        return;
+    }
+    const host = hostFromLocation(location);
+    const username = detectUsernameStep(document)?.value.trim();
+    if (neverHosts.has(host) || username === undefined || username === "" || username.length > 256) {
+        return;
+    }
+    stepName = { host, username, at: Date.now() };
+    void send({ channel: "passwords", type: "username", username });
+};
+
+const stepUsername = (host: string): string | undefined =>
+    stepName !== undefined && stepName.host === host && Date.now() - stepName.at <= STEP_MS ? stepName.username : undefined;
+
 const captureFailedFlag = (): boolean => {
     if (lastCapture === undefined || lastCapture.host !== hostFromLocation(location)) {
         return false;
@@ -68,7 +92,9 @@ const captureFromPage = async (): Promise<void> => {
     if (password.trim() === "") {
         return;
     }
-    const username = form.username?.value.trim();
+    const own = form.username?.value.trim();
+    // None on the page: the first step's, if this page took one; else the worker fills it in from the one it kept.
+    const username = own === undefined || own === "" ? stepUsername(host) : own;
     const title = pageTitleForCapture();
     const failed = captureFailedFlag();
     const response = await send<BgCaptureResult>({
@@ -166,6 +192,7 @@ document.addEventListener(
             return;
         }
         if (target.querySelector('input[type="password"], input[autocomplete*="password"]') === null) {
+            noteUsernameStep();
             return;
         }
         void captureFromPage();
@@ -180,11 +207,28 @@ document.addEventListener(
         if (!(el instanceof Element)) {
             return;
         }
+        // Next on a sign-in's first step, which has no password field yet.
+        const control = el.closest("button, input[type=submit], input[type=button], [role=button]");
+        if (control !== null && isContinueLike(control) && detectPasswordForm(document) === undefined) {
+            noteUsernameStep();
+            return;
+        }
         const button = el.closest("button, input[type=submit]");
         if (button === null || !isSubmitLike(button) || !nearPassword(button)) {
             return;
         }
         void captureFromPage();
+    },
+    true,
+);
+
+// Enter in the user name field of a first step that has no form to submit.
+document.addEventListener(
+    "keydown",
+    (event) => {
+        if (event.key === "Enter" && event.target instanceof HTMLInputElement && detectPasswordForm(document) === undefined && detectUsernameStep(document) === event.target) {
+            noteUsernameStep();
+        }
     },
     true,
 );

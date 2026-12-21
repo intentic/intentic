@@ -1,6 +1,6 @@
 import { type WebExtGrant, type WebExtScopes, WebExtScopesSchema } from "@intentic/sandbox-contract/webext";
 // Named imports, as in mcp.ts: the `z` namespace would keep zod's locales in the bundle.
-import { enum as zEnum, number, object, string } from "zod";
+import { boolean, enum as zEnum, number, object, string } from "zod";
 import { approvalCovers, type KeptApproval } from "./policy.js";
 import { DEFAULT_SETTINGS, type Settings } from "./settings.js";
 
@@ -39,6 +39,14 @@ const KEY_SETTINGS = "settings";
 const KEY_PROMPTED = "prompted";
 const KEY_APPROVAL = "approval";
 const KEY_PASSWORDS = "passwordsOn";
+// The person turned saving off in this browser (the popup's Turn off), apart from never having turned it on: Passwords
+// then shows this browser as off, and no page asks them again.
+const KEY_PASSWORDS_OFF = "passwordsTurnedOff";
+// The nudge to turn saving on (passwords/nudge.ts): why, whether its page was shown, whether the person said not now.
+const KEY_PASSWORDS_NUDGE = "passwordsNudge";
+// In session storage: a Turn on pressed in the popup, which Chrome's permission dialog closes before it can finish, so
+// the grant arriving finishes it (passwords/passwords.ts followPasswordsGrant), as site-grants.ts does for a site.
+const KEY_PASSWORDS_INTENT = "passwordsIntent";
 const KEY_NEVER_SAVE = "passwordsNeverHosts";
 const KEY_AGENT_WINDOWS = "agentWindows";
 const KEY_AGENT_BOUNDS = "agentWindowBounds";
@@ -57,6 +65,33 @@ const BoundsSchema = object({ left: number(), top: number(), width: number(), he
 const AskingSchema = object({ id: string(), sandbox: string(), tabId: number(), origin: string(), question: string(), at: number() });
 const PendingSchema = object({ sandbox: string(), origin: string(), reason: string(), at: number() });
 const LogoSchema = string().startsWith("data:image/");
+const PasswordsNudgeSchema = object({ reason: zEnum(["wanted", "no-native"]), shown: boolean(), dismissed: boolean(), active: boolean(), at: number() });
+const PasswordsIntentSchema = object({ quietBrowser: boolean(), at: number() });
+
+// Why this browser was asked to turn saving on (passwords/nudge.ts): Passwords here said it wants browsers
+// (`wanted`), or this browser cannot reach it to ask, while a sandbox is paired (`no-native`).
+export interface PasswordsNudge {
+    readonly reason: "wanted" | "no-native";
+    // Its page was opened, once; never again until saving works or is turned off.
+    readonly shown: boolean;
+    // The person's Not now: no badge for it any more.
+    readonly dismissed: boolean;
+    // Whether the reason holds now: one that went (no answer from Passwords, no sandbox paired) keeps its record, so it
+    // coming back never opens the page again.
+    readonly active: boolean;
+    readonly at: number;
+}
+
+export interface PasswordsIntent {
+    readonly quietBrowser: boolean;
+    readonly at: number;
+}
+
+const PASSWORDS_INTENT_MS = 2 * 60_000;
+
+/** The reason the badge and the popup's card ask for, while one holds and the person has not said not now. Pure. */
+export const passwordsNudgeShowing = (kept: PasswordsNudge | undefined): PasswordsNudge["reason"] | undefined =>
+    kept !== undefined && kept.active && !kept.dismissed ? kept.reason : undefined;
 
 // Which paired sandbox something belongs to: its URL without a trailing slash, so a code that carries one and a code
 // that does not name the same sandbox.
@@ -473,6 +508,27 @@ export const store = {
         await read(KEY_PASSWORDS, false, (raw) => (typeof raw === "boolean" ? raw : undefined)),
     setPasswordsEnabled: async (on: boolean): Promise<void> =>
         on ? await chrome.storage.local.set({ [KEY_PASSWORDS]: true }) : await chrome.storage.local.remove([KEY_PASSWORDS]),
+
+    passwordsTurnedOff: async (): Promise<boolean> => await read(KEY_PASSWORDS_OFF, false, (raw) => (typeof raw === "boolean" ? raw : undefined)),
+    setPasswordsTurnedOff: async (off: boolean): Promise<void> =>
+        off ? await chrome.storage.local.set({ [KEY_PASSWORDS_OFF]: true }) : await chrome.storage.local.remove([KEY_PASSWORDS_OFF]),
+
+    passwordsNudge: async (): Promise<PasswordsNudge | undefined> =>
+        await read<PasswordsNudge | undefined>(KEY_PASSWORDS_NUDGE, undefined, (raw) => {
+            const parsed = PasswordsNudgeSchema.safeParse(raw);
+            return parsed.success ? parsed.data : undefined;
+        }),
+    setPasswordsNudge: async (nudge: PasswordsNudge | undefined): Promise<void> =>
+        nudge === undefined ? await chrome.storage.local.remove([KEY_PASSWORDS_NUDGE]) : await chrome.storage.local.set({ [KEY_PASSWORDS_NUDGE]: nudge }),
+
+    setPasswordsIntent: async (intent: PasswordsIntent): Promise<void> => await chrome.storage.session.set({ [KEY_PASSWORDS_INTENT]: intent }),
+    // Spends the Turn on pressed in the last two minutes, if there was one.
+    takePasswordsIntent: async (now: number): Promise<PasswordsIntent | undefined> => {
+        const stored = await chrome.storage.session.get([KEY_PASSWORDS_INTENT]);
+        const parsed = PasswordsIntentSchema.safeParse(stored[KEY_PASSWORDS_INTENT]);
+        await chrome.storage.session.remove([KEY_PASSWORDS_INTENT]);
+        return parsed.success && now - parsed.data.at <= PASSWORDS_INTENT_MS ? parsed.data : undefined;
+    },
 
     neverSaveHosts: async (): Promise<string[]> =>
         await read<string[]>(KEY_NEVER_SAVE, [], (raw) => (Array.isArray(raw) ? raw.filter((h) => typeof h === "string") : undefined)),

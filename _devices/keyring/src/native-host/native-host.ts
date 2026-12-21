@@ -1,11 +1,12 @@
 import { seal } from "@intentic/sandbox-contract/keyring-seal";
 import { inboxOf } from "../seal.js";
-import { type KeyringNativeRequest, KeyringNativeRequestSchema, type KeyringNativeResponse } from "@intentic/sandbox-contract/schemas/keyring-native";
+import { KEYRING_NATIVE_BROWSER_STATUS, type KeyringNativeRequest, KeyringNativeRequestSchema, type KeyringNativeResponse } from "@intentic/sandbox-contract/schemas/keyring-native";
 import type { KeyringOrigin } from "@intentic/sandbox-contract/schemas/keyring";
 import { z } from "zod";
 import { keyringPaths } from "../address.js";
 import { askKeyring, KeyringUnavailable } from "../client.js";
 import type { KeyringRequest, KeyringResponse, Refusal } from "../protocol.js";
+import { type BrowserStatus, browserStatusPath, extensionStateOf, recordBrowserStatus } from "./browser-status.js";
 import { encodeNativeMessage, NativeFrames } from "./framing.js";
 
 // `intentic-keyring native-host`: what the browser starts when the Intentic extension connects to
@@ -14,6 +15,14 @@ import { encodeNativeMessage, NativeFrames } from "./framing.js";
 // (schemas/keyring-native.ts) into the keyring's pipe ops. A password captured on a page is sealed to the vault's inbox
 // key here, before it reaches the pipe; a fill goes back only after the keyring's verified yes. The host itself decides
 // nothing: it is a process of the person's user, and the pipe is no boundary against one.
+//
+// A hello's answer lists what this host understands beyond the first version of the messages (`features`); the
+// extension sends a hello with how its browser stands (`capturing`) only to a host that listed it, since a host from
+// before reads a hello strictly and refuses the fields. Given one, the host keeps it in browser-status.ts's file before
+// it asks the keyring anything, so a browser's word lands even while Passwords is not running.
+
+// What this host answers on every hello, in its refusals too.
+const FEATURES = [KEYRING_NATIVE_BROWSER_STATUS];
 
 export type Ask = <R extends KeyringRequest>(request: R) => Promise<KeyringResponse<R["op"]>>;
 
@@ -133,33 +142,65 @@ export interface NativeIo {
     readonly input: AsyncIterable<Buffer | string>;
     readonly write: (frame: Buffer) => void;
     readonly ask?: Ask;
+    // Where each browser's word on saving is kept (browser-status.ts), and the clock its time comes from.
+    readonly statusFile?: string;
+    readonly now?: () => number;
 }
+
+// The browser's word on saving, kept before anything else is asked. A file that cannot be written loses only this
+// word: the extension says it again at its next start or change, and the hello is answered either way.
+const keepStatus = async (request: NativeOf<"hello">, path: string, now: () => number): Promise<void> => {
+    const extension = extensionStateOf(request);
+    if (extension === undefined) {
+        return;
+    }
+    const status: BrowserStatus = { name: request.browser, extension, seenAt: now() };
+    if (request.extension !== undefined) {
+        status.version = request.extension;
+    }
+    await recordBrowserStatus(status, path).catch(
+        // allow(silent-catch): a status file this user cannot write costs the status line in Passwords, never the hello
+        () => undefined,
+    );
+};
+
+const withFeatures = (answer: KeyringNativeResponse): KeyringNativeResponse => (answer.type === "hello" ? { ...answer, features: FEATURES } : answer);
+
+interface HostParts {
+    readonly ask: Ask;
+    readonly now: () => number;
+    readonly statusFile: string;
+}
+
+// One message's text, answered: unreadable ones as a refusal under the id they named, a hello's status kept first.
+const answerText = async (text: string, parts: HostParts): Promise<KeyringNativeResponse> => {
+    let json: unknown;
+    try {
+        json = JSON.parse(text);
+    } catch {
+        return unreadable(text);
+    }
+    const parsed = KeyringNativeRequestSchema.safeParse(json);
+    if (!parsed.success) {
+        return unreadable(text);
+    }
+    if (parsed.data.type === "hello") {
+        await keepStatus(parsed.data, parts.statusFile, parts.now);
+    }
+    try {
+        return withFeatures(await answerNative(parsed.data, parts.ask, parts.now));
+    } catch (error) {
+        return withFeatures(refusedAs(parsed.data, { ok: false, code: "no-keyring", refusal: error instanceof KeyringUnavailable ? error.message : "Passwords could not be asked." }));
+    }
+};
 
 /** Answers the browser's messages, one at a time, until it closes standard input. */
 export const runNativeHost = async (io: NativeIo): Promise<number> => {
     const frames = new NativeFrames();
-    const ask = io.ask ?? pipeAsk;
+    const parts: HostParts = { ask: io.ask ?? pipeAsk, now: io.now ?? Date.now, statusFile: io.statusFile ?? browserStatusPath() };
     for await (const chunk of io.input) {
         for (const text of frames.push(Buffer.from(chunk))) {
-            let json: unknown;
-            try {
-                json = JSON.parse(text);
-            } catch {
-                io.write(encodeNativeMessage(unreadable(text)));
-                continue;
-            }
-            const parsed = KeyringNativeRequestSchema.safeParse(json);
-            if (!parsed.success) {
-                io.write(encodeNativeMessage(unreadable(text)));
-                continue;
-            }
-            let answer: KeyringNativeResponse;
-            try {
-                answer = await answerNative(parsed.data, ask);
-            } catch (error) {
-                answer = refusedAs(parsed.data, { ok: false, code: "no-keyring", refusal: error instanceof KeyringUnavailable ? error.message : "Passwords could not be asked." });
-            }
-            io.write(encodeNativeMessage(answer));
+            io.write(encodeNativeMessage(await answerText(text, parts)));
         }
     }
     return 0;

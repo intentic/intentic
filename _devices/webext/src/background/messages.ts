@@ -1,8 +1,8 @@
 import type { WebExtGrant, WebExtScopes } from "@intentic/sandbox-contract/webext";
-import type { PasswordsUiStatus } from "./passwords.js";
+import type { PasswordsUiStatus } from "./passwords/passwords.js";
 import type { ScriptsAvailability } from "./scripts/runtime.js";
 import type { LinkState } from "./link.js";
-import type { ActivityEntry, Asking, PendingAccess, SandboxKey, Settings } from "./store.js";
+import type { ActivityEntry, Asking, PasswordsNudge, PendingAccess, SandboxKey, Settings } from "./store.js";
 
 // What the popup and service worker say to each other, typed on both sides since `chrome.runtime.sendMessage` is
 // an `any` pipe that silently drops a renamed button's message. Anything needing a user gesture
@@ -12,6 +12,19 @@ import type { ActivityEntry, Asking, PendingAccess, SandboxKey, Settings } from 
 // Chrome refuses to request (and never reports holding) any pattern the manifest does not declare, and `<all_urls>`
 // is wider than `*://*/*` (it adds file:// and more), so asking for it rejected and the Turn on button did nothing.
 export const ALL_SITES = "*://*/*";
+
+// What saving sign-ins asks the browser for, in the one click that turns it on: every site and the desktop app's native
+// host, and `privacy` too when the browser's own "Save password?" is to go quiet. All optional (static/manifest.json).
+export const savingPermissions = (quietBrowser: boolean): { permissions: string[]; origins: string[] } => ({
+    permissions: quietBrowser ? ["nativeMessaging", "privacy"] : ["nativeMessaging"],
+    origins: [ALL_SITES],
+});
+
+// What the Passwords page (passwords.html) reads to word itself.
+export interface PasswordsPageState {
+    readonly passwords: PasswordsUiStatus;
+    readonly nudge: PasswordsNudge["reason"] | undefined;
+}
 
 // What the worker tells an open popup, which answers nothing: something the popup shows changed where storage does not
 // say so (a sandbox's socket opened, dropped or started dialling), so it draws again now rather than on a timer. A bare
@@ -47,7 +60,17 @@ export type PopupCommand =
     | { readonly type: "unpair"; readonly sandbox: SandboxKey }
     // The person turned a parked pairing down, which is also what clears the badge it lit.
     | { readonly type: "dismiss-offer" }
-    | { readonly type: "passwords-enable" }
+    // Saving sign-ins (background/passwords/passwords.ts). `passwords-intent` goes first, before the popup asks Chrome for what
+    // saving needs, since Chrome's dialog closes the popup: the grant arriving finishes it. The Passwords page (a tab,
+    // which the dialog leaves open) sends `passwords-enable` alone. `quietBrowser`: also hold the browser's own
+    // "Save password?" off (background/passwords/browser-saving.ts).
+    | { readonly type: "passwords-intent"; readonly quietBrowser: boolean }
+    | { readonly type: "passwords-enable"; readonly quietBrowser: boolean }
+    | { readonly type: "passwords-disable" }
+    | { readonly type: "passwords-browser-saving"; readonly quiet: boolean }
+    // The Passwords page's Not now (background/passwords/nudge.ts), and what it reads to word itself.
+    | { readonly type: "passwords-nudge-dismiss" }
+    | { readonly type: "passwords-page" }
     // The person's Allow or No to the question the agent is waiting on (background/asking.ts), given in the popup.
     | { readonly type: "answer"; readonly id: string; readonly allow: boolean }
     // Brings a tab in front: `tabId` when a question is about that tab, else the front tab of `sandbox`'s agent window.
@@ -143,6 +166,8 @@ export interface PopupState {
     readonly log: readonly ActivityEntry[];
     readonly settings: Settings;
     readonly passwords: PasswordsUiStatus;
+    // Why the popup asks to turn saving on above its tabs, while the badge does (background/passwords/nudge.ts).
+    readonly passwordsNudge: PasswordsNudge["reason"] | undefined;
     // What the agents are asking the person right now, on pages that may be out of their sight.
     readonly asking: readonly Asking[];
     readonly scripts: ScriptsState;

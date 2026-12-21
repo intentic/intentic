@@ -213,13 +213,33 @@ export interface SourceStatus {
     readonly asks?: string | undefined;
     /** Set up, and still waiting on something only the person can do: "Sign out and back in for your terminals to use it." */
     readonly pending?: string | undefined;
+    /** The browser source: how the Intentic extension stands in each browser it has spoken from. Absent from an older agent. */
+    readonly browsers?: readonly BrowserExtension[] | undefined;
+}
+
+/** The Intentic extension in one browser: saving sign-ins, waiting for its permission, or turned off there. */
+export interface BrowserExtension {
+    /** `Brave`, as the browser source's `detail` names it. */
+    readonly name: string;
+    readonly extension: "capturing" | "needs-permission" | "off";
+    readonly version?: string | undefined;
+    readonly seenAt: number;
 }
 
 export interface PasswordsSettings {
     readonly remember: KeyringRemember;
     readonly neverSave: readonly KeyringOrigin[];
+    /** How long after an unlock it locks, where `keepUnlockedDays` is 0 or absent. */
     readonly autoLockMinutes: number;
+    /** Kept by the keyring and enforced nowhere, so not offered. */
     readonly lockOnSleep: boolean;
+    /**
+     * Days Passwords stays unlocked after an unlock, across restarts, until then or Lock (3650: until Lock); 0 locks after
+     * `autoLockMinutes`. Absent from a keyring older than 2026-12-21: Settings then offers no choice of it.
+     */
+    readonly keepUnlockedDays?: number | undefined;
+    /** Minutes one password, once Show, Copy or Fill was confirmed for it, is not asked about again; 0 asks every time. Absent likewise. */
+    readonly askAgainMinutes?: number | undefined;
 }
 
 export type PasswordsSettingsPatch = Partial<Omit<PasswordsSettings, "remember">> & { readonly remember?: Partial<KeyringRemember> | undefined };
@@ -251,6 +271,44 @@ export interface FirefoxProfile {
     readonly logins: number;
     /** Whether its passwords are locked with a Firefox primary password, which the import then needs. */
     readonly primaryPassword: boolean;
+}
+
+/** A browser profile on this computer that holds saved passwords, counted there: never a login. */
+export interface PasswordStore {
+    /** What `bringIn` (a Chromium browser) or `importFirefox` (Firefox) is asked by. */
+    readonly id: string;
+    readonly kind: "chromium" | "firefox";
+    /** `Brave`, `Firefox`. */
+    readonly browser: string;
+    /** The profile's own name, said where the browser has more than one. */
+    readonly profile: string;
+    readonly default: boolean;
+    /** Absent where its passwords could not be counted. */
+    readonly logins?: number | undefined;
+    /** Of them, how many Passwords has no entry for, by place and user; absent where that is not known (Firefox). */
+    readonly missing?: number | undefined;
+    /** A Chromium browser's export page, `brave://password-manager/settings`, handed over to paste. */
+    readonly exportPage?: string | undefined;
+    /** What is clicked there: `Download file` beside Export passwords, or Export passwords in a ⋯ menu (Edge). */
+    readonly exportSteps?: "download-file" | "menu" | undefined;
+    /** Firefox: locked with a primary password. */
+    readonly primaryPassword?: boolean | undefined;
+}
+
+/** The browser opened for its export (`bringIn`'s `onOpened`): whether it started, and where the export is looked for. */
+export interface ExportOpened {
+    readonly opened: boolean;
+    readonly folders: readonly string[];
+}
+
+/** A browser's export taken in: where it was, whether it is gone (`deleteFailed` why not), and what came of it. */
+export interface BroughtIn {
+    readonly file: string;
+    readonly deleted: boolean;
+    readonly deleteFailed?: string | undefined;
+    /** Absent when the import was refused (`refused` says why); the file is deleted either way. */
+    readonly result?: ImportResult | undefined;
+    readonly refused?: string | undefined;
 }
 
 /** The profile's primary password is needed: none was given, or the one given was not it. */
@@ -340,6 +398,20 @@ export interface PasswordsPort {
      * primary password, when it has one, is used for that read and not kept.
      */
     readonly importFirefox?: ((profile: string, primaryPassword?: string) => Promise<ImportResult | PrimaryPasswordNeeded>) | undefined;
+
+    /** Browser profiles here holding saved passwords, with how many Passwords lacks. Absent: nothing is offered by name. */
+    readonly stores?: (() => Promise<readonly PasswordStore[]>) | undefined;
+    /**
+     * A Chromium browser's passwords through its own export: its profile opened (`onOpened`), the CSV the person saves
+     * from its password page waited for in Downloads until `signal` aborts (`onFound`), then read, deleted and sealed on
+     * this computer, never through the app, at one yes. Rejects with `signal.reason` once aborted.
+     */
+    readonly bringIn?:
+        | ((
+              store: string,
+              options: { readonly signal: AbortSignal; readonly onOpened?: (opened: ExportOpened) => void; readonly onFound?: (file: string) => void },
+          ) => Promise<BroughtIn>)
+        | undefined;
 
     /** Subscribe to what happens without asking; returns the unsubscribe. Absent: the app reads again on focus. */
     readonly subscribe?: ((listener: (event: PasswordsEvent) => void) => () => void) | undefined;

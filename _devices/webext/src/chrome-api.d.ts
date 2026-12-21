@@ -109,6 +109,8 @@ declare namespace chrome {
         function reload(tabId: number): Promise<void>;
         // A sign-in's dead-end tab, closed once its address is caught (background/loopback-catch.ts).
         function remove(tabId: number): Promise<void>;
+        // A closed tab's sign-in step is forgotten with it (background/passwords/sign-in-steps.ts).
+        const onRemoved: { addListener: (callback: (tabId: number) => void) => void };
         // The open popup draws again when the tab in front changes, for its "this tab" card.
         const onActivated: { addListener: (callback: (active: { tabId: number; windowId: number }) => void) => void };
         // Where a sign-in's redirect is watched for; `url` rides on the change only for a tab this extension may read.
@@ -141,6 +143,8 @@ declare namespace chrome {
             windowId: number,
             info: { focused?: boolean; drawAttention?: boolean; state?: "normal" | "minimized" | "maximized" },
         ): Promise<Window>;
+        // Where the Passwords page opens (background/passwords/nudge.ts); rejects when no window of that type is open.
+        function getLastFocused(options: { windowTypes: "normal"[] }): Promise<Window & { incognito?: boolean }>;
         const onRemoved: { addListener: (callback: (windowId: number) => void) => void };
         const onBoundsChanged: { addListener: (callback: (window: Window) => void) => void };
     }
@@ -237,6 +241,20 @@ declare namespace chrome {
             expirationDate?: number;
         }): Promise<Cookie | null>;
     }
+
+    // One browser setting an extension may hold (types.ChromeSetting): what it is and who decides it, set while held,
+    // and given back with `clear`. The browser gives it back by itself when the extension is removed or turned off.
+    interface ChromeSetting<T> {
+        get(details: { incognito?: boolean }): Promise<{
+            value: T;
+            levelOfControl: "not_controllable" | "controlled_by_other_extensions" | "controllable_by_this_extension" | "controlled_by_this_extension";
+        }>;
+        set(details: { value: T; scope?: "regular" }): Promise<void>;
+        clear(details: { scope?: "regular" }): Promise<void>;
+    }
+
+    // Only while the optional `privacy` permission is held: the browser's own "Save password?" (background/passwords/browser-saving.ts).
+    const privacy: { readonly services: { readonly passwordSavingEnabled: ChromeSetting<boolean> } } | undefined;
 
     namespace action {
         function setBadgeText(details: { text: string }): Promise<void>;

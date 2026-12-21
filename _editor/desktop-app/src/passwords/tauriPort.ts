@@ -265,6 +265,54 @@ const importFirefoxProfile: NonNullable<PasswordsPort[`importFirefox`]> = async 
     }
 };
 
+// An agent from before browsers were counted refuses the verb: nothing is offered by name, as with no browser at all.
+const readStores: NonNullable<PasswordsPort[`stores`]> = async () => {
+    try {
+        return (await keyringApp(`stores`, {})).stores;
+    } catch {
+        // allow(silent-catch): no browser counted leaves the import's file picker and Firefox, which are there anyway
+        return [];
+    }
+};
+
+// How long each look into Downloads waits there before the app looks at `signal` again: the agent starts once per look.
+const FIND_WAIT_SECONDS = 10;
+
+/** `work`, or `signal`'s reason as soon as it aborts: a look into Downloads under way is left to end on its own, unread. */
+const unlessAborted = async <T>(signal: AbortSignal, work: Promise<T>): Promise<T> => {
+    signal.throwIfAborted();
+    let stop: (() => void) | undefined;
+    const aborted = new Promise<never>((_, reject) => {
+        stop = () => reject(signal.reason);
+        signal.addEventListener(`abort`, stop, { once: true });
+    });
+    try {
+        return await Promise.race([work, aborted]);
+    } finally {
+        if (stop !== undefined) {
+            signal.removeEventListener(`abort`, stop);
+        }
+    }
+};
+
+/**
+ * A browser's export brought in: its profile opened, Downloads looked at until the CSV saved from its password page is
+ * there, then that file read, deleted and sealed by the agent (`import-export`), whose answer says what came of each.
+ */
+const bringInStore: NonNullable<PasswordsPort[`bringIn`]> = async (store, { signal, onOpened, onFound }) => {
+    const opened = await unlessAborted(signal, keyringApp(`open-export`, { store }));
+    onOpened?.({ opened: opened.opened, folders: opened.folders });
+    let file: string | undefined;
+    while (file === undefined) {
+        file = (await unlessAborted(signal, keyringApp(`find-export`, { store, since: opened.since, waitSeconds: FIND_WAIT_SECONDS }))).file;
+    }
+    signal.throwIfAborted();
+    onFound?.(file);
+    const taken = await keyringApp(`import-export`, { store, since: opened.since });
+    const result = taken.refused === undefined ? { saved: taken.saved ?? 0, updated: taken.updated ?? 0, unchanged: taken.unchanged ?? 0, skipped: taken.skipped ?? 0 } : undefined;
+    return { file: taken.file, deleted: taken.deleted, deleteFailed: taken.deleteFailed, refused: taken.refused, result };
+};
+
 const revealValue: PasswordsPort[`reveal`] = (name, version) => keyringApp(`reveal`, version === undefined ? { name } : { name, version });
 
 // Only the fields the app changed go to the keyring, and a value only when one was typed.
@@ -352,6 +400,8 @@ export const tauriPasswordsPort = (): PasswordsPort => {
         importRows: (rows, from) => keyringApp(`import`, { from, rows }),
         firefoxProfiles: readFirefoxProfiles,
         importFirefox: importFirefoxProfile,
+        stores: readStores,
+        bringIn: bringInStore,
         subscribe: (listener) => pollPasswordEvents(listener, { requests: readRequests, titleOf: (name) => titles.get(name) }),
     };
 };

@@ -11,8 +11,11 @@ const {
     sandboxes,
     current,
     removed = 0,
+    bringIn = false,
 } = defineProps<{
     counts: IndexCounts;
+    /** A browser here holds passwords Passwords lacks, and the offer was not hidden: Attention offers to bring them in. */
+    bringIn?: boolean;
     /** Passwords waiting in Recently deleted: an entry of its own once there is one. */
     removed?: number;
     /** Every sandbox that has access to at least one password, by its label. */
@@ -60,6 +63,7 @@ const groups = computed((): NavGroup<Entry>[] => {
             entry({ kind: `requests` }, t(`app.index.requests`), `bolt`, counts.requests, counts.requests > 0),
             entry({ kind: `weak` }, t(`app.index.weak`), `shield`, counts.weak),
             ...(removed > 0 ? [entry({ kind: `removed` }, t(`app.index.removed`), `trash`, removed)] : []),
+            ...(bringIn ? [entry({ kind: `bring-in` }, t(`app.bringIn.title`), `download`, 0, true)] : []),
         ],
     });
     return result;

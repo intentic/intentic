@@ -1,11 +1,11 @@
 import { titleForOrigin } from "@intentic/sandbox-contract/policy/keyring-origins";
 import type { KeyringOrigin } from "@intentic/sandbox-contract/schemas/keyring";
-import { timeAgo } from "@intentic/extension-ui/format";
+import { formatClock, formatWhen, timeAgo } from "@intentic/extension-ui/format";
 import { t } from "../i18n.js";
-import type { AccessLevel, ActivityLine, FixProgress, PasswordCategory, PasswordItem, VaultPlatform } from "./port.js";
+import type { AccessLevel, ActivityLine, FixProgress, PasswordCategory, PasswordItem, UnlockWay, VaultPlatform } from "./port.js";
 
-// HOW THE APP SAYS THINGS: a place as a chip, where a password came from, a line of its record as a sentence, and the
-// tile a row leads with. Every word comes from the catalog (locales/*.json under `app`), so these are the one place a
+// HOW THE APP SAYS THINGS: a place as a chip, where a password came from, a line of its record as a sentence, the
+// tile a row leads with, and what Lock costs and when an unlock ends. Every word comes from the catalog (locales/*.json under `app`), so these are the one place a
 // fact of the port becomes a phrase.
 
 /**
@@ -128,3 +128,23 @@ export const fixProgressLine = (progress: FixProgress): string =>
 /** A fix's progress as a bar's width, 0 to 100; undefined where no total is known. */
 export const fixProgressPercent = (progress: FixProgress | undefined): number | undefined =>
     progress === undefined || progress.total <= 0 ? undefined : Math.min(100, (100 * progress.received) / progress.total);
+
+/** "The next unlock asks for Windows Hello.": what Lock costs, in the way this vault unlocks. */
+export const nextUnlockLine = (unlock: readonly UnlockWay[], platform: VaultPlatform | undefined): string => {
+    if (unlock.includes(`hello`)) {
+        return t(`app.lock.nextHello`);
+    }
+    return unlock.includes(`polkit`) || platform === `linux` ? t(`app.lock.nextPolkit`) : t(`app.lock.nextPassphrase`);
+};
+
+// Past a year ahead is "until I lock it": no time is worth saying.
+const FOREVER_MS = 365 * 86_400_000;
+const TODAY_MS = 12 * 3_600_000;
+
+/** The lock chip: "Unlocked · locks 15:45", "… locks Tue 15:45", or just "Unlocked" when it stays so until Lock. */
+export const lockChipLine = (unlockedUntil: number | undefined, now: number): string => {
+    if (unlockedUntil === undefined || unlockedUntil - now > FOREVER_MS) {
+        return t(`app.lock.unlocked`);
+    }
+    return t(`app.lock.unlockedUntil`, { time: unlockedUntil - now < TODAY_MS ? formatClock(unlockedUntil) : formatWhen(unlockedUntil, now) });
+};

@@ -2,7 +2,7 @@ import { entriesFor, entryNameFor, titleForOrigin } from "@intentic/sandbox-cont
 import type { KeyringOrigin } from "@intentic/sandbox-contract/schemas/keyring";
 import { type Answer, NOT_SET_UP, refuse, type VaultAccess } from "./access.js";
 import type { Captures } from "./capture.js";
-import { candidateOf, DEFAULT_SETTINGS, entryInfoOf, liveEntries, settingsOf, titleOf, usedEntry, withEntry } from "./entries.js";
+import { candidateOf, entryInfoOf, liveEntries, settingsOf, titleOf, usedEntry, withDefaults, withEntry } from "./entries.js";
 import { typingDecision, type TypeTarget } from "../policy.js";
 import type { EntryInfo } from "../protocol.js";
 import type { Place, Seen } from "../typing/typist.js";
@@ -52,7 +52,7 @@ export class Fills {
             return refuse(first.code, first.reason);
         }
         const reasons = first.verdict === "ask" ? ` Note: ${first.reasons.join(" and ")}.` : "";
-        const opened = await this.vault.open(file, { title: `Fill ${titleOf(shown)} into ${seen.focus.program}?`, message: `Passwords types ${titleOf(shown)} into ${seen.focus.program}.${reasons}`, person: true });
+        const opened = await this.vault.open(file, { title: `Fill ${titleOf(shown)} into ${seen.focus.program}?`, message: `Passwords types ${titleOf(shown)} into ${seen.focus.program}.${reasons}`, person: true, again: first.verdict === "ask" ? undefined : shown.name });
         if ("ok" in opened) {
             return opened;
         }
@@ -64,8 +64,8 @@ export class Fills {
         if (!value.ok) {
             return value;
         }
-        const typed = await this.vault.typeInto(PLACE, seen, value.value, true);
-        await this.vault.record({ op: "fill", outcome: typed.ok ? "granted" : "refused", secret: entry.name, program: seen.focus.program, asked: true, how: opened.how });
+        const typed = await this.vault.typeInto(PLACE, seen, value.value, opened.asked);
+        await this.vault.record({ op: "fill", outcome: typed.ok ? "granted" : "refused", secret: entry.name, program: seen.focus.program, asked: opened.asked, how: opened.how });
         if (!typed.ok) {
             return typed;
         }
@@ -79,7 +79,7 @@ export class Fills {
             return refuse("unavailable", "Nothing is saved for this program, and this computer cannot show Passwords' own box to type it once.");
         }
         const held = this.vault.held();
-        const remember = (held === undefined ? (this.vault.file()?.open.settings ?? DEFAULT_SETTINGS) : settingsOf(held.doc)).remember.apps;
+        const remember = (held === undefined ? withDefaults(this.vault.file()?.open.settings) : settingsOf(held.doc)).remember.apps;
         const place = titleForOrigin(program);
         const answer = await box({ title: `Save a password for ${place}`, message: `Type the password for ${place} once. Passwords types it there for you.`, remember });
         if (answer.kind === "cancelled") {

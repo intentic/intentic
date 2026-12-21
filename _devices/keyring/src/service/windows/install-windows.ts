@@ -10,6 +10,7 @@ import { sweepWindowsLeftovers } from "./leftovers-windows.js";
 import { windowsServicePaths } from "./paths-windows.js";
 import { currentSid } from "./sid-windows.js";
 import { REGISTER_TASK_SCRIPT, STOP_TASK_SCRIPT, taskInput, UNREGISTER_TASK_SCRIPT } from "./task-windows.js";
+import { STANDING_FILE } from "../standing.js";
 
 // `intentic-keyring service install|uninstall`, run elevated (intentic-machine's `keyring setup` asks Windows for the
 // one UAC yes). Install puts the service's own copy of the keyring where only an administrator can replace it, moves the
@@ -107,6 +108,8 @@ export const uninstallService = async (
             restored.push(name);
         }
     }
+    // An unlock kept across restarts opens only for the service's account: nothing to carry, and nothing to leave.
+    await rm(join(paths.vaultDir, STANDING_FILE), { force: true });
     await rm(paths.marker, { force: true });
     await rm(paths.door, { force: true });
     return { sid, restored, ...(await sweepWindowsLeftovers(runner, paths, sid)) };

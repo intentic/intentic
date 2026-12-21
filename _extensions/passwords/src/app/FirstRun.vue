@@ -2,11 +2,12 @@
 <script setup lang="ts">
 import { Button, CopyButton, Icon, messageOr, Notice, Checkbox } from "@intentic/extension-ui";
 import { REMEMBER_NOTHING } from "@intentic/sandbox-contract/policy/keyring-origins";
-import { computed, ref, shallowRef } from "vue";
+import { computed, ref, shallowRef, watch } from "vue";
 import { t } from "../i18n.js";
 import ImportPanel from "./ImportPanel.vue";
 import PassphraseForm from "./PassphraseForm.vue";
-import type { PasswordsPort, SourceStatus, VaultStatus } from "./port.js";
+import type { PasswordsPort, PasswordStore, SourceStatus, VaultStatus } from "./port.js";
+import { browserLines, foundLine } from "./browsers/stores.js";
 import { inWindowsWords } from "./words.js";
 
 const { port, status } = defineProps<{ port: PasswordsPort; status: Extract<VaultStatus, { kind: `not-set-up` }> | undefined }>();
@@ -112,6 +113,17 @@ const notNow = (): Promise<void> =>
         await port.updateSettings({ remember: REMEMBER_NOTHING });
         step.value = `import`;
     });
+
+/* 3. BRINGING THEM ALONG: the step leads with what was found here, "Found 89 passwords in Brave", each browser a press
+   away (ImportPanel's BringIn); with nothing found, the file picker. */
+const stores = shallowRef<readonly PasswordStore[] | undefined>(undefined);
+const found = computed(() => foundLine(stores.value ?? []));
+watch(step, async (next) => {
+    if (next === `import` && stores.value === undefined) {
+        // allow(silent-catch): no browser counted leaves the import as it was: Firefox and the file picker
+        stores.value = (await port.stores?.().catch(() => [])) ?? [];
+    }
+});
 </script>
 
 <template>
@@ -168,11 +180,12 @@ const notNow = (): Promise<void> =>
                     <li v-for="source in sources" :key="source.source" class="flex flex-col gap-0.5 px-4 py-3" :class="source.available ? `` : `opacity-60`">
                         <div class="flex items-baseline gap-3">
                             <span class="min-w-0 flex-1 text-sm font-medium text-content">
-                                {{ t(`app.settings.sources.${source.source}`) }}<span v-if="source.detail" class="ml-2 text-xs font-normal text-muted">{{ source.detail }}</span>
+                                {{ t(`app.settings.sources.${source.source}`) }}<span v-if="source.detail && browserLines(source).length === 0" class="ml-2 text-xs font-normal text-muted">{{ source.detail }}</span>
                             </span>
                             <span class="shrink-0 whitespace-nowrap text-xs" :class="statusOf(source).tone">{{ statusOf(source).label }}</span>
                         </div>
                         <p class="text-xs text-muted">{{ t(`app.settings.sourceHelp.${source.source}`) }}</p>
+                        <p v-for="line in browserLines(source)" :key="line.text" class="text-xs" :class="line.tone">{{ line.text }}</p>
                         <p v-if="!source.available && source.why" class="text-xs text-warning">{{ source.why }}</p>
                     </li>
                 </ul>
@@ -184,10 +197,10 @@ const notNow = (): Promise<void> =>
             </section>
 
             <section v-else class="flex flex-col gap-4">
-                <h2 class="text-lg font-semibold text-content">{{ t(`app.first.importTitle`) }}</h2>
+                <h2 class="text-lg font-semibold text-content">{{ found ?? t(`app.first.importTitle`) }}</h2>
                 <Notice v-for="source in pending" :key="source.source" tone="info" size="sm">{{ t(`app.settings.sources.${source.source}`) }}: {{ source.pending }}</Notice>
-                <p class="text-sm text-muted">{{ t(`app.first.importHelp`) }}</p>
-                <ImportPanel :port="port" />
+                <p class="text-sm text-muted">{{ found ? t(`app.first.importFoundHelp`) : t(`app.first.importHelp`) }}</p>
+                <ImportPanel v-if="stores" :port="port" :stores="stores" />
                 <Button tier="accent" class="self-end" :label="t(`app.first.finish`)" @click="emit(`done`)" />
             </section>
         </div>

@@ -67,6 +67,11 @@ export class ServiceKey {
         return true;
     }
 
+    /** The service's own secret, for what else only the service's user may open (standing.ts secretSeal). */
+    async secret(): Promise<Buffer> {
+        return Buffer.from((await this.#load()).secret, "base64url");
+    }
+
     /** `vault` with the service's wrap among its wraps, whatever the core last wrote. */
     async merged(vault: VaultFile): Promise<VaultFile> {
         const wrap = (await this.#load()).wrap;

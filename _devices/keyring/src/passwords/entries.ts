@@ -6,9 +6,36 @@ import type { StoredEntry, VaultDocument } from "../vault.js";
 // AN ENTRY AS EACH READER SEES IT: the open part's line (names and rules, never a value), what origin matching compares
 // (keyring-origins.ts), and the few changes every op makes the same way. Pure.
 
-export const DEFAULT_SETTINGS: KeyringSettings = { remember: REMEMBER_NOTHING, neverSave: [], autoLockMinutes: 60, lockOnSleep: true };
+// Convenience first (2026-12-21): an unlock lasts 30 days across restarts until the person locks, and a password just
+// shown, copied or filled goes again for 10 minutes without asking.
+const DEFAULT_KEEP_UNLOCKED_DAYS = 30;
+const DEFAULT_ASK_AGAIN_MINUTES = 10;
 
-export const settingsOf = (doc: VaultDocument): KeyringSettings => doc.settings ?? DEFAULT_SETTINGS;
+export const DEFAULT_SETTINGS: KeyringSettings = {
+    remember: REMEMBER_NOTHING,
+    neverSave: [],
+    autoLockMinutes: 60,
+    lockOnSleep: true,
+    keepUnlockedDays: DEFAULT_KEEP_UNLOCKED_DAYS,
+    askAgainMinutes: DEFAULT_ASK_AGAIN_MINUTES,
+};
+
+/** `settings` with every field a vault from before lacks filled in from the defaults. Pure. */
+export const withDefaults = (settings: KeyringSettings | undefined): KeyringSettings =>
+    settings === undefined
+        ? DEFAULT_SETTINGS
+        : { ...settings, keepUnlockedDays: settings.keepUnlockedDays ?? DEFAULT_KEEP_UNLOCKED_DAYS, askAgainMinutes: settings.askAgainMinutes ?? DEFAULT_ASK_AGAIN_MINUTES };
+
+export const settingsOf = (doc: VaultDocument): KeyringSettings => withDefaults(doc.settings);
+
+const DAY_MS = 86_400_000;
+const MINUTE = 60_000;
+
+/** How long an unlock is kept across restarts under `settings`, in ms: 0 where the person chose to lock after minutes. */
+export const keptUnlockMs = (settings: KeyringSettings): number => (settings.keepUnlockedDays ?? DEFAULT_KEEP_UNLOCKED_DAYS) * DAY_MS;
+
+/** How long a yes to one password stands for that password again, in ms. */
+export const askAgainMs = (settings: KeyringSettings): number => (settings.askAgainMinutes ?? DEFAULT_ASK_AGAIN_MINUTES) * MINUTE;
 
 export const liveEntries = (doc: VaultDocument): StoredEntry[] => Object.values(doc.entries).filter((entry) => entry.deleted !== true);
 

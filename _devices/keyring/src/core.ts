@@ -17,7 +17,8 @@ import { Askpass } from "./askpass/answer.js";
 import type { AuditRecord } from "./audit.js";
 import { Captures, seenIn } from "./passwords/capture.js";
 import type { ConsentAnswer, VaultOpener } from "./consent/consent.js";
-import { DEFAULT_SETTINGS, entryInfoOf, healthOf, liveEntries, usedEntry, withEntry } from "./passwords/entries.js";
+import { DEFAULT_SETTINGS, entryInfoOf, healthOf, keptUnlockMs, liveEntries, settingsOf, usedEntry, withDefaults, withEntry } from "./passwords/entries.js";
+import { KeptUnlock, unlockWords } from "./passwords/kept.js";
 import { Fills } from "./passwords/fills.js";
 import { type KeysFile, pinOf, samePin } from "./keys.js";
 import { Needs } from "./passwords/needs.js";
@@ -31,7 +32,6 @@ import {
     applyPatch,
     hostOf,
     isUnlocked,
-    MINUTE_MS,
     modeNeedsPerson,
     NonceBook,
     releaseTargetOf,
@@ -120,6 +120,7 @@ const fromConsent = (answer: Extract<ConsentAnswer, { ok: false }>): Refusal => 
 
 // How long a fresh unlock lasts after setup: long enough to add the first entries without asking again.
 const SETUP_UNLOCK_MINUTES = 15;
+
 // After a person answers a prompt, the window they were in takes a moment to get the keyboard back.
 const FOCUS_SETTLE_MS = 400;
 
@@ -182,6 +183,8 @@ export class Keyring {
     readonly #nonces = new NonceBook();
     readonly #lock = serialLock();
     #loaded = false;
+    // The unlock kept across restarts, and the yeses that stand for a password again (passwords/kept.ts).
+    readonly #kept: KeptUnlock;
     // The Passwords app's ops, each in a file of its own, reaching the vault through #access alone.
     readonly #access: VaultAccess;
     readonly #captures: Captures;
@@ -219,6 +222,17 @@ export class Keyring {
         this.#sync = new Sync(this.#access);
         this.#pins = new SandboxPins(this.#access);
         this.#unlocking = new Unlocking({ ...this.#access, rewrap: async (wraps) => await this.#rewrap(wraps) });
+        this.#kept = new KeptUnlock({
+            deps,
+            file: () => this.#file,
+            unlocked: () => this.#unlocked,
+            unlock: (unlocked) => {
+                this.#unlocked = unlocked;
+            },
+            record: async (record) => await this.#record(record),
+            // allow(silent-catch): what waits is taken in at the next unlock if it cannot be now, as before
+            takeIn: (opened) => void this.#lock(async () => await this.#takeInPending(opened)).catch(() => undefined),
+        });
     }
 
     // ---- files and the vault's state ----
@@ -229,6 +243,7 @@ export class Keyring {
             this.#keys = await this.deps.keys.read();
             this.#loaded = true;
         }
+        await this.#kept.resumeOnce();
         return this.#keys;
     }
 
@@ -242,6 +257,7 @@ export class Keyring {
     #forget(): void {
         this.#unlocked?.key.fill(0);
         this.#unlocked = undefined;
+        this.#kept.forgetYeses();
         this.#askpass.forget();
         this.deps.backends.forget();
     }
@@ -261,6 +277,20 @@ export class Keyring {
         if (held !== undefined && !request.person) {
             return { doc: held.doc, key: held.key, asked: false, how: undefined };
         }
+        // The person said yes to this same password a moment ago: it goes again unasked, for as long as they chose.
+        const again = request.again;
+        if (held !== undefined && again !== undefined && this.#kept.saidYesLately(again, settingsOf(held.doc))) {
+            return { doc: held.doc, key: held.key, asked: false, how: "again" };
+        }
+        const opened = await this.#openAsking(file, request, slot);
+        if (again !== undefined && !("ok" in opened)) {
+            this.#kept.saidYes(again);
+        }
+        return opened;
+    }
+
+    async #openAsking(file: VaultFile, request: OpenRequest, slot?: HelloSlot): Promise<Opened | Refusal> {
+        const held = this.#held();
         const picked = await this.#choose(request);
         if (!picked.ok) {
             return picked;
@@ -442,7 +472,9 @@ export class Keyring {
             case "unlock":
                 return await this.#lock(async () => await this.unlock(request.minutes));
             case "lock":
+                // The person's own Lock: the unlock kept across restarts goes with it, so the next one asks.
                 this.#forget();
+                await this.#kept.forgetKept();
                 await this.#record({ op: "lock", outcome: "done" });
                 return { ok: true };
             case "list":
@@ -490,7 +522,7 @@ export class Keyring {
                 return phones === undefined ? { ok: true, settings: this.#appOps.settings() } : { ok: true, settings: this.#appOps.settings(), phones };
             }
             case "set-settings":
-                return await this.#lock(async () => await this.#appOps.setSettings(request.patch));
+                return await this.#lock(async () => await this.#kept.retimeAfter(this.#appOps.settings(), await this.#appOps.setSettings(request.patch)));
             case "activity":
                 return await this.#appOps.activity(request.name, request.limit);
             case "fill-window":
@@ -621,8 +653,9 @@ export class Keyring {
             }
         }
         this.#file = { v: 1, wraps, sealed: sealDocument(key, doc), open: emptyOpenPart() };
-        this.#unlocked = { key, doc, until: this.deps.now() + SETUP_UNLOCK_MINUTES * MINUTE_MS };
+        this.#unlocked = { key, doc, until: this.#kept.until(DEFAULT_SETTINGS, SETUP_UNLOCK_MINUTES) };
         await this.#commit({ doc, key });
+        await this.#kept.keep(DEFAULT_SETTINGS);
         await this.#record({ op: "setup", outcome: "done", how });
         return { ok: true };
     }
@@ -638,14 +671,17 @@ export class Keyring {
         const saving = captured === 0 ? "" : ` And save ${String(captured)} new ${captured === 1 ? "password" : "passwords"}.`;
         const slot: HelloSlot = {};
         const title = "Unlock the Intentic keyring";
-        const opened = await this.#open(file, { title, message: `For ${String(minutes)} minutes, entries shared "while you're here" go to their sandboxes without asking.${waiting}${saving}`, person: true }, slot);
+        const length = unlockWords(keptUnlockMs(withDefaults(file.open.settings)), minutes);
+        const opened = await this.#open(file, { title, message: `${length} entries shared "while you're here" go to their sandboxes without asking.${waiting}${saving}`, person: true }, slot);
         if ("ok" in opened) {
             slot.hello?.enrolment.signature.fill(0);
             await this.#record({ op: "unlock", outcome: "refused", code: opened.code });
             return opened;
         }
-        const until = this.deps.now() + minutes * MINUTE_MS;
+        const settings = settingsOf(opened.doc);
+        const until = this.#kept.until(settings, minutes);
         this.#unlocked = { key: opened.key, doc: opened.doc, until };
+        await this.#kept.keep(settings);
         await this.#unlocking.rewrapHello(slot, opened.key);
         await this.#takeInPending(opened);
         await this.#record({ op: "unlock", outcome: "done", how: opened.how });

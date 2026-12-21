@@ -5,6 +5,7 @@ import type { Consent } from "../consent/consent.js";
 import type { Dpapi } from "../dpapi.js";
 import type { KeysFile } from "../keys.js";
 import type { KeyringOp, KeyringResponse, Refusal } from "../protocol.js";
+import type { StandingUnlock } from "../service/standing.js";
 import type { Place, Seen, Typist } from "../typing/typist.js";
 import type { OpenPart, ScryptCost, StoredEntry, VaultDocument, VaultFile } from "../vault.js";
 
@@ -41,6 +42,8 @@ export interface KeyringDeps {
     readonly scrypt?: ScryptCost;
     // How long an agent's need waits for the person before it is kept under Requests. Default: as long as a grant lives.
     readonly needWaitMs?: number;
+    // Where an unlock is kept across restarts of the service (standing.ts). Absent: every restart locks.
+    readonly standing?: StandingUnlock | undefined;
 }
 
 export type Answer<K extends KeyringOp> = Promise<KeyringResponse<K>>;
@@ -68,6 +71,9 @@ export interface OpenRequest {
     readonly person: boolean;
     // Answers to choose among (consent.ts ChoicePrompt), first the default.
     readonly choices?: readonly { readonly id: string; readonly label: string }[];
+    // The entry a person's own show, copy or fill is for: a yes to it in the last `askAgainMinutes` stands for this one
+    // too, while unlocked (core.ts #open). Never set for a sandbox's request, an earlier value or a change.
+    readonly again?: string | undefined;
 }
 
 // What arrived while locked and is written with the open part, when a commit changes it.

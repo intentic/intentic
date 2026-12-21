@@ -2,7 +2,7 @@ import { entriesFor, originKey, rulesServe } from "@intentic/sandbox-contract/po
 import type { KeyringOrigin } from "@intentic/sandbox-contract/schemas/keyring";
 import { z } from "zod";
 import { type Answer, NOT_SET_UP, refuse, type VaultAccess } from "./access.js";
-import { candidateOf, DEFAULT_SETTINGS, entryInfoOf, liveEntries, placeWords, settingsOf, titleOf, usedEntry, withEntry } from "./entries.js";
+import { candidateOf, entryInfoOf, keptUnlockMs, liveEntries, placeWords, settingsOf, titleOf, usedEntry, withDefaults, withEntry } from "./entries.js";
 import { type ActivityItem, type EntryInfo, type KeyringResponse, type KeyringSettings, type KeyringSettingsPatch, KeyringSettingsSchema } from "../protocol.js";
 import { HISTORY_MAX, type StoredEntry } from "../vault.js";
 
@@ -30,23 +30,41 @@ const patchedSettings = (current: KeyringSettings, patch: KeyringSettingsPatch):
         autoLockMinutes: patch.autoLockMinutes ?? current.autoLockMinutes,
         lockOnSleep: patch.lockOnSleep ?? current.lockOnSleep,
     };
+    const keepUnlockedDays = patch.keepUnlockedDays ?? current.keepUnlockedDays;
+    if (keepUnlockedDays !== undefined) {
+        next.keepUnlockedDays = keepUnlockedDays;
+    }
+    const askAgainMinutes = patch.askAgainMinutes ?? current.askAgainMinutes;
+    if (askAgainMinutes !== undefined) {
+        next.askAgainMinutes = askAgainMinutes;
+    }
     if (current.rememberAskedAt !== undefined) {
         next.rememberAskedAt = current.rememberAskedAt;
     }
     return next;
 };
 
+// An unlock kept across restarts, in words: "for 30 days", "until you lock it".
+const keptWords = (days: number): string => (days >= 3650 ? "until you lock it" : `for ${String(days)} ${days === 1 ? "day" : "days"}`);
+
 /**
- * What a change of settings lets in that it did not before, in words for the prompt: a remember switch turned on, or a
- * place taken off the never-save list. Turning a switch off or adding a place lets nothing in, so it asks nobody. Pure.
+ * What a change of settings lets in that it did not before, in words for the prompt: a remember switch turned on, a
+ * place taken off the never-save list, an unlock kept longer, or a yes standing longer for the password it was for.
+ * Turning a switch off, adding a place or shortening a time lets nothing in, so it asks nobody. Pure.
  */
 const settingsWidening = (current: KeyringSettings, next: KeyringSettings): string[] => {
-    const switched = REMEMBER_SOURCES.filter((source) => next.remember[source] && !current.remember[source]);
-    const kept = new Set(next.neverSave.map(originKey));
-    const freed = current.neverSave.filter((origin) => !kept.has(originKey(origin)));
+    const before = withDefaults(current);
+    const after = withDefaults(next);
+    const switched = REMEMBER_SOURCES.filter((source) => after.remember[source] && !before.remember[source]);
+    const kept = new Set(after.neverSave.map(originKey));
+    const freed = before.neverSave.filter((origin) => !kept.has(originKey(origin)));
+    const keptLonger = keptUnlockMs(after) > keptUnlockMs(before);
+    const againLonger = (after.askAgainMinutes ?? 0) > (before.askAgainMinutes ?? 0);
     return [
         ...(switched.length === 0 ? [] : [`remembers the passwords you type in: ${switched.join(", ")}`]),
         ...(freed.length === 0 ? [] : [`saves again for ${freed.map(placeWords).join(", ")}`]),
+        ...(keptLonger ? [`stays unlocked ${keptWords(after.keepUnlockedDays ?? 0)}, also after a restart`] : []),
+        ...(againLonger ? [`shows, copies or fills a password again for ${String(after.askAgainMinutes)} minutes after you said yes to it`] : []),
     ];
 };
 
@@ -109,7 +127,9 @@ export class AppOps {
         // Said after "Passwords asks:" in polkit's dialog, so the message says where the value goes, as Copy's does, and
         // not again who asks for what.
         const title = version === undefined ? `Show ${titleOf(shown)}'s password?` : `Show an earlier password for ${titleOf(shown)}?`;
-        const opened = await this.vault.open(file, { title, message: "It shows in the Passwords app on this computer.", person: true });
+        // An earlier value is asked for every time: only the current one stands on an earlier yes (askAgainMinutes).
+        const again = version === undefined ? name : undefined;
+        const opened = await this.vault.open(file, { title, message: "It shows in the Passwords app on this computer.", person: true, again });
         if ("ok" in opened) {
             return opened;
         }
@@ -121,7 +141,7 @@ export class AppOps {
         if (!value.ok) {
             return value;
         }
-        await this.vault.record({ op: "reveal", outcome: "granted", secret: name, asked: true, how: opened.how });
+        await this.vault.record({ op: "reveal", outcome: "granted", secret: name, asked: opened.asked, how: opened.how });
         return withUsername({ ok: true, value: value.value }, entry.rules.username);
     }
 
@@ -136,13 +156,14 @@ export class AppOps {
             return refuse("unavailable", "Passwords cannot reach this computer's clipboard.");
         }
         let value: string;
+        let asked = false;
         if (field === "username") {
             if (shown.username === undefined) {
                 return refuse("unknown", `${titleOf(shown)} has no user name.`);
             }
             value = shown.username;
         } else {
-            const opened = await this.vault.open(file, { title: `Copy ${titleOf(shown)}'s password?`, message: `It goes on the clipboard for ${String(clearAfterSeconds)} seconds.`, person: true });
+            const opened = await this.vault.open(file, { title: `Copy ${titleOf(shown)}'s password?`, message: `It goes on the clipboard for ${String(clearAfterSeconds)} seconds.`, person: true, again: name });
             if ("ok" in opened) {
                 return opened;
             }
@@ -152,6 +173,7 @@ export class AppOps {
                 return read;
             }
             value = read.value;
+            asked = opened.asked;
         }
         // Taken off again after `clearAfterSeconds` only if it is still what was put there: something the person copied
         // since stays. The clipboard keeps that time (under the service, the session helper does).
@@ -160,7 +182,7 @@ export class AppOps {
             return refuse("unavailable", written.reason);
         }
         const clearsAt = this.vault.deps.now() + clearAfterSeconds * 1000;
-        await this.vault.record({ op: "copy", outcome: "granted", secret: name, target: field, asked: field === "password" });
+        await this.vault.record({ op: "copy", outcome: "granted", secret: name, target: field, asked });
         return { ok: true, clearsAt };
     }
 
@@ -206,7 +228,7 @@ export class AppOps {
 
     settings(): KeyringSettings {
         const held = this.vault.held();
-        return held === undefined ? (this.vault.file()?.open.settings ?? DEFAULT_SETTINGS) : settingsOf(held.doc);
+        return held === undefined ? withDefaults(this.vault.file()?.open.settings) : settingsOf(held.doc);
     }
 
     async setSettings(patch: KeyringSettingsPatch): Answer<"set-settings"> {
@@ -216,7 +238,7 @@ export class AppOps {
         }
         const widening = settingsWidening(this.settings(), patchedSettings(this.settings(), patch));
         const opened = await this.vault.open(file, {
-            title: "Change what Passwords remembers?",
+            title: "Change Passwords' settings?",
             message: widening.length === 0 ? "This change only lets Passwords remember less." : `This change ${widening.join("; ")}.`,
             person: widening.length > 0,
         });
@@ -260,7 +282,7 @@ export class AppOps {
         if (file === undefined || shown === undefined || !rulesServe(candidateOf(shown).rules, origin)) {
             return refuse("unknown", `${name} is not saved for ${placeWords(origin)}.`);
         }
-        const opened = await this.vault.open(file, { title: `Fill ${titleOf(shown)} on ${placeWords(origin)}?`, message: `Your browser asks to fill ${titleOf(shown)}${shown.username === undefined ? "" : ` (${shown.username})`} on ${placeWords(origin)}.`, person: true });
+        const opened = await this.vault.open(file, { title: `Fill ${titleOf(shown)} on ${placeWords(origin)}?`, message: `Your browser asks to fill ${titleOf(shown)}${shown.username === undefined ? "" : ` (${shown.username})`} on ${placeWords(origin)}.`, person: true, again: name });
         if ("ok" in opened) {
             return opened;
         }
@@ -274,7 +296,7 @@ export class AppOps {
             return value;
         }
         await this.vault.commit({ doc: withEntry(opened.doc, usedEntry(entry, this.vault.deps.now())), key: opened.key });
-        await this.vault.record({ op: "fill", outcome: "granted", secret: name, target: placeWords(origin), asked: true, how: opened.how });
+        await this.vault.record({ op: "fill", outcome: "granted", secret: name, target: placeWords(origin), asked: opened.asked, how: opened.how });
         return withUsername({ ok: true, value: value.value }, entry.rules.username);
     }
 }

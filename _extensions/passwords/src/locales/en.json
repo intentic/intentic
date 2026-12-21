@@ -21,7 +21,10 @@
             "unlock": "Unlock",
             "unlocking": "Unlocking…",
             "lockNow": "Lock",
-            "lockedNote": "Names are shown while locked. Showing or copying a password asks you to unlock."
+            "lockedNote": "Names are shown while locked. Showing or copying a password asks you to unlock.",
+            "nextHello": "The next unlock asks for Windows Hello.",
+            "nextPassphrase": "The next unlock asks for your passphrase.",
+            "nextPolkit": "The next unlock asks for your computer's password."
         },
         "reset": {
             "lost": "Forgot your passphrase and lost your recovery key?",
@@ -210,7 +213,6 @@
             "autoLock": "Lock after",
             "minutes": "{count} minute | {count} minutes",
             "hours": "{count} hour | {count} hours",
-            "lockOnSleep": "Lock when this computer sleeps",
             "recovery": "Recovery key (backup)",
             "recoveryHelp": "Your backup for emergencies: it opens your passwords if you forget your passphrase, Windows Hello is reset, or this computer is replaced. It was shown once, when Passwords was turned on.",
             "recoveryHelpNoHello": "Your backup for emergencies: it opens your passwords if you forget your passphrase or this computer is replaced. It was shown once, when Passwords was turned on.",
@@ -233,7 +235,21 @@
             "helloTryUpdate": "Update Passwords to {available} above, then turn Windows Hello on again.",
             "passphraseSet": "Set",
             "passphraseChange": "Change",
-            "passphraseHelp": "Passwords asks you to confirm on this computer first. Your recovery key stays as it is."
+            "passphraseHelp": "Passwords asks you to confirm on this computer first. Your recovery key stays as it is.",
+            "browserSaving": "Saving sign-ins in {browser}",
+            "browserReady": "{browser}: the Intentic extension is ready",
+            "browserPermission": "{browser}: open the Intentic extension and press Turn on saving",
+            "browserOff": "{browser}: turned off in the extension",
+            "browserNotConnected": "{browser}: the Intentic extension hasn't connected yet",
+            "stayUnlocked": "Stay unlocked",
+            "stayUnlockedHelp": "Restarts don't lock it; Lock does.",
+            "days": "{count} day | {count} days",
+            "untilLock": "Until I lock it",
+            "lockAfterChoice": "Lock after…",
+            "askAgain": "Ask again for a password",
+            "askAgainHelp": "After you confirm Show, Copy or Fill for it.",
+            "askEveryTime": "Every time",
+            "askAfter": "After {count} minute | After {count} minutes"
         },
         "import": {
             "pick": "Choose a file",
@@ -287,7 +303,8 @@
             "helloSkipped": "Windows Hello wasn't set up, so Passwords will ask for your passphrase until you turn Hello on in Settings.",
             "passphraseTitle": "Choose a passphrase",
             "passphraseHelp": "You type it to unlock Passwords when Windows Hello can't answer. Next you get a recovery key, the backup for the day you forget it.",
-            "passphraseHelpNoHello": "You type it to unlock Passwords when your computer's own check can't answer. Next you get a recovery key, the backup for the day you forget it."
+            "passphraseHelpNoHello": "You type it to unlock Passwords when your computer's own check can't answer. Next you get a recovery key, the backup for the day you forget it.",
+            "importFoundHelp": "One press per browser. Or skip this and let them be saved as you sign in."
         },
         "fix": {
             "progress": "{percent}% of {total} MB",
@@ -332,6 +349,31 @@
             "emptyAsk": "Empty Recently deleted?",
             "deleteAsk": "Delete {title} for good?",
             "cannotUndo": "This can't be undone. Passwords asks you to confirm on this computer."
+        },
+        "bringIn": {
+            "title": "Bring in your passwords",
+            "hide": "Hide",
+            "profile": "{browser} ({profile})",
+            "button": "Bring in {count} password from {browser} | Bring in {count} passwords from {browser}",
+            "new": "Bring in {count} new password from {browser} | Bring in {count} new passwords from {browser}",
+            "uncounted": "Bring in passwords from {browser}",
+            "allHere": "The {count} password from {browser} is in Passwords | All {count} passwords from {browser} are in Passwords",
+            "again": "Bring in again",
+            "found": "Found {count} password in {browser} | Found {count} passwords in {browser}",
+            "foundTwo": "Found {count} password in {first} and {second} | Found {count} passwords in {first} and {second}",
+            "foundMany": "Found {count} password in {first} and {others} more browsers | Found {count} passwords in {first} and {others} more browsers",
+            "paste": "In {browser}, paste the address you just copied into the address bar:",
+            "pasteThis": "In {browser}, paste this address into the address bar:",
+            "open": "Open {browser} and paste this address into the address bar:",
+            "clickDownload": "Click Download file beside Export passwords, then Save.",
+            "clickMenu": "Choose ⋯ above your passwords, then Export passwords, then Save.",
+            "waiting": "Waiting for the file in {folder}…",
+            "downloads": "Downloads",
+            "importing": "Found {file}. Bringing it in: confirm on this computer.",
+            "deleted": "Deleted {file}.",
+            "deleteFailed": "Couldn't delete {file}: {why}. It holds every password in plain text. Delete it now.",
+            "refused": "Nothing was brought in: {why}",
+            "timeout": "No export from {browser} reached {folder} in 10 minutes. Saved it somewhere else? Choose the file below."
         }
     }
 }

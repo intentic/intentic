@@ -5,7 +5,7 @@ import { loopbackFeatures } from "../loopback-catch.js";
 import { declinedMessage, originPattern, RefusedError, siteOf } from "../policy.js";
 import { kept } from "../scripts/kept.js";
 import { availability, unavailableMessage } from "../scripts/runtime.js";
-import { DECLINE_HOLD_MS, type SandboxKey, store } from "../store.js";
+import { DECLINE_HOLD_MS, passwordsNudgeShowing, type SandboxKey, store } from "../store.js";
 import { downloadsLine } from "./media-downloads.js";
 import { currentGrants } from "./tab-access.js";
 
@@ -17,7 +17,14 @@ import { currentGrants } from "./tab-access.js";
 // for waiting, because the icon itself is ember and an ember badge disappears into it. Waiting covers a question the
 // agent is asking on a page, which may be in its own window behind theirs (asking.ts).
 export const refreshBadge = async (): Promise<void> => {
-    const [requests, offered, paused, questions, scripts] = await Promise.all([store.pending(), store.inbox(), store.paused(), store.asking(), kept.requests()]);
+    const [requests, offered, paused, questions, scripts, nudge] = await Promise.all([
+        store.pending(),
+        store.inbox(),
+        store.paused(),
+        store.asking(),
+        kept.requests(),
+        store.passwordsNudge(),
+    ]);
     // The newest of each is the one named, in this order; the popup lists them all.
     const asking = questions.at(-1);
     const pending = requests.at(-1);
@@ -27,6 +34,8 @@ export const refreshBadge = async (): Promise<void> => {
         pending === undefined ? undefined : `your agent is asking for ${siteOf(pending.origin)}`,
         script === undefined ? undefined : `your agent wants to ${script.kind === "install" ? "install" : "update"} the script “${script.name}”`,
         offered === undefined ? undefined : `a sandbox is offering to connect`,
+        // Last: saving sign-ins waits on no agent (background/passwords/nudge.ts).
+        passwordsNudgeShowing(nudge) === undefined ? undefined : `saving the passwords you type here needs one click`,
     ];
     const first = waiting.find((each) => each !== undefined);
     await chrome.action.setBadgeText({ text: paused ? `❚❚` : first === undefined ? `` : `!` });

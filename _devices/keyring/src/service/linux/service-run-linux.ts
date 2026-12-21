@@ -5,6 +5,7 @@ import { linuxServicePaths } from "./paths-linux.js";
 import { type PolkitSubject, askPolkit, polkitConsent, subjectOf } from "./polkit-linux.js";
 import { remoteChoicePrompt, remotePassphrasePrompt, remoteValuePrompt } from "../remote.js";
 import { ServiceKey } from "../service-key.js";
+import { secretSeal } from "../standing.js";
 import type { ServiceRun } from "../service-run.js";
 import { doorAclArgs } from "./unit-linux.js";
 
@@ -50,6 +51,7 @@ export const linuxServiceRun = (uid: string, runner: Runner): ServiceRun => {
             return true;
         },
         beforeWrite: async (file) => await serviceKey.merged(file),
+        standingSeal: secretSeal(async () => await serviceKey.secret()),
         afterSetup: async (vaultKey, link) => {
             await serviceKey.adopt(vaultKey);
             // A helper let in before setup proved nothing (`unset`), so no process is known for polkit to ask about, and

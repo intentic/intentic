@@ -1,7 +1,7 @@
 import type { InvokeArgs } from "@tauri-apps/api/core";
 import { sleep } from "@intentic/base/async";
 import type { KeyringPendingNeed, KeyringRemember, KeyringState } from "@intentic/sandbox-contract/schemas/keyring";
-import type { KeyringActivityLine, KeyringAppOp, KeyringAppOps, KeyringEntry, KeyringSettings, KeyringSourceStatus, KeyringStatus } from "../src/passwords/keyringCommands";
+import type { KeyringActivityLine, KeyringAppOp, KeyringAppOps, KeyringEntry, KeyringSettings, KeyringSourceStatus, KeyringStatus, KeyringStore } from "../src/passwords/keyringCommands";
 
 // The keyring's half of the app stood in for on a dev server (devDesktop.ts), kept apart from the rest of it.
 
@@ -13,7 +13,9 @@ import type { KeyringActivityLine, KeyringAppOp, KeyringAppOps, KeyringEntry, Ke
 
    `?passwords=not-set-up` opens on the first run, `?passwords=locked` on a locked vault, `?passwords=old` on an agent
    too old to have Passwords, `?passwords=old-keyring` on a vault awaiting its separate update: the dev page's own query,
-   read once. `&passwords-os=linux` makes it a Linux computer's: no Windows Hello, polkit's check, Linux words. */
+   read once. `&passwords-os=linux` makes it a Linux computer's: no Windows Hello, polkit's check, Linux words.
+   `&passwords-export=undeleted` has a browser's export taken in but left in Downloads, as a file another program holds
+   open would be, and `&passwords-settings=old` a keyring from before staying unlocked for days. */
 const SHOP_URL = `https://shop-574ea8038415.intentic.app`;
 const DEV_URL = `https://intentic-dev-2c8eb2c5b3a5.intentic.app`;
 const MIN = 60_000;
@@ -28,7 +30,9 @@ let outdated = devMode === `old-keyring`;
 // `?passwords=no-passphrase` shows a vault set up before the passphrase was asked for at setup.
 let passphrase = devMode !== `no-passphrase`;
 let remember: KeyringRemember = { browser: true, terminal: true, apps: false, phone: false, sandbox: false };
-let settings: KeyringSettings = { remember, rememberAskedAt: NOW - 86_400_000, neverSave: [{ kind: `site`, host: `bank.example.com` }], autoLockMinutes: 15, lockOnSleep: true };
+const oldSettings = devQuery.get(`passwords-settings`) === `old`;
+const STAYING = oldSettings ? {} : { keepUnlockedDays: 30, askAgainMinutes: 10 };
+let settings: KeyringSettings = { remember, rememberAskedAt: NOW - 86_400_000, neverSave: [{ kind: `site`, host: `bank.example.com` }], autoLockMinutes: 15, lockOnSleep: true, ...STAYING };
 
 interface Sample {
     readonly name: string;
@@ -124,7 +128,18 @@ const activity: KeyringActivityLine[] = [
     { at: NOW - 4 * 86_400_000, op: `release`, outcome: `refused`, secret: `GITHUB_COM`, sandbox: DEV_URL, asked: true },
 ];
 const SOURCES = (): KeyringSourceStatus[] => [
-    { source: `browser`, on: remember.browser, ready: true, available: true, detail: `Brave` },
+    // Brave's extension saving, Edge's waiting on its permission, Chrome's never heard from.
+    {
+        source: `browser`,
+        on: remember.browser,
+        ready: true,
+        available: true,
+        detail: `Brave, Chrome, Edge`,
+        browsers: [
+            { name: `Brave`, extension: `capturing`, version: `1.380.0`, seenAt: NOW - 5 * MIN },
+            { name: `Edge`, extension: `needs-permission`, version: `1.380.0`, seenAt: NOW - 2 * 86_400_000 },
+        ],
+    },
     { source: `terminal`, on: remember.terminal, ready: remember.terminal, available: true, asks: `Windows asks once` },
     { source: `apps`, on: remember.apps, ready: true, available: true },
     { source: `phone`, on: remember.phone, ready: false, available: false, why: `No phone is paired yet.` },
@@ -149,7 +164,8 @@ const statusLine = (): string => {
         masterPassword: passphrase,
     };
     if (!locked) {
-        state.unlockedUntil = Date.now() + settings.autoLockMinutes * MIN;
+        const days = settings.keepUnlockedDays ?? 0;
+        state.unlockedUntil = Date.now() + (days > 0 ? days * 1440 : settings.autoLockMinutes) * MIN;
     }
     const support = onLinux ? { canSetUp: true, hello: false, platform: `linux` as const } : { canSetUp: true, hello: true, platform: `windows` as const };
     const status: KeyringStatus = setUp
@@ -192,6 +208,29 @@ const VERSIONS = [
 
 const FIREFOX_PROFILE = { name: `default-release`, path: `C:\\Users\\Ada\\AppData\\Roaming\\Mozilla\\Firefox\\Profiles\\x8k2.default-release`, default: true, install: `firefox`, logins: 37, primaryPassword: true } as const;
 
+/* Browsers here holding saved passwords: Brave's 89 and a work profile of Edge's, none of them in the vault until
+   brought in, and the Firefox profile above. A browser's export "arrives" in Downloads a few seconds after its window
+   opens, standing in for the person pasting the page's address and clicking its export. */
+const DOWNLOADS = `C:\\Users\\Ada\\Downloads`;
+const EXPORT_ARRIVES_MS = 6000;
+const undeleted = devQuery.get(`passwords-export`) === `undeleted`;
+let stores: KeyringStore[] = [
+    { kind: `chromium`, id: `Brave/Default`, browser: `Brave`, profile: `Ada`, default: true, logins: 89, missing: 89, exportPage: `brave://password-manager/settings`, exportSteps: `download-file` },
+    { kind: `chromium`, id: `Edge/Profile 1`, browser: `Edge`, profile: `Work`, default: false, logins: 12, missing: 12, exportPage: `edge://wallet/passwords`, exportSteps: `menu` },
+    { kind: `firefox`, id: FIREFOX_PROFILE.path, browser: `Firefox`, profile: FIREFOX_PROFILE.name, default: true, logins: FIREFOX_PROFILE.logins, primaryPassword: true },
+];
+const exportOf = (store: string): string => `${DOWNLOADS}\\${store.split(`/`)[0] ?? `Browser`} Passwords.csv`;
+const findExport = ({ store, since, waitSeconds = 0 }: KeyringAppOps[`find-export`][`in`]): Promise<string> => {
+    const arrives = since + EXPORT_ARRIVES_MS;
+    return sleep(Math.min(waitSeconds * 1000, Math.max(0, arrives - Date.now()))).then(() => (Date.now() >= arrives ? ok({ file: exportOf(store) }) : ok()));
+};
+const importExport = ({ store }: KeyringAppOps[`import-export`][`in`]): string | undefined => {
+    const logins = stores.find((known) => known.id === store)?.logins ?? 0;
+    stores = stores.map((known) => (known.id === store ? { ...known, missing: 0 } : known));
+    const kept = undeleted ? { deleted: false, deleteFailed: `EBUSY: resource busy or locked` } : { deleted: true };
+    return ok({ file: exportOf(store), ...kept, saved: Math.max(0, logins - 9), updated: 2, unchanged: 0, skipped: 7 });
+};
+
 /** Each `keyring app <op>` as the stand-in answers it: one function per op, taking that op's own input. */
 type StandInApp = { readonly [Op in KeyringAppOp]: (input: KeyringAppOps[Op][`in`]) => string | Promise<string> };
 
@@ -233,6 +272,10 @@ const APP: StandInApp = {
         primaryPassword === `firefox`
             ? prompted(() => ok({ saved: FIREFOX_PROFILE.logins - 3, updated: 2, unchanged: 0, skipped: 1 }))
             : refuse(`primary-password`, primaryPassword === undefined ? `This Firefox profile is locked with a primary password.` : `That is not this Firefox profile's primary password.`),
+    stores: () => ok({ stores }),
+    "open-export": ({ store }) => ok({ since: Date.now(), opened: true, page: stores.find((known) => known.id === store)?.exportPage ?? ``, folders: [DOWNLOADS] }),
+    "find-export": findExport,
+    "import-export": (input) => prompted(() => importExport(input)),
     sources: () => ok({ sources: SOURCES() }),
     "setup-source": () => prompted(() => undefined),
     "recently-deleted": () => ok({ items: removed }),
@@ -292,7 +335,7 @@ export const keyringVerb = (command: string, args: InvokeArgs | undefined): stri
                 locked = false;
                 passphrase = (argsOf(args).passphrase ?? undefined) !== undefined;
                 remember = { browser: false, terminal: false, apps: false, phone: false, sandbox: false };
-                settings = { remember, neverSave: [], autoLockMinutes: settings.autoLockMinutes, lockOnSleep: settings.lockOnSleep };
+                settings = { remember, neverSave: [], autoLockMinutes: settings.autoLockMinutes, lockOnSleep: settings.lockOnSleep, ...STAYING };
                 return ok({ setUp: true, alreadySetUp: false, recoveryKey: `K7QX-29MF-H3TB-W8NC-5RVD-J4PL` });
             });
         case `keyring_unlock`:

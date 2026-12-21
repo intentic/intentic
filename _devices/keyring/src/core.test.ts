@@ -115,6 +115,8 @@ describe("releases", () => {
         const sandbox = fakeSandbox();
         const h = keyringHarness([sandbox]);
         await withSharedEntry(h, sandbox.url, "while-here");
+        // Locking after minutes, not kept across restarts: the unlock lasts the minutes asked.
+        await h.keyring.handle({ op: "set-settings", patch: { keepUnlockedDays: 0 } });
         await h.keyring.handle({ op: "unlock", minutes: 10 });
         h.person.asked.length = 0;
         expect(await h.keyring.handle({ op: "release", grant: sandbox.grant("VPN_FORTI", { kind: "sandbox", lane: "shell" }).signed })).toMatchObject({ ok: true, asked: false });
@@ -498,4 +500,102 @@ test("a sandbox named with a trailing slash in one place and without it in anoth
     await withSharedEntry(h, `${sandbox.url}/`, "each-use");
     expect(h.keyring.shares(sandbox.url)).toMatchObject({ ok: true, pointers: [{ name: "VPN_FORTI" }] });
     expect(await h.keyring.handle({ op: "release", grant: sandbox.grant("VPN_FORTI", { kind: "sandbox", lane: "shell" }).signed })).toMatchObject({ ok: true });
+});
+
+describe("an unlock kept across restarts", () => {
+    const DAY = 86_400_000;
+
+    test("lasts 30 days by default, survives a restart of the service, and asks nobody after it", async () => {
+        const sandbox = fakeSandbox();
+        const h = keyringHarness([sandbox]);
+        await withSharedEntry(h, sandbox.url, "while-here");
+        const unlocked = await h.keyring.handle({ op: "unlock", minutes: 60 });
+        expect(unlocked).toEqual({ ok: true, unlockedUntil: h.clock.now + 30 * DAY });
+        expect(h.person.asked.at(-1)?.message).toContain("For 30 days, also after a restart,");
+        expect(h.standing.kept?.until).toBe(h.clock.now + 30 * DAY);
+        h.person.asked.length = 0;
+        h.clock.now += 3 * DAY;
+        h.restart();
+        const state = await h.keyring.handle({ op: "state" });
+        expect(state).toMatchObject({ ok: true, state: { locked: false } });
+        expect(await h.keyring.handle({ op: "release", grant: sandbox.grant("VPN_FORTI", { kind: "sandbox", lane: "shell" }, { issuedAt: h.clock.now, expiresAt: h.clock.now + 60_000 }).signed })).toMatchObject({ ok: true, asked: false });
+        expect(h.person.asked).toHaveLength(0);
+        expect(h.audit.some((record) => record.op === "unlock" && record.how === "kept")).toBe(true);
+    });
+
+    test("ends when its time is up, restart or not", async () => {
+        const sandbox = fakeSandbox();
+        const h = keyringHarness([sandbox]);
+        await withSharedEntry(h, sandbox.url, "each-use");
+        await h.keyring.handle({ op: "unlock", minutes: 60 });
+        h.clock.now += 31 * DAY;
+        h.restart();
+        expect(await h.keyring.handle({ op: "state" })).toMatchObject({ ok: true, state: { locked: true } });
+    });
+
+    test("Lock forgets it: after a restart the vault is locked and the next unlock asks", async () => {
+        const sandbox = fakeSandbox();
+        const h = keyringHarness([sandbox]);
+        await withSharedEntry(h, sandbox.url, "each-use");
+        await h.keyring.handle({ op: "unlock", minutes: 60 });
+        await h.keyring.handle({ op: "lock" });
+        expect(h.standing.kept).toBeUndefined();
+        h.restart();
+        expect(await h.keyring.handle({ op: "state" })).toMatchObject({ ok: true, state: { locked: true } });
+    });
+
+    test("locking after minutes keeps nothing across a restart, and shortens the unlock running now", async () => {
+        const sandbox = fakeSandbox();
+        const h = keyringHarness([sandbox]);
+        await withSharedEntry(h, sandbox.url, "each-use");
+        await h.keyring.handle({ op: "unlock", minutes: 60 });
+        h.person.asked.length = 0;
+        const changed = await h.keyring.handle({ op: "set-settings", patch: { keepUnlockedDays: 0, autoLockMinutes: 15 } });
+        expect(changed).toMatchObject({ ok: true, settings: { keepUnlockedDays: 0 } });
+        // Keeping it for less lets nothing in, so nobody was asked.
+        expect(h.person.asked).toHaveLength(0);
+        expect(h.standing.kept).toBeUndefined();
+        expect(await h.keyring.handle({ op: "state" })).toMatchObject({ ok: true, state: { unlockedUntil: h.clock.now + 15 * 60_000 } });
+        h.restart();
+        expect(await h.keyring.handle({ op: "state" })).toMatchObject({ ok: true, state: { locked: true } });
+    });
+
+    test("keeping it longer asks the person, and then runs from now", async () => {
+        const sandbox = fakeSandbox();
+        const h = keyringHarness([sandbox]);
+        await withSharedEntry(h, sandbox.url, "each-use");
+        await h.keyring.handle({ op: "unlock", minutes: 60 });
+        h.person.asked.length = 0;
+        expect(await h.keyring.handle({ op: "set-settings", patch: { keepUnlockedDays: 3650 } })).toMatchObject({ ok: true });
+        expect(h.person.asked.map((asked) => asked.message)).toEqual(["This change stays unlocked until you lock it, also after a restart."]);
+        expect(h.standing.kept?.until).toBe(h.clock.now + 3650 * DAY);
+    });
+
+    test("a change of anything else leaves the unlock as it was", async () => {
+        const sandbox = fakeSandbox();
+        const h = keyringHarness([sandbox]);
+        await withSharedEntry(h, sandbox.url, "each-use");
+        const unlocked = await h.keyring.handle({ op: "unlock", minutes: 60 });
+        h.clock.now += DAY;
+        await h.keyring.handle({ op: "set-settings", patch: { neverSave: [{ kind: "site", host: "bank.example.com" }] } });
+        expect(await h.keyring.handle({ op: "state" })).toMatchObject({ ok: true, state: { unlockedUntil: unlocked.ok && "unlockedUntil" in unlocked ? unlocked.unlockedUntil : 0 } });
+    });
+
+    test("a kept key that does not open this vault is forgotten, and the vault stays locked", async () => {
+        const sandbox = fakeSandbox();
+        const h = keyringHarness([sandbox]);
+        await withSharedEntry(h, sandbox.url, "each-use");
+        await h.keyring.handle({ op: "unlock", minutes: 60 });
+        h.standing.kept = { key: Buffer.alloc(32, 7), until: h.clock.now + DAY };
+        h.restart();
+        expect(await h.keyring.handle({ op: "state" })).toMatchObject({ ok: true, state: { locked: true } });
+        expect(h.standing.kept).toBeUndefined();
+    });
+
+    test("settings from a vault made before the two times existed read as the defaults", async () => {
+        const sandbox = fakeSandbox();
+        const h = keyringHarness([sandbox]);
+        await withSharedEntry(h, sandbox.url, "each-use");
+        expect(await h.keyring.handle({ op: "settings" })).toMatchObject({ ok: true, settings: { keepUnlockedDays: 30, askAgainMinutes: 10 } });
+    });
 });

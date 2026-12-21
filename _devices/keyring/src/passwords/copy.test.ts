@@ -43,6 +43,8 @@ describe("Copy", () => {
         const h = keyringHarness([]);
         await h.keyring.handle({ op: "setup", passphrase: "correct horse battery staple", hello: false });
         await h.keyring.handle({ op: "add", name: "TEST_EXAMPLE", sealed: sealForKeyring(await inboxKey(h), "TEST_EXAMPLE", "ex-value-123"), rules: passwordRules({ programs: [], hosts: ["example.com"] }), replace: false });
+        // Asked every time, so the second ask shows too.
+        await h.keyring.handle({ op: "set-settings", patch: { askAgainMinutes: 0 } });
         h.person.asked.length = 0;
         await h.keyring.handle({ op: "copy", name: "TEST_EXAMPLE", field: "password", clearAfterSeconds: 30 });
         await h.keyring.handle({ op: "reveal", name: "TEST_EXAMPLE" });
@@ -50,6 +52,33 @@ describe("Copy", () => {
             "Copy example.com's password? It goes on the clipboard for 30 seconds.",
             "Show example.com's password? It shows in the Passwords app on this computer.",
         ]);
+    });
+
+    test("a yes to one password stands for that password alone, for askAgainMinutes", async () => {
+        const h = await withEntry();
+        await h.keyring.handle({ op: "add", name: "OTHER", sealed: sealForKeyring(await inboxKey(h), "OTHER", "other-value-1"), rules: passwordRules({ username: "bo" }), replace: false });
+        h.person.asked.length = 0;
+        await h.keyring.handle({ op: "copy", name: "GITHUB", field: "password", clearAfterSeconds: 30 });
+        expect(h.person.asked).toHaveLength(1);
+        expect(await h.keyring.handle({ op: "reveal", name: "GITHUB" })).toMatchObject({ ok: true, value: "gh-value-123" });
+        expect(h.person.asked).toHaveLength(1);
+        expect(h.audit.at(-1)).toMatchObject({ op: "reveal", asked: false, how: "again" });
+        // Another password asks for itself.
+        await h.keyring.handle({ op: "reveal", name: "OTHER" });
+        expect(h.person.asked).toHaveLength(2);
+        // Ten minutes later the first asks again.
+        h.clock.now += 10 * 60_000 + 1;
+        await h.keyring.handle({ op: "reveal", name: "GITHUB" });
+        expect(h.person.asked).toHaveLength(3);
+    });
+
+    test("an earlier value, and anything after Lock, asks again", async () => {
+        const h = await withEntry();
+        await h.keyring.handle({ op: "copy", name: "GITHUB", field: "password", clearAfterSeconds: 30 });
+        h.person.asked.length = 0;
+        await h.keyring.handle({ op: "lock" });
+        await h.keyring.handle({ op: "reveal", name: "GITHUB" });
+        expect(h.person.asked).toHaveLength(1);
     });
 
     test("a no copies nothing", async () => {

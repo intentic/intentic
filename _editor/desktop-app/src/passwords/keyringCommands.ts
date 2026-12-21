@@ -87,7 +87,22 @@ export interface KeyringSettings {
     readonly rememberAskedAt?: number;
     readonly neverSave: readonly KeyringOrigin[];
     readonly autoLockMinutes: number;
+    /** Stored, and enforced nowhere: the app no longer offers it. */
     readonly lockOnSleep: boolean;
+    /**
+     * Days Passwords stays unlocked after an unlock, across restarts, until then or Lock; 0 locks after `autoLockMinutes`.
+     * Absent from a keyring older than 2026-12-21, which the app then offers no choice of.
+     */
+    readonly keepUnlockedDays?: number;
+    /** Minutes one password's confirmed Show, Copy or Fill is not asked about again; 0 asks every time. Absent likewise. */
+    readonly askAgainMinutes?: number;
+}
+/** How the Intentic extension stands in one browser, as it last told Passwords (the browser source's `browsers`). */
+export interface KeyringBrowserExtension {
+    readonly name: string;
+    readonly extension: `capturing` | `needs-permission` | `off`;
+    readonly version?: string;
+    readonly seenAt: number;
 }
 export interface KeyringSourceStatus {
     readonly source: keyof KeyringRemember;
@@ -98,6 +113,32 @@ export interface KeyringSourceStatus {
     readonly detail?: string;
     readonly asks?: string;
     readonly pending?: string;
+    /** The browser source: each browser the extension has spoken from. Absent from an agent older than 2026-12-21. */
+    readonly browsers?: readonly KeyringBrowserExtension[];
+}
+/** A browser profile holding saved passwords, as `keyring app stores` lists it: counts, never a login. */
+export interface KeyringStore {
+    readonly kind: `chromium` | `firefox`;
+    readonly id: string;
+    readonly browser: string;
+    readonly profile: string;
+    readonly default: boolean;
+    readonly logins?: number;
+    readonly missing?: number;
+    readonly exportPage?: string;
+    readonly exportSteps?: `download-file` | `menu`;
+    readonly primaryPassword?: boolean;
+}
+/** A browser's export taken in (`keyring app import-export`): where it was, whether it is gone, and what came of it. */
+export interface KeyringExportImport {
+    readonly file: string;
+    readonly deleted: boolean;
+    readonly deleteFailed?: string;
+    readonly refused?: string;
+    readonly saved?: number;
+    readonly updated?: number;
+    readonly unchanged?: number;
+    readonly skipped?: number;
 }
 /** A Firefox profile with saved passwords, as `keyring app firefox-profiles` lists it: never a login. */
 export interface KeyringFirefoxProfile {
@@ -149,6 +190,11 @@ export interface KeyringAppOps {
     // Firefox read straight from its profile (2026-12-04): absent from an older agent, which then refuses the verb.
     readonly "firefox-profiles": { readonly in: Record<string, never>; readonly out: { profiles: readonly KeyringFirefoxProfile[] } };
     readonly "import-firefox": { readonly in: { profile: string; primaryPassword?: string | undefined }; readonly out: { saved: number; updated: number; unchanged: number; skipped: number } };
+    // A Chromium browser's passwords through its own export (2026-12-21): absent from an older agent, which refuses the verbs.
+    readonly stores: { readonly in: Record<string, never>; readonly out: { stores: readonly KeyringStore[] } };
+    readonly "open-export": { readonly in: { store: string }; readonly out: { since: number; opened: boolean; page: string; folders: readonly string[] } };
+    readonly "find-export": { readonly in: { store: string; since: number; waitSeconds?: number }; readonly out: { file?: string } };
+    readonly "import-export": { readonly in: { store: string; since: number }; readonly out: KeyringExportImport };
     readonly sources: { readonly in: Record<string, never>; readonly out: { sources: readonly KeyringSourceStatus[] } };
     readonly "setup-source": { readonly in: { source: keyof KeyringRemember }; readonly out: object };
     // Recently deleted and the ways of unlocking (2026-11-09): absent from an older keyring, which the app then does not offer.

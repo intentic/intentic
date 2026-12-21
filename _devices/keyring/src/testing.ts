@@ -4,11 +4,12 @@ import { grantNonce, type KeyringKeyPair, newSealKeyPair, newSignKeyPair, signGr
 import { noAudit, type AuditRecord } from "./audit.js";
 import { BackendReader } from "./backends.js";
 import { type ChoiceNotice, type Consent, type ConsentRequest, type HelloDriver, helloConsent, type ValueAnswer, type ValueNotice } from "./consent/consent.js";
-import { Keyring } from "./core.js";
+import { Keyring, type KeyringDeps } from "./core.js";
 import type { Dpapi } from "./dpapi.js";
 import type { KeysFile } from "./keys.js";
 import type { EntryRules } from "./protocol.js";
 import type { Runner } from "./run.js";
+import type { StandingUnlock } from "./service/standing.js";
 import type { Focus } from "./policy.js";
 import type { Place, Seen, Typist } from "./typing/typist.js";
 import type { HelloV1Wrap, VaultFile } from "./vault.js";
@@ -144,8 +145,35 @@ export const fakeSandbox = (url = "https://a1b2c3d4e5f6.intentic.dev", now: () =
     return sandbox;
 };
 
+// An unlock kept across restarts (standing.ts), held in memory: `kept` is what the service would find after a restart.
+export interface MemoryStanding extends StandingUnlock {
+    kept: { key: Buffer; until: number } | undefined;
+}
+
+const memoryStanding = (): MemoryStanding => {
+    const standing: MemoryStanding = {
+        kept: undefined,
+        save: (vaultKey, until) => {
+            standing.kept = { key: Buffer.from(vaultKey), until };
+            return Promise.resolve(true);
+        },
+        load: (now) => {
+            const kept = standing.kept;
+            return Promise.resolve(kept === undefined || kept.until <= now ? undefined : { key: Buffer.from(kept.key), until: kept.until });
+        },
+        clear: () => {
+            standing.kept = undefined;
+            return Promise.resolve();
+        },
+    };
+    return standing;
+};
+
 export interface Harness {
-    readonly keyring: Keyring;
+    // The service as it runs now; `restart` replaces it with a fresh one over the same files, as a restart does.
+    keyring: Keyring;
+    readonly restart: () => Keyring;
+    readonly standing: MemoryStanding;
     readonly person: FakePerson;
     readonly window: FakeWindow;
     readonly files: { vault: VaultFile | undefined; keys: KeysFile | undefined };
@@ -164,7 +192,8 @@ export const keyringHarness = (sandboxes: readonly FakeSandbox[], runner?: Runne
     const audit: AuditRecord[] = [];
     const logged: string[] = [];
     const clock = { now: Date.now() };
-    const keyring = new Keyring({
+    const standing = memoryStanding();
+    const deps: KeyringDeps = {
         vault: {
             read: () => Promise.resolve(files.vault),
             write: (file) => {
@@ -212,8 +241,23 @@ export const keyringHarness = (sandboxes: readonly FakeSandbox[], runner?: Runne
         scrypt: TEST_SCRYPT,
         dpapi,
         log: (message) => logged.push(message),
-    });
-    return { keyring, person, window, files, audit, clock, logged };
+        standing,
+    };
+    const harness: Harness = {
+        keyring: new Keyring(deps),
+        restart: () => {
+            harness.keyring = new Keyring(deps);
+            return harness.keyring;
+        },
+        standing,
+        person,
+        window,
+        files,
+        audit,
+        clock,
+        logged,
+    };
+    return harness;
 };
 
 export const passwordRules = (over: Partial<EntryRules> = {}): EntryRules => ({

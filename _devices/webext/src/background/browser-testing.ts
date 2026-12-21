@@ -1,9 +1,9 @@
 import { collectPage } from "../page/driver.js";
 import { askConfirm, dismissConfirm, flashBanner } from "../page/overlay.js";
 
-// A browser of windows and tabs for the tests of the agent's own window (agent-window.test.ts, asking.test.ts): enough
-// of Chrome's windows, tabs, scripting and storage to say which window got focus, which tab was pointed where, and what
-// was asked on which page. Written by hand, so a tool that reaches for a Chrome API this file does not admit fails its
+// A browser of windows and tabs for the tests of the agent's own window (agent-window.test.ts, asking.test.ts) and of
+// saving sign-ins (passwords/passwords.test.ts): enough of Chrome's windows, tabs, scripting, permissions and storage to say which
+// window got focus, which tab was pointed where, what was asked on which page, and what is registered and held. Written by hand, so a tool that reaches for a Chrome API this file does not admit fails its
 // test until it does. Behaves as Brave 156 on Windows was measured to (2026-10-28): a window created unfocused stays
 // unfocused, and a minimized window's capture never comes.
 
@@ -57,6 +57,10 @@ export interface FakeBrowser {
     refuseBounds: boolean;
     // A capture that never comes, whatever the window's state.
     captureHangs: boolean;
+    // Permissions and origins this extension does not hold; everything else it does (the agent's tests ask for none).
+    readonly withheld: Set<string>;
+    // The content scripts registered (scripting.registerContentScripts), by id.
+    readonly registered: Map<string, object>;
 }
 
 // The person's own window, in front of them, on their inbox.
@@ -158,6 +162,14 @@ const windowsApi = (world: World) => ({
     },
     get: async (id: number, options?: { populate?: boolean }) =>
         options?.populate === true ? populated(world, windowOf(world, id)) : { ...windowOf(world, id) },
+    // Chrome rejects when no window of the type is open, as at a browser's very start.
+    getLastFocused: async () => {
+        const window = world.browser.windows.find((each) => each.focused) ?? world.browser.windows[0];
+        if (window === undefined) {
+            throw new Error(`No last-focused window`);
+        }
+        return { ...window };
+    },
     update: async (id: number, info: { focused?: boolean; drawAttention?: boolean; state?: FakeWindow["state"] }) => {
         world.browser.calls.push(["windows.update", id, info]);
         const window = windowOf(world, id);
@@ -211,6 +223,42 @@ const tabsApi = (world: World) => ({
     },
 });
 
+// What permissions.contains answers: held unless the test withheld one of the things asked about.
+const permissionsApi = (world: World) => ({
+    contains: async (request: { origins?: string[]; permissions?: string[] }) =>
+        [...(request.origins ?? []), ...(request.permissions ?? [])].every((item) => !world.browser.withheld.has(item)),
+    getAll: async () => ({ origins: [] }),
+});
+
+const registeredApi = (world: World) => ({
+    registerContentScripts: async (scripts: { id: string }[]) => {
+        for (const script of scripts) {
+            if (world.browser.registered.has(script.id)) {
+                throw new Error(`Duplicate script ID '${script.id}'`);
+            }
+            world.browser.registered.set(script.id, script);
+        }
+    },
+    updateContentScripts: async (scripts: { id: string }[]) => {
+        for (const script of scripts) {
+            world.browser.registered.set(script.id, script);
+        }
+    },
+    unregisterContentScripts: async (filter: { ids: string[] }) => {
+        if (filter.ids.some((id) => !world.browser.registered.has(id))) {
+            throw new Error(`Nonexistent script ID`);
+        }
+        for (const id of filter.ids) {
+            world.browser.registered.delete(id);
+        }
+    },
+    getRegisteredContentScripts: async (filter: { ids: string[] }) =>
+        filter.ids.flatMap((id) => {
+            const script = world.browser.registered.get(id);
+            return script === undefined ? [] : [script];
+        }),
+});
+
 // The page answers each injected function as the real one would: the Allow/No panel as `pageAnswer` says, a snapshot
 // of an empty page for anything that reads it.
 const scriptingApi = (world: World) => ({
@@ -238,14 +286,16 @@ export const installBrowser = (): FakeBrowser => {
         pageAnswer: true,
         refuseBounds: false,
         captureHangs: false,
+        withheld: new Set(),
+        registered: new Map(),
     };
     const world: World = { browser, loaded: new Set(), nextWindow: 2, nextTab: 20 };
     const fake = {
         storage: { local: area(new Map()), session: area(browser.session) },
         windows: windowsApi(world),
         tabs: tabsApi(world),
-        permissions: { contains: async () => true, getAll: async () => ({ origins: [] }) },
-        scripting: scriptingApi(world),
+        permissions: permissionsApi(world),
+        scripting: { ...scriptingApi(world), ...registeredApi(world) },
         action: {
             setBadgeText: async (details: { text: string }) => {
                 browser.calls.push(["badge", details.text]);
@@ -256,7 +306,7 @@ export const installBrowser = (): FakeBrowser => {
                 browser.calls.push(["popup"]);
             },
         },
-        runtime: { getManifest: () => ({ version: "0.1.0", name: "Intentic" }) },
+        runtime: { getManifest: () => ({ version: "0.1.0", name: "Intentic" }), getURL: (path: string) => `chrome-extension://intentic/${path}` },
     };
     // A capture as small as it comes, so fit-capture.ts hands it back as it is rather than drawing it again.
     Object.assign(globalThis, { chrome: fake, createImageBitmap: async () => ({ width: 8, height: 8, close: () => undefined }) });

@@ -86,8 +86,9 @@ const isUsernameField = (el: HTMLInputElement): boolean => {
     if (el.type === "password" || el.type === "hidden" || el.disabled || el.readOnly) {
         return false;
     }
-    const ac = (el.getAttribute("autocomplete") ?? "").toLowerCase();
-    if (USERNAME_AUTOCOMPLETE.has(ac)) {
+    // A list of tokens: Google's first step says `username webauthn`.
+    const ac = (el.getAttribute("autocomplete") ?? "").toLowerCase().split(/\s+/);
+    if (ac.some((token) => USERNAME_AUTOCOMPLETE.has(token))) {
         return true;
     }
     if (el.type === "email") {
@@ -97,27 +98,55 @@ const isUsernameField = (el: HTMLInputElement): boolean => {
     return USERNAME_NAME.test(blob);
 };
 
+// display:none or not laid out; jsdom tests stub layout so offsetParent may be null — still count in tests.
+const laidOut = (el: HTMLInputElement): boolean => {
+    if (el.offsetParent === null && el.type !== "hidden" && typeof el.getBoundingClientRect === "function") {
+        const box = el.getBoundingClientRect();
+        return box.width !== 0 || box.height !== 0;
+    }
+    return true;
+};
+
 const visiblePasswordFields = (root: Document | Element): HTMLInputElement[] => {
     const out: HTMLInputElement[] = [];
     for (const el of root.querySelectorAll("input")) {
         if (!(el instanceof HTMLInputElement)) {
             continue;
         }
-        if (!isPasswordInput(el) || shouldSkipField(el)) {
+        if (!isPasswordInput(el) || shouldSkipField(el) || !laidOut(el)) {
             continue;
-        }
-        if (el.offsetParent === null && el.type !== "hidden") {
-            // display:none or not laid out; jsdom tests stub layout so offsetParent may be null — still count in tests.
-            if (typeof el.getBoundingClientRect === "function") {
-                const box = el.getBoundingClientRect();
-                if (box.width === 0 && box.height === 0) {
-                    continue;
-                }
-            }
         }
         out.push(el);
     }
     return out;
+};
+
+/**
+ * The first step of a sign-in in two (Google, Microsoft): a user name or e-mail filled in, and no password field on the
+ * page yet. The field the person is in when there are several, else the first filled one.
+ */
+export const detectUsernameStep = (doc: Document = document): HTMLInputElement | undefined => {
+    if (visiblePasswordFields(doc).length > 0) {
+        return undefined;
+    }
+    const filled = [...doc.querySelectorAll("input")].filter(
+        (el): el is HTMLInputElement => el instanceof HTMLInputElement && isUsernameField(el) && !shouldSkipField(el) && laidOut(el) && el.value.trim() !== "",
+    );
+    const focused = filled.find((el) => el === doc.activeElement);
+    return focused ?? filled[0];
+};
+
+const CONTINUE_WORDS = /\b(next|continue|sign in|log in|login|submit)\b/i;
+
+/** A control that moves a sign-in on: a submit button, or one whose words say next, continue or sign in. */
+export const isContinueLike = (el: Element): boolean => {
+    if (el instanceof HTMLInputElement) {
+        return el.type === "submit" || (el.type === "button" && CONTINUE_WORDS.test(el.value));
+    }
+    if (el instanceof HTMLButtonElement && el.type === "submit" && el.form !== null) {
+        return true;
+    }
+    return (el instanceof HTMLButtonElement || el.getAttribute("role") === "button") && CONTINUE_WORDS.test(el.textContent ?? "");
 };
 
 export const classifyPasswordFields = (passwords: HTMLInputElement[]): PasswordFormKind => {

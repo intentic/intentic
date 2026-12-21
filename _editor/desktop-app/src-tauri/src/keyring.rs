@@ -178,10 +178,10 @@ pub fn plain_args(verb: &str) -> Vec<String> {
 }
 
 /// The Passwords app's verbs (`keyring app <op>`), each with how long it may take: one that may wait on the person at
-/// this computer (Show, Copy, a restore, a setting, an answer to an agent, an import from a file or from Firefox, a
-/// source set up, a save, putting a removed password back or deleting it for good, Windows Hello turned on, the master
-/// password) gets the consent limit, every other one is a read. Anything not on this list is refused before a process
-/// starts.
+/// this computer (Show, Copy, a restore, a setting, an answer to an agent, an import from a file, from Firefox or from a
+/// browser's export, a source set up, a save, putting a removed password back or deleting it for good, Windows Hello
+/// turned on, the master password) gets the consent limit, every other one is a read. `find-export` waits for a
+/// browser's export at most 15 s of its read's 30. Anything not on this list is refused before a process starts.
 pub const APP_OPS: &[(&str, bool)] = &[
     ("reveal", true),
     ("copy", true),
@@ -199,6 +199,10 @@ pub const APP_OPS: &[(&str, bool)] = &[
     ("import", true),
     ("firefox-profiles", false),
     ("import-firefox", true),
+    ("stores", false),
+    ("open-export", false),
+    ("find-export", false),
+    ("import-export", true),
     ("sources", false),
     ("setup-source", true),
     ("recently-deleted", false),
@@ -730,6 +734,10 @@ mod tests {
         assert_eq!(app_limit("import"), Ok(CONSENT_LIMIT));
         assert_eq!(app_limit("import-firefox"), Ok(CONSENT_LIMIT));
         assert_eq!(app_limit("firefox-profiles"), Ok(READ_LIMIT));
+        // A browser's export: found by a read that waits a little, taken in at the person's yes.
+        assert_eq!(app_limit("stores"), Ok(READ_LIMIT));
+        assert_eq!(app_limit("find-export"), Ok(READ_LIMIT));
+        assert_eq!(app_limit("import-export"), Ok(CONSENT_LIMIT));
         assert_eq!(app_limit("activity"), Ok(READ_LIMIT));
         assert_eq!(app_limit("needs"), Ok(READ_LIMIT));
     }

@@ -513,6 +513,24 @@
             .ask .actions .spacer {
                 flex: 1;
             }
+            /* Saving sign-ins' one choice beside its Turn on (src/popup/passwords-section.ts). */
+            .check {
+                display: flex;
+                gap: 6px;
+                align-items: flex-start;
+                margin-top: 6px;
+                color: var(--muted);
+                font-size: 12px;
+                cursor: pointer;
+            }
+            .check input {
+                margin: 2px 0 0;
+                accent-color: var(--accent);
+            }
+            #passwords-extra .sub .btn {
+                height: auto;
+                padding: 0 2px;
+            }
             .ask .hint {
                 margin-top: 8px;
                 font-size: 11.5px;
@@ -1131,6 +1149,7 @@
                         <span class="host">
                             <span class="name">Passwords</span>
                             <span id="passwords-detail" class="sub"></span>
+                            <span id="passwords-extra"></span>
                         </span>
                         <span id="passwords-actions" class="buttons"></span>
                     </div>

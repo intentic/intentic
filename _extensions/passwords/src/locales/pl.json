@@ -21,7 +21,10 @@
             "unlock": "Odblokuj",
             "unlocking": "Odblokowywanie…",
             "lockNow": "Zablokuj",
-            "lockedNote": "Nazwy widać także po zablokowaniu. Pokazanie lub skopiowanie hasła wymaga odblokowania."
+            "lockedNote": "Nazwy widać także po zablokowaniu. Pokazanie lub skopiowanie hasła wymaga odblokowania.",
+            "nextHello": "Następne odblokowanie poprosi o Windows Hello.",
+            "nextPassphrase": "Następne odblokowanie poprosi o hasło główne.",
+            "nextPolkit": "Następne odblokowanie poprosi o hasło komputera."
         },
         "reset": {
             "lost": "Zapomniana fraza dostępu i zgubiony klucz odzyskiwania?",
@@ -210,7 +213,6 @@
             "autoLock": "Zablokuj po",
             "minutes": "{count} minuta | {count} minuty | {count} minut",
             "hours": "{count} godzina | {count} godziny | {count} godzin",
-            "lockOnSleep": "Zablokuj, gdy komputer przejdzie w uśpienie",
             "recovery": "Klucz odzyskiwania (zapasowy)",
             "recoveryHelp": "Twoje zabezpieczenie na awarie: otwiera hasła, gdy zapomnisz frazy dostępu, Windows Hello zostanie zresetowane lub zmienisz komputer. Był pokazany raz, przy włączaniu Haseł.",
             "recoveryHelpNoHello": "Twoje zabezpieczenie na awarie: otwiera hasła, gdy zapomnisz frazy dostępu lub zmienisz komputer. Był pokazany raz, przy włączaniu Haseł.",
@@ -233,7 +235,21 @@
             "helloTryUpdate": "Zaktualizuj Hasła do {available} powyżej, a potem ponownie włącz Windows Hello.",
             "passphraseSet": "Ustaw",
             "passphraseChange": "Zmień",
-            "passphraseHelp": "Najpierw Hasła poproszą o potwierdzenie na tym komputerze. Klucz odzyskiwania się nie zmienia."
+            "passphraseHelp": "Najpierw Hasła poproszą o potwierdzenie na tym komputerze. Klucz odzyskiwania się nie zmienia.",
+            "browserSaving": "Zapisuje logowania w {browser}",
+            "browserReady": "{browser}: rozszerzenie Intentic jest gotowe",
+            "browserPermission": "{browser}: otwórz rozszerzenie Intentic i naciśnij „Turn on saving”",
+            "browserOff": "{browser}: wyłączone w rozszerzeniu",
+            "browserNotConnected": "{browser}: rozszerzenie Intentic jeszcze się nie połączyło",
+            "stayUnlocked": "Pozostań odblokowane",
+            "stayUnlockedHelp": "Restart go nie blokuje; Zablokuj tak.",
+            "days": "{count} dzień | {count} dni | {count} dni",
+            "untilLock": "Dopóki nie zablokuję",
+            "lockAfterChoice": "Zablokuj po…",
+            "askAgain": "Pytaj ponownie o hasło",
+            "askAgainHelp": "Po potwierdzeniu Pokaż, Kopiuj lub Wypełnij dla niego.",
+            "askEveryTime": "Za każdym razem",
+            "askAfter": "Po {count} minucie | Po {count} minutach | Po {count} minutach"
         },
         "import": {
             "pick": "Wybierz plik",
@@ -287,7 +303,8 @@
             "helloSkipped": "Windows Hello nie zostało skonfigurowane, więc Hasła będą prosić o frazę dostępu, dopóki nie włączysz Hello w Ustawieniach.",
             "passphraseTitle": "Wybierz frazę dostępu",
             "passphraseHelp": "Wpisujesz ją, aby odblokować Hasła, gdy Windows Hello nie może odpowiedzieć. Potem dostaniesz klucz odzyskiwania, zapasowy na dzień, gdy jej zapomnisz.",
-            "passphraseHelpNoHello": "Wpisujesz ją, aby odblokować Hasła, gdy komputer nie może sam potwierdzić, że to Ty. Potem dostaniesz klucz odzyskiwania, zapasowy na dzień, gdy jej zapomnisz."
+            "passphraseHelpNoHello": "Wpisujesz ją, aby odblokować Hasła, gdy komputer nie może sam potwierdzić, że to Ty. Potem dostaniesz klucz odzyskiwania, zapasowy na dzień, gdy jej zapomnisz.",
+            "importFoundHelp": "Jedno kliknięcie na przeglądarkę. Albo pomiń to i pozwól zapisywać je przy logowaniu."
         },
         "fix": {
             "progress": "{percent}% z {total} MB",
@@ -332,6 +349,31 @@
             "emptyAsk": "Opróżnić Ostatnio usunięte?",
             "deleteAsk": "Usunąć {title} na zawsze?",
             "cannotUndo": "Tego nie da się cofnąć. Hasła poproszą o potwierdzenie na tym komputerze."
+        },
+        "bringIn": {
+            "title": "Przenieś swoje hasła",
+            "hide": "Ukryj",
+            "profile": "{browser} ({profile})",
+            "button": "Przenieś {count} hasło z {browser} | Przenieś {count} hasła z {browser} | Przenieś {count} haseł z {browser}",
+            "new": "Przenieś {count} nowe hasło z {browser} | Przenieś {count} nowe hasła z {browser} | Przenieś {count} nowych haseł z {browser}",
+            "uncounted": "Przenieś hasła z {browser}",
+            "allHere": "{count} hasło z {browser} jest już w Passwords | Wszystkie {count} hasła z {browser} są już w Passwords | Wszystkie {count} haseł z {browser} jest już w Passwords",
+            "again": "Przenieś ponownie",
+            "found": "Znaleziono {count} hasło w {browser} | Znaleziono {count} hasła w {browser} | Znaleziono {count} haseł w {browser}",
+            "foundTwo": "Znaleziono {count} hasło w {first} i {second} | Znaleziono {count} hasła w {first} i {second} | Znaleziono {count} haseł w {first} i {second}",
+            "foundMany": "Znaleziono {count} hasło w {first} i {others} innych przeglądarkach | Znaleziono {count} hasła w {first} i {others} innych przeglądarkach | Znaleziono {count} haseł w {first} i {others} innych przeglądarkach",
+            "paste": "W {browser} wklej właśnie skopiowany adres do paska adresu:",
+            "pasteThis": "W {browser} wklej ten adres do paska adresu:",
+            "open": "Otwórz {browser} i wklej ten adres do paska adresu:",
+            "clickDownload": "Kliknij Pobierz plik obok Eksportuj hasła, potem Zapisz.",
+            "clickMenu": "Wybierz ⋯ nad hasłami, potem Eksportuj hasła, potem Zapisz.",
+            "waiting": "Czekam na plik w {folder}…",
+            "downloads": "Pobrane",
+            "importing": "Znaleziono {file}. Przenoszę: potwierdź na tym komputerze.",
+            "deleted": "Usunięto {file}.",
+            "deleteFailed": "Nie udało się usunąć {file}: {why}. Zawiera wszystkie hasła otwartym tekstem. Usuń go teraz.",
+            "refused": "Nic nie przeniesiono: {why}",
+            "timeout": "W ciągu 10 minut żaden eksport z {browser} nie trafił do {folder}. Zapisany gdzie indziej? Wybierz plik poniżej."
         }
     }
 }

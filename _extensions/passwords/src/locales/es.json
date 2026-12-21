@@ -21,7 +21,10 @@
             "unlock": "Desbloquear",
             "unlocking": "Desbloqueando…",
             "lockNow": "Bloquear",
-            "lockedNote": "Los nombres se muestran con el bloqueo activo. Para ver o copiar una contraseña tienes que desbloquear."
+            "lockedNote": "Los nombres se muestran con el bloqueo activo. Para ver o copiar una contraseña tienes que desbloquear.",
+            "nextHello": "El próximo desbloqueo pedirá Windows Hello.",
+            "nextPassphrase": "El próximo desbloqueo pedirá tu frase de contraseña.",
+            "nextPolkit": "El próximo desbloqueo pedirá la contraseña de tu ordenador."
         },
         "reset": {
             "lost": "¿Olvidaste tu frase de contraseña y perdiste tu clave de recuperación?",
@@ -210,7 +213,6 @@
             "autoLock": "Bloquear tras",
             "minutes": "{count} minuto | {count} minutos",
             "hours": "{count} hora | {count} horas",
-            "lockOnSleep": "Bloquear cuando este ordenador se suspenda",
             "recovery": "Clave de recuperación (respaldo)",
             "recoveryHelp": "Tu respaldo para emergencias: abre tus contraseñas si olvidas tu frase de contraseña, si se restablece Windows Hello o si sustituyes este equipo. Se mostró una vez, al activar Contraseñas.",
             "recoveryHelpNoHello": "Tu respaldo para emergencias: abre tus contraseñas si olvidas tu frase de contraseña o si sustituyes este equipo. Se mostró una vez, al activar Contraseñas.",
@@ -233,7 +235,21 @@
             "helloTryUpdate": "Actualiza Contraseñas a {available} arriba y vuelve a activar Windows Hello.",
             "passphraseSet": "Definir",
             "passphraseChange": "Cambiar",
-            "passphraseHelp": "Contraseñas te pide primero que lo confirmes en este equipo. Tu clave de recuperación no cambia."
+            "passphraseHelp": "Contraseñas te pide primero que lo confirmes en este equipo. Tu clave de recuperación no cambia.",
+            "browserSaving": "Guardando inicios de sesión en {browser}",
+            "browserReady": "{browser}: la extensión de Intentic está lista",
+            "browserPermission": "{browser}: abre la extensión de Intentic y pulsa «Turn on saving»",
+            "browserOff": "{browser}: desactivado en la extensión",
+            "browserNotConnected": "{browser}: la extensión de Intentic aún no se ha conectado",
+            "stayUnlocked": "Seguir desbloqueado",
+            "stayUnlockedHelp": "Reiniciar no lo bloquea; Bloquear sí.",
+            "days": "{count} día | {count} días",
+            "untilLock": "Hasta que lo bloquee",
+            "lockAfterChoice": "Bloquear tras…",
+            "askAgain": "Volver a preguntar por una contraseña",
+            "askAgainHelp": "Después de confirmar Mostrar, Copiar o Rellenar para ella.",
+            "askEveryTime": "Cada vez",
+            "askAfter": "Tras {count} minuto | Tras {count} minutos"
         },
         "import": {
             "pick": "Elegir un archivo",
@@ -287,7 +303,8 @@
             "helloSkipped": "Windows Hello no se configuró, así que Contraseñas pedirá tu frase de contraseña hasta que actives Hello en Ajustes.",
             "passphraseTitle": "Elige una frase de contraseña",
             "passphraseHelp": "La escribes para desbloquear Contraseñas cuando Windows Hello no puede responder. Después recibirás una clave de recuperación, el respaldo para el día en que la olvides.",
-            "passphraseHelpNoHello": "La escribes para desbloquear Contraseñas cuando la comprobación propia de tu equipo no puede responder. Después recibirás una clave de recuperación, el respaldo para el día en que la olvides."
+            "passphraseHelpNoHello": "La escribes para desbloquear Contraseñas cuando la comprobación propia de tu equipo no puede responder. Después recibirás una clave de recuperación, el respaldo para el día en que la olvides.",
+            "importFoundHelp": "Un clic por navegador. O sáltalo y deja que se guarden al iniciar sesión."
         },
         "fix": {
             "progress": "{percent} % de {total} MB",
@@ -332,6 +349,31 @@
             "emptyAsk": "¿Vaciar Eliminadas recientemente?",
             "deleteAsk": "¿Eliminar {title} para siempre?",
             "cannotUndo": "No se puede deshacer. Contraseñas te pedirá que lo confirmes en este ordenador."
+        },
+        "bringIn": {
+            "title": "Trae tus contraseñas",
+            "hide": "Ocultar",
+            "profile": "{browser} ({profile})",
+            "button": "Traer {count} contraseña de {browser} | Traer {count} contraseñas de {browser}",
+            "new": "Traer {count} contraseña nueva de {browser} | Traer {count} contraseñas nuevas de {browser}",
+            "uncounted": "Traer contraseñas de {browser}",
+            "allHere": "La {count} contraseña de {browser} ya está en Passwords | Las {count} contraseñas de {browser} ya están en Passwords",
+            "again": "Traer de nuevo",
+            "found": "Encontrada {count} contraseña en {browser} | Encontradas {count} contraseñas en {browser}",
+            "foundTwo": "Encontrada {count} contraseña en {first} y {second} | Encontradas {count} contraseñas en {first} y {second}",
+            "foundMany": "Encontrada {count} contraseña en {first} y {others} navegadores más | Encontradas {count} contraseñas en {first} y {others} navegadores más",
+            "paste": "En {browser}, pega en la barra de direcciones la dirección que acabas de copiar:",
+            "pasteThis": "En {browser}, pega esta dirección en la barra de direcciones:",
+            "open": "Abre {browser} y pega esta dirección en la barra de direcciones:",
+            "clickDownload": "Haz clic en Descargar archivo junto a Exportar contraseñas y luego en Guardar.",
+            "clickMenu": "Elige ⋯ sobre tus contraseñas, luego Exportar contraseñas y luego Guardar.",
+            "waiting": "Esperando el archivo en {folder}…",
+            "downloads": "Descargas",
+            "importing": "Encontrado {file}. Trayéndolo: confirma en este ordenador.",
+            "deleted": "{file} eliminado.",
+            "deleteFailed": "No se pudo eliminar {file}: {why}. Contiene todas las contraseñas en texto plano. Elimínalo ahora.",
+            "refused": "No se trajo nada: {why}",
+            "timeout": "No llegó ninguna exportación de {browser} a {folder} en 10 minutos. ¿La guardaste en otro sitio? Elige el archivo abajo."
         }
     }
 }

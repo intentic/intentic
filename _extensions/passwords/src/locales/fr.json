@@ -21,7 +21,10 @@
             "unlock": "Déverrouiller",
             "unlocking": "Déverrouillage…",
             "lockNow": "Verrouiller",
-            "lockedNote": "Les noms restent visibles verrouillé. Afficher ou copier un mot de passe demande de déverrouiller."
+            "lockedNote": "Les noms restent visibles verrouillé. Afficher ou copier un mot de passe demande de déverrouiller.",
+            "nextHello": "Le prochain déverrouillage demandera Windows Hello.",
+            "nextPassphrase": "Le prochain déverrouillage demandera votre phrase secrète.",
+            "nextPolkit": "Le prochain déverrouillage demandera le mot de passe de votre ordinateur."
         },
         "reset": {
             "lost": "Phrase secrète oubliée et clé de récupération perdue ?",
@@ -210,7 +213,6 @@
             "autoLock": "Verrouiller après",
             "minutes": "{count} minute | {count} minutes",
             "hours": "{count} heure | {count} heures",
-            "lockOnSleep": "Verrouiller quand cet ordinateur se met en veille",
             "recovery": "Clé de récupération (secours)",
             "recoveryHelp": "Votre solution de secours : elle ouvre vos mots de passe si vous oubliez votre phrase secrète, si Windows Hello est réinitialisé ou si cet ordinateur est remplacé. Elle a été affichée une fois, à l’activation de Mots de passe.",
             "recoveryHelpNoHello": "Votre solution de secours : elle ouvre vos mots de passe si vous oubliez votre phrase secrète ou si cet ordinateur est remplacé. Elle a été affichée une fois, à l’activation de Mots de passe.",
@@ -233,7 +235,21 @@
             "helloTryUpdate": "Mettez à jour Mots de passe vers {available} ci-dessus, puis réactivez Windows Hello.",
             "passphraseSet": "Définir",
             "passphraseChange": "Modifier",
-            "passphraseHelp": "Mots de passe vous demande d’abord de confirmer sur cet ordinateur. Votre clé de récupération reste inchangée."
+            "passphraseHelp": "Mots de passe vous demande d’abord de confirmer sur cet ordinateur. Votre clé de récupération reste inchangée.",
+            "browserSaving": "Enregistre les connexions dans {browser}",
+            "browserReady": "{browser} : l'extension Intentic est prête",
+            "browserPermission": "{browser} : ouvrez l'extension Intentic et appuyez sur « Turn on saving »",
+            "browserOff": "{browser} : désactivé dans l'extension",
+            "browserNotConnected": "{browser} : l'extension Intentic ne s'est pas encore connectée",
+            "stayUnlocked": "Rester déverrouillé",
+            "stayUnlockedHelp": "Un redémarrage ne le verrouille pas ; Verrouiller, si.",
+            "days": "{count} jour | {count} jours",
+            "untilLock": "Jusqu'à ce que je verrouille",
+            "lockAfterChoice": "Verrouiller après…",
+            "askAgain": "Redemander pour un mot de passe",
+            "askAgainHelp": "Après avoir confirmé Afficher, Copier ou Remplir pour lui.",
+            "askEveryTime": "À chaque fois",
+            "askAfter": "Après {count} minute | Après {count} minutes"
         },
         "import": {
             "pick": "Choisir un fichier",
@@ -287,7 +303,8 @@
             "helloSkipped": "Windows Hello n’a pas été configuré : Mots de passe demandera votre phrase secrète jusqu’à ce que vous activiez Hello dans les Réglages.",
             "passphraseTitle": "Choisissez une phrase secrète",
             "passphraseHelp": "Vous la tapez pour déverrouiller Mots de passe quand Windows Hello ne peut pas répondre. Vous recevrez ensuite une clé de récupération, le secours pour le jour où vous l’oubliez.",
-            "passphraseHelpNoHello": "Vous la tapez pour déverrouiller Mots de passe quand la vérification propre à votre ordinateur ne peut pas répondre. Vous recevrez ensuite une clé de récupération, le secours pour le jour où vous l’oubliez."
+            "passphraseHelpNoHello": "Vous la tapez pour déverrouiller Mots de passe quand la vérification propre à votre ordinateur ne peut pas répondre. Vous recevrez ensuite une clé de récupération, le secours pour le jour où vous l’oubliez.",
+            "importFoundHelp": "Un clic par navigateur. Ou passez cette étape : ils seront enregistrés à vos connexions."
         },
         "fix": {
             "progress": "{percent} % sur {total} Mo",
@@ -332,6 +349,31 @@
             "emptyAsk": "Vider Supprimés récemment ?",
             "deleteAsk": "Supprimer {title} définitivement ?",
             "cannotUndo": "Impossible d'annuler. Mots de passe vous demandera de confirmer sur cet ordinateur."
+        },
+        "bringIn": {
+            "title": "Importez vos mots de passe",
+            "hide": "Masquer",
+            "profile": "{browser} ({profile})",
+            "button": "Importer {count} mot de passe de {browser} | Importer {count} mots de passe de {browser}",
+            "new": "Importer {count} nouveau mot de passe de {browser} | Importer {count} nouveaux mots de passe de {browser}",
+            "uncounted": "Importer les mots de passe de {browser}",
+            "allHere": "Le {count} mot de passe de {browser} est dans Passwords | Les {count} mots de passe de {browser} sont dans Passwords",
+            "again": "Importer à nouveau",
+            "found": "{count} mot de passe trouvé dans {browser} | {count} mots de passe trouvés dans {browser}",
+            "foundTwo": "{count} mot de passe trouvé dans {first} et {second} | {count} mots de passe trouvés dans {first} et {second}",
+            "foundMany": "{count} mot de passe trouvé dans {first} et {others} autres navigateurs | {count} mots de passe trouvés dans {first} et {others} autres navigateurs",
+            "paste": "Dans {browser}, collez l'adresse que vous venez de copier dans la barre d'adresse :",
+            "pasteThis": "Dans {browser}, collez cette adresse dans la barre d'adresse :",
+            "open": "Ouvrez {browser} et collez cette adresse dans la barre d'adresse :",
+            "clickDownload": "Cliquez sur Télécharger le fichier à côté de Exporter les mots de passe, puis sur Enregistrer.",
+            "clickMenu": "Choisissez ⋯ au-dessus de vos mots de passe, puis Exporter les mots de passe, puis Enregistrer.",
+            "waiting": "En attente du fichier dans {folder}…",
+            "downloads": "Téléchargements",
+            "importing": "{file} trouvé. Import en cours : confirmez sur cet ordinateur.",
+            "deleted": "{file} supprimé.",
+            "deleteFailed": "Impossible de supprimer {file} : {why}. Il contient tous les mots de passe en clair. Supprimez-le maintenant.",
+            "refused": "Rien n'a été importé : {why}",
+            "timeout": "Aucun export de {browser} n'est arrivé dans {folder} en 10 minutes. Enregistré ailleurs ? Choisissez le fichier ci-dessous."
         }
     }
 }

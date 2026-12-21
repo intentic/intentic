@@ -1,13 +1,22 @@
-<!-- Import from another browser or password manager: Firefox's saved passwords read straight from its profile on this computer, or a CSV export picked here, seen, then brought in. A file is read here and never kept. -->
+<!-- Import from another browser or password manager: a Chromium browser's passwords through its own export (BringIn), Firefox's read straight from its profile on this computer, or a CSV export picked here, seen, then brought in. A file is read here and never kept. -->
 <script setup lang="ts">
 import { Button, Icon, messageOr, Notice, ui } from "@intentic/extension-ui";
-import { onMounted, ref, shallowRef } from "vue";
+import { computed, onMounted, ref, shallowRef } from "vue";
 import { t } from "../i18n.js";
+import BringIn from "./browsers/BringIn.vue";
 import { type ParsedImport, parseImport } from "./import/formats.js";
-import type { FirefoxProfile, ImportResult, PasswordsPort } from "./port.js";
+import type { FirefoxProfile, ImportResult, PasswordsPort, PasswordStore } from "./port.js";
 
-const { port } = defineProps<{ port: Pick<PasswordsPort, `importRows` | `firefoxProfiles` | `importFirefox`> }>();
+const { port, stores: given } = defineProps<{
+    port: Pick<PasswordsPort, `importRows` | `firefoxProfiles` | `importFirefox` | `stores` | `bringIn`>;
+    /** The browsers found here, where the host of the panel read them already; else the panel asks. */
+    stores?: readonly PasswordStore[] | undefined;
+}>();
 const emit = defineEmits<{ imported: [result: ImportResult] }>();
+
+const counted = shallowRef<readonly PasswordStore[]>([]);
+const stores = computed(() => given ?? counted.value);
+const browsers = computed(() => stores.value.filter((store) => store.kind === `chromium` && store.logins !== 0));
 
 const input = ref<HTMLInputElement | undefined>(undefined);
 const parsed = shallowRef<ParsedImport | undefined>(undefined);
@@ -34,6 +43,10 @@ onMounted(async () => {
     } catch {
         // allow(silent-catch): no Firefox listed leaves the file picker, which is always there
         firefox.value = [];
+    }
+    if (given === undefined) {
+        // allow(silent-catch): no browser counted leaves Firefox and the file picker, which are there anyway
+        counted.value = (await port.stores?.().catch(() => [])) ?? [];
     }
 });
 
@@ -124,6 +137,7 @@ const run = async (): Promise<void> => {
     <div class="flex flex-col gap-3">
         <input ref="input" type="file" accept=".csv,text/csv" class="hidden" @change="onFile" />
         <Notice v-if="error" tone="danger" size="sm" @dismiss="error = undefined">{{ error }}</Notice>
+        <BringIn v-if="port.bringIn" :port="port" :stores="browsers" />
         <p v-if="firefoxFailed" class="text-xs text-muted">{{ t(`app.import.firefoxCsv`) }}</p>
         <div v-for="profile in firefox" :key="profile.id" class="flex flex-col gap-2 rounded-lg bg-overlay px-3 py-2" data-testid="firefox-profile">
             <div class="flex flex-wrap items-center gap-2">
@@ -165,7 +179,7 @@ const run = async (): Promise<void> => {
             <span v-if="fromFile" class="text-muted">{{ t(`app.import.deleteFile`) }}</span>
         </div>
         <div class="flex flex-wrap items-center gap-2">
-            <Button :tier="(parsed && parsed.rows.length > 0) || firefox.length > 0 ? `boring` : `accent`" :label="t(`app.import.pick`)" @click="input?.click()">
+            <Button :tier="(parsed && parsed.rows.length > 0) || firefox.length > 0 || (port.bringIn && browsers.length > 0) ? `boring` : `accent`" :label="t(`app.import.pick`)" @click="input?.click()">
                 <template #icon><Icon name="upload" /></template>
             </Button>
             <Button

@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { writeFileAtomic } from "@intentic/base/fs";
 import { helloConsent, passphraseConsent, serialConsent } from "../../consent/consent.js";
-import { windowsDpapi } from "../../dpapi.js";
+import { STANDING_DPAPI_ENTROPY, windowsDpapi } from "../../dpapi.js";
 import type { Runner } from "../../run.js";
 import { helloWrapOf, readVaultFile } from "../../vault.js";
 import { doorAcl } from "./acl-windows.js";
@@ -35,6 +35,10 @@ export const windowsServiceRun = (sid: string, runner: Runner): ServiceRun => {
         },
         helloCredential: async (files) => (await pinOf(files.vault))?.credential ?? SERVICE_CREDENTIAL,
         dpapi: windowsDpapi(runner),
+        standingSeal: (() => {
+            const dpapi = windowsDpapi(runner, STANDING_DPAPI_ENTROPY);
+            return { seal: dpapi.protect, open: dpapi.unprotect };
+        })(),
         challenge: async (files) => {
             const pinned = await pinOf(files.vault);
             return pinned === undefined ? { method: "passphrase" } : { method: "hello", credential: pinned.credential, challenge: randomBytes(32).toString("base64url") };

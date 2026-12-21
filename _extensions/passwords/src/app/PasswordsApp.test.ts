@@ -1,7 +1,7 @@
 import "@intentic/testing/dom";
 import { waitFor } from "@intentic/testing/bun";
 import type { KeyringNeedAnswer } from "@intentic/sandbox-contract/schemas/keyring";
-import type { PasswordItem, PasswordPatch, PasswordRequest, PasswordsPort, VaultStatus } from "./port.js";
+import type { PasswordItem, PasswordPatch, PasswordRequest, PasswordsPort, PasswordsSettings, PasswordsSettingsPatch, PasswordStore, SourceStatus, VaultStatus } from "./port.js";
 
 // The Passwords app against a fake port: a computer with no vault is taken through turning it on, its recovery key,
 // the one yes to remembering and the import; a request is answered with the password that fits, or a value typed once
@@ -68,13 +68,30 @@ interface Calls {
     answers: { id: string; answer: KeyringNeedAnswer; options?: { name?: string; value?: string } }[];
     edits: { name: string; patch: PasswordPatch }[];
     saved: { fileName: string; text: string }[];
+    unlocks: (number | undefined)[];
+    patches: PasswordsSettingsPatch[];
 }
 
-const fakePort = (options: { status: VaultStatus; items?: PasswordItem[]; requests?: PasswordRequest[]; alreadySetUp?: boolean; reset?: boolean; savesFiles?: boolean }) => {
-    const calls: Calls = { setUp: [], resets: 0, remember: [], sources: [], answers: [], edits: [], saved: [] };
+interface FakeOptions {
+    status: VaultStatus;
+    items?: PasswordItem[];
+    requests?: PasswordRequest[];
+    alreadySetUp?: boolean;
+    reset?: boolean;
+    savesFiles?: boolean;
+    /** The keyring's settings over the defaults: a newer one's `keepUnlockedDays` and `askAgainMinutes`. */
+    settings?: Partial<PasswordsSettings>;
+    /** Browsers here holding passwords; absent, the port has no `stores` (an agent from before them). */
+    stores?: PasswordStore[];
+    browserSource?: Partial<SourceStatus>;
+}
+
+const fakePort = (options: FakeOptions) => {
+    const calls: Calls = { setUp: [], resets: 0, remember: [], sources: [], answers: [], edits: [], saved: [], unlocks: [], patches: [] };
     let status = options.status;
     let requests = options.requests ?? [];
-    const settings = { remember: { browser: true, terminal: true, apps: false, phone: false, sandbox: false }, neverSave: [], autoLockMinutes: 15, lockOnSleep: true };
+    let settings: PasswordsSettings = { remember: { browser: true, terminal: true, apps: false, phone: false, sandbox: false }, neverSave: [], autoLockMinutes: 15, lockOnSleep: true, ...options.settings };
+    const stores = options.stores;
     const port: PasswordsPort = {
         status: async () => status,
         list: async () => options.items ?? [],
@@ -85,7 +102,9 @@ const fakePort = (options: { status: VaultStatus; items?: PasswordItem[]; reques
             // A vault that was there already answers no key.
             return options.alreadySetUp === true ? {} : { recoveryKey: `ABCD-EFGH-IJKL-MNOP` };
         },
-        unlock: async () => undefined,
+        unlock: async (minutes) => {
+            calls.unlocks.push(minutes);
+        },
         lock: async () => undefined,
         reset:
             options.reset === true
@@ -123,10 +142,13 @@ const fakePort = (options: { status: VaultStatus; items?: PasswordItem[]; reques
         settings: async () => settings,
         updateSettings: async (patch) => {
             calls.remember.push(patch.remember);
+            calls.patches.push(patch);
+            const { remember, ...rest } = patch;
+            settings = { ...settings, ...rest, remember: { ...settings.remember, ...remember } };
             return settings;
         },
         sources: async () => [
-            { source: `browser`, on: false, ready: false, available: true, detail: `Brave`, asks: `Brave will ask once` },
+            { source: `browser`, on: false, ready: false, available: true, detail: `Brave`, asks: `Brave will ask once`, ...options.browserSource },
             // Set up on a Linux desktop signed in before it: its terminals have it from the next sign-in.
             { source: `terminal`, on: false, ready: true, available: true, pending: `Sign out and back in for your terminals to use it.` },
             { source: `phone`, on: false, ready: false, available: false, why: `No phone is paired.` },
@@ -135,6 +157,8 @@ const fakePort = (options: { status: VaultStatus; items?: PasswordItem[]; reques
             calls.sources.push(source);
         },
         importRows: async () => ({ saved: 0, updated: 0, unchanged: 0, skipped: 0 }),
+        stores: stores === undefined ? undefined : async () => stores,
+        bringIn: stores === undefined ? undefined : async () => ({ file: `C:\\Users\\ada\\Downloads\\Brave Passwords.csv`, deleted: true, result: { saved: 89, updated: 0, unchanged: 0, skipped: 0 } }),
     };
     return { port, calls };
 };
@@ -621,5 +645,109 @@ describe(`PasswordsApp`, () => {
         expect(el.querySelector(`[role="option"][aria-selected="true"]`)?.textContent).toContain(`github.com`);
         button(el, `Show`).click();
         await waitFor(() => expect(el.textContent).toContain(`hunter2`));
+    });
+
+    // (2026-12-21) The browsers here, counted without reading a password: Attention offers what one holds that Passwords
+    // lacks, until hidden, and again once it holds more; the first run leads its import with what it found.
+    const BRAVE_STORE: PasswordStore = { kind: `chromium`, id: `Brave/Default`, browser: `Brave`, profile: `Ada`, default: true, logins: 89, missing: 89, exportPage: `brave://password-manager/settings`, exportSteps: `download-file` };
+    const HIDDEN_KEY = `intentic.passwords.bringInHidden`;
+
+    it(`offers a browser's passwords from Attention, and once hidden only when it holds more`, async () => {
+        localStorage.removeItem(HIDDEN_KEY);
+        const el = mount(fakePort({ status: READY, items: [GITHUB], stores: [BRAVE_STORE] }).port);
+        await waitFor(() => expect(button(el, `Bring in your passwords`).disabled).toBe(false));
+        button(el, `Bring in your passwords`).click();
+        await waitFor(() => expect(el.textContent).toContain(`Found 89 passwords in Brave`));
+        expect(button(el, `Bring in 89 passwords from Brave`).disabled).toBe(false);
+        button(el, `Hide`).click();
+        await waitFor(() => expect(el.textContent).not.toContain(`Bring in your passwords`));
+        expect(JSON.parse(localStorage.getItem(HIDDEN_KEY) ?? `{}`)).toEqual({ "Brave/Default": 89 });
+        unmount?.();
+
+        const again = mount(fakePort({ status: READY, items: [GITHUB], stores: [BRAVE_STORE] }).port);
+        await waitFor(() => expect(again.textContent).toContain(`github.com`));
+        expect(again.textContent).not.toContain(`Bring in your passwords`);
+        unmount?.();
+
+        // Six more saved in Brave since: the offer is back.
+        const more = mount(fakePort({ status: READY, items: [GITHUB], stores: [{ ...BRAVE_STORE, logins: 95, missing: 95 }] }).port);
+        await waitFor(() => expect(more.textContent).toContain(`Bring in your passwords`));
+        localStorage.removeItem(HIDDEN_KEY);
+    });
+
+    it(`leads the first run's import with what it found, and says each browser's extension on the way`, async () => {
+        const { port } = fakePort({ status: { kind: `not-set-up`, canSetUp: true, hello: false, computer: `rog` }, stores: [BRAVE_STORE] });
+        const el = mount(port);
+        await waitFor(() => expect(el.textContent).toContain(`Your passwords stay on this computer`));
+        await turnOn(el);
+        await waitFor(() => expect(el.textContent).toContain(`ABCD-EFGH-IJKL-MNOP`));
+        el.querySelector<HTMLInputElement>(`input[type="checkbox"]`)?.click();
+        await waitFor(() => expect(button(el, `Continue`).disabled).toBe(false));
+        button(el, `Continue`).click();
+        await waitFor(() => expect(el.textContent).toContain(`Let Intentic remember the passwords you type`));
+        expect(el.textContent).toContain(`Brave: the Intentic extension hasn't connected yet`);
+        button(el, `Turn on`).click();
+        await waitFor(() => expect(el.textContent).toContain(`Found 89 passwords in Brave`));
+        expect(el.textContent).not.toContain(`Bring your passwords along`);
+        expect(button(el, `Bring in 89 passwords from Brave`).disabled).toBe(false);
+    });
+
+    it(`says in Settings what the extension does in each browser found`, async () => {
+        const browserSource: Partial<SourceStatus> = {
+            on: true,
+            ready: true,
+            detail: `Brave, Chrome, Edge`,
+            browsers: [
+                { name: `Brave`, extension: `capturing`, version: `1.380.0`, seenAt: 1 },
+                { name: `Edge`, extension: `needs-permission`, seenAt: 1 },
+            ],
+        };
+        const el = mount(fakePort({ status: READY, browserSource }).port, { filter: `settings` });
+        await waitFor(() => expect(el.textContent).toContain(`Saving sign-ins in Brave`));
+        expect(el.textContent).toContain(`Chrome: the Intentic extension hasn't connected yet`);
+        expect(el.textContent).toContain(`Edge: open the Intentic extension and press Turn on saving`);
+        expect(el.textContent).not.toContain(`Brave, Chrome, Edge`);
+    });
+
+    it(`unlocks for the auto-lock's minutes unless Passwords stays unlocked for days, and says what Lock costs`, async () => {
+        for (const [keepUnlockedDays, asked] of [[undefined, 15], [0, 15], [30, undefined]] as const) {
+            const { port, calls } = fakePort({ status: { ...READY, locked: true }, settings: keepUnlockedDays === undefined ? {} : { keepUnlockedDays } });
+            const el = mount(port);
+            await waitFor(() => expect(el.textContent).toContain(`Names are shown while locked`));
+            button(el, `Unlock`).click();
+            await waitFor(() => expect(calls.unlocks).toEqual([asked]));
+            unmount?.();
+        }
+        const open = mount(fakePort({ status: READY }).port);
+        await waitFor(() => expect(button(open, `Lock`).title).toBe(`The next unlock asks for Windows Hello.`));
+    });
+
+    it(`offers how long an unlock lasts and when to ask again where the keyring keeps them, and no sleep switch`, async () => {
+        const { port, calls } = fakePort({ status: READY, settings: { keepUnlockedDays: 30, askAgainMinutes: 10 } });
+        const el = mount(port, { filter: `settings` });
+        await waitFor(() => expect(el.querySelector(`[data-setting="keep-unlocked"]`)).not.toBeNull());
+        const keep = el.querySelector<HTMLSelectElement>(`[data-setting="keep-unlocked"] select`);
+        expect([...(keep?.options ?? [])].map((option) => option.textContent)).toEqual([`1 day`, `7 days`, `30 days`, `Until I lock it`, `Lock after…`]);
+        expect(keep?.value).toBe(`30`);
+        const ask = el.querySelector<HTMLSelectElement>(`[data-setting="ask-again"] select`);
+        expect([...(ask?.options ?? [])].map((option) => option.textContent)).toEqual([`Every time`, `After 5 minutes`, `After 10 minutes`, `After 30 minutes`]);
+        expect(ask?.value).toBe(`10`);
+        // Staying unlocked for days, the auto-lock's minutes have nothing to do.
+        expect(el.textContent).not.toContain(`Lock after15`);
+        expect(el.textContent).not.toMatch(/sleep/iu);
+
+        if (keep !== null) {
+            keep.value = `0`;
+            keep.dispatchEvent(new Event(`change`));
+        }
+        await waitFor(() => expect(calls.patches).toContainEqual({ keepUnlockedDays: 0 }));
+        await waitFor(() => expect(el.querySelectorAll(`select`).length).toBe(3));
+        unmount?.();
+
+        // A keyring from before them offers neither.
+        const old = mount(fakePort({ status: READY }).port, { filter: `settings` });
+        await waitFor(() => expect(old.textContent).toContain(`Lock after`));
+        expect(old.querySelector(`[data-setting="keep-unlocked"]`)).toBeNull();
+        expect(old.querySelector(`[data-setting="ask-again"]`)).toBeNull();
     });
 });

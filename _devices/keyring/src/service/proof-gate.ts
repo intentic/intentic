@@ -3,10 +3,13 @@ import type { KeyringOp, KeyringResponse } from "../protocol.js";
 import type { Challenge } from "./door.js";
 import { NO_SESSION } from "./remote.js";
 
-// When the session helper asks a person to prove they are at this computer. It asks once at sign-in. A proof the person
-// turned down (Cancel, or the box closing unanswered while nobody was there) is NOT asked again on a timer: that put a
-// recovery-key box up every two minutes, and a box nobody saw failed silently on a loop. It is asked again only when a
-// request through this helper needed a person and was answered "nobody is signed in to ask".
+// When the session helper asks a person to prove they are at this computer. Not at sign-in (2026-12-21): a prompt at
+// every start of the computer, before anything needed one, was the one thing people saw of Passwords. It asks when a
+// request through this helper first needs a person and was answered "nobody is signed in to ask", and that request
+// waits for the proof and goes again (helper.ts runSession), so the person proves once and sees what they asked for.
+// A proof the person turned down (Cancel, or the box closing unanswered while nobody was there) is NOT asked again on a
+// timer: that put a recovery-key box up every two minutes, and a box nobody saw failed silently on a loop. It is asked
+// again only at the next such request.
 //
 // A helper waiting like that still looks again, without asking anyone, when the service behind the door is a new one
 // (2026-11-08). Starting Passwords over restarts the service with no vault, whose challenge needs nobody; a helper that
@@ -22,6 +25,8 @@ export class ProofGate {
     #restarted = false;
     #away = false;
     #wake: (() => void) | undefined;
+    // Requests waiting for this session's proof (whenProven): told true once it is in, false once it gave up.
+    readonly #waiting = new Set<(proven: boolean) => void>();
 
     /** Whether the service has let this helper in, so prompts and typing reach this session. */
     get proven(): boolean {
@@ -43,6 +48,40 @@ export class ProofGate {
         if (proven) {
             // Whatever wanted a person has one now.
             this.#wanted = false;
+            this.#tell(true);
+        }
+    }
+
+    /** The helper stopped asking for now (turned down, or no answer it could use): whatever waits on it goes unproven. */
+    gaveUp(): void {
+        this.#tell(false);
+    }
+
+    #tell(proven: boolean): void {
+        for (const told of this.#waiting) {
+            told(proven);
+        }
+        this.#waiting.clear();
+    }
+
+    /** True once this session is proven, at once if it is; false when the helper gave up, or after `deadlineMs`. */
+    async whenProven(deadlineMs: number): Promise<boolean> {
+        if (this.#proven) {
+            return true;
+        }
+        let told: ((proven: boolean) => void) | undefined;
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        try {
+            return await new Promise<boolean>((resolve) => {
+                told = resolve;
+                this.#waiting.add(resolve);
+                timer = setTimeout(() => resolve(false), deadlineMs);
+            });
+        } finally {
+            clearTimeout(timer);
+            if (told !== undefined) {
+                this.#waiting.delete(told);
+            }
         }
     }
 

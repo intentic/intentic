@@ -51,7 +51,7 @@ Each entry is shared with each sandbox on its own terms:
 | Mode | The sandbox gets a value when… | Works with the computer off |
 | --- | --- | --- |
 | `each-use` | the person at this computer says yes, each time | no |
-| `while-here` | the keyring is unlocked: one Hello tap or polkit yes opens it for up to the minutes chosen | no |
+| `while-here` | the keyring is unlocked: one Hello tap or polkit yes opens it for as long as Settings says, 30 days by default, restarts included ("Staying unlocked" below) | no |
 | `copy` | always: a copy, sealed to that sandbox, kept there as an ordinary secret and refreshed when the entry changes | yes |
 
 `copy` is the explicit downgrade: the value then lives in the sandbox and its guards are the sandbox's.
@@ -74,9 +74,12 @@ Linux), readable by the service's account and an administrator only:
 - `keys.json`: what the keyring needs while locked: its `seal` key pair with its post-quantum seed (for values sent to
   it to type), the public inbox and sync keys with their post-quantum halves, and each sandbox's pinned keys.
 - `audit.jsonl`: one line per decision (who asked, for what, the answer), never a value.
+- `standing.json`: while an unlock is kept across restarts, the vault key and the time it ends, sealed for the
+  service's account ("Staying unlocked" below). Lock removes it.
 - `keyring.log`.
 
-`~/.intentic/keyring` (0700) keeps the session helper's pid file and the user's pipe. A vault left there by the per-user
+`~/.intentic/keyring` (0700) keeps the session helper's pid file, the user's pipe, and `browsers.json`: what each
+browser's Intentic extension last said about saving sign-ins (below, "The browser"). A vault left there by the per-user
 keyring from before is moved into the service's folder by `service install`, and put back there by `service uninstall`.
 
 ## The pipe
@@ -121,6 +124,29 @@ An entry may name where its value is read at each use instead of holding it: 1Pa
 by the 1Password app's own prompt, or a service-account token kept as another entry), Bitwarden (`bw get`, unlocked
 with a master password kept as another entry) or KeePassXC (`keepassxc-cli show`, its database password kept as
 another entry). Secrets reach those programs on standard input or in their environment, never on a command line.
+
+## The browser
+
+The Intentic browser extension reaches Passwords through Chrome's native messaging: the browser starts
+`intentic-keyring native-host` as the person's user (intentic-machine registers it as `dev.intentic.keyring` for each
+Chromium browser found, letting in the extension's store id alone), and it turns the extension's messages
+(`schemas/keyring-native.ts` in `@intentic/sandbox-contract`) into the pipe's ops. A captured password is sealed to the
+vault's inbox key in that process, before the pipe; a fill goes back only after the keyring's verified yes.
+
+A registered host says nothing about whether a browser saves anything: that needs the extension's own switch and
+every-site access, both granted only by a click in the browser. So the extension tells the host how it stands, and the
+host keeps it in `~/.intentic/keyring/browsers.json` ([src/native-host/browser-status.ts](src/native-host/browser-status.ts)):
+one row per browser, by its name, as `capturing`, `needs-permission` (present, without every site or its switch) or
+`off` (turned off there by the person), with the extension's version and when it said so. Names, versions and times
+only: no value, site or user name. `intentic-machine keyring app sources` reads the file, and the browser source is
+ready only once some browser is `capturing`. Each browser starts its own host, so two may write at once: every write
+replaces the file whole, and a writer that finds its row lost to another's write writes again.
+
+The fields that carry this (`capturing`, `off`, `extension` on a hello) are new. A host before them (keyring 1.444)
+parses a hello strictly and refuses a field it does not know, so a host now lists `browser-status` in `features` on
+every hello's answer, refusals included, and the extension sends the fields only to a host that listed it on that
+port. A hello without them is answered as before, and the row is kept before the keyring is asked anything, so it
+lands even while Passwords is not running.
 
 ## Importing from Firefox
 
@@ -212,11 +238,16 @@ Two processes share the work (`src/service/`):
   It answers the user's usual pipe by carrying each request through the service's door (`src/service/door.ts`), so
   intentic-machine and intentic-askpass work as they did, and it is the service's hands: it shows the prompts and the
   type-once box and does the typing. It proves a person is at the session once per sign-in before the service sends it
-  anything; before setup there is no vault and nothing to prove with, so it is let in to enrol Windows Hello, and only
-  while no vault exists. A recovery key that does not open the vault is asked for again at once, the box saying so,
-  up to three times. A proof the person turns down, or leaves unanswered, is not asked again on a timer: the helper
-  waits until a request needs a person (an unlock answered "nobody is signed in to ask"), puts its proof up then, and
-  tells the requester where to look (`src/service/proof-gate.ts`). While it waits it still watches the door file, and
+  anything, but not at sign-in (2026-12-21): a box at every start of the computer, before anything needed one, was
+  most of what people saw of Passwords. It asks nobody until a request through it needs a person and is answered
+  "nobody is signed in to ask"; it puts its proof up then, and that request waits for the proof and goes again
+  (`carryRequest` in `src/service/helper.ts`), so the person proves once and then sees what they asked for. A
+  sandbox's release, typing or pairing is not sent twice, since its grant is spent by the first try: it is told where
+  to look, and its agent asks again. After an update or a restart of the service the helper asks nobody either. Before
+  setup there is no vault and nothing to prove with, so it is let in to enrol Windows Hello, and only while no vault
+  exists. A recovery key that does not open the vault is asked for again at once, the box saying so, up to three times.
+  A proof the person turns down, or leaves unanswered, is not asked again on a timer: the helper waits for the next
+  request that needs a person (`src/service/proof-gate.ts`). While it waits it still watches the door file, and
   when a new service is behind it (Passwords started over, or updated) it looks at the challenge without asking anyone:
   a service with no vault lets it in, so setup finds it there to enrol Windows Hello. A proof the service could ask
   nobody about (polkit had no agent in that session yet) is not a no: the service says `unasked`, and the helper tries
@@ -332,6 +363,28 @@ folder and, once no other user's marker is left, the service's program, its fold
 folder (Windows), and the unit, the polkit action and the system user (Linux). Its JSON answer names them in `swept`,
 and whatever could not go, with why, in `left`.
 
+## Staying unlocked
+
+Intentic puts convenience first (2026-12-21). Before, the vault key lived only in the service's memory, so every
+restart of the computer locked Passwords and the person was asked at every sign-in, and every Show, Copy or Fill asked
+again. Two settings (`keepUnlockedDays`, `askAgainMinutes` in `KeyringSettings`, `src/protocol.ts`) change that:
+
+- **Kept across restarts** (`keepUnlockedDays`, 30 by default; 3650 reads as "until I lock it"). An unlock lasts that
+  long, and the vault key is kept in `standing.json`, sealed for the service's account (`src/service/standing.ts`): DPAPI for
+  LOCAL SERVICE on Windows (`dpapi.ts`, its own entropy), AES-256-GCM under a key derived from the service's own secret
+  on Linux (`service-key.ts`). After a restart the service opens the vault with it at its first request, asking nobody,
+  until the time sealed with it. Lock removes it, so the next unlock asks; so does choosing to lock after minutes
+  (`keepUnlockedDays` 0, the old way, `autoLockMinutes`). Keeping it longer asks the person, like turning remembering
+  on; keeping it shorter does not, and ends the running unlock no later than it now would.
+- **Asked again** (`askAgainMinutes`, 10 by default, 0 asks every time). After the person's yes to show, copy or fill
+  one password, that same password goes again unasked for that long while unlocked (`OpenRequest.again`, `core.ts`).
+  Only that password: another one asks for itself, an earlier value always asks, and Lock forgets every such yes.
+- **What it gives up.** While an unlock is kept, an administrator of this computer, or someone holding its disk without
+  BitLocker, can open the vault without the person, as they can open a browser's saved passwords; an administrator
+  could already replace the service's program and wait for the next unlock. In an asked-again window, a program of the
+  person's user can have that one password shown without a prompt, as the person just had it shown. A sandbox's grant
+  is never answered by either: `each-use` asks every time.
+
 ## The recovery key
 
 Setup makes the recovery key, not the person: six groups of five Crockford base32 characters
@@ -418,9 +471,12 @@ helper left one more watcher running. Nothing reads a field's value or hooks the
   person types into the type-once box. A value Copy puts on the clipboard stays in the helper until its clear. An
   imported value passes through intentic-machine, read from the app's file or Firefox's profile, until it is sealed.
   Every other value, the vault key and the vault itself stay with the service.
-- The helper is proven by a person's yes at sign-in, not by what program it is: a program of the user that gets the
+- The helper is proven by a person's yes, the first time something needs one after sign-in, not by what program it is: a program of the user that gets the
   person to approve it is a helper too. The service checks every later yes itself (a Hello signature, a polkit check),
   so such a helper can show prompts and receive what it is asked to type, but cannot say yes for the person.
+- Since the helper proves itself only when something first needs a person (2026-12-21), a sandbox's `while-here`
+  typing on this computer after a restart waits for that first proof: the box goes up, and the agent's typing goes once
+  the person has answered and it asks again. A `while-here` release into the sandbox needs no helper and goes unasked.
 - Before setup, a helper is let in without proof, because there is no vault yet; a program of the user that set the
   vault up first would hold its recovery key. `keyring setup` sets it up right after installing the service.
 - Windows Hello's own prompt for unlocking says only "Making sure it's you", without naming the request, and one

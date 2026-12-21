@@ -227,11 +227,38 @@ flowchart LR
   telling it a socket opened or dropped (`tellPopup`, since that lives in the worker's memory), a site granted or taken
   back, the tab in front changing, and its own window coming back into sight. Its "24s ago" times rewrite themselves
   when their words change ([`times.ts`](src/popup/times.ts)).
-- **Passwords (optional):** a separate "Turn on" in the popup asks once for `nativeMessaging` and all-site access.
-  That grant is only for remembering and filling passwords via the desktop app's native host (`dev.intentic.keyring`);
-  the agent still needs its own per-site allow in the list below. While on, a content script captures sign-ins on
-  submit (never in incognito, never one-time codes or card fields), shows a short "Saved … · Undo" toast, and offers
-  fill after you confirm on the computer. Values never go to a sandbox automatically.
+- **Passwords (optional):** saving sign-ins is all or nothing: on, every sign-in typed in this browser goes to
+  Passwords on this computer through the desktop app's native host (`dev.intentic.keyring`) with no per-password
+  question; off, nothing does. One click turns it on, asking in that click for `nativeMessaging`, every site (`*://*/*`)
+  and, while its box is ticked, `privacy`. That grant is only for saving and filling passwords; the agent still needs
+  its own per-site allow in the list below. While on, a content script captures sign-ins on submit (never in incognito,
+  never one-time codes or card fields), shows a short "Saved … · Undo" toast, and offers fill after you confirm on the
+  computer. Values never go to a sandbox automatically.
+  - **Why it needed a nudge.** Every one of those permissions is optional, and before 2026-12-21 only the popup's
+    Settings tab asked for them, so on the owner's PC nothing was saved for weeks while Passwords said "remember from
+    browsers: on". Now, when saving should be on and is not, the toolbar badge says so, a card sits above the popup's
+    tabs, and the extension's own page (`passwords.html`) opens once with one button
+    ([`passwords/nudge.ts`](src/background/passwords/nudge.ts)). "Should be on" is Passwords' own answer
+    (`remember` in its hello) when `nativeMessaging` is held. Without it the extension cannot ask anything (the browser
+    exposes no native messaging, and no API says whether the host is installed), so a paired sandbox stands in. The
+    page opens once per state and is remembered in storage. It comes back only after saving worked and then stopped. A
+    person who turned saving off in the popup is never asked; Not now takes the badge away.
+  - **The browser's own "Save password?"** goes quiet in the same click when the box is ticked (the optional `privacy`
+    permission, `passwordSavingEnabled`, [`passwords/browser-saving.ts`](src/background/passwords/browser-saving.ts)), so nobody is asked
+    twice. It is held off only once Passwords answers that it remembers from browsers. The popup's Passwords row shows
+    whether it is held off, with Ask again, and Turn off gives it back too; the browser gives it back by itself when
+    the extension goes. Every permission here stays optional on purpose: a required permission that adds a warning
+    disables the extension on its next auto-update until the person accepts it.
+  - **Telling Passwords how this browser stands.** At the browser's start, at install or update, and on every change
+    (turned on or off, every site granted or taken away), the extension says hello to the native host with
+    `capturing`, `off` and its version. A host from before 2026-12-21 (keyring 1.444) reads a hello strictly and
+    refuses an unknown field, so those fields go only to a host whose answer on that port listed `browser-status` in
+    its `features`: the first hello on a port is the plain one, and a second carries the status
+    ([`passwords/passwords.ts`](src/background/passwords/passwords.ts) `sayHello`). Passwords shows the result per browser.
+  - **A sign-in in two steps** (Google, Microsoft): the user name typed on the first page, when the person continues,
+    is kept for the password page, which has no field for it. The capture script keeps it in its own page's memory, and
+    the worker keeps it in memory per tab and site for five minutes ([`passwords/sign-in-steps.ts`](src/background/passwords/sign-in-steps.ts)),
+    never in storage. A worker the browser stopped in between has forgotten it.
 - `scripts/size-budget.mjs` fails a build whose bundles outgrow their ceilings; import zod by name and the contract
   through `@intentic/sandbox-contract/webext`. [PUBLISHING.md](PUBLISHING.md) covers the store release.
 
@@ -273,8 +300,9 @@ flowchart LR
 - [src/background/kits/kit.ts](src/background/kits/kit.ts) — what a site kit is, its gates, and the tab it works in.
 - [src/background/kits/chatgpt/chrome-host.ts](src/background/kits/chatgpt/chrome-host.ts) — the ChatGPT kit's Chrome host: what this browser does for the kit's engine in the chatgpt extension.
 - [src/background/kits/chatgpt/chatgpt-kit.ts](src/background/kits/chatgpt/chatgpt-kit.ts) — `chatgpt_send` and `chatgpt_read` on this extension's tool surface.
-- [src/background/native.ts](src/background/native.ts) — the one native-messaging port to Passwords on this computer, requests correlated by id.
-- [src/background/passwords.ts](src/background/passwords.ts) — registers the passwords content script and routes capture/fill.
+- [src/background/passwords/native.ts](src/background/passwords/native.ts) — the one native-messaging port to Passwords on this computer, requests correlated by id.
+- [src/background/passwords/passwords.ts](src/background/passwords/passwords.ts) — turns saving on and off, registers the capture script, says how this browser stands to Passwords, and routes capture/fill.
+- [src/background/passwords-nudge.ts](src/background/passwords/nudge.ts) — when to ask once to turn saving on: the badge, and the Passwords page.
 - [src/content/password-capture.ts](src/content/password-capture.ts) — capture, toast, and fill UI injected on sites while Passwords is on.
 - [static/manifest.json](static/manifest.json) — permissions, the content script, the minimum Chrome.
 

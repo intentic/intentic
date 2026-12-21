@@ -7,6 +7,8 @@ import {
 } from "@intentic/sandbox-contract/webext";
 
 // One native-messaging port to `intentic-keyring native-host`: lazy connect, idle disconnect, correlated requests.
+// Each port is a host process of its own, so what its hello answered it understands (`features`) holds for that port
+// alone, and is forgotten with it.
 
 const IDLE_MS = 60_000;
 const TIMEOUT_DEFAULT_MS = 10_000;
@@ -28,6 +30,8 @@ interface Pending {
 }
 
 let port: NativePortLike | undefined;
+// What the host on the open port listed on its last hello; undefined before any hello on it.
+let features: readonly string[] | undefined;
 let idleTimer: ReturnType<typeof setTimeout> | undefined;
 const pending = new Map<string, Pending>();
 let connectNativeFn: ConnectNative = (host) => chrome.runtime.connectNative(host) as unknown as NativePortLike;
@@ -47,6 +51,10 @@ const onPortMessage = (raw: unknown): void => {
         return;
     }
     const msg = parsed.data;
+    if (msg.type === "hello") {
+        // A host from before features (keyring 1.444) lists none, in its answer and in its refusals alike.
+        features = msg.features ?? [];
+    }
     const wait = pending.get(msg.id);
     if (wait === undefined) {
         return;
@@ -57,11 +65,32 @@ const onPortMessage = (raw: unknown): void => {
     bumpIdle();
 };
 
+/** Whether the last disconnect looked like a missing host manifest. */
+const nativeHostMissing = (): boolean => {
+    const err = chrome.runtime.lastError?.message ?? "";
+    return /native host|not found|specified native messaging host/i.test(err);
+};
+
+/** The browser found no native host by this name: the desktop app is not installed, or did not register it for this browser. */
+export class NativeHostMissing extends Error {
+    constructor(message: string) {
+        super(message);
+        this.name = "NativeHostMissing";
+    }
+}
+
 const onPortDisconnect = (): void => {
     port = undefined;
+    features = undefined;
+    if (pending.size === 0) {
+        return;
+    }
+    // Read here, in the disconnect's own callback: Chrome clears lastError once it returns.
+    const missing = nativeHostMissing();
+    const message = chrome.runtime.lastError?.message ?? "Native host disconnected";
     for (const [id, wait] of pending) {
         clearTimeout(wait.timer);
-        wait.reject(new Error(chrome.runtime.lastError?.message ?? "Native host disconnected"));
+        wait.reject(missing ? new NativeHostMissing(message) : new Error(message));
         pending.delete(id);
     }
 };
@@ -75,7 +104,11 @@ export const closeNativePort = (): void => {
         port.disconnect();
         port = undefined;
     }
+    features = undefined;
 };
+
+/** What the host on the open port understands beyond the first messages (KEYRING_NATIVE_BROWSER_STATUS); undefined until a hello on it was answered. */
+export const nativeHostFeatures = (): readonly string[] | undefined => (port === undefined ? undefined : features);
 
 export const setConnectNativeForTests = (fn: ConnectNative | undefined): void => {
     connectNativeFn = fn ?? ((host) => chrome.runtime.connectNative(host) as unknown as NativePortLike);
@@ -111,10 +144,4 @@ export const nativeRequest = async (
         p.postMessage(request);
         bumpIdle();
     });
-};
-
-/** Whether the last disconnect looked like a missing host manifest. */
-export const nativeHostMissing = (): boolean => {
-    const err = chrome.runtime.lastError?.message ?? "";
-    return /native host|not found|specified native messaging host/i.test(err);
 };

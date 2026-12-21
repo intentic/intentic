@@ -2,7 +2,7 @@ import { entriesFor, gitOrigin, titleForOrigin } from "@intentic/sandbox-contrac
 import type { KeyringOrigin } from "@intentic/sandbox-contract/schemas/keyring";
 import { type Answer, NOT_SET_UP, refuse, type VaultAccess } from "../passwords/access.js";
 import type { Captures } from "../passwords/capture.js";
-import { candidateOf, DEFAULT_SETTINGS, entryInfoOf, liveEntries, settingsOf, titleOf, usedEntry, withEntry } from "../passwords/entries.js";
+import { candidateOf, entryInfoOf, liveEntries, settingsOf, titleOf, usedEntry, withDefaults, withEntry } from "../passwords/entries.js";
 import { hostOf, rememberedFresh } from "../policy.js";
 import type { ValueNotice } from "../consent/consent.js";
 import type { EntryInfo } from "../protocol.js";
@@ -159,7 +159,7 @@ export class Askpass {
         }
         const place = askpassPlace(question, prompt);
         const held = this.vault.held();
-        const remember = (held === undefined ? (this.vault.file()?.open.settings ?? DEFAULT_SETTINGS) : settingsOf(held.doc)).remember.terminal;
+        const remember = (held === undefined ? withDefaults(this.vault.file()?.open.settings) : settingsOf(held.doc)).remember.terminal;
         const wantsUser = question.wants === "username";
         const answer = await box(boxNotice({ question, place, asker: parent ?? programOf(place.origin), again, remember, knownUser }));
         if (answer.kind !== "answered") {

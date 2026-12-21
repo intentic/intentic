@@ -1,4 +1,4 @@
-import { closeNativePort, nativeRequest, setConnectNativeForTests, type NativePortLike } from "./native.js";
+import { closeNativePort, nativeHostFeatures, nativeRequest, setConnectNativeForTests, type NativePortLike } from "./native.js";
 
 const makePort = (): { port: NativePortLike; push: (msg: unknown) => void; disconnect: () => void } => {
     const listeners = new Set<(message: unknown) => void>();
@@ -72,4 +72,15 @@ test("a slow native answer times out", async () => {
     setConnectNativeForTests(() => fake.port);
     await expect(nativeRequest({ type: "candidates", host: "github.com" }, { timeoutMs: 20 })).rejects.toThrow(/did not answer/);
     fake.push({ type: "candidates", id: "late", ok: true, items: [] });
+});
+
+test("what a host said it understands holds for its port only", async () => {
+    const fake = makePort();
+    setConnectNativeForTests(() => fake.port);
+    expect(nativeHostFeatures()).toBeUndefined();
+    await nativeRequest({ type: "hello", browser: "Chrome" });
+    // This fake host is one from before features: it lists none.
+    expect(nativeHostFeatures()).toEqual([]);
+    fake.disconnect();
+    expect(nativeHostFeatures()).toBeUndefined();
 });

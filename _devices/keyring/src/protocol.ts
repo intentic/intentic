@@ -160,6 +160,15 @@ export const KeyringSettingsSchema = z.object({
     neverSave: z.array(KeyringOriginSchema).max(500).describe("Places never to save for, from a toast's 'Never for this site' or Settings."),
     autoLockMinutes: z.number().int().min(1).max(720),
     lockOnSleep: z.boolean(),
+    // Absent in a vault from before 2026-12-21, read as the defaults (passwords/entries.ts).
+    keepUnlockedDays: z
+        .number()
+        .int()
+        .min(0)
+        .max(3650)
+        .optional()
+        .describe("How long an unlock lasts, across restarts of the computer, until Lock: 0 locks after autoLockMinutes instead, and forgets it at a restart."),
+    askAgainMinutes: z.number().int().min(0).max(60).optional().describe("After a yes to show, copy or fill one password, how long that password goes again without asking: 0 asks every time."),
 });
 export type KeyringSettings = z.infer<typeof KeyringSettingsSchema>;
 export const KeyringSettingsPatchSchema = KeyringSettingsSchema.omit({ rememberAskedAt: true }).partial().extend({ remember: KeyringRememberSchema.partial().optional() }).strict();

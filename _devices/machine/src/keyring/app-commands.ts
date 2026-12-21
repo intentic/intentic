@@ -1,6 +1,8 @@
 import { existsSync } from "node:fs";
+import { errorMessage } from "@intentic/base/errors";
 import {
     askKeyring,
+    browserStatusPath,
     type EntryPatch,
     findFirefoxProfiles,
     firefoxImportRows,
@@ -10,18 +12,33 @@ import {
     keyringPaths,
     type KeyringRequest,
     MASTER_PASSWORD_MIN,
+    readBrowserStatuses,
     readFirefoxLogins,
     sealForKeyring,
     sealMasterPassword,
 } from "@intentic/keyring";
 import { seal, type SealRecipient } from "@intentic/sandbox-contract/keyring-seal";
-import { mergeRules, type OriginRules, rulesForOrigin } from "@intentic/sandbox-contract/policy/keyring-origins";
+import { type CaptureCandidate, mergeRules, type OriginRules, rulesForOrigin } from "@intentic/sandbox-contract/policy/keyring-origins";
 import { KEYRING_CAPTURE_BATCH_MAX, type KeyringCaptureItem, KeyringNeedAnswerSchema, KeyringOriginSchema, KeyringSecretNameSchema, type SealedBox } from "@intentic/sandbox-contract/schemas/keyring";
 import { buildRouteMap, type CommandContext } from "@stricli/core";
 import { z } from "zod";
 import { buildCommand } from "../cli-ui.js";
 import { keyringAnswer, type Refusal } from "./answer.js";
 import { askpassStatus, installAskpass } from "./askpass.js";
+import { browserSource } from "./browser-source.js";
+import {
+    type ChromiumProfile,
+    chromiumProfiles,
+    chromiumStoreId,
+    exportFolders,
+    exportLogins,
+    findExportFile,
+    missingFrom,
+    openBrowser,
+    readChromiumLogins,
+    takeExportFile,
+    waitForExportFile,
+} from "./browser-stores.js";
 import { KeyringCliError } from "./flags.js";
 import { gitHelperStatus, installGitHelper } from "./git-helper.js";
 import { installNativeHost, nativeHostStatus } from "./native-host-install.js";
@@ -107,6 +124,10 @@ export interface SourceState {
     readonly asks?: string;
     // Set up, and still waiting on something only the person can do, in words: a fresh sign-in.
     readonly pending?: string;
+    // The browser source only: each browser whose Intentic extension said how it stands (browser-source.ts), saving
+    // (`capturing`), present but lacking all-sites access or its switch (`needs-permission`), or turned off there by
+    // the person (`off`). A browser never heard from is not listed.
+    readonly browsers?: readonly { readonly name: string; readonly extension: "capturing" | "needs-permission" | "off"; readonly version?: string; readonly seenAt: number }[];
 }
 
 // Where the AT-SPI bus a Linux desktop exposes its password fields on lives, by distribution.
@@ -114,12 +135,9 @@ const ATSPI = ["/usr/libexec/at-spi-bus-launcher", "/usr/lib/at-spi-bus-launcher
 
 const sourceStates = async (remember: Record<Source, boolean>, phonesPaired: number): Promise<SourceState[]> => {
     const desktop = process.platform === "win32" || process.platform === "linux";
-    const [askpass, git, browsers] = await Promise.all([askpassStatus(), gitHelperStatus(), nativeHostStatus()]);
+    const [askpass, git, hosts, statuses] = await Promise.all([askpassStatus(), gitHelperStatus(), nativeHostStatus(), readBrowserStatuses(browserStatusPath())]);
     const apps = process.platform === "win32" || (process.platform === "linux" && ATSPI.some((path) => existsSync(path)));
-    const browser: SourceState =
-        browsers.browsers.length === 0
-            ? { source: "browser", on: remember.browser, ready: false, available: false, why: "No Chrome, Chromium, Brave or Edge has been run here." }
-            : { source: "browser", on: remember.browser, ready: browsers.ready.length > 0, available: desktop, detail: browsers.browsers.join(", "), asks: "Lets the Intentic extension reach Passwords in each browser found." };
+    const browser = browserSource({ on: remember.browser, desktop, hosts, statuses });
     const terminalBase: SourceState = { source: "terminal", on: remember.terminal, ready: askpass.installed && git.installed, available: true, asks: "Points ssh, sudo and git at Passwords for your user." };
     // The desktop signed in now launches terminals with the environment it began with (askpass.ts).
     const terminal: SourceState = askpass.nextSignIn === true ? { ...terminalBase, pending: "Sign out and back in for your terminals to use it." } : terminalBase;
@@ -341,6 +359,130 @@ const importFirefox = verb("Import the passwords saved in a Firefox profile (ask
     return { ...imported, skipped: imported.skipped + left };
 });
 
+// ---- Chromium browsers, through their own export (2026-12-21) ----
+
+const StoreSchema = z.object({ store: z.string().min(1).max(300) }).strict();
+const ExportSinceSchema = StoreSchema.extend({ since: z.number().int().nonnegative() }).strict();
+
+/** One browser profile holding saved passwords, as `stores` lists it: never a password, a user or an address. */
+export interface StoreInfo {
+    readonly kind: "chromium" | "firefox";
+    /** What the other verbs ask it by: `Brave/Default`, or a Firefox profile's folder (`import-firefox`'s `profile`). */
+    readonly id: string;
+    readonly browser: string;
+    readonly profile: string;
+    readonly default: boolean;
+    /** Absent where its database could not be read. */
+    readonly logins?: number | undefined;
+    /** Of them, how many the vault has no entry for, by place and user; absent where either side could not be read. */
+    readonly missing?: number | undefined;
+    readonly exportPage?: string;
+    readonly exportSteps?: "download-file" | "menu";
+    readonly primaryPassword?: boolean;
+}
+
+const chromiumStore = async (id: string): Promise<ChromiumProfile> => {
+    // Only a profile found here, so the folders looked in and the program started are never the app's words.
+    const profile = (await chromiumProfiles()).find((candidate) => chromiumStoreId(candidate) === id);
+    if (profile === undefined) {
+        throw new KeyringCliError("unknown", "That browser profile is no longer on this computer.");
+    }
+    return profile;
+};
+
+// The vault's entries as the import compares a login with them: none before Passwords is set up, undefined where they
+// could not be read. Names and rules, never a value.
+const vaultCandidates = async (): Promise<CaptureCandidate[] | undefined> => {
+    // allow(silent-catch): a keyring that does not answer leaves the counts of what is missing unknown, and says so by their absence
+    const listed = await ask({ op: "list" }).catch(() => undefined);
+    if (listed === undefined || !listed.ok) {
+        return listed?.code === "no-keyring" ? [] : undefined;
+    }
+    return listed.entries.map((entry) => ({ name: entry.name, rules: entry, username: entry.username, title: entry.title }));
+};
+
+const stores = verb("Browsers here holding saved passwords: each profile, how many, and how many Passwords lacks", "The browsers were not looked at.", Empty, async () => {
+    // allow(silent-catch): a Firefox that cannot be listed is left out; its import says why when asked
+    const [profiles, entries, firefox] = await Promise.all([chromiumProfiles(), vaultCandidates(), findFirefoxProfiles().catch(() => [])]);
+    const found: StoreInfo[] = [];
+    for (const profile of profiles) {
+        const logins = await readChromiumLogins(profile.path);
+        if (logins?.length === 0) {
+            continue;
+        }
+        const { name, exportPage, exportSteps } = profile.browser;
+        // An unknown count is left undefined, which the JSON line leaves out.
+        const missing = logins === undefined || entries === undefined ? undefined : missingFrom(logins, entries);
+        found.push({ kind: "chromium", id: chromiumStoreId(profile), browser: name, profile: profile.name, default: profile.default, exportPage, exportSteps, logins: logins?.length, missing });
+    }
+    for (const profile of firefox) {
+        found.push({ kind: "firefox", id: profile.path, browser: FIREFOX, profile: profile.name, default: profile.default, logins: profile.logins, primaryPassword: profile.primaryPassword });
+    }
+    return { ok: true as const, stores: found };
+});
+
+// A new window of the profile, in front. Its password page is not opened: a browser takes no such address from its
+// command line, so the app hands the person `exportPage` to paste. `since` is what the export is looked for after.
+const openExport = verb("Open a browser's profile for its password export", "The browser was not opened.", StoreSchema, async ({ store }) => {
+    const profile = await chromiumStore(store);
+    const since = Date.now();
+    const opened = await openBrowser(profile);
+    return { ok: true as const, since, opened, page: profile.browser.exportPage, folders: await exportFolders(profile) };
+});
+
+// Looked for, never read: the file's first line alone says it is a password export.
+const findExport = verb(
+    "Wait a few seconds for a browser's password export in Downloads (never reads it)",
+    "Downloads was not looked at.",
+    ExportSinceSchema.extend({ waitSeconds: z.number().int().min(0).max(15).optional() }).strict(),
+    async ({ store, since, waitSeconds }) => {
+        const profile = await chromiumStore(store);
+        const found = await waitForExportFile(await exportFolders(profile), since, (waitSeconds ?? 0) * 1000);
+        return found === undefined ? { ok: true as const } : { ok: true as const, file: found.path };
+    },
+);
+
+// The export is read and deleted before anything else, so the plain-text file is gone while the keyring asks; each row
+// is sealed as Firefox's are, `via` the browser, and the batch taken in at one yes. A refusal is answered beside where
+// the file was and whether it went, which the app says either way.
+const importExport = verb("Import a browser's password export from Downloads, deleting the file (asks you once)", "Nothing was imported.", ExportSinceSchema, async ({ store, since }) => {
+    const profile = await chromiumStore(store);
+    const via = profile.browser.name;
+    const found = await findExportFile(await exportFolders(profile), since);
+    if (found === undefined) {
+        throw new KeyringCliError("unknown", `No password export from ${via} is in Downloads.`);
+    }
+    const taken = await takeExportFile(found.path);
+    // Where it was, and whether it went: `deleteFailed` is said with the path, loudly. Undefined, the JSON line leaves it out.
+    const file = { file: found.path, deleted: taken.deleted, deleteFailed: taken.deleteFailed };
+    const { rows, skipped } = exportLogins(taken.text);
+    const batch = rows.slice(0, KEYRING_CAPTURE_BATCH_MAX);
+    const left = skipped + rows.length - batch.length;
+    if (batch.length === 0) {
+        return { ok: true as const, ...file, saved: 0, updated: 0, unchanged: 0, skipped: left };
+    }
+    let imported: Awaited<ReturnType<typeof ask<Extract<KeyringRequest, { op: "capture-batch" }>>>>;
+    try {
+        const inbox = await inboxKey();
+        const at = Date.now();
+        const items = batch.map((row): KeyringCaptureItem => {
+            const item: KeyringCaptureItem = { origin: row.origin, sealed: seal(inbox, row.value, { kind: "capture", via, at }), source: "import", via, kind: "password", at };
+            if (row.username !== undefined) {
+                item.username = row.username;
+            }
+            return item;
+        });
+        imported = await ask({ op: "capture-batch", items, from: via });
+    } catch (error) {
+        return { ok: true as const, ...file, refused: errorMessage(error) };
+    }
+    if (!imported.ok) {
+        return { ok: true as const, ...file, refused: imported.refusal };
+    }
+    await pushKeyringChanged();
+    return { ok: true as const, ...file, saved: imported.saved, updated: imported.updated, unchanged: imported.unchanged, skipped: imported.skipped + left };
+});
+
 const sources = verb("Where Passwords remembers from: each source's switch and whether it is set up here", "The sources were not read.", Empty, async () => {
     const state = await ask({ op: "state" });
     const read = await ask({ op: "settings" });
@@ -415,6 +557,10 @@ export const appCommands = buildRouteMap({
         import: importRows,
         "firefox-profiles": firefoxProfiles,
         "import-firefox": importFirefox,
+        stores,
+        "open-export": openExport,
+        "find-export": findExport,
+        "import-export": importExport,
         sources,
         "setup-source": setupSource,
         "recently-deleted": recentlyDeleted,

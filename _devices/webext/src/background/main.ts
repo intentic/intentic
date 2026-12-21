@@ -8,20 +8,26 @@ import { answerAsking, clearStaleAsking } from "./asking.js";
 import { redeemPairing } from "./enroll.js";
 import { connecting } from "./connecting.js";
 import { closeLink, ensureLinks, followLinkAlarm, LINK_ALARM, linkState } from "./link.js";
-import type { PopupCommand, PopupState, SandboxState } from "./messages.js";
-import { type PairedSandbox, sandboxKey, sandboxName, store } from "./store.js";
+import { ALL_SITES, type PasswordsPageState, type PopupCommand, type PopupState, type SandboxState } from "./messages.js";
+import { type PairedSandbox, passwordsNudgeShowing, sandboxKey, sandboxName, store } from "./store.js";
 import { currentGrants, fileUnmodedGrants } from "./tools/tab-access.js";
 import { openPanel, refreshBadge } from "./tools/access.js";
 import { notifySandboxGrantsChanged } from "./tools/grants-changed.js";
 import {
     addNeverSaveHost,
+    disablePasswordsInBrowser,
     enablePasswordsInBrowser,
+    followPasswordsGrant,
     handlePasswordContentMessage,
+    passwordsCheck,
     passwordsStartup,
     passwordsUiStatus,
+    setBrowserSavingQuiet,
     syncPasswordContentScript,
     type PasswordContentMessage,
-} from "./passwords.js";
+} from "./passwords/passwords.js";
+import { dismissNudge, retryNudgePage } from "./passwords/nudge.js";
+import { forgetSignInTab } from "./passwords/sign-in-steps.js";
 import { siteOf } from "./policy.js";
 import { kept } from "./scripts/kept.js";
 import { followAvailability, listenToScripts, syncScripts } from "./scripts/runtime.js";
@@ -69,17 +75,34 @@ chrome.runtime.onInstalled.addListener((details) => {
     }
 });
 chrome.runtime.onStartup.addListener(wake);
+// At the browser's start and at this extension's install or update, never on every wake of the worker (each one would
+// start the native host): Passwords hears how this browser stands, and the person is asked once to turn saving on when
+// it should be (passwords/nudge.ts).
+chrome.runtime.onStartup.addListener(() => void passwordsCheck());
+chrome.runtime.onInstalled.addListener(() => void passwordsCheck());
 chrome.alarms.onAlarm.addListener((alarm) => {
     if (alarm.name === LINK_ALARM) {
         void ensureLinks();
         void followAvailability();
+        // The Passwords page waiting for a window to open in (the browser still starting when it was due).
+        void retryNudgePage();
     }
 });
+// A two-step sign-in's user name goes with its tab (passwords/sign-in-steps.ts).
+chrome.tabs.onRemoved.addListener((tabId) => forgetSignInTab(tabId));
+
+// What saving sign-ins needs, granted or taken away (passwords/passwords.ts): a Turn on whose popup Chrome's dialog closed
+// finishes, and Passwords hears how this browser stands now.
+const touchesSaving = (changed: { origins?: string[]; permissions?: string[] }): boolean =>
+    (changed.origins ?? []).includes(ALL_SITES) || (changed.permissions ?? []).some((permission) => permission === "nativeMessaging" || permission === "privacy");
 
 // A site revoked in Chrome's own settings, not this popup: the mode kept for it is now meaningless, and leaving
 // it would silently restore "read and act" if re-granted.
 chrome.permissions.onRemoved.addListener((removed) => {
     void Promise.all((removed.origins ?? []).map(async (origin) => await store.forgetMode(origin))).then(syncScripts);
+    if (touchesSaving(removed)) {
+        void followPasswordsGrant();
+    }
 });
 
 // The agent's own window (agent-window.ts): wherever the person moves it is where the next one opens, and once they
@@ -96,6 +119,9 @@ chrome.permissions.onAdded.addListener((added) => {
     void connect.granted(added.origins ?? []);
     // A site a script needs coming back starts it again; the userScripts permission itself is followed by the popup.
     void syncScripts();
+    if (touchesSaving(added)) {
+        void followPasswordsGrant();
+    }
 });
 
 // One paired sandbox as the popup shows it: never its token, which the popup has no use for.
@@ -106,7 +132,7 @@ const sandboxState = async (sandbox: PairedSandbox): Promise<SandboxState> => {
 };
 
 const readState = async (): Promise<PopupState> => {
-    const [paired, grants, pending, offered, paused, log, settings, passwords, asking, scripts, failed] = await Promise.all([
+    const [paired, grants, pending, offered, paused, log, settings, passwords, asking, scripts, failed, nudge] = await Promise.all([
         store.sandboxes(),
         currentGrants(),
         store.pending(),
@@ -118,6 +144,7 @@ const readState = async (): Promise<PopupState> => {
         store.asking(),
         scriptsState(),
         store.connectFailed(),
+        store.passwordsNudge(),
     ]);
     const sandboxes = await Promise.all(paired.map(sandboxState));
     return {
@@ -138,6 +165,7 @@ const readState = async (): Promise<PopupState> => {
         log,
         settings,
         passwords,
+        passwordsNudge: passwordsNudgeShowing(nudge),
         asking,
         scripts,
     };
@@ -183,6 +211,8 @@ const pairWith = async (pairing: PairedSandbox): Promise<{ ok: boolean; message:
     await ensureLinks();
     await syncPasswordContentScript().catch((error: unknown) => console.warn("intentic: the Passwords content script could not be brought in step", error));
     await refreshBadge();
+    // A paired sandbox is reason enough to ask once about saving sign-ins here (passwords/nudge.ts).
+    void passwordsCheck();
     return { ok: true, message: `Connected.` };
 };
 
@@ -204,6 +234,7 @@ const unpair = async (url: string): Promise<{ ok: true }> => {
     }
     await syncPasswordContentScript().catch((error: unknown) => console.warn("intentic: the Passwords content script could not be brought in step", error));
     await refreshBadge();
+    void passwordsCheck();
     return { ok: true };
 };
 
@@ -220,13 +251,41 @@ const decline = async (sandbox: string): Promise<{ ok: true }> => {
     return { ok: true };
 };
 
-// Passwords' one popup command.
-const enablePasswords = async (): Promise<{ ok: boolean; message?: string }> => {
-    const enabled = await enablePasswordsInBrowser();
-    if (enabled.ok) {
-        await owner("Turned on remembering passwords in this browser");
+// Saving sign-ins in this browser, from the popup's Passwords row and the Passwords page (passwords/passwords.ts).
+type PasswordsCommand = Extract<
+    PopupCommand,
+    { readonly type: "passwords-intent" | "passwords-enable" | "passwords-disable" | "passwords-browser-saving" | "passwords-nudge-dismiss" | "passwords-page" }
+>;
+const PASSWORDS_COMMANDS: ReadonlySet<PopupCommand["type"]> = new Set([
+    "passwords-intent",
+    "passwords-enable",
+    "passwords-disable",
+    "passwords-browser-saving",
+    "passwords-nudge-dismiss",
+    "passwords-page",
+]);
+const isPasswordsCommand = (command: PopupCommand): command is PasswordsCommand => PASSWORDS_COMMANDS.has(command.type);
+
+const handlePasswords = async (command: PasswordsCommand): Promise<unknown> => {
+    switch (command.type) {
+        case "passwords-intent":
+            await store.setPasswordsIntent({ quietBrowser: command.quietBrowser, at: Date.now() });
+            return { ok: true };
+        case "passwords-enable":
+            return await enablePasswordsInBrowser({ quietBrowser: command.quietBrowser });
+        case "passwords-disable":
+            return await disablePasswordsInBrowser();
+        case "passwords-browser-saving":
+            return await setBrowserSavingQuiet(command.quiet);
+        case "passwords-nudge-dismiss":
+            await dismissNudge();
+            return { ok: true };
+        case "passwords-page": {
+            const [passwords, nudge] = await Promise.all([passwordsUiStatus(), store.passwordsNudge()]);
+            const state: PasswordsPageState = { passwords, nudge: nudge?.reason };
+            return state;
+        }
     }
-    return enabled;
 };
 
 // The one message a tab may send: the pairing bridge's offer (content/pair-bridge.ts), never a popup command.
@@ -308,6 +367,9 @@ const handle = async (command: PopupCommand): Promise<unknown> => {
     if (isScriptCommand(command)) {
         return await handleScript(command);
     }
+    if (isPasswordsCommand(command)) {
+        return await handlePasswords(command);
+    }
     switch (command.type) {
         case "state":
             return await readState();
@@ -343,8 +405,6 @@ const handle = async (command: PopupCommand): Promise<unknown> => {
             await refreshBadge();
             await syncScripts();
             return { ok: true };
-        case "passwords-enable":
-            return await enablePasswords();
         case "answer":
             return { ok: await answerAsking(command.id, command.allow) };
         case "show":
@@ -388,7 +448,7 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
         return true;
     }
     // Passwords' content script runs on every site, so a command from a tab is only ever the pairing bridge's offer on
-    // the editor's own page; every other command is the popup's, from this extension's own page. An offer is taken
+    // the editor's own page; every other command is the popup's or the Passwords page's, this extension's own pages. An offer is taken
     // only from a tab on an app origin, by Chrome's account of the sender rather than anything the message says.
     const offer = OfferSchema.safeParse(message);
     if (offer.success) {
@@ -402,7 +462,9 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
             .catch((error) => respond({ ok: false, message: errorMessage(error) }));
         return true;
     }
-    if (sender.tab !== undefined) {
+    // The Passwords page is this extension's own page in a tab (passwords/nudge.ts): Chrome names its address, which no
+    // content script on a site can take.
+    if (sender.tab !== undefined && sender.url?.startsWith(chrome.runtime.getURL("")) !== true) {
         respond({ ok: false, message: "That is the popup's to ask." });
         return false;
     }

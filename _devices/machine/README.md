@@ -1769,6 +1769,24 @@ terminals to use it" (`pending` on `keyring app sources`). `keyring
 uninstall` removes the service (an administrator's yes) and puts the vault back in `~/.intentic/keyring`, where it
 stays; set up again, the same recovery key opens it.
 
+The browser source on `keyring app sources` is ready only once some browser's extension says it saves sign-ins, not
+when the native host's manifest is merely registered: a registered host saved nothing on the owner's PC for weeks while
+the extension lacked the permissions only a click grants. Its `browsers` lists each browser heard from, as the
+extension's hello left it in `~/.intentic/keyring/browsers.json` (`capturing`, `needs-permission` or `off`, the
+extension's version, when), and one never heard from is not listed ([`keyring/browser-source.ts`](src/keyring/browser-source.ts)).
+`asks` (set the source up) is there only while a browser found lacks the host's manifest, the one thing set-up does.
+
+A Chromium browser's saved passwords come into Passwords through its own export (2026-12-21,
+[`keyring/browser-stores.ts`](src/keyring/browser-stores.ts)), since Chrome's, Brave's and Edge's values are encrypted
+for the browser alone. Each verb reads one JSON object on stdin, like every `keyring app` verb:
+
+| Verb | What it does |
+| --- | --- |
+| `keyring app stores` | Each Chrome, Chromium, Brave and Edge profile with saved logins, and each Firefox profile: `logins`, and `missing` (logins the vault has no entry for, by place and user). Counted from a private copy of `Login Data`, removed at once; no value is read |
+| `keyring app open-export {store}` | A new window of that profile, and `page`, the export page's address for the app to hand over: no Chromium opens a `chrome://` page from its command line |
+| `keyring app find-export {store, since, waitSeconds}` | Waits up to 15 s for a `.csv` with a password export's header, saved after `since` into the profile's download folder or the system's Downloads: the folders are watched, not looked at on a clock. Reads its first line only |
+| `keyring app import-export {store, since}` | Reads that file, deletes it (`rm` asking again for a moment while a scanner holds it), then seals each row (`via` the browser) and asks once. Answers `file`, `deleted`, `deleteFailed`, and the counts or `refused` |
+
 ### The egress fence
 
 (2026-10-27) A sandbox's traffic to private networks (the LAN, the machine itself, VPN-reachable nets, link-local

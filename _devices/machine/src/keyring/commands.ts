@@ -196,8 +196,8 @@ interface UnlockFlags extends JsonFlags {
 }
 
 const unlock = buildCommand<UnlockFlags>({
-    docs: { brief: "Unlock the vault for a while: `while-here` entries answer their sandboxes unasked until then" },
-    parameters: { flags: { minutes: { kind: "parsed", parse: numberParser, optional: true, brief: "For how long, 1 to 720 (default 60)" }, json } },
+    docs: { brief: "Unlock the vault: for as long as Settings keeps it unlocked, restarts included (30 days by default), until `lock`; `while-here` entries answer their sandboxes unasked until then" },
+    parameters: { flags: { minutes: { kind: "parsed", parse: numberParser, optional: true, brief: "For how long, 1 to 720 (default 60), where Settings locks after minutes instead" }, json } },
     async func(this: CommandContext, flags: UnlockFlags) {
         await keyringAnswer(
             this,
@@ -210,7 +210,7 @@ const unlock = buildCommand<UnlockFlags>({
 });
 
 const lock = buildCommand<JsonFlags>({
-    docs: { brief: "Lock the vault now: every entry asks again before it answers" },
+    docs: { brief: "Lock the vault now, also forgetting the unlock kept across restarts: every entry asks again before it answers" },
     parameters: { flags: { json } },
     async func(this: CommandContext, flags: JsonFlags) {
         await keyringAnswer(

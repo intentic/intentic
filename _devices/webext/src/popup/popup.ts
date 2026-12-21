@@ -7,7 +7,7 @@ import { tickTimes, when } from "./times.js";
 import { button, byId, favicon, h, icon, type IconName, sandboxFace, say, send, show } from "./dom.js";
 import { renderActivity } from "./activity-section.js";
 import { renderDownloads } from "./downloads-section.js";
-import { renderPasswords } from "./passwords-section.js";
+import { passwordsNudgeCard, renderPasswords } from "./passwords-section.js";
 import { renderScripts, scriptRequestCard } from "./scripts-section.js";
 import { agentOf, listed, pairSandbox, renderSandboxes, sandboxLabel, wirePasteForm, wireSandboxes } from "./sandboxes-section.js";
 import { domainOf } from "./site-order.js";
@@ -243,6 +243,11 @@ const renderAlerts = (state: PopupState): void => {
     }
     for (const request of state.scripts.requests) {
         items.push(scriptRequestCard(request, agentOf(state, request.sandbox), refresh));
+    }
+    // Saving sign-ins waits on no agent, so it comes after everything that does.
+    const saving = passwordsNudgeCard(state, refresh);
+    if (saving !== undefined) {
+        items.push(saving);
     }
     node.replaceChildren(...items);
     show(node, items.length > 0);

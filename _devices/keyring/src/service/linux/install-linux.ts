@@ -7,6 +7,7 @@ import { KEYRING_HOME } from "../../address.js";
 import { type Runner, succeeded } from "../../run.js";
 import { type LinuxServicePaths, linuxServicePaths, SERVICE_USER, UID_RE } from "./paths-linux.js";
 import { addServiceUserArgs, disableArgs, enableArgs, othersInstalledLinux, passwdEntry, policyText, restartArgs, stopArgs, unitText } from "./unit-linux.js";
+import { STANDING_FILE } from "../standing.js";
 
 // `intentic-keyring service install|uninstall` on Linux, run as root through pkexec (intentic-machine's `keyring setup`
 // asks for the one administrator's yes). pkexec names the user who asked in PKEXEC_UID, which only pkexec sets for a
@@ -147,6 +148,8 @@ export const uninstallLinuxService = async (
         }
     }
     await rm(paths.serviceKey, { force: true });
+    // An unlock kept across restarts opens only for the service's user: nothing to carry, and nothing to leave.
+    await rm(join(paths.vaultDir, STANDING_FILE), { force: true });
     await rm(paths.marker, { force: true });
     const swept: string[] = [];
     const left: string[] = [];

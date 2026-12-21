@@ -11,7 +11,7 @@ const dist = join(here, "..", "dist");
 
 // The state a listing screenshot should show: connected, working, and something waiting for the person, all
 // visible at once. The other states are for design work: preview.html#asking, #scripts, #paused, #offline, #quiet, #front,
-// #offered, #welcome, and with two sandboxes paired #several, #another (a second one offering to connect), #many (a
+// #offered, #welcome, #saving (the ask to turn saving sign-ins on), and with two sandboxes paired #several, #another (a second one offering to connect), #many (a
 // long site list). Add ?tab=sites|sandboxes|scripts|activity|settings to open on that tab.
 const now = Date.now();
 const SANDBOX = "https://sandbox-4f2a91c7b8e0.intentic.dev";
@@ -33,7 +33,8 @@ const working = {
     offered: undefined,
     paused: false,
     settings: { openOnAsk: true, workIn: "own-window" },
-    passwords: { kind: "on", version: "0.0.0.1" },
+    passwords: { kind: "on", version: "0.0.0.1", enabled: true, browser: "Brave", browserSaving: "quieted" },
+    passwordsNudge: undefined,
     asking: [],
     scripts: { availability: "ready", toggle: '"Allow User Scripts"', rows: [], requests: [] },
     log: [
@@ -167,6 +168,13 @@ const STATES = {
         offered: { url: SANDBOX, name: "intentic", from: "https://app.intentic.dev", paired: false },
     },
     welcome: { ...working, sandboxes: [], pending: [], grants: [], log: [] },
+    // Saving sign-ins not on yet, and the badge asking for it (background/passwords/nudge.ts).
+    saving: {
+        ...working,
+        pending: [],
+        passwords: { kind: "off", turnedOff: false, enabled: false, browser: "Brave", browserSaving: "unknown" },
+        passwordsNudge: "no-native",
+    },
 };
 
 const stub = `<script>

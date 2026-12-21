@@ -1,6 +1,7 @@
 import "@intentic/testing/dom";
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import type { KeyringEntry, KeyringStatus } from "./keyringCommands";
+import type { PasswordStore } from "@intentic/ext-passwords/app";
 
 // The Passwords app's port on this computer, against Tauri's own IPC mock standing in for keyring.rs: the machine's
 // status read as the app's (no agent, an old one, not set up, ready), an entry's rules read as places and its shares as
@@ -261,6 +262,68 @@ describe(`tauriPasswordsPort`, () => {
         ]);
         mockIPC(() => `error: no such command`);
         expect(await port.firefoxProfiles?.()).toEqual([]);
+    });
+
+    it(`brings a browser's export in: opens its profile, looks in Downloads until the file is there, and says what became of it`, async () => {
+        const brave: PasswordStore = { kind: `chromium`, id: `Brave/Default`, browser: `Brave`, profile: `Ada`, default: true, logins: 89, missing: 89, exportPage: `brave://password-manager/settings`, exportSteps: `download-file` };
+        let looks = 0;
+        mockIPC((command, args) => {
+            // SAFETY: keyring_app is invoked with its op and input, as keyringCommands.ts sends them.
+            const { op, input } = args as { op: string; input: Record<string, unknown> };
+            calls.push({ command: op, args: input });
+            switch (op) {
+                case `stores`:
+                    return JSON.stringify({ ok: true, stores: [brave] });
+                case `open-export`:
+                    return JSON.stringify({ ok: true, since: 1_000, opened: true, page: brave.exportPage, folders: [`C:\\Users\\ada\\Downloads`] });
+                case `find-export`:
+                    looks += 1;
+                    return JSON.stringify(looks < 3 ? { ok: true } : { ok: true, file: `C:\\Users\\ada\\Downloads\\Brave Passwords.csv` });
+                default:
+                    return JSON.stringify({ ok: true, file: `C:\\Users\\ada\\Downloads\\Brave Passwords.csv`, deleted: true, saved: 80, updated: 2, unchanged: 0, skipped: 7 });
+            }
+        });
+        const port = tauriPasswordsPort();
+        expect(await port.stores?.()).toEqual([brave]);
+        const heard: string[] = [];
+        const brought = await port.bringIn?.(`Brave/Default`, {
+            signal: new AbortController().signal,
+            onOpened: (opened) => heard.push(`opened ${String(opened.opened)} ${opened.folders.join(`,`)}`),
+            onFound: (file) => heard.push(`found ${file}`),
+        });
+        expect(brought).toEqual({ file: `C:\\Users\\ada\\Downloads\\Brave Passwords.csv`, deleted: true, deleteFailed: undefined, refused: undefined, result: { saved: 80, updated: 2, unchanged: 0, skipped: 7 } });
+        expect(heard).toEqual([`opened true C:\\Users\\ada\\Downloads`, `found C:\\Users\\ada\\Downloads\\Brave Passwords.csv`]);
+        // Every look and the import are asked by the store and the moment the browser was opened, never by a path.
+        expect(calls.map((call) => [call.command, call.args])).toEqual([
+            [`stores`, {}],
+            [`open-export`, { store: `Brave/Default` }],
+            [`find-export`, { store: `Brave/Default`, since: 1_000, waitSeconds: 10 }],
+            [`find-export`, { store: `Brave/Default`, since: 1_000, waitSeconds: 10 }],
+            [`find-export`, { store: `Brave/Default`, since: 1_000, waitSeconds: 10 }],
+            [`import-export`, { store: `Brave/Default`, since: 1_000 }],
+        ]);
+    });
+
+    it(`stops looking the moment it is cancelled, and imports nothing`, async () => {
+        const ops: string[] = [];
+        mockIPC(async (command, args) => {
+            // SAFETY: keyring_app is invoked with its op and input, as keyringCommands.ts sends them.
+            const { op } = args as { op: string };
+            ops.push(op);
+            if (op === `find-export`) {
+                await new Promise((resolve) => setTimeout(resolve, 50));
+                return JSON.stringify({ ok: true });
+            }
+            return JSON.stringify({ ok: true, since: 1, opened: false, page: `chrome://password-manager/settings`, folders: [] });
+        });
+        const cancel = new AbortController();
+        const brought = tauriPasswordsPort().bringIn?.(`Chrome/Default`, { signal: cancel.signal, onOpened: () => setTimeout(() => cancel.abort(new Error(`cancelled`)), 10) });
+        await expect(brought).rejects.toThrow(`cancelled`);
+        await new Promise((resolve) => setTimeout(resolve, 80));
+        expect(ops).toEqual([`open-export`, `find-export`]);
+        // An agent from before browsers were counted offers none.
+        mockIPC(() => `error: no such command`);
+        expect(await tauriPasswordsPort().stores?.()).toEqual([]);
     });
 
     it(`gives access by sharing, and takes it away by unsharing`, async () => {

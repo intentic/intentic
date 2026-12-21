@@ -21,7 +21,10 @@
             "unlock": "Entsperren",
             "unlocking": "Wird entsperrt…",
             "lockNow": "Sperren",
-            "lockedNote": "Namen werden auch im gesperrten Zustand angezeigt. Zum Anzeigen oder Kopieren eines Passworts musst du entsperren."
+            "lockedNote": "Namen werden auch im gesperrten Zustand angezeigt. Zum Anzeigen oder Kopieren eines Passworts musst du entsperren.",
+            "nextHello": "Das nächste Entsperren fragt nach Windows Hello.",
+            "nextPassphrase": "Das nächste Entsperren fragt nach deiner Passphrase.",
+            "nextPolkit": "Das nächste Entsperren fragt nach dem Passwort deines Computers."
         },
         "reset": {
             "lost": "Passphrase vergessen und Wiederherstellungsschlüssel verloren?",
@@ -210,7 +213,6 @@
             "autoLock": "Sperren nach",
             "minutes": "{count} Minute | {count} Minuten",
             "hours": "{count} Stunde | {count} Stunden",
-            "lockOnSleep": "Sperren, wenn dieser Computer in den Ruhezustand geht",
             "recovery": "Wiederherstellungsschlüssel (Reserve)",
             "recoveryHelp": "Deine Reserve für den Notfall: Er öffnet deine Passwörter, wenn du deine Passphrase vergisst, Windows Hello zurückgesetzt oder dieser Computer ersetzt wird. Er wurde einmal angezeigt, als Passwörter eingeschaltet wurde.",
             "recoveryHelpNoHello": "Deine Reserve für den Notfall: Er öffnet deine Passwörter, wenn du deine Passphrase vergisst oder dieser Computer ersetzt wird. Er wurde einmal angezeigt, als Passwörter eingeschaltet wurde.",
@@ -233,7 +235,21 @@
             "helloTryUpdate": "Aktualisiere Passwörter oben auf {available} und schalte Windows Hello dann erneut ein.",
             "passphraseSet": "Festlegen",
             "passphraseChange": "Ändern",
-            "passphraseHelp": "Passwörter bittet dich zuerst um eine Bestätigung an diesem Computer. Dein Wiederherstellungsschlüssel bleibt, wie er ist."
+            "passphraseHelp": "Passwörter bittet dich zuerst um eine Bestätigung an diesem Computer. Dein Wiederherstellungsschlüssel bleibt, wie er ist.",
+            "browserSaving": "Anmeldungen in {browser} werden gespeichert",
+            "browserReady": "{browser}: Die Intentic-Erweiterung ist bereit",
+            "browserPermission": "{browser}: Öffne die Intentic-Erweiterung und drücke „Turn on saving“",
+            "browserOff": "{browser}: in der Erweiterung ausgeschaltet",
+            "browserNotConnected": "{browser}: Die Intentic-Erweiterung hat sich noch nicht verbunden",
+            "stayUnlocked": "Entsperrt bleiben",
+            "stayUnlockedHelp": "Ein Neustart sperrt nicht; „Sperren“ schon.",
+            "days": "{count} Tag | {count} Tage",
+            "untilLock": "Bis ich sperre",
+            "lockAfterChoice": "Sperren nach…",
+            "askAgain": "Für ein Passwort erneut fragen",
+            "askAgainHelp": "Nachdem du Anzeigen, Kopieren oder Ausfüllen bestätigt hast.",
+            "askEveryTime": "Jedes Mal",
+            "askAfter": "Nach {count} Minute | Nach {count} Minuten"
         },
         "import": {
             "pick": "Datei wählen",
@@ -287,7 +303,8 @@
             "helloSkipped": "Windows Hello wurde nicht eingerichtet, daher fragt Passwörter nach deiner Passphrase, bis du Hello in den Einstellungen einschaltest.",
             "passphraseTitle": "Wähle eine Passphrase",
             "passphraseHelp": "Du gibst sie ein, um Passwörter zu entsperren, wenn Windows Hello nicht antworten kann. Danach bekommst du einen Wiederherstellungsschlüssel als Reserve, falls du sie vergisst.",
-            "passphraseHelpNoHello": "Du gibst sie ein, um Passwörter zu entsperren, wenn die eigene Prüfung deines Computers nicht antworten kann. Danach bekommst du einen Wiederherstellungsschlüssel als Reserve, falls du sie vergisst."
+            "passphraseHelpNoHello": "Du gibst sie ein, um Passwörter zu entsperren, wenn die eigene Prüfung deines Computers nicht antworten kann. Danach bekommst du einen Wiederherstellungsschlüssel als Reserve, falls du sie vergisst.",
+            "importFoundHelp": "Ein Klick pro Browser. Oder überspringe das und lass sie beim Anmelden speichern."
         },
         "fix": {
             "progress": "{percent} % von {total} MB",
@@ -332,6 +349,31 @@
             "emptyAsk": "„Zuletzt gelöscht“ leeren?",
             "deleteAsk": "{title} endgültig löschen?",
             "cannotUndo": "Das lässt sich nicht rückgängig machen. Passwörter bittet dich auf diesem Computer um Bestätigung."
+        },
+        "bringIn": {
+            "title": "Passwörter übernehmen",
+            "hide": "Ausblenden",
+            "profile": "{browser} ({profile})",
+            "button": "{count} Passwort aus {browser} übernehmen | {count} Passwörter aus {browser} übernehmen",
+            "new": "{count} neues Passwort aus {browser} übernehmen | {count} neue Passwörter aus {browser} übernehmen",
+            "uncounted": "Passwörter aus {browser} übernehmen",
+            "allHere": "Das {count} Passwort aus {browser} ist in Passwords | Alle {count} Passwörter aus {browser} sind in Passwords",
+            "again": "Erneut übernehmen",
+            "found": "{count} Passwort in {browser} gefunden | {count} Passwörter in {browser} gefunden",
+            "foundTwo": "{count} Passwort in {first} und {second} gefunden | {count} Passwörter in {first} und {second} gefunden",
+            "foundMany": "{count} Passwort in {first} und {others} weiteren Browsern gefunden | {count} Passwörter in {first} und {others} weiteren Browsern gefunden",
+            "paste": "Füge in {browser} die eben kopierte Adresse in die Adressleiste ein:",
+            "pasteThis": "Füge in {browser} diese Adresse in die Adressleiste ein:",
+            "open": "Öffne {browser} und füge diese Adresse in die Adressleiste ein:",
+            "clickDownload": "Klicke neben „Passwörter exportieren“ auf „Datei herunterladen“, dann auf „Speichern“.",
+            "clickMenu": "Wähle ⋯ über deinen Passwörtern, dann „Passwörter exportieren“, dann „Speichern“.",
+            "waiting": "Warte auf die Datei in {folder}…",
+            "downloads": "Downloads",
+            "importing": "{file} gefunden. Wird übernommen: Bestätige auf diesem Computer.",
+            "deleted": "{file} gelöscht.",
+            "deleteFailed": "{file} konnte nicht gelöscht werden: {why}. Sie enthält jedes Passwort im Klartext. Lösche sie jetzt.",
+            "refused": "Nichts wurde übernommen: {why}",
+            "timeout": "In 10 Minuten kam kein Export aus {browser} in {folder} an. Woanders gespeichert? Wähle die Datei unten."
         }
     }
 }

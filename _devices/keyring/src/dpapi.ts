@@ -57,9 +57,12 @@ try {
 
 const AnswerSchema = z.object({ ok: z.boolean(), data: z.string().regex(/^[A-Za-z0-9+/=]*$/u).optional(), error: z.string().optional() });
 
-export const windowsDpapi = (runner: Runner): Dpapi => {
+// The entropy of an unlock kept across restarts (standing.ts): a blob of one never opens as the other.
+export const STANDING_DPAPI_ENTROPY = "intentic-keyring/standing/v1";
+
+export const windowsDpapi = (runner: Runner, entropy: string = DPAPI_ENTROPY): Dpapi => {
     const run = async (op: "protect" | "unprotect", data: string): Promise<DpapiResult<string>> => {
-        const ran = await runPowerShell(runner, { script: DPAPI_SCRIPT, input: { op, data, entropy: DPAPI_ENTROPY }, timeoutMs: DPAPI_TIMEOUT_MS }, AnswerSchema);
+        const ran = await runPowerShell(runner, { script: DPAPI_SCRIPT, input: { op, data, entropy }, timeoutMs: DPAPI_TIMEOUT_MS }, AnswerSchema);
         if (!ran.ok) {
             return ran;
         }

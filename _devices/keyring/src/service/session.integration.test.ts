@@ -6,16 +6,18 @@ import { join } from "node:path";
 import { withTimeout } from "@intentic/base/async";
 import { keyringPaths } from "../address.js";
 import { type PassphraseNotice, WRONG_PROOF } from "../consent/consent.js";
-import { KEYRING_RESPONSES } from "../protocol.js";
+import { KEYRING_RESPONSES, type KeyringRequest } from "../protocol.js";
+import type { KeyringHandler } from "../server.js";
 import { keyringHarness } from "../testing.js";
 import { clearingClipboard } from "../typing/clipboard.js";
 import { noTypist } from "../typing/typist.js";
 import { type ProofVerdict, serveDoor } from "./channel.js";
 import { type Challenge, HelperCallSchema, type Proof } from "./door.js";
+import { carryRequest } from "./carry.js";
 import { answerCall, type Desktop, type DesktopWatch, type Hands, keepProving, proofFor } from "./helper.js";
 import { LineSocket } from "./lines.js";
 import { ProofGate } from "./proof-gate.js";
-import { HelperLink, remoteChoicePrompt, remoteClipboard, remoteHello, remotePassphrasePrompt, remoteTypist, remoteValuePrompt } from "./remote.js";
+import { HelperLink, NO_SESSION, remoteChoicePrompt, remoteClipboard, remoteHello, remotePassphrasePrompt, remoteTypist, remoteValuePrompt } from "./remote.js";
 import { provenBy } from "./service-run.js";
 
 /* The Linux door (a unix socket), a helper let in before setup to enrol Windows Hello, and the type-once box and the
@@ -293,11 +295,11 @@ const eventually = async (check: () => boolean, deadlineMs = 5000): Promise<void
 };
 
 // A service behind a unix door of its own, its door file written where the helper reads it.
-const serviceAt = async (doorFile: string, path: string, challenge: Challenge, proven: (proof: Proof) => ProofVerdict) => {
+const serviceAt = async (doorFile: string, path: string, challenge: Challenge, proven: (proof: Proof) => ProofVerdict, handlerFor?: (link: HelperLink) => KeyringHandler) => {
     const token = randomBytes(32).toString("base64url");
     const link = new HelperLink();
     const { server } = await serveDoor(
-        { handler: keyringHarness([]).keyring, link, token, challenge: () => Promise.resolve(challenge), proven: (_asked, proof) => Promise.resolve(proven(proof)), log: () => undefined },
+        { handler: handlerFor?.(link) ?? keyringHarness([]).keyring, link, token, challenge: () => Promise.resolve(challenge), proven: (_asked, proof) => Promise.resolve(proven(proof)), log: () => undefined },
         { kind: "unix", path },
     );
     const sockets = new Set<Socket>();
@@ -605,4 +607,78 @@ test("the helper's recovery-key box says what went wrong with the last key", asy
     const at = person([RECOVERY]);
     await proofFor({ method: "passphrase" }, at.hands, { problem: WRONG_PROOF });
     expect(at.notices[0]).toMatchObject({ problem: WRONG_PROOF });
+});
+
+// A service whose requests need a person: answered only once a proven helper is on the link, "nobody is signed in to
+// ask" before, as the real service answers while this session has not proved itself. `handled` counts the requests.
+const needingPerson = (handled: KeyringRequest[]) => (link: HelperLink): KeyringHandler => ({
+    handle: (request) => {
+        handled.push(request);
+        return Promise.resolve(link.ready ? { ok: true, value: "shown" } : { ok: false, code: "declined", refusal: `Nobody could be asked: ${NO_SESSION}` });
+    },
+});
+
+test("a session asks nobody at sign-in, and proves itself when a request first needs a person, which then goes again", async () => {
+    const doorFile = join(dir, "door.json");
+    const handled: KeyringRequest[] = [];
+    const service = await serviceAt(doorFile, join(dir, "a.sock"), { method: "passphrase" }, opensWith, needingPerson(handled));
+    const at = person([RECOVERY]);
+    const lines: string[] = [];
+    const stop = new AbortController();
+    const gate = new ProofGate();
+    const done = keepProving({ doorFile, hands: at.hands, gate, log: (line) => lines.push(line), asked: () => undefined, retryMs: 20, signal: stop.signal, startQuiet: true });
+    try {
+        await eventually(() => lines.includes("the service wants a person: not asking until something needs one"));
+        expect(at.notices).toHaveLength(0);
+        const carry = carryRequest({ doorFile, noService: "no service", gate, log: (line) => lines.push(line), method: () => "passphrase" });
+        expect(await carry({ op: "reveal", name: "GITHUB" })).toEqual({ ok: true, value: "shown" });
+        // One proof, and the request went twice: refused for want of a person, then answered.
+        expect(at.notices).toHaveLength(1);
+        expect(handled).toHaveLength(2);
+        expect(service.link.ready).toBe(true);
+    } finally {
+        service.close();
+        stop.abort();
+        await done;
+    }
+});
+
+test("a sandbox's request is not sent again after the proof (its grant would be spent), and is told where to look", async () => {
+    const doorFile = join(dir, "door.json");
+    const handled: KeyringRequest[] = [];
+    const service = await serviceAt(doorFile, join(dir, "a.sock"), { method: "passphrase" }, opensWith, needingPerson(handled));
+    const gate = new ProofGate();
+    try {
+        const carry = carryRequest({ doorFile, noService: "no service", gate, log: () => undefined, method: () => "passphrase", proofWaitMs: 50 });
+        const answer = await carry({ op: "shares", sandbox: "https://a1b2c3d4e5f6.intentic.dev" });
+        expect(answer).toMatchObject({ ok: false });
+        expect(answer.ok ? "" : answer.refusal).toContain("Passwords is asking for your passphrase");
+        expect(handled).toHaveLength(1);
+    } finally {
+        service.close();
+    }
+});
+
+test("a request waiting on the proof is told no once the person turns the proof down", async () => {
+    const doorFile = join(dir, "door.json");
+    const handled: KeyringRequest[] = [];
+    const service = await serviceAt(doorFile, join(dir, "a.sock"), { method: "passphrase" }, opensWith, needingPerson(handled));
+    const at = person([]);
+    const lines: string[] = [];
+    const stop = new AbortController();
+    const gate = new ProofGate();
+    const done = keepProving({ doorFile, hands: at.hands, gate, log: (line) => lines.push(line), asked: () => undefined, retryMs: 20, signal: stop.signal, startQuiet: true });
+    try {
+        await eventually(() => lines.includes("the service wants a person: not asking until something needs one"));
+        // A wait far longer than the test may run: only the no can end it in time.
+        const carry = carryRequest({ doorFile, noService: "no service", gate, log: () => undefined, method: () => "passphrase", proofWaitMs: 600_000 });
+        const answer = await carry({ op: "reveal", name: "GITHUB" });
+        expect(answer).toMatchObject({ ok: false });
+        expect(at.notices).toHaveLength(1);
+        expect(handled).toHaveLength(1);
+    } finally {
+        service.close();
+        stop.abort();
+        await done;
+    }
 });

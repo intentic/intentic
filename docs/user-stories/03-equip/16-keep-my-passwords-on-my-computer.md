@@ -18,9 +18,17 @@ unlock with Windows Hello (polkit on Linux), and every yes is checked by the OS,
 through. I get a recovery key once, to keep somewhere safe. There is one way this works, not a normal mode and a
 hardened one.
 
+It stays out of my way. Once unlocked, Passwords stays unlocked for 30 days, across restarts, until I press Lock; I
+can make that shorter, or "until I lock it". Starting my computer asks me nothing: the first time something needs me
+after I sign in, I confirm it is me once, and then see what I asked for. After I say yes to showing, copying or filling
+one password, that password does not ask again for 10 minutes.
+
 Then I am asked once to let Intentic remember the passwords I type, source by source:
 
 - **Browsers.** The Intentic extension saves a sign-in when I submit it, and fills it back after my Windows Hello yes.
+  Turning this on in a browser is one click on the extension's own page, which shows up by itself while Passwords
+  wants it and the browser is not saving yet; the same click can stop the browser's own "Save password?" bubble.
+  Passwords says, per browser, whether it saves.
 - **Terminals on my computer.** For an ssh, sudo or git prompt nothing answers yet, Passwords' own box asks me once,
   answers the program and keeps it. git's credential helper saves a sign-in that worked.
 - **Apps.** Once a program's password is in Passwords, a small "Fill with Intentic" chip on its password field types it
@@ -29,9 +37,11 @@ Then I am asked once to let Intentic remember the passwords I type, source by so
 - **My phone.** The Intentic Device app is Android's autofill service, paired with my computer once.
 - **Sandbox terminals.** A password I type at a hidden prompt in a sandbox terminal is kept on my computer.
 
-Saving is quiet: a notice says "Saved github.com · Undo · View". A changed password keeps its old value in its history,
-and a failed one is replaced. Adding by hand and importing from a browser, 1Password, Bitwarden or KeePassXC are there
-for what was never typed.
+Saving is quiet and all or nothing per source: a notice says "Saved github.com · Undo · View", and nothing asks me
+to confirm a save. A changed password keeps its old value in its history,
+and a failed one is replaced. The passwords my browsers already keep come in with one button per browser: Passwords
+finds them ("89 passwords in Brave"), opens the browser's export page, takes in the file it saves and deletes it.
+Adding by hand and importing from 1Password, Bitwarden or KeePassXC are there for the rest.
 
 An agent asks by need, not by name: `secrets want --site github.com`, or `type_secret` aimed at a page or window. My
 computer finds what fits and asks me, naming the sandbox, the place, the account and what it is for: **Allow once**,
@@ -45,6 +55,10 @@ command, without ever seeing it.
 - [ ] Turning it on installs the protected service with one administrator prompt, enrols Windows Hello (polkit on Linux) and shows a recovery key once. There is no per-user or "hardened" mode, and setup on macOS or without administrator rights says why it cannot
 - [ ] A value shown, copied, filled or released leaves the vault only after the OS-verified yes of the person at the computer, a sandbox's signed grant under its share's terms, or a paired phone's biometric signature
 - [ ] One consent turns on remembering per source (browser, terminal, apps, phone, sandbox), each switchable later. Saving then asks nothing, and shows a notice with Undo
+- [ ] An unlock lasts 30 days by default, restarts included, until Lock; Lock forgets it, and keeping it longer asks me. Signing in asks nothing until something needs me, and that request goes on after my one confirmation
+- [ ] After a yes to show, copy or fill one password, that password goes again unasked for 10 minutes by default; another password, an earlier value or anything after Lock asks
+- [ ] Passwords finds the passwords each browser on the computer keeps, and brings a browser's in with one button through its own export, deleting the exported file
+- [ ] A browser whose extension is not saving yet is told so in Passwords, and the extension offers one click that turns saving on
 - [ ] A new capture is titled, named (`GITHUB_COM`) and placed (site, program, ssh target) from where it was seen. A changed one keeps its old value in history, a failed one is replaced, a one-time code is never kept, and a never-save place is skipped
 - [ ] Captures arriving while locked wait sealed and are taken in at the next unlock
 - [ ] An unmatched ssh/sudo/git prompt opens Passwords' type-once box, and git's credential helper stores and answers https sign-ins

@@ -25,13 +25,59 @@ export interface BrowserPlace {
     readonly windowsData: string;
     readonly windowsKey: string;
     readonly linuxConfig: string;
+    // Where its saved passwords are exported (browser-stores.ts): the page, and what is clicked on it. A browser opens no
+    // such page from its command line (Chromium's ValidateLaunchUrlWebUnsafe lets only http, https, file and
+    // about:blank through), so the person is handed the address to paste.
+    readonly exportPage: string;
+    readonly exportSteps: "download-file" | "menu";
+    // Its program: under Program Files, Program Files (x86) or %LOCALAPPDATA% on Windows, by App Paths' name where none
+    // is; by these names on PATH on Linux.
+    readonly windowsExe: string;
+    readonly linuxCommands: readonly string[];
 }
 
-const BROWSERS: readonly BrowserPlace[] = [
-    { name: "Chrome", windowsData: "Google\\Chrome\\User Data", windowsKey: "HKCU\\Software\\Google\\Chrome\\NativeMessagingHosts", linuxConfig: "google-chrome" },
-    { name: "Chromium", windowsData: "Chromium\\User Data", windowsKey: "HKCU\\Software\\Chromium\\NativeMessagingHosts", linuxConfig: "chromium" },
-    { name: "Brave", windowsData: "BraveSoftware\\Brave-Browser\\User Data", windowsKey: "HKCU\\Software\\BraveSoftware\\Brave-Browser\\NativeMessagingHosts", linuxConfig: "BraveSoftware/Brave-Browser" },
-    { name: "Edge", windowsData: "Microsoft\\Edge\\User Data", windowsKey: "HKCU\\Software\\Microsoft\\Edge\\NativeMessagingHosts", linuxConfig: "microsoft-edge" },
+export const BROWSERS: readonly BrowserPlace[] = [
+    {
+        name: "Chrome",
+        windowsData: "Google\\Chrome\\User Data",
+        windowsKey: "HKCU\\Software\\Google\\Chrome\\NativeMessagingHosts",
+        linuxConfig: "google-chrome",
+        exportPage: "chrome://password-manager/settings",
+        exportSteps: "download-file",
+        windowsExe: "Google\\Chrome\\Application\\chrome.exe",
+        linuxCommands: ["google-chrome-stable", "google-chrome"],
+    },
+    {
+        name: "Chromium",
+        windowsData: "Chromium\\User Data",
+        windowsKey: "HKCU\\Software\\Chromium\\NativeMessagingHosts",
+        linuxConfig: "chromium",
+        exportPage: "chrome://password-manager/settings",
+        exportSteps: "download-file",
+        windowsExe: "Chromium\\Application\\chrome.exe",
+        linuxCommands: ["chromium", "chromium-browser"],
+    },
+    {
+        name: "Brave",
+        windowsData: "BraveSoftware\\Brave-Browser\\User Data",
+        windowsKey: "HKCU\\Software\\BraveSoftware\\Brave-Browser\\NativeMessagingHosts",
+        linuxConfig: "BraveSoftware/Brave-Browser",
+        exportPage: "brave://password-manager/settings",
+        exportSteps: "download-file",
+        windowsExe: "BraveSoftware\\Brave-Browser\\Application\\brave.exe",
+        linuxCommands: ["brave-browser", "brave-browser-stable", "brave"],
+    },
+    {
+        name: "Edge",
+        windowsData: "Microsoft\\Edge\\User Data",
+        windowsKey: "HKCU\\Software\\Microsoft\\Edge\\NativeMessagingHosts",
+        linuxConfig: "microsoft-edge",
+        // Edge keeps its passwords under the Wallet's address still, Wallet retired; Export passwords is in its ⋯ menu.
+        exportPage: "edge://wallet/passwords",
+        exportSteps: "menu",
+        windowsExe: "Microsoft\\Edge\\Application\\msedge.exe",
+        linuxCommands: ["microsoft-edge-stable", "microsoft-edge"],
+    },
 ];
 
 export interface NativeHostManifest {
