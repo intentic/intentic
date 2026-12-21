@@ -6,10 +6,11 @@ import { onUnmounted, ref } from "vue";
 import { useRouter } from "vue-router";
 import { useSandbox } from "../../../../client/sandbox/useSandbox";
 import { NOTHING_TO_OPEN_PATH } from "../../../../app/environments/nothingToOpen";
-import { closeRemoveSandbox, removeSandboxAsked } from "../../../../models/sandbox/removeSandbox";
+import { withdrawHereQuietly } from "../../../../models/messages/listedOn";
+import { closeRemoveSandbox, removeSandboxAsked } from "../../../../models/sandbox/removal/removeSandbox";
 import RemoveSandboxDialog from "./RemoveSandboxDialog.vue";
 
-// THE WINDOW'S ONE REMOVE SANDBOX DIALOG (models/sandbox/removeSandbox.ts), mounted by the shell above every page: the
+// THE WINDOW'S ONE REMOVE SANDBOX DIALOG (models/sandbox/removal/removeSandbox.ts), mounted by the shell above every page: the
 // sandbox's settings, the gates and the Getting-started ring ask for it, and removing the sandbox on screen switches to
 // another one, which would take a dialog mounted by the page that asked along with it. The countdown and the run are
 // the window's (removalRun.ts), so this only says which sandbox the dialog is about; opening it on a sandbox whose
@@ -30,6 +31,11 @@ const stillListed = ref<{ readonly name: string; readonly reason: string }>();
 onUnmounted(closeRemoveSandbox);
 
 const removeRow = async (target: SandboxSummary): Promise<void> => {
+    // One this platform's directory lists on its own signed word (listedOn.ts) takes that word back first, while its row
+    // still says where it answers, so it does not keep announcing to a row that is gone.
+    if (target.identityPinned === true) {
+        await withdrawHereQuietly(target.id);
+    }
     const outcome = await sandbox.remove(target.id);
     // Only once the row is really gone: leaving for the setup on the optimistic drop took the reader off the shell, and
     // the dialog with it, before a refusal could bring the row back and say why.

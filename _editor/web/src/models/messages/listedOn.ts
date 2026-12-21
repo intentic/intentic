@@ -151,6 +151,33 @@ export const listHereQuietly = async (sandboxId: string): Promise<ListHereOutcom
     return outcome;
 };
 
+const WITHDRAW = `DELETE /s2s/me/listing/platforms/{host}`;
+// A disconnect waits this long for the sandbox, then goes on without it: one that does not answer must not hold its row.
+const WITHDRAW_WAIT_MS = 5000;
+
+/**
+ * Takes this platform off the list of a sandbox being disconnected here, the undoing of `listHereQuietly`, so it stops
+ * announcing its card to a row that is about to go. Best effort, and never throws: a sandbox that does not answer, or
+ * is too old to list, is disconnected all the same, and its own Settings ▸ Messages ▸ Directory still removes the platform.
+ */
+export const withdrawHereQuietly = async (sandboxId: string): Promise<void> => {
+    const platform = thisPlatform();
+    if (platform === undefined || !supportsRouteAt(sandboxId, WITHDRAW)) {
+        return;
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const waited = new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, WITHDRAW_WAIT_MS);
+    });
+    try {
+        await Promise.race([listingApiAt(sandboxId).removeListingPlatform(platformHost(platform)), waited]);
+    } catch (error) {
+        console.warn(`The sandbox being disconnected still lists this platform`, error);
+    } finally {
+        clearTimeout(timer);
+    }
+};
+
 // While a platform has not answered yet, or is still dropping the card, the list is read again when the daemon pushes
 // `directory`, or this often from one that does not push it.
 const MOVING_REFRESH_MS = 5000;

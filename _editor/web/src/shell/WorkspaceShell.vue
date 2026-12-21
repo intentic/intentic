@@ -32,7 +32,7 @@ import {
     setAddSandboxWarmer,
     useAddsOnHome,
 } from "../models/sandbox/addSandbox";
-import { removeSandboxNeeded } from "../models/sandbox/removeSandbox";
+import { removeSandboxNeeded } from "../models/sandbox/removal/removeSandbox";
 import { shareLinkAsk } from "../models/share-links/shareLinkAsk";
 import { followedSetups, newSandboxBusy, newSandboxGeneration, newSandboxShownBy, setupToTakeUp } from "../features/home/newSandbox/newSandbox";
 import { tellHomeRuns } from "../features/home/homeProcesses";
@@ -54,7 +54,7 @@ const loadAddSandboxDialog = () => import(`../features/setup/add/AddSandboxDialo
 // Home's new sandbox's run (features/home/newSandbox/newSandbox.ts), which puts its dialog up.
 const loadNewSandboxHost = () => import(`../features/home/newSandbox/NewSandboxHost.vue`);
 const AddSandboxDialog = defineAsyncComponent(loadAddSandboxDialog);
-// The window's one Remove sandbox dialog (models/sandbox/removeSandbox.ts): fetched on the first ask, then kept mounted,
+// The window's one Remove sandbox dialog (models/sandbox/removal/removeSandbox.ts): fetched on the first ask, then kept mounted,
 // so a removal's run and its closing fade outlive the page that asked, which removing the sandbox on screen takes away.
 const RemoveSandboxHost = defineAsyncComponent(() => import(`../features/sandbox/gates/removal/RemoveSandboxHost.vue`));
 const NewSandboxHost = defineAsyncComponent(loadNewSandboxHost);

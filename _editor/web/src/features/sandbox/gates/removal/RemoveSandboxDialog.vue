@@ -16,7 +16,8 @@ import { useSandbox } from "../../../../client/sandbox/useSandbox";
 import { DELETED_PATH } from "../../../../lib/routes/home";
 import { sandboxIdFromToken } from "../../../../models/sandbox/sandboxIdFromToken";
 import { useOperation } from "../../../../workbench/operations/operations";
-import { removalGrace, startRemovalGrace, stopRemovalGrace } from "../../../../models/sandbox/removeSandbox";
+import { removalGrace, startRemovalGrace, stopRemovalGrace } from "../../../../models/sandbox/removal/removeSandbox";
+import { connectedByAddress } from "../../../../models/sandbox/removal/connectedByAddress";
 import { graceSecondsLeft, latestLine, REMOVAL_GRACE_MS, removalKey, type RemovalProgress, removalSteps, type RemovalStep, stepWeight } from "./removalPlan";
 import { removalDoorOf, type RemovalSeams, runRemoval } from "./removalRun";
 import RemovalTakes from "./RemovalTakes.vue";
@@ -36,7 +37,7 @@ import { useRemovalDoor } from "./useRemovalDoor";
 // second press, or a tenth, lands on a button that does nothing. The run itself lives in the operations ledger under the
 // account, not the open sandbox: removing the sandbox on screen switches to another one, and the run must still be
 // there to read. Closing the dialog while it works does not stop it; its end is announced wherever the reader is. The
-// countdown is the window's too (models/sandbox/removeSandbox.ts), and so is the run it starts (removalRun.ts): the
+// countdown is the window's too (models/sandbox/removal/removeSandbox.ts), and so is the run it starts (removalRun.ts): the
 // dialog can go mid-countdown and the removal still starts when it ends.
 
 const t = useT();
@@ -67,14 +68,18 @@ watch(
 );
 
 const owner = computed(() => shown.value?.tier === `owner`);
+// A row that only points at a sandbox connected by its address (connectedByAddress.ts): the press disconnects it. Nothing
+// goes with it and nothing is deleted anywhere, so the dialog asks only that, and never offers its container out there.
+const disconnects = computed(() => shown.value !== undefined && connectedByAddress(shown.value));
 
 // The container slug on the hosting machine: the hostname's first label, or a sha256(token)-derived fallback.
 const cleanupSlug = ref<string | undefined>(undefined);
 watch(
     shown,
     async (row) => {
-        // Owner rows only, and an owner's row is the one that carries the token (a member's says null).
-        if (row === undefined || row.tier !== `owner` || row.token === null) {
+        // Owner rows only, and an owner's row is the one that carries the token (a member's says null). Never for a row
+        // connected by its address: the container at that address is another platform's, or its owner's to delete there.
+        if (row === undefined || row.tier !== `owner` || row.token === null || connectedByAddress(row)) {
             cleanupSlug.value = undefined;
             return;
         }
@@ -172,6 +177,9 @@ const stepOf = (step: RemovalStep): ProgressStep<RemovalStep> => {
         const machine = runMachine.value ?? cleanupDoor.value?.machineLabel ?? ``;
         return { key: step, label: t(`sandbox.removeSandbox.stepDevice`, { machine }), note: t(`sandbox.removeSandbox.stepDeviceNote`), weight };
     }
+    if (disconnects.value) {
+        return { key: step, label: t(`sandbox.removeSandbox.stepDisconnect`), note: t(`sandbox.removeSandbox.stepDisconnectNote`), weight };
+    }
     return owner.value
         ? { key: step, label: t(`sandbox.removeSandbox.stepAccount`), note: t(`sandbox.removeSandbox.stepAccountNote`), weight }
         : { key: step, label: t(`sandbox.removeSandbox.stepLeave`), note: t(`sandbox.removeSandbox.stepLeaveNote`), weight };
@@ -251,6 +259,12 @@ const onOpen = (open: boolean): void => {
 
 const header = computed(() => {
     const name = shown.value?.name ?? ``;
+    if (disconnects.value) {
+        if (phase.value === `ask`) {
+            return t(`sandbox.removeAsk.titleDisconnect`, { name });
+        }
+        return phase.value === `failed` ? t(`sandbox.removeSandbox.couldntDisconnect`, { name }) : t(`sandbox.removeSandbox.disconnecting`, { name });
+    }
     if (phase.value === `ask`) {
         return owner.value ? t(`sandbox.removeAsk.titleRemove`, { name }) : t(`sandbox.removeAsk.titleLeave`, { name });
     }
@@ -265,6 +279,9 @@ const header = computed(() => {
 const lead = computed(() => {
     if (!owner.value) {
         return t(`sandbox.removeAsk.leadLeave`);
+    }
+    if (disconnects.value) {
+        return t(`sandbox.removeAsk.leadDisconnect`);
     }
     return shown.value?.hosted === null ? t(`sandbox.removeAsk.leadOwn`) : t(`sandbox.removeAsk.leadHosted`);
 });
@@ -304,6 +321,12 @@ const failedHint = computed(() => {
 
 // The confirm's words through every moment, in one place, so the button the reader pressed is where they look.
 const confirmLabel = computed(() => {
+    if (disconnects.value) {
+        if (phase.value === `grace`) {
+            return t(`sandbox.removeSandbox.disconnectingIn`, { seconds: graceSeconds.value });
+        }
+        return phase.value === `working` || phase.value === `done` ? t(`sandbox.removeSandbox.disconnectingNow`) : t(`ui.action.disconnect`);
+    }
     if (phase.value === `grace`) {
         return owner.value
             ? t(`sandbox.removeSandbox.removingIn`, { seconds: graceSeconds.value })
@@ -325,8 +348,9 @@ const confirmLabel = computed(() => {
             <div v-if="phase === 'ask'" class="flex flex-col gap-5">
                 <p class="text-content">{{ lead }}</p>
 
-                <!-- Only the owner's removal takes anything or promises anything back; a member leaving has the one line. -->
-                <template v-if="shown.tier === 'owner'">
+                <!-- Only the owner's removal takes anything or promises anything back; a member leaving, and a disconnect,
+                     have the one line. -->
+                <template v-if="shown.tier === 'owner' && !disconnects">
                     <RemovalTakes :hosted="shown.hosted !== null" :sandbox-id="shown.id" />
 
                     <!-- The hosted lane's machine goes with it anyway, so the choice below is only for a box of the reader's own. -->
@@ -451,7 +475,7 @@ const confirmLabel = computed(() => {
                 :loading="phase === 'working'"
                 @click="begin"
             >
-                <template #icon><Icon :name="phase === 'grace' ? 'clock' : 'trash'" /></template>
+                <template #icon><Icon :name="phase === 'grace' ? 'clock' : disconnects ? 'link-broken' : 'trash'" /></template>
             </Button>
         </template>
     </Modal>

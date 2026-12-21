@@ -16,6 +16,8 @@ import { arrangedSandboxes, sandboxOrder } from "../../models/home/sandboxOrder"
 import { movedOrder, useSortableDrag } from "../../components/sortable/sortableDrag";
 import SortableLift from "../../components/sortable/SortableLift.vue";
 import { useRequestAddSandbox, warmAddSandbox } from "../../models/sandbox/addSandbox";
+import { connectedByAddress } from "../../models/sandbox/removal/connectedByAddress";
+import { askRemoveSandbox } from "../../models/sandbox/removal/removeSandbox";
 import { useHomeAttention } from "../../models/home/useHomeAttention";
 import { processAskedBy } from "../../models/processes/processAddress";
 import { foldedPath, sameViewPath } from "../../models/sandbox/sandboxScreen";
@@ -101,6 +103,15 @@ const withMenuId = (act: (id: string) => void): void => {
         act(id);
     }
 };
+// A sandbox connected by its address (Add sandbox ▸ Connect) goes back off the rail from its own tile, as it came on: the
+// shell's removal dialog, which for such a row only disconnects it (models/sandbox/removal/connectedByAddress.ts).
+const menuBox = computed(() => boxes.value[menuIndex.value]);
+const disconnect = (id: string): void => {
+    const box = boxes.value.find((candidate) => candidate.id === id);
+    if (box !== undefined) {
+        askRemoveSandbox(box);
+    }
+};
 const tileMenuItems = computed<MenuItem[]>(() => [
     // A home-only guest has no sandbox to enter, so neither a way in nor settings to open in one.
     ...(homeOnly.value
@@ -114,6 +125,9 @@ const tileMenuItems = computed<MenuItem[]>(() => [
     { label: t(`home.moveTileDown`), disabled: menuIndex.value >= boxes.value.length - 1, command: () => moveBy(1) },
     { separator: true },
     { label: t(`home.sortByName`), disabled: sandboxOrder.value.length === 0, command: () => (sandboxOrder.value = []) },
+    ...(menuBox.value !== undefined && connectedByAddress(menuBox.value)
+        ? [{ separator: true }, { label: t(`home.disconnectTile`), command: () => withMenuId(disconnect) }]
+        : []),
 ]);
 // Beside the rail at the tile's height, as the shell's own tile menu opens (ShellDesktop.vue `showBesideRail`).
 const openTileMenu = (event: MouseEvent, id: string): void => {

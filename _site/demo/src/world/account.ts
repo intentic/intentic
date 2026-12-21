@@ -40,6 +40,9 @@ export const DEMO_SANDBOX: SandboxSummary = {
     hosted: outageHosted(),
     // What the sandbox's own machine last reported, which only an outage gives it reason to (outage.ts).
     hostReport: outageReport(),
+    // It checks in here, as every sandbox set up for this platform does (sandboxRegistry.ts `checkIn`): only a row
+    // connected by its address has no version (_editor/web models/sandbox/removal/connectedByAddress.ts).
+    daemonVersion: `demo`,
 };
 
 export const DEMO_SANDBOXES: readonly SandboxSummary[] = noSandboxes

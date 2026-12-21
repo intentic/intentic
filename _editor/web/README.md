@@ -129,7 +129,7 @@ flowchart LR
 - **Removing a sandbox.** The sandbox's logo at the top of the rail opens its settings, and on Home each tile's menu has
   Settings for another one; there is no trash on either. Remove, or Leave for a member, is the last card on Sandbox ▸ Overview's Advanced side, and the
   gates that stand in for a sandbox whose settings cannot open (never came up, refuses this account, too old) offer it at
-  their foot. Every press asks the shell's one dialog (`models/sandbox/removeSandbox.ts`,
+  their foot. Every press asks the shell's one dialog (`models/sandbox/removal/removeSandbox.ts`,
   `features/sandbox/gates/removal/RemoveSandboxHost.vue`), so removing the sandbox on screen keeps its dialog.
 - **Three answers, then Advanced.** Almost every setting of a sandbox follows from three answers, asked when it is made
   and kept at the top of Sandbox ▸ Overview (`features/sandbox/overview/answers/`): how it runs (hands-off or hands-on,

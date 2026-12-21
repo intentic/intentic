@@ -4,14 +4,15 @@ import { t } from "@intentic/ui/i18n";
 import { shallowReactive } from "vue";
 import { beginDeviceWork } from "../../../../models/sandbox/devices/deviceWork";
 import { manageDeviceSandbox } from "../../../../models/sandbox/devices/useDevices";
-import { askRemoveSandbox, closeRemoveSandbox, removeSandboxAsked } from "../../../../models/sandbox/removeSandbox";
+import { askRemoveSandbox, closeRemoveSandbox, removeSandboxAsked } from "../../../../models/sandbox/removal/removeSandbox";
+import { connectedByAddress } from "../../../../models/sandbox/removal/connectedByAddress";
 import { useNotifications } from "../../../../workbench/notifications/notifications";
 import { dismissOperation, startOperation } from "../../../../workbench/operations/operations";
 import type { MachineDoor } from "../../live/sandboxDoors";
 import { enterStep, expectedMs, finishStep, REMOVAL_GIVE_UP_MS, removalKey, type RemovalProgress, type RemovalStep, startProgress, stepsLeft } from "./removalPlan";
 
 // A REMOVAL, FROM THE END OF ITS COUNTDOWN TO HOW IT ENDED, run where no dialog can take it along: the countdown's end
-// (models/sandbox/removeSandbox.ts) starts it, or a retry from the dialog, and its end is said where the reader is. The
+// (models/sandbox/removal/removeSandbox.ts) starts it, or a retry from the dialog, and its end is said where the reader is. The
 // dialog (RemoveSandboxDialog.vue) asks, counts down and draws the run; it is the window's one dialog, but it can still go
 // (the shell left once the last sandbox is gone), and nothing here waits on it.
 
@@ -87,6 +88,9 @@ const failedSentence = (plan: RemovalPlan, step: RemovalStep): string => {
     if (step === `device`) {
         return t(`sandbox.sandboxSwitcher.couldntDeleteThere`, { machine: plan.door?.machineLabel ?? `` });
     }
+    if (connectedByAddress(plan.row)) {
+        return t(`sandbox.removeSandbox.couldntDisconnect`, { name: plan.row.name });
+    }
     return plan.row.tier === `owner`
         ? t(`sandbox.removeSandbox.couldntRemove`, { name: plan.row.name })
         : t(`sandbox.removeSandbox.couldntLeave`, { name: plan.row.name });
@@ -96,7 +100,9 @@ const failedSentence = (plan: RemovalPlan, step: RemovalStep): string => {
 // the failure where the reader is, with the way back to the retry.
 const announce = (row: SandboxSummary, outcome: { readonly state: string; readonly failure: NoticeModel | undefined }, seams: RemovalSeams): void => {
     const watching = removeSandboxAsked.value?.id === row.id;
-    const ownRow = row.tier === `owner`;
+    // A disconnected row is no sandbox put away: nothing waits in Recently deleted, and it comes back by connecting again.
+    const disconnected = connectedByAddress(row);
+    const ownRow = row.tier === `owner` && !disconnected;
     const { report } = useNotifications();
     if (outcome.state === `done`) {
         if (watching) {
@@ -107,7 +113,11 @@ const announce = (row: SandboxSummary, outcome: { readonly state: string; readon
         }
         report({
             tone: `done`,
-            title: ownRow ? t(`sandbox.removeSandbox.removed`, { name: row.name }) : t(`sandbox.removeSandbox.left`, { name: row.name }),
+            title: disconnected
+                ? t(`sandbox.removeSandbox.disconnected`, { name: row.name })
+                : ownRow
+                  ? t(`sandbox.removeSandbox.removed`, { name: row.name })
+                  : t(`sandbox.removeSandbox.left`, { name: row.name }),
             detail: ownRow ? t(`sandbox.removeSandbox.removedDetail`, { count: RECOVERY_DAYS }, RECOVERY_DAYS) : undefined,
             actions: ownRow ? [{ label: t(`sandbox.removeSandbox.openDeleted`), run: seams.openDeleted }] : undefined,
         });
@@ -134,7 +144,11 @@ export const runRemoval = async (plan: RemovalPlan, seams: RemovalSeams): Promis
     const left = stepsLeft(plan);
     const begun = (): RemovalProgress => startProgress(plan.steps, plan.done, Date.now());
     const outcome = await startOperation<void, NoticeModel, RemovalProgress>(removalKey(row.id), {
-        what: row.tier === `owner` ? t(`sandbox.removeSandbox.removing`, { name: row.name }) : t(`sandbox.removeSandbox.leaving`, { name: row.name }),
+        what: connectedByAddress(row)
+            ? t(`sandbox.removeSandbox.disconnecting`, { name: row.name })
+            : row.tier === `owner`
+              ? t(`sandbox.removeSandbox.removing`, { name: row.name })
+              : t(`sandbox.removeSandbox.leaving`, { name: row.name }),
         progress: begun(),
         expectedMs: expectedMs(left),
         giveUpMs: left.includes(`device`) ? REMOVAL_GIVE_UP_MS : undefined,

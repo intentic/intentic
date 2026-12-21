@@ -1,7 +1,7 @@
 // A REMOVAL'S COUNTDOWN BELONGS TO THE WINDOW. The Getting-started ring mounted a Remove sandbox dialog of its own, and
 // the ring is drawn by both the desktop rail and the phone rail: crossing the breakpoint during the five-second grace
 // unmounted the dialog holding the countdown, which cancelled the removal without a word. The ring now asks the shell's
-// one dialog, and the grace and the run it starts are module state (models/sandbox/removeSandbox.ts, removalRun.ts),
+// one dialog, and the grace and the run it starts are module state (models/sandbox/removal/removeSandbox.ts, removalRun.ts),
 // so no dialog coming or going decides whether the removal happens.
 import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
 import { REMOVAL_GRACE_MS, removalKey } from "./removalPlan";
@@ -13,7 +13,7 @@ import {
     removeSandboxAsked,
     startRemovalGrace,
     stopRemovalGrace,
-} from "../../../../models/sandbox/removeSandbox";
+} from "../../../../models/sandbox/removal/removeSandbox";
 import { sandboxSummary } from "../../../../testing/sandboxSummary";
 import { forgetOperations, operationAt } from "../../../../workbench/operations/operations";
 import { useNotifications } from "../../../../workbench/notifications/notifications";

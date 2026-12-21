@@ -55,7 +55,8 @@ import SandboxLogoStyleDialog from "./logo/SandboxLogoStyleDialog.vue";
 import { loadPicture, type Picture } from "./logo/logoCrop";
 import { daemonBehind, daemonDrifted } from "../../../client/sandbox/useDaemonRoutes";
 import { useT } from "@intentic/ui/i18n";
-import { askRemoveSandbox } from "../../../models/sandbox/removeSandbox";
+import { askRemoveSandbox } from "../../../models/sandbox/removal/removeSandbox";
+import { connectedByAddress } from "../../../models/sandbox/removal/connectedByAddress";
 
 // Overview tab: sandbox identity (name, logo), self-reported image/version/URL relayed live via /info, and the
 // non-blocking update prompt. Excludes per-tab status links or a running list: those duplicate badges and panels
@@ -269,13 +270,24 @@ const stylizeLogo = (): void => {
 
 // REMOVING OR LEAVING THIS SANDBOX, at the foot of its own page: where a reader who means it looks for it, and away from
 // the switcher's rows, which a pointer sweeps on its way to switching. The question and the work are the shell's one
-// dialog (models/sandbox/removeSandbox.ts), which outlives this page: removing the sandbox on screen switches to another.
+// dialog (models/sandbox/removal/removeSandbox.ts), which outlives this page: removing the sandbox on screen switches to another.
 // The line under the heading is the dialog's own first sentence, so the press holds no surprise.
-const removeLead = computed(() => {
+// A sandbox connected by its address is disconnected instead (connectedByAddress.ts): nothing of it is removed anywhere.
+const removeWords = computed(() => {
+    const row = sandbox.active.value;
     if (!isOwner.value) {
-        return t(`sandbox.removeAsk.leadLeave`);
+        return { title: t(`sandbox.removeAsk.leaveThis`), lead: t(`sandbox.removeAsk.leadLeave`), press: t(`ui.action.leave`), icon: `sign-out` as const };
     }
-    return hosted.value ? t(`sandbox.removeAsk.leadHosted`) : t(`sandbox.removeAsk.leadOwn`);
+    if (row !== undefined && connectedByAddress(row)) {
+        return {
+            title: t(`sandbox.removeAsk.disconnectThis`),
+            lead: t(`sandbox.removeAsk.leadDisconnect`),
+            press: t(`ui.action.disconnect`),
+            icon: `link-broken` as const,
+        };
+    }
+    const lead = hosted.value ? t(`sandbox.removeAsk.leadHosted`) : t(`sandbox.removeAsk.leadOwn`);
+    return { title: t(`sandbox.removeAsk.removeThis`), lead, press: t(`ui.action.remove`), icon: `trash` as const };
 });
 const askRemove = (): void => {
     const row = sandbox.active.value;
@@ -518,14 +530,12 @@ const saveStyledLogo = async (image: string): Promise<void> => {
                 class="flex flex-col gap-3 @md:flex-row @md:items-center @md:justify-between"
             >
                 <div class="flex min-w-0 flex-col gap-0.5">
-                    <h3 class="text-sm font-medium text-content">
-                        {{ isOwner ? t(`sandbox.removeAsk.removeThis`) : t(`sandbox.removeAsk.leaveThis`) }}
-                    </h3>
-                    <p class="text-xs text-muted">{{ removeLead }}</p>
+                    <h3 class="text-sm font-medium text-content">{{ removeWords.title }}</h3>
+                    <p class="text-xs text-muted">{{ removeWords.lead }}</p>
                 </div>
                 <div class="shrink-0">
-                    <Button size="small" tier="quiet" tone="danger" :label="isOwner ? t(`ui.action.remove`) : t(`ui.action.leave`)" @click="askRemove">
-                        <template #icon><Icon :name="isOwner ? `trash` : `sign-out`" /></template>
+                    <Button size="small" tier="quiet" tone="danger" :label="removeWords.press" @click="askRemove">
+                        <template #icon><Icon :name="removeWords.icon" /></template>
                     </Button>
                 </div>
             </Card>

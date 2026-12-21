@@ -8,7 +8,7 @@ import type { SandboxSummary } from "@intentic/api-contract";
 import { AnchoredOverlay, SegmentRing } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref, watch } from "vue";
-import { askRemoveSandbox } from "../../models/sandbox/removeSandbox";
+import { askRemoveSandbox } from "../../models/sandbox/removal/removeSandbox";
 import ViewBadgeChip from "../../workbench/views/ViewBadgeChip.vue";
 import GettingStartedList from "./GettingStartedList.vue";
 import SandboxErrands from "./SandboxErrands.vue";
@@ -40,7 +40,7 @@ const label = computed(() =>
 );
 
 // AN UNFINISHED SETUP BEING REMOVED (SandboxErrands' trash): asked by the window's one Remove sandbox dialog, which the
-// shell mounts above both rails (models/sandbox/removeSandbox.ts). A dialog of the ring's own went with the ring, which
+// shell mounts above both rails (models/sandbox/removal/removeSandbox.ts). A dialog of the ring's own went with the ring, which
 // the desktop and the phone layouts each draw: crossing the breakpoint mid-countdown took the countdown with it.
 const askRemove = (option: SandboxSummary): void => {
     open.value = false;
