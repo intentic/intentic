@@ -21,6 +21,10 @@ const { canShip: canOperate } = useTier();
 // Below maintainer the card is read: where each engine gets its version stays as words, and nothing offers to change it.
 const maintainersOnly = computed(() => accessWords({ kind: `tier`, floor: `maintainer` }).short);
 const channelLabel = (kind: string): string | undefined => CHANNELS.value.find((option) => option.value === kind)?.label;
+// The channel an engine follows, as a tag in Simple, where the picker is hidden. Only off Recommended: a choice the owner
+// made is worth seeing, the default is not. Image is left out, the source tag already says "from image".
+const followed = (kind: string): PickerOption<string> | undefined =>
+    kind === `blessed` || kind === `image` ? undefined : CHANNELS.value.find((option) => option.value === kind);
 // A version swap is a download and an install, and runs in the operations ledger (useEngines.ts): the row holding this
 // card keeps its mark while the reader is off reading something else, and an install that ends unwatched leaves a receipt.
 const {
@@ -118,8 +122,8 @@ const CHANNELS = computed((): readonly PickerOption<`blessed` | `latest` | `pinn
                 <template #title>
                     <span class="min-w-0 truncate text-xs">{{ engine.label }}</span>
                 </template>
-                <!-- The version, then where it came from and whether it is the one we recommend: tags in the row's own
-                     line, so the name stands alone. -->
+                <!-- The version, then where it came from and the channel it follows when that isn't Recommended: tags in the
+                     row's own line, so the name stands alone. -->
                 <template #description>
                     <span v-if="engine.running.version" class="flex min-w-0 flex-wrap items-center gap-x-3">
                         <span class="font-mono">{{ engine.running.version }}</span>
@@ -132,10 +136,11 @@ const CHANNELS = computed((): readonly PickerOption<`blessed` | `latest` | `pinn
                         />
                         <StatusBadge v-else variant="neutral" icon="box" size="xs" :label="t(`sandbox.enginesCard.image`)" />
                         <StatusBadge
-                            v-if="engine.blessed && engine.running.version !== engine.blessed"
-                            variant="warning"
+                            v-if="!advanced && followed(engine.channel.kind)"
+                            variant="neutral"
                             size="xs"
-                            :label="t(`sandbox.enginesCard.notRecommended`)"
+                            :icon="followed(engine.channel.kind)?.icon"
+                            :label="followed(engine.channel.kind)?.label"
                         />
                     </span>
                     <span v-else>{{ t(`sandbox.enginesCard.notInstalledHere`) }}</span>
