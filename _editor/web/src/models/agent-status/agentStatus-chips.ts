@@ -70,7 +70,7 @@ const unreadBadge = (agent: { unread: boolean; seenAt?: number }): { label: stri
 // nothing) when the resting status glyph may have the corner back.
 export interface StandingChip {
     readonly label: string;
-    // How its tag (StatusBadge) says it. `loud` is the plate, for what waits on the reader, and a card wears one at most;
+    // How its tag (StatusBadge) says it. `loud` lights its dot, for what waits on the reader, and a card wears one at most;
     // `icon` is a glyph of the thing itself (a pause for a spent allowance), else the tone's own mark.
     readonly variant: StatusVariant;
     readonly loud: boolean;
@@ -83,7 +83,7 @@ export interface StandingChip {
 }
 
 // Quiet for a spent allowance, and for messages booked to go: each waits on a clock rather than on the reader, and
-// nothing is wrong and nothing is lost. A reason that needs the reader is the card's one plate; news is said quietly.
+// nothing is wrong and nothing is lost. A reason that needs the reader is the card's one lit tag; news is said quietly.
 const LIMIT_TAG = { variant: `neutral`, loud: false, icon: `pause` } as const;
 const SCHEDULED_TAG = { variant: `neutral`, loud: false, icon: `clock` } as const;
 const REASON_TAG = { variant: `warning`, loud: true } as const;

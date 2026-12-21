@@ -75,10 +75,14 @@ it(`keeps the whole title on a compact card, clamped to three lines rather than 
     expect(button?.className).toContain(`line-clamp-3`);
 });
 
+// (2026-12-21) A full card whose way on names its park says it with the press alone ("Approve"), its corner quiet; a compact
+// card has no room for that press, so its corner keeps the word.
 it(`keeps the standing's word and the land press on a compact card, and drops the facts line`, () => {
     const full = mount(asking(), `full`);
     const compact = mount(asking(), `compact`);
-    expect(compact.textContent).toContain(full.querySelector(`.ui-tag`)?.textContent?.trim() ?? `missing`);
+    expect(full.querySelector(`.ui-tag`)).toBeNull();
+    expect(full.querySelector(`.p-button`)?.textContent?.trim()).toBe(`Approve`);
+    expect(compact.querySelector(`.ui-tag`)?.textContent?.trim()).toBe(`Permission`);
     expect(full.textContent).toContain(providerLabel(`claude`));
     expect(compact.textContent).not.toContain(providerLabel(`claude`));
     expect(landButton(mount(ready(), `compact`))).not.toBeUndefined();

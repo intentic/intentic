@@ -71,13 +71,14 @@ flowchart LR
   it describes, drawn as the tone's glyph and quiet words in the type of its line (`xs` in a row, `sm` beside a
   section's header). The glyph is the tone's mark (a dot; a sign for a warning or a failure) or, with `icon`, the
   thing's own (`download` for "Installed", `pause` for "Paused"); the words wear the tone only for what went wrong and
-  what is new; it reads in sentence case, `verbatim` keeping an identifier's. `loud` draws the plate the counts wear,
-  for the one state on an item that asks the reader to act. A tag beside a row's name goes in the row's description
-  line, so the name stands alone (`EnginesCard.vue`). The `recipes` check refuses a tag drawn by hand: the retired
-  `ui-status-pill`, or a tone's wash on a padded box. _2026-12-20: the pill was a full-round 10% wash, spelled by the
-  badge, ~25 hand-written spans, `toneWash` word boxes and a corner chip's class string, in three radii, three weights
-  and two cases; it looked like the filter chip beside it, browned on the dark skins and outweighed the name it
-  qualified._
+  what is new; it reads in sentence case, `verbatim` keeping an identifier's. `loud`, for the one state on an item
+  that asks the reader to act, lights the tone's dot and sets the words in the tone, still with no box. A tag beside a
+  row's name goes in the row's description line, so the name stands alone (`EnginesCard.vue`). The `recipes` check
+  refuses a tag drawn by hand: the retired `ui-status-pill`, or a tone's wash on a padded box. _2026-12-20: the pill
+  was a full-round 10% wash, spelled by the badge, ~25 hand-written spans, `toneWash` word boxes and a corner chip's
+  class string, in three radii, three weights and two cases; it looked like the filter chip beside it, browned on the
+  dark skins and outweighed the name it qualified. 2026-12-21: `loud` was the opaque plate the counts wear; on a
+  card's round face it read as a sticker._
 - **Primitives, never their copies.** The section label's look (sentence case, semibold, muted, with the
   `ui-section-label` hook a skin can target) is `SectionHeader`'s alone: a
   menu's group heading, a drawer's sub-label and a card's eyebrow are `<SectionHeader density="dense">` (or a
@@ -103,7 +104,7 @@ flowchart LR
   `diffMark` for a diff's added, removed and changed marks. `<Notice>`, `<StatusBadge>`, the count badge and row tones
   draw from it; the `tones` check refuses a `bg-danger/10` written anywhere else. A tone writes in its ink
   (`text-danger`) but paints in its area roles (`semantic-colors.css`): `bg-danger-tint` under a glyph's disc, a tinted box
-  or a hover, and `bg-danger-plate` with `text-plate-content` for a count or a loud tag. Light makes tints pastels and plates
+  or a hover, and `bg-danger-plate` with `text-plate-content` for a count. Light makes tints pastels and plates
   white-on-fill, because its inks sit near 50% lightness for reading and turn muddy as a wash. Dark answers both from
   its inks. `text-accent` is the accent as an ink (a tick, a selected glyph, a filling ring). It stays legible on
   paper, where the `primary-500` it replaced was 2.4:1. `<Button>` takes `tier` (`loud`,

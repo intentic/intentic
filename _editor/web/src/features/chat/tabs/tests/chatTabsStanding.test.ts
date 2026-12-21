@@ -168,9 +168,11 @@ it(`reads every standing exactly as the board's own card reads it, word and tone
 
     expect(rail).toEqual(board);
     // Stated, not merely matched: a spent allowance is the quiet one (it needs a person, but nothing is wrong and
-    // nothing is lost), and the two surfaces used to disagree about exactly that. Only the ask wears the plate.
-    expect(rail.halted).toEqual({ label: `Stopped`, tone: expect.stringContaining(`bg-warning-plate`) });
+    // nothing is lost), and the two surfaces used to disagree about exactly that. Only the ask is lit: its words in the
+    // tone, and no box (2026-12-21: it was the opaque plate the counts wear).
+    expect(rail.halted).toEqual({ label: `Stopped`, tone: expect.stringContaining(`text-warning`) });
+    expect(rail.halted?.tone).not.toContain(`bg-`);
     expect(rail.spent).toEqual({ label: `Limit`, tone: expect.stringContaining(`text-muted`) });
-    expect(rail.spent?.tone).not.toContain(`-plate`);
+    expect(rail.spent?.tone).not.toContain(`text-warning`);
     expect(rail.worked).toEqual({ label: `Updated`, tone: expect.stringContaining(`text-accent`) });
 });

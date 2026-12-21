@@ -215,6 +215,17 @@ const endingReasons = (): Partial<Record<AgentStatus | ClientAgentStatus, string
     stopped: t(`agents.agentStatus.stopped`),
 });
 
+// THE VERB SAYS THE NOUN (2026-12-21): "Answer" is only ever said of a question and "What's left" of work left open, so a
+// card whose footer press is its park's verb needn't name the park again in its corner; the press wears the tone instead
+// (AgentCard). Not the two parks whose verb leaves the noun out: "See the request" never says a release is needed, nor
+// "What blocked it" that the land conflicted (or that your edits did). Nor a park a spent allowance or a held message
+// outranks in the corner, where the verb is the park's and the word is not.
+const VERB_LEAVES_OUT: ReadonlySet<keyof AgentAttention> = new Set([`credential`, `conflict`]);
+export const verbNamesReason = (agent: AgentStanding): boolean => {
+    const park = leadingPark(agent);
+    return park !== undefined && !VERB_LEAVES_OUT.has(park) && attentionReason(agent) === attentionWords()[park].chip;
+};
+
 // The card's drill-in label (desktop): the verb for what the reader does next, where the card spells one out (the
 // Attention card's summary row, the chat's land strip). A draft has no worktree yet, so none. Order: a pending park
 // first, then a special ending, then the diff. Undefined for a card with nothing to act on and nothing written: there

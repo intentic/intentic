@@ -407,21 +407,25 @@
         font-size: 0.85em;
     }
 
-    /* A LOUD TAG asks the reader to act: the plate the counts wear, with a height of its own and its glyph and words
-       one baseline row inside it. `-md` beside a section's header, the default beside a row's title. */
-    .ui-tag-plate {
+    /* A LOUD TAG asks the reader to act, and still has no box: the tone's dot lit before words in the tone, at the height
+       the plate it replaced had (2026-12-21), so a row it sits in keeps its height. Its glyph and words are one baseline
+       row inside it. `-md` beside a section's header, the default beside a row's title. */
+    .ui-tag-lit {
         display: inline-flex;
         align-items: center;
         max-width: 100%;
         min-height: calc(var(--spacing) * 4.5);
-        border-radius: calc(var(--spacing) * 1.25);
-        padding-inline: calc(var(--spacing) * 1.5);
     }
 
-    .ui-tag-plate-md {
+    .ui-tag-lit-md {
         min-height: calc(var(--spacing) * 5.5);
-        border-radius: calc(var(--spacing) * 1.5);
-        padding-inline: calc(var(--spacing) * 2);
+    }
+
+    /* The lit dot: its own ink as a close halo and a soft glow, a lamp rather than a block. Dark only: on paper a glow in
+       a dark ink is a smudge, not light, so there the dot and the words in the tone carry it. */
+    :root[data-mode="dark"] .ui-tag-lamp {
+        filter: drop-shadow(0 0 0.12em color-mix(in oklab, currentColor 60%, transparent))
+            drop-shadow(0 0 0.4em color-mix(in oklab, currentColor 45%, transparent));
     }
 
     /* Chips carry state; buttons carry actions. */

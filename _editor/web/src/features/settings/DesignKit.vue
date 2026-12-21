@@ -599,7 +599,7 @@ const pickedTier = ref(`collaborator`);
 
             <section class="flex flex-col gap-4">
                 <SectionHeader label="Badges and marks" :heading="2" />
-                <!-- A tag: no box, the tone's glyph and quiet words; the thing's own glyph where there is one; loud, the plate. -->
+                <!-- A tag: no box, the tone's glyph and quiet words; the thing's own glyph where there is one; loud, the dot lit. -->
                 <div v-for="loud in [false, true]" :key="`${loud}`" class="flex flex-wrap items-center gap-x-4 gap-y-2" data-kit="tags">
                     <StatusBadge v-for="variant in STATUS_VARIANTS" :key="variant" :variant="variant" :label="variant" size="xs" :loud="loud" />
                 </div>

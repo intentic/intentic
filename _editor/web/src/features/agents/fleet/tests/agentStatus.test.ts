@@ -1,7 +1,7 @@
 import type { AgentJob, AgentStatus, AgentWatch } from "@intentic/sandbox-contract/schemas/agents";
 import { formatWhen } from "@intentic/ui/format";
 import { adoptSandboxMode } from "../../../../app/useAudience";
-import { attentionReason, changesToRead, drillTarget, landFailure, retryLand, reviewAction, workspaceOverlap } from "../../../../models/agent-status/agentStatus-attention";
+import { attentionReason, changesToRead, drillTarget, landFailure, retryLand, reviewAction, verbNamesReason, workspaceOverlap } from "../../../../models/agent-status/agentStatus-attention";
 import { cardFailure, cardLine, standingChip, unfinishedMark } from "../../../../models/agent-status/agentStatus-chips";
 import { cardServingAccount } from "../../board/cards/cardServingAccount";
 import { attentionCalls, attentionCards, callsOwner, laneOf, type RimAgent, tileRim } from "../../../../models/agent-status/agentStatus-lanes";
@@ -357,6 +357,21 @@ describe("attentionReason · every park names itself", () => {
     it("leads the chip and the press with the same park", () => {
         const both = { status: `awaiting` as const, attention: { ...none, question: true, capability: true }, branch: `agent/x` };
         expect({ chip: attentionReason(both), verb: reviewAction(both) }).toEqual({ chip: `Setup needed`, verb: `Set up` });
+    });
+
+    // (2026-12-21) The card's corner goes quiet where its press already says why: "Answer" is a question's. Not where the
+    // verb leaves the reason out, nor where a word that outranks the park holds the corner.
+    it("lets the press stand for the corner only where its verb names the park", () => {
+        const parked = (flag: string, over: Partial<AgentStanding> = {}): AgentStanding => ({ status: `awaiting`, attention: { ...none, [flag]: true }, ...over });
+        expect([`question`, `leftOpen`, `plan`, `capability`, `need`, `permission`].map((flag) => verbNamesReason(parked(flag)))).toEqual(Array(6).fill(true));
+        expect(verbNamesReason(parked(`credential`))).toBe(false);
+        expect(verbNamesReason({ status: `conflict`, attention: none })).toBe(false);
+        // A spent allowance says "Limit" in the corner while the press still answers the question behind it.
+        const limitedAsk = parked(`question`, { status: `error`, ...SHUT });
+        expect(attentionReason(limitedAsk)).toBe(`Limit`);
+        expect(verbNamesReason(limitedAsk)).toBe(false);
+        // No park, nothing to stand for.
+        expect(verbNamesReason({ status: `stopped`, attention: none })).toBe(false);
     });
 
     // `awaiting` can hold a park the attention schema has no flag for (a browser or terminal hand-off); "Waiting on

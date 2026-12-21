@@ -1,5 +1,5 @@
 // A tag says and does not press: no box at rest, the tone's glyph before quiet words that wear the tone only for what
-// went wrong and what is new, sentence case unless it is an identifier, and a plate only for what asks the reader to act.
+// went wrong and what is new, sentence case unless it is an identifier, and a lit dot only for what asks the reader to act.
 import "@intentic/testing/dom";
 import { StatusBadge } from "@intentic/ui";
 import { type App, createApp, h } from "vue";
@@ -50,11 +50,15 @@ describe(`StatusBadge`, () => {
         expect(classes(draw({ variant: `success`, label: `applied` }).querySelector(`svg`))).toContain(`text-success`);
     });
 
-    it(`draws a loud tag as the tone's plate, with a glyph only when one is named`, () => {
-        const plate = draw({ variant: `warning`, label: `question`, loud: true });
-        expect(classes(plate)).toEqual(expect.arrayContaining([`ui-tag-plate`, `bg-warning-plate`, `text-plate-content`]));
-        expect(plate.querySelector(`svg`)).toBeNull();
-        expect(plate.textContent?.trim()).toBe(`Question`);
-        expect(draw({ variant: `warning`, label: `question`, loud: true, icon: `question-circle` }).querySelector(`svg`)).not.toBeNull();
+    it(`draws a loud tag as the tone's dot lit and its words in the tone, still with no box`, () => {
+        const lit = draw({ variant: `warning`, label: `question`, loud: true });
+        expect(classes(lit)).toEqual(expect.arrayContaining([`ui-tag-lit`, `text-warning`, `font-medium`]));
+        expect(classes(lit).some((name) => name.startsWith(`bg-`))).toBe(false);
+        expect(classes(lit.querySelector(`svg`))).toContain(`ui-tag-lamp`);
+        expect(lit.textContent?.trim()).toBe(`Question`);
+        // A glyph of the thing itself stands in for the dot, unlit.
+        const named = draw({ variant: `warning`, label: `question`, loud: true, icon: `question-circle` }).querySelector(`svg`);
+        expect(named).not.toBeNull();
+        expect(classes(named)).not.toContain(`ui-tag-lamp`);
     });
 });

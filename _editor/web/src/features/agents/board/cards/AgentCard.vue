@@ -46,7 +46,7 @@ import CardFacts from "./face/CardFacts.vue";
 import CardStackFigures from "./face/CardStackFigures.vue";
 import { useStackSetupRows } from "./face/stackSetupRows";
 import type { IdMatch } from "../idMatch";
-import { attentionReason, changesToRead, retryLand, reviewAction, workspaceOverlap } from "../../../../models/agent-status/agentStatus-attention";
+import { attentionReason, changesToRead, retryLand, reviewAction, verbNamesReason, workspaceOverlap } from "../../../../models/agent-status/agentStatus-attention";
 import { archiveTip, barFiling as barFilingOf, closeTip, type ReactionsStrip, restoreTip, toolPresses } from "./cardPresses";
 import { useAccess } from "../../../../client/sandbox/access/useAccess";
 import { supportsRoute } from "../../../../client/sandbox/useDaemonRoutes";
@@ -368,6 +368,11 @@ const hasMiddle = computed(
 // Without land presses or a middle block, the facts line shares the footer row with the corner and shrinks by rank
 // (CardFacts), so the corner never wraps onto a second row when the card has room.
 const factsInFooter = computed(() => !landPresses.value && !hasMiddle.value);
+// THE PRESS CARRIES THE TONE (2026-12-21): where the footer's way on is the park's own verb ("Answer", "What's left",
+// verbNamesReason) and the card's one step, it is drawn as that step, in the attention tone, and the corner says nothing
+// it would only repeat. Never beside another bright press (an answer in place, a resolve, a land), which is the card's
+// step instead: there the corner keeps its lit word and the way on stays a link, so a card wears the tone once.
+const pressSays = computed(() => rowDrill.value && !hasMiddle.value && !landPresses.value && verbNamesReason(props.agent));
 // A watch or prompt readout carries a truncating label (AgentCardClock), so it shares width rather than locking shrink-0.
 const watchShown = computed(() => clock.watchingRow.value);
 const hasFooter = computed(() => factsInFooter.value || landPresses.value || summary.value);
@@ -688,7 +693,7 @@ const grab = (event: PointerEvent): void => {
                         <Icon name="cloud-upload" />
                     </span>
                     <CardStamps :stamps="stamps" :agent="agent" :quiet="receipt" below class="text-base" />
-                    <CardStanding :chip="chip" :status="statusShown ? statusMeta : undefined" />
+                    <CardStanding v-if="!pressSays" :chip="chip" :status="statusShown ? statusMeta : undefined" />
                 </span>
             </div>
             <p v-if="edit.error !== undefined" class="text-2xs text-danger">{{ edit.error }}</p>
@@ -803,6 +808,10 @@ const grab = (event: PointerEvent): void => {
                         >
                             <!-- A stranded turn's own press, in the drill-in's seat (see `resendable`). -->
                             <CardResend v-if="resendable" :resending="resending" :at-reset="atReset" :tip="resendTip" :disabled="busy" @resend="resend" />
+                            <!-- The tag's lit dot, so the step reads as the same "yours to do" the rail and a corner say. -->
+                            <Button v-else-if="pressSays" size="small" tier="accent" tone="warning" class="shrink-0" @click.stop="reviewCard">
+                                <Icon name="circle-fill" class="ui-tag-mark ui-tag-lamp" />{{ review }}
+                            </Button>
                             <button
                                 v-else-if="rowDrill"
                                 type="button"
