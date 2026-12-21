@@ -201,15 +201,7 @@ it(`says it is checking, not that sync is impossible, until the sandbox answers`
     available.value = undefined;
     mount();
     expect(shown()).toContain(`Checking whether this sandbox can sync with a device…`);
-    expect(shown()).not.toContain(`Desktop sync needs an SSH way into this sandbox`);
     expect(shown()).not.toContain(`Enable desktop sync`);
-});
-
-it(`says sync is impossible only once the sandbox answered no`, () => {
-    available.value = false;
-    mount();
-    expect(shown()).toContain(`Desktop sync needs an SSH way into this sandbox`);
-    expect(shown()).not.toContain(`Checking whether`);
 });
 
 // Setting a device up takes minutes; closing Add device must not forget it. The run is the ledger's, so the card

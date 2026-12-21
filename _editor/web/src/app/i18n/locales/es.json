@@ -2112,7 +2112,7 @@
         },
         "secretHosts": {
             "notAHost": "Eso no es un host. Escribe uno como api.example.com, o *.example.com para todos los hosts que cuelgan de él.",
-            "couldNotSave": "No se pudo guardar la protección de hosts.",
+            "couldNotSave": "No se pudo guardar adónde puede ir.",
             "placeholder": "api.example.com o *.example.com",
             "removeHost": "Quitar {host}",
             "addHost": "Añadir host",
@@ -8482,7 +8482,6 @@
             "chooseFolderOnDevice": "Elige una carpeta de este dispositivo",
             "collaboratorMirrorSandboxsDev": "Como colaborador, puedes replicar los servidores de desarrollo del sandbox en tu propio localhost para ver vistas previas en vivo. No se sincroniza ningún archivo más allá de lo que el espacio de trabajo ya muestra.",
             "couldntCheckSync": "No se ha podido comprobar si este sandbox puede sincronizarse ({reason}).",
-            "desktopSyncNeedsSsh": "La sincronización de escritorio necesita una vía SSH hacia este sandbox. Los sandboxes que conectamos por ti todavía no la tienen, pero uno detrás de tu propio dominio sí.",
             "device": ".",
             "deviceThatGetsPorts": "el dispositivo que debería recibir los puertos",
             "enableDesktopSync": "Activar la sincronización de escritorio",
@@ -10457,7 +10456,7 @@
             "wantWaitingSomewhere": "Espera tu respuesta en Contraseñas · {when}",
             "wantsBadge": "{count} credencial que pidió un agente espera tu respuesta | {count} credenciales que pidieron los agentes esperan tu respuesta",
             "newHost": {
-                "note": "La lista de hosts de un secreto dice adónde puede ir libremente. En cualquier otro sitio vale esto, salvo que el secreto responda por sí mismo.",
+                "note": "El «Va a» de un secreto dice adónde puede ir libremente. En cualquier otro sitio vale esto, salvo que el secreto responda por sí mismo.",
                 "group": "Preguntar por los secretos"
             },
             "newSecret": "Nuevo secreto",
@@ -12741,7 +12740,7 @@
                 },
                 "secretsNewHost": {
                     "title": "Un secreto que va a un sitio nuevo",
-                    "note": "Un secreto con lista de hosts, usado fuera de ella o donde no se lee su destino. Cada secreto puede responder por sí mismo en Secretos."
+                    "note": "Un secreto usado fuera de los hosts de su «Va a» o donde no se lee su destino. Cada secreto puede responder por sí mismo en Secretos."
                 },
                 "connectorsRequests": {
                     "title": "Una llamada por la que preguntan las reglas de una conexión",
@@ -12765,7 +12764,7 @@
                 },
                 "outsideRisky": {
                     "title": "Pasos arriesgados tras contenido de fuera",
-                    "note": "Un secreto fuera de su lista de hosts, una acción en tu nombre o un borrado en uno de tus equipos, después de leer contenido de fuera. Gana lo más estricto entre esto y su propia fila."
+                    "note": "Un secreto fuera de los hosts de su «Va a», una acción en tu nombre o un borrado en uno de tus equipos, después de leer contenido de fuera. Gana lo más estricto entre esto y su propia fila."
                 },
                 "capabilitiesProposals": {
                     "title": "Un agente que cambia su propia configuración",

@@ -2,7 +2,8 @@
 import AppIcon from "./AppIcon.astro";
 import { githubStars } from "@intentic/astro-integrations";
 import { compareFamilies, compareHref, familyPages } from "@intentic/site-content/compare";
-import { docsHref, docsSections } from "@intentic/site-content/docs";
+import { BENCHMARKS_PATH } from "@intentic/site-content/benchmarks";
+import { docsDestinations, docsHref, docsSections } from "@intentic/site-content/docs";
 import { navEntries, type MenuItem } from "@intentic/site-content/nav";
 import { APP_URL, discordUrl, githubIssuesUrl, githubUrl, ORG_NAME, ORG_TAGLINE } from "@intentic/site-content/site";
 import { formatStars, starsPhrase } from "../lib/stars";
@@ -17,9 +18,10 @@ const stars = await githubStars();
 type FooterLink = { href: string; label: string; external?: boolean };
 
 /* THE COLUMNS ARE THE BAR'S MENUS, read from the same data (nav.ts), so a page is called one thing at the top of the
-   site and at its foot. Product's two sections are two columns here, as they are two columns in its menu. The bar's
-   plain links (Pricing, About) join the column they belong to, and Company holds what is about the people rather than
-   the product. */
+   site and at its foot. Product's two sections are two columns here, as they are two columns in its menu. The foot is
+   the site map, so it also lists what the bar leaves out: the docs' shelves (the bar's Docs is one link to their map),
+   the benchmarks beside the comparisons, the facts page and Discord. The bar's plain links (Pricing, About) join the
+   column they belong to, and Company holds what is about the people rather than the product. */
 const menu = (label: string) => {
     const entry = navEntries.find((candidate) => candidate.label === label);
     return entry?.type === "menu" ? entry : undefined;
@@ -47,19 +49,26 @@ const buildLinks: FooterLink[] = (buildShelf?.groups ?? []).flatMap((group) => [
 const columns: { label: string; links: FooterLink[] }[] = [
     { label: "Product", links: [...menuLinks("Product", "Run it on"), ...menuAction("Product"), { href: "/pricing/", label: "Pricing" }] },
     { label: "Add to it", links: menuLinks("Product", "Add to it") },
-    // The Docs menu's rows but Build, which gets its own column of pages: a builder scanning the foot finds the
-    // references by name, and the tier keeps its six columns.
-    { label: "Docs", links: [...menuLinks("Docs").filter((link) => link.href !== docsHref("build")), ...menuAction("Docs")] },
+    // The docs' shelves but Build, which gets its own column of pages: a builder scanning the foot finds the references by
+    // name, and the tier keeps its six columns.
+    {
+        label: "Docs",
+        links: [...asLinks(docsDestinations).filter((link) => link.href !== docsHref("build")), { href: docsHref("quickstart"), label: "Quickstart" }],
+    },
     { label: "Build", links: buildLinks },
-    { label: "Resources", links: [...menuLinks("Resources"), ...menuAction("Resources")] },
+    {
+        label: "Resources",
+        links: [...menuLinks("Resources").flatMap((link) => (link.href === compareHref("") ? [link, { href: BENCHMARKS_PATH, label: "Benchmarks" }] : [link])), { href: "/facts/", label: "intentic, in facts" }],
+    },
     {
         label: "Company",
         links: [
             { href: "/about/", label: "About" },
             { href: "/#faq", label: "FAQ" },
             { href: githubUrl, label: "GitHub", external: true },
-            // Beside GitHub, because a bug goes to Issues and a question to Discord (Resources' Community row).
+            // Beside GitHub, because a bug goes to Issues and a question to Discord.
             { href: githubIssuesUrl, label: "Issues", external: true },
+            { href: discordUrl, label: "Discord", external: true },
             { href: APP_URL, label: "Sign in", external: true },
         ],
     },

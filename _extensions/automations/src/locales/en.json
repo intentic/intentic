@@ -115,7 +115,7 @@
         "turnstileSiteKey": "Turnstile site key",
         "unavailable": "unavailable",
         "useStarter": "Use the {label} starter",
-        "visitorsGetNoAnswer": "Visitors get no answer in the widget: approved replies land in your chat instead.",
+        "visitorsWaitForApproval": "Visitors wait for your approval. The answer shows in the widget once you approve it, or when they come back.",
         "wake": "Wake when",
         "webhook": "Webhook",
         "wed": "Wed",

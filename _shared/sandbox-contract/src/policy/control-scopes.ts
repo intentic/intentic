@@ -32,7 +32,7 @@ export const CONTROL_SCOPE_REACH: readonly ControlScopeReach[] = [
     },
     {
         scope: "land",
-        reach: "Everything drive does, plus merging a conversation's worktree into the main tree, and discarding or purging one.",
+        reach: "Everything drive does, plus landing a conversation's work in the main tree as uncommitted changes, and discarding or purging one.",
         note: "Separate because the usual arrangement is a program that works and a person who decides.",
     },
 ];

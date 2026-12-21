@@ -768,7 +768,9 @@ function Get-IntenticAgentRefusal {
 }
 
 # The note to hand whoever manages the antivirus, within the 600 characters the desktop app's card carries: its last
-# lines go first when a long path or product name would take it over.
+# lines go first when a long path or product name would take it over. The release signs the Windows agent
+# (sign-windows.sh), so its publisher is the allow that survives self-updates; the folder, where an update is staged
+# beside it, is the fallback.
 function Get-IntenticAllowNote {
     param([string]$Who, [string]$Leaf, [string]$Folder, [string]$Version, [string]$Hash, [string]$How)
     $blocks = if ($How -eq 'removed') {
@@ -781,7 +783,8 @@ function Get-IntenticAllowNote {
     $lines = @(
         "Please allow Intentic on this PC: $Who $blocks",
         "- Restore $Leaf from quarantine, if it is there.",
-        "- Allow the folder $Folder. The program updates itself, so allow it by folder, not by hash."
+        "- Allow it by its publisher signature (Properties > Digital Signatures), not by hash: it updates itself.",
+        "- If only a path can be allowed, allow the folder $Folder, where its updates download."
     )
     $file = 'File: intentic-machine'
     if ($Version) { $file += " $Version" }
@@ -819,7 +822,7 @@ function Stop-IntenticAgentRefused {
     } else {
         "Windows refused to save $leaf, $what, at $Dest, though other files save in that folder."
     }
-    $remedy = "Ask whoever manages $manager on this PC (at work, your IT) to restore $leaf from its quarantine and allow the folder $folder, then try again."
+    $remedy = "Ask whoever manages $manager on this PC (at work, your IT) to restore $leaf from its quarantine and allow it by its publisher signature, or else the folder $folder, then try again."
     $note = Get-IntenticAllowNote -Who $who -Leaf $leaf -Folder $folder -Version $Version -Hash $hash -How $How
     if ($IntenticKit.Mode -eq 'plain') {
         $row = [ordered]@{

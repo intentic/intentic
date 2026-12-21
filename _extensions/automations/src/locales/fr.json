@@ -115,7 +115,7 @@
         "turnstileSiteKey": "Clé de site Turnstile",
         "unavailable": "indisponible",
         "useStarter": "Utiliser le point de départ {label}",
-        "visitorsGetNoAnswer": "Les visiteurs n'obtiennent pas de réponse dans le widget : les réponses approuvées arrivent dans votre chat à la place.",
+        "visitorsWaitForApproval": "Les visiteurs attendent votre approbation. La réponse apparaît dans le widget dès que vous l'approuvez, ou à leur retour.",
         "wake": "Réveiller quand",
         "webhook": "Webhook",
         "wed": "Mer",

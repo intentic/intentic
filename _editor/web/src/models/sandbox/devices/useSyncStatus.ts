@@ -25,7 +25,5 @@ export function useSyncStatus() {
         status: computed(() => query.data.value),
         // The failure to read it, said in words, or undefined; never swallowed into an empty status.
         error,
-        // The raw failure, for a caller that tells a daemon's refusal from silence.
-        failure: computed(() => query.error.value ?? undefined),
     };
 }

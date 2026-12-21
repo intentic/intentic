@@ -142,13 +142,14 @@ const targetCaption = (target: TargetKind): string =>
         extension: t(`automationFields.targetCaption.extension`),
     })[target];
 // The rail under "Then" says what the prompt is for, which the target decides.
-const promptCaption = computed<string>(() =>
-    ({
-        agent: t(`automationFields.whatWakes`),
-        conversation: t(`automationFields.whatConversationIsTold`),
-        notify: t(`automationFields.whatNotificationSays`),
-        extension: t(`automationFields.whatExtensionIsHanded`),
-    })[effectiveTarget.value],
+const promptCaption = computed<string>(
+    () =>
+        ({
+            agent: t(`automationFields.whatWakes`),
+            conversation: t(`automationFields.whatConversationIsTold`),
+            notify: t(`automationFields.whatNotificationSays`),
+            extension: t(`automationFields.whatExtensionIsHanded`),
+        })[effectiveTarget.value],
 );
 
 // The board's conversations by title, newest first; read only while this target is picked. One the board no longer
@@ -176,7 +177,6 @@ const conversationOptions = computed<readonly PickerOption[]>(() => [
 // The role decides what a new agent may reach, and what credentials a guard command runs with; a conversation runs
 // as itself and a notification runs nothing, so with neither there is nobody to pick.
 const roleShown = computed(() => startsAgent.value || form.condition === `guard`);
-
 </script>
 
 <template>
@@ -315,7 +315,13 @@ const roleShown = computed(() => startsAgent.value || form.condition === `guard`
                 <div v-if="roleShown" class="grid gap-3 @xl:grid-cols-2">
                     <div v-if="startsAgent" class="ui-field min-w-0">
                         <span class="ui-field-label">{{ t(`automationFields.runsOn`) }}</span>
-                        <Picker v-model="form.setup" :options="rungOptions" :placeholder="notOnRung" :aria-label="t(`automationFields.runsOn`)" class="w-full" />
+                        <Picker
+                            v-model="form.setup"
+                            :options="rungOptions"
+                            :placeholder="notOnRung"
+                            :aria-label="t(`automationFields.runsOn`)"
+                            class="w-full"
+                        />
                         <p v-if="rungModels" class="text-2xs text-subtle">{{ rungModels }}</p>
                     </div>
                     <ServicePicker v-model="form.runAs" />
@@ -471,9 +477,9 @@ const roleShown = computed(() => startsAgent.value || form.condition === `guard`
                     <ToggleSwitch v-model="form.safeguardFallback" :aria-label="t(`automationFields.safeguardFallback`)" />
                     {{ t(`automationFields.safeguardFallback`) }}
                 </label>
-                <!-- Said here, not just in the docs, since "require my approval" doesn't sound like a chat that never answers. -->
+                <!-- Said here, not just in the docs: with approval on, a visitor gets no live answer, only the approved one later (the visitor-chat outbox). -->
                 <p v-if="form.requireApproval && isVisitorChat" class="-mt-1 text-2xs text-warning">
-                    {{ t(`automationFields.visitorsGetNoAnswer`) }}
+                    {{ t(`automationFields.visitorsWaitForApproval`) }}
                 </p>
 
                 <!-- Keep the extra job restriction folded because it is uncommon. -->

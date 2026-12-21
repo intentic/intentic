@@ -64,11 +64,12 @@ describe(`useSyncStatus`, () => {
         expect(reads()).toBe(2);
     });
 
-    it(`reads an answer that is no answer (an old daemon's 404) as a no, and silence as not known yet`, async () => {
+    // Every daemon served carries sync, so a refused read is that failure, not a sandbox that cannot sync.
+    it(`reports a refused read with its reason, and never as a sandbox that cannot sync`, async () => {
         sandboxJson.mockRejectedValue(new SandboxHttpError(404, `Not Found`));
-        const { available } = inScope(() => useDesktopSync());
+        const { available, statusError } = inScope(() => useDesktopSync());
+        await waitFor(() => expect(statusError.value).toEqual(expect.any(String)));
         expect(available.value).toBeUndefined();
-        await waitFor(() => expect(available.value).toBe(false));
     });
 
     it(`says why it could not be read, and does not call that a daemon with no sync`, async () => {

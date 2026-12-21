@@ -1,4 +1,5 @@
 ---
+import { BENCHMARKS_PATH } from "@intentic/site-content/benchmarks";
 import { compareFamilies, compareHref, compareIndex, comparePages, familyPages } from "@intentic/site-content/compare";
 import { APP_URL, DEMO_PATH, githubIssuesUrl } from "@intentic/site-content/site";
 import BaseLayout from "../../layouts/BaseLayout.astro";
@@ -29,6 +30,9 @@ const faqItems = compareIndex.faq.map((entry, i) => ({ id: `faq-${i + 1}`, quest
                 <a class="btn btn-primary" href={APP_URL}>Try intentic free</a>
                 <a class="btn btn-secondary" href={DEMO_PATH}>Open the live workspace</a>
             </div>
+            <p class="mt-5 max-w-copy text-base text-muted">
+                <a class="link" href={BENCHMARKS_PATH}>Benchmarks</a>: tokens and cost beside Claude Code and 13 ADEs, every run published.
+            </p>
         </PageHero>
 
         <!-- The frame: two decisions as rows to scan, not essays. The first points at its family below. -->

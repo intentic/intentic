@@ -41,7 +41,7 @@ const groups: { name: string; steps: Step[] }[] = [
     {
         name: "Secrets and connections",
         steps: [
-            { title: "A secret going somewhere new", what: "off its host list", comfort: "Allow", secure: "Ask" },
+            { title: "A secret going somewhere new", what: "off its Goes to hosts", comfort: "Allow", secure: "Ask" },
             { title: "A call a connection's rules ask about", what: "such as sending mail", comfort: "Allow", secure: "Ask" },
         ],
     },
@@ -58,7 +58,7 @@ const groups: { name: string; steps: Step[] }[] = [
         steps: [
             { title: "Acting as you", what: "a message, a post, an e-mail, an extension's act", comfort: "Allow", secure: "Queue" },
             { title: "Work a stranger starts", what: "a visitor's chat, a bug report, a contact request", comfort: "Allow", secure: "Ask" },
-            { title: "Risky steps after outside content", what: "a secret off its host list, an act as you, a delete on your computer", comfort: "Queue", secure: "Ask" },
+            { title: "Risky steps after outside content", what: "a secret off its Goes to hosts, an act as you, a delete on your computer", comfort: "Queue", secure: "Ask" },
         ],
     },
     {
@@ -204,7 +204,7 @@ const postureText =
     <h2 id="outside-content">After outside content</h2>
     <p>
         A web page, an e-mail, a stranger's message or a bug report can carry instructions you never gave. Once a turn has read one, three steps
-        answer no looser than <em>Risky steps after outside content</em>: a secret sent off its host list, an act as you, and a delete on one of your
+        answer no looser than <em>Risky steps after outside content</em>: a secret sent off its Goes to hosts, an act as you, and a delete on one of your
         computers. Under Comfort they queue.
     </p>
     <ul>
@@ -324,7 +324,7 @@ const postureText =
         links={[
             { href: "/docs/review/", title: "Review & land", why: "approving the code an agent wrote, which is a separate yes." },
             { href: "/docs/data-protection/", title: "Data protection", why: "the privacy shield: what a model provider gets to read." },
-            { href: "/docs/capabilities/", title: "Connections", why: "secrets, their host lists and connection rules." },
+            { href: "/docs/capabilities/", title: "Connections", why: "secrets, where each may go, and connection rules." },
             { href: "/docs/your-machine/", title: "Your computers", why: "the switches on a computer's card, enforced on the computer." },
             { href: "/docs/access/", title: "People & access", why: "who has Full access, and adding a passkey." },
         ]}

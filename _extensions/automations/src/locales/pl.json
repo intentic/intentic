@@ -131,7 +131,7 @@
         "unavailable": "niedostępne",
         "useStarter": "Użyj rozrusznika {label}",
         "visitorChat": "Recepcja",
-        "visitorsGetNoAnswer": "Odwiedzający nie dostają odpowiedzi w widżecie: zatwierdzone odpowiedzi lądują zamiast tego w Twoim czacie.",
+        "visitorsWaitForApproval": "Odwiedzający czekają na Twoją zgodę. Odpowiedź pojawi się w widżecie, gdy ją zatwierdzisz, albo gdy wrócą.",
         "wake": "Budź, gdy",
         "webhook": "Webhook",
         "wed": "śr",

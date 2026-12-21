@@ -2112,7 +2112,7 @@
         },
         "secretHosts": {
             "notAHost": "Ce n'est pas un hôte. Écrivez-en un comme api.example.com, ou *.example.com pour tous les hôtes en dessous.",
-            "couldNotSave": "Impossible d'enregistrer la garde des hôtes.",
+            "couldNotSave": "Impossible d'enregistrer où il peut aller.",
             "placeholder": "api.example.com ou *.example.com",
             "removeHost": "Retirer {host}",
             "addHost": "Ajouter un hôte",
@@ -8482,7 +8482,6 @@
             "chooseFolderOnDevice": "Choisissez un dossier sur cet appareil",
             "collaboratorMirrorSandboxsDev": "En tant que collaborateur, vous pouvez refléter les serveurs de développement du sandbox sur votre propre localhost pour des aperçus en direct. Aucun fichier n'est synchronisé au-delà de ce que l'espace de travail montre déjà.",
             "couldntCheckSync": "Impossible de vérifier si ce sandbox peut se synchroniser ({reason}).",
-            "desktopSyncNeedsSsh": "La synchronisation de bureau a besoin d'une voie SSH vers ce sandbox. Les sandboxes que nous connectons pour vous n'en ont pas encore, mais un sandbox derrière votre propre domaine, si.",
             "device": ".",
             "deviceThatGetsPorts": "l'appareil qui doit recevoir les ports",
             "enableDesktopSync": "Activer la synchronisation de bureau",
@@ -10457,7 +10456,7 @@
             "wantWaitingSomewhere": "Attend ta réponse dans Mots de passe · {when}",
             "wantsBadge": "{count} identifiant demandé par un agent attend ta réponse | {count} identifiants demandés par des agents attendent ta réponse",
             "newHost": {
-                "note": "La liste d'hôtes d'un secret dit où il peut aller librement. Ailleurs, c'est ceci qui vaut, sauf si le secret répond pour lui-même.",
+                "note": "Le « Va vers » d'un secret dit où il peut aller librement. Ailleurs, c'est ceci qui vaut, sauf si le secret répond pour lui-même.",
                 "group": "Demander pour les secrets"
             },
             "newSecret": "Nouveau secret",
@@ -12741,7 +12740,7 @@
                 },
                 "secretsNewHost": {
                     "title": "Un secret qui part vers un nouvel endroit",
-                    "note": "Un secret avec une liste d'hôtes, utilisé hors de cette liste ou là où sa destination est illisible. Chaque secret peut répondre pour lui-même dans Secrets."
+                    "note": "Un secret utilisé hors des hôtes de son « Va vers », ou là où sa destination est illisible. Chaque secret peut répondre pour lui-même dans Secrets."
                 },
                 "connectorsRequests": {
                     "title": "Un appel pour lequel les règles d'une connexion demandent",
@@ -12765,7 +12764,7 @@
                 },
                 "outsideRisky": {
                     "title": "Étapes risquées après un contenu extérieur",
-                    "note": "Un secret hors de sa liste d'hôtes, une action en ton nom ou une suppression sur un de tes ordinateurs, après un contenu extérieur. Le plus strict entre ceci et leur propre ligne l'emporte."
+                    "note": "Un secret hors des hôtes de son « Va vers », une action en ton nom ou une suppression sur un de tes ordinateurs, après un contenu extérieur. Le plus strict entre ceci et leur propre ligne l'emporte."
                 },
                 "capabilitiesProposals": {
                     "title": "Un agent qui change sa propre configuration",

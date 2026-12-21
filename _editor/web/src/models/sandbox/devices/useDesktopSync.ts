@@ -83,17 +83,11 @@ export function useDesktopSync() {
 
     const canOperate = computed(() => tierAtLeast(active.value?.tier ?? `owner`, `maintainer`));
 
-    // Whether this sandbox can do desktop sync at all; read from the daemon (the one status read, useSyncStatus) rather
-    // than assumed, since an old daemon that can't answer shouldn't offer sync. Unknown until it answers: starting at
-    // "no" put the sentence that sync is impossible here on screen first, then offered sync a moment later. An answer
-    // that isn't one (an old daemon's 404) is a no; only silence leaves it unknown.
-    const { status, failure, error: statusError } = useSyncStatus();
-    const available = computed<boolean | undefined>(() => {
-        if (status.value !== undefined) {
-            return status.value.available === true;
-        }
-        return failure.value instanceof SandboxHttpError ? false : undefined;
-    });
+    // Whether this sandbox can do desktop sync; read from the daemon (the one status read, useSyncStatus). Every daemon
+    // served answers yes (desktop-sync.routes.ts carries sync over the sandbox's own address), so a read that fails is
+    // that failure, said with its reason (`statusError`), never "this sandbox cannot sync". Unknown until it answers.
+    const { status, error: statusError } = useSyncStatus();
+    const available = computed<boolean | undefined>(() => (status.value === undefined ? undefined : status.value.available === true));
     // The pairing from the last Enable click, with the one it replaces carried as progress while a renewal is minted,
     // so the command stays on screen through Renew instead of blinking back to Enable.
     const pairing = useOperation<HeldPairing, NoticeModel, HeldPairing | undefined>(PAIRING);

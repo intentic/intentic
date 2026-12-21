@@ -117,7 +117,6 @@ const startMirror = (): void => {
 
 // "What stays on your device" disclosure: collapsed by default.
 const showFootprint = ref(false);
-
 </script>
 
 <template>
@@ -151,13 +150,7 @@ const showFootprint = ref(false);
                     <div v-if="candidates.length > 0 && !takeover" class="flex flex-col gap-1.5">
                         <div class="flex flex-wrap items-center gap-2">
                             <Button
-                                :tier="candidates.length
-                                ===
-                                1
-                                ?
-                                `accent`
-                                :
-                                `boring`"
+                                :tier="candidates.length === 1 ? `accent` : `boring`"
                                 v-for="device in candidates"
                                 :key="device.key"
                                 size="small"
@@ -303,11 +296,6 @@ const showFootprint = ref(false);
                 {{ t(`sandbox.desktopSyncCard.couldntCheckSync`, { reason: statusError }) }}
             </p>
             <p v-else-if="available === undefined" class="text-2xs text-subtle">{{ t(`sandbox.desktopSyncCard.checkingSync`) }}</p>
-
-            <!-- No SSH way in on a loopback/preview sandbox or one behind intentic's own tunnels (web traffic only): sync has nothing to ride. -->
-            <div v-else :class="ui.emptyState()">
-                {{ t(`sandbox.desktopSyncCard.desktopSyncNeedsSsh`) }}
-            </div>
         </div>
     </div>
 </template>

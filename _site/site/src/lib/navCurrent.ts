@@ -4,12 +4,9 @@ import type { MenuItem, NavEntry } from "@intentic/site-content/nav";
 
 const bare = (path: string): string => path.replace(/\/+$/u, "");
 
-/** A bar label is current for its whole prefix region, not just one page; a menu carries several prefixes since it can gather multiple sections. */
+/** A bar label is current for its whole prefix region, not just one page: a menu gathers several sections, and the Docs link spans the docs and the API reference. */
 export function isCurrentSection(entry: NavEntry, path: string): boolean {
-    if (entry.type === "link") {
-        return path === entry.href || path.startsWith(entry.prefix);
-    }
-    return entry.prefixes.some((prefix) => path.startsWith(prefix));
+    return (entry.type === "link" && path === entry.href) || entry.prefixes.some((prefix) => path.startsWith(prefix));
 }
 
 /** A menu row is current on its own page and every page its shelf covers (`covers` in `bookDestinations`); a row without a shelf falls back to just itself. */

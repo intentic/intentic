@@ -2112,7 +2112,7 @@
         },
         "secretHosts": {
             "notAHost": "That is not a host. Write one like api.example.com, or *.example.com for every host under it.",
-            "couldNotSave": "Could not save the host guard.",
+            "couldNotSave": "Could not save where it may go.",
             "placeholder": "api.example.com or *.example.com",
             "removeHost": "Remove {host}",
             "addHost": "Add host",
@@ -8482,7 +8482,6 @@
             "chooseFolderOnDevice": "Choose a folder on this device",
             "collaboratorMirrorSandboxsDev": "As a collaborator, you can mirror the sandbox's dev servers onto your own localhost for live previews. No files are synced beyond what the workspace already shows.",
             "couldntCheckSync": "Couldn't check whether this sandbox can sync ({reason}).",
-            "desktopSyncNeedsSsh": "Desktop sync needs an SSH way into this sandbox. Sandboxes we connect for you don't have one yet, but one behind your own domain does.",
             "device": "device.",
             "deviceThatGetsPorts": "the device that should get the ports",
             "enableDesktopSync": "Enable desktop sync",
@@ -12741,7 +12740,7 @@
                 },
                 "secretsNewHost": {
                     "title": "A secret going somewhere new",
-                    "note": "A secret with a host list, used off that list or where its destination cannot be read. Each secret can answer for itself on Secrets."
+                    "note": "A secret used off its Goes to hosts, or where its destination cannot be read. Each secret can answer for itself on Secrets."
                 },
                 "connectorsRequests": {
                     "title": "A call a connection's rules ask about",
@@ -12765,7 +12764,7 @@
                 },
                 "outsideRisky": {
                     "title": "Risky steps after outside content",
-                    "note": "A secret off its host list, an act as you, or a delete on one of your computers, in a turn that read outside content. The stricter of this and their own row wins."
+                    "note": "A secret off its Goes to hosts, an act as you, or a delete on one of your computers, in a turn that read outside content. The stricter of this and their own row wins."
                 },
                 "capabilitiesProposals": {
                     "title": "An agent changing its own setup",

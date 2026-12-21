@@ -2112,7 +2112,7 @@
         },
         "secretHosts": {
             "notAHost": "Das ist kein Host. Schreiben Sie etwa api.example.com oder *.example.com für alle Hosts darunter.",
-            "couldNotSave": "Der Host-Schutz konnte nicht gespeichert werden.",
+            "couldNotSave": "Wohin es darf, konnte nicht gespeichert werden.",
             "placeholder": "api.example.com oder *.example.com",
             "removeHost": "{host} entfernen",
             "addHost": "Host hinzufügen",
@@ -8482,7 +8482,6 @@
             "chooseFolderOnDevice": "Einen Ordner auf diesem Gerät wählen",
             "collaboratorMirrorSandboxsDev": "Als Mitarbeiter können Sie die Dev-Server der Sandbox für Live-Vorschauen auf Ihren eigenen localhost spiegeln. Es werden keine Dateien über das hinaus synchronisiert, was der Workspace ohnehin zeigt.",
             "couldntCheckSync": "Es ließ sich nicht prüfen, ob diese Sandbox synchronisieren kann ({reason}).",
-            "desktopSyncNeedsSsh": "Die Desktop-Synchronisierung braucht einen SSH-Weg in diese Sandbox. Sandboxes, die wir für Sie verbinden, haben noch keinen, aber eine hinter Ihrer eigenen Domain schon.",
             "device": "-Gerät.",
             "deviceThatGetsPorts": "das Gerät, das die Ports bekommen soll",
             "enableDesktopSync": "Desktop-Synchronisierung aktivieren",
@@ -10457,7 +10456,7 @@
             "wantWaitingSomewhere": "Wartet in Passwörter auf deine Antwort · {when}",
             "wantsBadge": "{count} Zugangsdaten, um die ein Agent gebeten hat, warten auf dich | {count} Zugangsdaten, um die Agenten gebeten haben, warten auf dich",
             "newHost": {
-                "note": "Die Hostliste eines Geheimnisses sagt, wohin es frei darf. Überall sonst gilt dies hier, außer das Geheimnis antwortet selbst.",
+                "note": "„Geht an“ eines Geheimnisses sagt, wohin es frei darf. Überall sonst gilt dies hier, außer das Geheimnis antwortet selbst.",
                 "group": "Nachfragen bei Geheimnissen"
             },
             "newSecret": "Neues Secret",
@@ -12741,7 +12740,7 @@
                 },
                 "secretsNewHost": {
                     "title": "Ein Geheimnis geht an einen neuen Ort",
-                    "note": "Ein Geheimnis mit Hostliste, außerhalb der Liste genutzt oder wo sein Ziel nicht lesbar ist. Jedes Geheimnis kann unter Geheimnisse selbst antworten."
+                    "note": "Ein Geheimnis, genutzt außerhalb seiner Hosts unter „Geht an“ oder wo sein Ziel nicht lesbar ist. Jedes Geheimnis kann unter Geheimnisse selbst antworten."
                 },
                 "connectorsRequests": {
                     "title": "Ein Aufruf, bei dem die Regeln einer Verbindung fragen",
@@ -12765,7 +12764,7 @@
                 },
                 "outsideRisky": {
                     "title": "Riskante Schritte nach Inhalten von außen",
-                    "note": "Ein Geheimnis außerhalb seiner Hostliste, eine Handlung in deinem Namen oder ein Löschen auf einem deiner Computer, nachdem Inhalte von außen gelesen wurden. Das Strengere von dieser und ihrer eigenen Zeile gilt."
+                    "note": "Ein Geheimnis außerhalb seiner Hosts unter „Geht an“, eine Handlung in deinem Namen oder ein Löschen auf einem deiner Computer, nachdem Inhalte von außen gelesen wurden. Das Strengere von dieser und ihrer eigenen Zeile gilt."
                 },
                 "capabilitiesProposals": {
                     "title": "Ein Agent ändert seine eigene Einrichtung",

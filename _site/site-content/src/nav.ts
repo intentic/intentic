@@ -1,16 +1,17 @@
 import { BENCHMARKS_PATH } from "./benchmarks";
 import { comparePages, compareHref } from "./compare";
-import { docsDestinations, docsHref } from "./docs";
+import { docsHref } from "./docs";
 import { guidePages, guidesHref } from "./guides";
 import { addOns, runOptions, WHERE_IT_RUNS_PATH } from "./product";
-import { referenceDestinations } from "./reference";
-import { DEMO_PATH, discordUrl } from "./site";
+import { DEMO_PATH } from "./site";
 
 // Site navigation as data: one source for the bar, phone overlay and footer menus. The bar holds Product, Docs,
-// Resources, Pricing and About. Product is what a reader can get: the four machines a sandbox runs on (Download is one of
-// them, not a tab), then what can be added to a running one. What the workspace does is the home page's and the docs' to
-// say. Building on intentic is a Docs shelf, not a tab of its own: on a site read almost only by developers, a
-// "Developers" tab separated nobody, and split each topic it held between two books. Compare is a Resources row.
+// Resources, Pricing and About, and only two of them open: a menu earns its panel when a reader picks between things the
+// bar cannot name. Product is what a reader can get: the four machines a sandbox runs on (Download is one of them, not a
+// tab), then what can be added to a running one. Docs is a plain link (2026-12-21): its home is the docs' map and every
+// docs page carries the shelves in its sidebar, so a panel of the same seven shelves was a third copy of one list.
+// Resources keeps the four kinds of reading; the footer, which is the site map, lists the rest. Building on intentic is a
+// Docs shelf, not a tab of its own: on a site read almost only by developers, a "Developers" tab separated nobody.
 
 export interface MenuItem {
     label: string;
@@ -40,7 +41,14 @@ export type NavEntry =
           /** The one action at the foot of the panel. */
           action?: { label: string; href: string; external?: boolean };
       }
-    | { type: "link"; label: string; href: string; prefix: string; external?: boolean };
+    | {
+          type: "link";
+          label: string;
+          href: string;
+          /** Every path prefix this label is current for: Docs spans /docs and the API reference under /api. */
+          prefixes: string[];
+          external?: boolean;
+      };
 
 export const navEntries: NavEntry[] = [
     {
@@ -63,28 +71,13 @@ export const navEntries: NavEntry[] = [
         action: { label: "Try the demo workspace", href: DEMO_PATH },
     },
     {
-        type: "menu",
+        type: "link",
         label: "Docs",
-        // The API reference is its own generated book, reached from the Build shelf, so Docs stays current there.
+        href: docsHref(""),
         prefixes: ["/docs", "/api"],
-        // One row per shelf, in reading order: where a reader is, not how the system is built.
-        sections: [
-            {
-                items: docsDestinations.map((destination) =>
-                    // The Build shelf's row also stands for the API reference, which its Reference group links to.
-                    destination.href === docsHref("build")
-                        ? {
-                              ...destination,
-                              covers: [...destination.covers, ...referenceDestinations.flatMap((entry) => entry.covers ?? [entry.href])],
-                          }
-                        : destination,
-                ),
-            },
-        ],
-        // The most read page after the overview, and the one a new reader came for.
-        action: { label: "Quickstart", href: docsHref("quickstart") },
     },
-    // Resources, ordered as read: guides, blog/compare/benchmarks, the gallery, changelog, community. No `covers` on blog (markdown).
+    // Resources: the four kinds of reading, in the order they are read. Benchmarks is the Comparisons row's evidence and
+    // is current under it; Community is the Discord mark beside the bar, and the facts page sits in the footer.
     {
         type: "menu",
         label: "Resources",
@@ -108,16 +101,9 @@ export const navEntries: NavEntry[] = [
                     {
                         label: "Comparisons",
                         href: compareHref(""),
-                        description: "Cursor, Claude Code, Conductor, cloud agents",
+                        description: "Against Cursor, Claude Code and cloud agents, with benchmarks",
                         icon: "compare",
-                        covers: [compareHref(""), ...comparePages.map((page) => compareHref(page.slug))],
-                    },
-                    // Beside the comparisons, which argue in words what this measures in tokens and dollars.
-                    {
-                        label: "Benchmarks",
-                        href: BENCHMARKS_PATH,
-                        description: "Measured against Claude Code and 13 ADEs",
-                        icon: "benchmarks",
+                        covers: [compareHref(""), ...comparePages.map((page) => compareHref(page.slug)), BENCHMARKS_PATH],
                     },
                     {
                         label: "Changelog",
@@ -125,31 +111,22 @@ export const navEntries: NavEntry[] = [
                         description: "What shipped, in plain words",
                         icon: "changelog",
                     },
-                    {
-                        label: "Community",
-                        href: discordUrl,
-                        description: "Ask in Discord",
-                        icon: "community",
-                        external: true,
-                    },
                 ],
             },
         ],
-        // A page, not a file: the one-page answer to what intentic is, costs and runs on.
-        action: { label: "intentic, in facts", href: "/facts/" },
     },
     // Highest-intent click on a dev-tool site; a visitor who finds no pricing link assumes it's hidden.
     {
         type: "link",
         label: "Pricing",
         href: "/pricing/",
-        prefix: "/pricing",
+        prefixes: ["/pricing"],
     },
     // In the bar, not just the footer: trust matters before running a container with real credentials.
     {
         type: "link",
         label: "About",
         href: "/about/",
-        prefix: "/about",
+        prefixes: ["/about"],
     },
 ];

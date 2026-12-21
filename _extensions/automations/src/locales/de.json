@@ -115,7 +115,7 @@
         "turnstileSiteKey": "Turnstile-Site-Key",
         "unavailable": "nicht verfügbar",
         "useStarter": "Den {label}-Starter verwenden",
-        "visitorsGetNoAnswer": "Besucher bekommen im Widget keine Antwort: genehmigte Antworten landen stattdessen in Ihrem Chat.",
+        "visitorsWaitForApproval": "Besucher warten auf Ihre Freigabe. Die Antwort erscheint im Widget, sobald Sie sie genehmigen, oder wenn sie wiederkommen.",
         "wake": "Wecken, wenn",
         "webhook": "Webhook",
         "wed": "Mi",
