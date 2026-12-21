@@ -6,7 +6,7 @@
 # bootc-base-imagectl build-rootfs is how Fedora builds its own bootc images: rpm-ostree resolves the packages from the
 # builder's repositories (Fedora's, GPG-checked), runs their scripts, builds the initramfs and generates the
 # bootloader's update payload, then `bootc container lint` checks the result. `--manifest=minimal` is Fedora's smallest
-# set: systemd, the kernel, bootc (with ostree, composefs, podman and skopeo, which bootc requires), GRUB and shim for
+# set: systemd, the kernel, bootc (with ostree, composefs and skopeo, which bootc requires), GRUB and shim for
 # UEFI and BIOS, xfsprogs/e2fsprogs/dosfstools for `bootc install`, SELinux with container-selinux, tpm2-tools,
 # systemd-resolved, kmscon, the CA store and dnf. Weak dependencies are off. Everything else is named below, each for
 # what Intentic OS does with it. Fedora's standard image (what this used to start from) adds sssd, NFS, Samba, Python
@@ -31,7 +31,11 @@ packages=(
     # its DNS and repository checks would roll back a box that booted fine but is offline. crun is the runtime the
     # image's podman is configured for, which `bootc install` runs to set up its image store: the manifest's podman
     # is satisfied by Docker's runc and installs without it, then fails there ("default OCI runtime crun not found").
-    greenboot crun
+    # podman itself is named too: bootc 1.17.6 made it a weak dependency (1.17.1 still required it), so from that
+    # build the image had none, and `bootc upgrade` failed ("podman executable not found in PATH; it is required for
+    # container image storage operations", view.sh's in-place update, 2026-12-21), as did disk.sh, which loads the
+    # image into its podman store with the image's own podman.
+    greenboot crun podman
     # The network. NetworkManager for wired, its Wi-Fi plugin with wpa_supplicant (`ic os network`), mDNS so the box
     # answers as <name>.local on the LAN where it pairs (nss-mdns brings avahi), chrony for the clock TLS needs, and
     # SSH both ways: sshd for the owner's keys, the client for a machine agent syncing with a sandbox elsewhere.
