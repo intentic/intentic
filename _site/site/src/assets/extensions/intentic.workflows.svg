@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+<defs>
+<radialGradient id="g" cx=".22" cy=".16" r="1"><stop offset="0" stop-color="#2c6a6e"/><stop offset="1" stop-color="#0c2426"/></radialGradient>
+<linearGradient id="i" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fbf4e6"/><stop offset="1" stop-color="#e2d0ae"/></linearGradient>
+<linearGradient id="a" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f1d498"/><stop offset="1" stop-color="#c18f46"/></linearGradient>
+<linearGradient id="e" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f6a24a"/><stop offset="1" stop-color="#d2651c"/></linearGradient>
+<filter id="s" x="-20%" y="-20%" width="140%" height="150%"><feDropShadow dx="0" dy="1.4" stdDeviation="1.3" flood-color="#000" flood-opacity=".4"/></filter>
+</defs>
+<rect width="64" height="64" fill="url(#g)"/>
+<g filter="url(#s)">
+<g fill="none" stroke="#efe3cd" stroke-opacity=".75" stroke-width="2.4" stroke-linecap="round">
+<path d="M19 32c6 0 6-12 10-12"/><path d="M19 32c6 0 6 12 10 12"/><path d="M35 20c4 0 4 12 9 12"/><path d="M35 44c4 0 4-12 9-12"/>
+</g>
+<circle cx="15" cy="32" r="5.5" fill="url(#a)"/>
+<rect x="26" y="14.5" width="11" height="11" rx="3" fill="url(#i)"/>
+<rect x="26" y="38.5" width="11" height="11" rx="3" fill="url(#i)"/>
+<circle cx="49" cy="32" r="6.5" fill="url(#e)"/>
+<circle cx="49" cy="32" r="2.4" fill="#fbf4e6"/>
+</g>
+</svg>

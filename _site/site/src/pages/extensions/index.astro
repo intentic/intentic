@@ -10,13 +10,13 @@ import ExtensionShape from "../../components/figures/developers/ExtensionShape.a
 import Lifecycle from "../../components/figures/developers/Lifecycle.astro";
 import NumberedSteps from "../../components/content/NumberedSteps.astro";
 import Tip from "../../components/kit/Tip.astro";
-import type { RegistryEntry } from "@intentic/registry";
-import { cardLine } from "../../lib/extensions/card-line";
-import { loadGallery, markArtUrl, markInitials, markLogoUrl, sourceHref } from "../../lib/registry";
+import ExtensionCard from "../../components/extensions/ExtensionCard.astro";
+import { isShown } from "../../lib/extensions/showcase";
+import { loadGallery } from "../../lib/registry";
 
 /* Extension gallery renders the official registry. */
 
-const { entries, scannedAt, stale } = await loadGallery();
+const entries = (await loadGallery()).entries.filter(isShown);
 
 const verified = entries.filter((entry) => entry.trust === "verified");
 const listed = entries.filter((entry) => entry.trust !== "verified");
@@ -45,21 +45,6 @@ const groups = [
     },
 ].filter((group) => group.entries.length > 0);
 
-/* Registry scan reports whether each pinned extension loads. */
-const loadsProblem = (entry: RegistryEntry): string | undefined => {
-    if (entry.checks === undefined) {return undefined;}
-    if (entry.checks.manifest !== "ok") {return `At the pinned commit, ${entry.checks.manifest}`;}
-    return entry.checks.bundle === "ok" || entry.checks.bundle === "none" ? undefined : `At the pinned commit, the bundle ${entry.checks.bundle}`;
-};
-const loadsOk = (entry: RegistryEntry): boolean => entry.checks !== undefined && loadsProblem(entry) === undefined;
-
-// A label, not a sentence: when the star counts were read, and whether from the vendored copy (the registry was down).
-const scannedNote =
-    scannedAt === undefined
-        ? undefined
-        : `★ read ${new Date(scannedAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}${stale ? " (snapshot)" : ""}`;
-
-
 const publishSteps = [
     { title: "Build an extension", body: "Create a directory with an intentic-extension.json at its root." },
     { title: "Add the topic" },
@@ -69,7 +54,7 @@ const publishSteps = [
 
 <BaseLayout
     title="Extensions · intentic"
-    description="Browse published intentic extensions. Each listing shows what it adds, who wrote it and the exact source commit you would install."
+    description="Browse published intentic extensions: what each one adds to the app and who wrote it."
 >
     <Nav />
     <main class="flex-1">
@@ -96,7 +81,7 @@ const publishSteps = [
             }
 
             {
-                groups.map((group, at) => (
+                groups.map((group) => (
                     <section>
                         <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
                             <h2 class="text-lg font-semibold tracking-tight text-content">{group.heading}</h2>
@@ -104,73 +89,12 @@ const publishSteps = [
                                 {group.label}
                                 <Tip {...group.tip} where={`/extensions/ ${group.key}`} />
                             </p>
-                            {at === 0 && scannedNote && <p class="ml-auto text-2xs text-subtle">{scannedNote}</p>}
                         </div>
-                        <div class="mt-6 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+                        <ul class="mt-6 grid gap-(--tile-gap) sm:grid-cols-2 lg:grid-cols-3" role="list">
                             {group.entries.map((entry) => (
-                                <article class="card flex min-w-0 flex-col gap-3 p-6">
-                                    <div class="flex items-center gap-3">
-                                        {/* Author marks use initials over the neutral plate. */}
-                                        <span
-                                            class:list={[
-                                                "relative flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden border border-line text-xs font-semibold text-muted",
-                                                !markArtUrl(entry) && "bg-content/5",
-                                            ]}
-                                        >
-                                            {!markArtUrl(entry) && markInitials(entry.name)}
-                                            {markArtUrl(entry) ? (
-                                                <img src={markArtUrl(entry)} alt="" class="h-full w-full object-cover" />
-                                            ) : (
-                                                markLogoUrl(entry) && (
-                                                    <img
-                                                        src={markLogoUrl(entry)}
-                                                        alt=""
-                                                        referrerpolicy="no-referrer"
-                                                        class="absolute h-5 w-5 object-contain"
-                                                    />
-                                                )
-                                            )}
-                                        </span>
-                                        <div class="flex min-w-0 flex-1 items-baseline gap-2">
-                                            <h3 class="min-w-0 truncate font-mono text-sm font-medium text-content">{entry.name}</h3>
-                                            {entry.version && <span class="shrink-0 text-2xs text-subtle">{entry.version}</span>}
-                                            {entry.stars !== undefined && <span class="ml-auto shrink-0 text-2xs text-subtle">★ {entry.stars}</span>}
-                                        </div>
-                                    </div>
-                                    {/* The line says what it does; the whole description is on its source page, linked below. */}
-                                    {entry.description && (
-                                        <p class="line-clamp-2 text-sm leading-relaxed text-muted" title={entry.description}>
-                                            {cardLine(entry.description, entry.name)}
-                                        </p>
-                                    )}
-                                    <div class="mt-auto flex flex-wrap items-center gap-x-3 gap-y-1 pt-1 text-2xs">
-                                        {loadsOk(entry) && (
-                                            <span class="text-success" title="Nightly scan">
-                                                ✓ loads
-                                            </span>
-                                        )}
-                                        {loadsProblem(entry) && <span class="text-warning">{loadsProblem(entry)}</span>}
-                                        {entry.category && <span class="text-subtle">{entry.category}</span>}
-                                        {sourceHref(entry) && (
-                                            <a class="text-link hover:underline" href={sourceHref(entry)} rel="noopener nofollow">
-                                                Source
-                                            </a>
-                                        )}
-                                        {entry.homepage && (
-                                            <a class="text-link hover:underline" href={entry.homepage} rel="noopener nofollow">
-                                                Homepage
-                                            </a>
-                                        )}
-                                    </div>
-                                    {/* The pinned SHA identifies the approved and runnable extension. */}
-                                    {entry.install?.ref && (
-                                        <code class="rounded-md overflow-x-auto border border-line bg-canvas px-2.5 py-1.5 font-mono text-2xs whitespace-nowrap text-subtle">
-                                            {entry.install.ref}
-                                        </code>
-                                    )}
-                                </article>
+                                <ExtensionCard entry={entry} />
                             ))}
-                        </div>
+                        </ul>
                     </section>
                 ))
             }

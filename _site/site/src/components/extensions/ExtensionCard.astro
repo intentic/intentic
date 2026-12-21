@@ -1,0 +1,153 @@
+---
+/* ONE LISTING IN THE /extensions/ GALLERY: its mark, the name a person says, what it does in a line, and who published
+   it. The whole card opens the listing's source, where its full description and code are. A listing the nightly scan
+   could not load says so at its foot; one that loads says nothing. The card is the app's (DESIGN.md, "Materials and
+   depth"): a plate lit along its top, no rule round it, and under the pointer its lip and drop step up. */
+import type { RegistryEntry } from "@intentic/registry";
+import { galleryMarkUrl } from "../../lib/extensions/marks";
+import { galleryLine, galleryTitle, loadProblem, publisherOf } from "../../lib/extensions/showcase";
+import { markLogoUrl, sourceHref } from "../../lib/registry";
+import AppIcon from "../AppIcon.astro";
+import Glyph from "../kit/Glyph.astro";
+
+interface Props {
+    entry: RegistryEntry;
+}
+
+const { entry } = Astro.props;
+const title = galleryTitle(entry.name);
+const line = galleryLine(entry);
+const mark = galleryMarkUrl(entry);
+const logo = mark === undefined ? markLogoUrl(entry) : undefined;
+const publisher = publisherOf(entry);
+const problem = loadProblem(entry);
+const href = sourceHref(entry) ?? entry.homepage;
+// A star count says something once there are enough of them; below ten it reads as an empty shelf.
+const stars = entry.stars !== undefined && entry.stars >= 10 ? entry.stars : undefined;
+---
+
+<li class="ext-card" data-pressable={href ? "" : undefined}>
+    <span class="ext-mark">
+        {
+            mark ? (
+                <img src={mark} alt="" width="56" height="56" loading="lazy" decoding="async" />
+            ) : logo ? (
+                <img class="ext-logo" src={logo} alt="" width="28" height="28" loading="lazy" referrerpolicy="no-referrer" />
+            ) : (
+                <Glyph name="extensions" />
+            )
+        }
+    </span>
+    <div class="flex min-w-0 flex-1 flex-col">
+        <h3 class="pr-6 text-title font-semibold text-content">
+            {
+                href ? (
+                    <a class="ext-link" href={href} target="_blank" rel="noopener nofollow">
+                        {title}
+                    </a>
+                ) : (
+                    title
+                )
+            }
+        </h3>
+        {line && <p class="mt-1 text-note text-muted">{line}</p>}
+        {
+            (publisher || stars) && (
+                <p class="mt-auto flex gap-3 pt-3 text-xs text-subtle">
+                    {publisher && <span>by {publisher}</span>}
+                    {stars && <span class="ml-auto tabular-nums">★ {stars}</span>}
+                </p>
+            )
+        }
+        {problem && <p class="mt-2 text-xs text-warning">{problem}</p>}
+    </div>
+    {href && <AppIcon name="external-link" size={14} class="ext-out" />}
+</li>
+
+<style>
+    .ext-card {
+        position: relative;
+        display: flex;
+        gap: 1rem;
+        padding: 1.25rem 1.25rem 1.15rem;
+        border-radius: var(--ui-radius);
+        background-color: var(--color-card);
+        background-image: var(--ui-room-light);
+        background-attachment: fixed;
+        box-shadow: var(--ui-card-shadow);
+        transition: box-shadow var(--motion-quick) var(--ease-smooth);
+    }
+    .ext-card[data-pressable]:hover,
+    .ext-card:has(.ext-link:focus-visible) {
+        box-shadow: var(--ui-card-shadow-lit);
+    }
+    .ext-card:has(.ext-link:focus-visible) {
+        outline: 2px solid var(--color-accent);
+        outline-offset: 2px;
+    }
+
+    /* The mark is a small app icon: its own ground, rounded as the app rounds a tile, ringed by a hairline of light so
+       a dark mark keeps its edge on the dark card. */
+    .ext-mark {
+        position: relative;
+        display: grid;
+        flex: none;
+        place-items: center;
+        width: 3.5rem;
+        height: 3.5rem;
+        overflow: hidden;
+        border-radius: 0.875rem;
+        background: var(--ui-plate);
+        box-shadow: var(--ui-plate-shadow);
+    }
+    .ext-mark > img:not(.ext-logo) {
+        width: 100%;
+        height: 100%;
+    }
+    .ext-mark::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        border-radius: inherit;
+        box-shadow:
+            inset 0 0 0 1px rgb(255 240 210 / 0.08),
+            inset 0 1px 0 rgb(255 240 210 / 0.14);
+        pointer-events: none;
+    }
+    .ext-mark :global(.kit-niche) {
+        --niche-size: 3.5rem;
+        background: none;
+        box-shadow: none;
+    }
+
+    .ext-link {
+        color: inherit;
+        text-decoration: none;
+    }
+    /* The whole card is the link's target; the focus ring is drawn on the card, not round a few words. */
+    .ext-link::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        z-index: 1;
+        border-radius: inherit;
+    }
+    .ext-link:focus-visible {
+        outline: none;
+    }
+
+    .ext-card :global(.ext-out) {
+        position: absolute;
+        top: 1.3rem;
+        right: 1.2rem;
+        color: var(--color-subtle);
+        opacity: 0.6;
+        transition:
+            color var(--motion-quick) var(--ease-smooth),
+            opacity var(--motion-quick) var(--ease-smooth);
+    }
+    .ext-card:hover :global(.ext-out) {
+        color: var(--color-gold-bright);
+        opacity: 1;
+    }
+</style>

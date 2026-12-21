@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+<defs>
+<radialGradient id="g" cx=".22" cy=".16" r="1"><stop offset="0" stop-color="#4d5e70"/><stop offset="1" stop-color="#18202a"/></radialGradient>
+<linearGradient id="i" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fbf4e6"/><stop offset="1" stop-color="#e2d0ae"/></linearGradient>
+<linearGradient id="a" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f1d498"/><stop offset="1" stop-color="#c18f46"/></linearGradient>
+<linearGradient id="e" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f6a24a"/><stop offset="1" stop-color="#d2651c"/></linearGradient>
+<filter id="s" x="-20%" y="-20%" width="140%" height="150%"><feDropShadow dx="0" dy="1.4" stdDeviation="1.3" flood-color="#000" flood-opacity=".4"/></filter>
+</defs>
+<rect width="64" height="64" fill="url(#g)"/>
+<g filter="url(#s)">
+<path d="M32 11l20 9H12z" fill="url(#i)"/>
+<path d="M12 21.5h40v3H12z" fill="url(#i)"/>
+<g fill="url(#i)"><rect x="15" y="26" width="4.4" height="16" rx=".8"/><rect x="23.4" y="26" width="4.4" height="16" rx=".8"/><rect x="31.8" y="26" width="4.4" height="16" rx=".8"/><rect x="40.2" y="26" width="4.4" height="16" rx=".8"/></g>
+<path d="M11 43h42v3.4H11zM9 47.6h46V51H9z" fill="url(#i)"/>
+<circle cx="47" cy="44" r="9" fill="#18202a"/>
+<circle cx="47" cy="44" r="7.4" fill="url(#e)"/>
+<path d="M43.4 44.2l2.6 2.6 4.8-5" fill="none" stroke="#fbf4e6" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+</svg>

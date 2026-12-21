@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+<defs>
+<radialGradient id="g" cx=".22" cy=".16" r="1"><stop offset="0" stop-color="#4b4180"/><stop offset="1" stop-color="#17132e"/></radialGradient>
+<linearGradient id="i" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fbf4e6"/><stop offset="1" stop-color="#e2d0ae"/></linearGradient>
+<linearGradient id="a" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f1d498"/><stop offset="1" stop-color="#c18f46"/></linearGradient>
+<linearGradient id="e" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f6a24a"/><stop offset="1" stop-color="#d2651c"/></linearGradient>
+<filter id="s" x="-20%" y="-20%" width="140%" height="150%"><feDropShadow dx="0" dy="1.4" stdDeviation="1.3" flood-color="#000" flood-opacity=".4"/></filter>
+</defs>
+<rect width="64" height="64" fill="url(#g)"/>
+<g filter="url(#s)">
+<g stroke="#efe3cd" stroke-opacity=".6" stroke-width="2" stroke-linecap="round"><path d="M30 33L15 19"/><path d="M30 33L47 16"/><path d="M30 33L50 41"/><path d="M30 33L20 50"/><path d="M30 33L38 51"/><path d="M47 16L50 41"/></g>
+<circle cx="15" cy="19" r="4" fill="url(#i)"/><circle cx="47" cy="16" r="5" fill="url(#e)"/><circle cx="50" cy="41" r="4" fill="url(#i)"/><circle cx="20" cy="50" r="4" fill="url(#i)"/><circle cx="38" cy="51" r="4" fill="url(#i)"/>
+<circle cx="30" cy="33" r="7.5" fill="url(#a)"/>
+<path d="M26.6 31h6.8M26.6 34.6h4.6" stroke="#7a5a22" stroke-width="1.6" stroke-linecap="round"/>
+</g>
+</svg>

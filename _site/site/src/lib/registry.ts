@@ -67,17 +67,6 @@ export const loadGallery = async (): Promise<Gallery> => {
 // github.com/owner/repo for the card's "source" link: the resolved pointer minus git's .git suffix.
 export const sourceHref = (entry: RegistryEntry): string | undefined => entry.install?.url.replace(/\.git$/, "");
 
-// Fallback mark tier: the site can draw `art`/`logo` but not the app's icon vocabulary, so an unmatched card gets
-// initials. Duplicates `initialsOf` in @intentic/ui with no dependency edge; keep both in step by hand.
-export const markInitials = (name: string): string => {
-    const words = name.split(/[\s._@-]+/).filter((word) => word !== "");
-    const [first, second] = words;
-    if (first === undefined) {
-        return "";
-    }
-    return (second === undefined ? first.slice(0, 2) : `${first[0]}${second[0]}`).toUpperCase();
-};
-
 // The simple-icons CDN URL a row's logo slug resolves to, or undefined for a row that declared none.
 export const markLogoUrl = (entry: RegistryEntry): string | undefined =>
     entry.logo === undefined ? undefined : `https://cdn.simpleicons.org/${entry.logo}`;

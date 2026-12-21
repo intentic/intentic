@@ -3,26 +3,613 @@
         "name": "intentic",
         "plugins": [
             {
-                "name": "intentic.example",
+                "name": "intentic.acceptance",
+                "description": "Acceptance, user stories and their acceptance criteria, walked through the running app by agents driving real browsers",
+                "version": "1.0.0",
                 "kind": "extension",
                 "trust": "listed",
-                "description": "The reference intentic extension: one contribution of every kind, built the way the docs say to build one.",
+                "securityReview": {
+                    "sha": "da19399dd020ce3b087de5273df5003c6cd903c5",
+                    "url": "https://github.com/intentic/extension-acceptance.git",
+                    "policy": "intentic-extension-security-v1",
+                    "reviewer": "intentic-agent-gate",
+                    "reviewedAt": "2026-10-01T23:32:02.586Z",
+                    "runId": "82b36762",
+                    "deterministic": {
+                        "policy": "intentic-extension-deterministic-v1",
+                        "scanner": "trivy",
+                        "version": "0.72.0",
+                        "runId": "36941104947"
+                    }
+                },
+                "icon": "list-check",
+                "source": {
+                    "source": "github",
+                    "repo": "intentic/extension-acceptance",
+                    "sha": "da19399dd020ce3b087de5273df5003c6cd903c5"
+                }
+            },
+            {
+                "name": "intentic.contact-sheet",
+                "description": "Any folder of photos in the workspace tree, as a contact sheet you can look at instead of a list of filenames",
                 "version": "1.0.0",
+                "kind": "extension",
+                "trust": "listed",
+                "securityReview": {
+                    "sha": "61b66d8d71cd190d7162c4ee2146455795f5583e",
+                    "url": "https://github.com/radarsu/intentic-contact-sheet.git",
+                    "policy": "intentic-extension-security-v1",
+                    "reviewer": "intentic-agent-gate",
+                    "reviewedAt": "2026-10-02T00:07:21.497Z",
+                    "runId": "507a0345",
+                    "deterministic": {
+                        "policy": "intentic-extension-deterministic-v1",
+                        "scanner": "trivy",
+                        "version": "0.72.0",
+                        "runId": "36944257631"
+                    }
+                },
+                "icon": "th-large",
+                "source": {
+                    "source": "github",
+                    "repo": "radarsu/intentic-contact-sheet",
+                    "sha": "61b66d8d71cd190d7162c4ee2146455795f5583e"
+                }
+            },
+            {
+                "name": "intentic.deployments",
+                "description": "Deployments — container health, incidents and one-click redeploys over a connected Komodo, as a first-party intentic extension",
+                "version": "1.0.0",
+                "kind": "extension",
+                "trust": "listed",
+                "securityReview": {
+                    "sha": "86e8da5d4bd34a81baabba197fc1057e751cb5d1",
+                    "url": "https://github.com/intentic/extension-deployments.git",
+                    "policy": "intentic-internal-deterministic-v1",
+                    "reviewer": "intentic-deterministic-only",
+                    "reviewedAt": "2026-12-20T23:51:09.910Z",
+                    "runId": "50696992448",
+                    "deterministic": {
+                        "policy": "intentic-extension-deterministic-v1",
+                        "scanner": "trivy",
+                        "version": "0.72.0",
+                        "runId": "50696992448"
+                    }
+                },
+                "icon": "box",
+                "source": {
+                    "source": "github",
+                    "repo": "intentic/extension-deployments",
+                    "sha": "86e8da5d4bd34a81baabba197fc1057e751cb5d1"
+                }
+            },
+            {
+                "name": "intentic.documentation",
+                "description": "Documentation, AI-generated, human-reviewed orientation docs for every repository and package, as a first-party intentic extension",
+                "version": "1.0.0",
+                "kind": "extension",
+                "trust": "listed",
+                "securityReview": {
+                    "sha": "c00dfe0478079b9123ea728f2ef9ae60f11b4208",
+                    "url": "https://github.com/intentic/extension-documentation.git",
+                    "policy": "intentic-internal-deterministic-v1",
+                    "reviewer": "intentic-deterministic-only",
+                    "reviewedAt": "2026-12-20T16:19:52.630Z",
+                    "runId": "50649349458",
+                    "deterministic": {
+                        "policy": "intentic-extension-deterministic-v1",
+                        "scanner": "trivy",
+                        "version": "0.72.0",
+                        "runId": "50649349458"
+                    }
+                },
+                "icon": "question-circle",
+                "source": {
+                    "source": "github",
+                    "repo": "intentic/extension-documentation",
+                    "sha": "c00dfe0478079b9123ea728f2ef9ae60f11b4208"
+                }
+            },
+            {
+                "name": "intentic.everyday-viewers",
+                "description": "File viewers for the formats a workspace collects that aren't source code — calendars, spreadsheets, GPS tracks, subtitles and fonts",
+                "version": "1.0.0",
+                "kind": "extension",
+                "trust": "listed",
+                "securityReview": {
+                    "sha": "50b4ff594d7981714062e3d9df17a3d64df9aebf",
+                    "url": "https://github.com/radarsu/intentic-everyday-viewers.git",
+                    "policy": "intentic-extension-security-v1",
+                    "reviewer": "intentic-agent-gate",
+                    "reviewedAt": "2026-10-02T00:08:12.133Z",
+                    "runId": "b3055ed0",
+                    "deterministic": {
+                        "policy": "intentic-extension-deterministic-v1",
+                        "scanner": "trivy",
+                        "version": "0.72.0",
+                        "runId": "36944269385"
+                    }
+                },
+                "icon": "file",
+                "source": {
+                    "source": "github",
+                    "repo": "radarsu/intentic-everyday-viewers",
+                    "sha": "50b4ff594d7981714062e3d9df17a3d64df9aebf"
+                }
+            },
+            {
+                "name": "intentic.example",
+                "description": "The reference intentic extension — one contribution of every kind, built the way the docs say to build one.",
+                "version": "1.0.0",
+                "kind": "extension",
+                "trust": "listed",
+                "securityReview": {
+                    "sha": "dbd1433f0913a490f1258fc7551453e56a241b13",
+                    "url": "https://github.com/intentic/extension-example.git",
+                    "policy": "intentic-extension-security-v1",
+                    "reviewer": "intentic-agent-gate",
+                    "reviewedAt": "2026-10-02T00:07:29.613Z",
+                    "runId": "f412ebf8",
+                    "deterministic": {
+                        "policy": "intentic-extension-deterministic-v1",
+                        "scanner": "trivy",
+                        "version": "0.72.0",
+                        "runId": "36944274642"
+                    }
+                },
+                "icon": "sparkles",
                 "source": {
                     "source": "github",
                     "repo": "intentic/extension-example",
-                    "sha": "9305c108986b03875ea559a7e59f9004df550e7f"
+                    "sha": "dbd1433f0913a490f1258fc7551453e56a241b13"
+                }
+            },
+            {
+                "name": "intentic.feeds",
+                "description": "Watch RSS and Atom feeds and wake an automation when one publishes — an intentic extension contributing a realtime trigger source",
+                "version": "1.0.0",
+                "kind": "extension",
+                "trust": "listed",
+                "securityReview": {
+                    "sha": "654e7ea9dd13077e98c0188588c6eb57ed16bf0e",
+                    "url": "https://github.com/radarsu/intentic-feeds.git",
+                    "policy": "intentic-extension-security-v1",
+                    "reviewer": "intentic-agent-gate",
+                    "reviewedAt": "2026-10-01T23:31:31.685Z",
+                    "runId": "841619dc",
+                    "deterministic": {
+                        "policy": "intentic-extension-deterministic-v1",
+                        "scanner": "trivy",
+                        "version": "0.72.0",
+                        "runId": "36941144026"
+                    }
+                },
+                "icon": "wave-pulse",
+                "source": {
+                    "source": "github",
+                    "repo": "radarsu/intentic-feeds",
+                    "sha": "654e7ea9dd13077e98c0188588c6eb57ed16bf0e"
+                }
+            },
+            {
+                "name": "intentic.homelab",
+                "description": "Capability cards for the servers people run at home — Home Assistant, Paperless-ngx, Jellyfin, Immich",
+                "version": "1.0.0",
+                "kind": "extension",
+                "trust": "listed",
+                "securityReview": {
+                    "sha": "fbb878c14f4a68999e19ea5511ad460af1f059a0",
+                    "url": "https://github.com/radarsu/intentic-homelab.git",
+                    "policy": "intentic-extension-security-v1",
+                    "reviewer": "intentic-agent-gate",
+                    "reviewedAt": "2026-10-01T23:32:06.204Z",
+                    "runId": "9b5956a9",
+                    "deterministic": {
+                        "policy": "intentic-extension-deterministic-v1",
+                        "scanner": "trivy",
+                        "version": "0.72.0",
+                        "runId": "36941152382"
+                    }
+                },
+                "icon": "server",
+                "source": {
+                    "source": "github",
+                    "repo": "radarsu/intentic-homelab",
+                    "sha": "fbb878c14f4a68999e19ea5511ad460af1f059a0"
+                }
+            },
+            {
+                "name": "intentic.issues",
+                "description": "Issues — the inbox of bugs your users reported, as a first-party intentic extension",
+                "version": "1.0.0",
+                "kind": "extension",
+                "trust": "listed",
+                "securityReview": {
+                    "sha": "79708fd2fea8d1875b2e6917e8bbec6cdcf19ac9",
+                    "url": "https://github.com/intentic/extension-issues.git",
+                    "policy": "intentic-extension-security-v1",
+                    "reviewer": "intentic-agent-gate",
+                    "reviewedAt": "2026-10-01T23:44:08.506Z",
+                    "runId": "2ea57b6f",
+                    "deterministic": {
+                        "policy": "intentic-extension-deterministic-v1",
+                        "scanner": "trivy",
+                        "version": "0.72.0",
+                        "runId": "36941159240"
+                    }
+                },
+                "icon": "exclamation-triangle",
+                "source": {
+                    "source": "github",
+                    "repo": "intentic/extension-issues",
+                    "sha": "79708fd2fea8d1875b2e6917e8bbec6cdcf19ac9"
+                }
+            },
+            {
+                "name": "intentic.knowledge",
+                "description": "Knowledge, a markdown folder that is also a typed graph: the owner's notes, entities and relationships, browsable here and queryable by the agent",
+                "version": "1.0.0",
+                "kind": "extension",
+                "trust": "listed",
+                "icon": "sitemap",
+                "source": {
+                    "source": "github",
+                    "repo": "intentic/extension-knowledge",
+                    "sha": "3599cf7cc657bad86e5cf4b9f9d363e61c8f444b"
+                }
+            },
+            {
+                "name": "intentic.logs",
+                "description": "The sandbox debug log surface as a standalone intentic extension — terminal captures, run logs and the daemon log",
+                "version": "1.0.0",
+                "kind": "extension",
+                "trust": "listed",
+                "securityReview": {
+                    "sha": "ace324a282e0b8aa8ba69115eade667d5adf1da9",
+                    "url": "https://github.com/intentic/extension-logs.git",
+                    "policy": "intentic-extension-security-v1",
+                    "reviewer": "intentic-agent-gate",
+                    "reviewedAt": "2026-10-01T23:33:17.640Z",
+                    "runId": "df05d7b4",
+                    "deterministic": {
+                        "policy": "intentic-extension-deterministic-v1",
+                        "scanner": "trivy",
+                        "version": "0.72.0",
+                        "runId": "36941181166"
+                    }
+                },
+                "icon": "file",
+                "source": {
+                    "source": "github",
+                    "repo": "intentic/extension-logs",
+                    "sha": "ace324a282e0b8aa8ba69115eade667d5adf1da9"
+                }
+            },
+            {
+                "name": "intentic.maintenance",
+                "description": "Maintenance, the chore book as a first-class surface: what routine upkeep each repository is owed, the evidence that decided it, and the turn that does it",
+                "version": "1.0.0",
+                "kind": "extension",
+                "trust": "listed",
+                "securityReview": {
+                    "sha": "0683b85ac11a725102ac836be90256a6ed1aa27b",
+                    "url": "https://github.com/intentic/extension-maintenance.git",
+                    "policy": "intentic-internal-deterministic-v1",
+                    "reviewer": "intentic-deterministic-only",
+                    "reviewedAt": "2026-12-20T16:20:48.832Z",
+                    "runId": "50649366164",
+                    "deterministic": {
+                        "policy": "intentic-extension-deterministic-v1",
+                        "scanner": "trivy",
+                        "version": "0.72.0",
+                        "runId": "50649366164"
+                    }
+                },
+                "icon": "wrench",
+                "source": {
+                    "source": "github",
+                    "repo": "intentic/extension-maintenance",
+                    "sha": "0683b85ac11a725102ac836be90256a6ed1aa27b"
+                }
+            },
+            {
+                "name": "intentic.saldeo",
+                "description": "SaldeoSMART for the agent and the owner — match bank payments to open invoices, confirm, and have the agent mark them paid",
+                "version": "1.0.0",
+                "kind": "extension",
+                "trust": "listed",
+                "icon": "credit-card",
+                "source": {
+                    "source": "github",
+                    "repo": "radarsu/intentic-saldeo",
+                    "sha": "0ec5d0f167a099f2de4b8c1ba2bde069a69668a3"
+                }
+            },
+            {
+                "name": "intentic.workflows",
+                "description": "Workflows, designed graphs of agent sessions that each produce a declared output, and saved loop designs: design them, run them, watch the runs, and wire a release gate into CI",
+                "version": "1.0.0",
+                "kind": "extension",
+                "trust": "listed",
+                "securityReview": {
+                    "sha": "66d523def8cb5c54ecf85bc6f492bf0f1da56057",
+                    "url": "https://github.com/intentic/extension-workflows.git",
+                    "policy": "intentic-internal-deterministic-v1",
+                    "reviewer": "intentic-deterministic-only",
+                    "reviewedAt": "2026-10-16T08:12:09.449Z",
+                    "runId": "38872047008",
+                    "deterministic": {
+                        "policy": "intentic-extension-deterministic-v1",
+                        "scanner": "trivy",
+                        "version": "0.72.0",
+                        "runId": "38872047008"
+                    }
+                },
+                "icon": "sitemap",
+                "source": {
+                    "source": "github",
+                    "repo": "intentic/extension-workflows",
+                    "sha": "66d523def8cb5c54ecf85bc6f492bf0f1da56057"
+                }
+            },
+            {
+                "name": "intentic.prawo",
+                "description": "Polish acts from the Sejm's ELI API and court rulings from SAOS, as an agent CLI with citations and an offline cache",
+                "version": "1.0.0",
+                "kind": "extension",
+                "trust": "listed",
+                "securityReview": {
+                    "sha": "1e9f396537324a2f61a0a8738471882b481fb1cc",
+                    "url": "https://github.com/intentic/extension-prawo.git",
+                    "policy": "intentic-internal-deterministic-v1",
+                    "reviewer": "intentic-deterministic-only",
+                    "reviewedAt": "2026-11-24T13:44:05.671Z",
+                    "runId": "45406365511",
+                    "deterministic": {
+                        "policy": "intentic-extension-deterministic-v1",
+                        "scanner": "trivy",
+                        "version": "0.72.0",
+                        "runId": "45406365511"
+                    }
+                },
+                "icon": "book",
+                "source": {
+                    "source": "github",
+                    "repo": "intentic/extension-prawo",
+                    "sha": "1e9f396537324a2f61a0a8738471882b481fb1cc"
+                }
+            },
+            {
+                "name": "intentic.e-urzad",
+                "description": "e-Urząd: EZD RP cases and documents, e-Doręczenia deliveries and proofs, and electronic-signature verification for Polish public offices, as an agent CLI, per-card MCP tools and a rail view",
+                "version": "1.0.0",
+                "kind": "extension",
+                "trust": "listed",
+                "securityReview": {
+                    "sha": "8ed58cf0cfa230e4301382007866e10101d66fa9",
+                    "url": "https://github.com/intentic/extension-e-urzad.git",
+                    "policy": "intentic-internal-deterministic-v1",
+                    "reviewer": "intentic-deterministic-only",
+                    "reviewedAt": "2026-11-24T13:44:08.437Z",
+                    "runId": "45406352353",
+                    "deterministic": {
+                        "policy": "intentic-extension-deterministic-v1",
+                        "scanner": "trivy",
+                        "version": "0.72.0",
+                        "runId": "45406352353"
+                    }
+                },
+                "icon": "folder-open",
+                "source": {
+                    "source": "github",
+                    "repo": "intentic/extension-e-urzad",
+                    "sha": "8ed58cf0cfa230e4301382007866e10101d66fa9"
+                }
+            },
+            {
+                "name": "intentic.windows-apps",
+                "description": "Windows apps and games where there is no Windows underneath: Wine prefixes per app, Proton through umu-launcher, and a Windows VM with D3D11 on the host GPU",
+                "version": "0.1.0",
+                "kind": "extension",
+                "trust": "listed",
+                "icon": "box",
+                "source": {
+                    "source": "github",
+                    "repo": "intentic/extension-windows-apps",
+                    "sha": "63b313539d53804f12f7fee0f51bf0ac296b99c6"
                 }
             }
         ]
     },
     "facts": {
-        "scannedAt": "2026-08-02T14:44:07.654Z",
+        "scannedAt": "2026-12-21T10:34:24.734Z",
         "entries": [
             {
-                "name": "intentic.example",
+                "name": "intentic.acceptance",
                 "stars": 0,
-                "pushedAt": "2026-08-02T14:30:29Z"
+                "pushedAt": "2026-12-20T14:36:16Z",
+                "checks": {
+                    "sha": "da19399dd020ce3b087de5273df5003c6cd903c5",
+                    "manifest": "ok",
+                    "bundle": "ok",
+                    "engines": "^2.0.0"
+                }
+            },
+            {
+                "name": "intentic.contact-sheet",
+                "stars": 0,
+                "pushedAt": "2026-10-02T00:03:52Z",
+                "checks": {
+                    "sha": "61b66d8d71cd190d7162c4ee2146455795f5583e",
+                    "manifest": "ok",
+                    "bundle": "ok",
+                    "engines": "^2.0.0"
+                }
+            },
+            {
+                "name": "intentic.deployments",
+                "stars": 0,
+                "pushedAt": "2026-12-20T20:23:15Z",
+                "checks": {
+                    "sha": "86e8da5d4bd34a81baabba197fc1057e751cb5d1",
+                    "manifest": "ok",
+                    "bundle": "ok",
+                    "engines": "^2.53.0"
+                }
+            },
+            {
+                "name": "intentic.documentation",
+                "stars": 0,
+                "pushedAt": "2026-12-20T14:36:33Z",
+                "checks": {
+                    "sha": "c00dfe0478079b9123ea728f2ef9ae60f11b4208",
+                    "manifest": "ok",
+                    "bundle": "ok",
+                    "engines": "^2.0.0"
+                }
+            },
+            {
+                "name": "intentic.e-urzad",
+                "stars": 0,
+                "pushedAt": "2026-11-23T22:33:44Z",
+                "checks": {
+                    "sha": "8ed58cf0cfa230e4301382007866e10101d66fa9",
+                    "manifest": "ok",
+                    "bundle": "ok",
+                    "engines": "^2.34.0"
+                }
+            },
+            {
+                "name": "intentic.everyday-viewers",
+                "stars": 0,
+                "pushedAt": "2026-10-02T00:05:19Z",
+                "checks": {
+                    "sha": "50b4ff594d7981714062e3d9df17a3d64df9aebf",
+                    "manifest": "ok",
+                    "bundle": "ok",
+                    "engines": "^2.0.0"
+                }
+            },
+            {
+                "name": "intentic.example",
+                "stars": 1,
+                "pushedAt": "2026-12-16T11:36:26Z",
+                "checks": {
+                    "sha": "dbd1433f0913a490f1258fc7551453e56a241b13",
+                    "manifest": "ok",
+                    "bundle": "ok",
+                    "engines": "^2.0.0"
+                }
+            },
+            {
+                "name": "intentic.feeds",
+                "stars": 0,
+                "pushedAt": "2026-08-11T08:27:11Z",
+                "checks": {
+                    "sha": "654e7ea9dd13077e98c0188588c6eb57ed16bf0e",
+                    "manifest": "ok",
+                    "bundle": "none",
+                    "engines": "^2.0.0"
+                }
+            },
+            {
+                "name": "intentic.homelab",
+                "stars": 0,
+                "pushedAt": "2026-09-14T14:43:08Z",
+                "checks": {
+                    "sha": "fbb878c14f4a68999e19ea5511ad460af1f059a0",
+                    "manifest": "ok",
+                    "bundle": "none",
+                    "engines": "^2.0.0"
+                }
+            },
+            {
+                "name": "intentic.issues",
+                "stars": 0,
+                "pushedAt": "2026-12-19T23:03:11Z",
+                "checks": {
+                    "sha": "79708fd2fea8d1875b2e6917e8bbec6cdcf19ac9",
+                    "manifest": "ok",
+                    "bundle": "ok",
+                    "engines": "^2.3.0"
+                }
+            },
+            {
+                "name": "intentic.knowledge",
+                "stars": 0,
+                "pushedAt": "2026-12-20T14:36:23Z",
+                "checks": {
+                    "sha": "3599cf7cc657bad86e5cf4b9f9d363e61c8f444b",
+                    "manifest": "ok",
+                    "bundle": "ok",
+                    "engines": "^2.20.0"
+                }
+            },
+            {
+                "name": "intentic.logs",
+                "stars": 0,
+                "pushedAt": "2026-08-13T23:11:09Z",
+                "checks": {
+                    "sha": "ace324a282e0b8aa8ba69115eade667d5adf1da9",
+                    "manifest": "ok",
+                    "bundle": "ok",
+                    "engines": "^2.0.0"
+                }
+            },
+            {
+                "name": "intentic.maintenance",
+                "stars": 0,
+                "pushedAt": "2026-12-20T14:36:21Z",
+                "checks": {
+                    "sha": "0683b85ac11a725102ac836be90256a6ed1aa27b",
+                    "manifest": "ok",
+                    "bundle": "ok",
+                    "engines": "^2.52.0"
+                }
+            },
+            {
+                "name": "intentic.prawo",
+                "stars": 0,
+                "pushedAt": "2026-11-23T22:33:46Z",
+                "checks": {
+                    "sha": "1e9f396537324a2f61a0a8738471882b481fb1cc",
+                    "manifest": "ok",
+                    "bundle": "none",
+                    "engines": "^2.0.0"
+                }
+            },
+            {
+                "name": "intentic.saldeo",
+                "stars": 1,
+                "pushedAt": "2026-12-20T14:36:32Z",
+                "checks": {
+                    "sha": "0ec5d0f167a099f2de4b8c1ba2bde069a69668a3",
+                    "manifest": "ok",
+                    "bundle": "ok",
+                    "engines": "^2.20.0"
+                }
+            },
+            {
+                "name": "intentic.windows-apps",
+                "stars": 0,
+                "pushedAt": "2026-12-08T12:31:34Z",
+                "checks": {
+                    "sha": "63b313539d53804f12f7fee0f51bf0ac296b99c6",
+                    "manifest": "ok",
+                    "bundle": "none",
+                    "engines": "^2.0.0"
+                }
+            },
+            {
+                "name": "intentic.workflows",
+                "stars": 0,
+                "pushedAt": "2026-10-15T21:30:14Z",
+                "checks": {
+                    "sha": "66d523def8cb5c54ecf85bc6f492bf0f1da56057",
+                    "manifest": "ok",
+                    "bundle": "ok",
+                    "engines": "^2.28.0"
+                }
             }
         ]
     }

@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+<defs>
+<radialGradient id="g" cx=".22" cy=".16" r="1"><stop offset="0" stop-color="#3d5b80"/><stop offset="1" stop-color="#152238"/></radialGradient>
+<linearGradient id="i" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fbf4e6"/><stop offset="1" stop-color="#e2d0ae"/></linearGradient>
+<linearGradient id="a" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f1d498"/><stop offset="1" stop-color="#c18f46"/></linearGradient>
+<linearGradient id="e" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f6a24a"/><stop offset="1" stop-color="#d2651c"/></linearGradient>
+<filter id="s" x="-20%" y="-20%" width="140%" height="150%"><feDropShadow dx="0" dy="1.4" stdDeviation="1.3" flood-color="#000" flood-opacity=".4"/></filter>
+</defs>
+<rect width="64" height="64" fill="url(#g)"/>
+<g filter="url(#s)">
+<rect x="8" y="33" width="23.5" height="17" rx="2.4" fill="url(#i)"/>
+<rect x="32.5" y="33" width="23.5" height="17" rx="2.4" fill="url(#i)"/>
+<rect x="20.25" y="14.5" width="23.5" height="17" rx="2.4" fill="url(#a)"/>
+<g stroke="#5b4a35" stroke-opacity=".45" stroke-width="1.5" stroke-linecap="round"><path d="M12.7 36v11"/><path d="M17.4 36v11"/><path d="M22.1 36v11"/><path d="M26.8 36v11"/><path d="M37.2 36v11"/><path d="M41.9 36v11"/><path d="M46.6 36v11"/><path d="M51.3 36v11"/></g>
+<g stroke="#7a5a22" stroke-opacity=".55" stroke-width="1.5" stroke-linecap="round"><path d="M24.95 17.5v11"/><path d="M29.65 17.5v11"/><path d="M34.35 17.5v11"/><path d="M39.05 17.5v11"/></g>
+<circle cx="46" cy="13" r="4.6" fill="#152238"/><circle cx="46" cy="13" r="3" fill="#8fd4a4"/>
+</g>
+</svg>
