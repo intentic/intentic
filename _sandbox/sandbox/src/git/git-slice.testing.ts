@@ -25,6 +25,8 @@ const cleanRepo = {
     indexEntries: async () => new Map(),
     writeIndexEntries: async () => {},
     commitIndex: async () => false,
+    // Root's pointer stays where it is: no suite's repo declares a submodule.
+    followSubmoduleCommit: async () => undefined,
     // The real one: a settings page commits its own write (seams/config-commits/settings-versions.ts), and the suites that check it do
     // so on a repo of their own; best-effort, so a suite with no repo only logs that its write stays uncommitted.
     commitOnly,

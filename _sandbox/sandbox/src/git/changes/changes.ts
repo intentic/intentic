@@ -128,15 +128,20 @@ export const changedFiles = (dir: string, git: GitRunner = defaultGit): Promise<
 
 const readChangedFiles = async (dir: string, git: GitRunner): Promise<ChangedFiles> => {
     const { stdout } = await git(dir, ["--no-optional-locks", "status", "--porcelain=v2", "-z", "--branch", "-uall", "--find-renames"]);
-    const { branch, head, conflicted, staged: parsedStaged, unstaged: parsedUnstaged, untracked, blobs, gitlinks } = parseStatusV2(stdout);
+    const { branch, head, conflicted, staged: parsedStaged, unstaged: parsedUnstaged, untracked, blobs, gitlinks, unmoved } = parseStatusV2(stdout);
     // A row that is another repository says which kind, so the panel can offer the one move that clears it (gitlinks.ts).
     const kinds = await gitlinkKinds(dir, gitlinks, git);
     const kindOf = (change: GitChange): GitChange => {
         const repository = kinds.get(change.path);
         return repository === undefined ? change : { ...change, repository };
     };
+    // A declared submodule edited inside but still on the commit the index records has no row here: staging it records
+    // nothing, and its edits are listed and committed in its own repository's section. Listed, it sat in the parent's
+    // Unstaged as "modified" through every commit (shinobi-society, 2026-12). An embedded repository's row stays, the
+    // one place its Stop tracking is offered (GitHub issue #69).
+    const pointerMoved = (change: GitChange): boolean => !(unmoved.has(change.path) && kinds.get(change.path) === "submodule");
     const stagedNames = kinds.size === 0 ? parsedStaged : parsedStaged.map(kindOf);
-    const unstagedNames = kinds.size === 0 ? parsedUnstaged : parsedUnstaged.map(kindOf);
+    const unstagedNames = kinds.size === 0 ? parsedUnstaged : parsedUnstaged.filter(pointerMoved).map(kindOf);
     // On an unborn HEAD the empty tree stands in for a commit, so a first commit in progress reports staged files.
     const base = head ?? EMPTY_TREE;
     // Untracked files are unstaged by definition; appended at the end so tracked rows keep git's order.

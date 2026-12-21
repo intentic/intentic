@@ -55,6 +55,9 @@ const affectedRepo = async (): Promise<string> => {
 test("a gitlink row says which kind of repository it is, and an ordinary row says nothing", async () => {
     const dir = await affectedRepo();
     await put(dir, "src/app.ts", "export const x = 1;\n");
+    // A declared submodule is listed once its checkout moves off the recorded commit; edits alone are its own section's.
+    await sh(join(dir, "lib"), "add", "-A");
+    await commit(join(dir, "lib"), "inner edit");
 
     const { staged, unstaged } = await changedFiles(dir);
 
@@ -73,7 +76,7 @@ test("Commit all stops tracking an embedded repository's gitlink, its folder and
 
     const after = await changedFiles(dir);
     expect(after.staged.map(({ path, status, repository }) => ({ path, status, repository }))).toEqual([{ path: "vendor/lib", status: "deleted", repository: "embedded" }]);
-    expect(after.unstaged.map(({ path }) => path)).toEqual(["lib", "vendor/lib/"]);
+    expect(after.unstaged.map(({ path }) => path)).toEqual(["vendor/lib/"]);
     expect(await sh(join(dir, "vendor/lib"), "status", "--porcelain")).toBe("M readme.md");
     await commit(dir, "commit all");
     expect(await sh(dir, "ls-files", "--stage", "--", "vendor")).toBe("");
@@ -95,7 +98,7 @@ test("stopping tracking an embedded repository's gitlink leaves its folder as it
 
     const after = await changedFiles(dir);
     expect(after.staged.map(({ path, status, repository }) => ({ path, status, repository }))).toEqual([{ path: "vendor/lib", status: "deleted", repository: "embedded" }]);
-    expect(after.unstaged.map(({ path }) => path)).toEqual(["lib", "vendor/lib/"]);
+    expect(after.unstaged.map(({ path }) => path)).toEqual(["vendor/lib/"]);
     // The folder is untouched, and from here every stage-everything leaves it out.
     expect(await sh(join(dir, "vendor/lib"), "status", "--porcelain")).toBe("M readme.md");
     const scratch = await scratchOf(dir, { root: false, container: false });

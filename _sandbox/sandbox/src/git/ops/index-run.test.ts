@@ -67,6 +67,42 @@ const settled = (runs: { state: (repo: string) => IndexRun }, repo: string): Pro
         return run;
     });
 
+test("a recorded commit is followed once its repo's lock is released and before the run settles; a commit of nothing is not", async () => {
+    let locked = false;
+    const followed: { repo: string; member: string | undefined; locked: boolean; status: string }[] = [];
+    const over: Partial<IndexRunDeps> = {
+        onRepo: async (repo, task) => {
+            locked = true;
+            try {
+                return await task(`/work/${repo}`);
+            } finally {
+                locked = false;
+            }
+        },
+    };
+    const recorded = harness({}, over);
+    const runs = createIndexRuns({
+        ...recorded.deps,
+        followCommit: async (repo, member) => {
+            followed.push({ repo, member, locked, status: runs.state(repo).status });
+        },
+    });
+    runs.start("integra", { op: "commit", message: "feat: x", member: "m1" });
+    expect((await settled(runs, "integra")).status).toBe("passed");
+    expect(followed).toEqual([{ repo: "integra", member: "m1", locked: false, status: "running" }]);
+
+    const empty = harness({ commit: async () => false }, over);
+    const quiet = createIndexRuns({
+        ...empty.deps,
+        followCommit: async (repo, member) => {
+            followed.push({ repo, member, locked, status: "unexpected" });
+        },
+    });
+    quiet.start("integra", { op: "commit", message: "feat: x", member: "m1" });
+    expect((await settled(quiet, "integra")).status).toBe("passed");
+    expect(followed).toHaveLength(1);
+});
+
 test("a commit run answers at once, walks its phases under the lock, and settles with the commit's answer", async () => {
     const lock = gate();
     const staging = gate();

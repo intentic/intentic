@@ -118,6 +118,9 @@ export interface StatusV2 {
     blobs: Map<string, { head?: string; index?: string }>;
     // Paths recorded as another repository (a gitlink), read off the record's `<sub>` field: `S…` for a submodule.
     gitlinks: Set<string>;
+    // The gitlinks among those whose checkout is still on the commit the index records (`<sub>` reads `S.`, the commit
+    // flag git compares worktree against index): their worktree side is only edits inside the other repository.
+    unmoved: Set<string>;
 }
 
 // One space-separated field of a v2 record, by position; the path (may hold spaces) is read via recordPath instead.
@@ -146,11 +149,15 @@ const blobsOf = (record: string): { head?: string; index?: string } => {
 };
 
 // What a `1`/`2` record says of the objects at `path`: both sides' names, and whether it is a gitlink (`<sub>`, field 2,
-// reads `S…` for one and `N...` for anything else).
-const noteObjects = (record: string, path: string, blobs: StatusV2["blobs"], gitlinks: StatusV2["gitlinks"]): void => {
+// reads `S<c><m><u>` for one and `N...` for anything else) whose checked-out commit moved (`<c>`, `C` or `.`).
+const noteObjects = (record: string, path: string, blobs: StatusV2["blobs"], { gitlinks, unmoved }: Pick<StatusV2, "gitlinks" | "unmoved">): void => {
     blobs.set(path, blobsOf(record));
-    if (recordField(record, 2)?.startsWith("S") === true) {
+    const sub = recordField(record, 2);
+    if (sub?.startsWith("S") === true) {
         gitlinks.add(path);
+        if (sub[1] === ".") {
+            unmoved.add(path);
+        }
     }
 };
 
@@ -162,6 +169,7 @@ export const parseStatusV2 = (stdout: string): StatusV2 => {
     const untracked: string[] = [];
     const blobs = new Map<string, { head?: string; index?: string }>();
     const gitlinks = new Set<string>();
+    const unmoved = new Set<string>();
     let branch: string | undefined;
     let head: string | undefined;
     let cursor = 0;
@@ -206,7 +214,7 @@ export const parseStatusV2 = (stdout: string): StatusV2 => {
             conflicted.push({ path, status: "conflicted" });
             continue;
         }
-        noteObjects(record, path, blobs, gitlinks);
+        noteObjects(record, path, blobs, { gitlinks, unmoved });
         const index = record[2] ?? ".";
         const worktree = record[3] ?? ".";
         if (index !== ".") {
@@ -216,5 +224,5 @@ export const parseStatusV2 = (stdout: string): StatusV2 => {
             unstaged.push(changeAt(worktree, path, from));
         }
     }
-    return { ...(branch !== undefined ? { branch } : {}), ...(head !== undefined ? { head } : {}), conflicted, staged, unstaged, untracked, blobs, gitlinks };
+    return { ...(branch !== undefined ? { branch } : {}), ...(head !== undefined ? { head } : {}), conflicted, staged, unstaged, untracked, blobs, gitlinks, unmoved };
 };

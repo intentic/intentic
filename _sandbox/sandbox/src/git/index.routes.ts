@@ -4,7 +4,7 @@ import { implement, ORPCError } from "@orpc/server";
 import type { Services } from "../composition.js";
 import type { OrpcContext } from "../app-env.js";
 import { withRederivedRepo } from "../conversations/land/rederive.js";
-import { memberOfCaller } from "./attribution/commit-attribution.js";
+import { attributionFor, memberOfCaller } from "./attribution/commit-attribution.js";
 import { commitAsPanel } from "./attribution/panel-commit.js";
 import { jailMayRun } from "../agent/run/placement/jail-placement.js";
 import type { GitRunner } from "@intentic/base/git";
@@ -15,6 +15,7 @@ import type { IndexTargets } from "./changes/index-targets.js";
 import { gitFailureReason } from "./git.js";
 import { parsableMessage } from "./ops/commit-message.js";
 import { createIndexRuns, IndexRunBusy } from "./ops/index-run.js";
+import { ROOT_REPO } from "../workspace/layout/repo-discovery.js";
 
 // The routes that write the index for the Changes panel: the one-request stage and commit (kept for every caller that
 // is not the panel: an agent's API, the settings save before a land), and the stage/commit runs the panel uses, which
@@ -53,13 +54,35 @@ const commitFromPanel = async (
 ): Promise<boolean> => commitAsPanel(services, commit, (await jailMayRun(services)) ? "skip" : "run", git);
 
 /**
+ * Root's pointer to `repo`, moved in a commit of root's own after a person's commit inside it, where root declares it a
+ * submodule and its pointer followed that checkout (gitlinks/submodule-follow.ts), signed for the same person. Run under
+ * root's lock once `repo`'s is released, since the repo locks never nest. Never throws: the commit in `repo` stands
+ * whatever happens here, and a pointer left behind is the row a person commits by hand, as before.
+ */
+const followInRoot = async (deps: IndexRouteDeps, repo: string, member: string | undefined): Promise<void> => {
+    if (repo === ROOT_REPO) {
+        return;
+    }
+    try {
+        const { signer } = await attributionFor(deps.services, member);
+        const followed = await deps.onRepo(ROOT_REPO, (dir) => deps.services.git.followSubmoduleCommit(dir, repo, signer));
+        if (followed !== undefined) {
+            deps.invalidateScan();
+            deps.services.logger.info({ repo, pointer: followed }, "root recorded its submodule's new commit");
+        }
+    } catch (error) {
+        deps.services.logger.warn({ err: error, repo }, "root's pointer did not follow its submodule's commit; its row waits for a commit by hand");
+    }
+};
+
+/**
  * The commit route's own commit of what the index holds, with no stage first, for a commit made on a person's earlier
  * press rather than a request (ops/queued-commits.ts): committing on every window's Changes answer from before the
  * lock, signed for `member`, and git's refusal thrown as its own words. False when the index held nothing.
  */
 export const commitStaged = (deps: IndexRouteDeps, repo: string, message: string, member: string | undefined): Promise<boolean> =>
-    deps.whileCommitting(repo, () =>
-        onReadyRepo(deps, repo, (dir) =>
+    deps.whileCommitting(repo, async () => {
+        const committed = await onReadyRepo(deps, repo, (dir) =>
             deps.services.perf.track("git.commit", { repo, queued: true }, async () => {
                 try {
                     return await commitFromPanel(deps.services, { repo, dir, message: parsableMessage(message), member });
@@ -69,8 +92,12 @@ export const commitStaged = (deps: IndexRouteDeps, repo: string, message: string
                     deps.invalidateScan();
                 }
             }),
-        ),
-    );
+        );
+        if (committed) {
+            await followInRoot(deps, repo, member);
+        }
+        return committed;
+    });
 
 // Index-only like stage: the folder stays on disk, so no checkpoint either. A path that is no embedded repository's gitlink
 // refuses the call whole, as a BAD_REQUEST naming it (GitHub issue #69).
@@ -92,19 +119,57 @@ const stopTrackingRoute = (i: GitImplementer, deps: IndexRouteDeps) =>
         ),
     );
 
+// Re-reads only the just-committed repo, inside the lock, instead of a full rescan: a land landing between commit and
+// read would describe a tree the commit didn't make. `scanRepo` takes no lock, so this isn't reentrant. A repo with
+// nothing left to show (the scan's own inclusion rule) comes back without `changes`; the client drops the row.
+const commitAnswer = async (deps: IndexRouteDeps, repo: string, dir: string, committed: boolean): Promise<CommitResult> => {
+    const changes = await deps.scanRepo(repo, dir);
+    if (changes === undefined) {
+        return { committed };
+    }
+    const originAgents = deps.identifyOrigins([changes]);
+    return Object.keys(originAgents).length > 0 ? { committed, changes, originAgents } : { committed, changes };
+};
+
+// One commit shape: `stage` (whole repo, scope, or paths) decides what enters the index; there is no path-scoped
+// `commit --only`. `stage` runs inside the repo lock so a land can't slip in between. Marked committing before the lock:
+// queued behind a land still counts as running to the user.
+const commitRoute = (i: GitImplementer, deps: IndexRouteDeps) =>
+    i.commit.handler(({ input, context }) => {
+        // Signed for the person who pressed it, and trailed with the conversations whose work it takes.
+        const member = memberOfCaller(deps.services, context.identity);
+        return deps.whileCommitting(input.repo, async () => {
+            const result = await onReadyRepo(deps, input.repo, (dir) =>
+                deps.services.perf.track("git.commit", { repo: input.repo }, async () => {
+                    // Carries git's own refusal text back as a CONFLICT, not an opaque 500 with nothing to act on.
+                    try {
+                        // Stages first, then always commits the whole index (never a partial commit); one spelling
+                        // avoids a --no-verify path that would skip hooks inconsistently.
+                        if (input.stage !== undefined) {
+                            await deps.targets.stageTarget(input.repo, dir, input.stage);
+                        }
+                        // Repairs only spellings a conventional parser can't find a header in at all (`!` before the
+                        // scope, no space after `:`); every other rule's verdict reaches the panel unchanged.
+                        const committed = await commitFromPanel(deps.services, { repo: input.repo, dir, message: parsableMessage(input.message), member });
+                        deps.invalidateScan();
+                        return await commitAnswer(deps, input.repo, dir, committed);
+                    } catch (error) {
+                        // The index can move even on failure (staging happens before the commit), so the view is
+                        // stale regardless.
+                        deps.invalidateScan();
+                        throw new ORPCError("CONFLICT", { message: gitFailureReason(error, "git refused the commit") });
+                    }
+                }),
+            );
+            if (result.committed) {
+                await followInRoot(deps, input.repo, member);
+            }
+            return result;
+        });
+    });
+
 export const indexRoutes = (i: GitImplementer, deps: IndexRouteDeps) => {
     const { services, targets } = deps;
-    // Re-reads only the just-committed repo, inside the lock, instead of a full rescan: a land landing between commit
-    // and read would describe a tree the commit didn't make. `scanRepo` takes no lock, so this isn't reentrant. A repo
-    // with nothing left to show (the scan's own inclusion rule) comes back without `changes`; the client drops the row.
-    const answer = async (repo: string, dir: string, committed: boolean): Promise<CommitResult> => {
-        const changes = await deps.scanRepo(repo, dir);
-        if (changes === undefined) {
-            return { committed };
-        }
-        const originAgents = deps.identifyOrigins([changes]);
-        return Object.keys(originAgents).length > 0 ? { committed, changes, originAgents } : { committed, changes };
-    };
     // One run set per router (one per daemon), like the push runs; nothing else reaches it.
     const runs = createIndexRuns({
         logger: services.logger,
@@ -112,6 +177,7 @@ export const indexRoutes = (i: GitImplementer, deps: IndexRouteDeps) => {
         onRepo: (repo, task) => onReadyRepo(deps, repo, task),
         whileCommitting: deps.whileCommitting,
         invalidate: deps.invalidateScan,
+        followCommit: (repo, member) => followInRoot(deps, repo, member),
         steps: {
             count: async (repo, dir, target) => {
                 // Converged here as well as on every scan, so a run reached before the panel ever scanned this repo
@@ -124,41 +190,11 @@ export const indexRoutes = (i: GitImplementer, deps: IndexRouteDeps) => {
             hold: stageHold,
             stage: targets.stageTarget,
             commit: (dir, message, git, by) => commitFromPanel(services, { ...by, dir, message: parsableMessage(message) }, git),
-            answer,
+            answer: (repo, dir, committed) => commitAnswer(deps, repo, dir, committed),
         },
     });
     return {
-        // One commit shape: `stage` (whole repo, scope, or paths) decides what enters the index; there is no
-        // path-scoped `commit --only`. `stage` runs inside the repo lock so a land can't slip in between.
-        // Marked committing before the lock: queued behind a land still counts as running to the user.
-        commit: i.commit.handler(({ input, context }) =>
-            deps.whileCommitting(input.repo, () =>
-                onReadyRepo(deps, input.repo, (dir) =>
-                    services.perf.track("git.commit", { repo: input.repo }, async () => {
-                        // Carries git's own refusal text back as a CONFLICT, not an opaque 500 with nothing to act on.
-                        try {
-                            // Stages first, then always commits the whole index (never a partial commit); one spelling
-                            // avoids a --no-verify path that would skip hooks inconsistently.
-                            if (input.stage !== undefined) {
-                                await targets.stageTarget(input.repo, dir, input.stage);
-                            }
-                            // Repairs only spellings a conventional parser can't find a header in at all (`!` before the
-                            // scope, no space after `:`); every other rule's verdict reaches the panel unchanged.
-                            // Signed for the person who pressed it, and trailed with the conversations whose work it takes.
-                            const member = memberOfCaller(services, context.identity);
-                            const committed = await commitFromPanel(services, { repo: input.repo, dir, message: parsableMessage(input.message), member });
-                            deps.invalidateScan();
-                            return await answer(input.repo, dir, committed);
-                        } catch (error) {
-                            // The index can move even on failure (staging happens before the commit), so the view is
-                            // stale regardless.
-                            deps.invalidateScan();
-                            throw new ORPCError("CONFLICT", { message: gitFailureReason(error, "git refused the commit") });
-                        }
-                    }),
-                ),
-            ),
-        ),
+        commit: commitRoute(i, deps),
         // Index-only: no checkpoint or history notification, since the worktree is untouched. A target means the whole
         // side, not just the rows a response could fit.
         stage: i.stage.handler(({ input }) =>

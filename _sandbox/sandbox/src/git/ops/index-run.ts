@@ -36,6 +36,9 @@ export interface IndexRunDeps {
     readonly whileCommitting: <T>(repo: string, run: () => Promise<T>) => Promise<T>;
     // Drops the memoized scan; the index moved.
     readonly invalidate: () => void;
+    // What follows a recorded commit once the repo's lock is released and before the run settles: root's pointer moving
+    // with a commit made in its submodule (index.routes.ts followInRoot). Never throws.
+    readonly followCommit?: (repo: string, member: string | undefined) => Promise<void>;
     readonly steps: IndexRunSteps;
     // Injectable for the test that proves a cancel reaches git; the daemon always kills through cancellableGit.
     readonly gitFor?: (signal: AbortSignal) => GitRunner;
@@ -153,8 +156,15 @@ export const createIndexRuns = (deps: IndexRunDeps): IndexRuns => {
                     runSteps(deps, running.repo, dir, request, { git: gitFor(abort.signal), signal: abort.signal, at: (patch) => update(running, patch) }),
                 ),
             );
+        const committing = async (): Promise<Outcome | undefined> => {
+            const outcome = await locked();
+            if (outcome?.kind === "passed" && outcome.result?.committed === true) {
+                await deps.followCommit?.(running.repo, request.member);
+            }
+            return outcome;
+        };
         try {
-            const outcome = await (request.op === "commit" ? deps.whileCommitting(running.repo, locked) : locked());
+            const outcome = await (request.op === "commit" ? deps.whileCommitting(running.repo, committing) : locked());
             if (outcome?.kind === "held") {
                 // `error`: nothing ran, the same reading a push that never started gets.
                 settle(running, { status: "error", held: outcome.held, reason: heldReason(outcome.held) });
