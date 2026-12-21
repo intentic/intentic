@@ -1,12 +1,14 @@
 import type { DaemonDoors, ExtensionCaller, ExtensionServerApi } from "@intentic/extension-api";
 import type { MessageReceipt } from "@intentic/sandbox-contract/schemas/agent";
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
+import type { JobPlacement } from "@intentic/sandbox-contract/state/fixes/auto-fix";
 import type { z } from "zod";
 import type { PostHogConnection } from "./posthog.js";
 
 /* WHAT THE BACKEND ASKS THE DAEMON, each route declared in the manifest's `permissions.daemon`: which PostHog
    connections exist and their credentials (served only to the extension contributing the PostHog card), the workspace's
-   repositories, the conversations its fix agents run in, and its own listener's wakes. Everything else reads the daemon
+   repositories, the conversations its fix agents run in, where its job sits on the model ladder, and its own listener's
+   wakes. Everything else reads the daemon
    through this alone, so a test stands one in. */
 
 type Rpc = ExtensionServerApi["daemon"]["rpc"];
@@ -33,6 +35,9 @@ export interface HealthDaemon {
     readonly repos: () => Promise<readonly string[]>;
     readonly roster: () => Promise<readonly AgentSummary[]>;
     readonly archivedIds: () => Promise<readonly string[]>;
+    // The jobs a model setup is chosen for, each with the setup it is on now (GET /settings/model-roles): what says
+    // whether this extension's own job starts without a press (auto.ts).
+    readonly jobs: () => Promise<readonly JobPlacement[]>;
     // Words into a conversation (POST /agent), as the extension or as the person a caller assertion names.
     readonly say: (turn: AgentRun, as?: ExtensionCaller) => Promise<MessageReceipt>;
     readonly stop: (conversationId: string) => Promise<void>;
@@ -65,6 +70,7 @@ export const daemonOf = (doors: ExtensionServerApi["daemon"]): HealthDaemon => {
         repos: async () => (await rpc.workspace.repos()).repos,
         roster: async () => (await rpc.agents.list()).agents,
         archivedIds: async () => (await rpc.agents.archived()).agents.map((agent) => agent.id),
+        jobs: async () => (await rpc.settings.modelRoles()).roles,
         say: (turn, as) => on(as).rpc.agent.run(turn),
         stop: async (conversationId) => {
             await rpc.agent.stop({ conversationId, live: true });

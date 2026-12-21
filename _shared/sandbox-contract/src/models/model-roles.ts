@@ -197,6 +197,14 @@ export const ModelRoleEntrySchema = z.object({
     setup: z.enum(PRESET_SETUPS).describe("The preset it runs on until it is placed, and where it goes when placed again."),
     extension: z.string().min(1).optional().describe("The extension that declares it (`publisher.name`); absent on the sandbox's own jobs."),
     enabled: z.boolean().describe("False while the extension that declares it is switched off: its job is not shown, and the owner's choice for it is kept."),
+    // (2026-12-21) Where the owner's placements put it now (model-setups.ts `withPlacements`), served so an extension's
+    // backend can ask before it starts its own job unasked (state/fixes/auto-fix.ts): a job on a rung is one the owner runs.
+    on: z
+        .string()
+        .optional()
+        .describe(
+            "The setup it runs on now: `low`, `medium`, `high`, or one you made. Absent while it is on none, where a session a person starts opens on their chat's model and nothing starts it unasked.",
+        ),
 });
 export type ModelRoleEntry = z.infer<typeof ModelRoleEntrySchema>;
 

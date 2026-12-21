@@ -1,17 +1,21 @@
 # Update tool-pins.mjs locations, checksums/digests and lockfile, then refresh one long-lived PR; normal CI proves the resulting image.
+# The schedule looks daily and opens nothing until the pin behind longest has been behind upstream for 14 days, then moves
+# every ready tool in one PR (_tools/scripts/tools/tool-batch.mjs); a run started by hand takes what is ready at once.
+# Before 2026-12-21 each run proposed whatever had soaked: a PR every two to four days, each a full CI run.
 # Require ENGINE_BUMP_TOKEN with contents/pull-requests write so the PR starts CI; the built-in token cannot trigger that proof.
-# A tool-pins.mjs hold pauses one tool; tomorrow's run refreshes a refused bump instead of accumulating PRs.
+# A tool-pins.mjs hold pauses one tool; a refused bump's batch stays due, so tomorrow's run refreshes its PR instead of accumulating PRs.
+# A hold on the very pin that made the batch due leaves the rest waiting again: run this by hand to refresh the PR at once.
 name: Tools
 
 on:
   schedule:
     # 05:30 UTC daily: after the nightly (03:00) and half an hour behind the engines bump, so the two pull requests do
-    # not meet the CI queue at the same minute.
+    # not meet the CI queue at the same minute. Most days this run only reports what waits for the batch.
     - cron: "30 5 * * *"
   workflow_dispatch:
     inputs:
       tool:
-        description: Bump one tool instead of every one.
+        description: Bump one tool instead of every one. A run started here takes what is ready now, without waiting for the batch.
         type: choice
         default: all
         options:
@@ -68,9 +72,12 @@ jobs:
           cache: pnpm
 
       # THROUGH THE ENVIRONMENT, never interpolated into the script: `version` is a free-text dispatch input.
+      # `--now` only for a run somebody started: pressing Run workflow is asking for the bump, and the schedule waits
+      # for the batch.
       - name: Decide what moves
         id: plan
         env:
+          EVENT_NAME: ${{ github.event_name }}
           TOOL: ${{ inputs.tool || 'all' }}
           VERSION: ${{ inputs.version }}
           DRY_RUN: ${{ inputs.dry-run }}
@@ -79,6 +86,7 @@ jobs:
           set -euo pipefail
           args=()
           if [ "$DRY_RUN" != "true" ]; then args+=(--apply); fi
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then args+=(--now); fi
           if [ "$TOOL" != "all" ]; then args+=("--tool=$TOOL"); fi
           if [ -n "${VERSION:-}" ]; then args+=("--to=$VERSION"); fi
           node _tools/scripts/tools/bump-tools.mjs "${args[@]}"
@@ -137,9 +145,10 @@ jobs:
           body="$BODY
 
           Opened by .github/workflows/tools.yml. Every version here is upstream's newest release that has aged past its
-          soak window; the pins, checksums and digests were written by _tools/scripts/tools/bump-tools.mjs. The image
-          build in CI is what proves a checksum, so let CI decide. To stop a tool from being proposed again, give it a
-          \`hold\` in _tools/scripts/tools/tool-pins.mjs."
+          soak window; the pins, checksums and digests were written by _tools/scripts/tools/bump-tools.mjs. The
+          scheduled run holds its bumps until one pin has been behind upstream for 14 days and then moves them all here;
+          a run started by hand takes them at once. The image build in CI is what proves a checksum, so let CI decide.
+          To stop a tool from being proposed again, give it a \`hold\` in _tools/scripts/tools/tool-pins.mjs."
 
           if [ -z "${BUMP_TOKEN:-}" ]; then
             body="$body

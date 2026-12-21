@@ -137,7 +137,8 @@ is a default, though, and a model chosen for the turn wins.
 - Each job's models are set on Agent ▸ **Jobs**, on the **model ladder**: **rungs**, each a named, ordered list of
   models (`modelSetups`) that any number of jobs share. **Low**, **Medium** and **High** are always there, worked out
   from the connected accounts until someone edits one. Until a job is placed, it runs on its suggested rung. Once
-  placed, the assignments (`roleSetups`, keyed by job) stay as written. An entry may name the account that pays
+  placed, the assignments (`roleSetups`, keyed by job) stay as written. A job on a rung is also one its extension may
+  start unasked (an Inbox finding's fix or review, `editor.md`); under **Not assigned** it waits for a press. An entry may name the account that pays
   (`account`), or **Any account**, which picks the one with the most room. An entry whose account is spent, failing or
   gone is stepped over. The sandbox's jobs are helpers (**Commit messages**, **Conversation titles**, **Safety judge**,
   **Loop verdicts**, **Hand-off summaries**, **Spoken replies**, **Left-open work**, **New chat routing**, **Subagent

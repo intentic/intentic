@@ -3,6 +3,7 @@ import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
 import type { CiFailedStep, CiFailure, CiRepairHandOver, PipelineRun } from "@intentic/sandbox-contract/schemas/ci";
 import { SETTLES, waitFor } from "@intentic/testing/bun";
 import manifestFile from "../../intentic-extension.json";
+import { resetBranchFixer } from "./branch-fixer/branch-fixer.js";
 import { resetMainFixer } from "./main-fixer.js";
 import { opt } from "./opt.js";
 import { repairStore } from "./repair-store.js";
@@ -10,7 +11,8 @@ import { activateServer, MAIN_FAILURES_TOOL } from "./server.js";
 
 /* The backend as the daemon runs it, on the real extension api against a fake daemon that judges every call by this
    manifest's reach: CI heard on its event stream, its fix agent started and told through POST /agent, main lines claimed
-   as the owner's switch says, and what the daemon kept of main's repair taken over at the update. */
+   as the owner's switch says, what the daemon kept of main's repair taken over at the update, and (2026-12-21) a failing
+   branch that is no main line given its fix agent without a press. */
 
 // SAFETY: the manifest as this extension ships it, which compliance.test.ts holds to the daemon's own schema; JSON reads its
 // lists' literals as strings.
@@ -48,6 +50,11 @@ interface Daemon {
     handedOver: Omit<CiRepairHandOver, "autoRepair"> | undefined;
     // What POST /ci/runs/failed-steps answers; absent, one job that failed in a test step of its own.
     failedSteps?: readonly CiFailedStep[];
+    // The runs the board shows (GET /ci/runs); absent, none.
+    runs?: readonly PipelineRun[];
+    // The setup the `pipeline-fix` job is on, as GET /settings/model-roles serves it; absent is "Not assigned", where
+    // nothing starts a branch's fix agent unasked.
+    jobOn?: string;
 }
 
 const json = (body: unknown, status = 200): Response => Response.json(body, { status });
@@ -67,6 +74,24 @@ const daemonOf = (state: Daemon) => async (request: Request): Promise<Response |
             state.handedOver = undefined;
             return json(handed);
         }
+        case "GET /ci/runs":
+            return json({ repos: [], runs: state.runs ?? [] });
+        case "GET /settings/model-roles":
+            return json({
+                roles: [
+                    {
+                        id: "pipeline-fix",
+                        label: "Pipeline fixes",
+                        blurb: "The agent started by Fix on a failed pipeline.",
+                        kind: "run",
+                        icon: "wave-pulse",
+                        setup: "high",
+                        extension: "intentic.pipelines",
+                        enabled: true,
+                        ...opt("on", state.jobOn),
+                    },
+                ],
+            });
         case "POST /ci/runs/list":
             return json({ runs: [] });
         case "POST /ci/runs/failed-steps":
@@ -104,6 +129,8 @@ const daemonOf = (state: Daemon) => async (request: Request): Promise<Response |
 
 const started = async (state: Daemon, settings: Readonly<Record<string, boolean>> = {}, stateDir?: string): Promise<FakeExtension> => {
     resetMainFixer({ handoverDelayMs: 60_000 });
+    // A burst's wait short enough for a test to see the pass it ends in.
+    resetBranchFixer({ passDelayMs: 20 });
     const fake = await fakeExtensionApi({ manifest, daemon: daemonOf(state), settings, ...opt("stateDir", stateDir) });
     await fake.activate({ activateServer });
     return fake;
@@ -197,6 +224,82 @@ test("with autoRepair off, main's failure is only reported and main lines are no
         // Switched on again: claimed again.
         fake.setSettings({ autoRepair: true });
         await waitFor(() => expect(state.claims).toEqual([false, true]), SETTLES);
+    } finally {
+        await fake.dispose();
+    }
+});
+
+// A branch that is no main line (2026-12-21): its failed run gets the board's own Fix pressed by the backend, as the
+// extension, once, while the `pipeline-fix` job is on a rung; four failed runs on bump branches had sat in the Inbox at
+// "nobody is on it" for twelve hours.
+const failedOnBranch = (runId: number): PipelineRun => ({ ...run(runId, "failed"), branch: "bump/kit", createdAt: Date.now() - 60_000 });
+// Every POST /agent the backend sent, with the caller it asserted (none: the extension itself).
+const agentCalls = (fake: FakeExtension) => fake.calls.filter(({ line }) => line === "POST /agent");
+
+test("a branch that failed while nothing was heard gets one fix agent at activation, as the extension", async () => {
+    const state = fresh();
+    state.jobOn = "high";
+    state.runs = [failedOnBranch(51)];
+    const fake = await started(state);
+    try {
+        await waitFor(() => expect(state.said).toHaveLength(1), SETTLES);
+        expect(state.said[0]).toMatchObject({ conversationId: expect.stringMatching(/^fix-web-/u), isolated: true, job: "pipeline-fix" });
+        expect(state.said[0]?.prompt).toContain("failed on branch bump/kit");
+        // Through the manifest's own reach, and with no person asserted: nobody pressed.
+        expect(agentCalls(fake)).toEqual([{ line: "POST /agent", admitted: true }]);
+        expect(fake.calls).toContainEqual({ line: "GET /settings/model-roles", admitted: true });
+        // The run heard again asks for another pass, which finds the attempt and starts nothing more.
+        fake.emit({ kind: "ci", event: { kind: "run", run: failedOnBranch(51) } });
+        await waitFor(() => expect(fake.calls.filter(({ line }) => line === "GET /settings/model-roles")).toHaveLength(2), SETTLES);
+        await Bun.sleep(50);
+        expect(state.said).toHaveLength(1);
+        // Main's own record knows nothing of it.
+        expect(await repairOf(fake)).toEqual({});
+    } finally {
+        await fake.dispose();
+    }
+});
+
+test("a run that fails on a branch is heard on the stream and gets its agent; with the job on no rung it waits for a press", async () => {
+    const waiting = fresh();
+    waiting.runs = [failedOnBranch(52)];
+    const unplaced = await started(waiting);
+    try {
+        unplaced.emit({ kind: "ci", event: { kind: "run", run: failedOnBranch(52) } });
+        // Asked where the job sits at activation and again for the run it heard, and both times left it to a press.
+        await waitFor(() => expect(unplaced.calls.filter(({ line }) => line === "GET /settings/model-roles")).toHaveLength(2), SETTLES);
+        await Bun.sleep(50);
+        expect(waiting.said).toEqual([]);
+    } finally {
+        await unplaced.dispose();
+    }
+    const state = fresh();
+    state.jobOn = "high";
+    const fake = await started(state);
+    try {
+        await waitFor(() => expect(state.claims).toEqual([true]), SETTLES);
+        state.runs = [failedOnBranch(53)];
+        fake.emit({ kind: "ci", event: { kind: "run", run: failedOnBranch(53) } });
+        await waitFor(() => expect(state.said).toHaveLength(1), SETTLES);
+        expect(agentCalls(fake)).toEqual([{ line: "POST /agent", admitted: true }]);
+    } finally {
+        await fake.dispose();
+    }
+});
+
+test("the owner's switch gates the branches too, and switching it on asks for a pass", async () => {
+    const state = fresh();
+    state.jobOn = "high";
+    state.runs = [failedOnBranch(54)];
+    const fake = await started(state, { autoRepair: false });
+    try {
+        await waitFor(() => expect(state.claims).toEqual([false]), SETTLES);
+        fake.emit({ kind: "ci", event: { kind: "run", run: failedOnBranch(54) } });
+        await Bun.sleep(80);
+        expect(state.said).toEqual([]);
+        fake.setSettings({ autoRepair: true });
+        await waitFor(() => expect(state.said).toHaveLength(1), SETTLES);
+        expect(state.said[0]).toMatchObject({ isolated: true, job: "pipeline-fix" });
     } finally {
         await fake.dispose();
     }

@@ -9,7 +9,7 @@
     // so a pin is always immutable. The first-party `sandbox` is intentionally unpinned (it tracks the moving
     // `stable` release tag the release publishes).
     pinDigests: true,
-    // cloudflared, binary and image, belongs to the daily tool bump (.github/workflows/tools.yml, which moves its tag and
+    // cloudflared, binary and image, belongs to the tool bump (.github/workflows/tools.yml, which moves its tag and
     // digest at every site _tools/scripts/tools/tool-pins.mjs lists). Two bots writing one pin open competing pull
     // requests, so Renovate leaves it alone. The same goes for anything else that table lists: Bun, the image three
     // Dockerfiles copy it from and the catalog's npm package, is one pin there.

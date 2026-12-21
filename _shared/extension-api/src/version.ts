@@ -338,4 +338,12 @@
 // (`@intentic/sandbox-contract/schemas/native-apps`), and pushes the `apps` runtime domain. Additive: `api.apps` is
 // optional, absent on an older host, and `fakeExtensionApi` models `apps(request)`. The recorded surface grows
 // `serverApi` and the manifest schema, and the wire's native-apps schemas join it.
-export const extensionApiVersion = "2.88.0";
+// 2.89.0 (2026-12-21) puts the rule for a fix job that starts without a press into the wire: the subpath
+// `@intentic/sandbox-contract/state/fixes/auto-fix` holds `jobOnLadder` (whether a job is on a rung of Sandbox ▸ Agent ▸ Jobs,
+// which is the switch), `autoFixPicks` and `autoFixRoom` (which findings get an agent now: fresh, never attempted, within
+// the bounds) and `AUTO_FIX_LIMITS`, with their types. `PipelineRunSchema` in `@intentic/sandbox-contract/schemas/ci`
+// gains optional `fork: true` for a run of a pull request from another repository, which never starts an agent by itself.
+// GET /settings/model-roles answers each job with optional `on`, the rung it is on now. Additive: an older host answers no
+// `on`, so nothing starts unasked there. The recorded surface grows `wireExports` by the subpath and re-records the CI
+// wire digest.
+export const extensionApiVersion = "2.89.0";

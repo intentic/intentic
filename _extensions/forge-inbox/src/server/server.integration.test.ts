@@ -68,6 +68,8 @@ interface Daemon {
     readonly agents: AgentSummary[];
     readonly dispatched: z.infer<typeof DispatchSchema>[];
     readonly forge: Forge;
+    // The setup the `forge-fix` job is on, as GET /settings/model-roles serves it; undefined is "Not assigned".
+    jobOn: string | undefined;
 }
 
 const daemonOf = (state: Daemon) => async (request: Request): Promise<Response | undefined> => {
@@ -100,6 +102,12 @@ const daemonOf = (state: Daemon) => async (request: Request): Promise<Response |
                 repos: [],
                 runs: [{ repo: `intentic`, host: `github`, project: `intentic/intentic`, runId: 9, workflow: `ci`, branch: `bump/70`, sha: SHA, status: `failed`, url: `https://github.com/intentic/intentic/actions/runs/9`, createdAt: 1, updatedAt: 1 }],
             });
+        case `GET /settings/model-roles`:
+            return Response.json({
+                roles: [
+                    { id: `forge-fix`, label: `Issue fixes and PR reviews`, blurb: `Fix or Review with agent.`, kind: `run`, icon: `pull-request`, setup: `high`, extension: `intentic.forge-inbox`, enabled: true, ...(state.jobOn === undefined ? {} : { on: state.jobOn }) },
+                ],
+            });
         case `GET /agents`:
             return Response.json({ agents: state.agents, rev: state.agents.length });
         case `GET /agents/archived`:
@@ -118,12 +126,19 @@ const daemonOf = (state: Daemon) => async (request: Request): Promise<Response |
     }
 };
 
-const ready = async (): Promise<{ readonly fake: FakeExtension; readonly daemon: Daemon }> => {
+const ready = async (over: Partial<Pick<Daemon, `jobOn`>> & Partial<Pick<Forge, `issues` | `pulls`>> = {}): Promise<{ readonly fake: FakeExtension; readonly daemon: Daemon }> => {
     const daemon: Daemon = {
         said: [],
         agents: [],
         dispatched: [],
-        forge: { issues: [issue(72), issue(74, { author: `someone`, association: `NONE`, labels: [`bug`] })], pulls: [pull(70, { checks: `failure` }), pull(71)], writes: [], merge: { merged: true } },
+        forge: {
+            issues: over.issues ?? [issue(72), issue(74, { author: `someone`, association: `NONE`, labels: [`bug`] })],
+            pulls: over.pulls ?? [pull(70, { checks: `failure` }), pull(71)],
+            writes: [],
+            merge: { merged: true },
+        },
+        // The job off the ladder, as in every test that is about a press: nothing starts unasked.
+        jobOn: over.jobOn,
     };
     const fake = await fakeExtensionApi({ manifest, daemon: daemonOf(daemon) });
     await fake.activate({ activateServer });
@@ -285,6 +300,52 @@ test(`what appears after the first round wakes the listener once, its brief and 
         // A third round hears nothing new.
         await world.fake.route(`/refresh`, { method: `POST` });
         expect(world.daemon.dispatched).toHaveLength(1);
+    } finally {
+        await done(world);
+    }
+});
+
+// What moved an hour ago: the three days an item stays fresh for an unasked start are on the real clock here.
+const lately = (): number => Date.now() - 60 * 60_000;
+
+test(`with the job on a rung, a round starts the agent itself on the owner's side's fresh items, once, as the extension; a stranger's waits for a press`, async () => {
+    const world = await ready({
+        jobOn: `high`,
+        issues: [issue(72, { updatedAt: lately() }), issue(74, { author: `someone`, association: `NONE`, updatedAt: lately() }), issue(60)],
+        // #81's failing run is not on the Pipelines board, so its checks are this board's; #71 is green and asks for a merge.
+        pulls: [pull(81, { checks: `failure`, updatedAt: lately() }), pull(71, { updatedAt: lately() })],
+    });
+    try {
+        await world.fake.route(`/refresh`, { method: `POST` });
+        await waitFor(() => expect(world.daemon.said).toHaveLength(2), SETTLES);
+        expect(world.daemon.said.map((turn) => turn.conversationId).toSorted()).toEqual([fixBase(`intentic:issue:72`), fixBase(`intentic:pull:81`)].toSorted());
+        // The press's own turn: isolated, under the job, the outside words fenced and the turn marked as carrying them.
+        for (const turn of world.daemon.said) {
+            expect(turn).toMatchObject({ job: `forge-fix`, isolated: true, outsideWake: `GitHub` });
+            expect(turn.prompt).toContain(`<<<evidence `);
+        }
+        // Not the stranger's #74, not #60 that last moved a week ago, not the green #71; and nothing on the forge.
+        expect(world.daemon.forge.writes).toEqual([]);
+        // The next round finds an agent on each and starts nothing more.
+        await world.fake.route(`/refresh`, { method: `POST` });
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        expect(world.daemon.said).toHaveLength(2);
+        const snapshot = await snapshotOf(world.fake);
+        expect(snapshot.items.find((item) => item.id === `intentic:issue:72`)?.agent).toMatchObject({ stance: `working` });
+        expect(snapshot.items.find((item) => item.id === `intentic:issue:74`)?.agent).toBeUndefined();
+    } finally {
+        await done(world);
+    }
+});
+
+test(`with the job on no rung nothing starts unasked, however fresh the item`, async () => {
+    const world = await ready({ issues: [issue(72, { updatedAt: lately() })], pulls: [] });
+    try {
+        await world.fake.route(`/refresh`, { method: `POST` });
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        expect(world.daemon.said).toEqual([]);
+        // The press still works.
+        expect((await press(world.fake, `intentic:issue:72`, `fix`, {}, COLLABORATOR)).status).toBe(200);
     } finally {
         await done(world);
     }

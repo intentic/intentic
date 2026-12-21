@@ -3,7 +3,7 @@ import { type ModelPin, ModelPinSchema } from "../schemas/agent.js";
 import { isEndpointProvider } from "./agent-catalog.js";
 import { compareModelIds, modelRungOf } from "./model-order.js";
 import type { ModelSource } from "./model-pins.js";
-import { coreModelRole, type ModelRole, type ModelRoleSpec, PRESET_SETUPS, type PresetSetup, ROLES_BEFORE_CONTRIBUTIONS } from "./model-roles.js";
+import { coreModelRole, type ModelRole, type ModelRoleEntry, type ModelRoleSpec, PRESET_SETUPS, type PresetSetup, ROLES_BEFORE_CONTRIBUTIONS } from "./model-roles.js";
 
 // A setup is a named, ordered list of models that any number of jobs run on: edited once, used by every job put there.
 // Every sandbox has three, Low, Medium and High, worked out from the accounts it has connected until the owner edits
@@ -56,6 +56,16 @@ export const roleSetupId = (settings: SetupSettings, role: ModelRole, suggested:
     const assigned = settings.roleSetups === undefined ? suggested : settings.roleSetups[role];
     return assigned !== undefined && (isPresetSetup(assigned) || storedSetup(settings, assigned) !== undefined) ? assigned : undefined;
 };
+
+/**
+ * The served jobs, each with the setup it runs on now (`on`), left out while it is on none. Read by the job's own
+ * suggestion, as a run resolves it, so a sandbox that never placed its jobs answers every one on its preset.
+ */
+export const withPlacements = (settings: SetupSettings, roles: readonly ModelRoleEntry[]): ModelRoleEntry[] =>
+    roles.map((role) => {
+        const on = roleSetupId(settings, role.id, role.setup);
+        return on === undefined ? role : { ...role, on };
+    });
 
 // What a setup runs on before anything is connected or resolved: a written list, or a preset still to be worked out.
 // A snapshot of this is what a turn carries, so it is judged by one setup however its accounts change mid-turn.

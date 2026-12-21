@@ -1,11 +1,13 @@
 #!/usr/bin/env node
 // Updates tool-pins.mjs sites to stable releases past their soak window, fetching derived checksums and image digests.
 // Run `node _tools/scripts/tools/bump-tools.mjs` to preview; --json formats output, --apply writes, --tool/--to select a pin.
+// Ready bumps move together once the pin behind longest has been behind 14 days (tool-batch.mjs); --now, or --to, takes them at once.
 // Unreachable tools or derived values are reported and left alone. CI on tools.yml's PR validates changes and image checksums.
 
 import { appendFileSync } from "node:fs";
 import { relockNpm } from "../engines/nix-pins.mjs";
 import { compareVersions, isNewer, publishedVersions } from "../engines/upstream.mjs";
+import { batchOf, behindSinceOf, waitingSentence } from "./tool-batch.mjs";
 import { DEFAULT_SOAK_HOURS, TOOL_PINS, readToolPin, toolPin, writeToolPin } from "./tool-pins.mjs";
 
 const args = process.argv.slice(2);
@@ -16,6 +18,8 @@ const apply = has("--apply");
 const asJson = has("--json");
 const only = value("--tool");
 const to = value("--to");
+// Take what is ready now, without waiting for the batch. A named version is a person asking, so it is taken now too.
+const takeNow = has("--now") || to !== undefined;
 
 if (to !== undefined && only === undefined) {
     console.error("--to names one version, so it needs --tool to say whose");
@@ -49,14 +53,19 @@ const chooseTarget = (tool, from, published) => {
         const named = ahead.find((entry) => entry.version === to);
         return named === undefined
             ? { verdict: { id: tool.id, status: "broken", problems: [`upstream publishes no ${tool.id} version ${to} newer than ${from}`] } }
-            : { target: named, skipped: 0 };
+            : { target: named, skipped: 0, behindSince: behindSinceOf(ahead.filter((entry) => compareVersions(entry.version, to) <= 0)) };
     }
     const sameMajor = tool.withinMajor === true ? ahead.filter((entry) => majorOf(entry.version) === majorOf(from)) : ahead;
     const soakHours = tool.soakHours ?? DEFAULT_SOAK_HOURS;
     const eligible = sameMajor.filter((entry) => now - entry.at >= soakHours * HOUR_MS);
     const target = eligible.at(-1);
     if (target !== undefined) {
-        return { target, skipped: sameMajor.filter((entry) => compareVersions(entry.version, target.version) < 0).length };
+        // Every release older than a soaked one has soaked too, so the earliest soaked release is the earliest one ahead.
+        return {
+            target,
+            skipped: sameMajor.filter((entry) => compareVersions(entry.version, target.version) < 0).length,
+            behindSince: behindSinceOf(eligible),
+        };
     }
     if (sameMajor.length === 0) {
         return { verdict: { id: tool.id, status: "waiting", from, note: `${ahead.at(-1).version} is a new major; take it with --to` } };
@@ -79,7 +88,7 @@ const verdictFor = async (tool) => {
     if (published === undefined) {
         return { id: tool.id, status: "unreachable", from: pin.version };
     }
-    const { target, skipped, verdict } = chooseTarget(tool, pin.version, published);
+    const { target, skipped, behindSince, verdict } = chooseTarget(tool, pin.version, published);
     if (verdict !== undefined) {
         return verdict;
     }
@@ -100,6 +109,7 @@ const verdictFor = async (tool) => {
         derived,
         ageHours: Math.round((now - target.at) / HOUR_MS),
         skipped,
+        behindSince,
     };
 };
 
@@ -112,11 +122,17 @@ for (const tool of tools) {
 const ready = verdicts.filter((verdict) => verdict.status === "ready");
 const broken = verdicts.filter((verdict) => verdict.status === "broken");
 
+// The ready tools move together or not at all: all of them once the batch is due or a person asked, none while it waits.
+// A bump CI refused leaves its pins behind, so its batch stays due and the next run writes it again.
+const batch = batchOf(ready, now);
+const waits = ready.length > 0 && !batch.due && !takeNow;
+const moving = waits ? [] : ready;
+
 // Nothing is written while any tool is unresolved: a checkout whose sites disagree is one the `tool-pins` check already
 // refuses, and a bump on top of it would bury that skew under a second one.
 const written = [];
 if (apply && broken.length === 0) {
-    for (const verdict of ready) {
+    for (const verdict of moving) {
         writeToolPin(toolPin(verdict.id), { version: verdict.to, ...verdict.derived });
         if (toolPin(verdict.id).nixLock !== undefined) {
             relockNpm(toolPin(verdict.id).nixLock);
@@ -154,24 +170,35 @@ const line = (verdict) => {
 };
 
 // Conventional Commits caps a subject at 100 characters; past it the title counts instead of listing.
+// A waiting batch gets a title of its own: "nothing to bump" would say upstream has nothing newer.
 const HEADER_MAX = 100;
 const titleOf = () => {
     if (ready.length === 0) {
         return "chore(tools): nothing to bump";
+    }
+    if (waits) {
+        return `chore(tools): ${ready.length} bump${ready.length === 1 ? " waits" : "s wait"} for the batch`;
     }
     const named = `chore(tools): bump ${ready.map((verdict) => `${verdict.id} to ${verdict.to}`).join(", ")}`;
     return named.length <= HEADER_MAX ? named : `chore(tools): bump ${ready.length} sandbox image tools to their newest releases`;
 };
 const title = titleOf();
 
-const body = [
-    ready.length === 0 ? "No tool moved." : `${apply ? "Bumped" : "Would bump"} ${ready.length} of ${verdicts.length} tools.`,
-    "",
-    ...verdicts.map((verdict) => `- ${line(verdict)}`),
-].join("\n");
+const headlineOf = () => {
+    if (ready.length === 0) {
+        return "No tool moved.";
+    }
+    if (waits) {
+        return `${waitingSentence(ready.length, batch, now)} --now, or running the Tools workflow by hand, skips the wait.`;
+    }
+    return `${apply ? "Bumped" : "Would bump"} ${ready.length} of ${verdicts.length} tools.`;
+};
+
+const body = [headlineOf(), "", ...verdicts.map((verdict) => `- ${line(verdict)}`)].join("\n");
 
 if (asJson) {
-    console.log(JSON.stringify({ title, verdicts, written, ok: broken.length === 0 }, undefined, 4));
+    const batched = { due: batch.due, waits, oldest: batch.oldest?.id, dueAt: batch.dueAt };
+    console.log(JSON.stringify({ title, batch: batched, verdicts, written, ok: broken.length === 0 }, undefined, 4));
 } else {
     console.log(body);
 }

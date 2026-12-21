@@ -8,7 +8,7 @@ flowchart LR
     alerts["PostHog error alerts"] -->|"/door/…/hook/&lt;token&gt;<br/>a nudge, body unread"| backend
     backend -->|"GET /snapshot"| view(["Product health board<br/>its rows in the Inbox"])
     view -->|"Fix with agent"| backend
-    backend -->|"POST /agent as the presser"| agent["Fix conversation<br/>health-&lt;id&gt;"]
+    backend -->|"POST /agent as the presser,<br/>or unasked as the extension"| agent["Fix conversation<br/>health-&lt;id&gt;"]
     backend -->|"/listeners/posthog/dispatch"| autos["Automations<br/>held to the strangers floor"]
     backend -->|"mark fixed · dismiss · snooze · claim"| posthog
     tools["agent tools: the inbox server's<br/>findings · brief → findings · finding_brief"] --> backend
@@ -58,6 +58,14 @@ the connection and leaves the others standing.
   press is `planFixAttempt` (continue an ended attempt, refuse a second one while one is in play, start over on request)
   and the stance on a row is `fixStance`, as on the Pipelines board. An automation's wake is joined by the conversation
   its dispatch opened instead (`woken` in the state).
+- **An agent starts without a press on a fresh finding** (`src/server/auto.ts`, since 2026-12-21). After each round
+  the backend presses Fix itself, as the extension, for an error, a firing alert or a failed health check a fix is owed
+  on and no agent was ever joined to. Only while the `product-health-fix` job is on a rung of the model ladder
+  (Sandbox ▸ Agent ▸ Jobs): taken off the ladder, the job waits for a press again, and there is no second switch.
+  Never an Inbox report, since starting on one claims it in PostHog and nothing writes to PostHog by itself. The rule
+  every source of findings shares (`@intentic/sandbox-contract/state/fixes/auto-fix`) bounds the rest: once per finding,
+  only what PostHog saw in the last three days, three agents at a time, twelve starts a day. What a round has just
+  handed the listener is left to the next round, so an automation woken on it is not doubled.
 - **What came from users' browsers is fenced.** An exception's message, a frame, a check's payload and even a health
   issue's title may carry somebody else's words. The brief (`src/server/brief.ts`) puts them between marks carrying a
   fresh random nonce nothing inside can know, keeps PostHog's own `remediation` outside as trusted guidance, and every
@@ -89,6 +97,7 @@ the connection and leaves the others standing.
 - [src/server/joins.ts](src/server/joins.ts): where a finding points: the SDK pin, a frame's file, a release's repository.
 - [src/server/brief.ts](src/server/brief.ts): what an agent is handed, and the fence around users' words.
 - [src/server/fix.ts](src/server/fix.ts): Fix with agent, on the contract's attempt plan.
+- [src/server/auto.ts](src/server/auto.ts): which findings get Fix pressed for them, and when.
 - [src/server/wake.ts](src/server/wake.ts): waking automations through the `posthog` listener.
 - [src/owed.ts](src/owed.ts): what a finding owes the reader, the badge's rule.
 - [src/ProductHealthView.vue](src/ProductHealthView.vue): the board, in the order its sections owe a decision.

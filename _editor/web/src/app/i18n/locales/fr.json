@@ -7690,7 +7690,8 @@
                 "aboutNotAssigned": "À propos des tâches non attribuées",
                 "notAssigned": "Tâches sans échelon, en attente d'une place.",
                 "helpersOff": "Les tâches ponctuelles restent désactivées.",
-                "sessionsOnChat": "Les sessions s'ouvrent sur le modèle de votre chat."
+                "sessionsOnChat": "Les sessions s'ouvrent sur le modèle de votre chat.",
+                "waitsForPress": "Les correctifs et les revues attendent votre clic."
             },
             "modelsLink": "Modèles",
             "image": {

@@ -48,7 +48,7 @@ flowchart LR
 | [microsoft-365](microsoft-365) | `m365` CLI for Outlook mail, calendar and OneDrive/SharePoint, with approval holds and a mail listener. |
 | [onlyoffice](onlyoffice) | Office documents in an ONLYOFFICE editor, run in the browser or as a Docker document server. |
 | [phones](phones) | Card pairing the owner's Android phone through the Intentic Device app. |
-| [pipelines](pipelines) | A board of CI runs on the workspace repositories' remotes, its breakages the Inbox's CI findings, with a backend holding main's one fix agent and the board's reads (2026-11-26, the daemon's `ci/` repair until then). |
+| [pipelines](pipelines) | A board of CI runs on the workspace repositories' remotes, its breakages the Inbox's CI findings, with a backend holding main's one fix agent, the fix agent any other failing branch gets without a press (2026-12-21) and the board's reads (2026-11-26, the daemon's `ci/` repair until then). |
 | [preview](preview) | Sandbox tabs for exposed ports and the served `public/` directory. |
 | [product-health](product-health) | The PostHog card, and a board of what PostHog finds wrong in the product (errors, firing alerts, health checks, Inbox reports), its findings the Inbox's PostHog ones, each with the press that puts an agent on it. |
 | [slack](slack) | Slack card plus a gateway heard over Socket Mode, or on a hosted sandbox at a Request URL that wakes it. |

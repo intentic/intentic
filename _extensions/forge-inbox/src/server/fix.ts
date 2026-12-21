@@ -11,10 +11,11 @@ import { fixBase } from "./snapshot.js";
    one live answer, on the contract's own plan (state/fix-attempt-plan.ts) as Product health and the Pipelines board do
    it, so a second press continues the attempt in play rather than opening a rival, and "Start over" files the last one
    away first. The turn runs as whoever pressed (`asCaller`), held to their access, in an isolated worktree, as this
-   extension's `forge-fix` job, and marked as carrying outside words: whoever can open an issue wrote part of the brief. */
+   extension's `forge-fix` job, and marked as carrying outside words: whoever can open an issue wrote part of the brief.
+   The backend presses it too, with no caller, for the items auto.ts names: that turn runs as the extension. */
 
 // The job its turns run as, this extension's own (`contributes.modelRoles`).
-const FORGE_FIX = `forge-fix`;
+export const FORGE_FIX = `forge-fix`;
 
 export type FixOutcome =
     | { readonly kind: `started`; readonly conversationId: string; readonly attempt: number }

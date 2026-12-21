@@ -7690,7 +7690,8 @@
                 "aboutNotAssigned": "Sobre las tareas sin asignar",
                 "notAssigned": "Tareas sin peldaño, a la espera de un lugar.",
                 "helpersOff": "Las tareas puntuales quedan desactivadas.",
-                "sessionsOnChat": "Las sesiones se abren con el modelo de tu chat."
+                "sessionsOnChat": "Las sesiones se abren con el modelo de tu chat.",
+                "waitsForPress": "Los arreglos y las revisiones esperan a que pulses."
             },
             "modelsLink": "Modelos",
             "image": {

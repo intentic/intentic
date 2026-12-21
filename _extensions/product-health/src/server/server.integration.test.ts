@@ -1,5 +1,6 @@
 import { type FakeExtension, fakeExtensionApi, type FakeManifest, projectedOutsideSubset } from "@intentic/extension-api/testing";
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
+import { SETTLES, waitFor } from "@intentic/testing/bun";
 import manifestFile from "../../intentic-extension.json";
 import { z } from "zod";
 import { SnapshotSchema } from "../wire.js";
@@ -72,6 +73,8 @@ const TurnSchema = z.looseObject({ conversationId: z.string().optional(), job: z
 interface Daemon {
     readonly said: { readonly conversationId?: string; readonly job?: string; readonly isolated?: boolean; readonly outsideWake?: string; readonly prompt?: string }[];
     readonly agents: AgentSummary[];
+    // The setup the `product-health-fix` job is on, as GET /settings/model-roles serves it; undefined is "Not assigned".
+    readonly jobOn: string | undefined;
 }
 
 const daemonOf = (state: Daemon, host: string) => async (request: Request): Promise<Response | undefined> => {
@@ -83,6 +86,12 @@ const daemonOf = (state: Daemon, host: string) => async (request: Request): Prom
             return Response.json({ id: `analytics`, kind: `cli`, config: { provider: `posthog`, host, apiKey: `phx_owner`, projectId: `503597` } });
         case `GET /workspace/repos`:
             return Response.json({ repos: [] });
+        case `GET /settings/model-roles`:
+            return Response.json({
+                roles: [
+                    { id: `product-health-fix`, label: `Product health fixes`, blurb: `Fix with agent.`, kind: `run`, icon: `wrench`, setup: `high`, extension: `intentic.product-health`, enabled: true, ...(state.jobOn === undefined ? {} : { on: state.jobOn }) },
+                ],
+            });
         case `GET /agents`:
             return Response.json({ agents: state.agents, rev: state.agents.length });
         case `GET /agents/archived`:
@@ -98,9 +107,10 @@ const daemonOf = (state: Daemon, host: string) => async (request: Request): Prom
     }
 };
 
-const ready = async (): Promise<{ readonly fake: FakeExtension; readonly daemon: Daemon; readonly ph: PostHog }> => {
+// `jobOn` left out is the job off the ladder, as in every test that is about a press: nothing starts unasked.
+const ready = async (jobOn?: string): Promise<{ readonly fake: FakeExtension; readonly daemon: Daemon; readonly ph: PostHog }> => {
     const ph = postHog();
-    const daemon: Daemon = { said: [], agents: [] };
+    const daemon: Daemon = { said: [], agents: [], jobOn };
     const fake = await fakeExtensionApi({ manifest, daemon: daemonOf(daemon, `http://127.0.0.1:${ph.server.port}`) });
     await fake.activate({ activateServer });
     return { fake, daemon, ph };
@@ -140,6 +150,34 @@ test(`Fix with agent starts an isolated turn as the presser, on the derived id, 
         expect(world.daemon.said).toHaveLength(1);
         const snapshot = SnapshotSchema.parse(await (await world.fake.route(`/snapshot`)).json());
         expect(snapshot.findings.find((finding) => finding.id === `analytics:health:h1`)?.agent).toMatchObject({ stance: `working` });
+    } finally {
+        await done(world);
+    }
+});
+
+test(`with the job on a rung, a round starts Fix itself on the error PostHog just saw, once, as the extension; the weeks-old check waits for a press`, async () => {
+    const world = await ready(`high`);
+    try {
+        await world.fake.route(`/refresh`, { method: `POST` });
+        await waitFor(() => expect(world.daemon.said).toHaveLength(1), SETTLES);
+        // The press's own turn, under the job; the health check PostHog raised on 2026-11-06 is not news.
+        expect(world.daemon.said).toMatchObject([{ conversationId: fixBase(`analytics:error:e1`), job: `product-health-fix`, isolated: true, outsideWake: `PostHog` }]);
+        // Nothing was written to PostHog for it, and the next round starts nothing more.
+        expect(world.ph.writes).toEqual([]);
+        await world.fake.route(`/refresh`, { method: `POST` });
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        expect(world.daemon.said).toHaveLength(1);
+    } finally {
+        await done(world);
+    }
+});
+
+test(`with the job on no rung nothing starts unasked`, async () => {
+    const world = await ready();
+    try {
+        await world.fake.route(`/refresh`, { method: `POST` });
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        expect(world.daemon.said).toEqual([]);
     } finally {
         await done(world);
     }

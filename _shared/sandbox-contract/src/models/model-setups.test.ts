@@ -14,6 +14,7 @@ import {
     setupForPins,
     setupsFromRoleLists,
     withJobsPlaced,
+    withPlacements,
 } from "./model-setups.js";
 
 // What a job runs on is read here by the daemon and the browser alike, so the rules are pinned once: where a job starts,
@@ -104,6 +105,20 @@ describe(`which setup a job runs on`, () => {
     test(`a setup of the owner's with no models is empty, never a preset`, () => {
         const settings = { modelSetups: [{ id: `setup-1`, name: `Later` }], roleSetups: { "pipeline-fix": `setup-1` } };
         expect(ladderIsEmpty(roleLadder(settings, `pipeline-fix`))).toBe(true);
+    });
+    // What an extension's backend asks before it starts its own job unasked (state/fixes/auto-fix.ts).
+    test(`the served jobs say which setup each is on now, and nothing for one on none`, () => {
+        const served = [
+            { id: `forge-fix`, label: `Issue fixes`, blurb: `Fix with agent on an issue.`, kind: `run` as const, icon: `wrench`, setup: `high` as const, enabled: true },
+            { id: `pipeline-fix`, label: `Pipeline fixes`, blurb: `Fix on a failed pipeline.`, kind: `run` as const, icon: `wrench`, setup: `high` as const, enabled: true },
+        ];
+        // Never placed: every job runs on its own suggestion.
+        expect(withPlacements({ modelSetups: [] }, served).map((role) => role.on)).toEqual([`high`, `high`]);
+        // Placed: the one left out of the saved map is on none, and one on a setup that is gone is too.
+        const placed = withPlacements({ modelSetups: [], roleSetups: { "forge-fix": `medium` } }, served);
+        expect(placed.map((role) => role.on)).toEqual([`medium`, undefined]);
+        expect(placed[1]).not.toHaveProperty(`on`);
+        expect(withPlacements({ modelSetups: [], roleSetups: { "forge-fix": `setup-9` } }, served)[0]).not.toHaveProperty(`on`);
     });
 });
 

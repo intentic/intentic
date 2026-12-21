@@ -288,6 +288,11 @@ is off; connecting an account fills the preset model lists without requiring a p
 held for extensions until 2026-11-26 stay recorded as they were (`EXTENSION_ROLES_BEFORE_CONTRIBUTIONS`,
 `ROLES_BEFORE_CONTRIBUTIONS`), for the editor against an older daemon and for the 2026-10-12 settings conversion. The automatic
 Low preset excludes models whose id explicitly says `slow`, while written pins stay as the owner set them.
+A job's rung is also the owner's switch for what starts unasked (2026-12-21). The served jobs carry `on`, the rung each
+is on now (`withPlacements`), and an extension's backend starts its own job without a press only while that says one
+(`src/state/fixes/auto-fix.ts`: `jobOnLadder`, and `autoFixPicks` for which findings and how many). A job under "Not
+assigned" waits for a press. Issues & PRs, Product health and the Pipelines board's branch failures read it; main's CI
+repair keeps its own `autoRepair` setting.
 (2026-12-14) An entry (`ModelPinSchema`) may name the `account` that pays; absent, as in every list written before, it
 runs on the account with the most room. `readyChain` drops an entry whose account is gone wherever the caller read the
 provider's accounts (`ModelSource.accounts`), and its capacity is judged on that account alone (`rungAccounts`), so a

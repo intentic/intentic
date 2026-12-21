@@ -6963,7 +6963,8 @@
                 "aboutNotAssigned": "O nieprzypisanych zadaniach",
                 "notAssigned": "Zadania bez szczebla, czekające na miejsce.",
                 "helpersOff": "Jednorazowe zadania są wyłączone.",
-                "sessionsOnChat": "Sesje otwierają się na modelu z czatu."
+                "sessionsOnChat": "Sesje otwierają się na modelu z czatu.",
+                "waitsForPress": "Naprawy i przeglądy czekają na Twoje kliknięcie."
             },
             "modelsLink": "Modele",
             "image": {

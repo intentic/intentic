@@ -9,11 +9,14 @@ You decide when the work is done: nothing sends you back, and no check holds a l
   stopped.
 - After a land only a dependency install runs, when the land moved a manifest.
 - CI checks what the owner pushes. When main's CI fails, one fix agent (the `ci-fix-<repo>-<run>` conversation) owns it
-  until main passes, while the Pipelines extension's **Repair main's CI** is on: it gets every failure, with no turn
+  until main passes, while the Pipelines extension's **Repair failing CI** is on: it gets every failure, with no turn
   limit, and with **Push main's fixes** on (the default) pushes its fixes to main itself. The Inbox lists the failure
   and its CI row opens the run in Pipelines with that agent. A job the CI runners failed rather than the code (a runner
   that lost its connection, no runner taking the job, a full disk) starts no agent: its failed jobs are re-run once
   and the owner is told which runner did what. A job past its time limit with no step failing is re-run once too.
+- A failed run on any other branch gets one fix agent by itself, once, while that setting is on and the **Pipeline
+  fixes** job is on a rung (Sandbox ▸ Agent ▸ Jobs): never a fork's pull request, and its fix waits on its branch for
+  review. With the job under Not assigned, the failure waits in the Inbox for a press.
 
 So run the checks you judge worth running, scoped to what you changed: its test files and a typecheck of what you
 changed (`lsp diag --changed`), never the whole repository (`pnpm test`, `pnpm typecheck`, `pnpm verify`, an

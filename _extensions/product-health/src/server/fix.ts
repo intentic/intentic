@@ -11,10 +11,11 @@ import { fixBase } from "./snapshot.js";
    contract's own plan (state/fix-attempt-plan.ts), so a second press continues the attempt in play rather than opening
    a rival, and "Start over" files the last one away first. The turn runs as whoever pressed (`asCaller`), held to their
    access, in an isolated worktree, as this extension's `product-health-fix` job, and marked as carrying outside words:
-   part of every brief came from users' browsers. */
+   part of every brief came from users' browsers. The backend presses it too, with no caller, for the findings auto.ts
+   names: that turn runs as the extension. */
 
 // The job its turns run as, this extension's own (`contributes.modelRoles`).
-const PRODUCT_HEALTH_FIX = `product-health-fix`;
+export const PRODUCT_HEALTH_FIX = `product-health-fix`;
 
 export type FixOutcome =
     | { readonly kind: `started`; readonly conversationId: string; readonly attempt: number }

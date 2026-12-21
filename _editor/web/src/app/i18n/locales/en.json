@@ -7690,7 +7690,8 @@
                 "aboutNotAssigned": "About jobs not assigned",
                 "notAssigned": "Jobs on no rung, waiting to be placed.",
                 "helpersOff": "One-shot jobs stay off.",
-                "sessionsOnChat": "Sessions open on your chat's model."
+                "sessionsOnChat": "Sessions open on your chat's model.",
+                "waitsForPress": "Fixes and reviews wait for your press."
             },
             "modelsLink": "Models",
             "image": {

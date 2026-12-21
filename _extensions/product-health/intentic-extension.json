@@ -18,7 +18,8 @@
             "POST /agent/stop",
             "GET /agents",
             "GET /agents/archived",
-            "POST /agents/archive"
+            "POST /agents/archive",
+            "GET /settings/model-roles"
         ],
         "events": ["run"]
     },
@@ -149,7 +150,7 @@
             {
                 "id": "product-health-fix",
                 "label": "Product health fixes",
-                "explanation": "The agent started by Fix with agent on something PostHog found: an error, a firing alert, a setup problem, an Inbox report.",
+                "explanation": "The agent started by Fix with agent on something PostHog found: an error, a firing alert, a setup problem, an Inbox report. While this job is on a rung, the sandbox starts it by itself, once, on a fresh error, firing alert or failed health check nobody is on.",
                 "icon": "wrench",
                 "setup": "high"
             }

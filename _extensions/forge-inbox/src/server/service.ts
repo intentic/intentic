@@ -3,6 +3,7 @@ import { errorMessage } from "@intentic/base/errors";
 import type { ExtensionCaller, ExtensionHealth } from "@intentic/extension-api";
 import type { CiFeedEvent } from "@intentic/sandbox-contract/schemas/ci";
 import type { Detail, FixRequest, Item, Snapshot } from "../wire.js";
+import { createAutoFixer } from "./auto.js";
 import type { ForgeDaemon, ForgeItem, ItemRef } from "./daemon.js";
 import { type FixOutcome, startItemAgent } from "./fix.js";
 import type { Git } from "./fixed-by.js";
@@ -15,8 +16,9 @@ import { wakeOn } from "./wake.js";
 /* THE BACKEND'S ONE SERVICE, which the view's routes and the agent's tools call: the rounds of reading the forges, the
    snapshot, an item read whole, and the presses. A round runs every five minutes, and within a minute of a nudge: the
    forge's own webhook (the core hears it and says an issue or pull request moved, on the CI feed), a run finishing on a
-   pull request's head, a press here. Every write on the forge is a person's press, held to a maintainer by the routes;
-   nothing here writes on its own. */
+   pull request's head, a press here. After a round the agent press is pressed for the items that ask for it and nobody
+   was ever on (auto.ts), while the owner keeps this extension's job on the model ladder. Every write on the forge is a
+   person's press, held to a maintainer by the routes; nothing here writes on its own. */
 
 const EVERY_MS = 5 * 60_000;
 const FIRST_MS = 5_000;
@@ -171,6 +173,34 @@ const writesOf = (deps: ServiceDeps, reread: (repo: string) => Promise<void>, nu
     };
 };
 
+// The agent press with nobody pressing (auto.ts): the plain press, as the extension. One pass at a time, off the
+// round's own clock, so a person's Refresh never waits on an agent starting.
+// `fresh`: what a round just turned up, left to the listener first. An automation woken on it is joined to the item by
+// the next round, which then starts nothing; with none listening, the next round starts its agent.
+const unaskedPresses = (deps: ServiceDeps, snapshot: Service[`snapshot`], fix: Service[`fix`]): ((fresh: ReadonlySet<string>) => void) => {
+    const auto = createAutoFixer({
+        jobs: deps.daemon.jobs,
+        items: async () => (await snapshot()).items,
+        roster: deps.daemon.roster,
+        archivedIds: deps.daemon.archivedIds,
+        fix: (item) => fix(item, {}, undefined),
+        now: deps.now,
+        log: deps.log,
+    });
+    let passing: Promise<void> | undefined;
+    return (fresh) => {
+        passing ??= auto
+            .pass(fresh)
+            .then(
+                () => undefined,
+                (error: Error) => deps.log(`a pass of starting agents without a press failed: ${errorMessage(error)}`),
+            )
+            .finally(() => {
+                passing = undefined;
+            });
+    };
+};
+
 export const createService = (deps: ServiceDeps): Service => {
     let lastRound: RoundOutcome | undefined;
     let periodic: Periodic | undefined;
@@ -179,6 +209,23 @@ export const createService = (deps: ServiceDeps): Service => {
     let heads = new Set<string>();
 
     const login = async (repo: string): Promise<string | undefined> => (await deps.state.read()).repos[repo]?.login;
+
+    const snapshot = async (): Promise<Snapshot> =>
+        snapshotOf(
+            await deps.state.read(),
+            await deps.daemon.roster(),
+            (await deps.daemon.repos()).map((repo) => repo.repo),
+        );
+
+    const fix = async (item: Item, request: FixRequest, caller: ExtensionCaller | undefined): Promise<FixOutcome> => {
+        const detail = await readWhole(item).catch((error: Error) => {
+            deps.log(`could not read ${item.id} whole, so its agent starts from its title alone: ${errorMessage(error)}`);
+            return undefined;
+        });
+        return startItemAgent(deps.daemon, item, request, { login: await login(item.repo), now: deps.now(), caller, detail });
+    };
+
+    const pressUnasked = unaskedPresses(deps, snapshot, fix);
 
     const round = async (only?: string): Promise<void> => {
         const outcome = await runRound(deps, only);
@@ -194,6 +241,9 @@ export const createService = (deps: ServiceDeps): Service => {
         const wake = { daemon: deps.daemon, state: deps.state, log: deps.log, now: deps.now, login: (repo: string) => state.repos[repo]?.login };
         for (const [item, transition] of outcome.transitions) {
             void wakeOn(wake, item, transition);
+        }
+        if (only === undefined) {
+            pressUnasked(new Set(outcome.transitions.map(([item]) => item.id)));
         }
     };
 
@@ -215,12 +265,7 @@ export const createService = (deps: ServiceDeps): Service => {
     };
 
     return {
-        snapshot: async () =>
-            snapshotOf(
-                await deps.state.read(),
-                await deps.daemon.roster(),
-                (await deps.daemon.repos()).map((repo) => repo.repo),
-            ),
+        snapshot,
         item: async (id) => itemIn(await deps.state.read(), await deps.daemon.roster(), id),
         whole: readWhole,
         detail: async (item) => detailOf(await readWhole(item), await login(item.repo)),
@@ -232,13 +277,7 @@ export const createService = (deps: ServiceDeps): Service => {
                 nudge();
             }
         },
-        fix: async (item, request, caller) => {
-            const detail = await readWhole(item).catch((error: Error) => {
-                deps.log(`could not read ${item.id} whole, so its agent starts from its title alone: ${errorMessage(error)}`);
-                return undefined;
-            });
-            return startItemAgent(deps.daemon, item, request, { login: await login(item.repo), now: deps.now(), caller, detail });
-        },
+        fix,
         ...writesOf(deps, round, nudge),
         start: () => {
             periodic ??= startPeriodic({

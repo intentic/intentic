@@ -10,7 +10,7 @@ flowchart LR
     daemon --> forge
     backend -->|"GET /snapshot"| view(["Issues & PRs board<br/>its rows in the Inbox"])
     view -->|"Fix · Review with agent"| backend
-    backend -->|"POST /agent as the presser,<br/>isolated worktree"| agent["forge-&lt;digest&gt;<br/>conversation"]
+    backend -->|"POST /agent as the presser,<br/>or unasked as the extension"| agent["forge-&lt;digest&gt;<br/>conversation"]
     view -->|"Comment · Close · Reopen · Merge"| backend
     backend -->|"/listeners/forge/dispatch"| autos["Automations<br/>held to the strangers floor"]
     tools["agent tools: the inbox server's<br/>findings · brief → items · item_brief"] --> backend
@@ -74,6 +74,17 @@ repository again soon".
   worktree, under the `forge-fix` model role. Fix on an issue is told where the repository is in the workspace and to
   end its final message with `Fixes #N`, so the owner's commit closes the issue when it is pushed. Review on a pull
   request reads the diff and reports to the owner; it never posts on the forge.
+- **An agent starts without a press on the owner's side's fresh items** (`src/server/auto.ts`, since 2026-12-21).
+  After each round the backend presses Fix or Review itself, as the extension, for an item the press is the next move
+  on and no agent was ever joined to. Only while the `forge-fix` job is on a rung of the model ladder (Sandbox ▸
+  Agent ▸ Jobs): taken off the ladder, the job waits for a press again, and there is no second switch. Only for an
+  item whose author can already write to the repository: the connected account's own, or one GitHub marks `OWNER`,
+  `MEMBER` or `COLLABORATOR`. A stranger writes part of the brief and could spend the owner's allowance from outside,
+  so their item waits for a person, or for an automation, which the strangers floor holds. The rule every source of
+  findings shares (`@intentic/sandbox-contract/state/fixes/auto-fix`) bounds the rest: once per item, only what moved in the
+  last three days, three agents at a time, twelve starts a day. What a round has just handed the listener is left to
+  the next round, so an automation woken on it is not doubled. Until then a bump pull request whose checks failed sat
+  at "Review with agent" for five hours.
 - **Everything somebody else wrote is fenced.** The title, the description, comments and even branch names may carry
   a stranger's words. The brief (`src/server/brief.ts`) keeps the connected account's own words outside and puts the
   rest between marks carrying a fresh random nonce (`@intentic/base/evidence-fence`, shared with Product health), and
@@ -95,6 +106,7 @@ repository again soon".
 - [src/server/round.ts](src/server/round.ts): one round over the mapped repositories, and what it keeps when a read fails.
 - [src/server/lanes.ts](src/server/lanes.ts): what an item asks of somebody, read off the forge.
 - [src/server/brief.ts](src/server/brief.ts): what an agent is handed, and the fence around other people's words.
+- [src/server/auto.ts](src/server/auto.ts): which items get the agent press pressed for them, and when.
 - [src/server/wake.ts](src/server/wake.ts): waking automations through the `forge` listener.
 - [src/owed.ts](src/owed.ts): what an item owes the reader, the badge's rule.
 - [src/inboxSource.ts](src/inboxSource.ts): the items as the Inbox's findings.

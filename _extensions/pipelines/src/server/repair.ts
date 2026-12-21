@@ -18,7 +18,8 @@ export interface Repair {
     readonly logger: Logger;
     // A row in the sandbox's activity feed (`ci.repair_started`, …), which the SDLC scoreboard counts.
     readonly activity: (row: ActivityRow) => Promise<void>;
-    // The extension's own `autoRepair` setting: off, main's failure is only reported.
+    // The extension's own `autoRepair` setting: off, a failure is only reported, main's and (branch-fixer.ts) any other
+    // branch's.
     readonly autoRepair: () => Promise<boolean>;
     // The extension's own `pushFixes` setting: on, main's fix agent pushes its fixes to the main line itself; off, they
     // wait on its branch for the owner to land, commit and push.

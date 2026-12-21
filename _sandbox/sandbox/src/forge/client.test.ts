@@ -63,6 +63,28 @@ test("waiting for a runner is queued, not running", () => {
     expect(gitlabStatus("some_new_phase")).toBe("running");
 });
 
+// A fork's pull request runs a stranger's commit: nothing starts an agent on it unasked (the pipelines extension).
+test("a run whose commit is in another repository is a fork's, and one in the project's own is not", () => {
+    const of = (head_repository?: { readonly full_name?: string } | null) =>
+        githubRun(githubProject, {
+            id: 5,
+            head_branch: "patch-1",
+            head_sha: "abc1234def",
+            status: "completed",
+            conclusion: "failure",
+            html_url: "u",
+            created_at: "2026-07-29T10:00:00Z",
+            updated_at: "2026-07-29T10:01:00Z",
+            ...(head_repository === undefined ? {} : { head_repository }),
+        });
+    expect(of({ full_name: "stranger/web" }).fork).toBe(true);
+    // A fork deleted since is still a fork's commit.
+    expect(of(null).fork).toBe(true);
+    expect(of({ full_name: githubProject.project.toUpperCase() })).not.toHaveProperty("fork");
+    // A delivery that names no head repository says nothing either way.
+    expect(of()).not.toHaveProperty("fork");
+});
+
 test("a queued run carries no duration: the span since it was queued is a wait, not work", () => {
     const run = githubRun(githubProject, {
         id: 9,

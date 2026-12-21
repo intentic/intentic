@@ -7690,7 +7690,8 @@
                 "aboutNotAssigned": "Über nicht zugewiesene Aufgaben",
                 "notAssigned": "Aufgaben ohne Stufe, die auf einen Platz warten.",
                 "helpersOff": "Einmalige Aufgaben bleiben aus.",
-                "sessionsOnChat": "Sessions öffnen auf dem Modell Ihres Chats."
+                "sessionsOnChat": "Sessions öffnen auf dem Modell Ihres Chats.",
+                "waitsForPress": "Fixes und Reviews warten auf Ihren Klick."
             },
             "modelsLink": "Modelle",
             "image": {

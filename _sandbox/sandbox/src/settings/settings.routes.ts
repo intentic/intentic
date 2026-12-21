@@ -1,4 +1,5 @@
 import { settingsContract } from "@intentic/sandbox-contract/contracts/settings.contract";
+import { withPlacements } from "@intentic/sandbox-contract/models/model-setups";
 import { servedModelRoles } from "../agent/models/declared-roles.js";
 import { settingsDiff } from "../audit/settings-diff.js";
 import { noteAudit } from "../audit/audit-http.js";
@@ -58,8 +59,8 @@ export const createSettingsRoutes = (services: Services) => {
         // What the action rules can be written for: the enabled extensions' own declarations (capabilities/broker/outward-actions.ts).
         outwardActions: i.outwardActions.handler(async () => ({ actions: [...(await services.outwardActions()).offered] })),
         // The jobs a setup can be chosen for: the sandbox's own, each installed extension's, and each automation's that starts
-        // a new agent (agent/models/declared-roles.ts).
-        modelRoles: i.modelRoles.handler(async () => ({ roles: await servedModelRoles(services) })),
+        // a new agent (agent/models/declared-roles.ts), each with the setup the owner's placements put it on now.
+        modelRoles: i.modelRoles.handler(async () => ({ roles: withPlacements(await services.sandboxSettings.get(), await servedModelRoles(services)) })),
         set: i.set.handler(async ({ input }) => {
             // A save that would undo what the sandbox's organisation pinned is refused with the items named, rather than
             // stored pinned and leaving the page showing a value that did not stick (compliance/org-pins.ts).

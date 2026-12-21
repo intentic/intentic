@@ -150,6 +150,8 @@ const harness = async (autoRepair = true, line: Partial<CiMainLine> = {}) => {
         roster: async () => [...agents.values()].filter((card) => card.archivedAt === undefined),
         archivedIds: async () => [...agents.values()].filter((card) => card.archivedAt !== undefined).map(({ id }) => id),
         latestTurn: async () => [],
+        // The failing branches' fixer asks where the job sits (branch-fixer.ts); main's own repair never does.
+        jobs: async () => [],
         say: async (turn) => {
             const id = turn.conversationId ?? "";
             if (turn.isolated !== true && refuseWords.has(id)) {

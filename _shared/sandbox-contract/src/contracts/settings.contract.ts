@@ -114,7 +114,7 @@ export const settingsContract = {
             path: "/settings/model-roles",
             summary: "The jobs a model setup can be chosen for",
             description:
-                "Every job this sandbox picks a model for: its own (commit messages, the safety judge, loop iterations), then each installed extension's (`contributes.modelRoles`: pipeline fixes, maintenance chores), with whether that extension is switched on. A switched-off extension's job stays listed so the owner's choice for it is kept, and is not shown.",
+                "Every job this sandbox picks a model for: its own (commit messages, the safety judge, loop iterations), then each installed extension's (`contributes.modelRoles`: pipeline fixes, maintenance chores), with whether that extension is switched on and the setup the job is on now (`on`; absent for a job on none). A switched-off extension's job stays listed so the owner's choice for it is kept, and is not shown.",
         })
         .output(ModelRolesSchema),
     // Read off the repositories themselves, not out of the settings file: the declaration is a tracked file in each

@@ -201,7 +201,7 @@ either side of that time. `node --test _tools/scripts/ledger/ledger.test.mjs` ru
 | [desktop/](desktop) | desktop installer builds and install/update checks, `try-onboarding.mjs` |
 | [ci/](ci) | git hooks, runner setup, provider CLI installs, CI failure audit, SDLC scoreboard |
 | [engines/](engines) | agent engine version pins, the release builds' recorded hashes, and the bumper behind `engines.yml` |
-| [tools/](tools) | the sandbox image's pinned tools, every place each is written, and the bumper behind `tools.yml` |
+| [tools/](tools) | the sandbox image's pinned tools, every place each is written, the bumper behind `tools.yml`, and when its bumps go as one batch |
 | [ledger/](ledger) | the harness ledger: what each automatic check, hook and note costs an agent and what it buys, from the sandbox's own records |
 | [lib/](lib) | shared shell and JS helpers: repo root, git, GitHub, registry retries, the publish set, gate steps, a docker config without the credential helpers docker cannot run (`docker-config.sh`) |
 | [fonts.mjs](fonts.mjs) | downloads the served webfonts and writes their `@font-face` rules |

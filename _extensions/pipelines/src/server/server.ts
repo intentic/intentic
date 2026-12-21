@@ -4,6 +4,7 @@ import type { Disposable, ExtensionServerApi, ServerActivation, ToolDefinition }
 import type { CiFeedEvent, PipelineRun } from "@intentic/sandbox-contract/schemas/ci";
 import { z } from "zod";
 import { boardRoute } from "./board.js";
+import { type BranchFixer, branchFixer } from "./branch-fixer/branch-fixer.js";
 import { daemonOf } from "./daemon.js";
 import { deviceReturned, presenceWatch } from "./owner-steps/device-return.js";
 import { ciLogsRoot } from "./job-logs.js";
@@ -20,7 +21,8 @@ import { repairStore } from "./repair-store.js";
    daemon once (POST /ci/repair/hand-over); claims main lines' failures while the owner's `autoRepair` is on, so no `ci`
    automation listening on every branch starts a second agent on main (POST /ci/main-lines/claim); holds work while a
    run's failures wait to be handed over; serves the board's routes under its namespace; and answers `agents ci` with its
-   `main_failures` tool, which the turn's shell reaches through the daemon's tools door. CI ingestion (the webhook, the
+   `main_failures` tool, which the turn's shell reaches through the daemon's tools door. (2026-12-21) It also puts a fix
+   agent on a failing branch that is no main line, without a press (branch-fixer.ts). CI ingestion (the webhook, the
    poller, the forge clients, the feed) stays the daemon's. */
 
 // Runs the feed told of, kept for what a job's own frame does not say of its run; the newest this many.
@@ -107,8 +109,9 @@ const runMemory = () => {
 // (whether a run fixed or broke a streak is read against what the run before it left), a gap caught up from the forge;
 // its fix agents' runs ending; (2026-12-09) the owner's computers coming and going, each one back for long enough handed
 // to the fix agent whose owner step waited on it (device-return.ts); and the owner's switch, which claims main lines or
-// lets them go.
-const listen = (api: ExtensionServerApi, repair: Repair, memory: ReturnType<typeof runMemory>, switched: () => void): Disposable[] => {
+// lets them go. The failing branches' fixer (branch-fixer.ts) hears the same: a run that finished on a branch that is no
+// main line, a gap, one of this extension's fix conversations settling and the switch each ask it for a pass.
+const listen = (api: ExtensionServerApi, repair: Repair, memory: ReturnType<typeof runMemory>, branches: BranchFixer, switched: () => void): Disposable[] => {
     const inOrder = keyedLock<string>();
     const { logger } = repair;
     const presence = presenceWatch((device) => {
@@ -120,6 +123,7 @@ const listen = (api: ExtensionServerApi, repair: Repair, memory: ReturnType<type
         api.events.onCi((events) => {
             if (events.length === 0) {
                 inBackground(logger, "ci repair: catching up after a gap failed", () => resumeMainFixer(repair));
+                branches.nudge();
                 return;
             }
             for (const event of events) {
@@ -134,11 +138,13 @@ const listen = (api: ExtensionServerApi, repair: Repair, memory: ReturnType<type
                         }),
                     { repo: repoOf(event) },
                 );
+                inBackground(logger, "ci branch fix: what CI said could not be read", () => branches.heard(event), { repo: repoOf(event) });
             }
         }),
         api.events.onRunSettled((settled) => {
             inBackground(logger, "ci repair: a settled turn could not be read", () => fixerSettled(repair, settled));
             inBackground(logger, "ci fix: a settled turn's owner step could not be kept", () => ownerStepSettled(repair, settled));
+            branches.settled(settled.conversationId);
         }),
         api.settings.onDidChange((keys) => {
             if (keys.length === 0 || keys.includes(AUTO_REPAIR)) {
@@ -173,9 +179,11 @@ export const activateServer = (api: ExtensionServerApi): ServerActivation => {
         await daemon.claimMainLines(on);
         logger.info({ claimed: on }, "ci repair: main lines' failures claimed as repairs are");
     };
-    const listening = listen(api, repair, memory, () => {
+    const branches = branchFixer(repair);
+    const listening = listen(api, repair, memory, branches, () => {
         repairing = repairsOn(api);
         inBackground(logger, "ci repair: the claim on main lines could not be changed", claim);
+        branches.nudge();
     });
     api.routes.mount((request) => boardRoute(repair, request, api.caller(request)));
     api.tools.serve(() => toolsOf(repair));
@@ -191,12 +199,17 @@ export const activateServer = (api: ExtensionServerApi): ServerActivation => {
             trouble = `main's repair could not get going: ${errorMessage(error)}`;
             logger.warn({ err: errorMessage(error) }, "ci repair: the backend could not take over or catch up");
         }
+        // Then the branches that failed while nothing was heard.
+        inBackground(logger, "ci branch fix: the pass at activation failed", async () => {
+            await branches.pass();
+        });
     })();
     return {
         deactivate: () => {
             for (const each of listening) {
                 each.dispose();
             }
+            branches.dispose();
             resetMainFixer();
         },
         health: () => (trouble === undefined ? { state: "ok" } : { state: "degraded", detail: trouble }),

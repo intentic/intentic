@@ -33,7 +33,7 @@ test("lists the sandbox's own jobs first, then the pipeline fixes Pipelines decl
     expect(roles.at(-1)).toEqual({
         id: "pipeline-fix",
         label: "Pipeline fixes",
-        blurb: "The agent started by Fix on a failed pipeline.",
+        blurb: "The agent started by Fix on a failed pipeline, and the one the sandbox puts on main's failing CI. While this job is on a rung, the sandbox also starts it by itself, once, on a failed run of any other branch, never on a fork's pull request.",
         kind: "run",
         icon: "wave-pulse",
         setup: "high",

@@ -65,6 +65,9 @@ export const EXTENSION_WIRE = [
     "@intentic/sandbox-contract/session-names",
     "@intentic/sandbox-contract/state/fix-attempt-plan",
     "@intentic/sandbox-contract/state/fix-stance",
+    // (2026-12-21, 2.89.0) When a source starts its own fix job without a press (`jobOnLadder`, `autoFixPicks`,
+    // `AUTO_FIX_LIMITS`), so the forge inbox, product health and pipelines share one rule and one set of bounds.
+    "@intentic/sandbox-contract/state/fixes/auto-fix",
     "@intentic/sandbox-contract/time",
     "@intentic/sandbox-contract/workspace-state",
 ] as const;

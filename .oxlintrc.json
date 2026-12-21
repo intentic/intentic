@@ -582,6 +582,7 @@
                                     "!@intentic/sandbox-contract/session-names",
                                     "!@intentic/sandbox-contract/state/fix-attempt-plan",
                                     "!@intentic/sandbox-contract/state/fix-stance",
+                                    "!@intentic/sandbox-contract/state/fixes/auto-fix",
                                     "!@intentic/sandbox-contract/time",
                                     "!@intentic/sandbox-contract/workspace-state"
                                 ],
@@ -683,6 +684,7 @@
                                     "!@intentic/sandbox-contract/session-names",
                                     "!@intentic/sandbox-contract/state/fix-attempt-plan",
                                     "!@intentic/sandbox-contract/state/fix-stance",
+                                    "!@intentic/sandbox-contract/state/fixes/auto-fix",
                                     "!@intentic/sandbox-contract/time",
                                     "!@intentic/sandbox-contract/workspace-state",
                                     "!@intentic/testing",

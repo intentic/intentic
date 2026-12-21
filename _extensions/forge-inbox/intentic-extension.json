@@ -23,7 +23,8 @@
             "POST /agent/stop",
             "GET /agents",
             "GET /agents/archived",
-            "POST /agents/archive"
+            "POST /agents/archive",
+            "GET /settings/model-roles"
         ],
         "events": ["ci"]
     },
@@ -41,7 +42,7 @@
             {
                 "id": "forge-fix",
                 "label": "Issue fixes and PR reviews",
-                "explanation": "The agent started by Fix with agent on an issue, or Review with agent on a pull request, from Issues & PRs.",
+                "explanation": "The agent started by Fix with agent on an issue, or Review with agent on a pull request, from Issues & PRs. While this job is on a rung, the sandbox starts it by itself, once, on a fresh issue or pull request whose author can already write to the repository.",
                 "icon": "pull-request",
                 "setup": "high"
             }

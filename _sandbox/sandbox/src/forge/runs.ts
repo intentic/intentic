@@ -51,7 +51,20 @@ export interface GithubRun {
     readonly event?: string;
     // The workflow's name, which its jobs' webhooks name too (`workflow_name`).
     readonly name?: string;
+    // The repository the commit is in: another one than the project's is a fork's pull request, and null is a fork
+    // deleted since.
+    readonly head_repository?: { readonly full_name?: string } | null;
 }
+
+// Whether a run's commit came from another repository than the project's own (a fork's pull request). A head
+// repository GitHub no longer names is one that was deleted, which only a fork is; a run that names none says nothing.
+const fromFork = (project: Pick<ForgeProject, "project">, run: GithubRun): boolean => {
+    if (run.head_repository === undefined) {
+        return false;
+    }
+    const head = run.head_repository?.full_name;
+    return head === undefined || head.toLowerCase() !== project.project.toLowerCase();
+};
 
 // One workflow_run object -> the normalized run; shared by the list call and the webhook receiver (same object under
 // `workflow_run`).
@@ -70,6 +83,7 @@ export const githubRun = (project: Pick<ForgeProject, "repo" | "project">, run: 
         ...(run.event !== undefined && run.event !== "" ? { trigger: run.event } : {}),
         ...(run.name !== undefined && run.name !== "" ? { workflow: run.name } : {}),
         branch: run.head_branch ?? "",
+        ...(fromFork(project, run) ? { fork: true } : {}),
         sha: run.head_sha,
         status,
         url: run.html_url,

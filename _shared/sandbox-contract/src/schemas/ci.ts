@@ -50,6 +50,13 @@ export const PipelineRunSchema = z.object({
     // gitlab, where a commit's pipeline is the project's one.
     workflow: z.string().optional().describe("Which workflow it is a run of, where a push starts several. Absent where a commit has one pipeline."),
     branch: z.string().describe("Which branch."),
+    // (2026-12-21) GitHub's `head_repository` against the project's own: a pull request from a fork runs the fork's
+    // commit, so its code and what its logs print are a stranger's. Nothing starts an agent on such a run unasked
+    // (the pipelines extension's branch-fixer.ts); a person's Fix press is theirs to judge.
+    fork: z
+        .boolean()
+        .optional()
+        .describe("True when the commit came from another repository: a pull request from a fork. Absent means it is the project's own commit, or the forge did not say."),
     sha: z.string().describe("Which commit."),
     status: PipelineStatusSchema.describe(
         "How it is going. Queued means the forge has accepted it and nothing is executing it yet, which is a different thing to wait on than a run actually in progress.",
