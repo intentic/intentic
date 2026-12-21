@@ -246,6 +246,7 @@ const sent = (): void => {
                                             :can-resend="canReply"
                                             :topic="topics.get(entry.message.thread)"
                                             :newest="entry.key === newestGivable"
+                                            :trusted="canReply"
                                             :class="entry.opens ? `mt-3` : `mt-0.5`"
                                             @resent="sent"
                                         />

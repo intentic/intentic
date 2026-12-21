@@ -35,6 +35,53 @@ const envelopeId = (at: number): string => {
     return `${time.slice(0, 8)}-${time.slice(8, 12)}-7${random.slice(0, 3)}-${`89ab`[Number.parseInt(random[3] ?? `0`, 16) % 4]}${random.slice(4, 7)}-${random.slice(7, 19)}`;
 };
 
+// The page the research sandbox sent with its figures: churn week by week, a tier at a time, in the theme of whoever
+// opens it. Drawn in the conversation once the reader opens it (the editor's MessagePage), sealed like any page there.
+const CHURN_DASHBOARD = `<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Churn by week</title>
+<style>
+  body { font: 13px/1.5 var(--font-sans); color: var(--foreground); }
+  h1 { margin: 0 0 2px; font-size: 15px; }
+  p { margin: 0 0 12px; color: var(--muted-foreground); }
+  .tiers { display: flex; gap: 4px; margin-bottom: 14px; }
+  .tiers button { padding: 4px 12px; border: 1px solid var(--border); border-radius: 999px; background: var(--card); color: var(--foreground); font: inherit; cursor: pointer; }
+  .tiers button[aria-pressed="true"] { border-color: var(--primary); background: var(--primary); color: var(--primary-foreground); }
+  .weeks { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; align-items: end; height: 120px; }
+  .week { display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 4px; height: 100%; }
+  .bar { width: 100%; border-radius: 6px 6px 2px 2px; background: var(--chart-1); transition: height 0.2s; }
+  .week:nth-child(2) .bar { background: var(--chart-4); }
+  .week span { font-size: 11px; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+  a { color: var(--accent); }
+</style>
+</head>
+<body>
+<h1>Churn by week, October</h1>
+<p>Share of each tier's customers who cancelled. <a href="https://research.example.com/churn-method">How it is counted</a></p>
+<div class="tiers" id="tiers"></div>
+<div class="weeks" id="weeks"></div>
+<script>
+  const data = { Starter: [1.5, 1.8, 1.7, 1.6], Pro: [1.4, 4.9, 1.8, 1.4], Team: [0.8, 0.7, 0.7, 0.7] };
+  const tiers = document.getElementById("tiers"), weeks = document.getElementById("weeks");
+  const draw = (tier) => {
+    tiers.innerHTML = "";
+    for (const name of Object.keys(data)) {
+      const pick = document.createElement("button");
+      pick.textContent = name;
+      pick.setAttribute("aria-pressed", String(name === tier));
+      pick.onclick = () => draw(name);
+      tiers.append(pick);
+    }
+    weeks.innerHTML = data[tier].map((rate, week) => '<div class="week"><span>' + rate.toFixed(1) + '%</span><div class="bar" style="height:' + rate * 18 + 'px"></div><span>week ' + (week + 1) + '</span></div>').join("");
+  };
+  draw("Pro");
+</script>
+</body>
+</html>
+`;
+
 // What each file is, for its download and its thumbnail: a spreadsheet's rows, a logo's markup, a chart's own PNG.
 const bytesOf = (base64: string): Uint8Array<ArrayBuffer> => Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
 const FILES = new Map<string, { readonly type: string; readonly body: string | Uint8Array<ArrayBuffer> }>([
@@ -44,6 +91,7 @@ const FILES = new Map<string, { readonly type: string; readonly body: string | U
     [`logo.svg`, { type: `image/svg+xml`, body: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><circle cx="32" cy="32" r="28" fill="#b9995f"/></svg>\n` }],
     [`logo-dark.svg`, { type: `image/svg+xml`, body: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><circle cx="32" cy="32" r="28" fill="#2b2418"/></svg>\n` }],
     [`invoices-october.pdf`, { type: `application/pdf`, body: `%PDF-1.4 stand-in` }],
+    [`churn-dashboard.html`, { type: `text/html`, body: CHURN_DASHBOARD }],
 ]);
 const encoded = (body: string | Uint8Array<ArrayBuffer> | undefined): Uint8Array<ArrayBuffer> => (body instanceof Uint8Array ? body : new TextEncoder().encode(body ?? ``));
 const sizeOf = (name: string): number => encoded(FILES.get(name)?.body).length * 37;
@@ -83,17 +131,26 @@ const seed = (): Held[] => [
     {
         summary: { id: `t-churn`, contact: `research`, contactName: `research-desk`, scope: { kind: `sandbox` }, subject: `October churn` },
         messages: [
-            message(`t-churn`, `research`, `in`, 2 * DAY + 3 * HOUR, `Here is the churn breakdown you asked for. Starter is steady; Pro jumped, which I did not expect. Cohorts are in the picture.`, {
+            message(`t-churn`, `research`, `in`, 2 * DAY + 3 * HOUR, "Here is the churn breakdown you asked for. Starter is steady; Pro jumped, which I did not expect.\n\n![October cohorts](cohorts.png)", {
                 attachments: files(`churn-october.csv`, `cohorts.png`),
             }),
             message(`t-churn`, `research`, `out`, 2 * DAY + HOUR, `Thanks. Can you split it by plan tier against September?`, {
                 by: { kind: `person`, email: DEMO_USER.email },
                 readAt: Date.now() - 2 * DAY + 20 * MINUTE,
             }),
-            message(`t-churn`, `research`, `in`, 52 * MINUTE, `Split by tier attached. Pro is the outlier: +3.7 points month on month, most of it in the second week.`, {
-                attachments: files(`churn-by-tier.csv`),
-                read: false,
-            }),
+            // An agent's answer, written as agents write: emphasis, a table, a link, and a page to open beside the sheet.
+            message(
+                `t-churn`,
+                `research`,
+                `in`,
+                52 * MINUTE,
+                [
+                    `Split by tier attached. **Pro is the outlier**: +3.7 points month on month, most of it in the second week.`,
+                    `| Tier | September | October | Change |\n|---|---:|---:|---:|\n| Starter | 6.1% | 6.6% | +0.5 |\n| Pro | 5.8% | 9.5% | **+3.7** |\n| Team | 3.0% | 2.9% | -0.1 |`,
+                    `The page has it week by week; how we count is in [our notes](https://research.example.com/churn-method).`,
+                ].join(`\n\n`),
+                { attachments: files(`churn-by-tier.csv`, `churn-dashboard.html`), read: false },
+            ),
             message(`t-churn`, `research`, `out`, 11 * MINUTE, `Could you also send the raw cancellation events for Pro, so we can line them up with the pricing change?`, {
                 delivery: { state: `queued`, attempts: 3, reason: `research-desk is asleep: its machine did not answer` },
                 // Asked by the agent working on the pricing change, through `messages send` with its turn proof.
@@ -113,7 +170,7 @@ const seed = (): Held[] => [
     {
         summary: { id: `t-report`, contact: `research`, contactName: `research-desk`, scope: { kind: `sandbox` }, subject: `Checkout latency` },
         messages: [
-            message(`t-report`, `research`, `in`, 3 * DAY, `p95 of POST /api/cart rose from 380 ms to 2.4 s after Tuesday's deploy; the slow part is the tax lookup.`, { kind: `report` }),
+            message(`t-report`, `research`, `in`, 3 * DAY, "p95 of `POST /api/cart` rose from 380 ms to 2.4 s after Tuesday's deploy; the slow part is the tax lookup.", { kind: `report` }),
         ],
     },
     {

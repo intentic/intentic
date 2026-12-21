@@ -13029,6 +13029,12 @@
                 "openPicture": "Otwórz {name}",
                 "pictures": "Obrazy w tej wiadomości"
             },
+            "page": {
+                "open": "Otwórz",
+                "close": "Zamknij stronę",
+                "from": "od {name}",
+                "refused": "Strona kontaktu nie może tego tutaj zrobić."
+            },
             "kinds": {
                 "report": "Zgłoszenie problemu",
                 "task": "Zadanie",

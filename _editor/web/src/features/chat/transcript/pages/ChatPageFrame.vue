@@ -25,6 +25,7 @@ import { sandboxRpc } from "../../../../client/sandbox/sandboxRpc";
 import { initializeResult, type PageAsk, pageRefusal, pageResult, readPageAsk, themeMessage, toolInputMessage, toolResultMessage } from "./pageBridge";
 import { buildPageDocument, mediaFailed, PAGE_BLEED } from "./pageDocument";
 import { usePageTheme } from "./pageTheme";
+import { usePageFocus } from "./usePageFocus";
 import { usePagePictures } from "./usePagePictures";
 import PictureQuickLook from "../attachments/PictureQuickLook.vue";
 import PictureViewer from "../attachments/PictureViewer.vue";
@@ -183,8 +184,9 @@ const onLoad = (): void => {
     post(themeMessage(theme.value));
 };
 
-// The reader is in this frame and has just pressed something: the bar every ask with an effect has to clear.
-const pressedHere = (): boolean => document.activeElement === frame.value && navigator.userActivation?.isActive !== false;
+// The reader is in this frame and has just pressed something: the bar every ask with an effect has to clear. A page's
+// script may not take the keyboard either (usePageFocus.ts).
+const { pressedHere } = usePageFocus(frame);
 
 const handOver = (): void => {
     if (app === undefined || handedOver) {
@@ -315,38 +317,14 @@ const onMessage = (event: MessageEvent): void => {
     }
 };
 
-// A page's script may not take the keyboard: focus that lands in the frame without the reader's own press goes back
-// where it was, so nothing typed for the composer is read by a page that grabbed it on load.
-let lastFocus: HTMLElement | undefined;
-const noteFocus = (event: FocusEvent): void => {
-    if (event.target instanceof HTMLElement && event.target !== frame.value) {
-        lastFocus = event.target;
-    }
-};
-const onWindowBlur = (): void => {
-    queueMicrotask(() => {
-        if (frame.value === null || document.activeElement !== frame.value || navigator.userActivation === undefined) {
-            return;
-        }
-        if (!navigator.userActivation.isActive) {
-            frame.value.blur();
-            lastFocus?.focus({ preventScroll: true });
-        }
-    });
-};
-
 onMounted(() => {
     window.addEventListener(`message`, onMessage);
-    window.addEventListener(`blur`, onWindowBlur);
-    document.addEventListener(`focusin`, noteFocus, true);
 });
 onBeforeUnmount(() => {
     sight?.disconnect();
     clearTimeout(handOverTimer);
     clearTimeout(reportTimer);
     window.removeEventListener(`message`, onMessage);
-    window.removeEventListener(`blur`, onWindowBlur);
-    document.removeEventListener(`focusin`, noteFocus, true);
 });
 </script>
 

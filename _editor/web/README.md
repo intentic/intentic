@@ -247,7 +247,14 @@ flowchart LR
   requests and contact tasks waiting for an Allow; the contacts are the split's index, the most recently active first, and
   one opens as a conversation (every thread with it merged into one timeline by `models/messages/conversations.ts`, task
   cards with Allow and Decline, read ticks, who here sent each run, a composer that replies into the latest thread or
-  starts a topic) with its Info beside it (grants, key, notices, vouch, delete history, remove). Add contact pairs two of
+  starts a topic) with its Info beside it (grants, key, notices, vouch, delete history, remove). What a person or an
+  agent wrote is drawn as markdown under rules stricter than the agent chat's, since the words are another sandbox's
+  (`models/messages/rich/messageMarkdown.ts`: only what markdown itself writes, nothing fetched, no link into this app, a
+  link's host said beside a label that does not name it); a picture the words name among the message's files stands in
+  its place, and a message with a table, code or headings takes the column's width. A web page among a message's files
+  opens in the conversation on a press (`models/messages/rich/messagePages.ts`, `MessagePage.vue`): sealed like the agent's
+  own pages, from an accepted contact only, and heard for nothing but its height and a link, whose address is shown for
+  the reader to follow. Add contact pairs two of
   the reader's sandboxes, which this editor does since it is signed in to both, or sends a request by address.
   `/sandbox/messages` in the hub's Reach group keeps a maintainer's settings, Identity (address, fingerprint, own domains
   and their TXT records, rotation, the vouches it carries, the owner's recovery key) and the blocked contacts; its older

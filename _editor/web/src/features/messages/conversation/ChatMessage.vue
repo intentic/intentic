@@ -12,11 +12,15 @@ import type { ByLine } from "../../../models/messages/conversations";
 import { useMessagesApi } from "../../../models/messages/messagesApi";
 import { vouchFacts } from "../../../models/messages/attestations";
 import { deliveryMark, givenToAgent } from "../../../models/messages/messagesView";
+import { META_ROOM, picturesNamed, shapeOf, writesMarkdown } from "../../../models/messages/rich/messageMarkdown";
+import { pagesOf } from "../../../models/messages/rich/messagePages";
 import { pictureType } from "../../../models/messages/messagePictures";
 import { composeAgent } from "../../../models/fleet/agentActions";
 import { operationAt } from "../../../workbench/operations/operations";
 import AttestationMessage from "./AttestationMessage.vue";
+import MessagePage from "./MessagePage.vue";
 import MessagePictures from "./MessagePictures.vue";
+import MessageWords from "./MessageWords.vue";
 import TakeFiles from "./TakeFiles.vue";
 import { resendKey, resendMessage } from "./useComposer";
 
@@ -24,18 +28,21 @@ import { resendKey, resendMessage } from "./useComposer";
 // of messages from one side reads as one block, as chat apps draw them: the corners where its bubbles meet are tight, and
 // so is each one's tail (`opens`). In a conversation with one contact nobody's name is needed, so a sent
 // run says only who here sent it when that was not the reader (an agent, linked to its conversation, or another person);
-// a report, a key change or an attestation says what kind it is. The words are another sandbox's, drawn as plain text,
-// never as markup. Its pictures stand over the words as thumbnails that float large on hover and open full size on a press
-// (MessagePictures, as the agent chat draws a prompt's); its other files, each with its kind's glyph, download one by one
-// under them, and a received message's files can be copied into a folder of the workspace (a collaborator's, as the
-// daemon floors the take). Its time and a mark of how it stands sit in the bubble's corner, on the words' last line where
-// there is room: a clock while it waits to be delivered, one tick once the contact's sandbox took it, two once the
-// contact read it. What needs a look is said in words under the bubble, as a
-// chat app says "Not delivered": still waiting and how often it was tried, or what went wrong, with Send again for words
-// alone (files are not kept to send twice). A received message starts nothing here by itself, so one a contact wrote
-// offers the way to give it to an agent, in the free margin beside its foot where the reading ends: at rest on the newest
-// one received, the likeliest to be acted on, and on the others while under the pointer (always, faintly, on a phone), as
-// the agent chat shows a prompt's pencil.
+// a report, a key change or an attestation says what kind it is. The words are another sandbox's: what a person or an
+// agent wrote is drawn as markdown under rules stricter than any other surface's (messageMarkdown.ts: nothing fetched, no
+// link into this app), every other kind's line as plain text, and a message with a table, code or headings takes the
+// column's width rather than a bubble's. Its pictures stand over the words as thumbnails that float large on hover and
+// open full size on a press (MessagePictures, as the agent chat draws a prompt's), or in the words where they name them;
+// a web page among its files opens in the conversation on a press, sealed (MessagePage), from a contact that is accepted;
+// its other files, each with its kind's glyph, download one by one under them, and a received message's files can be
+// copied into a folder of the workspace (a collaborator's, as the daemon floors the take). Its time and a mark of how it
+// stands sit in the bubble's corner, on the words' last line where there is room: a clock while it waits to be delivered,
+// one tick once the contact's sandbox took it, two once the contact read it. What needs a look is said in words under
+// the bubble, as a chat app says "Not delivered": still waiting and how often it was tried, or what went wrong, with
+// Send again for words alone (files are not kept to send twice). A received message starts nothing here by itself, so
+// one a contact wrote offers the way to give it to an agent, in the free margin beside its foot where the reading ends
+// (one as wide as the column keeps that margin free): at rest on the newest one received, the likeliest to be acted on,
+// and on the others while under the pointer (always, faintly, on a phone), as the agent chat shows a prompt's pencil.
 
 const props = defineProps<{
     message: S2sThreadMessage;
@@ -52,6 +59,8 @@ const props = defineProps<{
     topic?: string | undefined;
     /** The newest one received: the one a reader is most likely to act on, so its way to an agent shows at rest. */
     newest?: boolean;
+    /** The contact is accepted, its key the one this sandbox trusts: a page it sent may be opened here. */
+    trusted: boolean;
 }>();
 const emit = defineEmits<{ resent: [] }>();
 
@@ -89,6 +98,9 @@ const words = computed((): string => {
     const claimed = claims ?? (vouch === undefined ? undefined : vouchFacts(vouch)?.claims);
     return attestation.value && claimed !== undefined && text === attestationText(claimed) ? `` : text;
 });
+// Words a person or an agent wrote are markdown; the line any other kind is shown by is drawn as it stands.
+const marked = computed(() => writesMarkdown(props.message.kind));
+const shape = computed(() => (marked.value ? shapeOf(words.value) : { wide: false, endsOnLine: true }));
 
 const mark = computed(() => deliveryMark(props.message));
 // The state in words: under the bubble for one waiting or not delivered, which the reader may act on; as the ticks' label
@@ -143,7 +155,26 @@ const download = async (name: string): Promise<void> => {
 // bytes could not be read or drawn) as files to download.
 const unreadable = ref<ReadonlySet<string>>(new Set());
 const pictures = computed(() => props.message.attachments.filter((file) => pictureType(file.name) !== undefined && !unreadable.value.has(file.name)).map((file) => file.name));
-const files = computed(() => props.message.attachments.filter((file) => !pictures.value.includes(file.name)));
+// The ones the words name are drawn where they are named; the rest stand over the words.
+const inWords = computed(() => (marked.value ? picturesNamed(words.value).filter((name) => pictures.value.includes(name)) : []));
+const thumbnails = computed(() => pictures.value.filter((name) => !inWords.value.includes(name)));
+// A web page among its files opens here: one sent from here, or one from a contact this sandbox has accepted.
+const pages = computed(() => pagesOf(props.message, props.trusted));
+const files = computed(() => props.message.attachments.filter((file) => !pictures.value.includes(file.name) && !pages.value.includes(file)));
+// Every file's name: what a page may name beside itself.
+const names = computed(() => props.message.attachments.map((file) => file.name));
+const openPages = ref<ReadonlySet<string>>(new Set());
+const onPage = (name: string, open: boolean): void => {
+    const next = new Set(openPages.value);
+    if (open) {
+        next.add(name);
+    } else {
+        next.delete(name);
+    }
+    openPages.value = next;
+};
+// What wants the column's width rather than a bubble's: words with a table, code or headings, and a page once opened.
+const wide = computed(() => shape.value.wide || openPages.value.size > 0);
 const onUnreadable = (name: string): void => {
     unreadable.value = new Set(unreadable.value).add(name);
 };
@@ -151,8 +182,12 @@ const onUnreadable = (name: string): void => {
 const takes = computed(() => !out.value && props.message.attachments.length > 0 && tierAtLeast(tier.value, `collaborator`));
 // Words alone end on their own last line, where the time fits beside them (a spacer as wide as it keeps the room);
 // anything under the words (files, claims, a take) puts it on a line of its own at the foot. Pictures stand over them.
-const inlineMeta = computed(() => words.value !== `` && !attestation.value && !takes.value && files.value.length === 0);
+const inlineMeta = computed(
+    () => words.value !== `` && shape.value.endsOnLine && !attestation.value && !takes.value && files.value.length === 0 && pages.value.length === 0,
+);
 const flagged = computed(() => mark.value === `queued` || mark.value === `undelivered`);
+// How wide the corner's time and mark are, which the words' last line leaves free.
+const metaRoom = computed(() => ({ [META_ROOM]: mark.value === `sent` || flagged.value ? `3.5rem` : `2.5rem` }));
 // The bubble's corners: the side it speaks from is tight where it meets its run's other bubbles and at its tail.
 const bubble = computed(() => {
     const opens = props.opens ?? true;
@@ -200,17 +235,35 @@ const said = computed(() => notice.value ?? resendNotice.value);
 </script>
 
 <template>
-    <article class="group/message flex max-w-[85%] flex-col" :class="out ? `ml-auto items-end` : `mr-auto items-start`" :data-message="message.id" :data-direction="message.direction">
+    <article
+        class="group/message flex flex-col"
+        :class="[out ? `ml-auto items-end` : `mr-auto items-start`, wide ? `w-full` : `max-w-[85%]`, wide && givable ? `pr-9` : ``]"
+        :data-message="message.id"
+        :data-direction="message.direction"
+    >
         <p v-if="by || message.as || kindWord" class="flex items-baseline gap-1.5 px-1 pb-1 text-2xs text-subtle">
             <RouterLink v-if="by?.to" :to="by.to" class="font-medium text-muted hover:text-content hover:underline" data-by>{{ by.text }}</RouterLink>
             <span v-else-if="by" class="font-medium text-muted" data-by>{{ by.text }}</span>
             <span v-if="message.as">{{ t(`sandbox.messages.thread.as`, { person: message.as }) }}</span>
             <span v-if="kindWord" class="rounded bg-overlay px-1 text-muted">{{ kindWord }}</span>
         </p>
-        <div class="relative flex min-w-0 max-w-full flex-col gap-2 rounded-2xl px-3.5 py-2" :class="bubble">
-            <MessagePictures v-if="pictures.length > 0" :message="message.id" :pictures="pictures" class="pt-1.5" @unreadable="onUnreadable" />
-            <p v-if="words" class="whitespace-pre-wrap break-words text-sm leading-relaxed text-content">{{ words }}<span v-if="inlineMeta" aria-hidden="true" class="inline-block" :class="mark === `sent` || flagged ? `w-14` : `w-10`" /></p>
+        <div class="relative flex min-w-0 max-w-full flex-col gap-2 rounded-2xl px-3.5 py-2" :class="[bubble, wide ? `w-full` : ``]" :style="metaRoom">
+            <MessagePictures v-if="thumbnails.length > 0" :message="message.id" :pictures="thumbnails" class="pt-1.5" @unreadable="onUnreadable" />
+            <MessageWords v-if="words && marked" :message="message.id" :text="words" :pictures="inWords" :room="inlineMeta" @unreadable="onUnreadable" />
+            <p v-else-if="words" class="whitespace-pre-wrap break-words text-sm leading-relaxed text-content">{{ words }}<span v-if="inlineMeta" aria-hidden="true" class="inline-block w-(--message-meta-room)" /></p>
             <AttestationMessage v-if="attestation" :message="message" :contact-name="contactName" />
+            <MessagePage
+                v-for="page in pages"
+                :key="page.name"
+                :message="message.id"
+                :name="page.name"
+                :size="page.size"
+                :beside="names"
+                :from="out ? undefined : contactName"
+                :busy="fetching !== undefined"
+                @open="onPage(page.name, $event)"
+                @download="download(page.name)"
+            />
             <ul v-if="files.length > 0" class="flex flex-wrap gap-1.5">
                 <li v-for="file in files" :key="file.name">
                     <button

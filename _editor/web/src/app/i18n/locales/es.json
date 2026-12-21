@@ -13756,6 +13756,12 @@
                 "openPicture": "Abrir {name}",
                 "pictures": "Imágenes de este mensaje"
             },
+            "page": {
+                "open": "Abrir",
+                "close": "Cerrar página",
+                "from": "de {name}",
+                "refused": "La página de un contacto no puede hacer eso aquí."
+            },
             "kinds": {
                 "report": "Informe de problema",
                 "task": "Tarea",

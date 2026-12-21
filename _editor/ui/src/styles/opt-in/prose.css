@@ -276,6 +276,11 @@
 .md-prose a.md-file-link:hover {
     text-decoration: underline solid var(--color-link);
 }
+/* WHERE A LINK IN ANOTHER SANDBOX'S WORDS GOES, said after a label that does not name it (the app's messageMarkdown.ts): quieter than the words, and never part of the link, so it cannot be dressed as one. */
+.md-prose .md-link-host {
+    font-size: 0.85em;
+    color: var(--color-subtle);
+}
 /* A LINK IN A LINE OF TEXT IS AS TALL AS ITS TEXT, 14px under a thumb. Padding on an inline box moves nothing (the line
    box ignores it) but is part of what a tap lands on, so a coarse pointer gets a target about as tall as the line itself. */
 @media (pointer: coarse) {

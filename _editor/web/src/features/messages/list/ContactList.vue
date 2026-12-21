@@ -10,6 +10,7 @@ import { RouterLink } from "vue-router";
 import { sandboxAvatar, sandboxFace } from "../../../models/messages/sandboxFace";
 import { messagesPath } from "../../../models/sandbox/sandboxNav";
 import { type ChatList, type ChatPartner, findPartners, partnerBadge } from "../../../models/messages/conversations";
+import { plainLine } from "../../../models/messages/rich/messageMarkdown";
 import { type OlderSandbox, olderWaiting } from "../../../models/messages/olderSandboxes";
 
 // THE CONTACTS, as a messenger lists them (the Messages page's index): sandboxes asking to be one first, since they wait on
@@ -81,7 +82,9 @@ const lineOf = (partner: ChatPartner): RowLine => {
     if (last === undefined) {
         return { text: partner.contact?.address ?? ``, tone: `` };
     }
-    return { text: last.direction === `out` ? t(`sandbox.messages.list.youSaid`, { text: last.preview }) : last.preview, tone: `` };
+    // Said in one plain line: the words are markdown where they are read (messageMarkdown.ts), and its marks are not words.
+    const said = plainLine(last.preview);
+    return { text: last.direction === `out` ? t(`sandbox.messages.list.youSaid`, { text: said }) : said, tone: `` };
 };
 const TONES = { danger: `text-danger`, warning: `text-warning`, "": `` } as const;
 </script>
