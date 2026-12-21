@@ -313,7 +313,7 @@ const PROJECT_DIR_CASES = JSON.parse(
 ) as ProjectDirCases;
 
 /* A HOSTED PROJECT'S FOLDER NAME is held at the door to the rule `ic` and the desktop app hold it to: a name that could
- * land on the daemon's own state, outside /work or on a starter it seeds would reach the machine's environment, where
+ * land on the daemon's own state or outside /work would reach the machine's environment, where
  * the daemon would refuse to boot on it. */
 describe(`the folder a hosted project is provisioned for`, () => {
     const input = apiContract.sandbox.hostedProvision[`~orpc`].inputSchema;
@@ -1763,8 +1763,8 @@ describe(`sandbox routes: the hosted lane's gates`, () => {
         expect({ fetched: fetchSpy.length, read: findFirst.mock.calls.length }).toEqual({ fetched: 0, read: 0 });
     });
 
-    /* A PROJECT'S MACHINE is built to order, never claimed from warm stock, whose prewarm boot put the starter site on its
-     * volume; and it boots with the folder the editor named. */
+    /* A PROJECT'S MACHINE is built to order, never claimed from warm stock, which had its first boot with no folder; and it
+     * boots with the folder the editor named. */
     it(`hostedProvision builds a project's machine to order, booting with its folder`, async () => {
         const calls = stubFetch([
             {

@@ -32,7 +32,7 @@ if docker info --format '{{json .DriverStatus}}' 2>/dev/null | grep -q 'io.conta
 fi
 tools_iid="$(mktemp)"
 trap 'rm -f "$tools_iid"' EXIT
-# Both through buildkit_retry, as netd's, castd's and the starter's builds already are: a registry the engine could not
+# Both through buildkit_retry, as netd's and castd's builds already are: a registry the engine could not
 # reach while resolving a base image is retried rather than failing the rebuild.
 DOCKER_BUILDKIT=1 buildkit_retry docker build --build-context trees=.image-out -f .image-out/Dockerfile.standard --target tools \
     --provenance=false --sbom=false "${tools_out[@]}" --iidfile "$tools_iid" .

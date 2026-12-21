@@ -20,7 +20,8 @@ const STARTUP_MS = 240_000;
 // Listening comes before converging; the editor would hold every read until this anyway (its warming gate).
 const READY_MS = 120_000;
 
-// Listing the starter site's apps reads the configured template source, even when it holds no scaffolded apps.
+// A released daemon seeded with the starter site (until 2026-12-21) lists its apps, which reads the configured template
+// source even when it holds no scaffolded apps.
 // Supply that third party locally: this tier measures browser/daemon compatibility, not GitHub's availability or
 // the moving canonical repo. A real git source lets the released daemon use its own fetch and manifest parser.
 const TEMPLATE_SOURCE = `/opt/compat-templates`;

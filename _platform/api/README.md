@@ -246,9 +246,8 @@ flowchart LR
   and left.
 - A hosted sandbox can be made for one folder of the owner's computer. `hostedProvision` takes an optional `project`,
   a folder name held to the rule `ic` and the desktop app hold it to (sandbox-contract's `isProjectDirName`), and the
-  machine boots with `SANDBOX_PROJECT_DIR=/work/<project>`, as `ic` starts a project container, so its daemon seeds no
-  starter site beside the folder. It is built to order: warm stock's prewarm boot already put the starter site on its
-  volume. No row records the folder; the machine's environment does, and every config that replaces a machine's (a
+  machine boots with `SANDBOX_PROJECT_DIR=/work/<project>`, as `ic` starts a project container, so its daemon
+  makes that folder. It is built to order: warm stock has already had its first boot, with no folder. No row records the folder; the machine's environment does, and every config that replaces a machine's (a
   restart, a rollback, a rebuild, a resize or a move, a restore from the trash, a wake's heal, the state gate's probe)
   carries it over from the config it replaces (`src/sandbox/hosted/hosted-project.ts`). A machine the provider lost is
   rebuilt as an ordinary sandbox. `hostedOffer` answers `projects: true` so an editor knows it may ask; an editor that

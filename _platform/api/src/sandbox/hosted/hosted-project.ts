@@ -4,8 +4,7 @@ import { getMachineLaunch } from "./fly/fly.js";
 
 /* A HOSTED PROJECT: a machine made for one folder of the owner's computer, which the desktop app copies into
  * `/work/<name>` once the machine runs. The daemon reads the folder from SANDBOX_PROJECT_DIR, as `ic` hands it to a
- * project container on the owner's own computer (connect.rs): no starter site beside it, and its agents told where to
- * work.
+ * project container on the owner's own computer (connect.rs), and its agents are told where to work.
  *
  * The machine's own environment is the only record of it; no row holds it. Every config that replaces a machine's
  * (a restart, a rollback, a rebuild's apply, a resize or a move, a restore from the trash, a wake's heal) is composed

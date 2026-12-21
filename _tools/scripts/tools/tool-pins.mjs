@@ -199,8 +199,6 @@ export const TOOL_PINS = [
             site("package.json", /^ {8}"pnpm": "([^"]+)"$/gm, 1),
             site("_tools/extension-example/seed/package.json", /"packageManager": "pnpm@([^"]+)"/g, 1),
             site(DOCKERFILE, /PNPM_VERSION=(\S+) /g, 1),
-            // The baked starter is installed by its own build, and must be by the image's pnpm (starter.Dockerfile).
-            site("_sandbox/sandbox/starter/starter.Dockerfile", /PNPM_VERSION=(\S+) /g, 1),
             site(CI_BASE, /PNPM_VERSION=(\S+) /g, 1),
         ],
     },

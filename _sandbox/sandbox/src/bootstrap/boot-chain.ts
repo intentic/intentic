@@ -14,9 +14,8 @@ import { ensureProjectRepo } from "../git/remote/project-repo.js";
 import { ensureRepoGitDirs } from "../git/remote/repo-git-dirs.js";
 import { repairWorkspaceExecutableBits } from "../git/exec-bits/exec-bit-repair.js";
 import { commitRootBaseline, ensureLocalRootRepo, ensureRootRepo } from "../git/remote/root-repo.js";
-import { arrivedPrewarmed } from "../system/boot/prewarm.js";
 import { moveDesiredStateSecrets } from "../secrets/desired-state-secrets.js";
-import { projectDirOf, seedsStarterSite } from "../system/project-dir.js";
+import { projectDirOf } from "../system/project-dir.js";
 import { restoreAuthorizedKeys } from "../peers/desktop-sync.js";
 import { automationsDocument } from "../automations/automations-store.js";
 import { applyDefinitionItems } from "../definition/apply-definition.js";
@@ -31,7 +30,6 @@ import { sweepEarlierGenerations } from "../system/boot/generation-sweep.js";
 import { panePids } from "../terminal/terminal-session.js";
 import { prepareTmuxServer, TERMINAL_PATH_FILE } from "../terminal/tmux-server.js";
 import type { RunnerModeEnv } from "../runners/runner-mode.js";
-import { seedStarterSite } from "../scaffold/starter-site.js";
 import { linkClaudeState } from "../sessions/session-store.js";
 import { retireSkills } from "../settings/skill-retirement.js";
 import { reconcileBakedSkills } from "../settings/skills.js";
@@ -40,7 +38,7 @@ import { convergeProjectNote, dropProjectNote } from "./projects/project-note.js
 import { inBackground } from "../system/background-git.js";
 
 // What a step reads: the boot phase, the runner env a definition seed is filtered by, and whether rootRepo created the
-// workspace repo this boot, which the starter seed and the baseline commit wait on.
+// workspace repo this boot, which the baseline commit waits on.
 interface BootRun extends BootPhase {
     readonly runnerEnv: RunnerModeEnv | undefined;
     freshRoot: boolean;
@@ -106,9 +104,9 @@ const sweepStaleSessions = async ({ logger, services }: BootRun): Promise<void> 
     await sweepEarlierGenerations({ logger, panePids: async () => new Set((await panePids()).keys()) });
 };
 
-// Guarded by an empty (or only prewarmed) workspace, so a replayed env can never run over real work.
+// Guarded by a workspace that arrived empty, so a replayed env can never run over real work.
 const seedDefinition = async ({ config, logger, services, runnerEnv }: BootRun): Promise<void> => {
-    if (!services.workspaceArrivedEmpty && !(await arrivedPrewarmed(config.workspaceRoot, config.historyRoot))) {
+    if (!services.workspaceArrivedEmpty) {
         return;
     }
     const definition = parseDefinitionToml(Buffer.from(config.sandbox.definitionSeed, "base64").toString("utf8"));
@@ -190,17 +188,6 @@ const moveDeploySecrets = async ({ config, logger, services }: BootRun): Promise
     if (outcome !== undefined) {
         logger.info(outcome, "secrets: the desired-state repo's secrets were copied into the sandbox's own store; the repo is left as it was");
     }
-};
-
-// Before the baseline commit, or the seeded repo's files show as a phantom add.
-const seedStarter = async ({ logger, services }: BootRun): Promise<void> => {
-    const outcome = await seedStarterSite(services);
-    if ("repo" in outcome) {
-        logger.info({ repo: outcome.repo }, "starter site seeded");
-        return;
-    }
-    // The one boot meant to seed is the only place the reason for an empty workspace is ever recorded.
-    logger.info({ why: outcome.skipped }, "starter site not seeded, the workspace opens as it arrived");
 };
 
 // Said only when it changed something: every later boot finds the repo standing.
@@ -303,13 +290,6 @@ const BOOT_STEPS: readonly BootChainStep[] = [
         when: ({ role, traits, config }) => role.roots && traits.relocateGitDirs && projectDirOf(config) !== undefined,
         run: ensureProjectFolderRepo,
         failure: "project folder not made a repo, its files read as the workspace's own in the Changes review",
-    },
-    {
-        key: "starterSite",
-        label: "Putting your starter site in place",
-        when: ({ role, freshRoot, traits, config }) => role.roots && freshRoot && traits.ownsWorkspaceConfig && seedsStarterSite(config),
-        run: seedStarter,
-        failure: "starter site not seeded, the workspace opens empty",
     },
     // Scanners already exclude the shelf, so its presence on disk is the whole affordance.
     {

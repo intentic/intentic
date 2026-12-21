@@ -25,7 +25,6 @@
     "_sandbox/sandbox/src/runners/runner-git.routes.ts": 3,
     "_sandbox/sandbox/src/runners/runner-sync.ts": 1,
     "_sandbox/sandbox/src/runtimes/codex/codex-model-list.ts": 1,
-    "_sandbox/sandbox/src/scaffold/starter-site.ts": 1,
     "_sandbox/sandbox/src/store/shapes/write-state-shapes.ts": 1,
     "_sandbox/sandbox/src/tunnel/net-probe.ts": 1,
     "_sandbox/sandbox/src/tunnel/wireguard-tools.ts": 1,

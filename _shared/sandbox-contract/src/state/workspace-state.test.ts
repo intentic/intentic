@@ -374,7 +374,7 @@ describe(`VERSIONED_STATE_PATHS`, () => {
             // change belongs in a diff rather than only in a screen.
             `${STATE_DIR}/config/areas.json`,
             `${STATE_DIR}/config/automations.json`,
-            // Which apps the daemon starts at boot: the starter site, plus whatever the owner adds.
+            // Which apps the daemon starts at boot, as the owner lists them.
             `${STATE_DIR}/config/autostart.json`,
             // Tracked since credential values moved to the vault, leaving shapes only; connecting something merits
             // review.

@@ -62,13 +62,6 @@ const TARGETS = [
         // The popup sets every line in the app's face, and nothing it shows is code.
         families: ["public-sans"],
     },
-    {
-        label: "starter",
-        fonts: "_sandbox/sandbox/starter-site/public/fonts",
-        css: "_sandbox/sandbox/starter-site/src/styles/faces.css",
-        url: "/fonts",
-        families: ["public-sans", "jetbrains-mono"],
-    },
 ];
 
 const field = (body, name) => new RegExp(`${name}:\\s*([^;]+);`, "u").exec(body)?.[1]?.trim();

@@ -76,14 +76,14 @@ value import closing a cycle between two of them fails too (standing ones: `_too
 
 Beside `src/`, the image copies a few directories as they are: `bin/` (the command runners and asking CLIs),
 `seed-skills/` (the skills baked into `/root/.claude/skills`), and `claude-policy/`, Claude Code's managed settings
-and the policy mod they run first (`/etc/claude-code`, `/opt/intentic-claude-policy`). `starter/` is the baked starter
-site's own build (`starter.Dockerfile`, run by `_tools/scripts/image/prepare-image-trees.sh`), with
-`normalize-starter.mjs`, which takes pnpm's clocks out of it so its image layer is the same bytes until the template
-changes. Each build resolves dependencies with a fresh registry metadata cache, so cached version lists cannot
-disagree with newly resolved transitive dependencies. `starter-site/` is intentic's own first page, laid over the
-template's there. The starter pins the canonical template revision used by CI's scaffold integration tests: upstream
-`main` no longer includes its Astro landing template. `STARTER_TEMPLATE_REF` explicitly overrides the image build's
-pin. `src/` itself is not shipped: the image runs `dist/`.
+and the policy mod they run first (`/etc/claude-code`, `/opt/intentic-claude-policy`). `src/` itself is not shipped:
+the image runs `dist/`.
+
+_(2026-12-21)_ A new sandbox opens empty. It used to be seeded with a demo site (`/work/site`), which the image baked and
+every first boot copied and started: about 685 MB of image and 400 MB of memory, opened by 1 of 15 newcomers, and it
+stood where the page that asks for the person's own project does. A sandbox seeded before then keeps its site, which
+still starts through `.intentic/config/autostart.json` (`src/scaffold/autostart.ts`).
+
 `golden/host-files.json` is not copied: it names every file the daemon and `ic` both touch across the container
 boundary, with an example of each body the daemon defines, written by `src/system/host-files.test.ts` and read by
 ic's own tests, so a rename on either side fails a test instead of a rollback.

@@ -3,8 +3,8 @@ import type { Config } from "../env.config.js";
 
 // A PROJECT SANDBOX is made for one folder on the owner's computer, synced live into `/work/<name>`
 // (sandbox-contract's ids/project-dir.ts); `ic` names it in SANDBOX_PROJECT_DIR. What the daemon does differently for
-// one reads the name through here: no starter site beside it, the folder made a repo of its own, a note in the
-// workspace's AGENTS.md, and the name in the /events hello.
+// one reads the name through here: the folder made a repo of its own, a note in the workspace's AGENTS.md, and the name
+// in the /events hello.
 //
 // (2026-10-21) The desktop app's one sandbox per computer that folders attached to (SANDBOX_PROJECTS_HOST) went: every
 // folder gets a sandbox of its own, this kind. One an older `ic` made still boots, as an ordinary sandbox whose
@@ -42,7 +42,3 @@ export const requireProjectDir = (config: ProjectDirConfig): void => {
     process.stderr.write(`FATAL: ${complaint}.\nFix it (or unset SANDBOX_PROJECT_DIR on a sandbox not made for one folder) and restart.\n`);
     process.exit(78); // EX_CONFIG, same as the auth floor.
 };
-
-// Whether a fresh workspace gets the daemon's starter site: never beside the owner's project, where a demo repo would
-// be the first thing an agent mistook for their work.
-export const seedsStarterSite = (config: ProjectDirConfig): boolean => projectDirOf(config) === undefined;

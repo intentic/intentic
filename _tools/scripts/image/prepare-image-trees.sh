@@ -9,7 +9,7 @@ set -euo pipefail
 . "$(dirname "$0")/../lib/docker-config.sh"
 . "$(dirname "$0")/../lib/buildkit-retry.sh"
 cd "$(repo_root)"
-# The starter build below is a docker build, as netd's is: the same fix for a credential helper this shell cannot run.
+# The castd build below is a docker build, as netd's is: the same fix for a credential helper this shell cannot run.
 docker_config_without_missing_helpers
 
 out=.image-out
@@ -227,38 +227,4 @@ if [ ! -f "$out/.speech-vad-complete" ]; then
     touch "$out/.speech-vad-complete"
 fi
 static_layer speech-vad "$out/speech-vad/vad" /opt/speech-models/vad
-
-# The starter site a new sandbox opens on, scaffolded by this commit's CLI and installed (_sandbox/sandbox/starter/
-# starter.Dockerfile, which says why it is built here and not in the image). Its output is already a layer root with
-# pnpm's clocks taken out; intentic's own first page goes over the template's (starter-site/ replaces src/ and public/
-# only, never the package or its install), and then every timestamp is fixed like the other static layers.
-# STARTER_TEMPLATE_REF overrides the template revision pinned in starter.Dockerfile.
-# It also hands back pnpm's metadata for the `pnpm` package, which the seeded starter's first `pnpm` resolves its pinned
-# pnpm through (starter.Dockerfile says why it is kept apart); that tree is copied among the per-commit layers.
-starter_build="$out/layers/.starter-build"
-starter_args=()
-if [ -n "${STARTER_TEMPLATE_REF:-}" ]; then
-    starter_args+=(--build-arg "STARTER_TEMPLATE_REF=$STARTER_TEMPLATE_REF")
-fi
-# BOUNDED, because this is where a build was seen to hang for good: on rog, 2026-10-26, four rebuilds had sat in this
-# very `docker buildx build` for one to five days, holding their sessions and everything they started. A cold starter is
-# minutes; half an hour is a hang, and it then fails like any other step. Unbounded where there is no `timeout` (macOS).
-# The hang seen since was BuildKit's local exporter deadlocking on the starter's ~43k files (moby/buildkit#2950), which
-# is why the build now hands back two tars instead of the trees (starter.Dockerfile); the bound stays for whatever is next.
-starter_bound=()
-if command -v timeout >/dev/null 2>&1; then
-    starter_bound=(timeout --kill-after=30 1800)
-fi
-buildkit_retry "${starter_bound[@]}" docker buildx build --file _sandbox/sandbox/starter/starter.Dockerfile --build-context cli="$out/cli" \
-    "${starter_args[@]}" \
-    --output "type=local,dest=$starter_build" _sandbox/sandbox/starter
-for tree in starter pnpm-metadata; do
-    [ -f "$starter_build/$tree.tar" ] || { echo "the starter build handed back no $tree.tar" >&2; exit 1; }
-    mkdir -p "$out/layers/$tree"
-    tar -xpf "$starter_build/$tree.tar" --no-same-owner -C "$out/layers/$tree"
-done
-rm -rf "$starter_build"
-[ -f "$out/layers/starter/opt/starter/node_modules/.modules.yaml" ] || { echo "the starter build produced no installed starter" >&2; exit 1; }
-cp -R _sandbox/sandbox/starter-site/. "$out/layers/starter/opt/starter/_apps/landing/"
-normalize_times "$out/layers/starter"
 echo "image trees ready in $out/"

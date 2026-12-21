@@ -25,6 +25,7 @@ import {
 import { writeWorkspaceFileStream } from "./files/workspace-files-upload.js";
 import { coalescingWorkspaceTree } from "./files/workspace-tree-coalesce.js";
 import { listWorkspaceChildren, walkWorkspaceTree } from "./files/workspace-tree.js";
+import { workspaceArrivedEmpty } from "./layout/arrived-empty.js";
 import { createTextSearch, type TextSearch } from "./text-search.js";
 import { residentTreeWritten, residentWorkspaceTree } from "./watch/workspace-watch.js";
 import { type WorkspacePaths, workspacePaths } from "./workspace.js";
@@ -74,9 +75,9 @@ export interface WorkspaceSlice {
     readonly textSearch: TextSearch;
 }
 
-// The members derived/ and scaffold/ build, which composition.ts adds: both import workspace back, so building them
-// here would close a cycle.
-export type DerivedMembers = "derived" | "workspaceArrivedEmpty";
+// The member derived/ builds, which composition.ts adds: it imports workspace back, so building it here would close a
+// cycle.
+export type DerivedMembers = "derived";
 
 // Builds the workspace slice from config alone; everything else reads the workspace paths off it.
 export const createWorkspaceSlice = ({ config, logger }: { readonly config: Config; readonly logger: Logger }): Omit<WorkspaceSlice, DerivedMembers> => {
@@ -88,6 +89,8 @@ export const createWorkspaceSlice = ({ config, logger }: { readonly config: Conf
     );
     return {
         workspace,
+        // Read here, once, at composition: the last moment /work still looks the way the user handed it over.
+        workspaceArrivedEmpty: workspaceArrivedEmpty(workspace.root),
         files: {
             read: readWorkspaceFile,
             readWindow: readWorkspaceFileWindow,

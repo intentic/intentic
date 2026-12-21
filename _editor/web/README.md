@@ -209,8 +209,8 @@ flowchart LR
   dashed slot in Active, where its card will arrive, and says in each empty lane what will land there
   (`features/agents/board/view/firstScreen.ts`). An empty chat asks which AI plan to run on while nothing is connected,
   each plan a press into its own sign-in (`features/chat/panel/first/FirstPlans.vue`), and once one is, offers first tasks
-  where no board stands beside it (`FirstTasks.vue`; the tasks are `models/starters/`, which count the site a new
-  sandbox is seeded with as nothing until somebody changes it). A maintainer's first run also carries a getting-started
+  where no board stands beside it (`FirstTasks.vue`; the tasks are `models/starters/`, which count the demo
+  site sandboxes were seeded with until 2026-12-21 as nothing until somebody changes it). A maintainer's first run also carries a getting-started
   checklist, opened from a ring at the foot of the rail (the phone's rail too) or from the top of the phone's Menu page:
   connect a plan, start an agent, land its work, bring a project in, in that order whatever is done
   (`features/tour/steps.ts`). A step is done when the sandbox's own data says so, never by pressing Next
@@ -889,8 +889,8 @@ flowchart LR
   opens a sandbox's browser at): their own window's tabs and the + with no launcher, no pins, and the agents' windows as
   one chip at the strip's end that opens the full view on them (`features/browsers/StripWindows.vue`).
   _2026-12-09: the owner found the browsers agents run and the one meant for them "mixed up and presented in one view";
-  the bar had opened a bare `/browsers`, which brought back whatever tab was in front, the starter site the editor pins
-  on a first visit among them. Split by who the browser is for rather than by redrawing the full view, which stays the
+  the bar had opened a bare `/browsers`, which brought back whatever tab was in front, the demo site the editor then
+  pinned on a first visit among them. Split by who the browser is for rather than by redrawing the full view, which stays the
   place to watch everything live in a sandbox._
   The address bar (`features/browsers/Omnibox.vue`, and the start page's box, its twin) ranks its suggestions here on
   every keystroke, from what the editor already holds: the profile's history (fetched whole once, then only what

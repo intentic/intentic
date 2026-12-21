@@ -229,10 +229,10 @@ describe(`the boot chain on the card`, () => {
     });
 
     it(`holds on a reachable daemon whose chain is still running, and names the step`, () => {
-        const view = hostedWaitView(wait({ machine: `started`, announced: true, boot: chained(false, `Putting your starter site in place`) }));
+        const view = hostedWaitView(wait({ machine: `started`, announced: true, boot: chained(false, `Preparing the workspace repo`) }));
         expect(view.booting).toBe(true);
         expect(view.steps.find((step) => step.state === `active`)?.key).toBe(`booting`);
-        expect(view.steps.find((step) => step.key === `booting`)?.label).toBe(`Starting your sandbox: Putting your starter site in place`);
+        expect(view.steps.find((step) => step.key === `booting`)?.label).toBe(`Starting your sandbox: Preparing the workspace repo`);
     });
 
     it(`lets go once the chain has converged`, () => {

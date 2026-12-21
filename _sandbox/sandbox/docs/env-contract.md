@@ -45,9 +45,8 @@ when the daemon runs from a checkout), the process environment, then command-lin
 - A runner container gets `RUNNER_PARENT_URL` and `RUNNER_PAIR_TOKEN`, both or neither
   ([src/runners/runner-mode.ts](../src/runners/runner-mode.ts)).
 - `ic` sets `SANDBOX_PROJECT_DIR=/work/<name>` on a project sandbox, one made for a folder on the owner's computer and
-  synced into that folder rather than into `/work` itself. The daemon then seeds no starter site, makes the folder a
-  repo of its own (its git dir on `/history`, nothing committed at boot), tells agents about it in the workspace's
-  `AGENTS.md`, and names it in the `/events` hello ([src/system/project-dir.ts](../src/system/project-dir.ts)).
+  synced into that folder rather than into `/work` itself. The daemon then makes the folder a repo of its own (its
+  git dir on `/history`, nothing committed at boot), tells agents about it in the workspace's `AGENTS.md`, and names it in the `/events` hello ([src/system/project-dir.ts](../src/system/project-dir.ts)).
 - _(2026-10-21)_ `SANDBOX_PROJECTS_HOST=1`, which an older `ic` set on the desktop app's one sandbox per computer that
   folders attached to, is read no more: every folder gets a project sandbox of its own. Such a sandbox boots as an
   ordinary one, its `/work/<name>` folders, their repos and `AGENTS.md` note as they were, and the

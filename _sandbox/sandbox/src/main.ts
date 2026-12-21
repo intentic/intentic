@@ -10,7 +10,6 @@ import { startQuietWatch } from "./system/quiet-watch.js";
 import { onSettingsFileChange } from "./settings/settings-store.js";
 import { inBackground } from "./system/background-git.js";
 import { startSleepSocket } from "./system/sleep/sleep-socket.js";
-import { STARTER_APP, STARTER_REPO } from "@intentic/sandbox-contract/state/starter";
 import { startProviderBoot } from "./agent/providers/provider-registry.js";
 import { declareBootSteps, runBootSteps } from "./bootstrap/boot-chain.js";
 import { armSetupPairings, dropSupersededDeviceKeys } from "./bootstrap/boot-pairings.js";
@@ -48,7 +47,6 @@ import { announceStop, type StopCause, tearDown } from "./system/boot/restarts/d
 import { standbyForBoot } from "./system/standby/standby.js";
 import { opt } from "./opt.js";
 import { type BootFault, bootFault, CRASH_AFTER_READY_MS } from "./system/boot/fault.js";
-import { finishPrewarm } from "./system/boot/prewarm.js";
 import { listenHost, profileTraits, requireLocalContract } from "./system/boot/profile.js";
 import { requireProjectDir } from "./system/project-dir.js";
 import { checks as containerChecks, owner as containerOwner } from "./system/invariant.js";
@@ -56,9 +54,7 @@ import { readCgroup } from "./system/resources/cgroup.js";
 import { startBootProfile } from "./system/resources/loop/boot-profile.js";
 import { type LoopWatchdog, startLoopWatchdog } from "./system/resources/loop/loop-watchdog.js";
 import { startDaemonCgroupKeeper } from "./system/resources/daemon-cgroup.js";
-import { answers } from "./ports/port-probe.js";
 import { type RunnerModeEnv, runnerModeRequested, startRunnerMode } from "./runners/runner-mode.js";
-import { appPanelKey } from "./workspace/layout/app-previews.js";
 import { join } from "node:path";
 import { authRootOf } from "./state-paths.js";
 import { agentDomainPolicyDocument, fileAgentDomainPolicy } from "./workload/domain/agent-domain-policy.js";
@@ -226,8 +222,8 @@ const bootToGate = async (attempt: BootAttempt, fault: BootFault | undefined): P
         services.speech.close();
         services.voice.close();
     });
-    // Pool machine preparing its volume for a future owner (prewarm.ts); nothing below branches on it except the very
-    // end. Container-only: a guest or local folder has no volume to prepare.
+    // Pool machine preparing its volume for a future owner (_platform/api's hosted-pool.ts): the ordinary boot with no
+    // identity in its env, stopped at the very end. Container-only: a guest or local folder has no volume to prepare.
     const prewarm = config.sandbox.prewarm && role.container;
     if (prewarm) {
         logger.info({ image: config.sandbox.image }, "prewarm boot: preparing this volume, then stopping");
@@ -309,7 +305,7 @@ const pastGate = async ({ phase, runnerEnv, prewarm, stop, sleep, left, loopWatc
     }
     // After the gate, so the editor is live while the dev servers come up; still after the stale-session sweep, which
     // must run before anything starts a session, and after the baseline, so a dev server's first build can't dirty it.
-    await startWorkspaceApps(phase, prewarm).catch((error: unknown) =>
+    await startWorkspaceApps(phase).catch((error: unknown) =>
         logger.error({ err: error, phase: "workspace apps" }, "boot: the workspace's apps could not be started; the phases after it still start"),
     );
     // Logs CPU throttle alongside boot time, since on a shared-CPU host a slow chain is usually the quota, not the
@@ -342,20 +338,10 @@ const pastGate = async ({ phase, runnerEnv, prewarm, stop, sleep, left, loopWatc
     startPhase(logger, "version watches", () => startVersionWatches(phase));
     startPhase(logger, "change reactions", () => startChangeReactions(phase));
 
-    // A pool machine's boot ends here: the volume is prepared and the starter running, so it warms once, stamps the
-    // volume, and takes the same exit SIGTERM would.
+    // A pool machine's boot ends here: the image is on its host and the volume holds a converged workspace, so it takes
+    // the same exit SIGTERM would and waits to be claimed.
     if (prewarm) {
-        void finishPrewarm({
-            historyRoot: config.historyRoot,
-            image: config.sandbox.image,
-            processes: services.processes,
-            logger,
-            // Named here rather than inside prewarm.ts: this file sits above both subsystems StarterProbe needs.
-            starterKey: appPanelKey(STARTER_REPO, STARTER_APP),
-            answers: (port) => answers("http", port),
-        })
-            .catch((error: unknown) => logger.error({ err: error }, "prewarm: could not finish; the claimed boot prepares whatever is missing"))
-            .finally(() => stop(0, { action: "stop", reason: "prewarm finished preparing this volume" }));
+        stop(0, { action: "stop", reason: "prewarm finished preparing this volume" });
     }
 };
 

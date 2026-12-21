@@ -32,7 +32,6 @@
     "_sandbox/sandbox/src/runtimes/cursor/cursor-events.test.ts": 1,
     "_sandbox/sandbox/src/runtimes/cursor/cursor-tools.test.ts": 1,
     "_sandbox/sandbox/src/runtimes/cursor/invariant.test.ts": 2,
-    "_sandbox/sandbox/src/scaffold/starter-site.integration.test.ts": 1,
     "_sandbox/sandbox/src/sessions/sessions.test.ts": 1,
     "_sandbox/sandbox/src/sessions/turn-transcript.test.ts": 4,
     "_sandbox/sandbox/src/settings/skill-inventory.integration.test.ts": 4,

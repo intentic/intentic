@@ -8,7 +8,7 @@
 //   telemetry opt-outs, the /work working directory);
 // - `replay`: one `COPY --link --parents --from=sandbox-image` of every path the stage's COPYs write (ic names the whole
 //   image `sandbox-image`), then its RUNs in order, then its other instructions (EXPOSE, ENTRYPOINT). One copy, so one
-//   layer, and hard links inside each copied tree survive (they do not across trees: the starter is in `tools` for that);
+//   layer, and hard links inside each copied tree survive (they do not across trees);
 // - `touches`, `commands`, `env`: what ic keeps the recipe off when it puts a step below the replay: the paths the top
 //   writes, the commands its RUNs put in /usr/local/bin, and the variables its ENVs set. A step naming one stays above
 //   the replay, with every step after it. The commands the top COPYs into /usr/local/bin relay to the running daemon,

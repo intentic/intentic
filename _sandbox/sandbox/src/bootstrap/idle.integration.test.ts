@@ -641,7 +641,7 @@ const boot = async (): Promise<void> => {
     services.boot.finish();
     // Past the gate, as main.ts's pastGate starts it: first the watches' pace, then the rest.
     paceDaemonWatches(phase, loopWatchdog);
-    await startWorkspaceApps(phase, false);
+    await startWorkspaceApps(phase);
     const phases: readonly (readonly [string, () => void])[] = [
         ["sweeps", () => startBootSweeps(phase)],
         ["restores", () => startBootRestores(phase)],

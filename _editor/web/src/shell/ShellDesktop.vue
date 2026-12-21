@@ -7,7 +7,6 @@ import { useGettingStarted } from "../features/gettingStarted/useGettingStarted"
 import TourMark from "../features/tour/TourMark.vue";
 import type { MarkStep } from "../features/tour/tourMarks";
 import type { Disposable, ViewBadge } from "@intentic/extension-api";
-import { STARTER_APP, STARTER_REPO } from "@intentic/sandbox-contract/state/starter";
 import { ui, ContextMenu, type TipTone, type TooltipValue } from "@intentic/ui";
 import type { MenuItem } from "primevue/menuitem";
 import { computed, onMounted, onUnmounted, provide, ref, watch, watchPostEffect } from "vue";
@@ -32,9 +31,6 @@ import { useLayout } from "../workbench/window/useLayout";
 import { uiLength } from "../workbench/window/uiScale";
 import { railFrame } from "./rail/railFrame";
 import { presenceOthers } from "../workbench/presence/usePresence";
-import { usePanels } from "../models/extensions/usePanels";
-import { appTargetId } from "../models/preview/previewModel";
-import { openPreviewOnFirstVisit } from "../workbench/browsers/browsersSurface";
 import AccountPanel from "./AccountPanel.vue";
 import MasterRail from "./rail/MasterRail.vue";
 import OtherSandboxes from "./rail/OtherSandboxes.vue";
@@ -120,7 +116,6 @@ const tileTip = (tile: SectionTile, extra?: string): TooltipValue => {
 // was opened beside), laid out as a three-column grid (the side panel's width via --side-width, written below).
 // Shared lifecycle (liveness, presence, plan) lives in WorkspaceShell, which picks this or ShellMobile.
 
-const { panels } = usePanels();
 // A guest has no More door and no + (see the rail's foot below).
 const { isGuest } = useTier();
 const layout = useLayout();
@@ -139,21 +134,6 @@ const connectionsLabel = computed(() =>
 
 // By page, not active-class: a splat param (workspace/:path) drops it once set, and a tile is its page in any frame.
 const isNavActive = (to: string): boolean => tileShows(route, to);
-
-// Opens the seeded starter site on a box's very first landing (browsersSurface.ts's once-only flag), waiting
-// for /panels to actually name it rather than a timer. Desktop only: a phone has one surface to give up. Only while the
-// starter's are the box's only panels: the flag is this browser's, so a sandbox long in use, opened on a new screen
-// (Intentic OS's app), had the starter site pinned and brought to front in its Browsers view (2026-12-09).
-watch(
-    panels,
-    (list) => {
-        // Only from the landing route: a reader who opened a different link asked to be there.
-        if (isPage(route, `workspace`) && list.length > 0 && list.every((panel) => panel.repo === STARTER_REPO)) {
-            openPreviewOnFirstVisit(router, appTargetId(STARTER_REPO, STARTER_APP));
-        }
-    },
-    { immediate: true },
-);
 
 // Every nav tile, on the rail or not, in one run ranked by RAIL_GROUPS (sectionTiles.ts, shared with the phone's rail);
 // the on the rail and More lists both come from this run, so a section is never in neither (only the one you are

@@ -2,13 +2,13 @@ import { MEMORY_FILE, PUBLIC_DIR, REFERENCE_DIR, WORKSPACE_ROOT } from "@intenti
 import { STARTER_REPO } from "../state/starter.js";
 
 // A PROJECT SANDBOX is made for one folder on the owner's computer, synced live into `/work/<name>` rather than into
-// /work itself: the workspace root is the daemon's own, where it keeps its state, seeds its starter repo and serves
-// `public/` to anyone with a link. `<name>` is derived from the folder's name once, on the owner's side, and every
+// /work itself: the workspace root is the daemon's own, where it keeps its state and serves `public/` to
+// anyone with a link. `<name>` is derived from the folder's name once, on the owner's side, and every
 // later reader (the sync agent, `ic`, the daemon) only validates it. `_hosts/ic/src/sandbox/project_dir.rs` holds the
 // validation again for the host side; `project-dir.fixture.json` is the one set of cases both run.
 
 // Top-level names the daemon treats as its own, so a project can never land on one: the public outbox, the reference
-// shelf, the starter repo seeded on first boot, the root repo's id and the three repo roles repo discovery refuses
+// shelf, the starter repo earlier releases seeded, the root repo's id and the three repo roles repo discovery refuses
 // (`_sandbox/sandbox/src/workspace/layout/repo-discovery.ts`), and the standing-instructions file it writes. Then the
 // names every walk of the workspace skips at any depth (@intentic/workspace-ignore IGNORED_DIRS, and the private file
 // the git scopes leave out), where a project would sync and never be seen; the daemon's tests hold this list to that

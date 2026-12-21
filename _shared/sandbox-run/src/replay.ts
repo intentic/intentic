@@ -71,7 +71,7 @@ export const REPLAY_VARS = [
     // workspace that never filled gets a second chance at it; the daemon applies it only to one that arrived empty.
     { name: "SANDBOX_DEFINITION_SEED", role: "purpose" },
     // The folder of the owner's computer this sandbox was made for, synced into `/work/<name>` (connect.rs). What the
-    // sandbox IS rather than a setting: a recreate that dropped it would seed a starter site beside the owner's project.
+    // sandbox IS rather than a setting: a recreate that dropped it would tell its agents of no project folder at all.
     { name: "SANDBOX_PROJECT_DIR", role: "purpose" },
     // (2026-10-21) SANDBOX_PROJECTS_HOST, the desktop app's one sandbox per computer that folders attached to, is no
     // longer replayed: every folder gets a sandbox of its own, and such a sandbox's next recreate is an ordinary one.

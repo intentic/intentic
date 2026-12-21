@@ -2,8 +2,8 @@ import { randomBytes } from "node:crypto";
 import { FREE_TIER, PAID_TIERS } from "@intentic/constants";
 import type { PrismaClient } from "@intentic/prisma";
 import { pollFor, sleep as pause } from "@intentic/base/async";
-import { previewUrl } from "@intentic/sandbox-contract/ids/hostnames";
-import { STARTER_APP, STARTER_REPO } from "@intentic/sandbox-contract/state/starter";
+import { sandboxHostname } from "@intentic/sandbox-contract/ids/hostnames";
+import { DaemonHealthReadingSchema } from "@intentic/sandbox-contract/schemas/system";
 import type { Logger } from "pino";
 import type { Config } from "../../config.js";
 import { mintSandbox } from "../mint-sandbox.js";
@@ -21,10 +21,8 @@ import { HOUR_MS } from "../../durations.js";
 const POLL_MS = 15_000;
 // Generous: a cold build pulls the image (minutes); past this, a real signup would already have given up.
 const DEADLINE_MS = 12 * 60 * 1000;
-// How long after check-in the starter site gets to answer at its preview address; past it, the run fails.
-const STARTER_DEADLINE_MS = 3 * 60 * 1000;
-// The daemon's reserved probe path (preview-routes.ts PREVIEW_PROBE_PATH); `serving` is the only answer that counts.
-const PREVIEW_PROBE_PATH = `/__intentic/preview-probe`;
+// How long after check-in the sandbox gets to answer at its own public address; past it, the run fails.
+const REACH_DEADLINE_MS = 3 * 60 * 1000;
 // One alert per window (same latch shape as the health sweep): a standing fault is a reminder, not a mailbox.
 const ALERT_EVERY_MS = 6 * HOUR_MS;
 
@@ -32,8 +30,8 @@ export interface CanaryResult {
     readonly ok: boolean;
     // Time from provision to the daemon's first announce; undefined when it never came.
     readonly announcedInMs: number | undefined;
-    // Time to the starter answering at its preview address; undefined if late or the announce never came.
-    readonly starterServingInMs: number | undefined;
+    // Time to the sandbox answering ready at its public address; undefined if late or the announce never came.
+    readonly reachableInMs: number | undefined;
     // Where the machine came from, so a slow run can be read against its origin's own promise.
     readonly warm: boolean;
     /* HOW THE MIGRATION LEG WENT, or undefined where it was not asked for (`hosted.canaryMigrate` off). The engine
@@ -105,16 +103,17 @@ const waitForAnnounce = async (
     return announced.kind === `found`;
 };
 
-// The browser's next wait: the starter's preview address through the edge, until its proxy says serving. Bounded by a
-// count, like the announce wait.
-const waitForStarter = async (url: string, deadlineMs: number, sleep: (ms: number) => Promise<void>): Promise<boolean> => {
-    const serving = await pollFor(
+// The browser's next wait: the daemon's own address through the edge, until its /health says the boot chain converged.
+// Bounded by a count, like the announce wait. (2026-12-21) It waited on the demo site's preview while new sandboxes were
+// seeded with one; the editor opens on the daemon, so this is the wait a person has.
+const waitForReachable = async (url: string, deadlineMs: number, sleep: (ms: number) => Promise<void>): Promise<boolean> => {
+    const reachable = await pollFor(
         async () => {
             try {
-                const response = await fetch(`${url}${PREVIEW_PROBE_PATH}`, { signal: AbortSignal.timeout(10_000) });
+                const response = await fetch(`${url}/health`, { signal: AbortSignal.timeout(10_000) });
                 if (response.ok) {
-                    const body = (await response.json().catch(() => undefined)) as { proxy?: unknown; state?: unknown } | undefined;
-                    if (body?.proxy === `intentic-preview` && body.state === `serving`) {
+                    const health = DaemonHealthReadingSchema.safeParse(await response.json().catch(() => undefined));
+                    if (health.success && health.data.boot?.ready === true) {
                         return true;
                     }
                 }
@@ -125,11 +124,11 @@ const waitForStarter = async (url: string, deadlineMs: number, sleep: (ms: numbe
         },
         { intervalMs: POLL_MS, until: Infinity, maxProbes: looksWithin(deadlineMs), wait: sleep },
     );
-    return serving.kind === `found`;
+    return reachable.kind === `found`;
 };
 
 // Nothing proved, nothing failed: the answer for a run that should not happen.
-const skipped = (detail: string): CanaryResult => ({ ok: true, announcedInMs: undefined, starterServingInMs: undefined, warm: false, detail });
+const skipped = (detail: string): CanaryResult => ({ ok: true, announcedInMs: undefined, reachableInMs: undefined, warm: false, detail });
 
 // The lane being off is ordinary; the lane being full is not: this canary spends a real machine, and on a full fleet
 // that's the same machine a signup needs. Capacity has its own alarm (hosted-health.ts); this one just stands down.
@@ -176,7 +175,7 @@ export const runHostedCanary = async (
             return {
                 ok: false,
                 announcedInMs: undefined,
-                starterServingInMs: undefined,
+                reachableInMs: undefined,
                 warm,
                 detail: `a ${warm ? `warm` : `cold`} machine was provisioned but never checked in within ${DEADLINE_MS / 60_000} minutes`,
             };
@@ -186,7 +185,7 @@ export const runHostedCanary = async (
         return {
             ok: false,
             announcedInMs: undefined,
-            starterServingInMs: undefined,
+            reachableInMs: undefined,
             warm: false,
             // Operator's words for a full lane, not the reader's; this failure also teaches the platform it's full.
             detail:
@@ -201,8 +200,8 @@ export const runHostedCanary = async (
     }
 };
 
-/* WHAT THE PERSON SEES NEXT at the address their browser opens, and then the leg nobody sees: the starter site
- * answering, and the machine moved up a rung and back. */
+/* WHAT THE PERSON SEES NEXT, the sandbox answering at the address their browser opens, and then the leg nobody sees: the
+ * machine moved up a rung and back. */
 const afterAnnounce = async (
     prisma: PrismaClient,
     config: Config,
@@ -212,16 +211,15 @@ const afterAnnounce = async (
 ): Promise<CanaryResult> => {
     const { sandboxId, warm, announcedInMs } = run;
     const { tunnelId } = await prisma.sandbox.findUniqueOrThrow({ where: { id: sandboxId }, select: { tunnelId: true } });
-    const starterUrl = previewUrl(`${STARTER_REPO}--${STARTER_APP}`, config.ingress.zone, tunnelId);
-    const serving = starterUrl === undefined ? false : await waitForStarter(starterUrl, STARTER_DEADLINE_MS, sleep);
-    const starterServingInMs = Date.now() - run.startedAt;
-    if (!serving) {
+    const reachable = await waitForReachable(`https://${sandboxHostname(tunnelId, config.ingress.zone)}`, REACH_DEADLINE_MS, sleep);
+    const reachableInMs = Date.now() - run.startedAt;
+    if (!reachable) {
         return {
             ok: false,
             announcedInMs,
-            starterServingInMs: undefined,
+            reachableInMs: undefined,
             warm,
-            detail: `a ${warm ? `warm` : `cold`} machine checked in after ${Math.round(announcedInMs / 1000)}s but its starter site never served within ${STARTER_DEADLINE_MS / 60_000} more minutes`,
+            detail: `a ${warm ? `warm` : `cold`} machine checked in after ${Math.round(announcedInMs / 1000)}s but never answered ready at its public address within ${REACH_DEADLINE_MS / 60_000} more minutes`,
         };
     }
     const migration = await migrationLeg(prisma, config, logger, sandboxId, sleep);
@@ -229,15 +227,15 @@ const afterAnnounce = async (
         ? {
               ok: true,
               announcedInMs,
-              starterServingInMs,
+              reachableInMs,
               warm,
               ...(migration.tookMs === undefined ? {} : { migratedInMs: migration.tookMs }),
-              detail: `provisioned, checked in, starter serving after ${Math.round(starterServingInMs / 1000)}s${migration.detail}`,
+              detail: `provisioned, checked in, reachable after ${Math.round(reachableInMs / 1000)}s${migration.detail}`,
           }
         : {
               ok: false,
               announcedInMs,
-              starterServingInMs,
+              reachableInMs,
               warm,
               detail: `the sandbox came up, but moving it to another rung failed:${migration.detail}`,
           };

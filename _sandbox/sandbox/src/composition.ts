@@ -114,7 +114,6 @@ import { backgroundJobSessions, keptJobDirs } from "./agent/tools/jobs/backgroun
 import { conversationBusy, turnInFlight } from "./agent/run/turn/turn-liveness.js";
 import { createTurnMounts, TURN_MOUNT_BASE, type TurnMounts } from "./agent/tools/turn-mounts.js";
 import type { ExtensionHost } from "./capabilities/extension-inventory/installed-extensions.js";
-import { workspaceArrivedEmpty } from "./scaffold/starter-site.js";
 
 import { authRootOf, statePath } from "./state-paths.js";
 import { createAuthSlice, type AuthSlice } from "./auth/auth-slice.js";
@@ -433,9 +432,7 @@ export interface CompositionCore extends Pick<Services, CoreKeys> {
 const createBridgedMembers = (deps: Pick<Services, "config" | "logger" | "workspace" | "heavyCommands">): Pick<Services, BridgedMembers> => {
     const { config, logger, workspace } = deps;
     return {
-        // WorkspaceSlice: derived/ and scaffold/ import workspace/ back. Read here, once, at composition: the last moment
-        // /work still looks the way the user handed it over.
-        workspaceArrivedEmpty: workspaceArrivedEmpty(workspace.root),
+        // WorkspaceSlice: derived/ imports workspace/ back.
         derived: { read: readDerivedText, derive: deriveText, deriveBytes },
         // ProcessesSlice: ports/ reaches processes/ back through system/. Slot names are salted with the connect token so
         // a port's hostname can't be guessed from the sandbox id.

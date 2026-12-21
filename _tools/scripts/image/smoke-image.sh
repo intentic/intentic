@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Boot each freshly pushed architecture before moving tags: production dependencies differ from the development install.
-# Assert running state, health, converged boot and baked/seeded starter; fail immediately on failed boot steps or repeated daemon crashes.
+# Assert running state, health, converged boot and an empty first workspace; fail immediately on failed boot steps or repeated daemon crashes.
 # Probe with the image's Node, without host curl/jq. netd can restart the daemon without stopping the container, so inspect both.
 # Loopback mode uses no auth/public URL, volumes, published ports or privileges; only a Docker daemon is required.
 set -euo pipefail
@@ -48,10 +48,8 @@ trap 'for leftover in $STARTED; do docker rm -f "$leftover" >/dev/null 2>&1 || t
 # the shell on its way into the container.
 PROBE="$(
     cat <<'JS'
-const { existsSync } = require("node:fs");
+const { readdirSync } = require("node:fs");
 const { spawnSync } = require("node:child_process");
-const { join } = require("node:path");
-const { pathToFileURL } = require("node:url");
 const fail = (code, why) => { console.error(why); process.exit(code); };
 // Agent programs must get the language their commands assume. A few zsh options cannot supply Bash semantics.
 // Exercise the image's defaults, including a child choosing its shell again; never substitute a hard-coded Bash
@@ -138,35 +136,16 @@ printf 'bash semantics ok'
         fail(1, `still converging: ${pending.join(", ") || "(no step detail)"}`);
         return;
     }
-    /* Verify that the image bakes and first boot seeds the starter site. */
-    let starter;
-    try {
-        starter = await import(pathToFileURL(require.resolve("@intentic/sandbox-contract/state/starter", { paths: ["/opt/sandbox"] })).href);
-    } catch (error) {
-        // Terminal and named: an unreadable contract module is a pruned or unresolvable package, not a slow
-        // boot, and retrying it until the timeout would report "still not healthy" over a daemon that is
-        // perfectly alive.
-        fail(2, `cannot read the starter contract from the image: ${error instanceof Error ? error.message : String(error)}`);
-        return;
-    }
-    const { STARTER_APP, STARTER_REPO } = starter;
-    if (typeof STARTER_APP !== "string" || typeof STARTER_REPO !== "string") {
-        // The contract loaded but no longer names the starter site — a rename that reached the package and not
-        // its readers, which `existsSync(join(dir, undefined))` would otherwise report as a missing bake.
-        fail(2, `the contract names no starter site: STARTER_REPO=${JSON.stringify(STARTER_REPO)} STARTER_APP=${JSON.stringify(STARTER_APP)}`);
-        return;
-    }
-    if (!existsSync(join("/opt/starter/_apps", STARTER_APP))) {
-        fail(2, `the image bakes no starter site: /opt/starter/_apps/${STARTER_APP} is absent`);
-        return;
-    }
-    const seeded = join(process.env.WORKSPACE_ROOT ?? "/work", STARTER_REPO, "_apps", STARTER_APP);
-    if (!existsSync(seeded)) {
-        fail(2, `the daemon converged but seeded no starter site: ${seeded} is absent (a fresh workspace must open with one)`);
+    /* A fresh workspace opens on nothing but the daemon's own dotted state and the reference shelf: anything else there
+     * reads as the person's work, and hides the page that asks them to bring it (2026-12-21: a demo site did). */
+    const workspace = process.env.WORKSPACE_ROOT ?? "/work";
+    const strays = readdirSync(workspace).filter((entry) => !entry.startsWith(".") && entry !== "refs");
+    if (strays.length > 0) {
+        fail(2, `a fresh workspace must open empty, and this one holds ${strays.join(", ")}`);
         return;
     }
     checkShells();
-    console.log(`ok · profile=${health.profile} · ${steps.length} boot step(s) done · starter site seeded · agent shells checked`);
+    console.log(`ok · profile=${health.profile} · ${steps.length} boot step(s) done · workspace empty · agent shells checked`);
 })();
 JS
 )"

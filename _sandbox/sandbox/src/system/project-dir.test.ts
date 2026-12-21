@@ -6,7 +6,7 @@ import type { Config } from "../env.config.js";
 import { testConfig } from "../env.config.testing.js";
 import { COMMON_EXCLUDES } from "../workspace/layout/git-layout.js";
 import { ROLE_REPO_NAMES } from "../workspace/layout/repo-discovery.js";
-import { projectDirComplaint, projectDirOf, seedsStarterSite } from "./project-dir.js";
+import { projectDirComplaint, projectDirOf } from "./project-dir.js";
 
 // testConfig's workspace root is the container's own, so a value built on it reads as `ic` would hand it over.
 const withProjectDir = (projectDir: string): Config => ({ ...testConfig, sandbox: { ...testConfig.sandbox, projectDir } });
@@ -18,17 +18,15 @@ const refusal = (value: string): string =>
     `workspace root, whose name starts with a letter or digit, holds only letters, digits, '.', '_' and '-', is at most ` +
     `64 characters long, and is none of the names the daemon keeps for itself (${RESERVED_PROJECT_DIR_NAMES.join(", ")})`;
 
-test("a sandbox given no project folder has none, seeds its starter site, and has nothing to refuse", () => {
+test("a sandbox given no project folder has none, and has nothing to refuse", () => {
     const config = withProjectDir("");
     expect(projectDirOf(config)).toBeUndefined();
-    expect(seedsStarterSite(config)).toBe(true);
     expect(projectDirComplaint(config)).toBeUndefined();
 });
 
-test("a folder directly under the workspace root is the project, named relative to it, and no starter site joins it", () => {
+test("a folder directly under the workspace root is the project, named relative to it", () => {
     const config = withProjectDir(under("/my-app"));
     expect(projectDirOf(config)).toBe("my-app");
-    expect(seedsStarterSite(config)).toBe(false);
     expect(projectDirComplaint(config)).toBeUndefined();
 });
 

@@ -233,14 +233,6 @@ RUN set -eu; arch="$(dpkg --print-architecture)"; \
 # ---- packs:pre-trees ---- (spliced by compose-image-dockerfile.mjs — pinned pack installs land here, ABOVE
 # the tree COPYs, so a source change never evicts a pack download; the core profile carries none)
 
-# Bake a ready-to-seed starter so first boot copies it into /work and starts the preview without paying an install delay.
-# prepare-image-trees.sh builds starter/starter.Dockerfile through the same scaffolder as Add app, with runtime Node/pnpm paths.
-# normalize-starter.mjs removes volatile install metadata so unchanged templates/lockfiles retain layer digests across releases.
-# In `tools`, not `runtime`: its node_modules are hard links into pnpm's store (/usr/local/share/pnpm/store), and the
-# copy that replays `runtime` onto an environment keeps hard links only within one source tree, so out of `tools` every
-# environment would carry the starter twice. It is a static layer, so it moves `tools` only when the template does.
-COPY --link --from=trees layers/starter/ /
-
 # ---- runtime: what each commit compiles. Everything from here down is per-commit (or a static layer root, which
 # compose-image-dockerfile.mjs hoists to just below this line) and must stay replayable onto an environment built on
 # `tools`: COPY and RUN that write only their own paths, ENV, WORKDIR, EXPOSE, ENTRYPOINT. A static layer root's COPY says
@@ -262,11 +254,6 @@ COPY --link --from=trees layers/sandbox-deps/ /
 COPY --from=trees cli /opt/intentic-cli
 RUN chmod +x /opt/intentic-cli/dist/cli.js \
     && ln -s /opt/intentic-cli/dist/cli.js /usr/local/bin/intentic
-# The registry's metadata for the `pnpm` package, from the starter's build: pnpm resolves the starter's pinned pnpm
-# through it before running the copy the starter layer (in `tools`) carries, so without it a seeded starter's first `pnpm`
-# needs the network. Here among the per-commit layers, since it changes whenever pnpm publishes (starter.Dockerfile).
-# image-top: /root/.cache/pnpm
-COPY --link --from=trees layers/pnpm-metadata/ /
 # `tsx` as a shim over node's own type stripping. Agents reach for tsx to run a one-off .ts script because that
 # is what the ecosystem taught them, and a project that lists it in devDependencies resolves its own — but a
 # scratch script outside any package hit `tsx: not found` and the agent went looking for workarounds. Node 24

@@ -415,7 +415,7 @@ const claimPoolMachine = async (
 ): Promise<HostedProvisioned | undefined> => {
     // Warm stock is built to the free rung's shape, so only a free-rung arrival can take one as it stands; anything
     // bigger is built to order rather than handed a machine that is not what it was sold as. A project is built to order
-    // too: warm stock's prewarm boot already put the starter site on its volume, which never sits beside a project.
+    // too: its folder is made at a machine's first boot, and warm stock has had its own.
     if (args.tier !== FREE_TIER.id || args.project !== undefined) {
         return undefined;
     }

@@ -3,10 +3,11 @@ import type { GitChanges } from "@intentic/sandbox-contract/schemas/git/git";
 import type { GitLog } from "@intentic/sandbox-contract/schemas/git/git-history";
 import { STARTER_REPO } from "@intentic/sandbox-contract/state/starter";
 
-// WHAT COUNTS AS WORK, for the warning that this sandbox's work has nowhere to be pushed. A brand-new hosted sandbox is
-// not empty: the daemon keeps its own dotted state in /work, and the first boot seeds the starter site (`site`, one
-// commit, no remote; scaffold/starter-site.ts). Counting files, as this once did, told a person who had not typed a word
-// yet that their work had nowhere to go, and on a phone that sentence headed the Menu as its badge (2026-10-06).
+// WHAT COUNTS AS WORK, for the warning that this sandbox's work has nowhere to be pushed. A sandbox nobody has worked in is
+// not empty: the daemon keeps its own dotted state in /work, and until 2026-12-21 the first boot seeded a starter site
+// (`site`, one commit, no remote), which those sandboxes keep. Counting files, as this once did, told a person who had not
+// typed a word yet that their work had nowhere to go, and on a phone that sentence headed the Menu as its badge
+// (2026-10-06).
 //
 // So work is what somebody made: anything at the top of the workspace the sandbox did not put there itself, or the
 // starter site once it has moved past its seed, a commit on top of it (an agent's landed work is one) or anything

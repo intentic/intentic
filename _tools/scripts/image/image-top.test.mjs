@@ -6,7 +6,7 @@ import { imageTop, imageTopLabel } from "./image-top.mjs";
 
 const dockerfile = `FROM node:24 AS tools
 RUN apt-get install -y git
-COPY --link --from=trees layers/starter/ /
+COPY --link --from=trees layers/speech-vad/ /
 
 # ---- runtime
 FROM tools AS runtime

@@ -23,9 +23,9 @@ export interface StarterFacts {
 
 // Concrete sentences to press, not feature names, as a ladder: understand, then a small safe change. With nothing of the
 // reader's own to point an agent at, only building something, which needs no code.
-// THE SITE A NEW SANDBOX IS SEEDED WITH IS NOT THE READER'S CODE (2026-12-21): counted as a repository, it had every new
+// THE SITE SANDBOXES WERE SEEDED WITH UNTIL 2026-12-21 IS NOT THE READER'S CODE: counted as a repository, it had every new
 // cloud sandbox offer "Explain this codebase" for a codebase nobody there had written, and the things to build were never
-// shown to anybody. Changed, it is somebody's work like any other.
+// shown to anybody. The sandboxes that have one keep it. Changed, it is somebody's work like any other.
 export const startersFor = ({ repos, changes }: StarterFacts): readonly Starter[] => {
     const own = changes === 0 ? repos.filter((repo) => repo !== STARTER_REPO) : repos;
     if (own.length === 0 && changes === 0) {

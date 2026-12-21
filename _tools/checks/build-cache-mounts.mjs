@@ -29,7 +29,7 @@ const DELETES_NPM_CACHE = /(?:rm\s+(?:-\S+\s+)*[^\n]*\/root\/\.npm\b|npm\s+cache
 // Every Dockerfile fragment in a sandbox image or overlay: the core Dockerfile, its packs, and any *.Dockerfile under
 // _extensions, discovered rather than listed so a new extension is covered automatically.
 const fragmentFiles = () => {
-    const files = [join(root, "_sandbox/sandbox/Dockerfile"), join(root, "_sandbox/sandbox/starter/starter.Dockerfile")];
+    const files = [join(root, "_sandbox/sandbox/Dockerfile")];
     const packs = join(root, "_sandbox/sandbox/image-packs");
     files.push(
         ...readdirSync(packs)

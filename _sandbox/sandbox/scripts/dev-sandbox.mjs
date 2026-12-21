@@ -37,8 +37,6 @@ const IMAGE_ONLY_PATHS = [
     // The output filter and cleaners, copied from their own package into /usr/local/bin.
     join(REPO_ROOT, "_sandbox/output-cleaners/src"),
     join(REPO_ROOT, "_sandbox/sandbox/seed-skills"),
-    // Laid over the baked starter at /opt/starter.
-    join(REPO_ROOT, "_sandbox/sandbox/starter-site"),
 ];
 
 // A dependency change touches node_modules, which is never mounted; only an image rebuild can install it.

@@ -16,8 +16,8 @@ import { hostedEnabled, hostedInstanceId } from "./hosted.js";
 import { hostedShapeFor, volumeOptions } from "./hosted-shape.js";
 
 // The warm pool's whole lifecycle except the claim (hosted.ts, since a claim's product is a HostedMachine). A pool
-// machine's one boot is the daemon's prewarm (`SANDBOX_PREWARM=1`): real image, real entrypoint, no identity, pulling
-// and warming the starter's dev server before exiting and stopping. Identity lives in the row only (a connect token
+// machine's one boot is the daemon's prewarm (`SANDBOX_PREWARM=1`): real image, real entrypoint, no identity, so
+// the image is on the host and the volume holds a converged workspace before it stops. Identity lives in the row only (a connect token
 // minted at build; its digest names the app), and a later claim adopts it. Reconcile: builds to target per region,
 // verifies standing stock still exists on Fly (a row is a claim, not proof), rebuilds drifted images, collects crashed
 // claims, drains everything when off.

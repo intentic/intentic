@@ -8,9 +8,10 @@ import { appPanelKey, buildAppSpec } from "../workspace/layout/app-previews.js";
 import { stateRelPath } from "../state-paths.js";
 import { publicAddressOf } from "../env.config.js";
 
-// What this workspace runs on boot: one entry per `<repo>/_apps/<app>` with its dev command, so every boot restarts it,
-// not only the seed's first one. `autostart` (bootstrap/workspace-apps.ts) starts what the file names and is idempotent; a missing folder
-// is skipped, not deleted.
+// What this workspace runs on boot: one entry per `<repo>/_apps/<app>` with its dev command. `autostart`
+// (bootstrap/workspace-apps.ts) starts what the file names and is idempotent; a missing folder is skipped, not deleted.
+// The daemon only reads it: the owner writes it, and a sandbox made before 2026-12-21 has the entry of the starter site
+// it was seeded with.
 
 const AutostartAppSchema = z.object({
     // The repo directory under /work and the instance under its `_apps/`, the pair `appPanelKey` names.
@@ -28,18 +29,11 @@ type Autostart = z.infer<typeof AutostartSchema>;
 
 const store = (root: string) => openDocument(autostartDocument, join(root, autostartDocument.path), { fallback: (): Autostart => ({ apps: [] }) });
 
-export const readAutostart = async (root: string): Promise<readonly AutostartApp[]> => (await store(root).read()).apps;
+const readAutostart = async (root: string): Promise<readonly AutostartApp[]> => (await store(root).read()).apps;
 
 // The panel keys the list names, in the spelling the process manager and the preview hosts use.
 export const autostartKeys = async (root: string): Promise<readonly string[]> =>
     (await readAutostart(root)).map((entry) => appPanelKey(entry.repo, entry.app));
-
-// Add an app to the list, once: the same repo/app pair recorded twice is one app to start.
-export const recordAutostart = async (root: string, entry: AutostartApp): Promise<void> => {
-    await store(root).update((current) =>
-        current.apps.some((app) => app.repo === entry.repo && app.app === entry.app) ? current : { apps: [...current.apps, entry] },
-    );
-};
 
 // Returns the `pnpm --filter` target: the app package's real name read from disk, not assumed from a template's scope.
 const packageName = (appDir: string): string | undefined => {

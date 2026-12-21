@@ -197,17 +197,3 @@ export const openPreviewBeside = (router: Router, targetId?: string): void => {
     }
     openBrowsersBeside(router, targetId === undefined ? undefined : { kind: `preview`, id: targetId });
 };
-
-// Opens the live app once per sandbox, on first visit only; the reader's later choice (open or closed) always wins
-// after that. Stored, not in-memory, so the flag survives a reload; answers whether it opened.
-const autoShownKey = (sandboxId: string | undefined): string => `intentic-preview-autoshown:${sandboxId ?? ``}`;
-
-export const openPreviewOnFirstVisit = (router: Router, targetId: string): boolean => {
-    const key = autoShownKey(useSandbox().activeSandboxId.value);
-    if (storedValue(key) !== undefined) {
-        return false;
-    }
-    storeValue(key, `1`);
-    openPreviewBeside(router, targetId);
-    return true;
-};

@@ -1,8 +1,8 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import type { Services } from "../composition.js";
-import { readAutostart, recordAutostart, runAutostart } from "./autostart.js";
+import { type AutostartApp, autostartDocument, runAutostart } from "./autostart.js";
 
 /* WHAT EVERY BOOT AFTER THE FIRST DEPENDS ON. */
 
@@ -22,6 +22,14 @@ const app = async (repo: string, name: string, pkg: string | undefined): Promise
     await writeFile(join(dir, "package.json"), pkg === undefined ? "{}\n" : `${JSON.stringify({ name: pkg, scripts: { dev: "astro dev" } })}\n`);
 };
 
+// The file as the owner writes it, or as an earlier release's seed left it.
+const listed = async (...apps: readonly AutostartApp[]): Promise<void> => {
+    const file = join(root, autostartDocument.path);
+    await mkdir(dirname(file), { recursive: true });
+    await writeFile(file, `${JSON.stringify({ apps })}\n`);
+};
+const DEV = "pnpm --filter {pkg} dev";
+
 beforeEach(async () => {
     root = await mkdtemp(join(tmpdir(), "intentic-autostart-"));
     started = [];
@@ -32,26 +40,9 @@ afterEach(async () => {
 });
 
 describe("autostart", () => {
-    it("records an app once, however many times the seed says so", async () => {
-        await recordAutostart(root, { repo: "site", app: "landing", dev: "pnpm --filter {pkg} dev" });
-        await recordAutostart(root, { repo: "site", app: "landing", dev: "pnpm --filter {pkg} dev" });
-        await recordAutostart(root, { repo: "shop", app: "api", dev: "pnpm --filter {pkg} dev" });
-        expect(await readAutostart(root)).toEqual([
-            { repo: "site", app: "landing", dev: "pnpm --filter {pkg} dev" },
-            { repo: "shop", app: "api", dev: "pnpm --filter {pkg} dev" },
-        ]);
-        // Tracked workspace configuration, in the state dir the root repo carves back out of its excludes.
-        expect(JSON.parse(await readFile(join(root, ".intentic", "config", "autostart.json"), "utf8"))).toEqual({
-            apps: [
-                { repo: "site", app: "landing", dev: "pnpm --filter {pkg} dev" },
-                { repo: "shop", app: "api", dev: "pnpm --filter {pkg} dev" },
-            ],
-        });
-    });
-
-    it("starts what is recorded, under the process manager's key, with the app's real package name filled in", async () => {
+    it("starts what is listed, under the process manager's key, with the app's real package name filled in", async () => {
         await app("site", "landing", "@app_/landing");
-        await recordAutostart(root, { repo: "site", app: "landing", dev: "pnpm --filter {pkg} dev" });
+        await listed({ repo: "site", app: "landing", dev: DEV });
 
         expect(await runAutostart(services())).toEqual({ started: ["site--landing"], skipped: [] });
         expect(started).toHaveLength(1);
@@ -63,9 +54,7 @@ describe("autostart", () => {
     it("skips an app whose folder is gone or unnamed, and says so, without touching the rest", async () => {
         await app("site", "landing", "@app_/landing");
         await app("site", "nameless", undefined);
-        await recordAutostart(root, { repo: "site", app: "gone", dev: "pnpm --filter {pkg} dev" });
-        await recordAutostart(root, { repo: "site", app: "nameless", dev: "pnpm --filter {pkg} dev" });
-        await recordAutostart(root, { repo: "site", app: "landing", dev: "pnpm --filter {pkg} dev" });
+        await listed({ repo: "site", app: "gone", dev: DEV }, { repo: "site", app: "nameless", dev: DEV }, { repo: "site", app: "landing", dev: DEV });
 
         expect(await runAutostart(services())).toEqual({
             started: ["site--landing"],
@@ -77,7 +66,7 @@ describe("autostart", () => {
         expect(started.map((entry) => entry.key)).toEqual(["site--landing"]);
     });
 
-    it("starts nothing on a workspace with no list, which is every workspace seeded before this existed", async () => {
+    it("starts nothing on a workspace with no list, which is every new one", async () => {
         expect(await runAutostart(services())).toEqual({ started: [], skipped: [] });
         expect(started).toEqual([]);
     });

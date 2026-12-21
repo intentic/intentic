@@ -93,16 +93,19 @@ const prismaWith = (lastSeenAt: Date | null, over: Record<string, Record<string,
 
 const json = (payload: unknown, status = 200) => new Response(JSON.stringify(payload), { status });
 
+// What a daemon answers at /health once its boot chain has converged, or while it still runs.
+const health = (ready: boolean) => ({ ok: true, boot: { ready, startedAt: 0, steps: [] } });
+
 // Every provider surface one canary run touches: the hub's namespace/account, Fly's cold build, then teardown.
-const stubProviders = (over: { machine?: () => Response; starter?: () => Response } = {}) => {
+const stubProviders = (over: { machine?: () => Response; health?: () => Response } = {}) => {
     const calls: { method: string; url: string }[] = [];
     stubGlobal(`fetch`, (url: URL | string, init?: RequestInit) => {
         const method = init?.method ?? `GET`;
         const target = String(url);
         calls.push({ method, url: target });
-        // The starter's preview address, probed the way the daemon does; serves unless a test overrides it.
-        if (target.includes(`/__intentic/preview-probe`)) {
-            return Promise.resolve((over.starter ?? (() => json({ proxy: `intentic-preview`, target: `panel`, state: `serving` })))());
+        // The sandbox's own address, asked as the browser asks it; ready unless a test overrides it.
+        if (target.startsWith(`https://sandbox-`) && target.endsWith(`/health`)) {
+            return Promise.resolve((over.health ?? (() => json(health(true))))());
         }
         if (target.endsWith(`/api/v2/namespaces`)) {
             return Promise.resolve(json([{ namespaceToken: `ns-1`, name: `public`, open: true }]));
@@ -139,11 +142,9 @@ describe(`the provisioning canary`, () => {
         const prisma = prismaWith(new Date());
         const result = await runHostedCanary(prisma, config(), logger, nap);
         expect(result.ok).toBe(true);
-        // A pass requires both: the daemon checked in and the starter answered at its preview address.
-        expect(result.starterServingInMs).toEqual(expect.any(Number));
-        expect(calls.some((entry) => entry.url.startsWith(`https://preview-site--landing-`) && entry.url.includes(`/__intentic/preview-probe`))).toBe(
-            true,
-        );
+        // A pass requires both: the daemon checked in, and it answered ready at its public address.
+        expect(result.reachableInMs).toEqual(expect.any(Number));
+        expect(calls.some((entry) => entry.url.startsWith(`https://sandbox-`) && entry.url.endsWith(`/health`))).toBe(true);
         expect(prisma.sandbox.delete).toHaveBeenCalledWith({ where: { id: `canary-sbx` } });
         expect(calls.some((entry) => entry.method === `DELETE`)).toBe(true);
     });
@@ -160,17 +161,17 @@ describe(`the provisioning canary`, () => {
         const calls = stubProviders();
         const result = await runHostedCanary(prisma, config(), logger, nap);
         expect(result.ok).toBe(true);
-        expect(calls.some((entry) => entry.url.includes(adopted) && entry.url.includes(`/__intentic/preview-probe`))).toBe(true);
+        expect(calls.some((entry) => entry.url.startsWith(`https://sandbox-${adopted}.`) && entry.url.endsWith(`/health`))).toBe(true);
     });
 
-    it(`fails when the daemon checks in but the starter never serves`, async () => {
-        stubProviders({ starter: () => json({ proxy: `intentic-preview`, target: `panel`, state: `starting` }) });
+    it(`fails when the daemon checks in but never answers ready at its public address`, async () => {
+        stubProviders({ health: () => json(health(false)) });
         const prisma = prismaWith(new Date());
         const result = await runHostedCanary(prisma, config(), logger, nap);
         expect(result.ok).toBe(false);
         expect(result.announcedInMs).toEqual(expect.any(Number));
-        expect(result.starterServingInMs).toBeUndefined();
-        expect(result.detail).toContain(`starter site never served`);
+        expect(result.reachableInMs).toBeUndefined();
+        expect(result.detail).toContain(`never answered ready at its public address`);
         expect(prisma.sandbox.delete).toHaveBeenCalledWith({ where: { id: `canary-sbx` } });
     });
 
