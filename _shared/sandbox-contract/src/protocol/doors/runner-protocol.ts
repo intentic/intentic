@@ -206,7 +206,8 @@ export type RunnerCredentialRequest = z.infer<typeof RunnerCredentialRequestSche
 // parent-translator: runs against the parent's translator through the proxy; the runner supplies its own token as
 // bearer
 // endpoint: a foreign endpoint capability the runner dials directly, with its own bearer
-// A refusal uses the same codes as local resolution, so a remote refusal reads like a local one.
+// A refusal uses the same codes as local resolution, so a remote refusal reads like a local one. `trial` marked the
+// retired free trial (2026-12-21): nobody sends or reads it, but the runner door may not shrink (release-doors.mjs).
 export const RunnerCredentialSchema = z.union([
     z.object({ ok: z.literal(true), kind: z.literal("oauth"), accessToken: z.string(), account: z.string().optional() }),
     z.object({ ok: z.literal(true), kind: z.literal("parent-translator"), model: z.string(), trial: z.boolean().optional() }),

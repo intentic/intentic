@@ -3,7 +3,7 @@ import { browserOwnsClick, SearchBar, useDevice, useListNavigation } from "@inte
 import { computed, nextTick, onMounted, ref, watch } from "vue";
 import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import { providerLabel } from "@intentic/sandbox-contract/models/agent-catalog";
-import { accessKnown, hasSignIn, providerReady, trialBadge } from "../../../models/providers/access";
+import { accessKnown, hasSignIn, providerReady } from "../../../models/providers/access";
 import { formatReset } from "../../../models/providers/usage/usageStatus";
 import { providerWithheld, spentModels } from "../../../models/providers/aiReach";
 import { badgeMeta } from "./catalog";
@@ -91,7 +91,7 @@ const searchInput = ref<{ focus: () => void } | null>(null);
 
 const searching = computed(() => query.value.trim().length > 0);
 
-// Who answers for the providers: a sandbox, or this computer. What only a sandbox has (prices, the trial, the browsing
+// Who answers for the providers: a sandbox, or this computer. What only a sandbox has (prices, the browsing
 // catalogue, vendors' terms, a typed model id) is asked of a sandbox alone.
 const source = computed(() => pickerSource.value);
 const sandboxSide = computed(() => source.value.kind === `sandbox`);
@@ -108,7 +108,7 @@ const leadAwareReady = (candidate: AgentProvider): boolean =>
 // A coding agent of this computer names its models by aliases of its own, which have no versions to follow.
 const lineRows = computed<readonly PickerEntry[]>(() => (lines && sandboxSide.value ? lineEntries(source.value.entries()) : []));
 
-// Rail lanes: the providers the sections offer (a retired trial drops out of both), folded by the same rule.
+// Rail lanes: the providers the sections offer, folded by the same rule.
 const offered = computed(() => source.value.offered(provider));
 const railLanes = computed<readonly PickerLane[]>(() => source.value.lanes(offered.value));
 
@@ -177,8 +177,6 @@ const sections = computed<
         badge: string | undefined;
         // The reader may not run this provider (Access ▸ People): its chip states that, and no Connect sits beside it.
         withheld: boolean;
-        // The trial's remaining allowance; separate from `badge` since it's a count, not a price, with no Connect link.
-        trial: string | undefined;
     }[]
 >(() => {
     let index = 0;
@@ -198,13 +196,12 @@ const sections = computed<
         lined: false,
         badge: undefined,
         withheld: false,
-        trial: undefined,
     });
     if (searching.value) {
         // Lead rows search alongside the catalog rather than being pinned through a query: somebody typing a model
         // name is asking for that model, not for the mode sitting above it.
-        // A retired trial is not found by name either, nor the catalog of a sign-in or key its lane does not draw (one
-        // model listed twice, under two ids); every other row keeps search's whole-catalogue reach.
+        // The catalog of a sign-in or key its lane does not draw is not found by name either (one model listed twice,
+        // under two ids); every other row keeps search's whole-catalogue reach.
         // A line leads the releases of it a query finds as well.
         const catalog = [...lineRows.value, ...source.value.entries()].filter((entry) => offered.value.includes(entry.provider));
         const matched = filterEntries([...(leadRows ?? []), ...catalog], query.value, rail.value, leadAwareReady, source.value.older);
@@ -240,7 +237,6 @@ const sections = computed<
                 lined: models < rowCount,
                 badge: single === undefined ? undefined : source.value.chip(single),
                 withheld: single !== undefined && providerWithheld(single),
-                trial: single === undefined ? undefined : trialBadge(single),
             };
         }),
     ];
@@ -476,7 +472,6 @@ onMounted(() => {
                         :label="section.label"
                         :provider="section.provider"
                         :badge="section.badge"
-                        :trial="section.trial"
                         :withheld="section.withheld"
                         :promote-free="promoteFree"
                         @navigate="closeOnPlainClick"

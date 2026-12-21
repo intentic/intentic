@@ -3,7 +3,6 @@
 // - every locked row still states its price
 // - the door to connecting one lives here, since nothing else in the picker offers it
 import "@intentic/testing/dom";
-import { TRIAL_PROVIDER } from "@intentic/sandbox-contract/models/agent-catalog";
 import { type App, computed, createApp, h, nextTick, ref } from "vue";
 import { IconStub } from "@intentic/ui/testing";
 import * as vueRouterOriginal from "vue-router";
@@ -29,7 +28,7 @@ const realMembers = { ...(await import("../../../client/sandbox/useMembers")) };
 jest.doMock(`../../../client/sandbox/useMembers`, () => ({ ...realMembers, selfAiAccounts: () => computed(() => aiKeys.value) }));
 
 const { providerAccounts, setCapacitySnapshot, setProviderCapacity, translatorAccounts } = await import("../../../models/providers/providerAccounts");
-const { acpProviders, endpointProviders, perProvider, providerModels, trialStatus } = await import("../../../models/providers/providerCatalog");
+const { acpProviders, endpointProviders, perProvider, providerModels } = await import("../../../models/providers/providerCatalog");
 const { default: ModelPicker } = await import("./ModelPicker.vue");
 const { activeSandboxId } = await import("../../../app/storage/activeSandbox");
 const { page, toInside } = await import("../../../lib/routes/links");
@@ -67,7 +66,6 @@ beforeEach(() => {
     translatorAccounts.value = { codex: [], grok: [], kimi: [], gemini: [] };
     acpProviders.value = [];
     endpointProviders.value = [];
-    trialStatus.value = { available: false, allowance: 0, used: 0, remaining: 0, health: `unknown` };
     providerModels.value = {
         ...perProvider(() => []),
         claude: oneModel(`Claude Opus 4 6`),
@@ -131,20 +129,6 @@ it(`stops pitching the free sign-in once a model is connected`, async () => {
     expect(element.textContent).not.toContain(`Add another provider`);
 });
 
-// The trial is a working row (a count, not a price): connected providers lead, cost only separates the locked ones.
-it(`seats the working free trial beside the active lane, with its allowance rather than a price, and the locked rows left out`, async () => {
-    endpointProviders.value = [{ id: TRIAL_PROVIDER, label: `Free trial`, kind: `endpoint` }];
-    trialStatus.value = { available: true, allowance: 12, used: 0, remaining: 12, health: `healthy` };
-    providerModels.value = { ...providerModels.value, [TRIAL_PROVIDER]: oneModel(`Free trial`) };
-    const element = mount();
-    await nextTick();
-
-    // The lane the chat is on stays, locked or not; the trial is the one other thing that runs, and the catalogue of
-    // accounts the reader does not have stays out of the list.
-    expect(headings(element)).toEqual([`Claude Code`, `Free trial`]);
-    expect(element.textContent).toContain(`Free trial · 12 steps left today`);
-});
-
 // Folded is not gone: a reader who types a provider's model still finds it.
 // Every account can read full of room while the provider itself fails every turn: the lane a reader chooses from says so,
 // and when the sandbox tries it again, as the daemon's capacity reports it.
@@ -161,9 +145,8 @@ it(`marks a provider the daemon reports down, and says when the sandbox tries it
 });
 
 it(`still finds a folded provider's models by search`, async () => {
-    endpointProviders.value = [{ id: TRIAL_PROVIDER, label: `Free trial`, kind: `endpoint` }];
-    trialStatus.value = { available: true, allowance: 12, used: 0, remaining: 12, health: `healthy` };
-    providerModels.value = { ...providerModels.value, [TRIAL_PROVIDER]: oneModel(`Free trial`) };
+    endpointProviders.value = [{ id: `endpoint/box`, label: `Box`, kind: `endpoint` }];
+    providerModels.value = { ...providerModels.value, [`endpoint/box`]: oneModel(`Box model`) };
     const element = mount();
     await nextTick();
     expect(element.textContent).not.toContain(`Gemini 3 Pro`);

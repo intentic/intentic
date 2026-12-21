@@ -4,13 +4,13 @@ import { ref } from "vue";
 import { useT } from "@intentic/ui/i18n";
 import { usePaneModelPick } from "../../../models/conversations/accounts/paneModelPick";
 
-// The model list reached from a notice rather than from the composer's own pill (account gate, trial-spent strip):
+// The model list reached from a notice rather than from the composer's own pill (the account gate, a turn a refusal stopped):
 // opens the shell's picker anchored to itself, and applies the answer to this pane's conversation, same as a pick
 // from the composer would. Anchored to itself, not the pill, so the panel opens where the press happened.
 
 const t = useT();
 
-// A notice may name the press for its own moment ("Continue with another model" on a spent trial) and make it the
+// A notice may name the press for its own moment ("Choose another" on the account gate) and make it the
 // card's filled press, or one of its alternatives beside that press (`boring`); the account gate keeps the plain
 // "Choose a model". `stopsTurn`: the turn still running here cannot succeed (its provider is gone), so a pick onto
 // another provider stops it rather than waiting for it to fail (paneModelPick.ts).

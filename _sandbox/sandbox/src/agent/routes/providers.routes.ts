@@ -1,4 +1,4 @@
-import { endpointProvider, isTrialProvider, loopsOf, TRIAL_LABEL } from "@intentic/sandbox-contract/models/agent-catalog";
+import { endpointProvider, loopsOf } from "@intentic/sandbox-contract/models/agent-catalog";
 import { ENDPOINT_KINDS, isKindOf } from "@intentic/sandbox-contract/policy/capabilities/capability-kinds";
 import { keyProviderFor } from "@intentic/sandbox-contract/models/key-providers";
 import { NATIVE_PROVIDERS } from "@intentic/sandbox-contract/models/provider-specs";
@@ -34,11 +34,9 @@ export const createProvidersRoutes = (services: ProvidersRoutesDeps) => {
                     return [];
                 }
                 const id = endpointProvider(capability.id);
-                // A vendor's own API is filed under the sign-in it is the alternative to; the trial is the platform's,
-                // whatever surface it reads, and a local model is nobody's.
-                const beside = capability.kind === "endpoint" && !isTrialProvider(id) ? keyProviderFor(capability.config.baseUrl)?.beside : undefined;
-                // The trial is the one endpoint the user didn't name, so it is the one whose label isn't its id.
-                return [{ id, label: isTrialProvider(id) ? TRIAL_LABEL : capability.id, kind: capability.kind, ...opt("beside", beside) }];
+                // A vendor's own API is filed under the sign-in it is the alternative to, and a local model is nobody's.
+                const beside = capability.kind === "endpoint" ? keyProviderFor(capability.config.baseUrl)?.beside : undefined;
+                return [{ id, label: capability.id, kind: capability.kind, ...opt("beside", beside) }];
             });
             return {
                 // The same gate a turn itself passes through, so a chat is never offered a provider the run would

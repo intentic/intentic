@@ -56,7 +56,6 @@ import { EventQueue } from "../event-queue.js";
 import { insideRel } from "@intentic/base/contained";
 import { planApprovalContext, type PlanApprovalContext } from "./planning/approval.js";
 import { planApprovalDecision } from "./planning/plan-decision.js";
-import { trialUnavailableFrame } from "../frames/error-frames.js";
 import type { AgentRequest, HarnessCredential } from "../../providers/agent-request.js";
 import { harnessEnv } from "../../providers/harness-credentials.js";
 import { loopToolLists, loopTurnOf, profileLoopEnv, profileLoopSettings } from "../decide/profile-loop.js";
@@ -88,8 +87,8 @@ import type { ConversationActors } from "../../../conversations/actor/conversati
 import { CLAUDE_INSTRUCTION_FILES } from "../../providers/claude/claude-builtins.js";
 import { storedPromptTitle } from "../../../sessions/vocabulary/prompt-envelope.js";
 
-// The request the Claude Code loop runs: it spends a stored account's token, a routed endpoint, the trial, or the
-// container's own credential.
+// The request the Claude Code loop runs: it spends a stored account's token, a routed endpoint, or the container's own
+// credential.
 export type HarnessRequest = AgentRequest<HarnessCredential>;
 
 // Whether nothing of the turn is writing to its checkout right now: no subagent in the parent's tree and no busy shell.
@@ -790,14 +789,10 @@ const permissionGate = (
 };
 
 // What the stream reads of the turn's credential: whose allowance a routed turn spends, the translator endpoint a retry
-// storm can ask whether it is refusing this model rather than having a bad minute, and whether this is the trial.
-const streamCredentialOf = (
-    credential: HarnessCredential,
-    model: string | undefined,
-): Pick<Parameters<typeof streamSdk>[0], "allowance" | "routed" | "trial"> => ({
+// storm can ask whether it is refusing this model rather than having a bad minute.
+const streamCredentialOf = (credential: HarnessCredential, model: string | undefined): Pick<Parameters<typeof streamSdk>[0], "allowance" | "routed"> => ({
     allowance: credential.kind === "routed" ? credential.allowance : undefined,
     routed: routedEndpointOf(credential, model),
-    trial: credential.kind === "trial",
 });
 
 // The resumed session as the CLI's store holds it before the CLI writes: whole again first if the cold-session sweep
@@ -977,7 +972,7 @@ export async function* runAgent(
                 push(event);
             }
         } catch (error) {
-            push(credential.kind === "trial" ? trialUnavailableFrame() : { kind: "error", message: errorMessage(error, stderr) });
+            push({ kind: "error", message: errorMessage(error, stderr) });
         } finally {
             // Every child's card is told where its own record is, and any child still marked live is closed as `killed`.
             if (subagents !== undefined) {

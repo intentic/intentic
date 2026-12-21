@@ -1,12 +1,11 @@
 import { MINTED_PROVIDERS, mintedVariant, mintedVariants } from "@intentic/sandbox-contract/models/provider-specs";
-import { PROVIDER_ACCESS, PROVIDER_VENDOR, TRIAL_ENDPOINT_ID, TRIAL_MODEL_ID } from "@intentic/sandbox-contract/models/agent-catalog";
+import { PROVIDER_ACCESS, PROVIDER_VENDOR, TRIAL_PROVIDER } from "@intentic/sandbox-contract/models/agent-catalog";
 import type { ProviderRefusal } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import { allowanceGroups, PLAN_GROUP } from "@intentic/sandbox-contract/models/plan-pools";
 import type { Services } from "../../../composition.js";
 import type { SeatRefusal } from "../claude/claude-seats.js";
 import { services, withTranslator } from "../../../harness/route-services.testing.js";
 import { testConfig } from "../../../env.config.testing.js";
-import { memoryCapabilitiesStore } from "../../../capabilities/capabilities-slice.testing.js";
 import type { HarnessCredential } from "../agent-request.js";
 import { harnessCredentialOf, harnessEnv, resolveHarnessCredentials } from "../harness-credentials.js";
 
@@ -63,55 +62,11 @@ test("a spawned child's turn writes its prompt cache at five minutes; a conversa
     expect(routed["CLAUDE_CODE_PROMPT_CACHE_TTL"]).toBeUndefined();
 });
 
-test("a free-trial turn uses the platform's bounded key walk instead of the long harness watchdog", () => {
-    const env = harnessEnv({ kind: "trial", baseUrl: "http://127.0.0.1:8788", authToken: "local" }, { model: "gemini-flash-latest" });
-    expect(env["CLAUDE_CODE_RETRY_WATCHDOG"]).toBeUndefined();
-    expect(env["ANTHROPIC_BASE_URL"]).toBe("http://127.0.0.1:8788");
-});
+// Retired on 2026-12-21: a job or a runner still naming it is refused before any model is called, never sent on.
+test("the free trial resolves to no credential, only the refusal that it has ended", async () => {
+    const result = await resolveHarnessCredentials(services({ config: withTranslator }), { agent: TRIAL_PROVIDER, model: "auto" });
 
-test("a free-trial turn resolves from constants: the synthetic model id, no catalog fetch, bounded policy", async () => {
-    // `endpointModels` deliberately unstubbed: the trial's model is a known constant, so reaching for a catalog here
-    // would throw, which is the regression this pins.
-    const sandbox = services({ config: withTranslator });
-    await sandbox.capabilities.upsert({
-        id: TRIAL_ENDPOINT_ID,
-        kind: "endpoint",
-        config: { baseUrl: "https://platform.test/trial/v1", protocol: "openai", apiKey: "connect-token" },
-    });
-    const result = await resolveHarnessCredentials(sandbox, { agent: `endpoint/${TRIAL_ENDPOINT_ID}`, model: "whatever-the-picker-held" });
-
-    expect(result.ok && result.credentials.trial).toBe(true);
-    // The one id the translator's static entry routes; the platform picks the real model per message.
-    expect(result.ok && result.credentials.endpoint?.model).toBe(`${TRIAL_ENDPOINT_ID}/${TRIAL_MODEL_ID}`);
-});
-
-test("a trial turn on a cold availability cache re-probes once instead of refusing on an unanswered question", async () => {
-    // Boot fires the availability probe without awaiting it, so a turn can arrive first; the resolver must then ask the
-    // platform itself rather than trust a stale "unavailable".
-    let probed = 0;
-    const store = memoryCapabilitiesStore();
-    const sandbox = services({
-        config: withTranslator,
-        capabilities: {
-            ...store,
-            get: async (id) =>
-                (await store.get(id)) ??
-                (id === TRIAL_ENDPOINT_ID && probed > 0
-                    ? { id: TRIAL_ENDPOINT_ID, kind: "endpoint", config: { baseUrl: "https://platform.test/trial/v1", protocol: "openai" } }
-                    : undefined),
-        },
-        trial: {
-            available: () => probed > 0,
-            status: () => undefined,
-            refresh: async () => {
-                probed += 1;
-            },
-        },
-    });
-    const result = await resolveHarnessCredentials(sandbox, { agent: `endpoint/${TRIAL_ENDPOINT_ID}` });
-
-    expect(probed).toBe(1);
-    expect(result.ok && result.credentials.endpoint?.model).toBe(`${TRIAL_ENDPOINT_ID}/${TRIAL_MODEL_ID}`);
+    expect(result).toEqual({ ok: false, code: "trial-unavailable", message: "The free trial has ended. Connect your own AI plan in Sandbox ▸ Models to keep going." });
 });
 
 test("a HELPER is told the opposite, so a rung that will not answer is stepped over rather than waited out", () => {

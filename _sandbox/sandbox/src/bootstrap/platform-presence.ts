@@ -165,11 +165,6 @@ export const startPlatformPresence = ({ config, logger, role, services, shutdown
     if (config.platform.url !== "" && config.connectToken !== "") {
         services.orgPolicy.start();
     }
-
-    // Unawaited and self-swallowing: a platform that never answers means no trial offered.
-    if (role.container) {
-        void services.trial.refresh();
-    }
 };
 
 // The hosted machine's sleep: idle-stop and the platform alarm it saves before stopping (sleep/hosted-sleep.ts).

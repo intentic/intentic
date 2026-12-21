@@ -1,10 +1,9 @@
-// What the sandbox tells its owner it needs. One regression: a reader holding a usable free trial was told the agent
-// could not run a turn, which sent them off to connect an account they did not need — the same beat access.ts already
-// names for the chat's own gate, on a list that never consulted the endpoint half at all.
+// What the sandbox tells its owner it needs. One regression: a reader whose one model was an endpoint was told the
+// agent could not run a turn, which sent them off to connect an account they did not need, on a list that never
+// consulted the endpoint half at all.
 import "@intentic/testing/dom";
-import { TRIAL_PROVIDER } from "@intentic/sandbox-contract/models/agent-catalog";
 import { accountsLoaded, providerAccounts, translatorAccounts } from "../../../models/providers/providerAccounts";
-import { acpProviders, endpointProviders, endpointsLoaded, trialStatus } from "../../../models/providers/providerCatalog";
+import { acpProviders, endpointProviders, endpointsLoaded } from "../../../models/providers/providerCatalog";
 import { PUBLISH_ANCHOR } from "../../../models/sandbox/publishAnchor";
 import { effectScope, shallowRef } from "vue";
 import type { GpuSettings } from "@intentic/sandbox-contract/schemas/settings";
@@ -62,7 +61,7 @@ jest.doMock(`../../../models/capabilities/useCapabilities`, () => ({
     useCapabilities: () => ({ recommendationFor: (tile: string) => (tile === `extension` ? extensionOffer.value : undefined) }),
 }));
 
-const TRIAL_ENDPOINT = { id: TRIAL_PROVIDER, label: `Free trial`, kind: `endpoint` } as const;
+const KEY = { id: `endpoint/gemini`, label: `Gemini`, kind: `endpoint` } as const;
 
 // A sandbox that has finished reading both halves and holds no credential of any kind: the state a new workspace
 // opens in, and the only one where the warning is the truth.
@@ -91,7 +90,6 @@ afterEach(() => {
     endpointsLoaded.value = false;
     acpProviders.value = [];
     endpointProviders.value = [];
-    trialStatus.value = { available: false, allowance: 0, used: 0, remaining: 0, health: `unknown` };
 });
 
 // The sandbox the reader is in, whose settings every row opens.
@@ -114,19 +112,10 @@ it(`says an empty sandbox cannot run a turn`, async () => {
     expect(await messages()).toContain(NO_ACCOUNT);
 });
 
-// The trial is an endpoint with an allowance, not an account, so the account half alone cannot see it. This is the
-// sentence the reader in the recorded session acted on for the whole session while the trial sat ready with ten left.
-it(`stays quiet while the free trial still has turns left in it`, async () => {
-    endpointProviders.value = [TRIAL_ENDPOINT];
-    trialStatus.value = { available: true, allowance: 12, used: 2, remaining: 10, health: `healthy` };
+// An API key is an endpoint, not an account, so the account half alone cannot see it.
+it(`stays quiet while an API key can run a turn`, async () => {
+    endpointProviders.value = [KEY];
     expect(await messages()).not.toContain(NO_ACCOUNT);
-});
-
-// Spent is not connected: the allowance is the credential here, so the warning has to come back when it runs out.
-it(`says so again once the trial's allowance is spent`, async () => {
-    endpointProviders.value = [TRIAL_ENDPOINT];
-    trialStatus.value = { available: true, allowance: 12, used: 12, remaining: 0, health: `healthy` };
-    expect(await messages()).toContain(NO_ACCOUNT);
 });
 
 // Claiming "no account" before the endpoint read lands is the same false wall, one beat earlier.

@@ -46,14 +46,11 @@ describe(`a failure, as one line`, () => {
         expect(failureView({ message: own, error: `unknown-command`, own: true })).toEqual({ line: own, ends: true });
     });
 
-    // A free trial that cannot answer, busy or spent, says one short sentence pointing at the reader's own subscription.
-    it(`says a busy or spent free trial in one short line`, () => {
+    // Whatever the free trial said while it ran, a chat still on it now reads one thing: it ended.
+    it(`says a refusal of the ended free trial in one short line`, () => {
         const said = `Free trial unavailable. Failed agent steps are not counted. Retry, or connect a model of your own.`;
         for (const error of [`trial-unavailable`, `trial-exhausted`]) {
-            expect(failureView({ message: said, error, own: true })).toEqual({
-                line: `Our free usage is used up. Connect your own subscription to keep going.`,
-                ends: true,
-            });
+            expect(failureView({ message: said, error, own: true })).toEqual({ line: `The free trial has ended. Connect your own plan to keep going.`, ends: true });
         }
     });
 

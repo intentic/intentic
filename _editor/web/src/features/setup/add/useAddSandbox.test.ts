@@ -218,6 +218,12 @@ describe(`what it offers`, () => {
         expect([pickOf(HOSTED, options), pickOf(`omen`, options), pickOf(undefined, [])]).toEqual([HOSTED, `rog`, undefined]);
     });
 
+    // A reader who came for the cloud with an address outside Google's found a server's command picked and Create lit.
+    it(`picks nothing by itself while the free machine waits on a Google sign-in, and still keeps a pick of the reader's`, () => {
+        const ways = [{ value: COMMAND, label: `A command`, icon: `terminal` as const }];
+        expect([pickOf(undefined, [], ways, true), pickOf(COMMAND, [], ways, true), pickOf(undefined, [], ways)]).toEqual([undefined, COMMAND, COMMAND]);
+    });
+
     it(`refuses an empty name and one the platform would`, () => {
         expect([nameProblem(`  `) !== undefined, nameProblem(`x`.repeat(61)) !== undefined, nameProblem(` storefront `)]).toEqual([true, true, undefined]);
     });

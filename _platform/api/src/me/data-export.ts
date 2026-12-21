@@ -199,6 +199,7 @@ export const dataExportOf = async (prisma: PrismaClient, user: SessionUser) => {
             where: { ownerId: userId },
             select: { name: true, image: true, color: true, appName: true, region: true, tier: true, deletedAt: true, purgeAfter: true },
         }),
+        // The retired free trial's days (2026-12-21), for as long as its table holds any.
         trialUsage: prisma.trialUsage.findMany({
             where: { userId },
             select: { day: true, messages: true, lastModel: true, graceSteps: true, updatedAt: true },

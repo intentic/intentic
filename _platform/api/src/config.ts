@@ -244,29 +244,24 @@ export const configSchema = z.object({
             sources: z.string().default(`[]`).meta({ secret: true }),
         })
         .prefault({}),
-    // Intentic's own model keys serving free-trial chat, tried as a pool. Empty (default) disables the trial.
+    // (2026-12-21) The free trial is gone, and these two are what is left of its settings: the names Repair's keys and
+    // models were set under while Repair shared them. Repair reads them only where REPAIR_KEYS or REPAIR_MODELS is
+    // empty (repair/repair-upstream.ts), so a deployment that set only TRIAL_KEYS keeps Repair with no change.
     trial: z
         .object({
-            // Comma-separated Google AI Studio keys, tried in order.
+            keys: z.string().default(``).meta({ secret: true }),
+            models: z.string().default(``),
+        })
+        .prefault({}),
+    // Repair agent in the desktop app: session-authenticated turns on the platform's own model keys.
+    repair: z
+        .object({
+            // Comma-separated model keys, tried in order; empty reads TRIAL_KEYS, and both empty turns Repair off.
             keys: z.string().default(``).meta({ secret: true }),
             // Google's OpenAI-compatible endpoint; any OpenAI-shaped upstream works.
             baseUrl: z.url().default(`https://generativelanguage.googleapis.com/v1beta/openai`),
-            // Comma-separated model ids the trial may route to, in preference order; empty uses the curated ladder in
-            // code.
-            models: z.string().default(``),
-            // Messages per signed-in account per UTC day; enough to judge the product, too few to work on.
-            dailyMessages: z.coerce.number().int().nonnegative().default(12),
-            // Extra calls a day a turn that STARTED with allowance left may run to finish (trial-usage.ts
-            // openTrialTurn); 0 turns the grace off, so a turn stops at the allowance as before.
-            graceSteps: z.coerce.number().int().nonnegative().default(25),
-        })
-        .prefault({}),
-    // Repair agent in the desktop app: session-authenticated turns, separate from the sandbox trial allowance.
-    repair: z
-        .object({
-            // Comma-separated model keys; empty reuses trial.keys.
-            keys: z.string().default(``).meta({ secret: true }),
-            baseUrl: z.url().default(`https://generativelanguage.googleapis.com/v1beta/openai`),
+            // Comma-separated model ids in preference order; empty reads TRIAL_MODELS, and both empty use the Google
+            // models named in repair-upstream.ts.
             models: z.string().default(``),
             dailyTurns: z.coerce.number().int().nonnegative().default(48),
             maxTokensPerTurn: z.coerce.number().int().positive().default(4096),
@@ -487,6 +482,7 @@ export const CONFIG_SECRETS = [
     `ingress.platformToken`,
     `hosted.flyApiToken`,
     `trial.keys`,
+    `repair.keys`,
     `modelCatalog.sources`,
     `hostedPlan.stripeSecretKey`,
     `hostedPlan.stripeWebhookSecret`,

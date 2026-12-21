@@ -2,7 +2,7 @@
 import TourMark from "../../tour/TourMark.vue";
 import { Button, FACE_SIZES, Icon, Meter, Notice, RoleFace, ResponsiveOverlay, ui, useDevice } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import { type ComponentPublicInstance, computed, provide, ref, watch } from "vue";
+import { type ComponentPublicInstance, computed, nextTick, provide, ref, watch } from "vue";
 import { RouterLink, useRouter } from "vue-router";
 import { loopDesignWords } from "../models/run-settings/loopDesignWords";
 import type { Conversation } from "../../../models/conversations/session/conversation";
@@ -234,7 +234,6 @@ const {
     modelReading,
     modelLabelText,
     providerName,
-    onTrial,
     modeLabel,
     modeIcon,
     inRow,
@@ -319,7 +318,6 @@ const composerSend = commands.intercept(useComposerSend({
     mobile,
     words: computed(() => ({
         provider: providerName.value,
-        onTrial: onTrial.value,
         // A never-answered prompt's edit replaces only itself, whatever notices of refused attempts sit under it.
         editDropped: props.conversation.transcript.editAnswered.value ? props.conversation.transcript.doomed.value.size : 1,
         plain: plainWords.value,
@@ -385,9 +383,17 @@ const wideActions = computed(
         inRow.value.land ||
         landing.home.value !== undefined,
 );
-// The model pill whose words are its meaning, kept at every width: the press to choose one, and the free trial (see the
-// pill's own note in the template).
-const pillNamed = computed(() => modelReading.value.unset || onTrial.value);
+// The model pill whose words are its meaning, kept at every width: the press to choose one (see the pill's own note in the
+// template).
+const pillNamed = computed(() => modelReading.value.unset);
+// A first task pressed in the empty chat (first/FirstTasks.vue): into the box, for the reader to change and send.
+const composeStarter = (prompt: string): void => {
+    draft.value = prompt;
+    void nextTick(() => {
+        grow();
+        input.value?.focus();
+    });
+};
 // A narrow composer gives the mic and Send one slot (`composer-yields` hides the other there): Send steps aside while there is
 // nothing to send and the mic is there to take it, since a greyed Send is the row's one press that does nothing.
 const micShares = computed(() => !props.strip && !staged.value);
@@ -544,7 +550,7 @@ const laterPanel = ref<InstanceType<typeof ComposerSendLater>>();
                 <!-- The scratch pad withholds the turns, so no message component mounts and the scroller shrinks to the composer. -->
                 <ChatPaneTurns v-if="!strip">
                     <template #empty>
-                        <ChatPaneEmpty :unset="modelReading.unset" :on-trial="onTrial" :provider-name="providerName" :plain="plainWords" />
+                        <ChatPaneEmpty :unset="modelReading.unset" :provider-name="providerName" :plain="plainWords" @compose="composeStarter" />
                     </template>
                 </ChatPaneTurns>
 
@@ -585,7 +591,7 @@ const laterPanel = ref<InstanceType<typeof ComposerSendLater>>();
                                     />
                                 </ChatPaneDock>
                             </template>
-                            <!-- Whether this chat can send: the account gate, the trial, the privacy shield, a credential to renew (ChatPaneNotices). -->
+                            <!-- Whether this chat can send: the account gate, the privacy shield, a credential to renew (ChatPaneNotices). -->
                             <template #gate><ChatPaneNotices /></template>
                             <!-- A fresh session not sent yet: whose work it opens on, what it is for, and the way back to a plain chat. -->
                             <template #fresh><ChatFreshDraft v-if="composing && !strip" /></template>
@@ -691,9 +697,7 @@ const laterPanel = ref<InstanceType<typeof ComposerSendLater>>();
                                     <div class="flex min-w-0 items-center gap-1 @max-md:shrink-0 @max-md:gap-0.5">
                                         <!-- With nothing that could run here there is no provider to announce: the name is the press itself, and it
                                              keeps its label at every width. A narrow composer drops a model's name to its logo and still reads;
-                                             dropping "Choose a model" leaves a bare glyph with nothing saying to press it. The free trial keeps
-                                             its name too: its mark is a gift box no vendor owns, which alone read as a stray decoration rather
-                                             than as the model, and the one press that leads off the trial. -->
+                                             dropping "Choose a model" leaves a bare glyph with nothing saying to press it. -->
                                         <!-- Model and effort belong in either audience's row. A guest's model is the assistant it was handed,
                                              so neither control is theirs; ComposerEffort handles models and runtimes with no effort to pick. -->
                                         <ComposerModelPill

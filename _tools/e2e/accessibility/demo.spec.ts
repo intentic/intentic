@@ -21,15 +21,16 @@ test.describe(`composer model controls`, () => {
                     }
                 });
 
-                test(`keeps the free trial model visible and opens its picker on a fresh home`, async ({ page }) => {
+                test(`asks a fresh home which AI plan to use, and opens the picker with no model yet`, async ({ page }) => {
                     await page.goto(`${demoHome()}?mode=fresh`);
                     if (width < 768) {
                         await page.getByRole(`button`, { name: /^acme-shop/ }).click();
                     }
                     const composer = page.locator(`.chat-pane form`);
-                    const model = composer.getByRole(`button`, { name: `Free trial`, exact: true });
+                    const plans = page.locator(`[data-first-plans]`);
+                    await expect(plans.getByRole(`link`, { name: `Claude`, exact: true })).toBeVisible();
+                    const model = composer.getByRole(`button`, { name: /^(Choose a model|No model)/ });
                     await expect(model).toBeVisible();
-                    await expect(model).toHaveText(`Free trial`);
                     await expect(composer.getByRole(`group`, { name: `Reasoning effort`, exact: true })).toHaveCount(0);
                     if (profile === `desk`) {
                         await expect(composer.getByRole(`textbox`)).toHaveAttribute(`placeholder`, `Tell me what you need help with…`);
@@ -67,7 +68,7 @@ test.describe(`composer model controls`, () => {
             await page.goto(`${demoHome()}?mode=home&as=guest`);
             const composer = page.locator(`.chat-pane form`);
             await expect(composer.getByRole(`textbox`)).toBeVisible();
-            await expect(composer.getByRole(`button`, { name: /^(Provider and model: |Model: |Free trial|Choose a model|No model)/ })).toHaveCount(0);
+            await expect(composer.getByRole(`button`, { name: /^(Provider and model: |Model: |Choose a model|No model)/ })).toHaveCount(0);
             await expect(composer.getByRole(`group`, { name: `Reasoning effort`, exact: true })).toHaveCount(0);
         });
     }

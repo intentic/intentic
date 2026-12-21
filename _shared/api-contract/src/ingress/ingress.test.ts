@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { repoRoot } from "@intentic/constants/node";
 import { CONNECT_TOKEN_HEADER } from "./headers.js";
-import { ingressPath, PLATFORM_INGRESS, TRIAL_MODEL_API_PATH } from "./routes.js";
+import { ingressPath, PLATFORM_INGRESS } from "./routes.js";
 import {
     AdoptionBodySchema,
     AnnounceAcceptedSchema,
@@ -186,13 +186,6 @@ describe("the route table", () => {
     it("names each method and path once", () => {
         const keys = Object.values(PLATFORM_INGRESS).map((route) => `${route.method} ${route.path}`);
         expect(new Set(keys).size).toBe(keys.length);
-    });
-
-    it("serves the trial's model API under the base its client is pointed at", () => {
-        expect([PLATFORM_INGRESS.trialModels.path, PLATFORM_INGRESS.trialChat.path]).toEqual([
-            `${TRIAL_MODEL_API_PATH}/models`,
-            `${TRIAL_MODEL_API_PATH}/chat/completions`,
-        ]);
     });
 
     it("fills a path's parameters, each as one segment", () => {

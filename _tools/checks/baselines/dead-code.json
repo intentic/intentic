@@ -397,7 +397,6 @@
         "count": 2,
         "why": "standing when the check arrived (2026-10-16)"
     },
-    "_platform/api/src/trial/trial-ladder.ts": "standing when the check arrived (2026-10-16)",
     "_agent-tools/fileq/src/commands/derive.command.ts": "standing when the check arrived (2026-10-16)",
     "_agent-tools/fileq/src/lib/check/package.ts": "standing when the check arrived (2026-10-16)",
     "_agent-tools/fileq/src/lib/derivers/pptx.ts": "standing when the check arrived (2026-10-16)",

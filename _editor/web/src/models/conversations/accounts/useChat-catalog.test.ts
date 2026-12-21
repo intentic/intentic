@@ -1,6 +1,5 @@
 import "@intentic/testing/dom";
 import { RunnableProvidersSchema } from "@intentic/sandbox-contract/contracts/providers.contract";
-import { TrialStatusSchema } from "@intentic/sandbox-contract/contracts/endpoints.contract";
 import { SandboxHttpError } from "../../../client/sandbox/sandboxHttpError";
 import { fakeSandboxRpc } from "../../../testing/sandboxRpcFake";
 
@@ -8,17 +7,16 @@ import { fakeSandboxRpc } from "../../../testing/sandboxRpcFake";
 // it is out of capacity or quota for it, so "not in this list" is a state that ends, and the pick it moves a chat off
 // is the user's.
 
-// The catalog reads are the whole subject: the providers this box adds, each provider's and endpoint's catalog, and the
-// trial allowance that rides the same load. Any other daemon call throws naming its procedure.
+// The catalog reads are the whole subject: the providers this box adds, and each provider's and
+// endpoint's catalog. Any other daemon call throws naming its procedure.
 const providersList = jest.fn();
 const providerModels = jest.fn();
 const endpointModels = jest.fn();
-const trial = jest.fn();
 jest.doMock("../../../client/sandbox/sandboxRpc", () => ({
-    sandboxRpc: fakeSandboxRpc({ providers: { list: providersList, models: providerModels }, endpoints: { models: endpointModels, trial } }),
+    sandboxRpc: fakeSandboxRpc({ providers: { list: providersList, models: providerModels }, endpoints: { models: endpointModels } }),
 }));
 
-const { loadActiveProviderModels, loadRunnableProviders, loadProviderModels, pollWhileRunning, readOrKeep } = await import("./useChat-catalog");
+const { loadActiveProviderModels, loadRunnableProviders, loadProviderModels, readOrKeep } = await import("./useChat-catalog");
 const { NATIVE_PROVIDERS } = await import("@intentic/sandbox-contract/models/provider-specs");
 const { acpProviders, endpointProviders, endpointsLoaded, nativeReady } = await import("../../providers/providerCatalog");
 const { conversations, setConversations } = await import("../tabs/useChat-tabs");
@@ -42,7 +40,7 @@ const chatOn = (provider: "gemini" | "claude", model: string): InstanceType<type
 };
 
 beforeEach(() => {
-    for (const read of [providersList, providerModels, endpointModels, trial]) {
+    for (const read of [providersList, providerModels, endpointModels]) {
         read.mockReset();
     }
     endpointsLoaded.value = false;
@@ -51,24 +49,18 @@ beforeEach(() => {
     nativeReady.value = [];
 });
 
-// No trial here, which is what most sandboxes answer.
-const NO_TRIAL = TrialStatusSchema.parse({ available: false, allowance: 0, used: 0, remaining: 0, health: `unknown` });
-
-// The daemon's `providers.list` answer, and the trial allowance read that rides on the same load.
+// The daemon's `providers.list` answer.
 const answers = (providers: unknown): void => {
     providersList.mockResolvedValue(providers);
-    trial.mockResolvedValue(NO_TRIAL);
 };
 
 const refuses = (status: number): void => {
     providersList.mockRejectedValue(new SandboxHttpError(status, `refused`));
-    trial.mockResolvedValue(NO_TRIAL);
 };
 
 // A body this build can't read, as the typed client throws it: its own parse of the answer, refused.
 const unreadable = (body: unknown): void => {
     providersList.mockRejectedValue(RunnableProvidersSchema.safeParse(body).error);
-    trial.mockResolvedValue(NO_TRIAL);
 };
 
 test(`takes the providers this box adds from the daemon's own answer`, async () => {
@@ -76,45 +68,30 @@ test(`takes the providers this box adds from the daemon's own answer`, async () 
     answers({
         native: [`claude`],
         agents: [{ id: `goose`, label: `Goose` }],
-        endpoints: [{ id: `endpoint/trial`, label: `Free trial`, kind: `endpoint` }],
+        endpoints: [{ id: `endpoint/box`, label: `Box`, kind: `endpoint` }],
     });
 
     await loadRunnableProviders().settled;
 
     expect(acpProviders.value).toEqual([{ id: `goose`, label: `Goose` }]);
-    expect(endpointProviders.value).toEqual([{ id: `endpoint/trial`, label: `Free trial`, kind: `endpoint` }]);
+    expect(endpointProviders.value).toEqual([{ id: `endpoint/box`, label: `Box`, kind: `endpoint` }]);
     // The half a reader who cannot open /accounts has instead: which of the fixed native list can actually run.
     expect(nativeReady.value).toEqual([`claude`]);
     // An endpoint's catalog is its own route, addressed by the capability behind the `endpoint/` prefix.
-    expect(endpointModels).toHaveBeenCalledWith({ id: `trial` });
+    expect(endpointModels).toHaveBeenCalledWith({ id: `box` });
     expect(endpointsLoaded.value).toBe(true);
 });
 
-// The race a new sandbox met (PostHog, 2026-11-06..10: every new account's first chat opened on "Claude Code, not
-// connected"): the daemon's boot probe of the platform's trial had not landed when the list was read, so the trial was
-// missing from it, and the allowance read just after re-probed and found it. Without a second look the trial was
-// "available" with no endpoint to run on, and nothing could send until the picker was opened and read the list again.
-test(`reads the list again when the allowance read finds a trial the list was read without`, async () => {
+// The free trial ended on 2026-12-21, and a sandbox not updated since may still list it.
+test(`leaves the ended free trial out of an older sandbox's list`, async () => {
     serves([`auto`]);
-    const trialEndpoint = { id: `endpoint/free-trial`, label: `Free trial`, kind: `endpoint` } as const;
-    providersList.mockResolvedValueOnce({ native: [], agents: [], endpoints: [] }).mockResolvedValue({ native: [], agents: [], endpoints: [trialEndpoint] });
-    trial.mockResolvedValue(TrialStatusSchema.parse({ available: true, allowance: 12, used: 0, remaining: 12, health: `healthy` }));
+    const box = { id: `endpoint/box`, label: `Box`, kind: `endpoint` } as const;
+    answers({ native: [], agents: [], endpoints: [{ id: `endpoint/free-trial`, label: `Free trial`, kind: `endpoint` }, box] });
 
     await loadRunnableProviders().settled;
 
-    expect(endpointProviders.value).toEqual([trialEndpoint]);
-    expect(endpointModels).toHaveBeenCalledWith({ id: `free-trial` });
-    expect(endpointsLoaded.value).toBe(true);
-});
-
-// A sandbox with no trial, or one the list already names, is read once.
-test(`reads the list once where the allowance agrees with it`, async () => {
-    serves([`auto`]);
-    answers({ native: [], agents: [], endpoints: [] });
-
-    await loadRunnableProviders().settled;
-
-    expect(providersList).toHaveBeenCalledTimes(1);
+    expect(endpointProviders.value).toEqual([box]);
+    expect(endpointModels).not.toHaveBeenCalledWith({ id: `free-trial` });
 });
 
 // The loops a chat may name are the daemon's to say; an older one says nothing, and the editor keeps to what every daemon ran.
@@ -274,38 +251,4 @@ test(`forgives a failed read by keeping the last value, and never forgives the a
             throw new TypeError(`body.commands is undefined`);
         }),
     ).rejects.toThrow(`body.commands is undefined`);
-});
-
-// A trial turn's count moves with every step, and the strip says when it runs out under a running task (and that the
-// task finishes on the platform's grace) only if the count is read while the turn runs, not just after it.
-describe(`the trial count while a turn runs`, () => {
-    afterEach(() => {
-        jest.useRealTimers();
-    });
-
-    it(`is re-read on a slow beat while the turn runs, and not once it stops`, () => {
-        jest.useFakeTimers();
-        const load = jest.fn(async () => undefined);
-        const running = pollWhileRunning(load, 15_000);
-
-        running(true);
-        jest.advanceTimersByTime(45_000);
-        expect(load).toHaveBeenCalledTimes(3);
-
-        running(false);
-        jest.advanceTimersByTime(60_000);
-        expect(load).toHaveBeenCalledTimes(3);
-    });
-
-    it(`keeps one beat when the run is said to start twice`, () => {
-        jest.useFakeTimers();
-        const load = jest.fn(async () => undefined);
-        const running = pollWhileRunning(load, 15_000);
-
-        running(true);
-        running(true);
-        jest.advanceTimersByTime(15_000);
-        expect(load).toHaveBeenCalledTimes(1);
-        running(false);
-    });
 });

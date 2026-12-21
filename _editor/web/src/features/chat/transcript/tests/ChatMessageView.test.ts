@@ -2248,7 +2248,7 @@ describe(`a provider's failure`, () => {
         expect([short.textContent?.includes(`Flagged.`), lineOf(short) !== null]).toEqual([false, true]);
         expect(iconsOf(short)).toEqual([`exclamation-triangle`, `chevron-down`]);
         app?.unmount();
-        const own = `Our free usage is used up. Connect your own subscription to keep going.`;
+        const own = `The free trial has ended. Connect your own plan to keep going.`;
         const worded = mount({ id: 35, ...foldTurn([], [{ kind: `error`, code: `trial-unavailable`, message: own, own: true }]).at(-1)! });
         expect([worded.textContent?.includes(own), worded.querySelector(`button[aria-expanded]`)]).toEqual([true, null]);
     });

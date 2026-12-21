@@ -20,7 +20,7 @@ import { type PlaceDeps, unnamedAmong } from "../../providers/accounts/placement
      among those (placement.ts unnamedAmong, the rule the runtime places by, load counted where the planner carries the
      provider), so no runtime's own placement can land outside them;
    - with no account of the provider inside the reach, the turn is refused, naming the accounts that are.
-   A provider holding no accounts of its own (an API-key endpoint, an installed agent, the free trial) is judged whole by
+   A provider holding no accounts of its own (an API-key endpoint, an installed agent) is judged whole by
    its own key; a local model spends nobody's allowance and is never held back. */
 
 /** The route a turn takes once the reach has been asked: the blocked-account route's answers, and two of its own. */
@@ -73,7 +73,7 @@ export const routeWithinReach = async (deps: PlaceDeps, reach: AccountReach, tur
         return { kind: "refused", message: UNREADABLE };
     }
     const rows = await judgedAccounts(deps, provider, turn.model === undefined || turn.model === "" ? undefined : { id: turn.model });
-    // No account of its own: an endpoint, an installed agent, the trial, or a provider with nothing connected, judged whole.
+    // No account of its own: an endpoint, an installed agent, or a provider with nothing connected, judged whole.
     if (rows.length === 0) {
         return accountReachAllows(reach, provider, undefined) ? route : { kind: "refused", message: notAllowed(reach, label, label, []) };
     }

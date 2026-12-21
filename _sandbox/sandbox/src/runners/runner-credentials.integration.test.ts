@@ -119,6 +119,7 @@ describe("parentCredentialSource", () => {
     });
 
     it("a parent-translator answer becomes the proxy URL with the runner's OWN token as the bearer", async () => {
+        // `trial` is what a parent older than the free trial's retirement (2026-12-21) may still send: read past, never kept.
         nextAnswer = { ok: true, kind: "parent-translator", model: "gpt-5", trial: true };
         const resolved = await parentCredentialSource(identity, quiet).resolve({ agent: "codex" });
         if (!resolved.ok) {
@@ -129,7 +130,7 @@ describe("parentCredentialSource", () => {
             authToken: TOKEN,
             model: "gpt-5",
         });
-        expect(resolved.credentials.trial).toBe(true);
+        expect(resolved.credentials).toEqual({ endpoint: { baseUrl: `${identity.parentUrl}/system/runners/translator`, authToken: TOKEN, model: "gpt-5" } });
     });
 
     it("a refusal arrives as the same value a local resolution would produce", async () => {

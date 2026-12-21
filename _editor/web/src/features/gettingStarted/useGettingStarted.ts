@@ -1,5 +1,3 @@
-import { isTrialProvider, TRIAL_PROVIDER } from "@intentic/sandbox-contract/models/agent-catalog";
-import { NATIVE_PROVIDERS } from "@intentic/sandbox-contract/models/provider-specs";
 import { sandboxRef } from "@intentic/extension-api";
 import { computed, effectScope, type Ref, watch } from "vue";
 import { sandboxRpc } from "../../client/sandbox/sandboxRpc";
@@ -7,13 +5,11 @@ import { useTier } from "../../client/sandbox/useTier";
 import { useSandboxQuery } from "../../client/sandbox/useSandboxQuery";
 import { archived, loadArchived, registry, rosterHeard } from "../../models/fleet/useAgents-registry";
 import { pastFirstDays, workLanded } from "../../models/fleet/fleetHistory";
-import { acpProviders, endpointProviders } from "../../models/providers/providerCatalog";
 import { refreshConnections } from "../../models/conversations/accounts/useChat-accounts";
-import { accessKnown, firstReadyProvider, providerReady, trialPhase } from "../../models/providers/access";
+import { accessKnown, anyProviderReady } from "../../models/providers/access";
 import { sharedWorkspaceTreeKey } from "../../models/workspace/tree/workspaceTreeKey";
 import { treeRead } from "../../models/workspace/changes/useWorkspaceLive";
 import { useGettingStartedChoices } from "./gettingStartedChoices";
-import { startAgent } from "../../models/fleet/agentActions";
 import { offered, type Progress, progress, type StepFacts, type StepId } from "../tour/steps";
 import { trackTour } from "../tour/tourEvents";
 import { type MarkStep, wasHinted } from "../tour/tourMarks";
@@ -47,20 +43,8 @@ const landedInWindow = sandboxRef(() => false);
 
 let instance: GettingStarted | undefined;
 
-const ownModelReady = (): boolean =>
-    [...NATIVE_PROVIDERS, ...endpointProviders.value.map((entry) => entry.id), ...acpProviders.value.map((entry) => entry.id)].some(
-        (provider) => !isTrialProvider(provider) && providerReady(provider),
-    );
-
-// The trial is the model in use and it is past half or gone: the reader will meet its limit, so their own model is due.
-const trialShort = (): boolean => firstReadyProvider() === TRIAL_PROVIDER && trialPhase(TRIAL_PROVIDER) !== `fresh` && trialPhase(TRIAL_PROVIDER) !== `none`;
-
-// What decides when one's own model is offered: a first task still running holds it back, a short trial brings it on.
-const timingFacts = () => ({
-    ready: registry.value.some((agent) => agent.status === `ready` && agent.archivedAt === undefined),
-    running: registry.value.some((agent) => agent.status === `running` && agent.archivedAt === undefined),
-    trialShort: trialShort(),
-});
+// Whether an agent's finished work is waiting for its review right now.
+const workWaits = (): boolean => registry.value.some((agent) => agent.status === `ready` && agent.archivedAt === undefined);
 
 const create = (): GettingStarted => {
     const { choices, heard, hide, show, skip } = useGettingStartedChoices();
@@ -76,11 +60,9 @@ const create = (): GettingStarted => {
             work: tree.data.value === undefined ? undefined : tree.data.value.tree.length > 0,
             // The registry is the daemon's own list, which never holds a draft: any entry is an agent that was sent work.
             agent: rosterKnown ? registry.value.length > 0 || filed : undefined,
-            models: accessKnown.value ? ownModelReady() : undefined,
+            models: accessKnown.value ? anyProviderReady() : undefined,
             // Filing a finished agent away is the same trip through review as landing it, so it counts.
             land: rosterKnown ? landedHere() || filed : undefined,
-            runnable: accessKnown.value ? firstReadyProvider() !== undefined : undefined,
-            ...timingFacts(),
             established: pastFirstDays(registry.value, Date.now()),
         };
     });
@@ -147,10 +129,11 @@ const create = (): GettingStarted => {
             return undefined;
         }
         const agentDone = shown.value.rows.some((row) => row.id === `agent` && row.state === `done`);
-        if (agentDone && facts.value.land !== true && facts.value.ready !== true && !wasHinted(`board`, `visited`)) {
+        if (agentDone && facts.value.land !== true && !workWaits() && !wasHinted(`board`, `visited`)) {
             return `board`;
         }
-        return shown.value.current;
+        // Nothing to point at while the agent is still at it: the land's mark says its work is waiting.
+        return shown.value.current === `land` && !workWaits() ? undefined : shown.value.current;
     });
 
     const skipStep = async (step: StepId): Promise<void> => {
@@ -161,14 +144,7 @@ const create = (): GettingStarted => {
     publishTour({
         moment,
         progress: shown,
-        trial: computed(() => firstReadyProvider() === TRIAL_PROVIDER),
-        run: (action) => {
-            if (action === `writeTask`) {
-                startAgent();
-            } else {
-                void skipStep(`work`);
-            }
-        },
+        run: () => void skipStep(`work`),
     });
 
     return {

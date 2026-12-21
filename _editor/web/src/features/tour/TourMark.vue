@@ -8,7 +8,7 @@ import { Beacon, CoachMark } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { useRouter } from "vue-router";
-import { runTourAction, tourMoment, tourProgress, tourTrial } from "./tourState";
+import { runTourAction, tourMoment, tourProgress } from "./tourState";
 import { hintWords, type MarkPlace } from "./tourCopy";
 import { type MarkStep, markHinted, registerMark, wasHinted } from "./tourMarks";
 import { trackTour } from "./tourEvents";
@@ -42,8 +42,7 @@ const dot = ref<HTMLElement>();
 const open = ref(false);
 const anchor = computed(() => (still ? (dot.value?.parentElement ?? undefined) : dot.value));
 
-// Whether a first agent would run on the free trial, which is worth saying: it means nothing needs connecting first.
-const words = computed(() => hintWords(step, place, tourTrial.value));
+const words = computed(() => hintWords(step, place));
 const position = computed(() => {
     if (step === `board`) {
         return undefined;

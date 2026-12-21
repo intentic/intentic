@@ -371,7 +371,7 @@ describe(`the other holds, drawn the same way`, () => {
         const refusal: ChatMessage = {
             id: 3,
             role: `notice`,
-            text: `Today's free trial allowance is spent. Your message was not delivered: it is held for you to send again.`,
+            text: `This model is no longer served. Your message was not delivered: it is held for you to send again.`,
         };
         const element = mount(chatHolding({ items: [held()], paused: `refused` }, [...SENT, refusal]));
         await nextTick();
@@ -381,10 +381,10 @@ describe(`the other holds, drawn the same way`, () => {
         expect(buttons(element).some((button) => button.textContent?.startsWith(`Raise to`) === true)).toBe(false);
     });
 
-    // The free trial could not answer (busy past the sandbox's own retries, no model for the pick, or spent for today):
-    // the words are kept, and connecting a model of the reader's own is the bright way to an answer.
+    // The free trial ended (2026-12-21): the words are kept, and connecting a model of the reader's own is the bright way
+    // to an answer.
     it.each([`trial-unavailable`, `trial-model-unavailable`, `trial-exhausted`])(
-        `says the free trial could not answer (%s), keeps the words, and offers Connect a model first`,
+        `says the free trial has ended (%s), keeps the words, and offers Connect a model first`,
         async (failureCode) => {
             const chat = chatHolding({ items: [held()], paused: `refused` }, SENT);
             const resume = jest.spyOn(chat.turn, `resume`).mockResolvedValue(undefined);
@@ -395,7 +395,7 @@ describe(`the other holds, drawn the same way`, () => {
                 PANE_VIEW,
                 conversationView(
                     computed(() => chat),
-                    () => ({ status: `error`, attention: NO_ATTENTION, failureCode, failure: `The free trial is busy.` }),
+                    () => ({ status: `error`, attention: NO_ATTENTION, failureCode, failure: `The free trial has ended.` }),
                 ),
             );
             app.component(`Icon`, IconStub);
@@ -404,7 +404,7 @@ describe(`the other holds, drawn the same way`, () => {
             app.mount(element);
             await nextTick();
 
-            expect(statusLine(element)).toBe(`Not sent · The free trial couldn't answer. Your message is kept`);
+            expect(statusLine(element)).toBe(`Not sent · The free trial has ended. Your message is kept`);
             expect(element.textContent).toContain(`always use the same icon`);
             const connect = element.querySelector(`[data-held-connect-model]`);
             expect(connect?.textContent?.trim()).toBe(`Connect a model`);
@@ -632,47 +632,6 @@ describe(`a scheduled send`, () => {
         await nextTick();
 
         expect(statusLine(element)).toBe(`Scheduled · sends in a moment`);
-    });
-});
-
-// The free trial turned the words away as busy, and the sandbox books them to go again by itself (the daemon's
-// trial-retry.ts): the line says so, with which try, and offers a model of the reader's own beside Send now.
-describe(`words the busy free trial turned away, sent again by the sandbox`, () => {
-    it(`says the trial is busy and when it retries, which try, with Connect a model and Send now`, async () => {
-        const until = Date.now() + 40_500;
-        const chat = chatHolding({ items: [held({ attachments: [], until, trialRetry: { made: 2, max: 3 } })], paused: `scheduled`, until }, SENT);
-        const resume = jest.spyOn(chat.turn, `resume`).mockResolvedValue(undefined);
-        const element = document.createElement(`div`);
-        document.body.append(element);
-        const router = createRouter({ history: createMemoryHistory(), routes: [{ path: `/:rest(.*)*`, component: { render: () => null } }] });
-        app = createApp({ render: () => h(ChatHeldMessages) });
-        app.provide(PANE_VIEW, conversationView(computed(() => chat)));
-        app.component(`Icon`, IconStub);
-        app.directive(`tooltip`, tooltip);
-        app.use(router);
-        app.mount(element);
-        await nextTick();
-
-        expect(statusLine(element)).toMatch(/^Free trial busy · retrying in about 4[01]s \(try 2 of 3\)$/u);
-        expect(element.querySelector(`a`)?.textContent?.trim()).toBe(`Connect a model`);
-        pressNamed(element, `Send now`)[0]!.click();
-        expect(resume.mock.calls).toEqual([[[`m1`]]]);
-    });
-
-    it(`says it retries in a moment once its time has come`, async () => {
-        const until = Date.now() - 1;
-        const element = document.createElement(`div`);
-        document.body.append(element);
-        const chat = chatHolding({ items: [held({ attachments: [], until, trialRetry: { made: 1, max: 3 } })], paused: `scheduled`, until }, SENT);
-        app = createApp({ render: () => h(ChatHeldMessages) });
-        app.provide(PANE_VIEW, conversationView(computed(() => chat)));
-        app.component(`Icon`, IconStub);
-        app.directive(`tooltip`, tooltip);
-        app.use(createRouter({ history: createMemoryHistory(), routes: [{ path: `/:rest(.*)*`, component: { render: () => null } }] }));
-        app.mount(element);
-        await nextTick();
-
-        expect(statusLine(element)).toBe(`Free trial busy · retrying in a moment (try 1 of 3)`);
     });
 });
 

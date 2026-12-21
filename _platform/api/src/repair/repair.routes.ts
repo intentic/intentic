@@ -5,11 +5,10 @@ import type { PrismaClient } from "@intentic/prisma";
 import type { Auth } from "../auth.js";
 import { buildOrpcContext } from "../context.js";
 import type { Config } from "../config.js";
-import { freeLaneOpen } from "../sandbox/hosted/free-lane.js";
-import { createTrialLadder } from "../trial/trial-ladder.js";
-import { createTrialPool, poolRefused, type Fetcher,listed } from "../trial/trial-pool.js";
-import { googleCompatible, signedToolCalls } from "../trial/trial-signatures.js";
+import { freeLaneOpen } from "../sandbox/hosted/abuse/free-lane.js";
+import { googleCompatible, signedToolCalls } from "./repair-signatures.js";
 import { asOpenAiMessages, repairToolDefinitions, type RepairTurnBody, repairTurnBodySchema } from "./repair-turn-schema.js";
+import { callRepairModel, type Fetcher, poolRefused, repairKeys, repairModels } from "./repair-upstream.js";
 import { refundRepairTurn, repairStatus, spendRepairTurn } from "./repair-usage.js";
 
 export interface RepairDeps {
@@ -19,11 +18,6 @@ export interface RepairDeps {
     readonly fetchFn?: Fetcher;
     readonly now?: () => Date;
 }
-
-const repairKeys = (config: Config): string[] => {
-    const own = listed(config.repair.keys);
-    return own.length > 0 ? own : listed(config.trial.keys);
-};
 
 export const repairEnabled = (config: Config): boolean => repairKeys(config).length > 0;
 
@@ -52,7 +46,7 @@ const parseAssistant = (
 };
 
 // The desktop app sends its history back without the thought signatures Google gave each tool call, which Google
-// refuses at a turn's second step (trial-signatures.ts).
+// refuses at a turn's second step (repair-signatures.ts).
 const upstreamMessages = (config: Config, body: RepairTurnBody): readonly unknown[] => {
     const messages = asOpenAiMessages(body);
     return googleCompatible(config.repair.baseUrl) ? (signedToolCalls(messages) ?? messages) : messages;
@@ -70,7 +64,7 @@ export const repairRoutes = ({ config, prisma, auth, fetchFn = fetch, now = () =
         if (user === null) {
             return c.json({ error: `sign in to use Repair` }, 401);
         }
-        // A free lane, like the trial: an account that signs in only by email reaches it once Google is linked to it.
+        // A free lane, like the free hosted machine: an account that signs in only by email reaches it once Google is linked to it.
         if (!(await freeLaneOpen(prisma, user.id))) {
             return c.json({ error: `Repair needs a Google sign-in linked to this account: link Google in Settings`, reason: GOOGLE_REQUIRED_REASON }, 403);
         }
@@ -99,41 +93,28 @@ export const repairRoutes = ({ config, prisma, auth, fetchFn = fetch, now = () =
                 429,
             );
         }
-        const repairConfig = {
-            ...config,
-            trial: {
-                ...config.trial,
-                keys: repairKeys(config).join(`,`),
-                baseUrl: config.repair.baseUrl,
-                models: config.repair.models || config.trial.models,
+        const messages = upstreamMessages(config, body);
+        const response = await callRepairModel(
+            fetchFn,
+            {
+                url: `${config.repair.baseUrl.replace(/\/+$/, ``)}/chat/completions`, // allow(route-literal): the provider's route, no page
+                keys: repairKeys(config),
+                models: repairModels(config),
+                body: (model) => JSON.stringify({ model, messages, tools: repairToolDefinitions(), max_tokens: config.repair.maxTokensPerTurn }),
             },
-        };
-        const pool = createTrialPool(repairConfig, fetchFn, () => at.getTime());
-        const ladder = createTrialLadder(repairConfig, pool, () => at.getTime());
-        const candidates = await ladder.candidates();
-        const payload = JSON.stringify({
-            model: candidates[0],
-            messages: upstreamMessages(config, body),
-            tools: repairToolDefinitions(),
-            max_tokens: config.repair.maxTokensPerTurn,
-        });
-        const attempt = await pool.call(`/chat/completions`, { // allow(route-literal): the provider's route, no page
-            method: `POST`,
-            models: candidates,
-            body: () => payload,
-            observeHealth: false,
-        });
-        if (attempt === undefined || poolRefused(attempt.response.status)) {
-            await attempt?.response.body?.cancel().catch(() => {
-                // allow(silent-catch): cancel is best-effort when the pool already refused the response.
+            () => now().getTime(),
+        );
+        if (response === undefined || poolRefused(response.status)) {
+            await response?.body?.cancel().catch(() => {
+                // allow(silent-catch): cancel is best-effort on a response every key refused.
                 return undefined;
             });
             await refundRepairTurn(prisma, c.get(`logger`), user.id, at);
             return c.json({ error: { type: `repair_unavailable`, message: `Repair could not reach the model. Try again shortly.` } }, 502);
         }
-        const raw = await attempt.response.text();
-        if (!attempt.response.ok) {
-            c.get(`logger`).warn({ status: attempt.response.status, bytes: raw.length }, `repair upstream error`); // never the body: it can quote diagnostics
+        const raw = await response.text();
+        if (!response.ok) {
+            c.get(`logger`).warn({ status: response.status, bytes: raw.length }, `repair upstream error`); // never the body: it can quote diagnostics
             await refundRepairTurn(prisma, c.get(`logger`), user.id, at);
             return c.json({ error: { type: `repair_upstream`, message: `Repair could not reach the model. Try again shortly.` } }, 502);
         }

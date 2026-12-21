@@ -1,5 +1,4 @@
 import type { AcpAgentConfig, Capability } from "@intentic/sandbox-contract/schemas/capabilities";
-import { isTrialProvider } from "@intentic/sandbox-contract/models/agent-catalog";
 import type { RoutedAgentTurn } from "@intentic/sandbox-contract/schemas/agent";
 import type { TurnArmPlan, TurnContext } from "../../agent/providers/adapter.js";
 import { routedModel } from "../../agent/providers/harness-credentials.js";
@@ -66,8 +65,7 @@ const skillNoteOf = async (
 export const piLoadsSkills = (context: Pick<TurnContext, "harnessProfile">): boolean => profileSettings(context.harnessProfile).skillIndex.descriptions === "full";
 
 /**
- * Everything an endpoint turn's Pi needs, or the refusal that names the fix: the trial is Claude Code's alone, the card
- * must still be there, its server must list the model, and the image's Pi must take the daemon's extension.
+ * Everything an endpoint turn's Pi needs, or the refusal that names the fix: the card must still be there, its server must list the model, and the image's Pi must take the daemon's extension.
  */
 export const planPiEndpoint = async (
     services: PiEndpointDeps,
@@ -76,9 +74,6 @@ export const planPiEndpoint = async (
     context: Pick<TurnContext, "localCwd" | "effectiveCwd" | "base" | "role" | "harnessProfile">,
     granted: readonly Capability[],
 ): Promise<PiEndpointPlan> => {
-    if (isTrialProvider(input.agent)) {
-        return refuse("The free trial runs under Claude Code only. Pick Claude Code for it, or connect your own model.");
-    }
     const capability = await services.capabilities.get(id);
     const config = capability === undefined ? undefined : endpointConfigOf(capability);
     if (capability === undefined || config === undefined) {

@@ -8,7 +8,7 @@ import { providerDisplayLabel } from "../../../models/providers/providerCatalog"
 import { modelsHref } from "../../../lib/routes/modelsPath";
 
 // The model picker's last row once something here can run: the way to connect more, which the list no longer shows
-// (the lanes nothing can run yet fold away, ModelPicker.vue `fold`). Without it a first-run reader on the trial who
+// (the lanes nothing can run yet fold away, ModelPicker.vue `fold`). Without it a first-run reader who
 // wanted their own Gemini searched, read "No models match." and had nowhere to go (session replay, 2026-11-16). A search
 // naming a provider not connected yet names it here, and the press starts its sign-in (modelsPath `provider`). A real
 // link, so Ctrl/Cmd-click opens it elsewhere; on Home the view opens in the chat's place (lib/routes/homeDetour.ts).

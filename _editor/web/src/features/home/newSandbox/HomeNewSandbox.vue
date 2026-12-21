@@ -3,7 +3,7 @@
      first start, after which the reader is taken into the sandbox (lib/foundOnComputer.ts). Shown only once the press went somewhere; a press
      refused after that (a machine of ours that would not start) is the dialog's again, with the reason. A setup left
      unfinished, being finished, has no dialog to go back to: its page stands from the press, saying why a code was
-     refused when one was. The run is the host's (NewSandboxHost.vue), so another tile pressed meanwhile leaves it going.
+     refused when one was; so does an account's first cloud sandbox, made without the form (setup/add/firstCloud.ts). The run is the host's (NewSandboxHost.vue), so another tile pressed meanwhile leaves it going.
      READ AT A GLANCE (2026-11-22): the sandbox's face and name, where it is being made, and how far it has got (the step
      it is on of how many, its percent, the time left) in one header, read off the run's gauge (newSandboxGauge.ts), with
      the lane's own steps under it. It used to say "Setting up workspace" and then "Setting it up on ada-pc" over a column
@@ -13,6 +13,8 @@
 import { Button, Notice, Page, SandboxLogo } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
+import { useSandbox } from "../../../client/sandbox/useSandbox";
+import { switchableSandboxes } from "../../../models/sandbox/live/roster";
 import AddSandboxRun from "../../setup/add/AddSandboxRun.vue";
 import { newSandbox, readNewSandbox } from "./newSandbox";
 import { gaugePercent, gaugePosition } from "./newSandboxGauge";
@@ -25,6 +27,10 @@ const phase = computed(() => reading.value?.phase);
 const named = computed(() => (reading.value?.name === `` || reading.value === undefined ? t(`home.newSandbox.title`) : reading.value.name));
 const started = computed(() => run.value?.here.add.started.value);
 const resumed = computed(() => run.value?.resumed.value === true);
+const atOnce = computed(() => run.value?.atOnce.value === true);
+// Whether there is another sandbox to work in while this one is made, which its foot offers; a first one has none.
+const { sandboxes } = useSandbox();
+const others = computed(() => switchableSandboxes(sandboxes.value).some((box) => box.id !== run.value?.here.add.created.value?.id));
 const refusal = computed(() => (started.value === undefined ? (run.value?.here.add.error.value ?? null) : null));
 const title = computed(() => (phase.value === `failed` ? t(`home.newSandbox.toast.failed`, { name: named.value }) : t(`home.newSandbox.settingUp`, { name: named.value })));
 // Where it is being made, in the reader's words for the pick they made.
@@ -59,7 +65,7 @@ const retried = computed(() => machineFailed.value || (resumed.value && refusal.
 <template>
     <section class="flex min-h-0 min-w-0 flex-1 flex-col" :aria-label="title" data-home-new-sandbox>
         <div class="min-h-0 flex-1 overflow-y-auto">
-            <Page v-if="run && reading && (started || resumed)">
+            <Page v-if="run && reading && (started || resumed || atOnce)">
                 <div class="mx-auto flex w-full max-w-xl flex-col gap-6 py-8">
                     <header class="flex items-start gap-4" :data-phase="phase">
                         <span class="flex size-14 shrink-0 items-center justify-center rounded-2xl bg-content/5">
@@ -94,7 +100,7 @@ const retried = computed(() => machineFailed.value || (resumed.value && refusal.
                         <Button tier="accent" v-if="retried" :label="t(`ui.action.tryAgain`)" @click="run.retry" />
                         <Button :label="t(`home.newSandbox.dismiss`)" tier="quiet" @click="run.dismiss" />
                     </div>
-                    <p v-else class="border-t border-line pt-4 text-xs text-muted">{{ t(`home.newSandbox.meanwhile`, { name: named }) }}</p>
+                    <p v-else-if="others" class="border-t border-line pt-4 text-xs text-muted">{{ t(`home.newSandbox.meanwhile`, { name: named }) }}</p>
                 </div>
             </Page>
         </div>

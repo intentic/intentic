@@ -751,7 +751,7 @@
         "buildIdeas": {
             "pageMyBusiness": "Eine Seite für mein Geschäft",
             "personalProfile": "Ein persönliches Profil",
-            "somethingPlayful": "Etwas Verspieltes"
+            "somethingPlayful": "Ein kleines Browserspiel"
         },
         "conflictResolution": {
             "rowTip": {
@@ -1392,7 +1392,8 @@
             "sendAgainIn": "Erneut senden in {seconds} s",
             "sendAgain": "Erneut senden",
             "usedLinkElsewhere": "Den Link auf einem anderen Gerät geöffnet? Dann sind Sie dort angemeldet.",
-            "sendNewCode": "Neuen Code senden"
+            "sendNewCode": "Neuen Code senden",
+            "cloudNeedsGoogle": "Die kostenlose Cloud-Sandbox benötigt ein Google- oder Gmail-Konto. Mit dieser Adresse können Sie Ihren eigenen Computer nutzen oder eine Maschine kaufen."
         },
         "loginConfirm": {
             "title": "Anmeldung bestätigen",
@@ -3808,7 +3809,7 @@
             "notSent": "Nicht gesendet",
             "raiseMemory": "Auf {gib} GiB erhöhen",
             "refused": "Vor dem Start abgelehnt",
-            "trialRefused": "Die kostenlose Testphase konnte nicht antworten. Deine Nachricht bleibt erhalten",
+            "trialRefused": "Die kostenlose Testversion ist beendet. Ihre Nachricht bleibt erhalten",
             "noRestart": "Ohne Neustart",
             "scheduled": "Geplant",
             "sendNowSpent": "Das Kontingent kann noch aufgebraucht sein und sie ablehnen",
@@ -3850,10 +3851,7 @@
             "servedElsewhere": "Wartet darauf, auf {served} zu laufen. Der Eingabebereich steht auf {pick}.",
             "moveToPick": "Dorthin verschieben | Dorthin verschieben",
             "bookedForSpentReopened": "Geplant für den Zeitpunkt, an dem {waited} wieder öffnet, und es hat wieder Kontingent: „Jetzt senden“ schickt es ab.",
-            "servedOn": "Läuft auf {served}. | Laufen auf {served}.",
-            "trialBusy": "Kostenlose Testversion ausgelastet",
-            "retriesIn": "neuer Versuch in {wait} (Versuch {made} von {max})",
-            "retriesShortly": "neuer Versuch gleich (Versuch {made} von {max})"
+            "servedOn": "Läuft auf {served}. | Laufen auf {served}."
         },
         "chatLandStrip": {
             "files": "{count} Datei | {count} Dateien"
@@ -4066,7 +4064,7 @@
             }
         },
         "failure": {
-            "trialSpent": "Unser kostenloses Kontingent ist aufgebraucht. Verbinde dein eigenes Abo, um weiterzumachen.",
+            "trialSpent": "Die kostenlose Testversion ist beendet. Verbinden Sie Ihren eigenen Tarif, um weiterzumachen.",
             "access": "Der Anbieter hat dieses Konto abgelehnt: Sein Tarif oder seine Organisation erlaubt es nicht.",
             "signedOut": "Der Anbieter akzeptiert die Anmeldung dieses Kontos nicht mehr.",
             "outage": "Der Anbieter hat nicht geantwortet.",
@@ -4237,7 +4235,6 @@
         "chatPane": {
             "acts": "Handelt als: {roleName}",
             "agent": "Als Agent",
-            "askAnythingChatFree": "Fragen Sie alles, dieser Chat ist kostenlos und braucht nichts Verbundenes.",
             "atForFilesAndSettings": "{'@'} für Dateien und Einstellungen",
             "attachFiles": "Dateien anhängen",
             "belowReplacedSend": "sie und die {editDropped} darunter werden beim Senden ersetzt.",
@@ -4275,8 +4272,6 @@
             "startConversationAny": "Beginnen Sie eine Unterhaltung.",
             "talkHandsFree": "Freihändig sprechen",
             "thisChatUnchanged": "Dieser Chat bleibt",
-            "uncappedLink": "Verbinden Sie es, und das Tageslimit entfällt",
-            "uncappedQuestion": "Zahlen Sie schon für ein KI-Abo, oder läuft ein Modell auf diesem Rechner?",
             "upForPreviousMessage": "↑ für die vorherige Nachricht",
             "viewing": "Ansicht",
             "viewingLabel": "Ansicht: {file}",
@@ -4306,8 +4301,6 @@
             "archived": "Archiviert",
             "archivedDetail": "Vom Board genommen. Eine Nachricht zu senden stellt ihn wieder her.",
             "billing": "Abrechnung",
-            "connectTitle": "Eigenes Modell",
-            "connectWays": "Abo, API-Schlüssel, lokales Modell",
             "privacyFound": "Der Datenschutzschild hat das nicht an {provider} gesendet: Er hat personenbezogene Daten in etwas gefunden, das {provider} dort liest, wo der Schild sie nicht maskieren kann.",
             "privacyGrantFailed": "Das wurde nicht gespeichert.",
             "privacyGranted": "{provider} liest diese Unterhaltung unmaskiert: Der Datenschutzschild deckt sie hier nicht ab.",
@@ -4319,24 +4312,7 @@
             "privacySafety": "Datenschutzschild",
             "privacyTakeBack": "Zurücknehmen",
             "privacyTakeBackTitle": "Hier wieder geschützt",
-            "resumesIfAnswers": "Weiter, wenn er antwortet",
-            "retryTrial": "Test erneut fragen",
             "standby": "Diese Kopie ist im Standby: {host} betreibt diese Sandbox (seit {since}). Hier startet kein Turn; führe `ic sandbox claim` auf diesem Rechner aus, um sie hier zu betreiben.",
-            "trialCount": "{remaining} von {allowance} kostenlosen Agentenschritten heute übrig",
-            "trialFreeWays": "Beim Modellwechsel bleibt die Arbeit dieses Chats erhalten",
-            "trialLastAnswer": "Letzte Antwort: {model}",
-            "trialNotCounted": "Fehlgeschlagene Schritte werden nicht gezählt",
-            "trialResets": "Wird {when} zurückgesetzt",
-            "trialRouted": "Über intentic gesendet",
-            "trialSpent": "Die kostenlosen Agentenschritte für heute sind aufgebraucht",
-            "trialStepCost": "Eine kleine Aufgabe kann 10 oder mehr brauchen",
-            "trialStrained": "Gerade ausgelastet, Antworten können langsamer sein",
-            "trialUnavailable": "Die kostenlose Testversion antwortet gerade nicht",
-            "trialFresh": "Kostenlose Testversion: heute noch {remaining} Agentenschritte. Eine kleine Aufgabe kann 10 oder mehr brauchen.",
-            "trialFinishing": "Kostenlose Schritte aufgebraucht, diese Aufgabe wird noch abgeschlossen",
-            "trialGraceLeft": "Bis zu {count} weiterer Schritt zum Abschließen | Bis zu {count} weitere Schritte zum Abschließen",
-            "trialFreshGrace": "Kostenlose Testversion: heute noch {remaining} Agentenschritte. Eine kleine Aufgabe kann 10 oder mehr brauchen, und eine begonnene darf darüber hinaus laufen, um fertig zu werden.",
-            "trialReviewChanges": "Änderungen ansehen ({count} Datei) | Änderungen ansehen ({count} Dateien)",
             "continueOtherModel": "Mit einem anderen Modell fortsetzen",
             "continueOn": "Auf {where} fortsetzen",
             "sendAgainOn": "Erneut über {where} senden",
@@ -4801,8 +4777,6 @@
             "older": "älter",
             "olderNote": "Dieser Chat läuft auf {model}, einer älteren Version. Wählen Sie {newer} in der Liste, um ihn zu wechseln.",
             "olderTitle": "{newer} ist neuer",
-            "trialNote": "Wechseln Sie das Modell oder verbinden Sie Ihr eigenes.",
-            "trialServed": "Letzte Antwort: {model}.",
             "noModel": "Kein Modell",
             "lockedAria": "{model}, nicht verbunden",
             "notSharedAria": "{model}, nicht mit dir geteilt"
@@ -4886,9 +4860,7 @@
             "sameChat": "Gleicher Chat",
             "spentAt": "Kontingent wieder um {when}",
             "spentIn": "Kontingent wieder in {when}",
-            "stopsAttempt": "Stoppt diesen Versuch",
-            "trialBusy": "Die kostenlose Testversion ist gerade ausgelastet und lehnt deine Nachricht womöglich erneut ab. Mit einem eigenen Modell entfällt die Wartezeit.",
-            "trialBusyUntil": "Die kostenlose Testversion ist gerade ausgelastet und antwortet womöglich wieder {when}. Mit einem eigenen Modell entfällt die Wartezeit."
+            "stopsAttempt": "Stoppt diesen Versuch"
         },
         "limitReset": {
             "alreadyUsed": "Das Zurücksetzen für diese Woche ist bereits verbraucht.",
@@ -5355,10 +5327,7 @@
             "connectPitch": "Verbinden Sie {requirement}, um {runs} zu nutzen.",
             "freeBadge": "Kostenlos · {requirement}",
             "needsBadge": "Benötigt {requirement}",
-            "runsUnderClaudeCode": "{runs} unter Claude Code",
-            "trialLeft": "Kostenlose Testversion · heute noch {remaining} Schritte",
-            "trialUsedUp": "Kostenlose Testversion · für heute aufgebraucht",
-            "trialBusy": "Kostenlose Testversion · gerade ausgelastet"
+            "runsUnderClaudeCode": "{runs} unter Claude Code"
         },
         "cardReplies": {
             "answersNotSubmitted": "Ihre Antworten konnten nicht übermittelt werden: Der Zug ist möglicherweise beendet.",
@@ -6055,8 +6024,8 @@
                 }
             },
             "sandboxWay": {
-                "lead": "Kein Abo?",
-                "press": "Kostenlos in einer Sandbox testen"
+                "lead": "Hier nichts installieren?",
+                "press": "Sandbox verwenden"
             },
             "mode": {
                 "ask": "Erst fragen",
@@ -6111,6 +6080,15 @@
             "failedBare": "Keine Karte erstellt: Es kann nichts belastet werden.",
             "ownerOnly": "Nur der Eigentümer dieser Sandbox kann einen Kartenkauf genehmigen: Das Konto, das zahlt, gehört ihm.",
             "skip": "Nicht kaufen"
+        },
+        "firstPlans": {
+            "title": "Welchen KI-Tarif haben Sie?",
+            "line": "Ihre Agenten laufen über den Tarif, den Sie schon haben.",
+            "other": "Anderer Tarif, API-Schlüssel oder lokales Modell"
+        },
+        "firstTasks": {
+            "title": "Geben Sie Ihrem ersten Agenten eine Aufgabe",
+            "bringProject": "Oder eigenes Projekt hereinholen"
         }
     },
     "common": {
@@ -6366,8 +6344,6 @@
             "signInAgain": "{account}: Erneut anmelden",
             "signingInTo": "Anmeldung bei {provider}",
             "someWaiting": "{count} von {total} derzeit pausiert",
-            "trialLeft": "Heute noch {count} kostenloser Agentenschritt | Heute noch {count} kostenlose Agentenschritte",
-            "trialSpent": "Die kostenlosen Agentenschritte für heute sind aufgebraucht",
             "verify": "{account}: Auf der Seite des Anbieters bestätigen"
         },
         "providerGrid": {
@@ -7925,7 +7901,6 @@
             "takeBackAll": "Alle zurücknehmen",
             "title": "Datenschutzschild",
             "tokensGiven": "Werte mit Token",
-            "trialNote": "Jede Anfrage geht weiter an Intentic und den Modellanbieter, personenbezogene Daten verlassen also diesen Rechner.",
             "trustProvider": "{label} vertrauen",
             "trusted": "vertrauenswürdig",
             "trustedProviders": "Vertrauenswürdige Anbieter",
@@ -14719,7 +14694,7 @@
             "emailCodeDetail": "intentic sendet bei jeder Anmeldung einen Code an {email}.",
             "google": "Google",
             "googleLinked": "Verknüpft: Sie können sich auch mit Google anmelden.",
-            "googleNotLinked": "Nicht verknüpft. Eine kostenlose gehostete Maschine und die Testversion benötigen eine Google-Anmeldung in Ihrem Konto.",
+            "googleNotLinked": "Nicht verknüpft. Eine kostenlose Cloud-Sandbox benötigt eine Google- oder Gmail-Anmeldung.",
             "linkGoogle": "Google-Konto verknüpfen"
         },
         "settingsTokens": {
@@ -15294,7 +15269,7 @@
             "webOriginMustName": "Der {variable} des Daemons muss außerdem {origin} benennen. Sonst blockiert Ihr Browser den Aufruf, bevor er gesendet wird.",
             "wellConnectTo": "Wir verbinden uns mit",
             "wellNoticeMomentSandbox": "Wir merken es in dem Moment, in dem Ihre Sandbox startet.",
-            "needsGoogleDetail": "Ihr Konto meldet sich mit einem E-Mail-Code an. Eine kostenlose Maschine benötigt zuerst eine verknüpfte Google-Anmeldung; eine gekaufte Maschine oder Ihr eigener Computer brauchen nichts weiter.",
+            "needsGoogleDetail": "Die kostenlose Cloud-Sandbox benötigt ein mit Ihrem Konto verknüpftes Google-Konto. Eine gekaufte Maschine oder Ihr eigener Computer nicht.",
             "linkGoogle": "Ihr Google-Konto verknüpfen",
             "buyMachine": "Eine Maschine kaufen",
             "runOnThisComputer": "Auf Ihrem eigenen Computer ausführen"
@@ -15460,7 +15435,8 @@
                 "findsZone": "deine Domain finden",
                 "namesAddress": "die Adresse auf den Tunnel zeigen lassen",
                 "opensTunnel": "den Tunnel öffnen"
-            }
+            },
+            "moreAnswers": "Name und Arbeitsweise der Agenten"
         }
     },
     "shared": {
@@ -17281,8 +17257,8 @@
                 "line": "Geben Sie ihm eine Aufgabe. Er arbeitet auf seiner eigenen Kopie, während Sie weitermachen."
             },
             "models": {
-                "title": "Eigene Modelle verbinden",
-                "line": "Melden Sie sich mit einem Abo oder Schlüssel an, den Sie schon haben. Neue Agenten laufen ab dann darauf."
+                "title": "Verbinden Sie Ihren KI-Tarif",
+                "line": "Melden Sie sich mit einem vorhandenen Tarif an oder fügen Sie einen Schlüssel hinzu. Agenten laufen darüber."
             },
             "land": {
                 "title": "Seine Arbeit prüfen und landen",
@@ -17290,14 +17266,12 @@
             }
         },
         "skip": {
-            "work": "Bei null anfangen",
-            "later": "Später"
+            "work": "Bei null anfangen"
         },
         "hints": {
             "openWorkspace": "Workspace öffnen",
             "openBoard": "Board öffnen",
             "openModels": "Modelle öffnen",
-            "writeTask": "Aufgabe schreiben",
             "workRail": {
                 "title": "Ihre Arbeit hereinholen",
                 "line": "Klonen Sie ein Repository oder legen Sie einen Ordner im Workspace ab. Agenten arbeiten mit dem, was dort liegt."
@@ -17306,14 +17280,8 @@
                 "title": "Holen Sie Ihren Code hierher",
                 "line": "Klonen, hochladen oder Dateien irgendwo auf diese Seite ziehen. Noch nichts mitzubringen? Fangen Sie bei null an und lassen Sie einen Agenten bauen."
             },
-            "agentBoard": {
-                "title": "Ihren ersten Agenten starten",
-                "lineTrial": "Wählen Sie einen Vorschlag oder schreiben Sie Ihre eigene Aufgabe. Er läuft auf der kostenlosen Testphase, also muss noch nichts verbunden werden.",
-                "line": "Wählen Sie einen Vorschlag oder schreiben Sie Ihre eigene Aufgabe und senden Sie sie."
-            },
             "agentComposer": {
                 "title": "Bitten Sie einen Agenten um etwas",
-                "lineTrial": "Tippen Sie eine Aufgabe und senden Sie sie. Sie läuft auf der kostenlosen Testphase, und Sie prüfen das Ergebnis, bevor etwas landet.",
                 "line": "Tippen Sie eine Aufgabe und senden Sie sie. Sie prüfen das Ergebnis, bevor etwas landet."
             },
             "agentRail": {
@@ -17325,12 +17293,12 @@
                 "line": "Jeder Agent bekommt dort eine Karte: was er tut, was er von Ihnen braucht, und seine Arbeit, wenn er fertig ist. Starten Sie weitere nebeneinander."
             },
             "modelsRail": {
-                "title": "Eigene Modelle verbinden",
+                "title": "Verbinden Sie Ihren KI-Tarif",
                 "line": "Melden Sie sich mit dem Claude-, ChatGPT- oder Gemini-Abo an, das Sie schon bezahlen, oder fügen Sie einen Schlüssel hinzu. Modelle, Umgebung und Secrets dieser Sandbox finden Sie alle hier."
             },
             "modelsHere": {
                 "title": "Nutzen Sie, was Sie schon bezahlen",
-                "line": "Melden Sie sich bei einem Anbieter an oder fügen Sie einen Schlüssel hinzu. Neue Agenten laufen darauf, und die kostenlose Testphase bleibt für den Fall, dass nichts anderes läuft."
+                "line": "Melden Sie sich bei einem Anbieter an oder fügen Sie einen Schlüssel hinzu. Neue Agenten laufen darüber."
             },
             "landCard": {
                 "title": "Prüfen und landen",
@@ -17348,7 +17316,7 @@
             "hide": "Erste Schritte ausblenden",
             "show": "Erste Schritte anzeigen",
             "finishedTitle": "Alles eingerichtet",
-            "finishedLine": "Das ist der ganze Ablauf: Arbeit hereinholen, an Agenten geben, prüfen, landen. Lassen Sie so viele nebeneinander laufen, wie Sie möchten.",
+            "finishedLine": "Das ist der ganze Ablauf: Arbeit an Agenten geben, prüfen, übernehmen. Lassen Sie so viele nebeneinander laufen, wie Sie möchten.",
             "finishedWhere": "Die gelandete Änderung liegt jetzt in Ihren Dateien, aber noch nicht als Commit. Committen Sie sie unter Änderungen, um eine Version zu behalten, und verbinden Sie ein Remote für ein Backup.",
             "openChanges": "Änderungen öffnen",
             "done": "Fertig"
@@ -17488,10 +17456,10 @@
         }
     },
     "hostedStart": {
-        "title": "Cloud-Sandbox starten",
         "loginTitle": "In der Cloud starten",
         "loginDetail": "Melden Sie sich an, um Ihre Cloud-Sandbox weiter einzurichten.",
-        "firstTask": "Ihre erste Aufgabe starten"
+        "firstTask": "Ihre erste Aufgabe starten",
+        "connectPlan": "Ihren KI-Tarif verbinden"
     },
     "inbox": {
         "title": "Eingang",

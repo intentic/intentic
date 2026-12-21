@@ -15,7 +15,7 @@ import { SANDBOX_PITCH } from "./sandboxPitch";
 // and starts at once; nothing to confirm. The presses wrap in a chat as narrow as a docked column, and a press
 // on the composer's Send shakes them, as it shakes the one way on of every other gate (accountNudge.ts).
 // (2026-12-13) Each of them is the reader's own subscription. Under them, apart, the way for a reader with none: a
-// sandbox, which runs agents on its free trial (ComputerSandboxPress.vue), where the window offers one.
+// sandbox, which has nothing to install (ComputerSandboxPress.vue), where the window offers one.
 
 const { options, nudge } = defineProps<{ options: readonly ComputerHarness[]; nudge: number }>();
 const emit = defineEmits<{ choose: [provider: AgentProvider] }>();

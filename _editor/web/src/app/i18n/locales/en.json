@@ -751,7 +751,7 @@
         "buildIdeas": {
             "pageMyBusiness": "A page for my business",
             "personalProfile": "A personal profile",
-            "somethingPlayful": "Something playful"
+            "somethingPlayful": "A small browser game"
         },
         "conflictResolution": {
             "rowTip": {
@@ -1392,7 +1392,8 @@
             "sendAgainIn": "Send it again in {seconds}s",
             "sendAgain": "Send it again",
             "usedLinkElsewhere": "Used the link on another device? That signed you in there.",
-            "sendNewCode": "Send a new code"
+            "sendNewCode": "Send a new code",
+            "cloudNeedsGoogle": "The free cloud sandbox needs a Google or Gmail account. With this address you can still use your own computer or buy a machine."
         },
         "loginConfirm": {
             "title": "Confirm your sign-in",
@@ -3808,7 +3809,7 @@
             "notSent": "Not sent",
             "raiseMemory": "Raise to {gib} GiB",
             "refused": "Refused before it ran",
-            "trialRefused": "The free trial couldn't answer. Your message is kept",
+            "trialRefused": "The free trial has ended. Your message is kept",
             "noRestart": "No restart",
             "scheduled": "Scheduled",
             "sendNowSpent": "The allowance may still be spent, and refuse it",
@@ -3850,10 +3851,7 @@
             "servedElsewhere": "Waiting to go on {served}. The composer is on {pick}.",
             "moveToPick": "Move it there | Move them there",
             "bookedForSpentReopened": "Booked for when {waited} reopens, and it has room again: Send now sends it.",
-            "servedOn": "Goes on {served}. | Go on {served}.",
-            "trialBusy": "Free trial busy",
-            "retriesIn": "retrying in {wait} (try {made} of {max})",
-            "retriesShortly": "retrying in a moment (try {made} of {max})"
+            "servedOn": "Goes on {served}. | Go on {served}."
         },
         "chatLandStrip": {
             "files": "{count} file | {count} files"
@@ -4066,7 +4064,7 @@
             }
         },
         "failure": {
-            "trialSpent": "Our free usage is used up. Connect your own subscription to keep going.",
+            "trialSpent": "The free trial has ended. Connect your own plan to keep going.",
             "access": "The provider refused this account: its plan or organization does not allow it.",
             "signedOut": "The provider no longer accepts this account's sign-in.",
             "outage": "The provider failed to answer.",
@@ -4237,7 +4235,6 @@
         "chatPane": {
             "acts": "Acts as: {roleName}",
             "agent": "As agent",
-            "askAnythingChatFree": "Ask anything, this chat is free and needs nothing connected.",
             "atForFilesAndSettings": "{'@'} for files and settings",
             "attachFiles": "Attach files",
             "belowReplacedSend": "it and the {editDropped} below it are replaced when you send.",
@@ -4275,8 +4272,6 @@
             "startConversationAny": "Start a conversation.",
             "talkHandsFree": "Talk hands-free",
             "thisChatUnchanged": "This chat unchanged",
-            "uncappedLink": "Connect it to lift the daily cap",
-            "uncappedQuestion": "Already pay for an AI plan, or run a model on this machine?",
             "upForPreviousMessage": "↑ for previous message",
             "viewing": "Viewing",
             "viewingLabel": "Viewing {file}",
@@ -4306,8 +4301,6 @@
             "archived": "Archived",
             "archivedDetail": "Off the board. Sending a message restores it.",
             "billing": "Billing",
-            "connectTitle": "Your own model",
-            "connectWays": "Subscription, API key, local model",
             "privacyFound": "The privacy shield didn't send this to {provider}: it found personal data in what {provider} reads where the shield can't mask it.",
             "privacyGrantFailed": "That didn't save.",
             "privacyGranted": "{provider} reads this conversation as it is: the privacy shield doesn't cover it here.",
@@ -4319,24 +4312,7 @@
             "privacySafety": "Privacy shield",
             "privacyTakeBack": "Take back",
             "privacyTakeBackTitle": "Shielded here again",
-            "resumesIfAnswers": "Resumes if it answers",
-            "retryTrial": "Retry trial",
             "standby": "This copy is on standby: {host} runs this sandbox (since {since}). No turn starts here; run `ic sandbox claim` on this machine to run it here instead.",
-            "trialCount": "{remaining} of {allowance} free agent steps left today",
-            "trialFreeWays": "Switching models keeps this chat's work",
-            "trialLastAnswer": "Last answer: {model}",
-            "trialNotCounted": "Failed steps aren't counted",
-            "trialResets": "Resets {when}",
-            "trialRouted": "Sent via intentic",
-            "trialSpent": "Today's free agent steps are used up",
-            "trialStepCost": "A small task can use 10 or more",
-            "trialStrained": "Busy now, answers may be slower",
-            "trialUnavailable": "Free trial isn't answering right now",
-            "trialFresh": "Free trial: {remaining} agent steps left today. A small task can use 10 or more.",
-            "trialFinishing": "Free steps used up, finishing this task",
-            "trialGraceLeft": "Up to {count} more step to finish | Up to {count} more steps to finish",
-            "trialFreshGrace": "Free trial: {remaining} agent steps left today. A small task can use 10 or more, and one you start can run past them to finish.",
-            "trialReviewChanges": "View changes ({count} file) | View changes ({count} files)",
             "continueOtherModel": "Continue with another model",
             "continueOn": "Continue on {where}",
             "sendAgainOn": "Send again on {where}",
@@ -4801,8 +4777,6 @@
             "older": "older",
             "olderNote": "This chat runs on {model}, an older version. Pick {newer} in the list to move it.",
             "olderTitle": "{newer} is newer",
-            "trialNote": "Switch models or connect yours.",
-            "trialServed": "Last answer: {model}.",
             "noModel": "No model",
             "lockedAria": "{model}, not connected",
             "notSharedAria": "{model}, not shared with you"
@@ -4886,9 +4860,7 @@
             "sameChat": "Same chat",
             "spentAt": "allowance back at {when}",
             "spentIn": "allowance back in {when}",
-            "stopsAttempt": "Stops this attempt",
-            "trialBusy": "The free trial is busy right now and may turn your message away again. A model of your own skips the wait.",
-            "trialBusyUntil": "The free trial is busy right now and may answer again {when}. A model of your own skips the wait."
+            "stopsAttempt": "Stops this attempt"
         },
         "limitReset": {
             "alreadyUsed": "This week's reset is already spent.",
@@ -5355,10 +5327,7 @@
             "connectPitch": "Connect your {requirement} to run {runs}.",
             "freeBadge": "Free · {requirement}",
             "needsBadge": "Needs {requirement}",
-            "runsUnderClaudeCode": "{runs} under Claude Code",
-            "trialLeft": "Free trial · {remaining} steps left today",
-            "trialUsedUp": "Free trial · used up today",
-            "trialBusy": "Free trial · busy right now"
+            "runsUnderClaudeCode": "{runs} under Claude Code"
         },
         "cardReplies": {
             "answersNotSubmitted": "Could not submit your answers: the turn may have ended.",
@@ -6055,8 +6024,8 @@
                 }
             },
             "sandboxWay": {
-                "lead": "No subscription?",
-                "press": "Try free in a sandbox"
+                "lead": "Nothing to install here?",
+                "press": "Use a sandbox"
             },
             "mode": {
                 "ask": "Ask first",
@@ -6111,6 +6080,15 @@
             "failedBare": "No card made: nothing can be charged.",
             "ownerOnly": "Only this sandbox's owner can approve a card purchase: the account that pays is theirs.",
             "skip": "Don't buy"
+        },
+        "firstPlans": {
+            "title": "Which AI plan do you have?",
+            "line": "Your agents run on the plan you already have.",
+            "other": "Another plan, an API key or a local model"
+        },
+        "firstTasks": {
+            "title": "Give your first agent a task",
+            "bringProject": "Or bring your own project in"
         }
     },
     "common": {
@@ -6366,8 +6344,6 @@
             "signInAgain": "{account}: sign in again",
             "signingInTo": "signing in to {provider}",
             "someWaiting": "{count} of {total} resting for now",
-            "trialLeft": "{count} free agent step left today | {count} free agent steps left today",
-            "trialSpent": "Today's free agent steps are used up",
             "verify": "{account}: verify it on the provider's page"
         },
         "providerGrid": {
@@ -7925,7 +7901,6 @@
             "takeBackAll": "Take all back",
             "title": "Privacy shield",
             "tokensGiven": "Values given a token",
-            "trialNote": "Every request goes on to Intentic and the model vendor, so personal data leaves this machine.",
             "trustProvider": "Trust {label}",
             "trusted": "trusted",
             "trustedProviders": "Trusted providers",
@@ -14719,7 +14694,7 @@
             "emailCodeDetail": "intentic mails a code to {email} each time you sign in.",
             "google": "Google",
             "googleLinked": "Linked: you can sign in with Google too.",
-            "googleNotLinked": "Not linked. A free hosted machine and the trial need a Google sign-in on your account.",
+            "googleNotLinked": "Not linked. A free cloud sandbox needs a Google or Gmail sign-in.",
             "linkGoogle": "Link Google account"
         },
         "settingsTokens": {
@@ -15294,7 +15269,7 @@
             "webOriginMustName": "The daemon's {variable} also has to name {origin}. Otherwise your browser blocks the call before it's sent.",
             "wellConnectTo": "We'll connect to",
             "wellNoticeMomentSandbox": "We'll notice the moment your sandbox starts.",
-            "needsGoogleDetail": "Your account signs in with an email code. A free machine needs a Google sign-in linked to it first; a machine you buy, or your own computer, needs nothing more.",
+            "needsGoogleDetail": "The free cloud sandbox needs a Google account linked to yours. A machine you buy, or your own computer, doesn't.",
             "linkGoogle": "Link your Google account",
             "buyMachine": "Buy a machine",
             "runOnThisComputer": "Run it on your own computer"
@@ -15460,7 +15435,8 @@
                 "findsZone": "find your domain",
                 "namesAddress": "point the address at the tunnel",
                 "opensTunnel": "open the tunnel"
-            }
+            },
+            "moreAnswers": "Name and how agents work"
         }
     },
     "shared": {
@@ -17281,8 +17257,8 @@
                 "line": "Give it a task. It works on its own copy while you carry on."
             },
             "models": {
-                "title": "Connect your own models",
-                "line": "Sign in with a plan or key you already have. New agents run on it from then on."
+                "title": "Connect your AI plan",
+                "line": "Sign in with a plan you already have, or add a key. Agents run on it."
             },
             "land": {
                 "title": "Review and land its work",
@@ -17290,14 +17266,12 @@
             }
         },
         "skip": {
-            "work": "Start from scratch",
-            "later": "Later"
+            "work": "Start from scratch"
         },
         "hints": {
             "openWorkspace": "Open workspace",
             "openBoard": "Open the board",
             "openModels": "Open models",
-            "writeTask": "Write a task",
             "workRail": {
                 "title": "Bring your work in",
                 "line": "Clone a repository or drop a folder into the workspace. Agents work on what's there."
@@ -17306,14 +17280,8 @@
                 "title": "Get your code in here",
                 "line": "Clone, upload, or drag files anywhere on this page. Nothing to bring yet? Start from scratch and let an agent build it."
             },
-            "agentBoard": {
-                "title": "Start your first agent",
-                "lineTrial": "Pick a starter or write your own task. It runs on the free trial, so nothing needs connecting yet.",
-                "line": "Pick a starter or write your own task, and send it."
-            },
             "agentComposer": {
                 "title": "Ask an agent for something",
-                "lineTrial": "Type a task and send it. It runs on the free trial, and you review what it did before anything lands.",
                 "line": "Type a task and send it. You review what it did before anything lands."
             },
             "agentRail": {
@@ -17325,12 +17293,12 @@
                 "line": "Every agent gets a card there: what it's doing, what it needs from you, and its work once it's done. Start more side by side."
             },
             "modelsRail": {
-                "title": "Connect your own models",
+                "title": "Connect your AI plan",
                 "line": "Sign in with the Claude, ChatGPT or Gemini plan you already pay for, or add a key. This sandbox's models, environment and secrets all live here."
             },
             "modelsHere": {
                 "title": "Use what you already pay for",
-                "line": "Sign in to a provider or add a key. New agents run on it, and the free trial stays for when nothing else can run."
+                "line": "Sign in to a provider or add a key. New agents run on it."
             },
             "landCard": {
                 "title": "Review and land",
@@ -17348,7 +17316,7 @@
             "hide": "Hide getting started",
             "show": "Show getting started",
             "finishedTitle": "You're set up",
-            "finishedLine": "That's the whole loop: bring work in, hand it to agents, review, land. Run as many side by side as you like.",
+            "finishedLine": "That's the whole loop: hand work to agents, review, land. Run as many side by side as you like.",
             "finishedWhere": "The landed change is in your files now, not yet committed. Commit it in Changes to keep a version, and connect a remote to back it up.",
             "openChanges": "Open Changes",
             "done": "Done"
@@ -17488,10 +17456,10 @@
         }
     },
     "hostedStart": {
-        "title": "Start a cloud sandbox",
         "loginTitle": "Start in the cloud",
         "loginDetail": "Sign in to continue setting up your cloud sandbox.",
-        "firstTask": "Start your first task"
+        "firstTask": "Start your first task",
+        "connectPlan": "Connect your AI plan"
     },
     "inbox": {
         "title": "Inbox",

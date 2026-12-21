@@ -27,29 +27,6 @@ import { limitCause, limitFrame, throttled } from "./limits/limit-cause.js";
 
 type ErrorEvent = Extract<AgentEvent, { kind: "error" }>;
 
-// One short sentence for every way the free trial cannot answer (busy or spent): the reader's way on is the same, their
-// own model, and a paragraph on retries and uncounted steps only buried it.
-const TRIAL_SPENT = "Our free usage is used up. Connect your own subscription to keep going.";
-
-export const trialUnavailableFrame = (): ErrorEvent => ({
-    kind: "error",
-    code: "trial-unavailable",
-    message: TRIAL_SPENT,
-    own: true,
-});
-
-const trialExhaustedFrame = (message?: string): ErrorEvent =>
-    message === undefined
-        ? {
-              kind: "error",
-              code: "trial-exhausted",
-              message: TRIAL_SPENT,
-              own: true,
-          }
-        : { kind: "error", code: "trial-exhausted", message };
-
-export const trialRetryFrame = (error: string): ErrorEvent => (error === "rate_limit" ? trialExhaustedFrame() : trialUnavailableFrame());
-
 // The SDK's `error` field is a category (SDKAssistantMessageError: `authentication_failed` for a 401/403,
 // `oauth_org_not_allowed`, `billing_error`, `invalid_request` for most 400s, `unknown` for the API errors the CLI does
 // not sort); the sentence is in the assistant message's text block, when present. Exported for the stream's repeat check
@@ -261,33 +238,10 @@ export const safeguardFrame = (message: SDKAssistantMessage, point: RefusalPoint
     return point.category === undefined && point.resumeAt === undefined ? frame : { ...frame, refusal: point };
 };
 
-// A platform-owned trial turn's failure: the pool's own refusals, then a session past its window, which a fresh session
-// on the same model can hold; anything else is a model the trial cannot run.
-const trialFrame = (message: SDKAssistantMessage): ErrorEvent => {
-    const explained = apiErrorMessage(message);
-    if (explained.includes(`trial_exhausted`) || /free trial used up/i.test(explained)) {
-        return trialExhaustedFrame(explained);
-    }
-    if (message.error === "rate_limit" || message.error === "server_error" || message.error === "overloaded" || explained.includes(`trial_unavailable`)) {
-        return trialUnavailableFrame();
-    }
-    if (isContextOverflowText(explained)) {
-        return contextOverflowFrame(explained);
-    }
-    return {
-        kind: "error",
-        code: "trial-model-unavailable",
-        message: `This model could not run through the free trial. ${explained} Choose another model, or connect one of your own.`,
-    };
-};
-
 // Reads `rate_limit`, `server_error`, and `overloaded` from the SDK's category, since a resume must be safe regardless
 // of wording; everything else is decided in sentenceFrame, the category first where it names the case. `model` is the
 // turn's routed model, for a refusal that is really the plan not covering it (sentenceFrame).
-export const errorFrame = async (message: SDKAssistantMessage, allowance: TurnAllowance | undefined, trial = false, model?: string): Promise<ErrorEvent> => {
-    if (trial) {
-        return trialFrame(message);
-    }
+export const errorFrame = async (message: SDKAssistantMessage, allowance: TurnAllowance | undefined, model?: string): Promise<ErrorEvent> => {
     // A spent allowance or a throttle, by the evidence; the only path that can read the translator's own reset.
     if (message.error === "rate_limit") {
         return rateLimitedFrame(explainedBy(message), allowance);

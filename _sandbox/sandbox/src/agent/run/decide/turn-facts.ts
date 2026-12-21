@@ -26,7 +26,7 @@ import { type AccountRoute, offBlockedAccount } from "../../providers/accounts/b
 import { cacheCold, offSpentAccount, placeCold } from "../../providers/accounts/account-placement.js";
 import { type ReachedRoute, routeWithinReach } from "./account-reach.js";
 import { handPicked } from "../turn/holds/spent-door.js";
-import { endpointIdOf, isTrialProvider } from "@intentic/sandbox-contract/models/agent-catalog";
+import { endpointIdOf } from "@intentic/sandbox-contract/models/agent-catalog";
 import { endpointConfigOf } from "../../../endpoints/local-model.js";
 import { routingFor } from "../../../conversations/registry/routing.js";
 import { type DeclaredWindow, servedEndpointModel, windowOf } from "../../prompt/window/context-budget.js";
@@ -73,7 +73,7 @@ export interface AdmittedTurnFacts {
     // provider and every model the field does not profile, whose effort the turn's runtime judges alone.
     readonly reasoning?: { readonly model: string; readonly profile: ResolvedReasoning };
     // The endpoint the turn would run on, by id, where nothing installed serves it any more: its capability was removed
-    // since the conversation last ran there. Absent for every native provider, the trial, and an endpoint still held.
+    // since the conversation last ran there. Absent for every native provider and an endpoint still held.
     readonly endpointGone?: string;
     // Why the privacy shield refuses this turn: it is on, the provider is untrusted, and the runtime is one the gateway
     // cannot stand in front of. Absent: it may run.
@@ -391,7 +391,7 @@ export type TurnFactsDeps = ServiceabilityDeps &
    window offers another model as the way on. */
 const goneEndpoint = (provider: TurnRuntime["provider"], installed: readonly Capability[]): string | undefined => {
     const id = endpointIdOf(provider);
-    if (id === undefined || isTrialProvider(provider)) {
+    if (id === undefined) {
         return undefined;
     }
     const capability = installed.find((held) => held.id === id);

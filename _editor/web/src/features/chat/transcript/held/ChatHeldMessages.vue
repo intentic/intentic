@@ -75,11 +75,9 @@ const sendLater = (later: SendLater): void => {
 // the press steps back to a quiet one and the card above the composer carries the fix (ChatContinueStrip). The same where
 // sending them again fails the same way (`wayOut`): the card over the composer lights the way out (ChatWayOutStrip).
 const accessWall = useAccessWall();
-// THE FREE TRIAL COULD NOT ANSWER (busy past the sandbox's own retries, no model for this pick, or today's allowance
-// spent): the words are kept, and the way to an answer that does not depend on the trial is connecting a model of the
-// reader's own, so that is the bright press and sending again on the trial the quiet one. On a new cloud sandbox this is
-// most first messages that fail (PostHog, 2026-11: about ten of eleven outside first turns), and the held line used to
-// offer only "Send again" and say "Refused before it ran".
+// A MESSAGE ON THE FREE TRIAL, WHICH HAS ENDED (2026-12-21): a chat that ran on it, or one a sandbox not updated since
+// still put on it, is refused before it runs. The words are kept, and the way on is a model of the reader's own, so that
+// is the bright press and sending them again the quiet one.
 const TRIAL_REFUSALS: ReadonlySet<string> = new Set([`trial-unavailable`, `trial-model-unavailable`, `trial-exhausted`]);
 const trialRefused = computed(() => reason.value === `refused` && TRIAL_REFUSALS.has(lastFailure.value?.code ?? ``));
 // The bubbles are the words that wait; a continuation (a Continue booked for later, let go and then held) has none.

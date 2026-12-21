@@ -205,6 +205,25 @@ describe("sqliteAgentsStore", () => {
         ]);
     });
 
+    // The free trial was retired on 2026-12-21. A conversation that ran on it, with words the sandbox had booked to send it
+    // again, reads back whole: still on the trial (its next turn is refused with the words that offer another model),
+    // the booking kept and the retry's count gone, from the read and from the next save.
+    it("a conversation on the retired free trial, its words booked for an automatic retry, reads back and saves without the retry", () => {
+        const { db, store } = fresh();
+        const turn = { conversationId: "t", prompt: "hello", agent: "endpoint/free-trial", harness: "claude-code" as const, model: "auto" };
+        const item = { id: "m1", voice: "person" as const, queuedAt: 3, revision: 1, turn, until: 20_000 };
+        const queue = { items: [{ ...item, trialRetry: { made: 1, max: 3 } }], revision: 1, paused: "scheduled" as const, until: 20_000 };
+        const profile = { provider: "endpoint/free-trial", harness: "claude-code" as const, model: "auto" };
+        const { id, ...record } = conversationEntry({ id: "t", profile });
+        db.db.prepare("INSERT INTO conversation(id, record) VALUES (?, ?)").run(id, JSON.stringify({ ...record, queue }));
+
+        const [loaded] = store.load();
+        expect(loaded).toEqual(conversationEntry({ id: "t", profile, queue: { ...queue, items: [item] } }));
+        store.save([loaded ?? conversationEntry({ id: "t" })]);
+        const saved = JSON.parse((db.db.prepare("SELECT record FROM conversation WHERE id = ?").get("t") as { record: string }).record) as Record<string, unknown>;
+        expect(saved["queue"]).toEqual({ ...queue, items: [item] });
+    });
+
     // A Continue booked for a reopen waits as a continuation: its routing, no words. Read through the words rule a message
     // keeps, its whole conversation failed to load at the next boot and dropped off the roster (2026-11-07, three chats
     // booked to continue at 03:01 vanished at a 23:47 restart).

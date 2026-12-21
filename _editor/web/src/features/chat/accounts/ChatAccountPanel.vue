@@ -6,7 +6,7 @@ import { PROVIDER_VENDOR } from "@intentic/sandbox-contract/models/agent-catalog
 import { providerSpec } from "@intentic/sandbox-contract/models/provider-specs";
 import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import { modelsOnScreen } from "../../../models/conversations/run/signInOutcome";
-import { accessKnown, anyProviderReady, hasSignIn, trialExhausted } from "../../../models/providers/access";
+import { accessKnown, anyProviderReady, hasSignIn } from "../../../models/providers/access";
 import { providerWithheld } from "../../../models/providers/aiReach";
 import AccessAsk from "../../../components/access/AccessAsk.vue";
 import { providerDisplayLabel } from "../../../models/providers/providerCatalog";
@@ -18,13 +18,14 @@ import { useAccess } from "../../../client/sandbox/access/useAccess";
 import { useTier } from "../../../client/sandbox/useTier";
 import { modelsHref } from "../../../lib/routes/modelsPath";
 import { useT } from "@intentic/ui/i18n";
-import { ACCOUNT_NUDGE } from "./accountNudge";
+import { ACCOUNT_NUDGE, PLANS_OFFERED } from "./accountNudge";
 import ChatGateRow from "./ChatGateRow.vue";
 
 // The one line above the composer when this chat has nothing to send with. It sits beside a composer that stands
 // whatever it says — it never replaced the box and never pitches a subscription unasked. Silent until `accessKnown`
 // (both accounts and endpoints): a spinner over a usable composer is noise, and "not connected" is not a claim an
-// unanswered read can make. Stands down for a spent trial, which is connected but metered out.
+// unanswered read can make. Stands down while the empty chat above it offers the plans to connect (first/FirstPlans.vue),
+// which is this same ask with the plans named.
 //
 // ONE WAY ON, AND IT IS THIS LINE'S PRESS (2026-10-25). It used to lead with "Choose a model" beside a "Connect a model"
 // link, while the composer's pill read "Choose a model" and Send opened the same list: four doors, three to a list whose
@@ -42,8 +43,6 @@ const t = useT();
 
 const view = usePaneView();
 const { connected, provider } = view;
-// Cannot-send from a spent trial is not a missing connection; not this strip's to report.
-const trialSpent = computed(() => trialExhausted(provider.value));
 const { liveSignIn: live, cancelSignIn, signInFailure: failure, dismissSignInFailure } = useChat();
 
 // The way back to a sign-in that ended badly starts it again: Sandbox ▸ Models starts a provider's sign-in when a link
@@ -76,7 +75,7 @@ const providerName = computed(() => PROVIDER_VENDOR[provider.value as keyof type
 const others = computed(() => anyProviderReady());
 const named = computed(() => chosen.value || others.value);
 // A named provider with a sign-in of its own is connected by name, on its own tile; anything else (nothing named, an
-// endpoint like the trial) opens the page on the reader's choice.
+// endpoint) opens the page on the reader's choice.
 const byName = computed(() => named.value && hasSignIn(provider.value));
 const connectTo = computed(() => modelsHref({ open: byName.value ? provider.value : undefined }));
 const connectLabel = computed(() =>
@@ -98,6 +97,7 @@ const stranded = computed(() => turnStoppable.value && others.value);
 
 // Each press on a composer that cannot send shakes the way on, keyed so a second press shakes it again.
 const nudge = inject(ACCOUNT_NUDGE, ref(0));
+const plansOffered = inject(PLANS_OFFERED, ref(false));
 </script>
 
 <template>
@@ -149,7 +149,7 @@ const nudge = inject(ACCOUNT_NUDGE, ref(0));
     </ChatGateRow>
 
     <!-- Nothing to send with: the one press that changes that. Another model where something else runs; else connecting one. -->
-    <ChatGateRow v-else-if="accessKnown && !connected && !trialSpent && !shownBeside" icon="th-large" tone="text-subtle" wide data-account-gate>
+    <ChatGateRow v-else-if="accessKnown && !connected && !plansOffered && !shownBeside" icon="th-large" tone="text-subtle" wide data-account-gate>
         {{
             stranded
                 ? t(`chat.chatAccountPanel.goneMidTurn`, { providerName })

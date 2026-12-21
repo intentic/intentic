@@ -70,7 +70,7 @@ export const privacyDoc: LegalDoc = {
                 "Hosted machine records: for a sandbox we host, the machine and volume identifiers at our infrastructure provider and the region it runs in.",
                 "Teammate emails: addresses you enter when sharing a sandbox, stored so the invitee's account can find it. Invitations never accepted are deleted after 90 days.",
                 "Hosted plan records: your subscription status and billing period from Stripe. Hosted usage: the awake minutes of your hosted sandbox each calendar month, so the free plan's allowance can be enforced; kept 13 months so you can query a limit you were told you hit.",
-                "Trial usage: a per-day count of model messages you used on the free trial, so the daily allowance can be enforced.",
+                "Past free-trial usage: until 21 December 2026 we offered a free model trial, and counted the model messages you used on it each day. Those counts are deleted 13 months after the day they are for.",
             ],
         },
         {
@@ -151,8 +151,7 @@ export const privacyDoc: LegalDoc = {
             heading: "AI models and your prompts",
             paragraphs: [
                 "With your own subscription or API key, your prompts, workspace files and command output go from your sandbox directly to your model provider (Anthropic, or whichever you configure) under your agreement with them. That traffic does not pass through the platform, and we neither see nor store it.",
-                "The free model trial is the exception, and it is worth understanding before you use it. It exists so you can chat before you own any AI subscription, and it works by serving your messages with our own Google Gemini keys, so for as long as you are on the trial, your prompts and the context sent with them pass through the platform on their way to Google. We do not store their content; we store only the daily count. Once you configure your own key, that stops. Do not put anything in a trial conversation that you would not want processed this way.",
-                "The desktop app's Repair assistant works the same way. When you ask it for help, your messages and the diagnostics it gathers on your computer to answer them (which sandboxes exist and their state, recent lines of a sandbox's log, setup transcripts and the output of ic doctor, with your home folder and anything shaped like an API key or bearer token taken out) pass through the platform to Google's Gemini models. We store a daily count of Repair turns, not their content.",
+                "The desktop app's Repair assistant is the exception. When you ask it for help, your messages and the diagnostics it gathers on your computer to answer them (which sandboxes exist and their state, recent lines of a sandbox's log, setup transcripts and the output of ic doctor, with your home folder and anything shaped like an API key or bearer token taken out) pass through the platform to Google's Gemini models. We store a daily count of Repair turns, not their content.",
             ],
         },
         {
@@ -233,18 +232,17 @@ export const termsDoc: LegalDoc = {
         },
         {
             heading: "What the service is",
-            paragraphs: ["Four things, with different rules attached to each:"],
+            paragraphs: ["Three things, with different rules attached to each:"],
             list: [
                 "The connection layer: accounts, and the link between your browser and sandboxes you run on your own infrastructure. Free.",
                 "Hosted sandboxes: one virtual machine per account that we create and pay for at our infrastructure provider. Free, and subject to the section below.",
                 "The hosted plan: a paid monthly subscription that makes your hosted sandbox always on and never removed for going unused.",
-                "The model trial: a small daily allowance of AI messages served with our own model keys, so you can try the product before you own a subscription.",
             ],
         },
         {
             heading: "Your account",
             paragraphs: [
-                "You sign in with Google or with a code we email to your address, and must be legally able to enter this agreement. A free hosted sandbox and the model trial need a Google account linked to yours. If you are using the service for an organisation, you confirm you are authorised to bind it. You are responsible for everything done under your account and for keeping access to it secure. One person per account.",
+                "You sign in with Google or with a code we email to your address, and must be legally able to enter this agreement. A free hosted sandbox needs a Google account linked to yours, or a Gmail address you confirmed with a code. If you are using the service for an organisation, you confirm you are authorised to bind it. You are responsible for everything done under your account and for keeping access to it secure. One person per account.",
             ],
         },
         {
@@ -299,12 +297,6 @@ export const termsDoc: LegalDoc = {
             ],
         },
         {
-            heading: "The model trial",
-            paragraphs: [
-                "The trial serves a small daily allowance of messages with our own model keys, so your prompts pass through us on their way to the model provider while you use it: the Privacy Policy sets out what that means. It is a courtesy with no guarantee of availability, quality or continuity, we may change or end it at any time, and it is metered per account. Circumventing the meter, extra accounts, automation against it, resale of its output, ends it for you.",
-            ],
-        },
-        {
             heading: "Extensions and the registry",
             paragraphs: [
                 "The registry lists extensions published by third parties. We curate what is admitted and delist what does not belong, but we do not write, audit or warrant other people's code, and installing it runs it with your agent's authority. Judge it as you would any dependency. Extensions are licensed by their publishers, not by us.",
@@ -327,7 +319,7 @@ export const termsDoc: LegalDoc = {
         {
             heading: "Liability",
             paragraphs: [
-                "For the parts of the service provided free of charge: the connection layer, hosted sandboxes and the trial, our liability is excluded to the maximum extent the law permits.",
+                "For the parts of the service provided free of charge: the connection layer and hosted sandboxes, our liability is excluded to the maximum extent the law permits.",
                 "For the paid hosted plan, our total liability for all claims in any 12-month period is limited to what you paid us in that period. We are not liable in any case for indirect or consequential loss, lost profits, lost or corrupted data on infrastructure we do not control, or costs you incur at your own providers.",
                 "Nothing here excludes liability that cannot be excluded by law: intentional harm, personal injury, and, if you are a consumer, your statutory rights.",
             ],
@@ -371,7 +363,7 @@ export const acceptableUseDoc: LegalDoc = {
                 "Host or distribute malware, ransomware, exploit kits, phishing pages, or infrastructure for fraud.",
                 "Store or transmit material that is unlawful where you are or where the machine runs, and in particular child sexual abuse material, which we report to the authorities.",
                 "Infringe intellectual property or misappropriate someone else's confidential information.",
-                "Circumvent limits: the per-account hosted machine allowance, the trial meter, or any other quota, whether by extra accounts, automation or otherwise.",
+                "Circumvent limits: the per-account hosted machine allowance or any other quota, whether by extra accounts, automation or otherwise.",
                 "Resell the hosted sandbox, or provide it to third parties as your own service.",
                 "Deploy production services or anything other people depend on. The hosted box is a workspace, not a hosting product, and it is sized and operated accordingly.",
             ],
@@ -520,7 +512,7 @@ export const subprocessorsDoc: LegalDoc = {
                     ],
                     [
                         "Google Ireland Ltd / Google LLC",
-                        "Sign-in with Google, the fonts the website loads, the Gemini models that serve the free trial and the desktop app's Repair assistant, and Firebase Cloud Messaging, which wakes the intentic apps on Android with a message that carries no notification text",
+                        "Sign-in with Google, the fonts the website loads, the Gemini models that serve the desktop app's Repair assistant, and Firebase Cloud Messaging, which wakes the intentic apps on Android with a message that carries no notification text",
                         "European Union and United States",
                         "Data Privacy Framework",
                     ],
@@ -554,7 +546,7 @@ export const subprocessorsDoc: LegalDoc = {
         {
             heading: "Not on this list, deliberately",
             paragraphs: [
-                "Your own model provider, Anthropic, or whoever you configure with your own key, is not our sub-processor. Your sandbox talks to them directly under your own agreement, and that traffic never passes through us. The exceptions are the free trial and the desktop app's Repair assistant, where the model calls are ours: that is why Google appears above.",
+                "Your own model provider, Anthropic, or whoever you configure with your own key, is not our sub-processor. Your sandbox talks to them directly under your own agreement, and that traffic never passes through us. The exception is the desktop app's Repair assistant, where the model calls are ours: that is why Google appears above.",
                 "We use no advertising, error-tracking or customer-messaging providers, so none appear here. Resend, above, sends only the mail the service needs, never marketing. Our one analytics provider, PostHog, is in the table above.",
             ],
         },

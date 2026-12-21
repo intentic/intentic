@@ -54,12 +54,11 @@ test("the card's overrides ride with the facts: the endpoint's, one model's, and
     expect(harnessFactsOf("endpoint/together", "glm-4.6", [unread], undefined).overrides).toEqual({ model: undefined, endpoint: undefined });
 });
 
-test("a first-party turn, the free trial and an endpoint nothing holds say nothing that would thin a turn", () => {
+test("a first-party turn and an endpoint nothing holds say nothing that would thin a turn", () => {
     expect(harnessFactsOf("claude", "claude-opus-5-5", [OLLAMA], undefined)).toEqual({ openWeight: false });
     expect(harnessFactsOf("codex", undefined, [], undefined)).toEqual({ openWeight: false });
     expect(harnessFactsOf("zai", undefined, [], undefined)).toEqual({ openWeight: true });
     expect(harnessFactsOf("kimi", undefined, [], undefined)).toEqual({ openWeight: true });
-    expect(harnessFactsOf("endpoint/free-trial", "auto", [OLLAMA], undefined)).toEqual({});
     expect(harnessFactsOf("endpoint/gone", "m", [OLLAMA], undefined)).toEqual({});
 });
 

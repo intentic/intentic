@@ -388,7 +388,7 @@ export const adminContract = {
     funnel: oc.route({ method: "GET", path: "/admin/funnel" }).output(AdminFunnelSchema),
     // Every row that is a person's setup, plan, or machine waiting on a human, as one ordered list of sentences.
     attention: oc.route({ method: "GET", path: "/admin/attention" }).output(AdminAttentionSchema),
-    // The bills before the invoice: hosted machines + warm pool, and the trial meter.
+    // The bills before the invoice: hosted machines and their warm pool.
     costs: oc.route({ method: "GET", path: "/admin/costs" }).output(AdminCostsSchema),
     users: oc
         .route({ method: "GET", path: "/admin/users" })

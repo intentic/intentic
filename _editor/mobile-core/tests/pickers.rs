@@ -110,7 +110,7 @@ async fn lists_the_models_with_what_each_provider_let_be_read() {
     // fails; every other native provider is a 404 (wiremock's answer to what nothing mounts).
     let providers = samples("providers");
     let listing = providers["RunnableProvidersSchema"]
-        ["two sign-ins, a key, a local model, the trial and an agent"]
+        ["two sign-ins, a key, a local model and an agent"]
         .clone();
     answers(&server, "/providers", bearer, 200, listing).await;
     let claude = providers["ModelsSchema"]["claude's catalog"].clone();
@@ -189,7 +189,6 @@ async fn lists_the_models_with_what_each_provider_let_be_read() {
             "zai",
             "endpoint/anthropic",
             "endpoint/qwen-local",
-            "endpoint/free-trial",
             "goose",
         ]
     );

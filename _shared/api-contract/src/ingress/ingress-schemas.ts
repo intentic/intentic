@@ -3,7 +3,6 @@ import { SANDBOX_NAME_MAX } from "@intentic/constants";
 import { SANDBOX_ID } from "@intentic/sandbox-contract/ids/sandbox-id";
 import { PASS_SCOPES } from "@intentic/sandbox-contract/protocol/doors/pass-scopes";
 import { DAEMON_HYBRID_TOKENS } from "@intentic/sandbox-contract/policy/platform-tokens/hybrid-token-names";
-import { TrialStatusSchema } from "@intentic/sandbox-contract/contracts/endpoints.contract";
 import { z } from "zod";
 
 /* THE SHAPES MACHINES SEND THE PLATFORM AND WHAT IT ANSWERS, declared once for both ends (routes.ts names the route
@@ -408,13 +407,6 @@ export type ReachabilityDeleted = z.infer<typeof ReachabilityDeletedSchema>;
 
 // The edge's TLS certificate and key, to an edge presenting the platform token.
 export const EdgeCertificateSchema = z.object({ certificate: z.string(), privateKey: z.string() });
-
-// The free trial's allowance for the sandbox's owner today; the daemon adds whether the trial is on.
-export const TrialAllowanceSchema = TrialStatusSchema.omit({ available: true });
-// A trial turn starting or ending (the daemon's trial-turn.ts). An opening that finds a step of today's allowance left
-// earns the turn the grace to finish past it (`grace: true`); a closing answers `grace: false`.
-export const TrialTurnBodySchema = z.object({ state: z.enum(["open", "close"]) });
-export const TrialTurnAnswerSchema = z.object({ grace: z.boolean() });
 
 // Connect Google: the card's refresh token, traded for an hour of access token with the platform's own client secret,
 // which never leaves the platform. Nothing is stored; a refusal carries Google's own error code (`invalid_grant`).

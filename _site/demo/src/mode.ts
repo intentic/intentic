@@ -103,12 +103,12 @@ const DESK: DemoMode = {
     quiet: true,
 };
 
-// A sandbox on its first day, which no other mode can show: nothing started, nothing connected but the free trial,
-// and an empty workspace. What the getting-started checklist and the first-run board are designed and checked against.
+// A sandbox on its first day, which no other mode can show: nothing started, nothing connected, and an empty
+// workspace. What the getting-started checklist and the first-run board are designed and checked against.
 const FRESH: DemoMode = {
     id: `fresh`,
     label: `Fresh`,
-    note: `A sandbox on its first day: nothing started, only the free trial.`,
+    note: `A sandbox on its first day: nothing started, nothing connected.`,
     agents: [],
     extensions: [],
     teammate: false,
@@ -273,9 +273,9 @@ export const noSandboxes = demoMode.noSandboxes === true;
 export const signedOut = demoMode.signedOut === true;
 
 // WHETHER ANYTHING IS CONNECTED TO RUN A CHAT ON this page load, from `?models=`, sticky per tab like the mode and the
-// outage: `?models=none` is a sandbox with no account, no subscription, no trial and no endpoint, the first run the
+// outage: `?models=none` is a sandbox with no account, no subscription and no endpoint, however full the mode, where the
 // chat's account notice, its disabled Send and Home's in-place Models (`@intentic/web` lib/routes/homeDetour.ts) are
-// designed and checked against, which no mode shows (the fresh one has the trial). `?models=any` ends it.
+// designed and checked against, which the fresh mode shows only on its first day. `?models=any` ends it.
 
 const MODELS_KEY = `intentic.demo.models`;
 

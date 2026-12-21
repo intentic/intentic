@@ -20,8 +20,6 @@ import { activityLogDocument, type ActivityStore, fileActivityStore } from "./ac
 import { type AuditService, auditServiceOf } from "./audit/audit-service.js";
 import { cliProxyAuthDir, cliProxyConfigPath, cliProxyManagementKey, cliProxyManagementUrl, createCliProxyClient, openCodeGeminiReach, translatorRunning } from "./agent/providers/translator.js";
 import { fileWorkflowRunsStore, fileWorkflowsStore, workflowRunsDocument, workflowsDocument } from "./workflows/workflows-store.js";
-import { createTrialService, type TrialService } from "./trial/trial.js";
-import { withTrialEndpoint } from "./trial/trial-endpoint.js";
 import { fileRolesStore, rolesDocument, type RolesStore } from "./roles/roles-store.js";
 import { areasDocument, type AreasStore, fileAreasStore } from "./areas/areas-store.js";
 import { deriveBytes } from "./derived/derived-blob.js";
@@ -99,7 +97,6 @@ import { createOrgPins, type OrgPins } from "./compliance/org-pins.js";
 import { type ReachReporter, createReachReporter } from "./system/listeners/reach-report.js";
 import { type BootTracker, createBootTracker } from "./system/boot/boot.js";
 import { DAEMON_OWNER } from "./seams/workload-stamp.js";
-import { type PlatformTunnel, startPlatformTunnel } from "./system/listeners/local-tunnel.js";
 import { createResourceReaper, type ResourceReaper } from "./system/boot/reaper.js";
 import { inLogContext, openLogFiles } from "./logger.js";
 import { inGitCallerPart } from "@intentic/base/git";
@@ -214,10 +211,6 @@ export interface Services
     // The owner's name and logo for this sandbox, and its own copy for a client reaching it with the platform down
     // (system/presentation/presentation-mirror.ts): an export asks through `forExport`, GET /system/presentation reads it.
     readonly presentation: PresentationMirror;
-    // Whether this sandbox can chat before an AI account connects, and today's allowance; unset with no platform.
-    readonly trial: TrialService;
-    // Loopback TLS terminator for a dev platform; awaited by the translator's render so the address isn't a race.
-    readonly platformTunnel: PlatformTunnel;
     // Named roles this sandbox shows outside; the turn path reads it to decide what a wake may act through.
     readonly roles: RolesStore;
     // What a person allowed one conversation beyond its role, from a grant need's card; read as its turns are planned.
@@ -622,16 +615,11 @@ export const createServices = (config: Config, logger: Logger, logFiles = openLo
     const reaper = createReaper({ conversations, agents, events, logger, resources: () => whole().resources });
     // A settled turn's outside-content taint drops with the turn; the registry must be told when that moment is.
     events.subscribe("run.settled", (settled) => clearTurnTaint(settled.conversationId));
-    // The free trial lays over the manifest, never into it; routing stays a config constant, not probe timing.
-    const trial = createTrialService(config);
-    // The bundled translator opens the trial's connection and verifies its cert; a self-signed platform fails this.
-    const platformTunnel = startPlatformTunnel(config.platform.url, logger);
     const capabilitiesParts = createCapabilitiesSlice({
         config,
         logger,
         workspaceRoot: workspace.root,
         authRoot,
-        overlay: (store) => withTrialEndpoint(store, config, trial, platformTunnel),
         whole,
     });
     const { capabilities } = capabilitiesParts.slice;
@@ -799,8 +787,6 @@ export const createServices = (config: Config, logger: Logger, logFiles = openLo
             orgPolicy,
         }),
         browserRouters: createBrowserRouters(() => ({ ...whole(), turnNotice: turnNotice(conversations) })),
-        trial,
-        platformTunnel,
         roles,
         conversationGrants,
         ownerGrants,
@@ -869,7 +855,6 @@ export const servicesTeardown = (services: Services): readonly (() => unknown)[]
     // sweep is only a backstop).
     () => services.serviceProcesses.stopAll(),
     () => services.extensionBackend.stop(),
-    () => services.platformTunnel.close(),
 ];
 
 // What reacts to the turns' and the fleet's announcements, subscribed in this order: chores to workspace events, the

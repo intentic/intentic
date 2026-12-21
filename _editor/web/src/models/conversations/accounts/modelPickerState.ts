@@ -1,7 +1,7 @@
 import { ACCESS_COST, NATIVE_PROVIDERS } from "@intentic/sandbox-contract/models/provider-specs";
 import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import type { HelperOnly, ModelBadge } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
-import { PROVIDERS, accessFor, isTrialProvider, providerLabel } from "@intentic/sandbox-contract/models/agent-catalog";
+import { PROVIDERS, accessFor, providerLabel } from "@intentic/sandbox-contract/models/agent-catalog";
 import { lineLabelOf } from "@intentic/sandbox-contract/models/model-label";
 import { compareModelIds, familyOf, latestInLine, releaseOf } from "@intentic/sandbox-contract/models/model-order";
 import { computed } from "vue";
@@ -9,7 +9,6 @@ import {
     type ModelOption,
     acpProviders,
     endpointProviders,
-    isLocalModelProvider,
     keyedBeside,
     keysBeside,
     modelOptionsFor,
@@ -315,17 +314,11 @@ const accessRank = (provider: AgentProvider): number => {
     return access === undefined ? Object.keys(ACCESS_COST).length : ACCESS_COST[access.kind];
 };
 
-// Whether the free way in is still worth pointing at: only while nothing but the free trial can run here. Once the
+// Whether the free way in is still worth pointing at: only while nothing can run here. Once the
 // owner has connected any model (an account, a local model, an endpoint, an ACP agent) they have chosen a way in, and
 // leading every later visit with the free sign-in reads as a pitch rather than a price.
 export const promotesFreeAccess = (providers: readonly AgentProvider[], isReady: (provider: AgentProvider) => boolean): boolean =>
-    !providers.some((provider) => !isTrialProvider(provider) && isReady(provider));
-
-// Whether the free trial has done its job: an account, a key or an agent of the reader's own can run here. A local
-// model alone does not retire it (small weights are no substitute for a frontier model), and neither does the trial
-// itself. Retired, it leaves the rail and the list: one more chip there pushed the rail past the picker's width.
-export const retiresTrial = (providers: readonly AgentProvider[], isReady: (provider: AgentProvider) => boolean): boolean =>
-    providers.some((provider) => !isTrialProvider(provider) && !isLocalModelProvider(provider) && isReady(provider));
+    !providers.some(isReady);
 
 // A sign-in and the vendor's API keys filed under it (providerCatalog.ts keysBeside), the sign-in first; any other
 // provider stands alone.
@@ -352,17 +345,15 @@ export const drawnCredential = (
 };
 
 // Every provider the picker offers, in PROVIDERS order then endpoints then ACP agents: the one list the rail and the
-// sections both read. A retired trial stays only while it is the conversation's own pick, which the list must show; of a
-// sign-in and its keys, only the credential its lane draws (drawnCredential), seated where the sign-in sits, so picking
-// the key never moves the provider's chip.
+// sections both read. Of a sign-in and its keys, only the credential its lane draws (drawnCredential), seated where the
+// sign-in sits, so picking the key never moves the provider's chip.
 export const offeredProviders = (activeProvider: AgentProvider, isReady: (provider: AgentProvider) => boolean): readonly AgentProvider[] => {
     const providers: AgentProvider[] = [
         ...PROVIDERS.map((option) => option.value),
         ...endpointProviders.value.map((endpoint) => endpoint.id),
         ...acpProviders.value.map((agent) => agent.id),
     ];
-    const live = retiresTrial(providers, isReady) ? providers.filter((provider) => !isTrialProvider(provider) || provider === activeProvider) : providers;
-    const drawn = live.map((provider) => drawnCredential(provider, activeProvider, isReady));
+    const drawn = providers.map((provider) => drawnCredential(provider, activeProvider, isReady));
     return drawn.filter((provider, at) => drawn.indexOf(provider) === at);
 };
 
@@ -413,8 +404,8 @@ export interface FoldedSections {
 }
 
 // Ready options lead and the rest of the catalogue waits behind one disclosure, but only once something here can run:
-// a first-run reader on the trial was shown twenty-one rows, most of them accounts they did not have, while the one
-// that worked sat at the top (onboarding review 2026-10-18, F10). With nothing usable the locked lanes ARE the answer,
+// a first-run reader was shown twenty-one rows, most of them accounts they did not have, while the one that worked sat
+// at the top (onboarding review 2026-10-18, F10). With nothing usable the locked lanes ARE the answer,
 // so they stay open, cheapest first, as before. The active lane never folds: it is the pick the composer shows.
 // Search reads the whole catalogue (filterEntries), so a folded provider is still found by name.
 export const foldUnconnected = (

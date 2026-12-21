@@ -81,8 +81,7 @@ const wire = (input: unknown): Record<string, unknown> => JSON.parse(JSON.string
 
 // Stubs useChat-catalog's reload so a model-invalid error doesn't pull in the whole chat store.
 const loadProviderModelsMock = jest.fn(async () => {});
-const loadTrialStatusMock = jest.fn(async () => {});
-jest.doMock("../accounts/useChat-catalog", () => ({ loadProviderModels: loadProviderModelsMock, loadTrialStatus: loadTrialStatusMock }));
+jest.doMock("../accounts/useChat-catalog", () => ({ loadProviderModels: loadProviderModelsMock }));
 
 // turnDefaults is a module singleton; reseed before each test.
 const seedTurnDefaults = (): void => {
@@ -2690,12 +2689,12 @@ describe(`Conversation`, () => {
         expect(conversation.failures.outageResume.value).toBeUndefined();
     });
 
-    it(`refunds a failed free-trial message without arming generic outage recovery`, async () => {
+    it(`leaves a message refused on the free trial, which has ended, without arming outage recovery`, async () => {
         const conversation = new Conversation(`c1`);
         conversation.selection.apply({ kind: `set`, picks: { provider: `endpoint/free-trial` } });
         daemon.mockImplementation(
             turnDaemon([
-                { kind: `error`, code: `trial-unavailable`, message: `Free trial temporarily unavailable, failed messages aren't counted.` },
+                { kind: `error`, code: `trial-unavailable`, message: `The free trial has ended.` },
                 { kind: `done` },
             ]),
         );
@@ -2706,7 +2705,6 @@ describe(`Conversation`, () => {
         expect(conversation.transcript.messages.value.at(-1)?.role).toBe(`notice`);
         expect(conversation.error.value).toBeNull();
         expect(conversation.failures.outageResume.value).toBeUndefined();
-        expect(loadTrialStatusMock).toHaveBeenCalledTimes(1);
     });
 
     // A refused turn's words wait at the head of the daemon's queue, held; pressing the same nudge again lets them go
@@ -2718,7 +2716,7 @@ describe(`Conversation`, () => {
         // Built once, not per call: a fake minted inside the mock implementation would miss the POST that started the
         // run it serves.
         const refused = turnDaemon([
-            { kind: `error`, code: `trial-unavailable`, message: `Free trial temporarily unavailable, failed messages aren't counted.` },
+            { kind: `error`, code: `trial-unavailable`, message: `The free trial has ended.` },
             { kind: `done` },
         ]);
         const landed = turnDaemon([{ kind: `delta`, text: `on it` }, { kind: `done` }]);

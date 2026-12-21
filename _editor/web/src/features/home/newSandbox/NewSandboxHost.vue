@@ -5,8 +5,9 @@
      the dialog by answering the ask (taking it out of Home's address, or the in-place one), so the reader is where they
      were; a first sandbox, with no screen of its own to go back to, is shown its page. An address
      asking to finish a setup left unfinished (`?finish=<id>`) is that press, made for the reader: no dialog, the row's
-     own run. `?machine=hosted` (and its `tier=`) picks a machine of ours in the dialog; `?found=` is where its reader
-     lands once it is open (lib/foundOnComputer.ts).
+     own run. `?machine=hosted` (and its `tier=`) picks a machine of ours in the dialog, and for an account's first
+     sandbox is the press itself, with no dialog either (setup/add/firstCloud.ts); `?found=` is where its reader lands
+     once it is open (lib/foundOnComputer.ts).
      A SETUP STILL UNDER WAY AS THE PAGE LOADS is taken up again (2026-12-17, newSandbox.ts `setupToTakeUp`): a reload
      had left it only "Finish setting up" in the checklist.
      A READER ELSEWHERE IS TOLD WHAT CHANGED (2026-11-22): inside another sandbox the rail's tile is a small thing to watch,
@@ -20,6 +21,7 @@ import { useSandbox } from "../../../client/sandbox/useSandbox";
 import { FOUND_QUERY, foundAfterSetup, landingAfterSetup } from "../../../lib/foundOnComputer";
 import { HOME_PATH } from "../../../lib/routes/firstScreens";
 import { finishableSandboxes, switchableSandboxes } from "../../../models/sandbox/live/roster";
+import { cloudOffered, firstCloudAsked } from "../../setup/add/firstCloud";
 import { HOSTED } from "../../setup/add/useAddSandbox";
 import { useAddSandboxHere } from "../../setup/add/useAddSandboxHere";
 import { useSetupRunProgress } from "../../setup/progress/useSetupRunProgress";
@@ -50,6 +52,7 @@ import {
 
 const route = useRoute();
 const router = useRouter();
+const sandbox = useSandbox();
 const watching = computed(() => newSandboxShownBy(route));
 
 const pressed = ref(false);
@@ -129,11 +132,25 @@ const here = useAddSandboxHere({
         readyUnseen(sandboxId);
     },
 });
-onMounted(() => void here.add.read());
 // A machine of ours asked for by the address is the dialog's pick, while one can start; the form says why when not.
-if (machineAskedBy(route) === `hosted`) {
+const cloudAsk = { machine: machineAskedBy(route), tier: tierAskedBy(route) };
+if (cloudAsk.machine === `hosted`) {
     here.add.pick.value = HOSTED;
 }
+// An account's first, asked for by name, needs no form: its page stands while the list and the offers are read, then the
+// press is made for the reader. Refused, or with no machine to be had, the dialog comes up instead and says so.
+const atOnce = ref(firstCloudAsked(cloudAsk, sandbox.sandboxes.value));
+onMounted(async () => {
+    const [rows] = await Promise.all([
+        // allow(silent-catch): a list the platform could not give reads as unread, which asks with the form.
+        atOnce.value ? sandbox.list().catch(() => undefined) : undefined,
+        here.add.read(),
+    ]);
+    if (atOnce.value && firstCloudAsked(cloudAsk, rows) && cloudOffered(here.add.options.value)) {
+        await run.create();
+    }
+    atOnce.value = false;
+});
 
 // Left while its first start was still on screen: it is ready enough to be a tile, and the reader chose another.
 watch(watching, (now) => {
@@ -146,7 +163,6 @@ watch(watching, (now) => {
 // Started: the dialog goes, and the reader with another sandbox stays on the screen they pressed it over (Home's chat when
 // the ask was Home's address) while the tile carries the run. A first sandbox has nothing else to show, so its reader is
 // shown its page. The address is replaced, not pushed, so Back still leads where it led before the + was pressed.
-const sandbox = useSandbox();
 watch(
     () => here.add.started.value !== undefined,
     (now, before) => {
@@ -221,6 +237,7 @@ const run: NewSandboxRun = {
     pressed,
     opening,
     resumed,
+    atOnce,
     gauge,
     create: async () => {
         // A press the form would not take starts nothing, and puts up no tile that would stand for nothing.

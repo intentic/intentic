@@ -3,6 +3,7 @@ import type { PrismaClient } from "@intentic/prisma";
 import type { Logger } from "pino";
 import { Hono } from "hono";
 import type { Auth } from "../auth.js";
+import { env, loadConfig } from "@puristic/env/index.js";
 import { configSchema, type Config } from "../config.js";
 import { asOpenAiMessages } from "./repair-turn-schema.js";
 import { repairRoutes } from "./repair.routes.js";
@@ -18,7 +19,6 @@ const baseConfig = configSchema.parse({
     email: { apiKey: ``, from: `` },
     intenticCloudflare: { apiToken: ``, zone: `intentic.dev`, reapDryRun: `true` },
     ingress: { url: `https://ingress.sbx.test`, signingKey: `k`, zone: `sbx.test` },
-    trial: { keys: `k1`, baseUrl: `https://upstream.test/v1beta/openai`, models: `m1`, dailyMessages: 12 },
     repair: { keys: `k1`, baseUrl: `https://upstream.test/v1beta/openai`, models: `m1`, dailyTurns: 48, maxTokensPerTurn: 4096 },
     api: { url: `http://localhost:6480`, port: 6480, host: `127.0.0.1`, httpsKey: ``, httpsCert: `` },
     log: { level: `silent`, pretty: `false` },
@@ -41,7 +41,9 @@ const fakePrisma = (turnsAfterSpend: number, googleAccounts = 1) => {
         upsert: jest.fn(async () => ({ turns: turnsAfterSpend })),
         update: jest.fn(async () => ({ turns: turnsAfterSpend - 1 })),
     };
-    return { prisma: { repairUsage, account: { count: jest.fn(async () => googleAccounts) } } as unknown as PrismaClient, repairUsage };
+    // The one person who asks, whose address is no Gmail inbox (free-lane.ts).
+    const user = { findUnique: jest.fn(async () => ({ email: `a@test`, emailVerified: true, createdAt: new Date(0) })) };
+    return { prisma: { repairUsage, user, account: { count: jest.fn(async () => googleAccounts) } } as unknown as PrismaClient, repairUsage };
 };
 
 const serve = (options: {
@@ -149,7 +151,7 @@ describe(`Repair turn`, () => {
     });
 
     // The desktop app keeps a call's id, name and arguments, never the thought signature Google gave it, and Gemini 3
-    // refuses the history it sends back at a turn's second step without one (trial-signatures.ts).
+    // refuses the history it sends back at a turn's second step without one (repair-signatures.ts).
     it(`signs the tool calls a turn sends back to Google`, async () => {
         const { prisma } = fakePrisma(1);
         const bodies: string[] = [];
@@ -200,5 +202,101 @@ describe(`Repair turn`, () => {
             body: `{}`,
         });
         expect(response.status).toBe(401);
+    });
+});
+
+// What reached the model: the key each attempt presented and the model it named, in order.
+const recordingUpstream = (answer: (key: string, model: string) => number = () => 200) => {
+    const sent: { key: string; model: string }[] = [];
+    const fetchFn: typeof fetch = Object.assign(
+        (_url: string | URL | Request, init?: RequestInit): Promise<Response> => {
+            const key = (init?.headers as Record<string, string>)[`authorization`]?.replace(`Bearer `, ``) ?? ``;
+            const { model } = JSON.parse(String(init?.body)) as { model: string };
+            sent.push({ key, model });
+            const status = answer(key, model);
+            return Promise.resolve(new Response(status === 200 ? `{"choices":[{"message":{"content":"done"}}]}` : `{}`, { status }));
+        },
+        { preconnect: (): void => undefined },
+    );
+    return { fetchFn, sent };
+};
+
+const turn = (config: Config, fetchFn: typeof fetch) =>
+    serve({ config, prisma: fakePrisma(1).prisma, fetchFn }).request(`/api/repair/turn`, {
+        method: `POST`,
+        headers: { "content-type": `application/json` },
+        body: JSON.stringify({ messages: [{ role: `user`, content: `help` }] }),
+    });
+
+/* A DEPLOYMENT THAT NAMES ONLY TRIAL_KEYS (2026-12-21). Repair shared the free trial's keys and models while the trial
+ * ran, and production set only those. The trial is gone; Repair keeps running on them, read under their environment
+ * names, with nothing for the owner to change. */
+describe(`Repair's keys and models`, () => {
+    const fromEnvironment = (variables: Record<string, string>): Config =>
+        loadConfig({
+            schema: configSchema,
+            sources: [env({ source: { DATABASE_URL: `postgres://x`, BETTER_AUTH_SECRET: `s`, WEB_ORIGIN: `https://app.test`, LOG_LEVEL: `silent`, ...variables } })],
+            decrypt: { disabled: true },
+        });
+
+    it(`runs on TRIAL_KEYS and TRIAL_MODELS when no REPAIR_ setting names any`, async () => {
+        const { fetchFn, sent } = recordingUpstream();
+        const response = await turn(fromEnvironment({ TRIAL_KEYS: `old-key`, TRIAL_MODELS: `old-model` }), fetchFn);
+
+        expect(response.status).toBe(200);
+        expect(sent).toEqual([{ key: `old-key`, model: `old-model` }]);
+    });
+
+    it(`prefers REPAIR_KEYS and REPAIR_MODELS to the older names`, async () => {
+        const { fetchFn, sent } = recordingUpstream();
+        const config = fromEnvironment({ TRIAL_KEYS: `old-key`, TRIAL_MODELS: `old-model`, REPAIR_KEYS: `own-key`, REPAIR_MODELS: `own-model` });
+        const response = await turn(config, fetchFn);
+
+        expect(response.status).toBe(200);
+        expect(sent).toEqual([{ key: `own-key`, model: `own-model` }]);
+    });
+
+    it(`uses Google's flash models when neither name lists any`, async () => {
+        const { fetchFn, sent } = recordingUpstream();
+        const response = await turn(fromEnvironment({ TRIAL_KEYS: `old-key`, REPAIR_MODELS: `# none; the defaults` }), fetchFn);
+
+        expect(response.status).toBe(200);
+        expect(sent).toEqual([{ key: `old-key`, model: `gemini-flash-latest` }]);
+    });
+
+    it(`is off when neither name holds a key`, async () => {
+        const { fetchFn, sent } = recordingUpstream();
+        const response = await turn(fromEnvironment({ TRIAL_MODELS: `old-model` }), fetchFn);
+
+        expect(response.status).toBe(404);
+        expect(sent).toEqual([]);
+    });
+
+    it(`tries the next key on a refusal, and the next model once every key refused it`, async () => {
+        const { fetchFn, sent } = recordingUpstream((key, model) => (key === `k2` && model === `m2` ? 200 : 429));
+        const config = { ...baseConfig, repair: { ...baseConfig.repair, keys: `k1,k2`, models: `m1,m2` } };
+        const response = await turn(config, fetchFn);
+
+        expect(response.status).toBe(200);
+        // Each attempt names the model it is for.
+        expect(sent).toEqual([
+            { key: `k1`, model: `m1` },
+            { key: `k2`, model: `m1` },
+            { key: `k1`, model: `m2` },
+            { key: `k2`, model: `m2` },
+        ]);
+    });
+
+    it(`gives the turn back when every key refused`, async () => {
+        const { fetchFn } = recordingUpstream(() => 503);
+        const { prisma, repairUsage } = fakePrisma(1);
+        const response = await serve({ config: baseConfig, prisma, fetchFn }).request(`/api/repair/turn`, {
+            method: `POST`,
+            headers: { "content-type": `application/json` },
+            body: JSON.stringify({ messages: [{ role: `user`, content: `help` }] }),
+        });
+
+        expect(response.status).toBe(502);
+        expect(repairUsage.update).toHaveBeenCalledTimes(1);
     });
 });

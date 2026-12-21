@@ -143,9 +143,6 @@ test("each provider offers exactly its loops, its default first", () => {
         zai: ["claude-code", "codex", "opencode"],
     });
     expect(loopsOf("endpoint/ollama")).toEqual(["claude-code", "codex", "opencode", "pi", "muse"]);
-    // The trial's one model id is the translator's Anthropic route, and its pool cannot replay Muse's tool history: it
-    // stays on the loop it discloses itself under.
-    expect(loopsOf("endpoint/free-trial")).toEqual(["claude-code"]);
     expect(loopsOf("pi")).toEqual(["pi"]);
     expect(loopsOf("some-installed-agent")).toEqual(["vendor"]);
 });
@@ -153,7 +150,6 @@ test("each provider offers exactly its loops, its default first", () => {
 test("every provider with a route a second loop can drive offers a choice of loop", () => {
     expect(PROVIDERS.filter((provider) => harnessChoosable(provider.value)).map((provider) => provider.value)).toEqual(["codex", "grok", "kimi", "meta", "zai"]);
     expect(harnessChoosable("endpoint/ollama")).toBe(true);
-    expect(harnessChoosable("endpoint/free-trial")).toBe(false);
     expect(harnessChoosable("some-installed-agent")).toBe(false);
 });
 
@@ -470,9 +466,7 @@ describe("a configured model endpoint", () => {
         }
         expect(limitationsOf(capabilitiesOf("endpoint/ollama", "native"))).toEqual([]);
         expect(capabilitiesOf("endpoint/ollama", "muse").runtime).toBe("muse");
-        expect(capabilitiesOf("endpoint/free-trial", "muse").runtime).toBe("claude-code");
         expect(capabilitiesOf("endpoint/ollama", "pi").runtime).toBe("pi");
-        expect(capabilitiesOf("endpoint/free-trial", "pi").runtime).toBe("claude-code");
     });
 
     it("is told apart from an ACP agent by its id alone, so no manifest lookup is needed to read the record", () => {

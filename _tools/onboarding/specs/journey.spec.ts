@@ -4,7 +4,6 @@ import { icProvisioner } from "../src/provisioners/ic.js";
 import type { Provisioner } from "../src/provisioner.js";
 import { SIGN_IN_IS_SEEDED } from "../src/seed.js";
 import { readWorldFile } from "../src/world-file.js";
-import { TRIAL_REPLY } from "../src/world.js";
 
 // One spec, run once per provisioning path (compose/ic); two tests split where a SEEDED sign-in stops being enough and
 // a real Google sign-in is required.
@@ -50,7 +49,7 @@ test(`a new account reaches a connected sandbox`, async ({ page }, testInfo) => 
     await expect(page).toHaveURL(/\/workspace$/, { timeout: 120_000 });
 });
 
-test(`the free agent answers`, async ({ page }) => {
+test(`the first run asks which AI plan to use`, async ({ page }) => {
     // Both tests share the sandbox the test above provisioned; a stood-down lane skips here too.
     test.skip(laneStandDown !== undefined, laneStandDown ?? ``);
     test.skip(
@@ -69,26 +68,11 @@ test(`the free agent answers`, async ({ page }) => {
 
     await expect(page.getByText(/Connecting to/i)).toHaveCount(0, { timeout: 180_000 });
 
-    // Trial is what a new user lands on with no sign-in; the Google channel needs a real account, uncovered here.
+    // No agent runs without an AI plan of the reader's own, so that is the first thing an empty chat asks. Connecting one
+    // needs a real account with a provider, which nothing here has.
     await page.goto(`${world.webUrl ?? ``}/agents`);
-    const composer = page.locator(`textarea[name="draft"]`);
-    // Composer renders only once connected; its visibility is the assertion that a trial was offered.
-    await expect(composer).toBeVisible({ timeout: 120_000 });
+    await expect(page.locator(`[data-first-plans]`)).toBeVisible({ timeout: 120_000 });
 
-    // A first run carries the getting-started checklist, its ring on the rail saying how far along it is. Read before
-    // the send so the step it ticks is measured, not assumed: whether the workspace starts empty is the lane's to say.
-    const ring = page.getByRole(`button`, { name: /^Getting started, \d of \d done$/ });
-    await expect(ring).toBeVisible({ timeout: 60_000 });
-    const settledBefore = settledOf(await ring.getAttribute(`aria-label`));
-
-    await composer.fill(`Say hello.`);
-    await composer.press(`Enter`);
-
-    // TRIAL_REPLY collides with no UI copy; matching it proves the pipe carried a message, not a specific answer.
-    await expect(page.getByText(TRIAL_REPLY, { exact: false }).first()).toBeVisible({ timeout: 180_000 });
-
-    // The first agent is a step the sandbox itself reports done: the ring moves on by one, with nothing pressed on it.
-    await expect.poll(async () => settledOf(await ring.getAttribute(`aria-label`)), { timeout: 60_000 }).toBe(settledBefore + 1);
+    // A first run carries the getting-started checklist, its ring on the rail saying how far along it is.
+    await expect(page.getByRole(`button`, { name: /^Getting started, \d of \d done$/ })).toBeVisible({ timeout: 60_000 });
 });
-
-const settledOf = (label: string | null): number => Number(/(\d) of/.exec(label ?? ``)?.[1] ?? Number.NaN);

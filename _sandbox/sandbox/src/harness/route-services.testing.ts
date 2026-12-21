@@ -125,7 +125,6 @@ const inertOwnMembers = () =>
         },
         info: undefined,
         // No dev platform, no TLS to terminate; a fake since compat entries read it on every capability write.
-        platformTunnel: { url: () => undefined, ready: Promise.resolve(), close: () => {} },
         // No platform to ask, which is the ordinary state under test and the one an export has to survive: a bundle
         // packed here simply carries no display name or logo. A test that cares overrides this.
         // Nothing heard yet and no platform to ask, in memory: a refresh answers no copy, not refreshed. A suite about the

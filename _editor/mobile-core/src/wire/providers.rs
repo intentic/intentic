@@ -39,7 +39,7 @@ pub struct RunnableProviders {
     pub native: Vec<String>,
     /// ACP agents installed here; the id is the provider id itself.
     pub agents: Vec<AcpAgent>,
-    /// Model endpoints, ids already prefixed `endpoint/`, the free trial among them.
+    /// Model endpoints, ids already prefixed `endpoint/`.
     pub endpoints: Vec<EndpointProvider>,
 }
 

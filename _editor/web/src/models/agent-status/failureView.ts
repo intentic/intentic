@@ -37,7 +37,7 @@ const KIND_LINES = {
 } as const satisfies Record<Exclude<FailureKind, `advisory`>, () => string>;
 
 // The sandbox's own sentences this build says in the reader's language rather than the sandbox's English: a memory hold
-// keeps its figures, in a few characters; a busy or spent free trial is one short line (failure-codes.ts trialSpentCode).
+// keeps its figures, in a few characters; the free trial, which has ended, is one short line (failure-codes.ts trialSpentCode).
 const WORDED = {
     "trial-unavailable": () => t(`chat.failure.trialSpent`),
     "trial-exhausted": () => t(`chat.failure.trialSpent`),

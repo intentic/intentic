@@ -3987,21 +3987,6 @@ importers:
         specifier: 'catalog:'
         version: 24.19.2
 
-  _tools/fake-upstream:
-    devDependencies:
-      '@intentic/testing':
-        specifier: workspace:*
-        version: link:../testing
-      '@intentic/tsconfig':
-        specifier: workspace:*
-        version: link:../tsconfig
-      '@types/bun':
-        specifier: 'catalog:'
-        version: 1.5.0
-      '@types/node':
-        specifier: 'catalog:'
-        version: 24.19.2
-
   _tools/localhost-https: {}
 
   _tools/onboarding:

@@ -229,10 +229,6 @@ const KEY_VENDORS: [(&str, &str, &str); 5] = [
     ("kimi", "moonshot", "Moonshot"),
 ];
 
-/// The free trial's endpoint, and the name the daemon gives it.
-const TRIAL_PROVIDER: &str = "endpoint/free-trial";
-const TRIAL_LABEL: &str = "Free trial";
-
 /// The effort tiers in their order, weakest first (`EFFORT_TIER_VALUES`).
 const EFFORT_TIERS: [&str; 7] = ["minimal", "low", "medium", "high", "xhigh", "max", "ultra"];
 
@@ -271,7 +267,6 @@ fn model_providers(
         keyed.mark = Some(
             match owner {
                 Some(native) => native,
-                None if endpoint.id == TRIAL_PROVIDER => "gift",
                 None if endpoint.kind == EndpointKind::LocalModel => "cpu",
                 None => "server",
             }
@@ -352,9 +347,6 @@ fn endpoint_label(listing: &RunnableProviders, id: &str) -> String {
         if keys == 1 && named_by_default(own, vendor_id) {
             return format!("{vendor} API key");
         }
-    }
-    if id == TRIAL_PROVIDER && endpoint.label == TRIAL_LABEL {
-        return TRIAL_LABEL.to_owned();
     }
     endpoint.label.clone()
 }
@@ -787,7 +779,7 @@ mod tests {
         sample(
             PROVIDERS_JSON,
             "RunnableProvidersSchema",
-            "two sign-ins, a key, a local model, the trial and an agent",
+            "two sign-ins, a key, a local model and an agent",
         )
     }
 
@@ -845,7 +837,6 @@ mod tests {
                 ("zai", "Z.ai", false),
                 ("endpoint/anthropic", "Anthropic API key", true),
                 ("endpoint/qwen-local", "Qwen 3 32B", true),
-                ("endpoint/free-trial", "Free trial", true),
                 ("goose", "Goose", true),
             ]
         );
@@ -884,7 +875,6 @@ mod tests {
             [
                 ("endpoint/anthropic", Some("claude"), 5),
                 ("endpoint/qwen-local", Some("cpu"), 0),
-                ("endpoint/free-trial", Some("gift"), 0),
                 ("goose", Some("sparkles"), 0),
             ]
         );

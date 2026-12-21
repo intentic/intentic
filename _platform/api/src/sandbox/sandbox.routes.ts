@@ -38,7 +38,7 @@ import { arrivalMode, definitionSeedFor } from "./profiles/profiles.js";
 import { mintSetupCodeFor, ReachabilityUnavailable } from "./setup-code.js";
 import { sendSetupLinkEmail } from "./setup-email.js";
 import { OWNER_TICKET_TTL_MS } from "@intentic/sandbox-contract/owner-ticket";
-import { arrivalTier, hostedArrivalFor } from "./hosted/free-lane.js";
+import { arrivalTier, hostedArrivalFor } from "./hosted/abuse/free-lane.js";
 import { mintIdentityAssertionFor } from "./identity-assertion.js";
 import { mintTicketFor } from "../token-signing/platform-tokens.js";
 import { wakeHostedSandbox } from "./hosted/wake/hosted-wake.js";

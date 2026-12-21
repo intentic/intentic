@@ -1,4 +1,4 @@
-import { canonicalHarness, endpointIdOf, isTrialProvider, loopOf } from "@intentic/sandbox-contract/models/agent-catalog";
+import { canonicalHarness, endpointIdOf, loopOf } from "@intentic/sandbox-contract/models/agent-catalog";
 import { keyProviderFor } from "@intentic/sandbox-contract/models/key-providers";
 import { sameRelease } from "@intentic/sandbox-contract/models/model-order";
 import { NATIVE_PROVIDERS, type NativeProvider } from "@intentic/sandbox-contract/models/provider-specs";
@@ -49,7 +49,7 @@ const keyRefused = (ending: Ending | undefined): boolean => ending?.kind === "fa
 /** The sign-in an API key's endpoint is filed under, read off its base URL as the picker reads it (providers.routes.ts). */
 const signInOfKey = async (services: Pick<Services, "capabilities">, provider: AgentProvider): Promise<NativeProvider | undefined> => {
     const id = endpointIdOf(provider);
-    if (id === undefined || isTrialProvider(provider)) {
+    if (id === undefined) {
         return undefined;
     }
     const endpoint = (await services.capabilities.list()).find((capability) => capability.id === id);

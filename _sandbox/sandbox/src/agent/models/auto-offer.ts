@@ -16,9 +16,8 @@ import { providerReadiness } from "../providers/provider-registry.js";
 // by (serviceability.ts accountsJudge, on the same facts and refusals), so the pick it comes back with cannot be one the
 // provider would refuse.
 //
-// Endpoint providers and the free trial are deliberately absent. The premise of this feature is choosing against a
-// readable allowance, and neither publishes one; an endpoint's cost is invisible here, and the trial is a disclosed
-// bargain its owner opts into rather than one a router moves them to.
+// Endpoint providers are deliberately absent. The premise of this feature is choosing against a readable allowance, and
+// an endpoint publishes none; its cost is invisible here.
 //
 // Read as the person asking may spend (`reach`, Access ▸ People, a person's AI accounts): a member held to some accounts
 // is offered those alone, by the rule their turn is then held to (agent/run/decide/account-reach.ts). Offered the

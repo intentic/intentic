@@ -53,7 +53,7 @@ export const turnDefaults = {
         key: TURN_DEFAULT_KEYS.provider,
         // Undefined is a real value here: nobody has chosen yet, which is not the same as having chosen Claude. Every
         // surface that would otherwise name a provider reads this, so a sandbox whose owner never picked one is never
-        // told that some particular vendor is missing. A native id and an endpoint id (the free trial among them) both
+        // told that some particular vendor is missing. A native id and an endpoint id both
         // restore; an ACP agent's id names a capability this sandbox may no longer have, so it reads as unchosen.
         read: (raw) =>
             raw !== null && (NATIVE_PROVIDERS.includes(raw as NativeProvider) || isEndpointProvider(raw)) ? (raw as AgentProvider) : undefined,

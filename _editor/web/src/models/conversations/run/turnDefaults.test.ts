@@ -1,9 +1,8 @@
-// What a new conversation is born pointing at. The reported bug: on a sandbox with nothing connected but the free
-// trial, pressing "New agent" opened a chat on Claude — unrunnable, so the composer was replaced by a "connect a
-// model" wall — and only a later unrelated read moved it onto the trial. Two rules for one question: the seed here
-// stopped at the native list, while the watcher that repoints an open chat (useChat-accounts.ts) included the trial.
+// What a new conversation is born pointing at. The reported bug: on a sandbox whose one model was an endpoint, pressing
+// "New agent" opened a chat on Claude, which could not run, so the composer was replaced by a "connect a model" wall,
+// and only a later unrelated read moved it. Two rules for one question: the seed here stopped at the native list, while
+// the watcher that repoints an open chat (useChat-accounts.ts) went on to the endpoints.
 import "@intentic/testing/dom";
-import { TRIAL_PROVIDER } from "@intentic/sandbox-contract/models/agent-catalog";
 import { receivePreferenceChange } from "@intentic/ui/preference";
 import { rememberedHarnessFor, rememberedModelFor, rememberedProviderFor, rememberHarness, turnDefaults } from "./turnDefaults";
 import { advertisedLoops } from "../../providers/offeredLoops";
@@ -15,12 +14,11 @@ import {
     perProvider,
     providerModels,
     providerModelsState,
-    trialStatus,
 } from "../../providers/providerCatalog";
 
-const trialServed = (): void => {
-    endpointProviders.value = [{ id: TRIAL_PROVIDER, label: `Free trial`, kind: `endpoint` }];
-    trialStatus.value = { available: true, allowance: 12, used: 0, remaining: 12, health: `healthy` };
+const KEYED = `endpoint/gemini`;
+const keyServed = (): void => {
+    endpointProviders.value = [{ id: KEYED, label: `Gemini`, kind: `endpoint` }];
 };
 
 const read = (): void => {
@@ -37,21 +35,20 @@ beforeEach(() => {
     endpointProviders.value = [];
     accountsLoaded.value = false;
     endpointsLoaded.value = false;
-    trialStatus.value = { available: false, allowance: 0, used: 0, remaining: 0, health: `unknown` };
 });
 
-it(`opens a chat on the trial when that is all this sandbox can run`, () => {
-    trialServed();
+it(`opens a chat on an API key when that is all this sandbox can run`, () => {
+    keyServed();
     read();
 
-    expect(rememberedProviderFor()).toBe(TRIAL_PROVIDER);
+    expect(rememberedProviderFor()).toBe(KEYED);
 });
 
 it(`keeps a stored pick that can still run, and steps over one that cannot`, () => {
     turnDefaults.provider.value = `codex`;
-    trialServed();
+    keyServed();
     read();
-    expect(rememberedProviderFor()).toBe(TRIAL_PROVIDER);
+    expect(rememberedProviderFor()).toBe(KEYED);
 
     translatorAccounts.value = { ...translatorAccounts.value, codex: [{ name: `chatgpt`, label: `ChatGPT Pro` }] };
     expect(rememberedProviderFor()).toBe(`codex`);
@@ -66,14 +63,14 @@ it(`lets a stored pick ride untouched until the connection reads have landed`, (
 });
 
 // The second half of the same bug: `endpoint/…` is a legal stored pick, and reading it back as Claude meant choosing
-// the free trial did not survive a reload. `receivePreferenceChange` runs the preference's own `read` on a raw
+// an endpoint did not survive a reload. `receivePreferenceChange` runs the preference's own `read` on a raw
 // string, which is exactly what a reload does with what is in storage.
 it(`restores an endpoint pick from storage, and forgets an ACP agent this sandbox may no longer have`, () => {
-    turnDefaults.provider.value = TRIAL_PROVIDER;
-    expect(localStorage.getItem(`ui-chat-provider`)).toBe(TRIAL_PROVIDER);
+    turnDefaults.provider.value = KEYED;
+    expect(localStorage.getItem(`ui-chat-provider`)).toBe(KEYED);
 
-    receivePreferenceChange({ key: `ui-chat-provider`, raw: TRIAL_PROVIDER });
-    expect(turnDefaults.provider.value).toBe(TRIAL_PROVIDER);
+    receivePreferenceChange({ key: `ui-chat-provider`, raw: KEYED });
+    expect(turnDefaults.provider.value).toBe(KEYED);
 
     receivePreferenceChange({ key: `ui-chat-provider`, raw: `acp/some-agent` });
     expect(turnDefaults.provider.value).toBeUndefined();

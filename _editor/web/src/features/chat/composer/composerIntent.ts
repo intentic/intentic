@@ -91,8 +91,6 @@ export interface ComposerSituation {
 export interface ComposerWords {
     /** The provider as the app names it on screen. */
     readonly provider: string;
-    /** The free trial has no vendor to name: "Ask Free trial…" invites a sentence to a thing, not to somebody. */
-    readonly onTrial: boolean;
     /** How many bubbles the armed edit would take with it, the edited prompt included. */
     readonly editDropped: number;
     /**
@@ -173,9 +171,7 @@ const PLACEHOLDER: Record<SendIntent, (words: ComposerWords) => string> = {
     idle: (words) =>
         words.plain === true
             ? t(`chat.composerIntent.plain.placeholderIdle`)
-            : words.onTrial
-              ? t(`chat.words.askAnything`)
-              : t(`chat.composerIntent.placeholderIdle`, { provider: words.provider }),
+            : t(`chat.composerIntent.placeholderIdle`, { provider: words.provider }),
     parked: () => t(`chat.composerIntent.placeholderParked`),
     steer: (words) =>
         words.plain === true ? t(`chat.composerIntent.plain.placeholderSteer`) : t(`chat.composerIntent.placeholderSteer`, { provider: words.provider }),

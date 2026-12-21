@@ -37,8 +37,6 @@ export interface HarnessCredentials {
     readonly account?: string;
     // Set only on a routed turn; a native Claude turn leaves it absent and reports for itself.
     readonly allowance?: TurnAllowance;
-    // Marks the platform free trial: gets a bounded retry/error policy, not the long-lived provider watchdog.
-    readonly trial?: boolean;
 }
 
 // A custom endpoint serves exactly one model, so every alias the harness resolves (opus/sonnet/haiku, subagent, Task
@@ -72,7 +70,6 @@ const claudeBaseEnv = (credential: Extract<HarnessCredential, { readonly kind: "
 const credentialEnv = (credential: HarnessCredential, model: string | undefined): Record<string, string> => {
     switch (credential.kind) {
         case "routed":
-        case "trial":
             return {
                 ANTHROPIC_BASE_URL: credential.gateway ?? credential.baseUrl,
                 ANTHROPIC_AUTH_TOKEN: credential.authToken,
@@ -126,8 +123,8 @@ export const harnessEnv = (
     } = {},
 ): Record<string, string> => ({
     IS_SANDBOX: "1",
-    // Turn-only: rides out provider blips via retries instead of dying and resuming; helpers and the trial fail fast.
-    ...(options.helper === true || credential.kind === "trial" ? {} : { CLAUDE_CODE_RETRY_WATCHDOG: "1" }),
+    // Turn-only: rides out provider blips via retries instead of dying and resuming; helpers fail fast.
+    ...(options.helper === true ? {} : { CLAUDE_CODE_RETRY_WATCHDOG: "1" }),
     ...credentialEnv(credential, options.model),
     ...shieldedEnv(credential),
     // Whether connected tools' schemas wait behind the CLI's tool search (the turn's `policy.toolSearch`).
@@ -135,14 +132,12 @@ export const harnessEnv = (
     ...spawnedCacheEnv(credential, options.spawned),
 });
 
-// The resolver's answer as the credential a harness request carries: a routed endpoint (the trial is its own kind), a
-// stored account's token, or nothing, which leaves the container's own env to authenticate.
+// The resolver's answer as the credential a harness request carries: a routed endpoint, a stored account's token, or
+// nothing, which leaves the container's own env to authenticate.
 export const harnessCredentialOf = (credentials: HarnessCredentials): HarnessCredential => {
-    const { endpoint, oauthToken, allowance, trial } = credentials;
+    const { endpoint, oauthToken, allowance } = credentials;
     if (endpoint !== undefined) {
-        return trial === true
-            ? { kind: "trial", baseUrl: endpoint.baseUrl, authToken: endpoint.authToken }
-            : { kind: "routed", baseUrl: endpoint.baseUrl, authToken: endpoint.authToken, ...(allowance !== undefined ? { allowance } : {}) };
+        return { kind: "routed", baseUrl: endpoint.baseUrl, authToken: endpoint.authToken, ...(allowance !== undefined ? { allowance } : {}) };
     }
     if (oauthToken === undefined) {
         return { kind: "container" };
@@ -186,12 +181,11 @@ export type HarnessCredentialDeps = Pick<
     | "runOuts"
     | "sandboxSettings"
     | "translatorGateway"
-    | "trial"
     | "wakeLocalModel"
 >;
 
 // A route the harness can take, as the credentials it carries: the URL and bearer (Anthropic Messages, so the base with
-// no version path), whose account answered, whose allowance it spends, and whether it is the trial.
+// no version path), whose account answered, and whose allowance it spends.
 const harnessOfRoute = (result: RouteResult): HarnessCredentialsResult => {
     if (!result.ok) {
         return result;
@@ -203,7 +197,6 @@ const harnessOfRoute = (result: RouteResult): HarnessCredentialsResult => {
             endpoint: { baseUrl: `${route.endpoint.base}${route.endpoint.path}`, authToken: route.endpoint.token, model: route.model },
             ...opt("account", route.account),
             ...opt("allowance", route.allowance),
-            ...opt("trial", route.trial),
         },
     };
 };

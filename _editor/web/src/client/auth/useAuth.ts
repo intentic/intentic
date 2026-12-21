@@ -284,7 +284,7 @@ const signInWithEmailCode = async (email: string, otp: string, options: { readon
 };
 
 // Adds a Google sign-in to the account signed in now (the platform trusts Google for linking), returning to
-// `callbackPath`: what the free hosted machine and the trial ask of an account that signs in by email.
+// `callbackPath`: what the free hosted machine asks of an account that signs in by email.
 const linkGoogle = async (callbackPath = `/`): Promise<void> => {
     const { error } = await client.linkSocial({ provider: `google`, callbackURL: `${globalThis.location.origin}${callbackPath}` });
     if (error) {

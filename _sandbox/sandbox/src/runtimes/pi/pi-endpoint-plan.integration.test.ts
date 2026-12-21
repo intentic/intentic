@@ -2,7 +2,6 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { WORKSPACE_ROOT } from "@intentic/constants";
-import { TRIAL_PROVIDER } from "@intentic/sandbox-contract/models/agent-catalog";
 import type { HarnessProfile } from "@intentic/sandbox-contract/models/harness/harness-profile";
 import type { Capability } from "@intentic/sandbox-contract/schemas/capabilities";
 import { unstubbed } from "@intentic/testing";
@@ -69,11 +68,7 @@ test("the full profile leaves Pi its own tools and its own skill listing", async
     expect(plan.ok && plan.endpoint.skillNote).toBeUndefined();
 });
 
-test("each refusal names its fix: the trial, a card that is gone, no Pi new enough, a window Pi cannot answer in", async () => {
-    await expect(planPiEndpoint(depsOf({ pi: "1.7.0" }), "free-trial", { agent: TRIAL_PROVIDER, model: undefined }, contextOf("lean"), [])).resolves.toMatchObject({
-        ok: false,
-        message: expect.stringContaining("Claude Code only"),
-    });
+test("each refusal names its fix: a card that is gone, no Pi new enough, a window Pi cannot answer in", async () => {
     await expect(planPiEndpoint(depsOf({ pi: "1.7.0" }), "gone", { agent: "endpoint/gone", model: undefined }, contextOf("lean"), [])).resolves.toMatchObject({
         ok: false,
         message: expect.stringContaining('Unknown model endpoint "gone"'),

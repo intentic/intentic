@@ -12,7 +12,7 @@ jest.doMock("../../client/sandbox/useMembers", () => ({ ...realMembers, selfAiAc
 const { mayRunOn, providerWithheld, spentModels } = await import("./aiReach");
 const { accessBadge, anyProviderReady, firstReadyProvider, nothingShared, providerReady, providerReadyOn, providerRunnable, withheldBadge } = await import("./access");
 const { accountsLoaded, providerAccounts, translatorAccounts, usageByAccount } = await import("./providerAccounts");
-const { acpProviders, endpointProviders, endpointsLoaded, perProvider, trialStatus } = await import("./providerCatalog");
+const { acpProviders, endpointProviders, endpointsLoaded, perProvider } = await import("./providerCatalog");
 
 const LOCAL = `endpoint/ollama`;
 const REMOTE = `endpoint/openrouter`;
@@ -46,7 +46,6 @@ beforeEach(() => {
         { id: LOCAL, label: `ollama`, kind: `localmodel` },
         { id: REMOTE, label: `openrouter`, kind: `endpoint` },
     ];
-    trialStatus.value = { available: false, allowance: 0, used: 0, remaining: 0, health: `unknown` };
     accountsLoaded.value = true;
     endpointsLoaded.value = true;
 });

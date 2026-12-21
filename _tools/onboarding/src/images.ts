@@ -17,7 +17,6 @@ const root = repoRoot(import.meta.url);
 export const IMAGES = {
     api: `intentic-onboarding-api:local`,
     web: `intentic-onboarding-web:local`,
-    upstream: `intentic-onboarding-upstream:local`,
 } as const;
 
 const exec = async (command: string, args: string[], cwd: string, what: string): Promise<void> => {
@@ -36,14 +35,6 @@ export const buildImages = async (): Promise<void> => {
     if (process.env[`ONBOARDING_SKIP_IMAGE_BUILD`] === `1`) {
         return;
     }
-
-    // No dependencies, no build step: the stand-in is the stock node base with two files copied in.
-    await exec(
-        `docker`,
-        [`build`, `--provenance=false`, `-t`, IMAGES.upstream, `.`],
-        join(root, `_tools/fake-upstream`),
-        `building the stand-in model`,
-    );
 
     // Workspace deps both apps COPY in; running it explicitly lets the builds below be pure COPYs.
     await exec(

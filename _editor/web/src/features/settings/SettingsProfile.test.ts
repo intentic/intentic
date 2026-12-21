@@ -143,7 +143,7 @@ it(`shows the chip only while the platform sells a plan`, async () => {
 });
 
 // An account that signs in by email code: how it signs in is said, and Google can be linked beside it, which the free
-// hosted machine and the trial ask of it.
+// hosted machine asks of it.
 describe(`an account that signs in by email code`, () => {
     const linkButton = (): HTMLButtonElement | undefined =>
         [...document.querySelectorAll(`button`)].find((button) => button.textContent?.includes(`Link Google account`));

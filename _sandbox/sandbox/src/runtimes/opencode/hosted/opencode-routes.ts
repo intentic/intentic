@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
-import { endpointIdOf, endpointProvider, PROVIDER_VENDOR, providerLabel, TRIAL_ENDPOINT_ID } from "@intentic/sandbox-contract/models/agent-catalog";
+import { endpointIdOf, endpointProvider, PROVIDER_VENDOR, providerLabel } from "@intentic/sandbox-contract/models/agent-catalog";
 import type { Model } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
 import { profileEfforts, type ResolvedReasoning, templateArgsToSend } from "@intentic/sandbox-contract/schemas/endpoint-reasoning";
 import { NATIVE_PROVIDERS } from "@intentic/sandbox-contract/models/provider-specs";
@@ -230,12 +230,12 @@ const catalogOf = async (services: OpenCodeRouteDeps, route: ModelRoute): Promis
 };
 
 // Every (provider, account) OpenCode could host now: the translator's ChatGPT and Kimi pools, each connected Z.ai key,
-// and each configured endpoint (the trial excluded, which runs on Claude Code alone).
+// and each configured endpoint.
 const candidates = async (services: OpenCodeRouteDeps): Promise<{ readonly provider: AgentProvider; readonly account?: string }[]> => {
     const translator: { provider: AgentProvider }[] = [{ provider: "codex" }, { provider: "kimi" }];
     const zai = (await services.minted.zai.store.credentials()).map((account) => ({ provider: "zai" as const, account: account.id }));
     const cards = await services.capabilities.list();
-    const endpoints = cards.filter((card) => mintsEndpointProvider(card.kind) && card.id !== TRIAL_ENDPOINT_ID).map((card) => ({ provider: endpointProvider(card.id) }));
+    const endpoints = cards.filter((card) => mintsEndpointProvider(card.kind)).map((card) => ({ provider: endpointProvider(card.id) }));
     return [...translator, ...zai, ...endpoints];
 };
 

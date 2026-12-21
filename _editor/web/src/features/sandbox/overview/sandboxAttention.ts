@@ -38,9 +38,8 @@ import { useThreads } from "../../../models/messages/useMessages";
 // none of these is urgent and each is a standing condition rather than an event.
 
 // Whether anything can run a turn: a stored provider account, a translator subscription, an ACP agent, or a ready
-// endpoint — the free trial is one, and `providerReady` is what spends its allowance down to not-ready.
-// Waits on `accessKnown`, not the account half alone: that half lands first, and on its own this told a reader
-// with a working trial that the agent could not run at all, which is the same beat access.ts already names for
+// endpoint. Waits on `accessKnown`, not the account half alone: that half lands first, and on its own this told a reader
+// with a working API key that the agent could not run at all, which is the same beat access.ts already names for
 // the chat's own gate.
 const noAccountConnected = computed(
     () =>

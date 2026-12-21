@@ -2,7 +2,7 @@ import type { PrismaClient } from "@intentic/prisma";
 import type { Logger } from "pino";
 import type { Config } from "../config.js";
 
-// The UTC day the allowance is counted in, as TrialUsage counts its own: the allowance resets at UTC midnight.
+// The UTC day the allowance is counted in: the allowance resets at UTC midnight.
 const repairUtcDay = (now: Date): string => now.toISOString().slice(0, 10);
 
 const resetsAt = (now: Date): string => {
@@ -43,8 +43,8 @@ export const spendRepairTurn = async (
     return { allowance, used, remaining: Math.max(0, allowance - used), resetsAt: resetsAt(now), allowed: used <= allowance };
 };
 
-// Gives back a turn that never got an answer, as refundTrialMessage does: non-throwing, since the caller still owes its
-// reply, and a refund that did not land is logged rather than dropped.
+// Gives back a turn that never got an answer: non-throwing, since the caller still owes its reply, and a refund that did
+// not land is logged rather than dropped.
 export const refundRepairTurn = async (prisma: PrismaClient, logger: Logger, userId: string, now: Date): Promise<void> => {
     const day = repairUtcDay(now);
     try {

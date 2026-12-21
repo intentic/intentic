@@ -1,12 +1,11 @@
 {
     "RunnableProvidersSchema": {
-        "two sign-ins, a key, a local model, the trial and an agent": {
+        "two sign-ins, a key, a local model and an agent": {
             "native": ["claude", "grok"],
             "agents": [{ "id": "goose", "label": "Goose" }],
             "endpoints": [
                 { "id": "endpoint/anthropic", "label": "anthropic", "kind": "endpoint", "beside": "claude" },
-                { "id": "endpoint/qwen-local", "label": "Qwen 3 32B", "kind": "localmodel" },
-                { "id": "endpoint/free-trial", "label": "Free trial", "kind": "endpoint" }
+                { "id": "endpoint/qwen-local", "label": "Qwen 3 32B", "kind": "localmodel" }
             ],
             "loops": { "claude": ["claude-code"], "grok": ["opencode", "vendor"] }
         },

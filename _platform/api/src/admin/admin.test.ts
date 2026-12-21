@@ -39,7 +39,6 @@ const configWith = (overrides?: Record<string, unknown>): Config =>
         hostedPlan: { stripeSecretKey: `sk`, stripePrices: `${ENTRY.id}=price_${ENTRY.id}`, compEmails: `` },
         hosted: { monthlyHours: 40, poolSize: 2, image: `ghcr.io/intentic/sandbox:stable`, flyApiToken: ``, flyOrg: `` },
         ingress: { url: ``, signingKey: ``, zone: `sbx.test` },
-        trial: { keys: `k1`, dailyMessages: 12 },
         wallet: { custodyUrl: ``, custodyKey: `` },
         // Cards off, so an erasure has no card rail to release anything at (card-lifecycle.ts releaseWalletCards).
         walletCards: { stripeKey: ``, stripeWebhookSecret: ``, stripePanAttested: false },
@@ -148,8 +147,8 @@ describe(`adminOverview`, () => {
             activeSandboxes: { day: 4, week: 5, month: 6 },
             plans: { active: 2, trialing: 0, pastDue: 1, canceled30d: 1, mrrUsd: ENTRY.priceUsd * 2 + hostedTier(`max`).priceUsd },
             hostedMachines: 5,
-            // trial has a key and the plan has Stripe; hosted, wallet and push are unconfigured.
-            lanes: { trial: true, hostedPlan: true, hosted: false, wallet: false, push: false },
+            // The plan has Stripe; hosted, wallet and push are unconfigured.
+            lanes: { hostedPlan: true, hosted: false, wallet: false, push: false },
             mutationsEnabled: false,
         });
     });
@@ -429,8 +428,8 @@ describe(`adminAttention`, () => {
 });
 
 describe(`adminCosts`, () => {
-    it(`aggregates the month's hosted spend and the trial week against their config knobs`, async () => {
-        const captured: { usageWhere?: unknown; trialWeekWhere?: unknown } = {};
+    it(`aggregates the month's hosted spend against its config knobs`, async () => {
+        const captured: { usageWhere?: unknown } = {};
         const prisma = {
             hostedMachine: {
                 count: async (args?: { where?: Record<string, unknown> }) => (args?.where?.[`wokeAt`] ? 2 : args?.where?.[`idleWarnedAt`] ? 1 : 6),
@@ -464,18 +463,6 @@ describe(`adminCosts`, () => {
                     { region: `iad`, state: `building`, image: `ghcr.io/intentic/sandbox:old` },
                     { region: `arn`, state: `claimed`, image: `ghcr.io/intentic/sandbox:stable` },
                 ],
-            },
-            trialUsage: {
-                aggregate: async () => ({ _sum: { messages: 9 }, _count: { _all: 4 } }),
-                findMany: async (args: { where: unknown }) => {
-                    captured.trialWeekWhere = args.where;
-                    return [
-                        { userId: `u1`, messages: 5, lastModel: `gemini-2.5-flash` },
-                        { userId: `u1`, messages: 3, lastModel: `gemini-2.5-pro` },
-                        { userId: `u2`, messages: 1, lastModel: `gemini-2.5-flash` },
-                        { userId: `u3`, messages: 2, lastModel: null },
-                    ];
-                },
             },
             user: { findMany: async () => [{ id: `u1`, email: `heavy@example.com` }] },
         } as unknown as PrismaClient;
@@ -515,24 +502,8 @@ describe(`adminCosts`, () => {
             poolSize: 2,
             image: `ghcr.io/intentic/sandbox:stable`,
         });
-        expect(costs.trial).toEqual({
-            enabled: true,
-            dailyMessages: 12,
-            messagesToday: 9,
-            usersToday: 4,
-            messages7d: 11,
-            users7d: 3,
-            // Accounts per model, distinct: u1 served by two rungs counts once under each.
-            models: [
-                { model: `gemini-2.5-flash`, accounts: 2 },
-                { model: `gemini-2.5-pro`, accounts: 1 },
-            ],
-        });
-        // The month key and the week's day keys are the same strings the meters bill by.
+        // The month key is the same string the meter bills by.
         expect(captured.usageWhere).toEqual({ month: `2026-08` });
-        expect(captured.trialWeekWhere).toEqual({
-            day: { in: [`2026-08-19`, `2026-08-20`, `2026-08-21`, `2026-08-22`, `2026-08-23`, `2026-08-24`, `2026-08-25`] },
-        });
     });
 });
 
@@ -570,7 +541,6 @@ describe(`adminUserDetail`, () => {
             },
             account: { findMany: async () => [{ providerId: `google` }, { providerId: `google` }] },
             hostedPlan: { findUnique: async () => ({ status: `active`, currentPeriodEnd: new Date(`2026-09-01T00:00:00Z`), items: [] }) },
-            trialUsage: { findMany: async () => [{ day: `2026-08-25`, messages: 3, lastModel: `gemini-2.5-flash` }] },
             hostedUsage: { aggregate: async () => ({ _sum: { minutes: 120 } }) },
             wallet: { findMany: async () => [{ id: `w1`, network: `eip155:8453`, address: `0xabc`, perPaymentMaxUsd: `1.00`, dailyCapUsd: `5.00` }] },
             walletPayment: { count: async () => 4 },
@@ -909,7 +879,6 @@ describe(`rollupAdminDaily`, () => {
                     return args?.where ? 4 : 100;
                 },
             },
-            trialUsage: { aggregate: async () => ({ _sum: { messages: 33 } }) },
             sandbox: { count: async () => 12 },
             hostedPlan: { count: async () => 5 },
             hostedMachine: { count: async () => 6 },
@@ -932,8 +901,10 @@ describe(`rollupAdminDaily`, () => {
         });
         expect(captured.upsert).toMatchObject({
             where: { day: `2026-08-24` },
-            create: { day: `2026-08-24`, newUsers: 4, trialMessages: 33, totalUsers: 100, plansActive: 5 },
+            create: { day: `2026-08-24`, newUsers: 4, totalUsers: 100, plansActive: 5 },
         });
+        // The retired trial's column is left to its default (2026-12-21).
+        expect(captured.upsert?.[`create`]).not.toHaveProperty(`trialMessages`);
     });
 
     it(`re-runs as an update, not a second row, and says created: false`, async () => {

@@ -18,7 +18,7 @@ import { verdictNow } from "./capacity/verdictClock";
    - A local model spends nobody's allowance: never held back.
    - A provider's own key (`claude`) hands over every account of it, including any connected later.
    - A provider holding accounts is theirs when one of its accounts is on their list.
-   - A provider holding none this window can see (an API-key endpoint, an installed agent, the free trial, or a reader
+   - A provider holding none this window can see (an API-key endpoint, an installed agent, or a reader
      who may not list accounts) is judged by its own key; a key naming one of its accounts still counts, since the
      daemon may hold that account where this window cannot see it.
    The daemon stays the judge: it refuses whatever this misreads. */

@@ -1,4 +1,4 @@
-import { endpointIdOf, isTrialProvider } from "@intentic/sandbox-contract/models/agent-catalog";
+import { endpointIdOf } from "@intentic/sandbox-contract/models/agent-catalog";
 import {
     HARNESS_PROFILE_SETTINGS,
     type HarnessProfile,
@@ -47,8 +47,7 @@ const cardOverrides = (capability: Capability, model: string | undefined): NonNu
 /**
  * What a turn's profile is resolved from, but for the role card's override, which the premise adds once the role is
  * known. `row` is the served model's catalog row (context-budget.ts servedEndpointModel), absent for a model the
- * catalog does not list; the endpoint's address still decides without it. The free trial is an endpoint by wiring
- * only: the platform serves it, so it is told from nothing here and runs as a first-party turn does.
+ * catalog does not list; the endpoint's address still decides without it.
  */
 export const harnessFactsOf = (
     provider: AgentProvider,
@@ -60,7 +59,7 @@ export const harnessFactsOf = (
     if (id === undefined) {
         return { openWeight: providerHas(provider, "openWeight") };
     }
-    const capability = isTrialProvider(provider) ? undefined : installed.find((held) => held.id === id);
+    const capability = installed.find((held) => held.id === id);
     const config = capability === undefined ? undefined : endpointConfigOf(capability);
     if (capability === undefined || config === undefined) {
         return {};

@@ -27,8 +27,6 @@ const {
     // The lane's single provider; absent for the folded lane of local models, which has no single account.
     provider: AgentProvider | undefined;
     badge: string | undefined;
-    // The trial's remaining allowance: a count, not a price, and no press beside it.
-    trial: string | undefined;
     // Not the reader's to run (Access ▸ People): the chip says so, and no press unlocks it.
     withheld?: boolean;
     // Only a reader with nothing connected has the free sign-in's chip lit.
@@ -68,8 +66,6 @@ const lit = (target: AgentProvider): boolean => promoteFree && accessStateFor(ta
                     >{{ badge }}</span
                 >
             </template>
-            <!-- The trial's count; no Connect beside it, since this provider already works. -->
-            <span v-if="trial !== undefined" class="rounded bg-primary-500/15 px-1 py-px text-[0.6rem] font-medium text-accent">{{ trial }}</span>
         </template>
         <template v-if="provider !== undefined && badge !== undefined && !withheld" #actions>
             <ComputerLaneAction v-if="computer" :provider="provider" />

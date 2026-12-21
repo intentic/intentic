@@ -18,7 +18,7 @@ import SealAsks from "../seal/SealAsks.vue";
 
 // The states the conversation arrived at by itself, each with its one answering press: somebody asking to read it,
 // archived, work waiting to land, landed work to commit and push. They were strips of their own among the account and
-// trial notices (ChatPaneNotices), which say whether the chat can send at all; these say what to do with what it did,
+// hours notices (ChatPaneNotices), which say whether the chat can send at all; these say what to do with what it did,
 // so they stand in the dock with the asks (ChatDock). A chat on this computer has none of them. Reads this pane's
 // conversation via the injected view, never the focused one.
 

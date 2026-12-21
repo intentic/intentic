@@ -25,6 +25,9 @@ const props = defineProps<{
     readonly surface: EmailCodeSurface;
     // Where the sign-in carries on, which the mail's link carries too (useEmailCode.ts).
     readonly returnTo?: string | undefined;
+    // On the way to a cloud sandbox, whose free machine an address outside Google's does not open (the platform's
+    // free-lane.ts): said here, before the code is asked for, rather than on the form it would lead to.
+    readonly forCloud?: boolean;
 }>();
 
 const emit = defineEmits<{ signedIn: [] }>();
@@ -65,6 +68,8 @@ const codeId = useId();
 const codeInput = ref<HTMLInputElement>();
 
 const googleHint = computed(() => props.googleOffered === true && props.lockedEmail === undefined && googleMailbox(address.value));
+
+const cloudNeedsGoogle = computed(() => props.forCloud === true && props.googleOffered === true && canSend.value && !googleMailbox(address.value));
 
 // The code field takes the keyboard the moment it appears: the reader's next act is to type what just arrived.
 watch(step, async (now) => {
@@ -109,6 +114,7 @@ const onCode = (event: Event): void => typeCode(event.target instanceof HTMLInpu
                  reveals an autofilled one at the first press), and above the button it moved the button from under a
                  press already on its way. The press sends the code either way. -->
             <p v-if="googleHint" class="text-xs leading-snug text-subtle">{{ t(`auth.emailSignIn.googleFaster`) }}</p>
+            <p v-else-if="cloudNeedsGoogle" class="text-xs leading-snug text-warning" data-cloud-needs-google>{{ t(`auth.emailSignIn.cloudNeedsGoogle`) }}</p>
         </form>
 
         <!-- CODE: the six digits the platform mailed. -->

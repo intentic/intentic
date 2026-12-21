@@ -164,9 +164,9 @@ export function useReachMap(models: () => readonly ModelSource[]) {
             profiles: profilesRead.available.value ? profilesRead.profiles.value : undefined,
             capabilities: connections,
             secrets: inventory.value.filter((entry) => entry.kind === `env` && entry.status === `set`).map((entry) => entry.key),
-            // Subscriptions and the trial; an endpoint or a local model is a connection, and stands as one.
+            // Subscriptions; an endpoint or a local model is a connection, and stands as one.
             models: models()
-                .filter((source) => source.kind === `account` || source.kind === `trial`)
+                .filter((source) => source.kind === `account`)
                 .map(
                     (source): ReachModelSource => ({
                         id: `model:${source.provider}:${source.kind}`,

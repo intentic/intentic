@@ -475,8 +475,8 @@ pub struct ModelProvider {
     pub accounts: Vec<AccountChoice>,
     // Redesign area 4b (composer): what its model press wears, and the effort ladder its rungs draw.
     /// What the composer's model press wears, as the web's `ProviderLogo`: a native sign-in's brand (`claude`), the
-    /// brand a vendor's API key sits beside, else the glyph standing in for one (`gift` for the free trial, `cpu` for a
-    /// model the sandbox runs, `server` for another endpoint, `sparkles` for an installed agent).
+    /// brand a vendor's API key sits beside, else the glyph standing in for one (`cpu` for a model the sandbox runs,
+    /// `server` for another endpoint, `sparkles` for an installed agent).
     pub mark: Option<String>,
     /// The effort tiers, weakest first, its models climb where their own row names none (`effortScale.ts`): Claude's
     /// sign-in to Max, every other native one to Extra high, a vendor's key as the sign-in it sits beside. Absent for an

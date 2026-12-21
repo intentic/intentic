@@ -41,7 +41,7 @@ const SETTLED: ComposerSituation = {
 };
 const chat = (state: Partial<ComposerSituation>): ComposerSituation => ({ ...SETTLED, ...state });
 
-const WORDS: ComposerWords = { provider: `Claude`, onTrial: false, editDropped: 1 };
+const WORDS: ComposerWords = { provider: `Claude`, editDropped: 1 };
 
 it(`names the press by the most specific thing armed, in one order`, () => {
     expect(sendIntentOf(SETTLED)).toBe(`idle`);
@@ -251,9 +251,8 @@ it(`says when a booked edit's words go, and that the rewind does not wait for th
     });
 });
 
-it(`asks nobody by name on the trial: the product's own channel has no vendor`, () => {
+it(`asks whoever answers by name`, () => {
     expect(placeholderFor(`idle`, WORDS)).toBe(`Ask Claude…`);
-    expect(placeholderFor(`idle`, { ...WORDS, onTrial: true })).toBe(`Ask anything…`);
 });
 
 it(`refuses only what the daemon would, and only with something staged`, () => {

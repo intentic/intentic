@@ -253,8 +253,8 @@ export type SandboxSleep = z.infer<typeof SandboxSleepSchema>;
 // up to 25 s, and the platform stamps at most once a minute (api host-report.ts), so three minutes is two missed stamps.
 export const SLEEP_CHECK_FRESH_MS = 3 * 60_000;
 
-// The `data.reason` a refusal carries when the free hosted lane (or the trial, or Repair) needs a Google sign-in linked to
-// an account that signs in only by email.
+// The `data.reason` a refusal carries when the free hosted lane (or Repair) needs a Google sign-in linked to an account
+// that signs in only by email.
 export const GOOGLE_REQUIRED_REASON = "google-required";
 
 // Whether this platform can give a sandbox its own address, the tunnel fabric behind `setupCode`.

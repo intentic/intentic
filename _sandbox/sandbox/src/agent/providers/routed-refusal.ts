@@ -88,10 +88,9 @@ export interface RoutedEndpoint {
     readonly model: string;
 }
 
-// A turn's routed endpoint, or undefined for a native Claude turn, which has nothing to ask. The trial rides the
-// translator the same way, so it is asked too.
+// A turn's routed endpoint, or undefined for a native Claude turn, which has nothing to ask.
 export const routedEndpointOf = (credential: HarnessCredential, model: string | undefined): RoutedEndpoint | undefined =>
-    (credential.kind === "routed" || credential.kind === "trial") && model !== undefined
+    credential.kind === "routed" && model !== undefined
         ? { baseUrl: credential.baseUrl, authToken: credential.authToken, model }
         : undefined;
 

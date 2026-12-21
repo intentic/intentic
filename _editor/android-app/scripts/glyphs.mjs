@@ -24,9 +24,9 @@ const TABLE = `_editor/mobile-core/src/conversation/row.rs`;
 const ICONS = `_editor/ui/src/icons/iconSets.ts`;
 const LOGOS = `_tools/constants/src/provider-logos.ts`;
 const LOGO_SET = `_editor/ui/src/icons/logoGlyphs.ts`;
-// The web's stand-ins for a provider with no brand (providerCatalog.ts providerGlyph): the trial, a model running in the
-// sandbox, a server it was pointed at, an installed agent.
-const STAND_INS = [`gift`, `cpu`, `server`, `sparkles`];
+// The web's stand-ins for a provider with no brand (providerCatalog.ts providerGlyph): a model running in the sandbox, a
+// server it was pointed at, an installed agent.
+const STAND_INS = [`cpu`, `server`, `sparkles`];
 // The Stylize logo's glyphs before its Glaze set (2026-12-16) that did not carry over. A logo saved with one keeps its
 // saved picture on the web (ui SandboxLogo.vue), so the app keeps drawing it too, from the icon pack's line glyph.
 const RETIRED_LOGO_ICONS = [`terminal`, `book`, `folder`, `cloud`, `database`, `star`, `sun`, `moon`, `palette`, `gift`];

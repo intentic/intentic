@@ -14,6 +14,7 @@ the same thing:
 | `/setup` | `/home?add=sandbox` |
 | `/setup?sandbox=<id>` | `/home?add=sandbox&finish=<id>` |
 | `/setup?machine=hosted` (`elsewhere=1`) | `/home?add=sandbox&machine=hosted` |
+| `/start/hosted`, for an account with no sandbox | `/home?add=sandbox&machine=hosted`, which makes it with no form (below) |
 | `/start/hosted?tier=<id>` | `/home?add=sandbox&machine=hosted&tier=<id>` (a tier always means a new machine) |
 | `/start/hosted`, with a cloud sandbox of one's own | that sandbox, on the screen this window last left it on (woken if its machine stopped) |
 | `/start/hosted`, with one left unfinished | `/home?add=sandbox&finish=<id>&machine=hosted` |
@@ -22,6 +23,11 @@ the same thing:
 answers `/setup` for an account with nothing to open, is settled to Home's first run (`app/environments/nothingToOpen.ts`),
 and a guard test fails on any navigation to `/setup` written anywhere else (`router/noSetupNavigation.test.ts`).
 
+- **A first cloud sandbox has no form** (2026-12-21, `add/firstCloud.ts`): an account with no sandbox, sent by "Start in
+  your browser" with no plan named, goes straight to its sandbox being made, on the defaults, all of them changeable in
+  its settings. It asked five things of somebody who had just answered the only one that matters. Where the free machine
+  is not to be had (no Google or Gmail sign-in, none free) the form comes up instead, with the ways on. Any other first
+  sandbox asks where it runs, and folds the name, the mode and the posture under "Name and how agents work".
 - **The press** (`add/useAddSandbox.ts`): a name, who handles the code (hands-off or hands-on, carried to the machine as
   its settings `mode`; a link from intentic.dev/desk only preselects hands-off) and where it runs, one press for what
   starts in one press (this computer

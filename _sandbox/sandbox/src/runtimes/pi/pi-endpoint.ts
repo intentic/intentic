@@ -19,9 +19,7 @@ import { opt } from "../../opt.js";
    ~/.pi: one provider, `intentic`, holding the one model the turn runs, and the settings a small window and a slow
    server need. Rendered here from what the daemon already knows: the endpoint card, the model's catalog row (its
    probed window, its declared reasoning profile, endpoint-reasoning.ts) and which program serves it. Pure but for
-   piServerOf, which asks a local server whether it is llama.cpp.
-
-   The free trial never comes here: its one model id is the translator's (agent-catalog.ts TRIAL_LOOPS). */
+   piServerOf, which asks a local server whether it is llama.cpp. */
 
 /** The provider every endpoint turn's Pi is given, whatever the endpoint is called: never one of Pi's own built-ins. */
 export const PI_ENDPOINT_PROVIDER = "intentic";

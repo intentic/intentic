@@ -44,7 +44,7 @@ const query = (messages: readonly SDKMessage[], exit?: Error): QueryFn =>
         return stream;
     };
 
-const collect = async (queryFn: QueryFn, frames: AgentEvent[] = [], trial = false): Promise<AgentEvent[]> => {
+const collect = async (queryFn: QueryFn, frames: AgentEvent[] = []): Promise<AgentEvent[]> => {
     for await (const frame of streamSdk({
         queryFn,
         prompt: "finish the work",
@@ -56,7 +56,6 @@ const collect = async (queryFn: QueryFn, frames: AgentEvent[] = [], trial = fals
         redeliver: undefined,
         allowance: undefined,
         routed: undefined,
-        trial,
         subagents: undefined,
         checklistSeed: undefined,
         carriedCostUsd: 0,
@@ -84,16 +83,15 @@ test.each(["success", "error_during_execution"] as const)(
     },
 );
 
-// A spent allowance, a throttle and a trial turn reword the provider's sentence in their frame (limit-cause.ts tells the
-// first two apart by the words); the SDK still repeats the sentence.
+// A spent allowance and a throttle reword the provider's sentence in their frame (limit-cause.ts tells them apart by the
+// words); the SDK still repeats the sentence.
 test.each([
-    ["a spent allowance", false, "rate_limit", "rate_limit", SPENT_WORDS.claude],
-    ["a throttle", false, "rate_limit", "provider-outage", "API Error: request refused upstream"],
-    ["a trial turn", true, "authentication_failed", "trial-model-unavailable", "API Error: request refused upstream"],
-] as const)("%s keeps its reworded classified failure when the SDK repeats the provider's sentence", async (_case, trial, error, code, said) => {
+    ["a spent allowance", "rate_limit", "rate_limit", SPENT_WORDS.claude],
+    ["a throttle", "rate_limit", "provider-outage", "API Error: request refused upstream"],
+] as const)("%s keeps its reworded classified failure when the SDK repeats the provider's sentence", async (_case, error, code, said) => {
     // SAFETY: The shared refusal fixture with another category and sentence; still every assistant field the fold reads.
     const reworded = { ...assistant, error, message: { content: [{ type: "text", text: said }] } } as SDKMessage;
-    const frames = await collect(query([reworded, result("error_during_execution", said)], new Error(`Claude Code returned an error result: ${said}`)), [], trial);
+    const frames = await collect(query([reworded, result("error_during_execution", said)], new Error(`Claude Code returned an error result: ${said}`)));
     expect(frames).toEqual([{ kind: "session", sessionId: "session" }, expect.objectContaining({ kind: "error", code })]);
     expect(frames[1]).not.toEqual(expect.objectContaining({ message: said }));
 });

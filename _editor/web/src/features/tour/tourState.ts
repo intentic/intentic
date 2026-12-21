@@ -8,13 +8,11 @@ import type { MarkStep } from "./tourMarks";
 // that hosts a mark imports this layer, never the checklist that imports it.
 
 // The one press a hint may offer that is not a route: done by whoever published, which knows how.
-export type TourAction = `writeTask` | `skipWork`;
+export type TourAction = `skipWork`;
 
 export interface TourSource {
     readonly moment: Readonly<Ref<MarkStep | undefined>>;
     readonly progress: Readonly<Ref<Progress>>;
-    // A first agent would run on the free trial, which is worth saying: nothing needs connecting first.
-    readonly trial: Readonly<Ref<boolean>>;
     readonly run: (action: TourAction) => void;
 }
 
@@ -28,6 +26,5 @@ export const publishTour = (published: TourSource): void => {
 
 export const tourMoment = computed(() => source.value?.moment.value);
 export const tourProgress = computed(() => source.value?.progress.value);
-export const tourTrial = computed(() => source.value?.trial.value === true);
 
 export const runTourAction = (action: TourAction): void => source.value?.run(action);

@@ -56,7 +56,6 @@ import { directoryHttpRoutes } from "./directory/directory.routes.js";
 import { poolSignalsHttpRoutes } from "./pool-signals/pool-signals.routes.js";
 import { compatHttpRoutes } from "./compat/compat.routes.js";
 import { googleConnectHttpRoutes } from "./google-connect/google-connect.routes.js";
-import { trialRoutes } from "./trial/trial.routes.js";
 import { repairRoutes } from "./repair/repair.routes.js";
 import { Prisma, type PrismaClient } from "@intentic/prisma";
 import { modelCatalogRoutes } from "./models/model-catalog.routes.js";
@@ -66,9 +65,8 @@ import { catalogSources } from "./models/catalog-sources.js";
 // `Bindings` is Bun's server as Bun.serve hands it to `fetch` (http/machine-change.ts).
 type AppEnv = { Bindings: BunBindings; Variables: { logger: Logger } };
 
-// The request-body ceilings (see the middleware in createApp): the platform's, and the trial's larger one.
+// The request-body ceiling (see the middleware in createApp).
 const BODY_LIMIT_BYTES = 1024 * 1024;
-const TRIAL_BODY_LIMIT_BYTES = 32 * 1024 * 1024;
 
 const hostOf = (url: string): string | undefined => (URL.canParse(url) ? new URL(url).host : undefined);
 
@@ -142,12 +140,7 @@ export const createApp = (config: Config, prisma: PrismaClient, logger: Logger, 
     app.use(`*`, secureHeaders({ crossOriginEmbedderPolicy: false }), crossSiteGuard<AppEnv>(config));
 
     /* HOW MUCH BODY A REQUEST MAY CARRY, decided before any route reads one. */
-    app.use(`*`, (c, next) =>
-        bodyLimit({
-            maxSize: c.req.path.startsWith(`/trial/`) ? TRIAL_BODY_LIMIT_BYTES : BODY_LIMIT_BYTES,
-            onError: (refused) => refused.text(`error: request body too large`, 413),
-        })(c, next),
-    );
+    app.use(`*`, bodyLimit({ maxSize: BODY_LIMIT_BYTES, onError: (refused) => refused.text(`error: request body too large`, 413) }));
 
     // Better Auth owns everything under /api/auth (sign-in, OAuth callback, session, sign-out).
     app.on([`POST`, `GET`], `/api/auth/**`, (c: Context) => auth.handler(c.req.raw));
@@ -552,8 +545,8 @@ export const createApp = (config: Config, prisma: PrismaClient, logger: Logger, 
         ],
     });
 
-    // The free trial's model API, mounted as its own sub-app; off (404s) unless TRIAL_KEYS is set.
-    app.route(`/trial`, trialRoutes({ config, prisma }));
+    // (2026-12-21) No `/trial` any more: the free trial is gone, and every released daemon reads the 404 an unknown route
+    // answers from `/trial/status` as "no trial", for good.
     app.route(`/api/repair`, repairRoutes({ config, prisma, auth }));
     // The hosted plan's one non-browser route, Stripe's webhook; off (404s) unless its Stripe keys are set.
     app.route(`/hosted-plan`, hostedPlanHttpRoutes({ config, prisma }));

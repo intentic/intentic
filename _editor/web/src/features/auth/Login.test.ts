@@ -159,7 +159,7 @@ it(`keeps the cloud purpose and destination after sign-in without suggesting a l
     query.value = { returnTo: destination };
     const el = await mount();
     expect(el.textContent).toContain(`Start in the cloud`);
-    expect(el.textContent).toContain(`Start a cloud sandbox`);
+    expect(el.textContent).toContain(`Connect your AI plan`);
     expect(el.textContent).not.toContain(`Install the app`);
     expect(replace).toHaveBeenCalledWith(destination);
 });
@@ -566,4 +566,25 @@ describe(`with email sign-in offered`, () => {
         expect(signInThroughBrowser).not.toHaveBeenCalled();
         expect(el.textContent).toContain(`The link in the email opens your browser, not this app.`);
     });
+});
+
+// A company address got a sandbox-less account and a picker whose free cloud machine it could not have, after the code.
+it(`says before the code that a free cloud sandbox needs a Google or Gmail address, and only on the way to one`, async () => {
+    readSignInOptions.mockResolvedValue({ google: true, email: true });
+    const warned = async (returnTo: string, address: string): Promise<boolean> => {
+        query.value = { returnTo };
+        const el = await mount();
+        const input = el.querySelector<HTMLInputElement>(`input[type="email"]`)!;
+        input.value = address;
+        input.dispatchEvent(new Event(`input`));
+        await nextTick();
+        const shown = el.querySelector(`[data-cloud-needs-google]`) !== null;
+        app?.unmount();
+        el.remove();
+        return shown;
+    };
+
+    expect(await warned(`/start/hosted`, `ana@corp.example`)).toBe(true);
+    expect(await warned(`/start/hosted`, `ana@gmail.com`)).toBe(false);
+    expect(await warned(`/sandbox/usage`, `ana@corp.example`)).toBe(false);
 });

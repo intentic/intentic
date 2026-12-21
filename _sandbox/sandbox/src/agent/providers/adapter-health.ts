@@ -1,5 +1,5 @@
 import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
-import { capabilitiesOf, endpointProvider, loopsOf, pairHealthKey, TRIAL_ENDPOINT_ID } from "@intentic/sandbox-contract/models/agent-catalog";
+import { capabilitiesOf, endpointProvider, loopsOf, pairHealthKey } from "@intentic/sandbox-contract/models/agent-catalog";
 import { NATIVE_PROVIDERS } from "@intentic/sandbox-contract/models/provider-specs";
 import { mintsEndpointProvider } from "../../endpoints/local-model.js";
 import type { Services } from "../../composition.js";
@@ -37,12 +37,11 @@ const probed = async (probe: () => Promise<AdapterHealth>): Promise<AdapterHealt
     }
 };
 
-// Every provider a loop could host: the native ones, and each endpoint the owner configured (the trial excluded, which
-// runs on one loop only). A card list that can't be read leaves the endpoints to their runtimes' answers.
+// Every provider a loop could host: the native ones, and each endpoint the owner configured. A card list that can't be read leaves the endpoints to their runtimes' answers.
 const hostedCandidates = async (services: Pick<Services, "capabilities">): Promise<readonly AgentProvider[]> => {
     // allow(silent-catch): an unreadable card list costs the endpoints their per-pair answer, not the sweep
     const cards = await services.capabilities.list().catch(() => []);
-    const endpoints = cards.filter((card) => mintsEndpointProvider(card.kind) && card.id !== TRIAL_ENDPOINT_ID).map((card) => endpointProvider(card.id));
+    const endpoints = cards.filter((card) => mintsEndpointProvider(card.kind)).map((card) => endpointProvider(card.id));
     return [...NATIVE_PROVIDERS, ...endpoints];
 };
 

@@ -1,6 +1,6 @@
 import { errorMessage } from "@intentic/base/errors";
 import type { Capability } from "@intentic/sandbox-contract/schemas/capabilities";
-import { endpointIdOf, isTrialProvider } from "@intentic/sandbox-contract/models/agent-catalog";
+import { endpointIdOf } from "@intentic/sandbox-contract/models/agent-catalog";
 import type { RoutedAgentTurn } from "@intentic/sandbox-contract/schemas/agent";
 import {
     type AgentAdapter,
@@ -74,9 +74,6 @@ const endpointCredential = async (
     id: string,
     input: RoutedAgentTurn,
 ): Promise<MuseCredentialPlan> => {
-    if (isTrialProvider(input.agent)) {
-        return { ok: false, message: "The free trial runs under Claude Code only. Pick Claude Code for it, or connect your own model." };
-    }
     const capability = await services.capabilities.get(id);
     const config = capability === undefined ? undefined : endpointConfigOf(capability);
     if (capability === undefined || config === undefined) {

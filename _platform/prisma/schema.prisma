@@ -88,7 +88,7 @@ model ApiToken {
     @@map("api_token")
 }
 
-// The Repair allowance this account has spent today. Same shape and day key as TrialUsage: the desktop app sends turns
+// The Repair allowance this account has spent today, keyed by its UTC day as `YYYY-MM-DD`: the desktop app sends turns
 // through POST /api/repair/turn with the reader's session, and without a counter one person could spend the whole pool.
 // Rows are disposable: nothing reads a past day, so retention.ts sweeps them. Cascades with the user.
 model RepairUsage {
@@ -106,30 +106,16 @@ model RepairUsage {
     @@map("repair_usage")
 }
 
-// The free-trial allowance this account has spent today. The trial is the one thing the platform serves ON the
-// command path (api config.ts `trial`), so it is also the one thing that needs a per-account meter: the pool is
-// intentic's own free-tier keys, and without a counter one enthusiastic visitor spends the day's quota for
-// everyone. Counted per UTC day as a plain `YYYY-MM-DD` string rather than a timestamp range, because that is
-// exactly the granularity the allowance resets on and it makes the unique key do the work — an upsert on
-// (userId, day) is the whole increment, with no read-modify-write to race.
-//
-// Rows are disposable: nothing reads a past day, so retention.ts sweeps them. Cascades with the user.
+// RETIRED (2026-12-21) with the free trial: nothing counts into it any more. It stays because the release before may
+// still write it while a deploy rolls over; only the retention sweep and the personal-data export read it now, and a
+// later migration may drop it. Each row was one account's free-trial spend on one UTC day. Cascades with the user.
 model TrialUsage {
     id       String @id @default(cuid())
     userId   String
     user     User   @relation(fields: [userId], references: [id], onDelete: Cascade)
     day      String
     messages Int    @default(0)
-    // The real model that served this account's most recent trial message. The trial publishes ONE synthetic id
-    // and routes behind it, so without this nobody — not the user, not us reading a bug report — can say which
-    // model actually wrote an answer. It lives on the row rather than in process memory because the daemon
-    // learns it by polling /trial/status, and a poll may reach a different replica than the one that served.
     lastModel String?
-    // The finish-the-turn grace: a turn that STARTS with a step of today's allowance left may run past it, up to
-    // `trial.graceSteps` more calls a day, so a first task is not cut off halfway (onboarding review 2026-10-18, F01).
-    // `graceOpen` counts the turns the daemon opened with allowance left and has not closed; `graceOpenedAt` is the
-    // latest such opening, after which an open the daemon never closed (a crash) stops earning grace; `graceSteps` is
-    // what the grace has spent today.
     graceOpen     Int       @default(0)
     graceOpenedAt DateTime?
     graceSteps    Int       @default(0)
@@ -138,7 +124,6 @@ model TrialUsage {
     updatedAt DateTime @updatedAt
 
     @@unique([userId, day])
-    // The sweep deletes by day; the unique index above is on (userId, day), whose leading column it can't use.
     @@index([day])
     @@map("trial_usage")
 }
@@ -688,7 +673,7 @@ model HostedPoolMachine {
 }
 
 // Awake MINUTES a hosted machine spent this calendar month, and WHICH HOURS PAID FOR THEM: the ledger behind every
-// hour ceiling (api hosted-usage.ts). Shaped like TrialUsage above, one period coarser: a `YYYY-MM` string rather
+// hour ceiling (api hosted-usage.ts). Shaped like RepairUsage above, one period coarser: a `YYYY-MM` string rather
 // than a timestamp range, so the unique key does the resetting and an upsert on (sandboxId, month, tier) is the
 // whole increment with no read-modify-write to race.
 //
@@ -1197,8 +1182,9 @@ model AdminDailyStat {
     day                String   @unique
     // WINDOW: accounts created during this day.
     newUsers           Int
-    // WINDOW: trial messages metered on this day's rows.
-    trialMessages      Int
+    // RETIRED (2026-12-21) with the free trial: its messages on this day, 0 from the day it went. The default lets the
+    // rollup leave it out while the release before may still write it; a later migration may drop it.
+    trialMessages      Int      @default(0)
     // SNAPSHOT: totals as of the rollup.
     totalUsers         Int
     connectedUsers     Int

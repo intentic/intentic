@@ -11,7 +11,7 @@ import { hostedSlotUse } from "./hosted/plan/hosted-plan.js";
 import { assertHostedSource, HostedSourceCapped } from "./hosted/abuse/hosted-source.js";
 import { assertHostedStanding, HostedSuspended } from "./hosted/abuse/hosted-standing.js";
 import { dropHostedMachine, hostedArrivalBudget, hostedBudgetOf, openHostedStretch, settleHostedStretch } from "./hosted/hosted-usage.js";
-import { type AdmittedArrival, googleRequired, type HostedArrival } from "./hosted/free-lane.js";
+import { type AdmittedArrival, googleRequired, type HostedArrival } from "./hosted/abuse/free-lane.js";
 import { hoursSpent, paymentRequired } from "./hosted-refusals.js";
 
 // WHAT THE HOSTED ROUTES STAND ON around a machine they restart, roll back, wake or create: the owner's standing, the

@@ -9,7 +9,6 @@ import {
     PROVIDER_VENDOR,
     providerLabel,
     TRIAL_ENDPOINT_ID,
-    TRIAL_MODEL_ID,
 } from "@intentic/sandbox-contract/models/agent-catalog";
 import { type MintedProvider, mintedVariant, providerSpec, type TranslatorProvider } from "@intentic/sandbox-contract/models/provider-specs";
 import type { Model } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
@@ -66,8 +65,6 @@ export interface ModelRoute {
     readonly shield: string;
     // Whose allowance the turn spends, and what is left of it where that is readable.
     readonly allowance?: TurnAllowance;
-    // The platform's free trial, which runs on its own bounded retry policy.
-    readonly trial?: true;
 }
 
 // A route the loop can't take, in the words the turn is refused with; the same shape a harness refusal has.
@@ -82,7 +79,7 @@ export type RouteResult = { readonly ok: true; readonly route: ModelRoute } | Ro
 // What a route is resolved from: the stores behind each credential kind, and the catalogs a pick is validated against.
 export type RouteDeps = Pick<
     Services,
-    "capabilities" | "cliProxy" | "config" | "endpointModels" | "minted" | "providerCatalogs" | "translatorGateway" | "trial" | "wakeLocalModel"
+    "capabilities" | "cliProxy" | "config" | "endpointModels" | "minted" | "providerCatalogs" | "translatorGateway" | "wakeLocalModel"
 > &
     ServiceabilityDeps;
 
@@ -289,41 +286,14 @@ const resolveMintedRoute = async (
     };
 };
 
-// Resolves from constants, not discovery: the trial's model id and route are fixed. Gates on the platform's cached
-// trial-offered capability, re-probing once if the cache is cold.
-const resolveTrialRoute = async (services: Pick<Services, "capabilities" | "config" | "trial">, provider: AgentProvider, loop: AgentLoop): Promise<RouteResult> => {
-    if ((await services.capabilities.get(TRIAL_ENDPOINT_ID)) === undefined) {
-        await services.trial.refresh();
-    }
-    const capability = await services.capabilities.get(TRIAL_ENDPOINT_ID);
-    if (capability === undefined || capability.kind !== "endpoint") {
-        return {
-            ok: false,
-            code: "trial-unavailable",
-            message: "The free trial is no longer available from this sandbox. Connect a model in Sandbox ▸ Agent to keep going.",
-        };
-    }
-    if (services.config.translator.url === "") {
-        return {
-            ok: false,
-            code: "trial-unavailable",
-            message:
-                "The free trial needs the sandbox's bundled model translator. Rebuild this sandbox from the published image, or connect a model in Sandbox ▸ Agent.",
-        };
-    }
-    return {
-        ok: true,
-        route: {
-            provider,
-            loop,
-            wire: "anthropic-messages",
-            via: "translator",
-            endpoint: { base: services.config.translator.url, path: "", token: services.config.translator.token },
-            model: endpointModelId(TRIAL_ENDPOINT_ID, TRIAL_MODEL_ID),
-            shield: provider,
-            trial: true,
-        },
-    };
+/* THE FREE TRIAL IS RETIRED (2026-12-21). The platform no longer serves it, and a person connects their own AI plan
+   instead. Conversations, defaults, automations and job ladders saved while it ran may still name `endpoint/free-trial`;
+   they read as they were and are refused here, before any model is called, with the code that offers another model
+   (`trial-unavailable`). The turn's own door says the same (run/decide/turn-decision.ts). */
+export const TRIAL_ENDED: RouteRefusal & { readonly code: "trial-unavailable" } = {
+    ok: false,
+    code: "trial-unavailable",
+    message: "The free trial has ended. Connect your own AI plan in Sandbox ▸ Models to keep going.",
 };
 
 // Idle-unload may have stopped this server, and the model catalog asks the server itself, so it has to be up before
@@ -390,7 +360,7 @@ const notServing = (id: string, kind: string, config: EndpointConfig): RouteRefu
 
 const resolveEndpointRoute = async (services: RouteDeps, provider: AgentProvider, id: string, loop: AgentLoop, pick: string | undefined): Promise<RouteResult> => {
     if (id === TRIAL_ENDPOINT_ID) {
-        return loop === "claude-code" ? resolveTrialRoute(services, provider, loop) : NO_ROUTE(provider, loop);
+        return TRIAL_ENDED;
     }
     const capability = await services.capabilities.get(id);
     // A localmodel capability resolves here too, as its loopback endpoint; id is `endpoint/<id>` either way.

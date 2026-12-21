@@ -4,7 +4,6 @@ import { DAY_MS } from "../durations.js";
 
 /* THE SUPPORT PAGE — one account, everything operational the platform knows, assembled so "it doesn't work" is answerable without psql. */
 
-const utcDayOf = (at: Date): string => at.toISOString().slice(0, 10);
 
 // Enough strikes to read a pattern; the ledger keeps more.
 const STRIKES = 20;
@@ -23,11 +22,10 @@ export const adminUserDetail = async (
         return null;
     }
     const at = now();
-    const week = Array.from({ length: 7 }, (_, index) => utcDayOf(new Date(at.getTime() - (6 - index) * DAY_MS)));
     const month = at.toISOString().slice(0, 7);
     const memberEmail = user.email.toLowerCase();
 
-    const [sessions, accounts, plan, trialRows, hostedRows, wallets, sandboxes, memberships, strikes] = await Promise.all([
+    const [sessions, accounts, plan, hostedRows, wallets, sandboxes, memberships, strikes] = await Promise.all([
         prisma.session.findMany({
             where: { userId: user.id },
             orderBy: { createdAt: `desc` },
@@ -36,11 +34,6 @@ export const adminUserDetail = async (
         }),
         prisma.account.findMany({ where: { userId: user.id }, select: { providerId: true } }),
         prisma.hostedPlan.findUnique({ where: { userId: user.id }, select: { status: true, currentPeriodEnd: true } }),
-        prisma.trialUsage.findMany({
-            where: { userId: user.id, day: { in: week } },
-            orderBy: { day: `desc` },
-            select: { day: true, messages: true, lastModel: true },
-        }),
         // By owner: a released machine's minutes stay on the account with no sandbox to reach them through.
         prisma.hostedUsage.aggregate({ where: { month, ownerId: user.id }, _sum: { minutes: true } }),
         prisma.wallet.findMany({
@@ -100,7 +93,6 @@ export const adminUserDetail = async (
         })),
         providers: [...new Set(accounts.map((account) => account.providerId))],
         plan: plan ? { status: plan.status, currentPeriodEnd: plan.currentPeriodEnd.toISOString() } : null,
-        trialDays: trialRows,
         hostedMonthMinutes: hostedRows._sum.minutes ?? 0,
         hostedSuspended: user.hostedSuspendedAt ? { at: user.hostedSuspendedAt.toISOString(), reason: user.hostedSuspendedReason ?? `` } : null,
         // The rows are written by the watch with these words; an unknown one is a bug there, not a page to blank.

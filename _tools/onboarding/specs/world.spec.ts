@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 import { readWorldFile } from "../src/world-file.js";
 
 // Asserts world facts the journey would otherwise hit as confusing failures later: an unsubstituted api origin looks
-// like a broken login, a trial not switched on looks like an empty picker.
+// like a broken login.
 
 const world = readWorldFile();
 
@@ -45,15 +45,6 @@ test(`the login page offers a way in`, async ({ page }) => {
     await expect(ownButton.or(escapeLink).first()).toBeVisible();
 });
 
-test(`the platform is up and its free trial is switched on`, async ({ request }) => {
+test(`the platform is up`, async ({ request }) => {
     expect((await request.get(`${world.apiUrl ?? ``}/api/auth/ok`)).status()).toBeLessThan(500);
-
-    // Both refusals are 404 by design; message text, not status, tells an unknown sandbox from a disabled trial.
-    const refusal = await request.post(`${world.apiUrl ?? ``}/trial/v1/chat/completions`, {
-        headers: { authorization: `Bearer not-a-real-sandbox`, "content-type": `application/json` },
-        data: { model: `whatever`, messages: [] },
-    });
-
-    expect(refusal.status()).toBe(404);
-    expect(await refusal.text()).toContain(`unknown sandbox`);
 });

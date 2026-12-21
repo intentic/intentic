@@ -45,7 +45,8 @@ const runRetention = async (
     // 13 months of usage history, enough to dispute a limit; pseudonymous but per-user, so it still expires. Strikes
     // are argued against the same way and keep the same window.
     const ledgerCutoff = new Date(now.getTime() - 396 * DAY_MS);
-    // TrialUsage and RepairUsage count UTC days (`YYYY-MM-DD`), so their cutoff is the ledger cutoff's UTC day.
+    // TrialUsage (retired with the free trial, 2026-12-21) and RepairUsage count UTC days (`YYYY-MM-DD`), so their
+    // cutoff is the ledger cutoff's UTC day.
     const utcDayCutoff = ledgerCutoff.toISOString().slice(0, 10);
     const [sessions, verifications, handoffs, , , , , provisions, , directoryListings, compatReports] = await Promise.all([
         prisma.session.deleteMany({ where: { expiresAt: { lt: now } } }),

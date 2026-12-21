@@ -49,11 +49,8 @@ describe(`in Polish`, () => {
         expect(runsWords({ runs: `GLM under Claude Code` })).toBe(`GLM w Claude Code`);
     });
 
-    test(`the free trial is named in Polish, an endpoint the owner named keeps its name`, () => {
-        endpointProviders.value = [
-            { id: TRIAL_PROVIDER, label: `Free trial`, kind: `endpoint` },
-            { id: `endpoint/ollama`, label: `ollama`, kind: `endpoint` },
-        ];
+    test(`the ended free trial is named in Polish, an endpoint the owner named keeps its name`, () => {
+        endpointProviders.value = [{ id: `endpoint/ollama`, label: `ollama`, kind: `endpoint` }];
 
         expect([providerDisplayLabel(TRIAL_PROVIDER), providerDisplayLabel(`endpoint/ollama`)]).toEqual([`Darmowa wersja próbna`, `ollama`]);
         endpointProviders.value = [];

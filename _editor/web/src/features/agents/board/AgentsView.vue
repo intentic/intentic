@@ -14,8 +14,6 @@ import {
 import { computed, inject, onMounted, provide, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { startAgent } from "../../../models/fleet/agentActions";
-import { usePanels } from "../../../models/extensions/usePanels";
-import { useChanges } from "../../../models/changes/useChanges";
 import { synthesizing } from "../fleet/synthesizeSessions";
 import { dropHint, pendingOf } from "./laneDrop";
 import { useAgentDrag } from "./useAgentDrag";
@@ -71,6 +69,7 @@ import { useBoardLaunches } from "./view/boardLaunches";
 import { useAttentionAsk } from "./view/attentionAsk";
 import { useBoardPresses } from "./view/boardPresses";
 import { useBoardScope } from "../../../models/fleet/board/boardScope";
+import { useStarters } from "../../../models/starters/starters";
 import { useBoardView } from "./view/boardView";
 import { GRID_PAD, HEADER_PAD, LANE_GLYPH, useBoardGrid } from "./view/boardGrid";
 import { useCornerFit } from "./view/cornerFit";
@@ -78,7 +77,6 @@ import { useCardMenu } from "./view/cardMenu";
 import { useFamilyArchive } from "./view/familyArchive";
 import { useCardFocus, useCardRing } from "./view/cardSelection";
 import { useFoundCard } from "./view/foundCard";
-import { boardStarters } from "./view/firstScreen";
 import { useRowReveal } from "@intentic/ui/motion";
 import { laneOrder, useFlickerReport, useLaneMotion } from "./view/laneMotion";
 import { useT } from "@intentic/ui/i18n";
@@ -285,11 +283,8 @@ useAttentionAsk({
     openCard: (agent) => focusAgent(agent),
     openRun,
 });
-// Workspace facts the starters turn on, already fetched for the rail elsewhere: the board adds no fetch of its own.
-const { panels: workspaceRepos } = usePanels();
-const workspaceChanges = useChanges();
-// A folder of this computer is the code to point an agent at, whatever a sandbox's repository list says (local/agents/).
-const starters = computed(() => boardStarters(computerAgents.value ? 1 : workspaceRepos.value.length, workspaceChanges.count.value));
+// What a first run's slot offers to press (models/starters/starters.ts), off facts the rail already fetched.
+const starters = useStarters();
 const launching = useBoardLaunches(computed(() => view.value.archive));
 // A phone draws only the lanes with something in them (phoneLanes.ts).
 const { drawnLanes, bareLane, saysEmpty, content } = usePhoneLanes({ mobile, heads: LANES, view, lanes, scope, dragging, filtering, launching, waiting });

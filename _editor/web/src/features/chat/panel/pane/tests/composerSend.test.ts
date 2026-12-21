@@ -53,7 +53,7 @@ const composerOf = (spentReopensAt?: number) => {
         reachable: ref(true),
         canDrive: ref(true),
         mobile: ref(false),
-        words: computed(() => ({ provider: `Claude`, onTrial: false, editDropped: 0 })),
+        words: computed(() => ({ provider: `Claude`, editDropped: 0 })),
         pin: jest.fn(),
         refocus: jest.fn(),
         nudgeConnect: jest.fn(),

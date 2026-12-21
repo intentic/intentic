@@ -405,7 +405,6 @@ describe(`providerMark`, () => {
     it(`draws a vendor's own mark, and otherwise what the provider is`, () => {
         expect(providerMark(`claude`, false)).toEqual({ brand: `claude` });
         expect(providerMark(`endpoint/qwen`, true)).toEqual({ glyph: `cpu` });
-        expect(providerMark(`endpoint/free-trial`, false)).toEqual({ glyph: `gift` });
         expect(providerMark(`endpoint/office-vllm`, false)).toEqual({ glyph: `server` });
         expect(providerMark(`my-acp-agent`, false)).toEqual({ glyph: `sparkles` });
     });

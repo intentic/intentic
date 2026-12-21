@@ -1,5 +1,4 @@
 import { ref } from "vue";
-import { TrialStatusSchema } from "@intentic/sandbox-contract/contracts/endpoints.contract";
 import { SandboxHttpError } from "../../../client/sandbox/sandboxHttpError";
 import { fakeSandboxRpc } from "../../../testing/sandboxRpcFake";
 
@@ -31,7 +30,6 @@ jest.doMock("../../../client/sandbox/sandboxRpc", () => ({
                 throw new SandboxHttpError(404, `Not found.`);
             },
         },
-        endpoints: { trial: async () => TrialStatusSchema.parse({ available: false, allowance: 0, used: 0, remaining: 0, health: `unknown` }) },
     }),
 }));
 jest.doMock("../../../router", () => ({ router: { push: jest.fn() } }));

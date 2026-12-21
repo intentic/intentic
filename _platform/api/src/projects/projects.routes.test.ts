@@ -25,7 +25,6 @@ const config: Config = configSchema.parse({
     email: { apiKey: ``, from: `` },
     intenticCloudflare: { apiToken: ``, zone: `intentic.dev`, reapDryRun: `true` },
     ingress: { url: `https://ingress.sbx.test`, signingKey: `k`, zone: `sbx.test` },
-    trial: { keys: ``, baseUrl: `https://upstream.test/v1beta/openai`, models: ``, dailyMessages: 2 },
     api: { url: `http://localhost:6480`, port: 6480, host: `127.0.0.1`, httpsKey: ``, httpsCert: `` },
     log: { level: `silent`, pretty: `false` },
 });

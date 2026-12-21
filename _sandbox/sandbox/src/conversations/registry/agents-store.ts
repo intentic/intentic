@@ -397,6 +397,10 @@ export const conversationRecordDocument = defineDocument({
         at("ending", drop("scheduled")),
         at("ending", drop("moving")),
         at("ending", drop("nextAt")),
+        // 2026-12-21: the free trial is retired, and with it the sandbox sending words it turned away as busy again by
+        // itself. A queued message's count of those tries goes; its booking stays, so the words go at their time and
+        // meet the trial's refusal, which offers another model (model-routes.ts TRIAL_ENDED).
+        at("queue.items.*", drop("trialRetry")),
     ],
 });
 

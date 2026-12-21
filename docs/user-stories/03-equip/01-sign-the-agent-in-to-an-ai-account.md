@@ -18,7 +18,7 @@ Afterwards the grid is also the overview: a tile's count and dot say what it hol
 - [ ] One grid offers every provider and this machine as equal tiles in a fixed order, the free ones labelled "Free", with what each needs and runs readable in its panel before I connect anything
 - [ ] Each tile says how many accounts (or models) it holds, and a dot says whether any of them needs me; tiles are the same size whatever they say
 - [ ] A provider's panel is the only way to connect it: one button when it holds nothing, "Add another account" in its header once it holds one (one button per way in for a provider with two, named for each)
-- [ ] Every surface that offers to connect a model (the composer's line, the model list, the spent-trial notice) leads to that one screen rather than starting a sign-in of its own
+- [ ] Every surface that offers to connect a model (the composer's line, the model list) leads to that one screen rather than starting a sign-in of its own
 - [ ] On a computer where the desktop app found an AI tool signed in, the screen first offers each subscription it found as one press, and says the tool keeps its own login
 - [ ] API keys found in those tools' files are offered as models to add, named by provider and where they came from, never shown whole; an added one is in the model list at once
 - [ ] The desktop app tells the workspace only the ids of what it found; the keys are read by my own sandbox through my paired computer, and one becomes a model only when I press Add

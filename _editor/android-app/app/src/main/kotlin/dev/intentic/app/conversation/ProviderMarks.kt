@@ -18,7 +18,6 @@ object ProviderMarks {
             "devin" -> R.drawable.provider_devin
             "meta" -> R.drawable.provider_meta
             "zai" -> R.drawable.provider_zai
-            "gift" -> R.drawable.glyph_gift
             "cpu" -> R.drawable.glyph_cpu
             "server" -> R.drawable.glyph_server
             "sparkles" -> R.drawable.glyph_sparkles

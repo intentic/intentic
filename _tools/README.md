@@ -5,7 +5,7 @@ The foundation every other part stands on: shared runtime primitives and config,
 ```mermaid
 flowchart LR
     foundation(["Foundation<br/>base · constants · code-read"]) --> parts["Every other part<br/>_shared · _sandbox · _editor · …"]
-    suites["Test runner and fakes<br/>testing · fake-model · fake-upstream"] --> parts
+    suites["Test runner and fakes<br/>testing · fake-model"] --> parts
     harnesses["Harnesses<br/>e2e · onboarding · desktop-smoke"] --> product["The built product<br/>app, daemon, installers"]
     standins["Stand-in hosts<br/>dind-host · localhost-https"] --> harnesses
     gates["Gates<br/>checks · oxlint · perf · scripts/verify"] --> checkout["The checkout<br/>each edit, land, push, CI"]
@@ -31,7 +31,6 @@ itself depends on a package outside `_shared/` and `_tools/` loses that standing
 | [e2e](e2e) | Browser tiers against a local stack, plus screenshots, mobile gate, promo |
 | [extension-example](extension-example) | Seed of the reference extension, one contribution of every kind |
 | [fake-model](fake-model) | A scripted model that drives a provider's real CLI offline |
-| [fake-upstream](fake-upstream) | Local deterministic stand-in for the model the free trial spends |
 | [localhost-https](localhost-https) | Mints a per-machine dev CA and localhost certificate |
 | [nav](nav) | Measures what the tree costs an agent to navigate, gates refactors |
 | [onboarding](onboarding) | Nightly journey from sign-in to a connected sandbox, per path |

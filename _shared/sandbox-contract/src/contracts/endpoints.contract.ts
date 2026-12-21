@@ -7,30 +7,6 @@ import { ToolCallsVerdictSchema } from "../models/harness/harness-profile.js";
 // Endpoints are user-created and unbounded (unlike every other provider, which has one fixed catalog route), so the id
 // rides in the path.
 
-// The trial is an endpoint the daemon provisions rather than the user (TRIAL_ENDPOINT_ID); a separate read since
-// this is a property of the account, moving with every message, not of the upstream model list.
-const TrialHealthSchema = z.enum(["unknown", "healthy", "degraded", "unavailable"]);
-export type TrialHealth = z.infer<typeof TrialHealthSchema>;
-
-export const TrialStatusSchema = z.object({
-    available: z.boolean(),
-    allowance: z.number().int().nonnegative(),
-    used: z.number().int().nonnegative(),
-    remaining: z.number().int().nonnegative(),
-    // The shared trial pool's last real chat outcome. `unknown` means no recent turn has measured it.
-    health: TrialHealthSchema,
-    // ISO stamp of the next reset, absent until the platform has answered once.
-    resetsAt: z.string().optional(),
-    // Earliest known time a quarantined upstream key can be tried again.
-    retryAt: z.string().optional(),
-    // The real model that served the last trial message; the published id only names the trial ladder.
-    servedModel: z.string().optional(),
-    // Steps a task started while some of the allowance was left may still run today to finish past it (the platform's
-    // turn grace); absent where the platform grants none.
-    grace: z.number().int().nonnegative().optional(),
-});
-export type TrialStatusResponse = z.infer<typeof TrialStatusSchema>;
-
 // What is left to spend on a vendor's API key: the per-token counterpart of a sign-in's plan limits. Only some vendors
 // tell an ordinary key (Moonshot, DeepSeek, an OpenRouter key with a cap); the rest keep billing behind an admin key, and
 // the sandbox never asks for one.
@@ -209,15 +185,6 @@ export const endpointsContract = {
         })
         .input(CapabilityIdParamSchema.extend({ model: z.string().min(1).describe("The model, by the id the server lists it under.") }))
         .output(EndpointToolCallsSchema),
-    trial: procedure
-        .route({
-            method: "GET",
-            path: "/endpoints/trial/status",
-            summary: "What is left of the free trial",
-            description:
-                "The allowance, what has been used, when it resets, and which model actually answered the last message. Not being available is the ordinary answer rather than a failure: most sandboxes run against a platform that offers no trial at all.",
-        })
-        .output(TrialStatusSchema),
     // Sized against this machine rather than a table in the browser, because the numbers that matter (a cgroup cap, the
     // memory free now, weights already on disk) are only knowable in here.
     localModelFit: procedure

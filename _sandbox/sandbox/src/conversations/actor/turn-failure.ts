@@ -77,8 +77,8 @@ export const answers = (state: ConversationState, frame: AgentEvent): boolean =>
 
 // A failure the provider never answered, counted against the ending before it: the same failure again
 // (failureFingerprint) adds one, anything else starts the count at one. A failure the provider answered counts nothing,
-// since a retry may well get past it, and neither does a refusal at the door that has a card of its own (memory, the
-// trial, an account): only the one the contract marks as repeating until repaired (`workspace-broken`). The card reads
+// since a retry may well get past it, and neither does a refusal at the door that has a card of its own (memory, a
+// model, an account): only the one the contract marks as repeating until repaired (`workspace-broken`). The card reads
 // the count (failureRepeats) to stop offering a press that would only fail the same way.
 const ownCard = (code: string | undefined): boolean => turnedAwayCode(code) && !repeatsUntilRepaired(code);
 

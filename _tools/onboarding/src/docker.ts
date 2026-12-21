@@ -67,7 +67,5 @@ export const requireLoopback = async (port: number, what: string, timeoutMs = 60
     );
 };
 
-// `urlFor` is for the api/SPA pair the browser and sandbox reach, which must be TLS (certs.ts). `plainUrlFor` is for
-// same-process-only stand-ins, where a certificate would be ceremony.
+// For the api/SPA pair the browser and sandbox reach, which must be TLS (certs.ts).
 export const urlFor = (port: number): string => `https://${HOST}:${port}`;
-export const plainUrlFor = (port: number): string => `http://${HOST}:${port}`;

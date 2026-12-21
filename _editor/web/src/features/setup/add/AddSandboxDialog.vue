@@ -5,7 +5,8 @@
      closed mid-press or mid-run and opened again, it shows the run still going (2026-12-16). A run that needs nothing
      more from the reader goes when its dialog closes: one refused or failed, a command never run, one already open.
      Home's address asking for it keeps what it named once the shell took its ask: a row to finish
-     (`finish=<id>`), a machine of ours (`machine=hosted`, `tier=`); it is taken from the address here, as the press. Once the new sandbox reports in, the setup row selects it, which re-points the workspace there behind
+     (`finish=<id>`), a machine of ours (`machine=hosted`, `tier=`); it is taken from the address here, as the press. An
+     account's first cloud sandbox, asked for by that address, is made with no form (firstCloud.ts). Once the new sandbox reports in, the setup row selects it, which re-points the workspace there behind
      the dialog; the dialog stays up through its first start (AddSandboxOpening.vue) and closes onto a workspace ready to
      use. -->
 <script setup lang="ts">
@@ -19,10 +20,11 @@ import { unfinishedSandboxes } from "../../../models/sandbox/live/roster";
 import { addSandboxAsked, closeAddSandbox, endAddSandbox, keepAddSandbox } from "../../../models/sandbox/addSandbox";
 import { landOnAfterSwitch } from "../../../models/sandbox/sandboxScreen";
 import { masterRail } from "../../../models/home/masterRail";
-import { page, toInside } from "../../../lib/routes/links";
+import { page, toHome, toInside } from "../../../lib/routes/links";
 import AddSandboxForm from "./AddSandboxForm.vue";
 import AddSandboxRun from "./AddSandboxRun.vue";
 import { keptOnClose } from "./addSandboxKept";
+import { cloudOffered, firstCloudAsked } from "./firstCloud";
 import { ATTACH, HOSTED } from "./useAddSandbox";
 import { useAddSandboxHere } from "./useAddSandboxHere";
 
@@ -33,7 +35,7 @@ const opening = ref(false);
 
 const route = useRoute();
 const router = useRouter();
-const { sandboxes } = useSandbox();
+const { sandboxes, list } = useSandbox();
 const asked = { finish: route.query[`finish`], machine: route.query[`machine`], tier: route.query[`tier`], plan: route.query[`plan`] };
 const here = useAddSandboxHere({
     appStays: false,
@@ -70,6 +72,15 @@ const close = (): void => {
         endAddSandbox();
     }
 };
+// Its first start is on screen. A phone that asked from Home's list is taken into the new sandbox's chat, which is where
+// its first run asks what to run on: closed onto the list, a newcomer was left to press the one sandbox in it.
+const shown = (): void => {
+    const id = created.value?.id;
+    close();
+    if (id !== undefined && mobile.value && route.name === `home`) {
+        void router.push(toHome(id));
+    }
+};
 // The press keeps the run from here on, dialog or not; one refused before anything started, with nobody to read why, is over.
 const create = async (): Promise<void> => {
     keepAddSandbox();
@@ -80,16 +91,28 @@ const create = async (): Promise<void> => {
 };
 // A machine of ours on a paid plan: the press carries its price, and is the dialog's one paid step.
 const paidPlan = computed(() => (pick.value === HOSTED ? plan.offer.value : undefined));
-if (asked.machine === `hosted`) {
+const cloudAsk = { machine: asked.machine === `hosted` ? asked.machine : undefined, tier: isHostedTierId(asked.tier) ? asked.tier : undefined } as const;
+if (cloudAsk.machine === `hosted`) {
     pick.value = HOSTED;
 }
+// An account's first cloud sandbox asks nothing: the dialog says it is getting ready until the press made for the reader
+// went somewhere, and is the form again when it could not (firstCloud.ts).
+const atOnce = ref(firstCloudAsked(cloudAsk, sandboxes.value));
 onMounted(async () => {
     // What the address named is taken from it, so a reload asks nothing again.
     if (asked.finish !== undefined || asked.machine !== undefined || asked.tier !== undefined) {
         const { finish: _finish, machine: _machine, tier: _tier, ...rest } = route.query;
         void router.replace({ query: rest });
     }
-    await here.add.read();
+    const [rows] = await Promise.all([
+        // allow(silent-catch): a list the platform could not give reads as unread, which asks with the form.
+        atOnce.value ? list().catch(() => undefined) : undefined,
+        here.add.read(),
+    ]);
+    if (atOnce.value && firstCloudAsked(cloudAsk, rows) && cloudOffered(here.add.options.value)) {
+        await create();
+    }
+    atOnce.value = false;
     const row = unfinishedSandboxes(sandboxes.value).find((entry) => entry.id === asked.finish);
     if (row !== undefined) {
         keepAddSandbox();
@@ -118,17 +141,21 @@ const machineFailed = computed(() => started.value?.kind === `machine` && onMach
         :header="t(`setup.addSandbox.title`)"
         @update:open="(open: boolean) => open || close()"
     >
+        <p v-if="started === undefined && atOnce" class="flex items-center gap-2 text-sm text-muted">
+            <Icon name="spinner" spin aria-hidden="true" />
+            {{ t(`home.newSandbox.preparing`) }}
+        </p>
         <!-- THE FORM: until the press has gone somewhere. -->
-        <AddSandboxForm v-if="started === undefined" :add="here.add" @submit="create" />
+        <AddSandboxForm v-else-if="started === undefined" :add="here.add" @submit="create" />
         <!-- THE RUN: what the press started. -->
         <template v-else>
-            <AddSandboxRun :here="here" :opening="opening" @shown="close" />
+            <AddSandboxRun :here="here" :opening="opening" @shown="shown" />
             <p v-if="!opening" class="mt-3 text-2xs text-muted">{{ t(`setup.addSandbox.keepsGoing`, { name: created?.name ?? `` }) }}</p>
         </template>
 
         <template #footer>
             <div class="flex w-full flex-wrap items-center justify-end gap-2">
-                <template v-if="started === undefined">
+                <template v-if="started === undefined && !atOnce">
                     <Button :label="t(`ui.action.cancel`)" tier="quiet" @click="close" />
                     <Button
                         :label="pick === ATTACH ? t(`ui.action.connect`) : (paidPlan?.label ?? t(`ui.action.create`))"
@@ -138,7 +165,7 @@ const machineFailed = computed(() => started.value?.kind === `machine` && onMach
                         @click="create"
                     />
                 </template>
-                <template v-else>
+                <template v-else-if="started !== undefined">
                     <Button v-if="machineFailed" :label="t(`ui.action.tryAgain`)" tier="accent" @click="here.add.retry" />
                     <Button :tier="machineFailed ? `quiet` : `accent`" :label="t(`ui.action.close`)" @click="close" />
                 </template>

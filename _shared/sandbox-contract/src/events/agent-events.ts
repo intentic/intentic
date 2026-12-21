@@ -56,11 +56,11 @@ export const AgentErrorCodeSchema = z.enum([
     // The provider failed transiently and in-turn retries did not outlast it; the daemon retries on
     // backoff.
     "provider-outage",
-    // The platform-owned free-trial pool failed after its bounded key walk; the failed call is refunded.
+    // The free trial, retired on 2026-12-21. A turn still on it is refused before any model call with
+    // `trial-unavailable`, whose way on is another model; the other two stay because transcripts written while the
+    // trial ran hold them (the trial answered but could not run the model; its daily allowance was spent).
     "trial-unavailable",
-    // The trial answered, but the selected upstream model/request cannot run through this sandbox.
     "trial-model-unavailable",
-    // This account's platform-owned daily trial allowance is spent until its UTC reset.
     "trial-exhausted",
     // The harness read the message as a slash command it doesn't have; the model never saw it.
     "unknown-command",

@@ -136,7 +136,7 @@ export class TurnFailures {
     }
 
     // Nothing ran, and the daemon holds the message in the queue (or the sandbox that sent it keeps it): a dead credential
-    // until the account is back, an unrecognized command until it is reworded, a model or trial that cannot take it until
+    // until the account is back, an unrecognized command until it is reworded, a model that cannot take it until
     // another is picked, the privacy shield until it is let through, low memory or disk until there is room. The held
     // words carry their own press (ChatHeldMessages) and the transcript's own row says why, so the tab is not failed and
     // no error line repeats it: this adds only what the window itself does about it.
@@ -146,22 +146,6 @@ export class TurnFailures {
             case `claude-reauth`:
                 // No error line: the composer already shows a reauth banner with the one-click fix.
                 this.markReauth(error, error.message);
-                return;
-            case `trial-unavailable`:
-            case `trial-model-unavailable`:
-            case `trial-exhausted`:
-                // Undelivered and refunded; held in the queue. A person's words a busy trial (`trial-unavailable`) turned away
-                // are booked by the sandbox to go again a few times by themselves (the daemon's trial-retry.ts), drawn as
-                // their booking (ChatHeldBooking); the rest wait for a press. This window only reads the trial's state again.
-                importOrReload(
-                    () => import(`../accounts/useChat-catalog`),
-                    async (chat) => {
-                        await chat.loadTrialStatus();
-                        if (code === `trial-model-unavailable`) {
-                            await chat.loadProviderModels(this.host.selection.provider.value);
-                        }
-                    },
-                );
                 return;
             case `endpoint-gone`:
             case `model-unavailable`:

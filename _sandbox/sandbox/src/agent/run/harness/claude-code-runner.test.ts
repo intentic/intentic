@@ -1513,72 +1513,6 @@ test("a retry storm short of the bound is still absorbed in place: the turn keep
     ]);
 });
 
-test("a free-trial retry ends immediately with trial-specific recovery instead of starting a long provider wait", async () => {
-    const events = await collect(
-        { ...request, credential: { kind: "trial", baseUrl: "http://127.0.0.1:8788", authToken: "local" } },
-        fakeQuery(
-            {
-                type: "system",
-                subtype: "api_retry",
-                session_id: "s",
-                attempt: 1,
-                max_retries: 10,
-                retry_delay_ms: 1_000,
-                error_status: 502,
-                error: "server_error",
-            },
-            { type: "stream_event", session_id: "s", event: { type: "content_block_delta", delta: { type: "text_delta", text: "never" } } },
-        ),
-    );
-
-    expect(events).toEqual([
-        { kind: "session", sessionId: "s" },
-        { kind: "error", code: "trial-unavailable", message: expect.stringMatching(/free usage is used up/i), own: true },
-        { kind: "done" },
-    ]);
-});
-
-test("a free-trial rate limit names the trial allowance and never Claude", async () => {
-    const events = await collect(
-        { ...request, credential: { kind: "trial", baseUrl: "http://127.0.0.1:8788", authToken: "local" } },
-        fakeQuery({
-            type: "system",
-            subtype: "api_retry",
-            session_id: "s",
-            attempt: 1,
-            max_retries: 10,
-            retry_delay_ms: 1_000,
-            error_status: 429,
-            error: "rate_limit",
-        }),
-    );
-
-    expect(events).toEqual([
-        { kind: "session", sessionId: "s" },
-        { kind: "error", code: "trial-exhausted", message: expect.stringMatching(/free usage is used up/i), own: true },
-        { kind: "done" },
-    ]);
-    expect(events.map((event) => JSON.stringify(event)).join(` `)).not.toContain(`Claude`);
-});
-
-test("a deterministic free-trial model refusal keeps the upstream detail and suggests another model", async () => {
-    const explained = `API Error: 400 This model only supports the Interactions API`;
-    const events = await collect(
-        { ...request, credential: { kind: "trial", baseUrl: "http://127.0.0.1:8788", authToken: "local" } },
-        fakeQuery({ type: "assistant", session_id: "s", error: "unknown", message: { content: [{ type: "text", text: explained }] } }),
-    );
-
-    expect(events).toEqual([
-        { kind: "session", sessionId: "s" },
-        {
-            kind: "error",
-            code: "trial-model-unavailable",
-            message: expect.stringMatching(/Interactions API.*Choose another model/),
-        },
-        { kind: "done" },
-    ]);
-});
-
 test("a usage-limit retry parks the turn at its reset instead of masquerading as a provider outage", async () => {
     jest.useFakeTimers();
     jest.setSystemTime(new Date("2026-07-30T20:00:00.000Z"));
@@ -1931,24 +1865,6 @@ test("a failed result with another ending is still the harness failing", async (
     expect(events).toEqual([
         { kind: "session", sessionId: "s" },
         { kind: "error", code: "harness-incomplete", message: "agent did not complete (error_during_execution)" },
-        { kind: "done" },
-    ]);
-});
-
-// The trial's catch-all names a model the trial cannot run; an outgrown session is not that, and a fresh one can hold it.
-test("a trial turn past its window is an overflow, not a model the trial cannot run", async () => {
-    const events = await collect(
-        { ...request, credential: { kind: "trial", baseUrl: "http://127.0.0.1:8788", authToken: "local" } },
-        fakeQuery({
-            type: "assistant",
-            session_id: "s",
-            error: "invalid_request",
-            message: { content: [{ type: "text", text: "Prompt is too long" }] },
-        }),
-    );
-    expect(events).toEqual([
-        { kind: "session", sessionId: "s" },
-        { kind: "error", code: "context-overflow", message: "Prompt is too long" },
         { kind: "done" },
     ]);
 });
@@ -2889,14 +2805,6 @@ test("a thrown error from the SDK is reported as an error event, then done", asy
     expect(await collect(request, throwing)).toEqual([
         { kind: "session", sessionId: "s" },
         { kind: "error", message: "stream blew up" },
-        { kind: "done" },
-    ]);
-});
-
-test("a thrown error from a free-trial SDK turn uses the refundable trial failure", async () => {
-    expect(await collect({ ...request, credential: { kind: "trial", baseUrl: "http://127.0.0.1:8788", authToken: "local" } }, throwing)).toEqual([
-        { kind: "session", sessionId: "s" },
-        { kind: "error", code: "trial-unavailable", message: expect.stringMatching(/free usage is used up/i), own: true },
         { kind: "done" },
     ]);
 });

@@ -3,7 +3,7 @@ import type { HostedOffer } from "@intentic/api-contract";
 import type { OrpcContext } from "../context.js";
 import { requireUser } from "../guards.js";
 import { hostedEnabled } from "./hosted/hosted.js";
-import { arrivalTier, hostedArrivalFor, offeredMachines } from "./hosted/free-lane.js";
+import { arrivalTier, hostedArrivalFor, offeredMachines } from "./hosted/abuse/free-lane.js";
 import { hostedPlanEnabled, hostedSlotUse, onHostedPlan } from "./hosted/plan/hosted-plan.js";
 import { hostedArrivalBudget } from "./hosted/hosted-usage.js";
 import { hostedCapacity } from "./hosted/hosted-capacity.js";

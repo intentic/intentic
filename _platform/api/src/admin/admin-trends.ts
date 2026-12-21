@@ -11,7 +11,6 @@ export const adminTrends = async (prisma: PrismaClient): Promise<AdminTrends> =>
         select: {
             day: true,
             newUsers: true,
-            trialMessages: true,
             totalUsers: true,
             connectedUsers: true,
             activeSandboxes24h: true,

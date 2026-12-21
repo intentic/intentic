@@ -266,16 +266,14 @@ const headline = (hint: TooltipValue): string => {
 
 // Every set of words a pane can hand the ladder.
 const WORDS: readonly ComposerWords[] = [undefined, true].flatMap((plain) =>
-    [false, true].flatMap((onTrial) =>
-        [0, 1, 3].flatMap((editDropped) =>
-            [false, true].map((filled) => {
-                let words: ComposerWords = { provider: `Claude`, onTrial, editDropped };
-                if (plain !== undefined) {
-                    words = { ...words, plain };
-                }
-                return filled ? { ...words, reopens: `02:00`, followsWaiting: true, later: `at 09:00`, heldGoesToo: true } : words;
-            }),
-        ),
+    [0, 1, 3].flatMap((editDropped) =>
+        [false, true].map((filled) => {
+            let words: ComposerWords = { provider: `Claude`, editDropped };
+            if (plain !== undefined) {
+                words = { ...words, plain };
+            }
+            return filled ? { ...words, reopens: `02:00`, followsWaiting: true, later: `at 09:00`, heldGoesToo: true } : words;
+        }),
     ),
 );
 
@@ -306,7 +304,7 @@ describe(`every snapshot of the composer`, () => {
             ),
         );
         expect(wrong).toEqual([]);
-        expect(WORDS.length).toBe(24);
+        expect(WORDS.length).toBe(12);
     });
 });
 

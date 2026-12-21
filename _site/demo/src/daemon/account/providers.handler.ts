@@ -1,4 +1,4 @@
-import { loopsOf, TRIAL_LABEL, TRIAL_PROVIDER } from "@intentic/sandbox-contract/models/agent-catalog";
+import { loopsOf } from "@intentic/sandbox-contract/models/agent-catalog";
 import { NATIVE_PROVIDERS } from "@intentic/sandbox-contract/models/provider-specs";
 import { freshEdition, noModels } from "../../mode";
 import { DEMO_CATALOGS } from "./accounts";
@@ -17,9 +17,9 @@ export const providersDoors = {
     list: () => {
         const endpoints = runnableEndpoints();
         return {
-            ...(freshEdition || noModels
-                ? { native: [], agents: [], endpoints: [...(noModels ? [] : [{ id: TRIAL_PROVIDER, label: TRIAL_LABEL, kind: `endpoint` as const }]), ...endpoints] }
-                : { native: [`claude`], agents: [], endpoints }),
+            native: freshEdition || noModels ? [] : [`claude`],
+            agents: [],
+            endpoints,
             loops: Object.fromEntries(
                 [...NATIVE_PROVIDERS, ...endpoints.map((endpoint) => endpoint.id)].map((provider) => [provider, [...loopsOf(provider)]]),
             ),

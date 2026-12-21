@@ -62,8 +62,9 @@ const options = computed(() => waysInHere(offered.value, onOsScreen()));
 const install = desktopInstaller();
 const steps = computed<readonly string[]>(() => {
     const signIn = options.value.email ? t(`auth.login.stepSignInAnyWay`) : t(`auth.login.stepSignIn`);
+    // A cloud sandbox is made by itself after the sign-in (setup/add/firstCloud.ts); what is left to do is bring a plan.
     if (hosted.value) {
-        return [signIn, t(`hostedStart.title`), t(`hostedStart.firstTask`)];
+        return [signIn, t(`hostedStart.connectPlan`), t(`hostedStart.firstTask`)];
     }
     return desktop.value
         ? [signIn, t(`auth.login.stepSandboxWaiting`)]
@@ -300,6 +301,7 @@ watch(
                         :google-offered="options.google"
                         :adding="addAsked"
                         :return-to="destination"
+                        :for-cloud="hosted"
                         @signed-in="arrive"
                     />
                 </template>

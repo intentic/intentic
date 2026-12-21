@@ -5,7 +5,7 @@ import type { Conversation } from "../session/conversation";
 import { usePaneView } from "../panel/useChat-view";
 import { focusComposer } from "../tabs/useChat-tabs";
 
-// The model list reached from somewhere other than the composer's own pill (the account gate, a spent trial, a turn a
+// The model list reached from somewhere other than the composer's own pill (the account gate, a turn a
 // model's refusal stopped partway): the shell's picker opens anchored to the press, and its answer applies to this
 // pane's conversation exactly as a pick from the composer would. The conversation keeps its history and its changes.
 //

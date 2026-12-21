@@ -1499,6 +1499,31 @@ describe(`request body limit`, () => {
     });
 });
 
+/* THE FREE TRIAL IS GONE FOR GOOD (2026-12-21). Every released daemon reads a 404 from `/trial/status` as "this platform
+ * has no trial" and stops offering it; a 401 or a 500 would read as a trial that is merely failing. So its four routes
+ * answer as any unknown route does, even on a deployment whose environment still names TRIAL_KEYS for Repair. */
+describe(`the retired free trial's routes`, () => {
+    const withOldKeys = { ...config, trial: { keys: `k1`, models: `m1` } };
+    it.each([
+        [`GET`, `/trial/status`],
+        [`POST`, `/trial/turn`],
+        [`GET`, `/trial/v1/models`],
+        [`POST`, `/trial/v1/chat/completions`],
+    ])(`%s %s answers 404 to a sandbox's connect token`, async (method, path) => {
+        const fetchFn = jest.fn();
+        stubGlobal(`fetch`, fetchFn);
+        // The token is a real sandbox's, with Google linked: a route that still served the trial would answer it.
+        const prisma = fakePrisma({ sandbox: { findUnique: jest.fn().mockResolvedValue({ ownerId: `user-1` }) }, account: { count: jest.fn().mockResolvedValue(1) } });
+        const res = await createApp(withOldKeys, prisma, logger).app.request(path, {
+            method,
+            headers: { authorization: `Bearer tok`, "x-intentic-connect": `tok`, "content-type": `application/json` },
+            ...(method === `POST` ? { body: `{"model":"m","state":"open"}` } : {}),
+        });
+        expect(res.status).toBe(404);
+        expect(fetchFn).not.toHaveBeenCalled();
+    });
+});
+
 const confirmLocalDns = (prisma: PrismaClient, body: unknown) =>
     createApp(config, prisma, logger).app.request(`/sandbox/local-dns/confirm`, {
         method: `POST`,

@@ -106,11 +106,10 @@ test("a turn that is not an endpoint's keeps the CLI's own reporting, whatever i
     expect(env).toMatchObject({ ENABLE_TOOL_SEARCH: "false", CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: "75", CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" });
 });
 
-test("only a routed credential is an endpoint's: the free trial and a signed-in Claude are not", () => {
+test("only a routed credential is an endpoint's: a signed-in Claude's is not", () => {
     const spec = { harnessProfile: "lean" as const, declaredWindow: 40_000 };
 
     expect(loopTurnOf({ spec, credential: { kind: "routed" } })).toEqual({ profile: "lean", window: 40_000, endpoint: true });
-    expect(loopTurnOf({ spec, credential: { kind: "trial" } }).endpoint).toBe(false);
     expect(loopTurnOf({ spec: {}, credential: { kind: "claude-oauth" } })).toEqual({ profile: undefined, window: undefined, endpoint: false });
 });
 

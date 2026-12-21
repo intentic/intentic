@@ -2,7 +2,6 @@ import "@intentic/testing/dom";
 import { resetSandboxScope } from "@intentic/extension-api";
 import type { PermissionMode } from "@intentic/sandbox-contract/schemas/agent";
 import { type RunnerSummary, RunnerSummarySchema } from "@intentic/sandbox-contract/protocol/doors/runner-protocol";
-import { TRIAL_PROVIDER } from "@intentic/sandbox-contract/models/agent-catalog";
 import { computed, createApp, h, nextTick, ref } from "vue";
 import * as useAgentsOriginal from "../../../../../models/fleet/useAgents";
 import * as useRunnersOriginal from "../../../../../models/sandbox/devices/useRunners";
@@ -288,16 +287,5 @@ describe(`where the chat runs`, () => {
         chat.runner.value = `r1`;
         expect(row.inRow.value.placement).toBe(true);
         expect(keys(row)).not.toContain(`placement`);
-    });
-});
-
-describe(`the pills' words`, () => {
-    it(`names the trial as no vendor's`, () => {
-        const { chat, row } = rowOf();
-        expect(row.onTrial.value).toBe(false);
-
-        chat.selection.apply({ kind: `set`, picks: { provider: TRIAL_PROVIDER } });
-
-        expect(row.onTrial.value).toBe(true);
     });
 });

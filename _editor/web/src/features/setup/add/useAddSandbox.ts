@@ -131,9 +131,23 @@ export const nameProblem = (name: string): string | undefined => {
     return clean.length > SANDBOX_NAME_MAX ? t(`setup.addSandbox.nameTooLong`, { max: SANDBOX_NAME_MAX }) : undefined;
 };
 
-/** The pick shown: the reader's while it is still on offer, else the first on offer, which is the likeliest. */
-export const pickOf = (picked: string | undefined, options: readonly AddOption[]): string | undefined =>
-    options.some((option) => option.value === picked) ? picked : options[0]?.value;
+/**
+ * The pick shown: the reader's while it is still on offer, else the first on offer, which is the likeliest. `ways` ("More
+ * ways") stand in only where nothing starts in one press, and not even then where the free machine is waiting on a Google
+ * sign-in: a reader who asked for the cloud found "A command for a server" picked for them, with Create lit under it
+ * (2026-12-21), when the press that answers what they asked for was the one beside it.
+ */
+export const pickOf = (
+    picked: string | undefined,
+    options: readonly AddOption[],
+    ways: readonly AddOption[] = [],
+    needsGoogle = false,
+): string | undefined => {
+    if ([...options, ...ways].some((option) => option.value === picked)) {
+        return picked;
+    }
+    return options[0]?.value ?? (needsGoogle ? undefined : ways[0]?.value);
+};
 
 type Started =
     | { readonly kind: `here` }
@@ -238,10 +252,8 @@ const useAddOffers = ({ host, row, hosted, setup }: Flows) => {
 // "More ways"' address, and falling back to it would draw its domain field for a moment and then swap it for the real pick.
 const useAddForm = (
     rows: Readonly<Ref<readonly { readonly name: string }[]>>,
-    options: Readonly<Ref<readonly AddOption[]>>,
-    loaded: Readonly<Ref<boolean>>,
+    offers: Pick<AddOffers, `options` | `moreOptions` | `hostedProblem` | `loaded`>,
 ) => {
-    // (The first on offer is the likeliest: a one-press way before any of "More ways", which `options` lists last.)
     const typed = ref<string | undefined>(undefined);
     const name = computed<string>({
         get: () => typed.value ?? autoSandboxName(rows.value.map((entry) => entry.name)),
@@ -251,7 +263,7 @@ const useAddForm = (
     });
     const picked = ref<string | undefined>(undefined);
     const pick = computed<string | undefined>({
-        get: () => (loaded.value ? pickOf(picked.value, options.value) : undefined),
+        get: () => (offers.loaded.value ? pickOf(picked.value, offers.options.value, offers.moreOptions.value, offers.hostedProblem.value === `google`) : undefined),
         set: (next) => {
             picked.value = next;
         },
@@ -487,11 +499,7 @@ export const useAddSandbox = (host: AddSandboxHost) => {
     // Opens the workspace once the row reports in (and, for a machine of ours, once it is ready to be used).
     useRegistryWatch({ sandbox, row, hosted, mintedFor: flows.mintedFor });
     const offers = useAddOffers(flows);
-    const form = useAddForm(
-        sandbox.sandboxes,
-        computed(() => [...offers.options.value, ...offers.moreOptions.value]),
-        offers.loaded,
-    );
+    const form = useAddForm(sandbox.sandboxes, offers);
     const starts = useAddStarts(flows, offers.onMachine);
     // The command's code, minted again once it runs out while the command is on the page, unless a run holds it.
     const renewal = useCodeRenewal({
@@ -516,6 +524,8 @@ export const useAddSandbox = (host: AddSandboxHost) => {
         ...form,
         mode,
         posture,
+        // An account's first sandbox: its form asks where it runs, and folds the answers that already have a good default.
+        first: computed(() => sandbox.sandboxes.value.every((entry) => entry.id === row.created.value?.id)),
         // The plan a machine of ours is made on: the pick, the plans offered and why one cannot be, and the press's words.
         plan,
         ...presses,

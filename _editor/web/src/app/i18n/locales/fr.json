@@ -751,7 +751,7 @@
         "buildIdeas": {
             "pageMyBusiness": "Une page pour mon activité",
             "personalProfile": "Un profil personnel",
-            "somethingPlayful": "Quelque chose de ludique"
+            "somethingPlayful": "Un petit jeu de navigateur"
         },
         "conflictResolution": {
             "rowTip": {
@@ -1392,7 +1392,8 @@
             "sendAgainIn": "Renvoyer dans {seconds} s",
             "sendAgain": "Renvoyer",
             "usedLinkElsewhere": "Vous avez utilisé le lien sur un autre appareil ? C'est là-bas qu'il vous a connecté.",
-            "sendNewCode": "Envoyer un nouveau code"
+            "sendNewCode": "Envoyer un nouveau code",
+            "cloudNeedsGoogle": "Le sandbox cloud gratuit nécessite un compte Google ou Gmail. Avec cette adresse, vous pouvez utiliser votre ordinateur ou acheter une machine."
         },
         "loginConfirm": {
             "title": "Confirmez votre connexion",
@@ -3808,7 +3809,7 @@
             "notSent": "Non envoyé",
             "raiseMemory": "Monter à {gib} GiB",
             "refused": "Refusé avant de s’exécuter",
-            "trialRefused": "L’essai gratuit n’a pas pu répondre. Votre message est conservé",
+            "trialRefused": "L'essai gratuit est terminé. Votre message est conservé",
             "noRestart": "Sans redémarrage",
             "scheduled": "Programmé",
             "sendNowSpent": "Le quota peut encore être épuisé et le refuser",
@@ -3850,10 +3851,7 @@
             "servedElsewhere": "En attente de partir sur {served}. Le compositeur est sur {pick}.",
             "moveToPick": "L'y déplacer | Les y déplacer",
             "bookedForSpentReopened": "Prévu pour la réouverture de {waited}, qui a de nouveau de la marge : Envoyer maintenant l'envoie.",
-            "servedOn": "Part sur {served}. | Partent sur {served}.",
-            "trialBusy": "Essai gratuit saturé",
-            "retriesIn": "nouvel essai dans {wait} (tentative {made} sur {max})",
-            "retriesShortly": "nouvel essai dans un instant (tentative {made} sur {max})"
+            "servedOn": "Part sur {served}. | Partent sur {served}."
         },
         "chatLandStrip": {
             "files": "{count} fichier | {count} fichiers"
@@ -4066,7 +4064,7 @@
             }
         },
         "failure": {
-            "trialSpent": "Notre utilisation gratuite est épuisée. Connectez votre propre abonnement pour continuer.",
+            "trialSpent": "L'essai gratuit est terminé. Connectez votre propre forfait pour continuer.",
             "access": "Le fournisseur a refusé ce compte : son forfait ou son organisation ne le permet pas.",
             "signedOut": "Le fournisseur n'accepte plus la connexion de ce compte.",
             "outage": "Le fournisseur n'a pas répondu.",
@@ -4237,7 +4235,6 @@
         "chatPane": {
             "acts": "Agit en tant que : {roleName}",
             "agent": "En tant qu'agent",
-            "askAnythingChatFree": "Demandez ce que vous voulez, ce chat est gratuit et ne nécessite rien de connecté.",
             "atForFilesAndSettings": "{'@'} pour les fichiers et les réglages",
             "attachFiles": "Joindre des fichiers",
             "belowReplacedSend": "lui et les {editDropped} en dessous sont remplacés à l'envoi.",
@@ -4275,8 +4272,6 @@
             "startConversationAny": "Démarrez une conversation.",
             "talkHandsFree": "Parler sans les mains",
             "thisChatUnchanged": "Ce chat reste intact",
-            "uncappedLink": "Connectez-le pour lever la limite quotidienne",
-            "uncappedQuestion": "Vous payez déjà un abonnement IA, ou un modèle tourne sur cette machine ?",
             "upForPreviousMessage": "↑ pour le message précédent",
             "viewing": "Ouvert",
             "viewingLabel": "Ouvert : {file}",
@@ -4306,8 +4301,6 @@
             "archived": "Archivé",
             "archivedDetail": "Retiré du tableau. Envoyer un message le restaure.",
             "billing": "Facturation",
-            "connectTitle": "Votre propre modèle",
-            "connectWays": "Abonnement, clé d'API, modèle local",
             "privacyFound": "Le bouclier de confidentialité n'a pas envoyé ceci à {provider} : il a trouvé des données personnelles dans ce que {provider} lit là où le bouclier ne peut pas les masquer.",
             "privacyGrantFailed": "Ce n'a pas été enregistré.",
             "privacyGranted": "{provider} lit cette conversation telle quelle : le bouclier de confidentialité ne la couvre pas ici.",
@@ -4319,24 +4312,7 @@
             "privacySafety": "Bouclier de confidentialité",
             "privacyTakeBack": "Révoquer",
             "privacyTakeBackTitle": "De nouveau protégée",
-            "resumesIfAnswers": "Reprend s'il répond",
-            "retryTrial": "Réessayer l'essai",
             "standby": "Cette copie est en veille : {host} exécute ce sandbox (depuis {since}). Aucun tour ne démarre ici ; lancez `ic sandbox claim` sur cette machine pour l’exécuter ici.",
-            "trialCount": "{remaining} étapes d'agent gratuites restantes sur {allowance} aujourd'hui",
-            "trialFreeWays": "Changer de modèle conserve le travail de ce chat",
-            "trialLastAnswer": "Dernière réponse : {model}",
-            "trialNotCounted": "Les étapes échouées ne sont pas comptées",
-            "trialResets": "Réinitialisation {when}",
-            "trialRouted": "Envoyé via intentic",
-            "trialSpent": "Les étapes d'agent gratuites du jour sont épuisées",
-            "trialStepCost": "Une petite tâche peut en utiliser 10 ou plus",
-            "trialStrained": "Forte affluence, les réponses peuvent être plus lentes",
-            "trialUnavailable": "L'essai gratuit ne répond pas en ce moment",
-            "trialFresh": "Essai gratuit : {remaining} étapes d'agent restantes aujourd'hui. Une petite tâche peut en utiliser 10 ou plus.",
-            "trialFinishing": "Étapes gratuites épuisées, fin de cette tâche",
-            "trialGraceLeft": "Jusqu'à {count} étape de plus pour terminer | Jusqu'à {count} étapes de plus pour terminer",
-            "trialFreshGrace": "Essai gratuit : {remaining} étapes d'agent restantes aujourd'hui. Une petite tâche peut en utiliser 10 ou plus, et une tâche commencée peut les dépasser pour se terminer.",
-            "trialReviewChanges": "Voir les changements ({count} fichier) | Voir les changements ({count} fichiers)",
             "continueOtherModel": "Continuer avec un autre modèle",
             "continueOn": "Continuer sur {where}",
             "sendAgainOn": "Renvoyer sur {where}",
@@ -4801,8 +4777,6 @@
             "older": "plus ancien",
             "olderNote": "Ce chat utilise {model}, une ancienne version. Choisissez {newer} dans la liste pour en changer.",
             "olderTitle": "{newer} est plus récent",
-            "trialNote": "Changez de modèle ou connectez le vôtre.",
-            "trialServed": "Dernière réponse : {model}.",
             "noModel": "Aucun modèle",
             "lockedAria": "{model}, non connecté",
             "notSharedAria": "{model}, non partagé avec vous"
@@ -4886,9 +4860,7 @@
             "sameChat": "Même chat",
             "spentAt": "quota de retour à {when}",
             "spentIn": "quota de retour dans {when}",
-            "stopsAttempt": "Arrête cette tentative",
-            "trialBusy": "L'essai gratuit est saturé en ce moment et risque de refuser à nouveau votre message. Un modèle à vous évite l'attente.",
-            "trialBusyUntil": "L'essai gratuit est saturé en ce moment et pourra répondre à nouveau {when}. Un modèle à vous évite l'attente."
+            "stopsAttempt": "Arrête cette tentative"
         },
         "limitReset": {
             "alreadyUsed": "La réinitialisation de cette semaine a déjà été utilisée.",
@@ -5355,10 +5327,7 @@
             "connectPitch": "Connectez votre {requirement} pour exécuter {runs}.",
             "freeBadge": "Gratuit · {requirement}",
             "needsBadge": "Nécessite {requirement}",
-            "runsUnderClaudeCode": "{runs} sous Claude Code",
-            "trialLeft": "Essai gratuit · {remaining} étapes restantes aujourd'hui",
-            "trialUsedUp": "Essai gratuit · épuisé pour aujourd'hui",
-            "trialBusy": "Essai gratuit · saturé en ce moment"
+            "runsUnderClaudeCode": "{runs} sous Claude Code"
         },
         "cardReplies": {
             "answersNotSubmitted": "Impossible d'envoyer vos réponses : le tour est peut-être terminé.",
@@ -6055,8 +6024,8 @@
                 }
             },
             "sandboxWay": {
-                "lead": "Pas d'abonnement ?",
-                "press": "Essayer gratuitement dans un sandbox"
+                "lead": "Rien à installer ici ?",
+                "press": "Utiliser un sandbox"
             },
             "mode": {
                 "ask": "Demander d'abord",
@@ -6111,6 +6080,15 @@
             "failedBare": "Aucune carte créée : rien ne peut être débité.",
             "ownerOnly": "Seul le propriétaire de cette sandbox peut approuver un achat par carte : le compte qui paie est le sien.",
             "skip": "Ne pas acheter"
+        },
+        "firstPlans": {
+            "title": "Quel forfait d'IA avez-vous ?",
+            "line": "Vos agents utilisent le forfait que vous avez déjà.",
+            "other": "Un autre forfait, une clé API ou un modèle local"
+        },
+        "firstTasks": {
+            "title": "Donnez une tâche à votre premier agent",
+            "bringProject": "Ou apportez votre propre projet"
         }
     },
     "common": {
@@ -6366,8 +6344,6 @@
             "signInAgain": "{account} : reconnectez-vous",
             "signingInTo": "connexion à {provider}",
             "someWaiting": "{count} sur {total} en pause pour le moment",
-            "trialLeft": "{count} étape d'agent gratuite restante aujourd'hui | {count} étapes d'agent gratuites restantes aujourd'hui",
-            "trialSpent": "Les étapes d'agent gratuites du jour sont épuisées",
             "verify": "{account} : effectuez la vérification sur la page du fournisseur"
         },
         "providerGrid": {
@@ -7925,7 +7901,6 @@
             "takeBackAll": "Tout révoquer",
             "title": "Bouclier de confidentialité",
             "tokensGiven": "Valeurs remplacées par un token",
-            "trialNote": "Chaque requête continue vers Intentic et le fournisseur du modèle : les données personnelles quittent donc cette machine.",
             "trustProvider": "Faire confiance à {label}",
             "trusted": "de confiance",
             "trustedProviders": "Fournisseurs de confiance",
@@ -14719,7 +14694,7 @@
             "emailCodeDetail": "intentic envoie un code à {email} à chaque connexion.",
             "google": "Google",
             "googleLinked": "Lié : vous pouvez aussi vous connecter avec Google.",
-            "googleNotLinked": "Non lié. Une machine hébergée gratuite et l'essai nécessitent une connexion Google sur votre compte.",
+            "googleNotLinked": "Non lié. Un sandbox cloud gratuit nécessite une connexion Google ou Gmail.",
             "linkGoogle": "Lier un compte Google"
         },
         "settingsTokens": {
@@ -15294,7 +15269,7 @@
             "webOriginMustName": "Le {variable} du daemon doit aussi nommer {origin}. Sinon votre navigateur bloque l'appel avant qu'il ne parte.",
             "wellConnectTo": "Nous nous connecterons à",
             "wellNoticeMomentSandbox": "Nous le verrons dès l'instant où votre sandbox démarre.",
-            "needsGoogleDetail": "Votre compte se connecte avec un code par e-mail. Une machine gratuite nécessite d'abord d'y lier une connexion Google ; une machine achetée, ou votre propre ordinateur, ne demande rien de plus.",
+            "needsGoogleDetail": "Le sandbox cloud gratuit nécessite un compte Google lié au vôtre. Une machine achetée, ou votre propre ordinateur, non.",
             "linkGoogle": "Lier votre compte Google",
             "buyMachine": "Acheter une machine",
             "runOnThisComputer": "L'exécuter sur votre propre ordinateur"
@@ -15460,7 +15435,8 @@
                 "findsZone": "trouver votre domaine",
                 "namesAddress": "faire pointer l'adresse vers le tunnel",
                 "opensTunnel": "ouvrir le tunnel"
-            }
+            },
+            "moreAnswers": "Nom et façon de travailler des agents"
         }
     },
     "shared": {
@@ -17281,8 +17257,8 @@
                 "line": "Donnez-lui une tâche. Il travaille sur sa propre copie pendant que vous continuez."
             },
             "models": {
-                "title": "Connectez vos propres modèles",
-                "line": "Connectez-vous avec un abonnement ou une clé que vous avez déjà. Les nouveaux agents l'utiliseront dès lors."
+                "title": "Connectez votre forfait d'IA",
+                "line": "Connectez-vous avec un forfait que vous avez déjà ou ajoutez une clé. Les agents l'utilisent."
             },
             "land": {
                 "title": "Relisez et intégrez son travail",
@@ -17290,14 +17266,12 @@
             }
         },
         "skip": {
-            "work": "Partir de zéro",
-            "later": "Plus tard"
+            "work": "Partir de zéro"
         },
         "hints": {
             "openWorkspace": "Ouvrir l'espace de travail",
             "openBoard": "Ouvrir le tableau",
             "openModels": "Ouvrir les modèles",
-            "writeTask": "Écrire une tâche",
             "workRail": {
                 "title": "Apportez votre travail",
                 "line": "Clonez un dépôt ou déposez un dossier dans l'espace de travail. Les agents travaillent sur ce qui s'y trouve."
@@ -17306,14 +17280,8 @@
                 "title": "Apportez votre code ici",
                 "line": "Clonez, importez ou glissez des fichiers n'importe où sur cette page. Rien à apporter encore ? Partez de zéro et laissez un agent le construire."
             },
-            "agentBoard": {
-                "title": "Lancez votre premier agent",
-                "lineTrial": "Choisissez une suggestion ou écrivez votre propre tâche. Il tourne sur l'essai gratuit, donc rien à connecter pour l'instant.",
-                "line": "Choisissez une suggestion ou écrivez votre propre tâche, puis envoyez-la."
-            },
             "agentComposer": {
                 "title": "Demandez quelque chose à un agent",
-                "lineTrial": "Tapez une tâche et envoyez-la. Elle tourne sur l'essai gratuit, et vous relisez ce qu'il a fait avant que quoi que ce soit n'arrive.",
                 "line": "Tapez une tâche et envoyez-la. Vous relisez ce qu'il a fait avant que quoi que ce soit n'arrive."
             },
             "agentRail": {
@@ -17325,12 +17293,12 @@
                 "line": "Chaque agent y a sa carte : ce qu'il fait, ce dont il a besoin de vous, et son travail une fois fini. Lancez-en d'autres côte à côte."
             },
             "modelsRail": {
-                "title": "Connectez vos propres modèles",
+                "title": "Connectez votre forfait d'IA",
                 "line": "Connectez-vous avec l'abonnement Claude, ChatGPT ou Gemini que vous payez déjà, ou ajoutez une clé. Les modèles, l'environnement et les secrets de ce sandbox sont tous ici."
             },
             "modelsHere": {
                 "title": "Utilisez ce que vous payez déjà",
-                "line": "Connectez-vous à un fournisseur ou ajoutez une clé. Les nouveaux agents l'utiliseront, et l'essai gratuit reste pour quand rien d'autre ne peut tourner."
+                "line": "Connectez-vous à un fournisseur ou ajoutez une clé. Les nouveaux agents l'utilisent."
             },
             "landCard": {
                 "title": "Relisez et intégrez",
@@ -17348,7 +17316,7 @@
             "hide": "Masquer les premiers pas",
             "show": "Afficher les premiers pas",
             "finishedTitle": "Tout est prêt",
-            "finishedLine": "Voilà toute la boucle : apporter du travail, le confier aux agents, relire, intégrer. Lancez-en autant que vous voulez côte à côte.",
+            "finishedLine": "Voilà toute la boucle : confier du travail aux agents, relire, intégrer. Lancez-en autant que vous voulez côte à côte.",
             "finishedWhere": "La modification intégrée est maintenant dans vos fichiers, mais pas encore validée. Validez-la dans Modifications pour garder une version, et connectez un dépôt distant pour la sauvegarder.",
             "openChanges": "Ouvrir Modifications",
             "done": "Terminé"
@@ -17488,10 +17456,10 @@
         }
     },
     "hostedStart": {
-        "title": "Démarrer un sandbox cloud",
         "loginTitle": "Démarrer dans le cloud",
         "loginDetail": "Connectez-vous pour continuer la configuration de votre sandbox cloud.",
-        "firstTask": "Lancer votre première tâche"
+        "firstTask": "Lancer votre première tâche",
+        "connectPlan": "Connecter votre forfait d'IA"
     },
     "inbox": {
         "title": "Boîte de réception",

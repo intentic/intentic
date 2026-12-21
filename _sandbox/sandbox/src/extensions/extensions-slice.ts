@@ -23,8 +23,7 @@ export interface ExtensionsDeps {
     readonly workspaceRoot: string;
     // The AI-provider credential root, beside which the settings vault sits.
     readonly authRoot: string;
-    // The extensions as the backend host serves them: over the capability store turns read, trial endpoint and vaulted
-    // credentials included.
+    // The extensions as the backend host serves them: over the capability store turns read, vaulted credentials included.
     readonly served: ExtensionHost;
     // The same over the raw manifest, for reading which settings are declared secret, which never needs a credential.
     readonly declared: ExtensionHost;

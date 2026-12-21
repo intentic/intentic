@@ -24,7 +24,6 @@ export const AdminOverviewSchema = z.object({
     hostedMachines: z.number(),
     // Which optional lanes this deployment runs, as a config sanity card; booleans only, never the secrets.
     lanes: z.object({
-        trial: z.boolean(),
         hostedPlan: z.boolean(),
         hosted: z.boolean(),
         wallet: z.boolean(),
@@ -109,7 +108,7 @@ export const AdminAttentionSchema = z.object({
 });
 export type AdminAttention = z.infer<typeof AdminAttentionSchema>;
 
-// The bills before the invoice: the two places real money is spent on users' behalf.
+// The bills before the invoice: hosted machines and their warm pool, where real money is spent on users' behalf.
 // Config knobs ride along, so every figure renders against the promise it's spent under.
 export const AdminCostsSchema = z.object({
     hosted: z.object({
@@ -147,16 +146,6 @@ export const AdminCostsSchema = z.object({
         ),
         poolSize: z.number(),
         image: z.string(),
-    }),
-    trial: z.object({
-        enabled: z.boolean(),
-        dailyMessages: z.number(),
-        messagesToday: z.number(),
-        usersToday: z.number(),
-        messages7d: z.number(),
-        users7d: z.number(),
-        // Which real model served each account's latest trial message over 7 days, stated as accounts, not messages.
-        models: z.array(z.object({ model: z.string(), accounts: z.number() })),
     }),
 });
 export type AdminCosts = z.infer<typeof AdminCostsSchema>;
@@ -204,7 +193,6 @@ export const AdminUserDetailSchema = z.object({
     // Auth providers on the account ("google", …), and "email" for one that signs in with a mailed code.
     providers: z.array(z.string()),
     plan: z.object({ status: z.string(), currentPeriodEnd: z.iso.datetime() }).nullable(),
-    trialDays: z.array(z.object({ day: z.string(), messages: z.number(), lastModel: z.string().nullable() })),
     hostedMonthMinutes: z.number(),
     // The hosted lane's standing (hosted-standing.ts): null in good standing.
     hostedSuspended: z.object({ at: z.iso.datetime(), reason: z.string() }).nullable(),
@@ -265,7 +253,6 @@ export const AdminTrendsSchema = z.object({
         z.object({
             day: z.string(),
             newUsers: z.number(),
-            trialMessages: z.number(),
             totalUsers: z.number(),
             connectedUsers: z.number(),
             activeSandboxes24h: z.number(),

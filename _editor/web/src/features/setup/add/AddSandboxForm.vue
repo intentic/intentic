@@ -4,7 +4,10 @@
      takes the press its own way. "More ways" folds the two that are not one press (a command to run on a server, an
      address a sandbox already answers on) under the picks, in the same form: there is no other page to go to for them.
      SCANNED, NOT READ (2026-12-09, the owner: "too much text instead of icons/visuals"): no lead sentence under the
-     title, each answer a face or a mark, a tag where one sets it apart, and a line of a few words. -->
+     title, each answer a face or a mark, a tag where one sets it apart, and a line of a few words.
+     AN ACCOUNT'S FIRST SANDBOX IS ASKED ONE THING (2026-12-21): where it runs. Its name, who handles the code and how
+     careful agents are each have a default a newcomer has no reason to change and settings that change it later, so they
+     fold under one line, one press away. From the second on they are asked, since by then they mean something. -->
 <script setup lang="ts">
 import { Notice, ui } from "@intentic/ui";
 import { SANDBOX_NAME_MAX } from "@intentic/constants";
@@ -28,7 +31,10 @@ const { add } = defineProps<{ add: AddSandboxHere[`add`] }>();
 const emit = defineEmits<{ submit: [] }>();
 
 const t = useT();
-const { name, problem, pick, options, moreOptions, hostedProblem, hostedHeldBy, loaded, busy, error, attach, mode, posture, plan } = add;
+const { name, problem, pick, options, moreOptions, hostedProblem, hostedHeldBy, loaded, busy, error, attach, mode, posture, plan, first } = add;
+// Unfolded for good once asked for, or where the name needs fixing before anything can be made.
+const answersAsked = ref(false);
+const answersShown = computed(() => !first.value || answersAsked.value || problem.value !== undefined);
 // The plan a machine of ours is made on, asked once the cloud is the pick and the platform sells one (useAddPlan.ts).
 const planShown = computed(() => pick.value === HOSTED && plan.sold.value);
 const planId = useId();
@@ -36,7 +42,7 @@ const nothingOffered = computed(() => loaded.value && options.value.length === 0
 const morePicked = computed(() => moreOptions.value.some((option) => option.value === pick.value));
 // Open by itself where nothing starts in one press, or where one of its ways is already the pick.
 const moreAsked = ref(false);
-const moreShown = computed(() => moreAsked.value || morePicked.value || nothingOffered.value);
+const moreShown = computed(() => moreAsked.value || morePicked.value || (nothingOffered.value && hostedProblem.value !== `google`));
 // The machine of ours the reader cannot have right now, and why; a Google sign-in is a way on, said with its presses.
 const hereOffered = computed(() => options.value.some((option) => option.value === HERE));
 const chooseHere = async (): Promise<void> => {
@@ -71,11 +77,11 @@ const notice = computed(() => (pick.value === ATTACH ? attach.notice.value : err
 
 <template>
     <form class="flex flex-col gap-4" data-add-sandbox @submit.prevent="emit(`submit`)">
-        <label class="ui-field">
+        <label v-if="answersShown" class="ui-field">
             <span class="ui-field-label">{{ t(`shared.name`) }}</span>
             <input
                 v-model="name"
-                autofocus
+                :autofocus="!first"
                 :maxlength="SANDBOX_NAME_MAX"
                 :class="[ui.input(), problem ? `ui-field-error-box` : ``]"
                 data-add-sandbox-name
@@ -89,7 +95,7 @@ const notice = computed(() => (pick.value === ATTACH ? attach.notice.value : err
 
         <!-- WHO HANDLES THE CODE: how the sandbox runs, asked of the one making it (ModeChoice.vue), never of an address
              that already answers, which runs as it already does. -->
-        <div v-if="pick !== ATTACH" class="flex flex-col gap-1.5" data-add-sandbox-mode>
+        <div v-if="answersShown && pick !== ATTACH" class="flex flex-col gap-1.5" data-add-sandbox-mode>
             <span :id="modeId" class="ui-field-label">{{ t(`sandbox.mode.question`) }}</span>
             <fieldset :disabled="busy" class="min-w-0">
                 <ModeChoice v-model="mode" :labelled-by="modeId" />
@@ -99,7 +105,7 @@ const notice = computed(() => (pick.value === ATTACH ? attach.notice.value : err
         <!-- HOW CAREFUL: the guardrails' posture (PostureChoice.vue), the sandbox's second answer, asked beside the first so
              one press makes a sandbox that already runs the way its maker means. Comfort is picked, and tagged as the
              recommended answer. Not asked of an address that already answers, which keeps its own. -->
-        <div v-if="pick !== ATTACH" class="flex flex-col gap-1.5" data-add-sandbox-posture>
+        <div v-if="answersShown && pick !== ATTACH" class="flex flex-col gap-1.5" data-add-sandbox-posture>
             <span :id="postureId" class="ui-field-label">{{ t(`sandbox.guardrails.posture.question`) }}</span>
             <fieldset :disabled="busy" class="min-w-0">
                 <PostureChoice v-model="posture" :labelled-by="postureId" />
@@ -115,7 +121,9 @@ const notice = computed(() => (pick.value === ATTACH ? attach.notice.value : err
                 {{ t(`setup.addSandbox.lookingForMachines`) }}
             </p>
             <template v-else>
-                <p v-if="nothingOffered" class="text-xs text-muted">{{ t(`setup.addSandbox.noneConnected`) }}</p>
+                <!-- The free machine needs a Google sign-in on this account: the ways on, first, in place of its pick. -->
+                <SetupNeedsGoogle v-if="hostedProblem === `google`" class="pb-2" :choose-mine="hereOffered ? chooseHere : undefined" />
+                <p v-else-if="nothingOffered" class="text-xs text-muted">{{ t(`setup.addSandbox.noneConnected`) }}</p>
                 <fieldset :disabled="busy" class="min-w-0">
                     <AddSandboxWays v-model="pick" :options="options" :more="moreShown ? moreOptions : undefined" :labelled-by="runsOnId">
                         <template #fold>
@@ -131,9 +139,7 @@ const notice = computed(() => (pick.value === ATTACH ? attach.notice.value : err
                         </template>
                     </AddSandboxWays>
                 </fieldset>
-                <!-- The free machine needs a Google sign-in on this account: the ways on, in place of its pick. -->
-                <SetupNeedsGoogle v-if="hostedProblem === `google`" :choose-mine="hereOffered ? chooseHere : undefined" />
-                <p v-else-if="hostedProblem !== undefined" class="text-xs text-muted" data-add-sandbox-hosted-problem>
+                <p v-if="hostedProblem !== undefined && hostedProblem !== `google`" class="text-xs text-muted" data-add-sandbox-hosted-problem>
                     {{ hostedProblemLine }}
                     <RouterLink
                         v-if="hostedHeldBy !== undefined"
@@ -159,6 +165,17 @@ const notice = computed(() => (pick.value === ATTACH ? attach.notice.value : err
         </div>
 
         <AddSandboxAttach v-if="pick === ATTACH" :attach="attach" @submit="emit(`submit`)" />
+
+        <button
+            v-if="!answersShown"
+            type="button"
+            class="ui-row-select -ml-2.5 flex items-center gap-1.5 self-start rounded-lg px-2.5 py-1.5 text-xs text-muted hover:text-content"
+            data-add-sandbox-answers
+            @click="answersAsked = true"
+        >
+            {{ t(`setup.addSandbox.moreAnswers`) }}
+            <Icon name="chevron-down" class="text-2xs" />
+        </button>
 
         <Notice v-if="notice" :of="notice" />
         <button type="submit" class="hidden" tabindex="-1" aria-hidden="true"></button>

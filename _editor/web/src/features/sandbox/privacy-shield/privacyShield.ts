@@ -1,5 +1,5 @@
 import { PROVIDER_BRAND_PATHS, type ProviderBrand } from "@intentic/constants";
-import { isEndpointProvider, isTrialProvider } from "@intentic/sandbox-contract/models/agent-catalog";
+import { isEndpointProvider } from "@intentic/sandbox-contract/models/agent-catalog";
 import {
     allowKey,
     PERSONAL_DATA_CLASSES,
@@ -351,9 +351,9 @@ export const excerptParts = (excerpt: string, own: string): ExcerptPart[] => {
     return parts;
 };
 
-// What stands for a provider: its vendor's mark where it has one, else what it is (a model running here, the free
-// trial, a server the owner pointed at, an agent nothing here knows the vendor of).
-export type ProviderMark = { readonly brand: ProviderBrand } | { readonly glyph: `cpu` | `gift` | `server` | `sparkles` };
+// What stands for a provider: its vendor's mark where it has one, else what it is (a model running here, a
+// server the owner pointed at, an agent nothing here knows the vendor of).
+export type ProviderMark = { readonly brand: ProviderBrand } | { readonly glyph: `cpu` | `server` | `sparkles` };
 
 const isBrand = (id: string): id is ProviderBrand => Object.hasOwn(PROVIDER_BRAND_PATHS, id);
 
@@ -363,9 +363,6 @@ export const providerMark = (id: string, local: boolean): ProviderMark => {
     }
     if (local) {
         return { glyph: `cpu` };
-    }
-    if (isTrialProvider(id)) {
-        return { glyph: `gift` };
     }
     return { glyph: isEndpointProvider(id) ? `server` : `sparkles` };
 };

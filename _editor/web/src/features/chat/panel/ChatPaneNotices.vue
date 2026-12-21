@@ -10,14 +10,13 @@ import { useSandboxVersion } from "../../../models/sandbox/useSandboxVersion";
 import { standbyNotice } from "./standby/standbyNotice";
 import ChatAccountPanel from "../accounts/ChatAccountPanel.vue";
 import ChatPrivacyStrip from "./privacy/ChatPrivacyStrip.vue";
-import ChatTrialStrip from "./ChatTrialStrip.vue";
 import ComputerHarnessStrip from "../models/computer/ComputerHarnessStrip.vue";
 import { computerAgents } from "../../../client/sandbox/useDaemonRoutes";
 import { useT } from "@intentic/ui/i18n";
 import { here, page } from "../../../lib/routes/links";
 import { modelsPath } from "../../../lib/routes/modelsPath";
 
-// Whether this chat can send, above the composer and its dock: the account gate, the privacy shield, the trial, the
+// Whether this chat can send, above the composer and its dock: the account gate, the privacy shield, the
 // hosted hours, an expired credential, each with its one answering press. What to do with what the chat did (its land,
 // its commit, a request to read it) is the dock's (ChatPaneLines). The composer's own state stays with the composer; reads this pane's conversation via the injected view,
 // never the focused one.
@@ -61,8 +60,6 @@ const activeAccountReauth = computed(() => {
                 <Button :as="RouterLink" :to="here(page.account(`billing`))" size="small" thumb tier="quiet">{{ t(`chat.chatPaneNotices.billing`) }}</Button>
             </template>
         </Notice>
-        <!-- The trial's standing: what is left of the day's allowance, and the way off it. -->
-        <ChatTrialStrip />
         <!-- Proactive re-auth: the credential exists but can no longer refresh, surfaced here (before an opaque mid-turn failure) with a jump to reconnect. -->
         <RouterLink
             v-if="activeAccountReauth"

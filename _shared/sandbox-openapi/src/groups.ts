@@ -419,9 +419,9 @@ export const SPEC_GROUPS: readonly SpecGroup[] = [
         name: "endpoints",
         shelf: "models",
         label: "Endpoints",
-        summary: "A model server you configured, and the free trial's allowance",
+        summary: "A model server you configured",
         description:
-            "Every built-in provider's catalogue is one fixed route, because there is one of each. Endpoints are user-created and unbounded, so the id rides in the address and the answer is whatever the configured server says about itself. The trial belongs here because the trial is an endpoint — the one the daemon provisions rather than you.",
+            "Every built-in provider's catalogue is one fixed route, because there is one of each. Endpoints are user-created and unbounded, so the id rides in the address and the answer is whatever the configured server says about itself.",
     },
     {
         name: "providers",

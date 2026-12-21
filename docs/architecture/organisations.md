@@ -113,7 +113,7 @@ Central role cards and kits remain a later phase. They would carry the organisat
 
 - The spend ledger ([`providers/usage.ts`](../../_shared/sandbox-contract/src/schemas/providers/usage.ts)) gains the member email and department on each turn. The daemon already knows who started a turn.
 - A bound daemon reports daily per-member totals over the connect token. The organisation console shows them by member, department and sandbox.
-- Budgets per member and per department, delivered in the policy and enforced at turn admission, the same place the trial allowance is checked. A turn over budget is refused before it starts, with a message naming the budget. `maxSpendUsd` on loops stays as it is.
+- Budgets per member and per department, delivered in the policy and enforced at turn admission. A turn over budget is refused before it starts, with a message naming the budget. `maxSpendUsd` on loops stays as it is.
 
 ### Phase 6: update control
 

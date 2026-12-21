@@ -113,7 +113,7 @@ const priceRows: FactRow[] = [
         id: "metering",
         fact: "Token metering",
         short: "None: agents run on your own AI plans or API keys.",
-        answer: "None. Agents run on your own AI plans or API keys; intentic never meters tokens or adds a markup. The optional free trial, for trying it with nothing connected, has a daily step limit and passes through intentic's servers.",
+        answer: "None. Agents run on your own AI plans or API keys; intentic never meters tokens or adds a markup. With no plan, a Google or Devin account connects at no charge.",
     },
 ];
 

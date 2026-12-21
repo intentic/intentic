@@ -19,7 +19,7 @@ import {
     setCapacitySnapshot,
     translatorAccounts,
 } from "../../providers/providerAccounts";
-import { endpointProviders, trialStatus } from "../../providers/providerCatalog";
+import { endpointProviders } from "../../providers/providerCatalog";
 import { rememberedProviderFor, turnDefaults } from "../run/turnDefaults";
 import { accessKnown, firstReadyProvider, hasSignIn, providerReadyOn } from "../../providers/access";
 import { myAiAccounts } from "../../providers/aiReach";
@@ -108,7 +108,7 @@ export const claudeConnected = computed(() => hasAccount(`claude`));
 // can send, and again when the person's own AI accounts land (aiReach.ts): a chat born on one they may not spend moves
 // onto one they may before anything is typed into it. Those are read only once the picture is known, which is when this
 // acts at all, so importing this module asks nothing of the daemon by itself.
-watch([providerAccounts, translatorAccounts, accessKnown, endpointProviders, trialStatus, () => (accessKnown.value ? myAiAccounts() : undefined)], () => {
+watch([providerAccounts, translatorAccounts, accessKnown, endpointProviders, () => (accessKnown.value ? myAiAccounts() : undefined)], () => {
     if (!accessKnown.value) {
         return;
     }
@@ -232,7 +232,7 @@ const readConnections = async (force: boolean): Promise<void> => {
     if (reads.some((read) => read.status === `fulfilled`) && current()) {
         accountsLoaded.value = true;
     }
-    // Endpoint catalogs and the trial allowance are `endpointsLoaded`'s to wait on, not this gate's.
+    // Endpoint catalogs are `endpointsLoaded`'s to wait on, not this gate's.
     await Promise.all([runnable.settled, limits]);
 };
 

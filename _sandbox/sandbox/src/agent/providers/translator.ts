@@ -139,8 +139,6 @@ export const startTranslator = (services: Services): void => {
         spawn: async (binary) => {
             await mkdir(authDir, { recursive: true });
             await mkdir(dirname(configPath), { recursive: true });
-            // Waits for the platform tunnel to settle, so the rendered address is deterministic.
-            await services.platformTunnel.ready;
             // Resolved before spawn so the proxy serves these at once; a down server keeps its persisted entry.
             const compat = compatYaml(
                 await endpointCompatEntries(services).catch((error: unknown) => {

@@ -2,7 +2,6 @@ import type { AdminOverview } from "@intentic/api-contract";
 import { hostedTier } from "@intentic/constants";
 import type { PrismaClient } from "@intentic/prisma";
 import type { Config } from "../config.js";
-import { trialEnabled } from "../trial/trial-pool.js";
 import { walletEnabled } from "../wallet/wallet-custody.js";
 import { hostedEnabled } from "../sandbox/hosted/hosted.js";
 import { hostedPlanEnabled } from "../sandbox/hosted/plan/hosted-plan.js";
@@ -48,7 +47,6 @@ export const adminOverview = async (prisma: PrismaClient, config: Config, now: (
         },
         hostedMachines,
         lanes: {
-            trial: trialEnabled(config),
             hostedPlan: hostedPlanEnabled(config),
             hosted: hostedEnabled(config),
             wallet: walletEnabled(config),

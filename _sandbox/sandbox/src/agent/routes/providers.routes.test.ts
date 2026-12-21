@@ -1,7 +1,6 @@
 import { type Capability, CapabilitySchema } from "@intentic/sandbox-contract/schemas/capabilities";
 import { NATIVE_PROVIDERS, type NativeProvider } from "@intentic/sandbox-contract/models/provider-specs";
 import { providersContract } from "@intentic/sandbox-contract/contracts/providers.contract";
-import { TRIAL_ENDPOINT_ID, TRIAL_LABEL } from "@intentic/sandbox-contract/models/agent-catalog";
 import type { ProvidersRoutesDeps } from "./providers.routes.js";
 import { routesClient } from "../../harness/route-client.testing.js";
 import { memoryCapabilitiesStore } from "../../capabilities/capabilities-slice.testing.js";
@@ -51,19 +50,13 @@ test("names the ACP agents and endpoints, and nothing else the box connects to",
     });
 });
 
-test("the trial is the one endpoint the user did not name, so it carries the shared label", async () => {
-    const providers = client([{ id: TRIAL_ENDPOINT_ID, kind: "endpoint", config: { baseUrl: "https://trial.intentic.dev/v1", protocol: "openai" } }]);
-    expect((await providers.list()).endpoints).toEqual([{ id: `endpoint/${TRIAL_ENDPOINT_ID}`, label: TRIAL_LABEL, kind: "endpoint" }]);
-});
-
 // A key is an endpoint at its vendor's own address, and the picker files it under the sign-in it is the alternative to.
-// A gateway serving the same models, the trial reading a vendor's surface, and a local model are nobody's key.
+// A gateway serving the same models and a local model are nobody's key.
 test("names the sign-in a vendor's API key stands beside, and only for a vendor's own address", async () => {
     const { endpoints } = await client([
         { id: "anthropic", kind: "endpoint", config: { baseUrl: "https://api.anthropic.com/", protocol: "anthropic", apiKey: "sk-ant-api03-abcdefghijklmnopqrstuvwxyz" } },
         { id: "openai", kind: "endpoint", config: { baseUrl: "https://api.openai.com/v1", protocol: "openai", apiKey: "sk-proj-abcdefghijklmnopqrstuvwxyz" } },
         { id: "openrouter", kind: "endpoint", config: { baseUrl: "https://openrouter.ai/api/v1", protocol: "openai", apiKey: "sk-or-v1-abcdefghijklmnopqrstuvwxyz" } },
-        { id: TRIAL_ENDPOINT_ID, kind: "endpoint", config: { baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai", protocol: "openai" } },
         { id: "qwen-local", kind: "localmodel", config: { model: "Qwen/Qwen3-8B", context: "65536" } },
     ]).list();
 
@@ -71,7 +64,6 @@ test("names the sign-in a vendor's API key stands beside, and only for a vendor'
         { id: "endpoint/anthropic", label: "anthropic", kind: "endpoint", beside: "claude" },
         { id: "endpoint/openai", label: "openai", kind: "endpoint", beside: "codex" },
         { id: "endpoint/openrouter", label: "openrouter", kind: "endpoint" },
-        { id: `endpoint/${TRIAL_ENDPOINT_ID}`, label: TRIAL_LABEL, kind: "endpoint" },
         { id: "endpoint/qwen-local", label: "qwen-local", kind: "localmodel" },
     ]);
     // Where it runs, never what holds it.

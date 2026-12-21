@@ -4,7 +4,7 @@ A Playwright tier that stands up the whole platform from the branch's own images
 
 ```mermaid
 flowchart LR
-    setup["global setup"] --> world["loopback world<br/>postgres · stand-in model<br/>api · SPA over TLS"]
+    setup["global setup"] --> world["loopback world<br/>postgres<br/>api · SPA over TLS"]
     journey(["onboarding journey"]) --> wizard["Home's new sandbox dialog<br/>in Chromium"]
     wizard --> compose["compose lane<br/>the rendered compose file"]
     wizard --> ic["ic lane<br/>ic sandbox connect"]

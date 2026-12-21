@@ -106,11 +106,10 @@ it(`mentions accounts resting beside ones that serve, since turns may land on an
     expect(claude).toMatchObject({ standing: `ready`, line: `1 of 2 resting for now` });
 });
 
-it(`points a model on this machine and an endpoint at the cards that manage them, and counts the trial down`, () => {
+it(`points a model on this machine and an endpoint at the cards that manage them`, () => {
     activeSandboxId.value = `a1b2c3d4e5f6`;
     const sources = modelSources(
         [
-            { kind: `trial`, provider: `trial`, label: `Free trial`, remaining: 0 },
             { kind: `endpoint`, provider: `endpoint:openrouter`, label: `OpenRouter` },
             { kind: `local`, provider: `endpoint:qwen`, label: `Qwen3 30B` },
         ],
@@ -120,7 +119,5 @@ it(`points a model on this machine and an endpoint at the cards that manage them
     expect(sources.map((source) => [source.label, source.summary, source.manage])).toEqual([
         [`Qwen3 30B`, `Runs on this machine`, insidePath(`a1b2c3d4e5f6`, page.capabilities(`localmodel`))],
         [`OpenRouter`, `Your own server`, insidePath(`a1b2c3d4e5f6`, page.capabilities(`endpoint`))],
-        [`Free trial`, `0 free agent steps left today`, undefined],
     ]);
-    expect(sources[2]).toMatchObject({ standing: `waiting`, line: `Today's free agent steps are used up` });
 });

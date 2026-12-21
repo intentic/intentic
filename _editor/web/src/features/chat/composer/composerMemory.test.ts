@@ -1,6 +1,5 @@
 import { ref } from "vue";
 import { freshImport } from "@intentic/testing/bun";
-import { TrialStatusSchema } from "@intentic/sandbox-contract/contracts/endpoints.contract";
 import { SandboxHttpError } from "../../../client/sandbox/sandboxHttpError";
 import type { ProcedureInput, ProcedureOutput } from "../../../client/sandbox/sandboxRpc";
 import { fakeSandboxRpc } from "../../../testing/sandboxRpcFake";
@@ -29,7 +28,6 @@ jest.doMock("../../../client/sandbox/sandboxRpc", () => ({
         usage: { refreshPlanLimits: async () => ({ ok: true, held: [] }) },
         agent: { refusals: async () => ({ refusals: {} }), commands: async () => ({ commands: [] }) },
         providers: { list: async () => ({ native: [], agents: [], endpoints: [] }), models: providerModels },
-        endpoints: { trial: async () => TrialStatusSchema.parse({ available: false, allowance: 0, used: 0, remaining: 0, health: `unknown` }) },
     }),
 }));
 jest.doMock("../../../app/analytics", () => ({ track: jest.fn(), replaySessionId: () => undefined, noteTurnCompleted: jest.fn() }));

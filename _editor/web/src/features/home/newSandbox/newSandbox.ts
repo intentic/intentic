@@ -95,6 +95,8 @@ export interface NewSandboxRun {
     readonly opening: Readonly<Ref<boolean>>;
     /** A setup left unfinished is what this run finishes, rather than a sandbox it makes: there is no form to go back to. */
     readonly resumed: Readonly<Ref<boolean>>;
+    /** A first cloud sandbox made without the form (setup/add/firstCloud.ts), from the arrival until it started or was refused. */
+    readonly atOnce: Readonly<Ref<boolean>>;
     /** How far it has got, whichever way it runs (newSandboxGauge.ts); undefined before the press went somewhere. */
     readonly gauge: Readonly<Ref<NewSandboxGauge | undefined>>;
     /** The press, so the tile stands from it. */
@@ -158,22 +160,23 @@ export const seenReady = (sandboxId: string): void => {
 type RunOnScreen = {
     readonly pressed: Readonly<Ref<boolean>>;
     readonly resumed: Readonly<Ref<boolean>>;
+    readonly atOnce: Readonly<Ref<boolean>>;
     readonly here: { readonly add: { readonly started: Readonly<Ref<unknown>> } };
 };
 
-/** Finishing a setup left unfinished, asked for or under way: it has a page from the press on, and never a dialog. */
-const finishing = (route: HomeAddress, run: RunOnScreen): boolean => run.resumed.value || finishAskedBy(route) !== undefined;
+/** A run with nothing to ask: a setup left unfinished being finished, or a first cloud sandbox. It has a page from the start, and never a dialog. */
+const asksNothing = (route: HomeAddress, run: RunOnScreen): boolean => run.resumed.value || run.atOnce.value || finishAskedBy(route) !== undefined;
 
 /**
  * Asked for, by Home's address or in place over the reader's screen (models/sandbox/addSandbox.ts `askNewSandbox`), and
  * nothing started yet (a press still in flight, or one the platform refused): the dialog takes the name.
  */
 export const newSandboxDialogShown = (route: HomeAddress, run: RunOnScreen | undefined): boolean =>
-    (newSandboxShownBy(route) || newSandboxAsked.value) && run !== undefined && run.here.add.started.value === undefined && !finishing(route, run);
+    (newSandboxShownBy(route) || newSandboxAsked.value) && run !== undefined && run.here.add.started.value === undefined && !asksNothing(route, run);
 
 /** Asked for once the press went somewhere: the run's progress stands in the chat's place, and its tile is the selected one. */
 export const newSandboxPageShown = (route: HomeAddress, run: RunOnScreen | undefined): boolean =>
-    newSandboxShownBy(route) && run !== undefined && (run.here.add.started.value !== undefined || finishing(route, run));
+    newSandboxShownBy(route) && run !== undefined && (run.here.add.started.value !== undefined || asksNothing(route, run));
 
 /** The tile stands from the press, except while the dialog still holds it (in flight, or refused and shown again). */
 export const newSandboxTileShown = (route: HomeAddress, run: RunOnScreen | undefined): boolean =>

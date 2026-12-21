@@ -1,55 +1,53 @@
+<!-- What an empty chat says. On a new sandbox it is the first run itself: which AI plan to run on while nothing is
+     connected (first/FirstPlans.vue), then a first task to press while nothing has ever run (first/FirstTasks.vue); on any
+     other, one quiet line. A reader who may not connect a model, or a chat on this computer's own agents, keeps the line. -->
 <script setup lang="ts">
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
-import { RouterLink } from "vue-router";
-import { NATIVE_PROVIDERS } from "@intentic/sandbox-contract/models/provider-specs";
-import { TRIAL_PROVIDER } from "@intentic/sandbox-contract/models/agent-catalog";
-import { endpointProviders } from "../../../../models/providers/providerCatalog";
-import { accessKnown, providerReady, trialPhase } from "../../../../models/providers/access";
-import { modelsHref } from "../../../../lib/routes/modelsPath";
+import { useAccess } from "../../../../client/sandbox/access/useAccess";
+import { computerAgents } from "../../../../client/sandbox/useDaemonRoutes";
+import { useTier } from "../../../../client/sandbox/useTier";
+import { startersOnBoard } from "../../../../models/starters/starters";
+import { accessKnown, anyProviderReady, nothingShared } from "../../../../models/providers/access";
+import { tourProgress } from "../../../tour/tourState";
+import FirstPlans from "../first/FirstPlans.vue";
+import FirstTasks from "../first/FirstTasks.vue";
 
 const t = useT();
 
-const props = defineProps<{
+defineProps<{
     // Nothing is picked that could answer this chat.
     unset: boolean;
-    onTrial: boolean;
     providerName: string;
-    // Plain words (a non-coder, a guest): the assistant, never the coding tool behind it, and no offer to change models.
+    // Plain words (a non-coder, a guest): the assistant, never the coding tool behind it.
     plain?: boolean;
 }>();
+const emit = defineEmits<{ compose: [prompt: string] }>();
 
-// Only a sandbox with nothing but the trial is offered a way off it, while the trial is fresh; past that the trial strip
-// says it instead (trialPhase, the one reading of the allowance).
-const offerUncapped = computed(
-    () =>
-        props.plain !== true &&
-        props.onTrial &&
-        accessKnown.value &&
-        trialPhase(TRIAL_PROVIDER) === `fresh` &&
-        !endpointProviders.value.some((endpoint) => endpoint.kind === `localmodel`) &&
-        !NATIVE_PROVIDERS.some(providerReady),
+// Connecting is Full access's, and that of someone given AI accounts of their own (ChatAccountPanel says who can instead).
+const { canShip } = useTier();
+const { holds } = useAccess();
+const runs = computed(() => accessKnown.value && anyProviderReady());
+const plansDue = computed(
+    () => !computerAgents.value && accessKnown.value && !anyProviderReady() && !nothingShared() && (canShip.value || holds(`ownAccounts`)),
 );
+// Nothing has ever run here, by the checklist's own reading, which waits for the archive to be heard too.
+const nothingYet = computed(() => tourProgress.value?.known === true && tourProgress.value.rows.some((row) => row.id === `agent` && row.state !== `done`));
+const tasksDue = computed(() => !computerAgents.value && canShip.value && runs.value && nothingYet.value && !startersOnBoard.value);
 </script>
 
 <template>
-    <div class="m-auto flex max-w-[80%] flex-col items-center gap-3 text-center">
+    <FirstPlans v-if="plansDue" />
+    <FirstTasks v-else-if="tasksDue" @pick="emit(`compose`, $event)" />
+    <div v-else class="m-auto flex max-w-[80%] flex-col items-center gap-3 text-center">
         <p class="text-xs text-muted">
             {{
                 unset
                     ? t(`chat.chatPane.startConversationAny`)
                     : plain
                       ? t(`chat.chatPane.plain.startConversation`)
-                      : onTrial
-                      ? t(`chat.chatPane.askAnythingChatFree`)
                       : t(`chat.chatPane.startConversation`, { providerName })
             }}
-        </p>
-        <p v-if="offerUncapped" class="max-w-[22rem] text-2xs leading-relaxed text-subtle">
-            {{ t(`chat.chatPane.uncappedQuestion`) }}
-            <RouterLink :to="modelsHref()" class="touch-target whitespace-nowrap text-link hover:underline">{{
-                t(`chat.chatPane.uncappedLink`)
-            }}</RouterLink>
         </p>
     </div>
 </template>

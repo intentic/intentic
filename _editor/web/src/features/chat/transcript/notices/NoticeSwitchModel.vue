@@ -14,8 +14,8 @@ import type { ChatMessage } from "../../../../models/conversations/transcript/tr
 /* The press under a turn a model's refusal stopped partway (a spent trial, a model no longer served, a key that refused):
    the same conversation, its history and its changes, carries on elsewhere. Where the same model serves on the sign-in
    the chat's key is filed under (sameModelElsewhere.ts), the press is that one move and carries the turn on there. Else
-   it opens the model list, whose pick only changes what the next message runs on. A spent free trial goes straight to
-   connecting a model of the reader's own instead, since every other pick is the same spent trial. */
+   it opens the model list, whose pick only changes what the next message runs on. A turn the free trial cut short goes
+   straight to connecting a model of the reader's own instead: the trial ended on 2026-12-21, and old chats still hold it. */
 
 const { message, tier = `quiet` } = defineProps<{ message?: ChatMessage; tier?: ButtonTier }>();
 const t = useT();

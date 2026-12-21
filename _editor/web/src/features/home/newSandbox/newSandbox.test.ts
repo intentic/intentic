@@ -46,9 +46,10 @@ describe(`the new sandbox's address`, () => {
 });
 
 // A run as its host publishes it, as much of it as the dialog, the page and the tile decide on.
-const runOf = (state: { pressed: boolean; started?: `here` | `hosted`; resumed?: boolean }) => ({
+const runOf = (state: { pressed: boolean; started?: `here` | `hosted`; resumed?: boolean; atOnce?: boolean }) => ({
     pressed: ref(state.pressed),
     resumed: ref(state.resumed ?? false),
+    atOnce: ref(state.atOnce ?? false),
     here: { add: { started: ref(state.started === undefined ? undefined : { kind: state.started }) } },
 });
 
@@ -133,6 +134,23 @@ describe(`finishing a setup left unfinished on Home`, () => {
         expect(newSandboxDialogShown(asked, runOf({ pressed: true, resumed: true }))).toBe(false);
         expect(newSandboxPageShown(asked, runOf({ pressed: true, resumed: true }))).toBe(true);
         expect(newSandboxTileShown({ name: `home`, query: {} }, runOf({ pressed: true, resumed: true }))).toBe(true);
+    });
+});
+
+// The site's "Start in your browser", for an account with no sandbox (setup/add/firstCloud.ts).
+describe(`a first cloud sandbox made without the form`, () => {
+    const asked = { name: `home`, query: { add: `sandbox`, machine: `hosted` } };
+
+    it(`shows its page from the arrival, and never the form`, () => {
+        for (const run of [runOf({ pressed: false, atOnce: true }), runOf({ pressed: true, atOnce: true })]) {
+            expect(newSandboxDialogShown(asked, run)).toBe(false);
+            expect(newSandboxPageShown(asked, run)).toBe(true);
+        }
+    });
+
+    it(`falls back to the form once it was refused, with the ways on in it`, () => {
+        expect(newSandboxDialogShown(asked, runOf({ pressed: true, atOnce: false }))).toBe(true);
+        expect(newSandboxPageShown(asked, runOf({ pressed: true, atOnce: false }))).toBe(false);
     });
 });
 

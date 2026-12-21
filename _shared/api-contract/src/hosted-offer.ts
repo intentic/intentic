@@ -30,8 +30,8 @@ export const HostedOfferSchema = z.object({
     // before hosted projects, which would drop that field unread, so the editor keeps a project on the reader's own
     // computer there.
     projects: z.boolean().optional(),
-    // True when this account signs in only by email and holds no free paid slot: a free machine, the trial and Repair
-    // need a Google sign-in linked to the account first (api sandbox/hosted/free-lane.ts), so the editor offers linking
+    // True when this account signs in only by email and holds no free paid slot: a free machine and Repair need a
+    // Google sign-in linked to the account first (api sandbox/hosted/abuse/free-lane.ts), so the editor offers linking
     // Google, buying a machine, or running the sandbox on the reader's own computer. `remaining` is 0 with it.
     needsGoogle: z.boolean().optional(),
 });

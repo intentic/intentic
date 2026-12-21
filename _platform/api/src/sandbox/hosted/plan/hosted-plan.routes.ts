@@ -14,7 +14,7 @@ import { isPaidTier } from "./plan-change.js";
 export interface HostedPlanDeps {
     readonly config: Config;
     readonly prisma: PrismaClient;
-    // Injectable so tests drive the webhook without Stripe, like the trial pool's fetchFn.
+    // Injectable so tests drive the webhook without Stripe.
     readonly gateway?: StripeGateway;
     readonly now?: () => Date;
 }

@@ -59,8 +59,8 @@ services:
             BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?generate a long random string}
             SECRETS_KEY: ${SECRETS_KEY:?generate a long random string — encrypts stored OAuth/sandbox tokens at rest}
             # Google sign-in, recommended. Blank → the login page (me.signInOptions) offers only email codes, which then
-            # need EMAIL_API_KEY and EMAIL_FROM, and nobody gets the free hosted machine, the trial or the Repair agent,
-            # which need a Google sign-in. Set, it must be the client whose id the web image compiles in (constants).
+            # need EMAIL_API_KEY and EMAIL_FROM, and nobody gets the free hosted machine or the Repair agent, which
+            # need a Google sign-in. Set, it must be the client whose id the web image compiles in (constants).
             GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
             GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
             # EVERY OPTIONAL KNOB BELOW IS PASSED THROUGH EMPTY, NEVER WITH A COPY OF ITS DEFAULT. The api's
@@ -204,14 +204,18 @@ services:
             # The one header the proxy in front sets to the caller's address (cloudflared: cf-connecting-ip).
             # Sessions and the per-address cap trust it and nothing else; empty records no addresses at all.
             API_TRUSTED_IP_HEADER: ${API_TRUSTED_IP_HEADER:-}
-            # The free trial's model keys (comma-separated, tried in order — several are a pool). Empty
-            # disables the trial outright: the routes 404 and Google sign-in is the chat's whole front door.
+            # The desktop app's Repair agent: the platform's own model keys (comma-separated, tried in order). Empty
+            # turns Repair off: its route 404s.
+            REPAIR_KEYS: ${REPAIR_KEYS:-}
+            REPAIR_BASE_URL: ${REPAIR_BASE_URL:-}
+            REPAIR_MODELS: ${REPAIR_MODELS:-}
+            REPAIR_DAILY_TURNS: ${REPAIR_DAILY_TURNS:-}
+            REPAIR_MAX_TOKENS_PER_TURN: ${REPAIR_MAX_TOKENS_PER_TURN:-}
+            # (2026-12-21) The older names of REPAIR_KEYS and REPAIR_MODELS, from when Repair shared the free trial's
+            # keys. The trial is gone; Repair reads these where its own are empty, so a .env that set only them keeps
+            # Repair. Set the REPAIR_ names instead.
             TRIAL_KEYS: ${TRIAL_KEYS:-}
-            TRIAL_BASE_URL: ${TRIAL_BASE_URL:-}
             TRIAL_MODELS: ${TRIAL_MODELS:-}
-            TRIAL_DAILY_MESSAGES: ${TRIAL_DAILY_MESSAGES:-}
-            # Extra calls a day a turn begun within the allowance may run to finish it (default 25; 0 turns it off).
-            TRIAL_GRACE_STEPS: ${TRIAL_GRACE_STEPS:-}
             # THE HOSTED PLAN (the one paid thing). stripeSecretKey + stripePrices are the switch: both empty
             # and the plan does not exist — /hosted-plan routes 404 and no plan is offered anywhere.
             HOSTED_PLAN_STRIPE_SECRET_KEY: ${HOSTED_PLAN_STRIPE_SECRET_KEY:-}

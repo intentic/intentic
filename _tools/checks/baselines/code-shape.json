@@ -880,22 +880,6 @@
         "why": "standing when the check arrived (2026-10-16)"
     },
     "_platform/api/src/sandbox/sandbox.routes.ts": 656,
-    "_platform/api/src/trial/trial-pool.ts#call#cognitive": {
-        "count": 70,
-        "why": "oxlint-plugin-complexity 4 corrects nested-function cognitive scoring; recalibrated against the same source with plugin 3 and 4, retaining existing allowance deltas."
-    },
-    "_platform/api/src/trial/trial-pool.ts#call#cyclomatic": {
-        "count": 25,
-        "why": "standing when the check arrived (2026-10-16)"
-    },
-    "_platform/api/src/trial/trial-pool.ts#createTrialPool#lines": {
-        "count": 172,
-        "why": "standing when the check arrived (2026-10-16)"
-    },
-    "_platform/api/src/trial/trial.routes.ts#trialRoutes#lines": {
-        "count": 114,
-        "why": "standing when the check arrived (2026-10-16)"
-    },
     "_platform/api/src/wallet/wallet.routes.ts#walletHttpRoutes.<anonymous>#cognitive": {
         "count": 35,
         "why": "oxlint-plugin-complexity 4 corrects nested-function cognitive scoring; recalibrated against the same source with plugin 3 and 4, retaining existing allowance deltas."
@@ -3015,14 +2999,6 @@
     },
     "_tools/fake-model/src/server.ts#startFakeModel#lines": {
         "count": 114,
-        "why": "standing when the check arrived (2026-10-16)"
-    },
-    "_tools/fake-upstream/src/server.ts#startFakeUpstream.<anonymous>#cognitive": {
-        "count": 54,
-        "why": "oxlint-plugin-complexity 4 corrects nested-function cognitive scoring; recalibrated against the same source with plugin 3 and 4, retaining existing allowance deltas."
-    },
-    "_tools/fake-upstream/src/server.ts#startFakeUpstream#lines": {
-        "count": 108,
         "why": "standing when the check arrived (2026-10-16)"
     },
     "_tools/nav/gate.mjs#snapshotOf#cognitive": {

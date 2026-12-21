@@ -1,5 +1,5 @@
 import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
-import { providerLabel, TRIAL_PROVIDER } from "@intentic/sandbox-contract/models/agent-catalog";
+import { providerLabel } from "@intentic/sandbox-contract/models/agent-catalog";
 import {
     AUTO_KEY,
     autoEntry,
@@ -19,7 +19,6 @@ import {
     offeredProviders,
     pickerSections,
     promotesFreeAccess,
-    retiresTrial,
 } from "./modelPickerState";
 import { endpointProviders, LOCAL_MODELS_GROUP, providerModels } from "../../providers/providerCatalog";
 import { translatorAccounts } from "../../providers/providerAccounts";
@@ -249,6 +248,9 @@ test("seats connected providers above the ones that still need a credential", ()
 
 // The first-run picker showed every provider's catalogue, most of it locked, while the one model that worked sat on top.
 // Once anything can run, the list is what can run, and the rest waits behind one disclosure.
+// A model server of the reader's own.
+const KEYED = `endpoint/box`;
+
 describe("folding the providers nothing here can run yet", () => {
     const keys = (sections: readonly { key: string }[]): readonly string[] => sections.map((section) => section.key);
 
@@ -259,14 +261,13 @@ describe("folding the providers nothing here can run yet", () => {
         expect(keys(folded)).toEqual([`codex`, `grok`, `kimi`, `gemini`, `cursor`, `devin`, `meta`, `zai`]);
     });
 
-    test("counts the free trial as something that can run, so a first-run reader sees it alone", () => {
-        endpointProviders.value = [{ id: TRIAL_PROVIDER, label: `Free trial`, kind: `endpoint` }];
-        const ready = readyOnly(TRIAL_PROVIDER);
-        const { shown, folded } = foldUnconnected(pickerSections(MIXED, TRIAL_PROVIDER, undefined, ready), TRIAL_PROVIDER, ready);
+    test("counts an endpoint as something that can run, so a reader with one alone sees it alone", () => {
+        endpointProviders.value = [{ id: KEYED, label: `Box`, kind: `endpoint` }];
+        const ready = readyOnly(KEYED);
+        const { shown, folded } = foldUnconnected(pickerSections(MIXED, KEYED, undefined, ready), KEYED, ready);
 
-        expect(keys(shown)).toEqual([TRIAL_PROVIDER]);
-        // Cheapest first inside the fold, as the open list ordered them before.
-        expect(keys(folded)).toEqual([`gemini`, `devin`, `claude`, `codex`, `grok`, `kimi`, `cursor`, `meta`, `zai`]);
+        expect(keys(shown)).toEqual([KEYED]);
+        expect(keys(folded)).toEqual([`claude`, `codex`, `grok`, `kimi`, `gemini`, `cursor`, `devin`, `meta`, `zai`]);
     });
 
     test("never folds the lane the conversation is on, even locked", () => {
@@ -275,7 +276,7 @@ describe("folding the providers nothing here can run yet", () => {
         expect(keys(shown)).toEqual([`kimi`, `claude`]);
     });
 
-    // A spent trial with nothing connected: the locked lanes are the only way on, so nothing hides them.
+    // Nothing connected: the locked lanes are the only way on, so nothing hides them.
     test("folds nothing while nothing can run", () => {
         const sections = pickerSections(MIXED, `codex`, undefined, readyOnly());
 
@@ -295,15 +296,6 @@ test("leads the locked band with the provider that costs nothing while nothing i
 
     // Active first, then the free ways in (Google, Devin) ahead of paid; ties keep PROVIDERS order.
     expect(sections.map((section) => section.key)).toEqual([`codex`, `gemini`, `devin`, `claude`, `grok`, `kimi`, `cursor`, `meta`, `zai`]);
-});
-
-// The trial is the platform's allowance, not a model the reader connected: running on it alone is still the first-run
-// state, so the free sign-in keeps its place at the head of the locked band.
-test("still leads with the free sign-in when only the free trial can run", () => {
-    endpointProviders.value = [{ id: TRIAL_PROVIDER, label: `Free trial`, kind: `endpoint` }];
-    const sections = pickerSections(MIXED, `codex`, undefined, readyOnly(TRIAL_PROVIDER));
-
-    expect(sections.map((section) => section.key)).toEqual([`codex`, TRIAL_PROVIDER, `gemini`, `devin`, `claude`, `grok`, `kimi`, `cursor`, `meta`, `zai`]);
 });
 
 // One connected model ends the promotion: the reader chose a way in, so the locked band falls back to PROVIDERS order
@@ -328,42 +320,12 @@ test("stops leading with the free sign-in once any model is connected", () => {
     ]);
 });
 
-test("promotes free access only while nothing but the free trial is ready", () => {
-    expect(promotesFreeAccess([`claude`, `gemini`, TRIAL_PROVIDER], readyOnly())).toBe(true);
-    expect(promotesFreeAccess([`claude`, `gemini`, TRIAL_PROVIDER], readyOnly(TRIAL_PROVIDER))).toBe(true);
-    expect(promotesFreeAccess([`claude`, `gemini`, TRIAL_PROVIDER], readyOnly(`claude`))).toBe(false);
+test("promotes free access only while nothing is ready", () => {
+    expect(promotesFreeAccess([`claude`, `gemini`, KEYED], readyOnly())).toBe(true);
+    expect(promotesFreeAccess([`claude`, `gemini`, KEYED], readyOnly(KEYED))).toBe(false);
+    expect(promotesFreeAccess([`claude`, `gemini`, KEYED], readyOnly(`claude`))).toBe(false);
     // Google itself connected: nothing left to promote.
-    expect(promotesFreeAccess([`claude`, `gemini`, TRIAL_PROVIDER], readyOnly(`gemini`))).toBe(false);
-});
-
-// The trial is the floor under nothing connected. Once the reader's own account runs, its chip only crowded the rail
-// past the picker's width; a local model alone is no substitute, so it keeps the trial on offer.
-describe("retiring the free trial", () => {
-    const LOCAL = `endpoint/ollama-a`;
-    beforeEach(() => {
-        endpointProviders.value = [
-            { id: TRIAL_PROVIDER, label: `Free trial`, kind: `endpoint` },
-            { id: LOCAL, label: `Ollama A`, kind: `localmodel` },
-        ];
-    });
-
-    test("keeps the trial while only it or a local model can run", () => {
-        expect(retiresTrial([TRIAL_PROVIDER, LOCAL, `claude`], readyOnly(TRIAL_PROVIDER, LOCAL))).toBe(false);
-        expect(offeredProviders(`claude`, readyOnly(LOCAL))).toContain(TRIAL_PROVIDER);
-    });
-
-    test("drops the trial from the rail and the list once an account of the reader's own runs", () => {
-        const ready = readyOnly(`claude`, TRIAL_PROVIDER);
-
-        expect(offeredProviders(`claude`, ready)).not.toContain(TRIAL_PROVIDER);
-        expect(pickerSections(MIXED, `claude`, undefined, ready).map((section) => section.key)).not.toContain(TRIAL_PROVIDER);
-    });
-
-    test("keeps a retired trial while the conversation is on it", () => {
-        const ready = readyOnly(`claude`, TRIAL_PROVIDER);
-
-        expect(pickerSections(MIXED, TRIAL_PROVIDER, undefined, ready)[0]?.key).toBe(TRIAL_PROVIDER);
-    });
+    expect(promotesFreeAccess([`claude`, `gemini`, KEYED], readyOnly(`gemini`))).toBe(false);
 });
 
 test("ranks a runnable match above a locked one, however well the locked id matched", () => {

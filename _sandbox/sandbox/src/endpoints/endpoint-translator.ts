@@ -1,7 +1,5 @@
 import type { Capability, EndpointConfig } from "@intentic/sandbox-contract/schemas/capabilities";
-import { TRIAL_ENDPOINT_ID } from "@intentic/sandbox-contract/models/agent-catalog";
 import type { Services } from "../composition.js";
-import { trialCompatEntry } from "../trial/trial-endpoint.js";
 import { parseHeaders, versionedBase } from "./endpoint-config.js";
 import { endpointConfigOf } from "./local-model.js";
 
@@ -28,10 +26,9 @@ export interface CompatEntry {
 }
 
 // Only openai-protocol endpoints ride the translator: anthropic-protocol goes direct, localmodel derives its own entry.
-// Trial is excluded here since it uses a static entry (trialCompatEntry), independent of the probe.
 export const translatedEndpoints = (capabilities: readonly Capability[]): { id: string; config: EndpointConfig }[] =>
     capabilities.flatMap((capability) => {
-        const config = capability.id === TRIAL_ENDPOINT_ID ? undefined : endpointConfigOf(capability);
+        const config = endpointConfigOf(capability);
         return config !== undefined && config.protocol === "openai" ? [{ id: capability.id, config }] : [];
     });
 
@@ -39,7 +36,7 @@ export const translatedEndpoints = (capabilities: readonly Capability[]): { id: 
 // `api-key-entries` always holds exactly one entry (possibly empty), CLIProxyAPI's credential pool for the provider.
 export const endpointCompatEntries = async (services: Services): Promise<CompatEntry[]> => {
     const endpoints = translatedEndpoints(await services.capabilities.list());
-    const entries = await Promise.all(
+    return Promise.all(
         endpoints.map(async ({ id, config }) => {
             const catalog = await services.endpointModels.models(id, config).catch((error: unknown) => {
                 // Still emitted, empty, so the other endpoints sync; the log is the only trace of why its models vanished.
@@ -56,9 +53,6 @@ export const endpointCompatEntries = async (services: Services): Promise<CompatE
             };
         }),
     );
-    // Trial entry is added unconditionally, independent of the probe-gated capability the picker reads.
-    const trial = trialCompatEntry(services.config, services.platformTunnel);
-    return trial === undefined ? entries : [...entries, trial];
 };
 
 // The `openai-compatibility:` block of the rendered config, or "" when there is nothing to serve; values go through

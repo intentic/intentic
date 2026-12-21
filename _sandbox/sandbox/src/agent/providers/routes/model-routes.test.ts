@@ -1,6 +1,6 @@
 import type { AgentLoop, AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import { mintedVariants } from "@intentic/sandbox-contract/models/provider-specs";
-import { PROVIDER_VENDOR, TRIAL_ENDPOINT_ID, TRIAL_MODEL_ID } from "@intentic/sandbox-contract/models/agent-catalog";
+import { PROVIDER_VENDOR, TRIAL_PROVIDER } from "@intentic/sandbox-contract/models/agent-catalog";
 import type { Services } from "../../../composition.js";
 import { services, withTranslator } from "../../../harness/route-services.testing.js";
 import { testConfig } from "../../../env.config.testing.js";
@@ -71,11 +71,11 @@ describe("the Claude Code loop, as the harness dialled it before routes", () => 
         expect(route.via).toBe("endpoint");
     });
 
-    test("the trial is the translator's fixed model, marked as the trial", async () => {
-        const sandbox = await withEndpoint(services({ config: withTranslator }), TRIAL_ENDPOINT_ID, { baseUrl: "https://platform.test/trial/v1", protocol: "openai" });
-        const route = await routed(sandbox, `endpoint/${TRIAL_ENDPOINT_ID}`, "claude-code");
-        expect(route.trial).toBe(true);
-        expect(route.model).toBe(`${TRIAL_ENDPOINT_ID}/${TRIAL_MODEL_ID}`);
+    // Retired on 2026-12-21: whatever still names it (a job's ladder, a runner's turn) is told so before any model is
+    // called, on every loop, in the words that offer another model.
+    test.each(["claude-code", "codex", "opencode", "pi", "muse"] as const)("the free trial is refused on %s as ended", async (loop) => {
+        const result = await resolveRoute(services({ config: withTranslator }), { provider: TRIAL_PROVIDER, loop });
+        expect(result).toEqual({ ok: false, code: "trial-unavailable", message: "The free trial has ended. Connect your own AI plan in Sandbox ▸ Models to keep going." });
     });
 });
 
@@ -169,11 +169,6 @@ describe("OpenCode as a host", () => {
     test("Grok and Google stay on OpenCode's own entries, which no route describes", async () => {
         expect(await refusal(translated(), "grok", "opencode")).toContain("doesn't run on OpenCode here");
         expect(await refusal(translated(), "gemini", "opencode")).toContain("doesn't run on OpenCode here");
-    });
-
-    test("the free trial runs on Claude Code alone", async () => {
-        const sandbox = await withEndpoint(services({ config: withTranslator }), TRIAL_ENDPOINT_ID, { baseUrl: "https://platform.test/trial/v1", protocol: "openai" });
-        expect(await refusal(sandbox, `endpoint/${TRIAL_ENDPOINT_ID}`, "opencode")).toContain("doesn't run on");
     });
 });
 

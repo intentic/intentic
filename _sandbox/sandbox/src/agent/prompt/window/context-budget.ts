@@ -2,7 +2,7 @@ import { charsOfTokens, estimateTokens, tokensOfChars } from "@intentic/base/for
 import type { AgentCapabilities } from "@intentic/sandbox-contract/models/agent-runtimes";
 import type { HarnessProfile } from "@intentic/sandbox-contract/models/harness/harness-profile";
 import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
-import { endpointIdOf, isTrialProvider } from "@intentic/sandbox-contract/models/agent-catalog";
+import { endpointIdOf } from "@intentic/sandbox-contract/models/agent-catalog";
 import type { Model } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
 import type { Services } from "../../../composition.js";
 import { servedWindowFix } from "../../../endpoints/endpoint-catalog.js";
@@ -94,8 +94,7 @@ export const servedEndpointModel = async (
     model: string | undefined,
 ): Promise<ServedEndpointModel | undefined> => {
     const id = endpointIdOf(provider);
-    // Trial publishes nothing: its model id is synthetic, the real model is picked per message.
-    if (id === undefined || isTrialProvider(provider)) {
+    if (id === undefined) {
         return undefined;
     }
     const capability = await services.capabilities.get(id);

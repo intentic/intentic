@@ -1,7 +1,6 @@
 import { mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { EndpointToolCalls, ToolCallCheck } from "@intentic/sandbox-contract/contracts/endpoints.contract";
-import { TRIAL_ENDPOINT_ID } from "@intentic/sandbox-contract/models/agent-catalog";
 import { ToolCallsVerdictSchema } from "@intentic/sandbox-contract/models/harness/harness-profile";
 import type { EndpointConfig } from "@intentic/sandbox-contract/schemas/capabilities";
 import type { Model } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
@@ -237,10 +236,6 @@ export const createEndpointToolCalls = (persistDir: string, options: EndpointToo
         watch: (catalog) => ({
             models: async (id, config) => {
                 const listed = await catalog.models(id, config);
-                // The trial's every request spends the owner's allowance, and the platform picks what serves it.
-                if (id === TRIAL_ENDPOINT_ID) {
-                    return listed;
-                }
                 const state = await store.reconcile(id, config, listed.models);
                 const lane = laneOf(id);
                 const basis = basisOf(config);

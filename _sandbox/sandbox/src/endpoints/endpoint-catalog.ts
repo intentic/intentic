@@ -241,7 +241,7 @@ const sameIds = (left: readonly Model[], right: readonly Model[]): boolean =>
     left.length === right.length && left.every((model, index) => model.id === right[index]?.id);
 
 // fetchImpl is injectable so a test never reaches a live server; its default tolerates a self-signed cert on localhost
-// only, since local model servers and a dev-platform trial live there.
+// only, since local model servers live there.
 export const createEndpointCatalog = (
     persistDir: string,
     fetchImpl: typeof fetch = localTolerantFetch,

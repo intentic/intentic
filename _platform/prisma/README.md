@@ -48,10 +48,11 @@ flowchart LR
   a sign-in runs, its device code, both encrypted with `SECRETS_KEY`). `wallet_approval` gains the `card` kind's
   `rail`, `amountMinor` and `currency`; its `network`, `payTo` and `amountUsd` become null for a card. Both new tables
   go with their account. A card whose approval row goes keeps its row, with `approvalId` set null.
-- `trial_usage` holds each account's free-trial spend per UTC day. Its `graceOpen`, `graceOpenedAt` and `graceSteps`
-  columns let a turn that started with allowance left finish past it, up to `TRIAL_GRACE_STEPS` (default 25) more
-  calls a day (`20261019120000_trial_turn_grace`). A turn the daemon opened and never closed stops counting an hour
-  after it opened.
+- `trial_usage` held each account's free-trial spend per UTC day. The free trial was retired on 2026-12-21: the api
+  no longer writes it, the retention sweep and the personal-data export still read it, and it stays while the release
+  before the retirement may still run during a deploy. So does `admin_daily_stat.trialMessages`, which
+  `20261221160000_trial_retired` gave a default of 0 so the rollup could stop writing it. A later migration may drop
+  both.
 - A sandbox's `color` (`20261124120000_sandbox_color`) is its owner's pick of the colour every member's editor tints its
   rail, wallpaper and composer with; null until one is picked. `sandbox_trash.color` keeps it through the recovery
   window, so a restore brings it back beside the logo.

@@ -1,18 +1,14 @@
 // jsdom: the import chain reaches app-wide singletons that read browser globals (window.env) as they load.
 import "@intentic/testing/dom";
 import type { PlanLimitsHeld, PlanLimitsRefreshed } from "@intentic/sandbox-contract/contracts/usage.contract";
-import { type TrialStatusResponse, TrialStatusSchema } from "@intentic/sandbox-contract/contracts/endpoints.contract";
 import { fakeSandboxRpc } from "../../../testing/sandboxRpcFake";
 
 // What a connection read learns about accounts the provider is holding reads off. A press was the only thing that ever
 // asked, so a frozen number explained itself only to whoever pressed the control it had already stopped answering —
 // and on arrival, the surface most likely to be read, the one line that says why said nothing at all.
 
-const NO_TRIAL = TrialStatusSchema.parse({ available: false, allowance: 0, used: 0, remaining: 0, health: `unknown` });
-
-// Every connection read answers empty; the plan-limits re-measure and the trial allowance are the two a test holds.
+// Every connection read answers empty; the plan-limits re-measure is the one a test holds.
 const refreshPlanLimits = jest.fn<(input: { force?: boolean }) => Promise<PlanLimitsRefreshed>>();
-const trial = jest.fn(async (): Promise<TrialStatusResponse> => NO_TRIAL);
 const models = jest.fn(async (_input: { provider: string }) => ({ models: [], default: `` }));
 jest.doMock("../../../client/sandbox/sandboxRpc", () => ({
     sandboxRpc: fakeSandboxRpc({
@@ -21,7 +17,6 @@ jest.doMock("../../../client/sandbox/sandboxRpc", () => ({
         translator: { accounts: async () => ({ codex: [], grok: [], kimi: [], gemini: [] }) },
         agent: { refusals: async () => ({ refusals: {} }) },
         providers: { list: async () => ({ native: [], agents: [], endpoints: [] }), models },
-        endpoints: { trial },
     }),
 }));
 
@@ -49,13 +44,10 @@ const { accountsLoaded } = await import("../../../models/providers/providerAccou
 
 const HELD = [{ provider: `claude`, account: `a`, resumesAt: 1_800_000_000 }];
 
-// The arrival read holds for the daemon's sweep by design, and the trial read waits on the platform; neither is an
-// account list, so the capacity rail's skeleton and every "checking" chip must not wait on them.
-it(`opens the account gate on the lists while the plan-limits hold and the trial read are still out`, async () => {
+// The arrival read holds for the daemon's sweep by design, and is no account list, so the capacity rail's skeleton and every "checking" chip must not wait on it.
+it(`opens the account gate on the lists while the plan-limits hold is still out`, async () => {
     const measured = Promise.withResolvers<PlanLimitsRefreshed>();
-    const allowance = Promise.withResolvers<TrialStatusResponse>();
     refreshPlanLimits.mockReturnValue(measured.promise);
-    trial.mockReturnValueOnce(allowance.promise);
     accountsLoaded.value = false;
     let settled = false;
     const connections = refreshConnections().then(() => {
@@ -63,14 +55,13 @@ it(`opens the account gate on the lists while the plan-limits hold and the trial
     });
 
     try {
-        // One macrotask: every read that answered has had its microtasks run, and the held two have not answered.
+        // One macrotask: every read that answered has had its microtasks run, and the held one has not answered.
         await new Promise((resolve) => setTimeout(resolve, 0));
         expect(accountsLoaded.value).toBe(true);
         expect(settled).toBe(false);
     } finally {
         // Released either way: a read left in flight would be joined by the next test's refreshConnections.
         measured.resolve({ ok: true, held: [] });
-        allowance.resolve(NO_TRIAL);
         await connections;
     }
     expect(settled).toBe(true);

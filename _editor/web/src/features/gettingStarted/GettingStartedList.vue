@@ -93,7 +93,7 @@ const hide = (): void => {
                     </span>
                 </template>
                 <template v-if="row.state === 'current' && SKIPPABLE.has(row.id)" #control>
-                    <Button size="small" tier="quiet" @click="tour.skip(row.id)">{{ skipWords(row.id) }}</Button>
+                    <Button size="small" tier="quiet" @click="tour.skip(row.id)">{{ skipWords() }}</Button>
                 </template>
             </Row>
         </RowGroup>

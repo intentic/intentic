@@ -227,14 +227,14 @@ describe(`with another agent here able to run`, () => {
 describe(`a sandbox as the way on, where the window offers one`, () => {
     const sandboxPress = (element: HTMLElement): HTMLButtonElement | null => element.querySelector(`[data-computer-sandbox-press]`);
 
-    it(`stands apart under the agents to pick, for a reader with no subscription, and makes one on a press`, async () => {
+    it(`stands apart under the agents to pick, for a reader who installs nothing, and makes one on a press`, async () => {
         listCodexOpencodeClaudeGemini();
         const element = mountStrip(new Conversation(`c1`), { pitched: true });
         await nextTick();
 
         const way = element.querySelector(`[data-harness-chooser] [data-harness-sandbox-way]`);
-        expect(way?.textContent).toContain(`No subscription?`);
-        expect(squash(sandboxPress(element))).toBe(`Try free in a sandbox`);
+        expect(way?.textContent).toContain(`Nothing to install here?`);
+        expect(squash(sandboxPress(element))).toBe(`Use a sandbox`);
         // Not one of the agents: the picks stay the three a subscription runs.
         expect(options(element)).toEqual([`claude`, `gemini`, `codex`]);
         sandboxPress(element)?.click();

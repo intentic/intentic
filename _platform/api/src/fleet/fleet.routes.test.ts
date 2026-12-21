@@ -26,7 +26,6 @@ const config: Config = configSchema.parse({
     // A real Ed25519 key: minting a claim signs a reachability grant with it, so a placeholder would fail the one
     // path under test rather than exercising it.
     ingress: testIngressConfig,
-    trial: { keys: ``, baseUrl: `https://upstream.test/v1beta/openai`, models: ``, dailyMessages: 2 },
     wallet: { custodyUrl: ``, custodyKey: `` },
     api: { url: `http://localhost:6480`, port: 6480, host: `127.0.0.1`, httpsKey: ``, httpsCert: `` },
     log: { level: `silent`, pretty: `false` },

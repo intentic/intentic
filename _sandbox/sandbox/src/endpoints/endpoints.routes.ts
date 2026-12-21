@@ -1,5 +1,4 @@
 import { endpointsContract } from "@intentic/sandbox-contract/contracts/endpoints.contract";
-import { TRIAL_ENDPOINT_ID } from "@intentic/sandbox-contract/models/agent-catalog";
 import { implement, ORPCError } from "@orpc/server";
 import type { Services } from "../composition.js";
 import type { OrpcContext } from "../app-env.js";
@@ -11,11 +10,7 @@ import { endpointConfigOf } from "./local-model.js";
 import { createKeyBalances, type KeyBalances } from "./key-balance.js";
 import { opt } from "../opt.js";
 
-export type EndpointsRoutesDeps = Pick<Services, "capabilities" | "endpointModels" | "endpointToolCalls" | "trial" | "workspace">;
-
-// How long a read waits on the platform before answering with the last known figures; a healthy platform answers well
-// inside it, and a slow one must not hold the chat's account gate that awaits this read.
-const TRIAL_READ_WAIT_MS = 3_000;
+export type EndpointsRoutesDeps = Pick<Services, "capabilities" | "endpointModels" | "endpointToolCalls" | "workspace">;
 
 // Why a larger window was not made, as the route's error: each names what the owner does next.
 const largerWindowError = (refusal: LargerWindowRefusal, model: string): ORPCError<string, unknown> => {
@@ -61,9 +56,6 @@ export const createEndpointsRoutes = (services: EndpointsRoutesDeps, balances: K
         // Only a model the server lists right now, with the reasoning profile its row carries, which the test honours.
         testToolCalls: i.testToolCalls.handler(async ({ input }) => {
             const endpoint = await endpointOf(input.id);
-            if (endpoint.id === TRIAL_ENDPOINT_ID) {
-                throw new ORPCError("BAD_REQUEST", { message: "The free trial is not tested: every request spends its allowance." });
-            }
             const { models } = await services.endpointModels.models(endpoint.id, endpoint.config);
             const model = models.find((row) => row.id === input.model);
             if (model === undefined) {
@@ -73,27 +65,6 @@ export const createEndpointsRoutes = (services: EndpointsRoutesDeps, balances: K
                 throw new ORPCError("CONFLICT", { message: `${model.label} is kept to one-shot jobs already, so its tool calling is not tested.` });
             }
             return services.endpointToolCalls.test(endpoint.id, endpoint.config, model);
-        }),
-        // Re-probed on every read rather than cached, so the number reflects the message just sent; a probe that fails
-        // or outlasts the wait falls back to the last known figures. No trial returns `available: false` with zeroes,
-        // not a 404.
-        trial: i.trial.handler(async () => {
-            await services.trial.refresh({ withinMs: TRIAL_READ_WAIT_MS });
-            const status = services.trial.status();
-            if (!services.trial.available() || status === undefined) {
-                return { available: false, allowance: 0, used: 0, remaining: 0, health: "unknown" as const };
-            }
-            return {
-                available: true,
-                allowance: status.allowance,
-                used: status.used,
-                remaining: status.remaining,
-                health: status.health,
-                resetsAt: status.resetsAt,
-                ...(status.retryAt === undefined ? {} : { retryAt: status.retryAt }),
-                ...(status.servedModel === undefined ? {} : { servedModel: status.servedModel }),
-                ...opt("grace", status.grace),
-            };
         }),
         // Measured per call, never cached: a reshape that changes the memory cap and a download that lands both change the
         // answer without anything here being told.

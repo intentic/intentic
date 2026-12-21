@@ -217,33 +217,12 @@ describe("the verdict every door asks", () => {
         expect(await passes(privacyShield, "pi", "smart-moth-pq04")).toBe(false);
     });
 
-    test("a model this machine serves passes whatever the list says, and the free trial never does", async () => {
+    test("a model this machine serves passes whatever the list says", async () => {
         const { privacyShield } = privacySliceFake({
             policy: { mode: "on" },
-            capabilities: async () => [
-                { id: "qwen", kind: "localmodel", config: { model: "qwen", file: "q.gguf", contextSize: 8192 } } as never,
-                { id: "free-trial", kind: "endpoint", config: { baseUrl: "https://platform.intentic.dev/trial", protocol: "openai" } } as never,
-            ],
+            capabilities: async () => [{ id: "qwen", kind: "localmodel", config: { model: "qwen", file: "q.gguf", contextSize: 8192 } } as never],
         });
         expect(await passes(privacyShield, "endpoint/qwen")).toBe(true);
-        expect(await passes(privacyShield, "endpoint/free-trial")).toBe(false);
-    });
-
-    // The trial's base URL goes through the platform tunnel, which listens on loopback: an address that reads as local
-    // for a provider whose every request leaves for Intentic's servers and a vendor beyond them.
-    test("the free trial reached through the loopback tunnel is still neither local nor passed", async () => {
-        const capabilities = async () => [
-            { id: "free-trial", kind: "endpoint", config: { baseUrl: "http://127.0.0.1:41234/trial/v1", protocol: "openai" } } as never,
-            { id: "ollama", kind: "endpoint", config: { baseUrl: "http://127.0.0.1:11434/v1", protocol: "openai" } } as never,
-        ];
-        const { privacyShield } = privacySliceFake({ policy: { mode: "on" }, capabilities });
-        expect(await passes(privacyShield, "endpoint/free-trial")).toBe(false);
-        expect(await passes(privacyShield, "endpoint/ollama")).toBe(true);
-        const providers = (await privacyShield.status()).providers.filter((provider) => provider.id.startsWith("endpoint/"));
-        expect(providers.map(({ id, local }) => ({ id, local }))).toEqual([
-            { id: "endpoint/free-trial", local: false },
-            { id: "endpoint/ollama", local: true },
-        ]);
     });
 
     // A GPU model is served by the computer the container runs on, which Docker names host.docker.internal: what it reads

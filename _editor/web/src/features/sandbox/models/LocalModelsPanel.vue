@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { endpointIdOf, isTrialProvider } from "@intentic/sandbox-contract/models/agent-catalog";
+import { endpointIdOf } from "@intentic/sandbox-contract/models/agent-catalog";
 import type { LocalModelFitResponse } from "@intentic/sandbox-contract/contracts/endpoints.contract";
 import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import { Button, Icon, RowGroup, RowNote } from "@intentic/ui";
@@ -63,7 +63,7 @@ const entryOf = (provider: string) => {
 // is a row of the card of the sign-in it is the alternative to (keys/ProviderKeys.vue).
 const held = computed(() =>
     endpointProviders.value
-        .filter((endpoint) => !isTrialProvider(endpoint.id) && keyedBeside(endpoint.id) === undefined)
+        .filter((endpoint) => keyedBeside(endpoint.id) === undefined)
         .filter((endpoint) => {
             const config = ModelConfigSchema.safeParse(entryOf(endpoint.id)?.config);
             return endpoint.kind !== `localmodel` || !config.success || !offered.value.has(config.data.model);

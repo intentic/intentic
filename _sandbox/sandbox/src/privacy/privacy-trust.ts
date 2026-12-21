@@ -1,22 +1,14 @@
 import type { AgentHarness } from "@intentic/sandbox-contract/schemas/agent";
 import { traitsOf } from "@intentic/sandbox-contract/policy/capabilities/capability-kinds";
 import type { Capability } from "@intentic/sandbox-contract/schemas/capabilities";
-import {
-    capabilitiesOf,
-    endpointIdOf,
-    endpointProvider,
-    loopsOf,
-    providerLabel,
-    TRIAL_ENDPOINT_ID,
-} from "@intentic/sandbox-contract/models/agent-catalog";
+import { capabilitiesOf, endpointIdOf, endpointProvider, loopsOf, providerLabel } from "@intentic/sandbox-contract/models/agent-catalog";
 import type { PrivacyProvider } from "@intentic/sandbox-contract/schemas/privacy";
 import { type PrivacyRoute, turnRoute } from "@intentic/sandbox-contract/schemas/privacy-egress";
 import { PROVIDER_SPECS } from "@intentic/sandbox-contract/models/provider-specs";
 
 // What the shield's verdict (privacy-egress.ts) needs to know of this sandbox: which providers are models this machine
 // serves, which nothing they read leaves, and how a runtime's bytes reach its provider. Everything else is untrusted
-// unless the owner says so, the free trial included: it passes through Intentic's servers to a vendor the owner never
-// chose.
+// unless the owner says so.
 
 // Loopback, and the computer that runs this sandbox's container: Docker names it host.docker.internal for the container
 // (the runner adds it as host-gateway), so Ollama or LM Studio on the owner's own PC is reached there. Its traffic
@@ -35,12 +27,9 @@ const onThisMachine = (url: string): boolean => {
 
 // Whether a provider is a model this machine serves: a local-model card, or an endpoint the owner pointed at loopback or
 // at the computer hosting the container.
-// Never the free trial, whatever its address: it reaches Intentic's platform through a tunnel that listens on loopback
-// (src/trial/trial-endpoint.ts), so its base URL reads as local while every request leaves for a vendor the owner never
-// chose. Only a platform run on this machine for development would keep it here, and even that one relays to the vendor.
 export const isLocalProvider = (provider: string, capabilities: readonly Capability[]): boolean => {
     const id = endpointIdOf(provider);
-    if (id === undefined || id === TRIAL_ENDPOINT_ID) {
+    if (id === undefined) {
         return false;
     }
     const capability = capabilities.find((entry) => entry.id === id);

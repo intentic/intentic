@@ -1,5 +1,5 @@
 import { providerTraits } from "@intentic/sandbox-contract/models/providers/provider-traits";
-import { accessFor, accountServesLoop, isTrialProvider, loopDoor, TRIAL_PROVIDER } from "@intentic/sandbox-contract/models/agent-catalog";
+import { accessFor, accountServesLoop, loopDoor } from "@intentic/sandbox-contract/models/agent-catalog";
 import { type AccessKind, NATIVE_PROVIDERS, type ProviderAccess, providerSpec } from "@intentic/sandbox-contract/models/provider-specs";
 import type { AgentHarness, AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import { type KeyedProvider, KeyedProviderSchema } from "@intentic/sandbox-contract/schemas/providers/provider-subscriptions";
@@ -7,7 +7,7 @@ import { t } from "@intentic/ui/i18n";
 import { computed, type ComputedRef } from "vue";
 import { accountsLoaded, providerAccounts, translatorAccounts } from "./providerAccounts";
 import { requirementWords, runsWords } from "./providerWords";
-import { acpProviders, endpointProviders, endpointsLoaded, isLocalModelProvider, nativeReady, trialStatus } from "./providerCatalog";
+import { acpProviders, endpointProviders, endpointsLoaded, isLocalModelProvider, nativeReady } from "./providerCatalog";
 import { offeredLoops, selectedLoop } from "./offeredLoops";
 import { providerWithheld } from "./aiReach";
 
@@ -39,10 +39,6 @@ export const providerReady = (provider: AgentProvider): boolean => {
         const routed = translatorAccounts.value[provider as KeyedProvider].length > 0;
         // Grok's native xAI account counts too: the question is whether this provider can run at all.
         return routed || accountsOf(provider).length > 0;
-    }
-    // Trial existing isn't readiness: its daily allowance can be spent, unlike other endpoints' credentials.
-    if (isTrialProvider(provider)) {
-        return isEndpoint(provider) && trialStatus.value.available && trialStatus.value.remaining > 0;
     }
     // Everything else needs a stored account; an endpoint or installed ACP agent is ready just by existing.
     // `nativeReady` is the daemon's own answer to the same question, and the only one a reader gets who may drive a
@@ -82,24 +78,19 @@ export const providerReadyOn = (provider: AgentProvider, harness: AgentHarness):
     return providerReady(provider);
 };
 
-// The one ladder anything falls down when the provider it wanted cannot run: a connected account first, the free
-// trial only as the floor under nothing connected, never as a substitute for a subscription. Shared by the seed a
-// new conversation is born on and the watcher that repoints an open one, so a chat is never born on a provider it
-// would be moved off a beat later — that beat was the "connect a model" state flashing over a usable chat.
-// Runnable, not merely connected: a chat born on a provider the person may not spend would only be refused at its send.
-// A vendor's API key, or any model server not on this machine, is something connected too, and the picker already
-// retires the trial once one runs (modelPickerState.ts `retiresTrial`), so it comes before the trial: with only the
-// trial on the ladder, a reader who added a Gemini key after the day's trial was spent had every new chat born on the
-// spent trial (session replay, 2026-11-16). A local model stays off it, as it never retires the trial either.
+// The one ladder anything falls down when the provider it wanted cannot run: a connected account first, then a vendor's API
+// key or a model server elsewhere. Shared by the seed a new conversation is born on and the watcher that repoints an open
+// one, so a chat is never born on a provider it would be moved off a beat later: that beat was the "connect a model" state
+// flashing over a usable chat. Runnable, not merely connected: a chat born on a provider the person may not spend would
+// only be refused at its send. A local model is not on it: it runs when somebody picks it, never as a stand-in.
 export const firstReadyProvider = (): AgentProvider | undefined =>
     NATIVE_PROVIDERS.find((provider) => providerRunnable(provider)) ??
-    endpointProviders.value.map((endpoint) => endpoint.id).find((id) => !isTrialProvider(id) && !isLocalModelProvider(id) && providerRunnable(id)) ??
-    (providerRunnable(TRIAL_PROVIDER) ? TRIAL_PROVIDER : undefined);
+    endpointProviders.value.map((endpoint) => endpoint.id).find((id) => !isLocalModelProvider(id) && providerRunnable(id));
 
 const anyProvider = (answers: (provider: AgentProvider) => boolean): boolean =>
     NATIVE_PROVIDERS.some(answers) || endpointProviders.value.some((endpoint) => answers(endpoint.id)) || acpProviders.value.some((agent) => answers(agent.id));
 
-// Whether the signed-in person can run anything here: a connected account of theirs, a ready trial, an endpoint or an
+// Whether the signed-in person can run anything here: a connected account of theirs, an endpoint or an
 // installed agent they may use. The question a chat with nothing to send on asks first, since its answer decides whether
 // another model is the way on (something else can run) or connecting one is (nothing can).
 export const anyProviderReady = (): boolean => anyProvider(providerRunnable);
@@ -162,54 +153,6 @@ export const connectPitch = (provider: AgentProvider, harness: AgentHarness): { 
     };
 };
 
-// Separate from accessBadge: the trial is an endpoint (accessFor rightly returns undefined), but the row needs
-// a remaining count, not a price, and no Connect button, and nothing before the daemon confirms it.
-export const trialBadge = (provider: AgentProvider): string | undefined => {
-    if (!isTrialProvider(provider) || !trialStatus.value.available) {
-        return undefined;
-    }
-    const { remaining, health } = trialStatus.value;
-    if (remaining <= 0) {
-        return t(`chat.access.trialUsedUp`);
-    }
-    // Busy is the news while the pool refuses: a reader who just had a message turned away re-picked the trial from this
-    // row, told only how many steps were left (session replays, 2026-11), and was turned away again.
-    return health === `unavailable` ? t(`chat.access.trialBusy`) : t(`chat.access.trialLeft`, { remaining });
-};
-
-/**
- * Whether the free trial is turning messages away right now, and when its pool may answer again (ms), where the platform
- * named a time: what a surface offering the trial says before it is picked again.
- */
-export const trialBusy = (): { readonly retryAt: number | undefined } | undefined => {
-    const status = trialStatus.value;
-    if (!status.available || status.health !== `unavailable`) {
-        return undefined;
-    }
-    const at = status.retryAt === undefined ? Number.NaN : Date.parse(status.retryAt);
-    return { retryAt: Number.isNaN(at) ? undefined : at };
-};
-
-// Where the day's free trial stands, the one reading of its allowance every surface takes: `none` (not the trial, or
-// the daemon has not confirmed it), `fresh` (no more than half the day's messages spent, so nothing needs saying),
-// `low` (past half: the strip counts down) and `spent` (nothing left: the strip offers another model for the same chat).
-// The allowance counts agent steps (one per model call), not requests: one request can spend ten or more.
-export type TrialPhase = "none" | "fresh" | "low" | "spent";
-
-export const trialPhase = (provider: AgentProvider): TrialPhase => {
-    if (!isTrialProvider(provider) || !trialStatus.value.available) {
-        return `none`;
-    }
-    const { remaining, allowance } = trialStatus.value;
-    if (remaining <= 0) {
-        return `spent`;
-    }
-    return allowance > 0 && remaining > allowance / 2 ? `fresh` : `low`;
-};
-
-// Whether the trial is spent: the row stops being an offer and points at the models the reader can use instead.
-export const trialExhausted = (provider: AgentProvider): boolean => trialPhase(provider) === `spent`;
-
 // Both accountsLoaded and endpointsLoaded must be true before a surface says "nothing to send with": the
-// account half lands first and, alone, showed a connect wall a beat before the free trial arrived to contradict it.
+// account half lands first and, alone, showed a connect wall a beat before an API key arrived to contradict it.
 export const accessKnown: ComputedRef<boolean> = computed(() => accountsLoaded.value && endpointsLoaded.value);

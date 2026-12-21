@@ -39,7 +39,7 @@ import { notResumedReason, type RestartResume } from "./recovery/restart-resume-
 import { spentUntil } from "./holds/allowance-gate.js";
 import { releaseRoomHolds } from "./holds/room-holds.js";
 import { offRefusedKey, releaseKeyHolds } from "./holds/key-move.js";
-import { releaseRefusedWords } from "./holds/trial-retry.js";
+import { releaseAccountHolds } from "./holds/account-refusal-release.js";
 import { memoryRerunsOf, memoryTail } from "./holds/memory-kill.js";
 import { holdCutForMemory } from "./recovery/memory-restart.js";
 import { heldVerdict } from "./holds/held-verdict.js";
@@ -617,7 +617,11 @@ export const createTurnResumeScheduler = (services: Services, backstopMs = RESUM
         } catch (error) {
             services.logger.error({ err: error }, "resume pass: what a refused API key held could not be sent on its sign-in, the next pass tries again");
         }
-        await releaseRefusedWords(services, now, due);
+        try {
+            await releaseAccountHolds(services, now);
+        } catch (error) {
+            services.logger.error({ err: error }, "resume pass: an account refusal's words could not be let go, the next pass tries again");
+        }
     };
     const passes = nudgedPass(pass, {
         backstopMs,

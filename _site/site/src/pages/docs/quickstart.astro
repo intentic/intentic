@@ -114,8 +114,8 @@ const shelves = [
 >
     <Fragment slot="gist">
         <li><strong>Four places to run it.</strong> A cloud sandbox, the desktop app on Windows or Linux, one command on your server, or Intentic OS on a spare PC.</li>
-        <li><strong>One form makes it.</strong> A name, who handles the code, how careful agents are and where it runs.</li>
-        <li><strong>The free trial runs first.</strong> Agents run on a daily allowance of free steps until you connect your own plan on <strong>Sandbox ▸ Models</strong>.</li>
+        <li><strong>One press makes your first.</strong> <strong>Start in your browser</strong> makes a cloud sandbox with no form. Any other asks where it runs and how careful agents are.</li>
+        <li><strong>Agents run on your own AI plan.</strong> Connect it on <strong>Sandbox ▸ Models</strong>. With no plan, a Google or Devin account connects at no charge.</li>
         <li><strong>Each agent works on its own branch.</strong> Your files change only when you press <strong>Land now</strong>, and committing is yours.</li>
         <li><strong>Use Plan for a first task.</strong> The agent proposes before it edits, and waits for <strong>Approve</strong>.</li>
     </Fragment>
@@ -179,8 +179,9 @@ const shelves = [
 
     <h2 id="create">2. Create the sandbox</h2>
     <p>
-        In the app, <strong>Home ▸ Add sandbox</strong> opens <strong>New sandbox</strong>: a name and three questions, then <strong>Create sandbox</strong>. The
-        first two can be changed later on the sandbox's <strong>Overview</strong>.
+        In the app, <strong>Home ▸ Add sandbox</strong> opens <strong>New sandbox</strong>: a name and three questions, then <strong>Create sandbox</strong>. For
+        your first sandbox, the name and the first two questions wait under <strong>Name and how agents work</strong>. All three can be changed later on the
+        sandbox's <strong>Overview</strong>.
     </p>
     <table>
         <thead>
@@ -201,11 +202,11 @@ const shelves = [
 
     <h3 id="cloud">Cloud sandbox</h3>
     <ol>
-        <li>Open <a href={start("cloud").href}>{start("cloud").label}</a> and sign in with Google.</li>
-        <li><strong>Intentic machine</strong> is already picked under <strong>Where it runs</strong>. Press <strong>Create sandbox</strong>. It opens once its machine is ready.</li>
+        <li>Open <a href={start("cloud").href}>{start("cloud").label}</a> and sign in with Google, or with a code sent to your Gmail address.</li>
+        <li>Your first sandbox is made right away and opens once its machine is ready. If you already have one, press <strong>Create sandbox</strong> with <strong>Intentic machine</strong> picked under <strong>Where it runs</strong>.</li>
     </ol>
     <ul>
-        <li>The free machine needs a Google account linked to your intentic account. An account that signs in only with an emailed code can buy a machine instead.</li>
+        <li>The free machine needs a Google account linked to your intentic account, or a Gmail address you signed in with. Any other address can buy a machine instead, or run the sandbox on its own computer.</li>
         <li>
             Free gives you {FREE_TIER.monthlyHours} hours a month, {hosted.newAccountHours} in {rampSpan}. The machine sleeps after {hosted.idleStopMinutes} idle minutes
             and wakes when you open the sandbox.
@@ -266,7 +267,7 @@ const shelves = [
     </p>
 
     <h2 id="ai-plan">3. Connect your AI plan</h2>
-    <p>Until you connect one, agents run on the <strong>free trial</strong>: a daily allowance of free agent steps, served through intentic's servers.</p>
+    <p>Agents need an AI plan to run. If you have none, a Google account or a Devin account connects at no charge.</p>
     <ol>
         <li>Open <strong>Sandbox ▸ Models</strong>.</li>
         <li>Pick a provider and sign in with the Claude, ChatGPT or Gemini plan you already pay for, or add an API key.</li>

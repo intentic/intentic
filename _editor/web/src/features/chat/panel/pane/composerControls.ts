@@ -1,5 +1,4 @@
 import type { AgentProvider, PermissionMode } from "@intentic/sandbox-contract/schemas/agent";
-import { isTrialProvider } from "@intentic/sandbox-contract/models/agent-catalog";
 import type { Tip } from "@intentic/ui";
 import { t } from "@intentic/ui/i18n";
 import { computed, type Ref, ref, watch } from "vue";
@@ -253,8 +252,6 @@ export const useComposerControls = (host: ControlsHost) => {
         modelLabelText: computed(() => composerModelName(modelReading.value)),
         // Our own text, always a real model name; `providerDisplayLabel` covers capability-derived providers too.
         providerName: computed(() => providerDisplayLabel(host.provider.value)),
-        // The trial has no vendor to name: it's the product's own channel, not somebody's account.
-        onTrial: computed(() => isTrialProvider(host.provider.value)),
         modeLabel: computed(() => modeMeta(host.mode.value).label),
         modeIcon: computed(() => modeMeta(host.mode.value).icon),
         inRow,

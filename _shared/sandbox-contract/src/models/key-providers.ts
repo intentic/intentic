@@ -51,7 +51,6 @@ export const KEY_PROVIDERS: readonly KeyProvider[] = [
         label: "Gemini",
         aliases: ["google", "google-gemini"],
         env: ["GEMINI_API_KEY", "GOOGLE_API_KEY"],
-        // The platform's free trial reads the same surface (_platform/api config.ts `trial.baseUrl`).
         baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
         protocol: "openai",
         beside: "gemini",

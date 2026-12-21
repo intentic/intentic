@@ -11,7 +11,7 @@ jest.doMock("../../../client/sandbox/useMembers", () => ({ ...realMembers, selfA
 
 const { composerModelName, composerModelReading, stillRunningOn } = await import("./composerModelLabel");
 const { accountsLoaded, providerAccounts, translatorAccounts } = await import("../../../models/providers/providerAccounts");
-const { acpProviders, endpointProviders, endpointsLoaded, perProvider, providerModels, trialStatus } = await import("../../../models/providers/providerCatalog");
+const { acpProviders, endpointProviders, endpointsLoaded, perProvider, providerModels } = await import("../../../models/providers/providerCatalog");
 const { advertisedLoops } = await import("../../../models/providers/offeredLoops");
 const { turnDefaults } = await import("../../../models/conversations/run/turnDefaults");
 
@@ -25,7 +25,6 @@ beforeEach(() => {
     endpointProviders.value = [];
     accountsLoaded.value = false;
     endpointsLoaded.value = false;
-    trialStatus.value = { available: false, allowance: 0, used: 0, remaining: 0, health: `unknown` };
     providerModels.value = { ...perProvider(() => []), claude: [{ value: `claude-opus-5`, label: `Claude Opus 5` }] };
     turnDefaults.provider.value = undefined;
 });

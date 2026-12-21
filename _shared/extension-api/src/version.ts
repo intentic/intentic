@@ -352,4 +352,9 @@
 // `@intentic/sandbox-contract/schemas/agent`): it runs the newest version of its model its provider lists, and `model` is
 // the one it was stored with. Additive: what a run or `api.models.rungs` hands an extension names the model itself, as
 // before, and an older host runs the stored one. Re-records the agent, automations, automation-revisions and roles digests.
-export const extensionApiVersion = "2.90.0";
+// 2.91.0 (2026-12-21) retires the free trial: `QueuedMessageSchema` in `@intentic/sandbox-contract/schemas/agent` no longer
+// carries `trialRetry` (the sandbox no longer sends words the trial turned away again by itself), and the queue shapes in
+// `@intentic/sandbox-contract/schemas/agents` that embed it move with it. The trial's names in `models/agent-catalog`
+// stay exported, since conversations that ran on it still carry its id. Nothing an extension sends changes; a reader
+// parsing an older daemon's queue drops the field. The recorded surface re-records the agent and agents wire digests.
+export const extensionApiVersion = "2.91.0";

@@ -4,9 +4,6 @@ import { REQUEST_REFRAMED, RESPONSE_REFRAMED, forwardHeaders } from "../http/for
 import { isTranslatorGatewayUrl } from "../http/translator-gateway-url.js";
 import { opt } from "../opt.js";
 
-// A trial marks the answer only when it is one, as the wire has always said it.
-const trialOf = (trial: boolean | undefined): true | undefined => (trial === true ? true : undefined);
-
 // LENDING THIS SANDBOX'S MODEL ACCESS TO ITS OWN RUNNERS (runners/runner-credentials.routes.ts), which spend this
 // sandbox's providers for the turns it handed them. What travels is the least a turn needs: an access token minted for
 // it, a route to dial, or a key that does not rotate. A refresh token never leaves, and neither does the translator's
@@ -19,21 +16,14 @@ export const toRunnerCredential = (resolved: HarnessCredentialsResult, translato
     if (!resolved.ok) {
         return { ok: false, ...opt("code", resolved.code), message: resolved.message };
     }
-    const { oauthToken, endpoint, account, trial } = resolved.credentials;
+    const { oauthToken, endpoint, account } = resolved.credentials;
     if (endpoint !== undefined) {
         // The translator's gateway on this daemon's loopback carries the translator's bearer as surely as the translator
         // does, and reaches nothing from a runner's machine: either is the route, never the credential.
         if (translatorUrl !== "" && (endpoint.baseUrl === translatorUrl || isTranslatorGatewayUrl(endpoint.baseUrl))) {
-            return { ok: true, kind: "parent-translator", model: endpoint.model, ...opt("trial", trialOf(trial)) };
+            return { ok: true, kind: "parent-translator", model: endpoint.model };
         }
-        return {
-            ok: true,
-            kind: "endpoint",
-            baseUrl: endpoint.baseUrl,
-            authToken: endpoint.authToken,
-            model: endpoint.model,
-            ...opt("trial", trialOf(trial)),
-        };
+        return { ok: true, kind: "endpoint", baseUrl: endpoint.baseUrl, authToken: endpoint.authToken, model: endpoint.model };
     }
     if (oauthToken !== undefined) {
         return { ok: true, kind: "oauth", accessToken: oauthToken, ...opt("account", account) };

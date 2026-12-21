@@ -1,7 +1,6 @@
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { TRIAL_ENDPOINT_ID } from "@intentic/sandbox-contract/models/agent-catalog";
 import { explainHarnessProfile } from "@intentic/sandbox-contract/models/harness/harness-profile";
 import type { EndpointConfig } from "@intentic/sandbox-contract/schemas/capabilities";
 import type { Model } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
@@ -137,7 +136,7 @@ test("a changed model list, server or Reasoning field tests the endpoint again; 
     expect(back.models.map((row) => row.toolCalls)).toEqual(["verified", "verified"]);
 });
 
-test("helper-only rows, rows past the background cap and the free trial are left untested", async () => {
+test("helper-only rows and rows past the background cap are left untested", async () => {
     const ids = Array.from({ length: BACKGROUND_TESTS_PER_ENDPOINT + 2 }, (_, index) => `model-${String(index).padStart(2, "0")}`);
     const { server, service, catalog, rows } = await setup(() => "calls", ids);
     rows.current = [{ id: "tiny", label: "tiny", helperOnly: "no-tool-calls" }, ...rowsOf(...ids)];
@@ -145,9 +144,6 @@ test("helper-only rows, rows past the background cap and the free trial are left
     await service.idle("vendor");
     expect(server.asked).not.toContain("tiny");
     expect(server.asked).toEqual(ids.slice(0, BACKGROUND_TESTS_PER_ENDPOINT));
-    await catalog.models(TRIAL_ENDPOINT_ID, config);
-    await service.idle(TRIAL_ENDPOINT_ID);
-    expect(server.asked).toHaveLength(BACKGROUND_TESTS_PER_ENDPOINT);
 });
 
 test("a press jumps the background queue and re-tests a model that already has a verdict", async () => {

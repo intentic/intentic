@@ -1,4 +1,4 @@
-import { canonicalHarness, endpointIdOf, isTrialProvider, loopsOf } from "@intentic/sandbox-contract/models/agent-catalog";
+import { canonicalHarness, endpointIdOf, loopsOf } from "@intentic/sandbox-contract/models/agent-catalog";
 import { type HarnessProfile, resolveHarnessProfile } from "@intentic/sandbox-contract/models/harness/harness-profile";
 import type { AgentHarness, AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import type { Services } from "../../../composition.js";
@@ -20,8 +20,7 @@ import { harnessFactsOf, profileSettings } from "./harness-profile.js";
    Decided before preflight, on the routed turn the rest of the turn reads, so the session it resumes is asked of the
    loop it runs on (turn-preflight-input.ts sessionToResume). The conversation keeps `native` on record: the next turn is
    decided again, and one whose loop changed opens a fresh session seeded from the record, since the other loop holds
-   no session by that id. A loop the person picked outright is theirs and is never changed here; the free trial is
-   Claude Code's alone (agent-catalog.ts TRIAL_LOOPS). */
+   no session by that id. A loop the person picked outright is theirs and is never changed here. */
 
 /** What the choice reads: the turn's profile, and whether Pi can run it here (present, new enough, and allowed). */
 export interface ProfileLoopFacts {
@@ -29,9 +28,9 @@ export interface ProfileLoopFacts {
     readonly pi: boolean;
 }
 
-// Whether the turn's loop is the profile's to choose: an endpoint turn on its default loop, the trial aside.
+// Whether the turn's loop is the profile's to choose: an endpoint turn on its default loop.
 const profileChooses = (turn: { readonly agent: AgentProvider; readonly harness: AgentHarness }): boolean =>
-    turn.harness === "native" && endpointIdOf(turn.agent) !== undefined && !isTrialProvider(turn.agent);
+    turn.harness === "native" && endpointIdOf(turn.agent) !== undefined;
 
 /** The harness the turn runs on once its profile is read. Pure. */
 export const profileHarness = (turn: { readonly agent: AgentProvider; readonly harness: AgentHarness }, facts: ProfileLoopFacts): AgentHarness => {

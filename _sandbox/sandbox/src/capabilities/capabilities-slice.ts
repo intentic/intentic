@@ -19,7 +19,7 @@ import { createMcpSignIns, type McpSignIns } from "./mcp-oauth/mcp-sign-ins.js";
 export interface CapabilitiesSlice {
     // Intent-declared internal MCP tools, constant for the sandbox; merged with mcp-kind capabilities each turn.
     readonly tools: readonly AgentTool[];
-    // The unified capability manifest; reads carry the daemon's free-trial endpoint, never written to the file.
+    // The unified capability manifest, its credentials read from the vault.
     readonly capabilities: CapabilitiesStore;
     // Moves any credential left in the readable manifest into the vault; the agent may edit the manifest anytime.
     readonly vaultManifestSecrets: () => Promise<readonly string[]>;
@@ -39,9 +39,6 @@ export interface CapabilitiesDeps {
     readonly workspaceRoot: string;
     // The AI-provider credential root, where the credential vault sits beside the logins.
     readonly authRoot: string;
-    // What lays over the vaulted store, never into it: the free trial's endpoint (trial/trial-endpoint.ts), passed in
-    // since importing it here would close capabilities -> trial -> system -> capabilities.
-    readonly overlay: (store: CapabilitiesStore) => CapabilitiesStore;
     // Filing a browser account and recomposing the environment overlay each reach most of the daemon, so they read the
     // finished services per call (composition.ts).
     readonly whole: () => Services;
@@ -62,7 +59,7 @@ export interface CapabilitiesParts {
 }
 
 // Builds the capabilities slice and the parts of it other slices are built from.
-export const createCapabilitiesSlice = ({ config, logger, workspaceRoot, authRoot, overlay, whole }: CapabilitiesDeps): CapabilitiesParts => {
+export const createCapabilitiesSlice = ({ config, logger, workspaceRoot, authRoot, whole }: CapabilitiesDeps): CapabilitiesParts => {
     // Every write moves the contribution inventory (contributions.ts), which enumerates installed extensions from here;
     // the file watcher would too, but only after a turn planned in between had read the old one.
     const manifest = invalidatingContributions(
@@ -84,7 +81,7 @@ export const createCapabilitiesSlice = ({ config, logger, workspaceRoot, authRoo
         logger.warn(
             `capabilities: "${id}" holds non-string credential field(s) ${fields.join(", ")}, left in the manifest, which the agent can read`,
         );
-    const capabilities = overlay(withSecretVault(manifest, secretVault, connectors, onUnvaultable));
+    const capabilities = withSecretVault(manifest, secretVault, connectors, onUnvaultable);
     return {
         manifest,
         secretVault,

@@ -207,9 +207,13 @@ flowchart LR
   stages and commits them. Older daemons refuse scoped writes until updated.
 - **A first run.** The agents board is always its three lanes, even empty: a first run draws the first agent's
   dashed slot in Active, where its card will arrive, and says in each empty lane what will land there
-  (`features/agents/board/view/firstScreen.ts`). A maintainer's first run also carries a getting-started checklist,
-  opened from a ring at the foot of the rail (the phone's rail too) or from the top of the phone's Menu page: bring work in, start an agent,
-  connect your own models, land its work. A step is done when the sandbox's own data says so, never by pressing Next
+  (`features/agents/board/view/firstScreen.ts`). An empty chat asks which AI plan to run on while nothing is connected,
+  each plan a press into its own sign-in (`features/chat/panel/first/FirstPlans.vue`), and once one is, offers first tasks
+  where no board stands beside it (`FirstTasks.vue`; the tasks are `models/starters/`, which count the site a new
+  sandbox is seeded with as nothing until somebody changes it). A maintainer's first run also carries a getting-started
+  checklist, opened from a ring at the foot of the rail (the phone's rail too) or from the top of the phone's Menu page:
+  connect a plan, start an agent, land its work, bring a project in, in that order whatever is done
+  (`features/tour/steps.ts`). A step is done when the sandbox's own data says so, never by pressing Next
   (`features/gettingStarted/useGettingStarted.ts`). The sandbox keeps only what each member chose (put away, steps
   passed over), per member, under `settings.gettingStarted`. One beacon at a time points at the next press, from the
   rail tile, the page or the control itself, the closest one on screen leading (`features/tour/`). The list is never
@@ -1183,7 +1187,9 @@ too-old page below the supported floor, and for a sandbox from before home conve
 **A new sandbox is made on Home, in a tile of its own** (2026-10-26, `features/home/newSandbox/`): every "Add sandbox" on
 a desktop (the rail's +, the first run's Create, the switcher inside a sandbox, the palette, the desktop app's folder
 window) opens `/home?add=sandbox`, which puts a dialog over Home asking for a name, who handles the code (the sandbox's
-mode, hands-off or hands-on, `parts/sandbox/ModeChoice.vue`) and where it runs. Create closes it
+mode, hands-off or hands-on, `parts/sandbox/ModeChoice.vue`) and where it runs. An account's first cloud sandbox, asked
+for by the site's "Start in your browser", skips the dialog and shows its run at once (`features/setup/add/firstCloud.ts`).
+Create closes it
 and leaves the reader on the chat they were in (a first sandbox, with no chat to go back to, on its run instead), with a
 tile at the end of the rail filling a bar along its foot as the run counts itself (`newSandboxGauge.ts`: the app's
 percent, a connected machine's steps, a machine of ours' steps, whichever way it runs), or a warning mark when the run
@@ -1247,7 +1253,7 @@ With no model connected, the chat's one press is the notice's "Connect a model" 
 somebody picked), Send is disabled and its Enter shakes that press, and the composer's pill says "No model" rather
 than offering a second door (`features/chat/accounts/ChatAccountPanel.vue`).
 The shared composer offers model selection to non-guest members in either audience mode. Effort appears when the
-selected model and runtime support it, and stays hidden under Auto or on the free trial.
+selected model and runtime support it, and stays hidden under Auto.
 Home and personal settings need only a signed-in account: an unfinished, offline or incompatible sandbox never gates
 them or redirects them to setup, including a direct visit to `/settings`.
 In the desktop app, This computer is the first tile of the unrolled rail in both windows and Alt+0 in the workspace, a

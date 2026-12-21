@@ -39,9 +39,6 @@ import {
     ReachabilitySchema,
     SetupClaimFormSchema,
     SetupReportBodySchema,
-    TrialAllowanceSchema,
-    TrialTurnAnswerSchema,
-    TrialTurnBodySchema,
 } from "./ingress-schemas.js";
 import {
     WalletAddressSchema,
@@ -94,14 +91,14 @@ import {
  * ingressPath fills {param} segments; auth names the proof, body the request encoding, and answer the success encoding.
  * Connect, provisioning, report-key, platform-token and build-secret proofs stay distinct; refusals use IngressErrorSchema. */
 
-export type IngressAuth = "connect" | "connect-bearer" | "provisioning" | "report-key" | "platform-token" | "build-secret" | "code" | "none";
+export type IngressAuth = "connect" | "provisioning" | "report-key" | "platform-token" | "build-secret" | "code" | "none";
 
 export interface IngressRouteSpec {
     readonly method: "GET" | "POST";
     readonly path: `/${string}`;
     readonly auth: IngressAuth;
     readonly body: "json" | "form" | "raw" | "none";
-    readonly answer: "json" | "text" | "empty" | "passthrough";
+    readonly answer: "json" | "text" | "empty";
     readonly input?: z.ZodType;
     readonly output?: z.ZodType;
 }
@@ -258,21 +255,6 @@ export const PLATFORM_INGRESS = {
         answer: "json",
         input: LocalDnsConfirmBodySchema,
         output: LocalDnsConfirmedSchema,
-    },
-    // The free trial: today's allowance, and the OpenAI-shaped model API the daemon's translator calls, whose bodies
-    // and refusals are OpenAI's (`{ error: { type, message } }`), relayed rather than declared.
-    trialStatus: { method: "GET", path: "/trial/status", auth: "connect-bearer", body: "none", answer: "json", output: TrialAllowanceSchema },
-    trialModels: { method: "GET", path: "/trial/v1/models", auth: "connect-bearer", body: "none", answer: "passthrough" },
-    trialChat: { method: "POST", path: "/trial/v1/chat/completions", auth: "connect-bearer", body: "raw", answer: "passthrough" },
-    // A trial turn opening or closing: one that opens with allowance left may run past it to finish (trial-usage.ts).
-    trialTurn: {
-        method: "POST",
-        path: "/trial/turn",
-        auth: "connect-bearer",
-        body: "json",
-        answer: "json",
-        input: TrialTurnBodySchema,
-        output: TrialTurnAnswerSchema,
     },
     // The x402 wallet: the owner's address on a network, and one signature under the owner's caps.
     walletEnsure: {
@@ -566,10 +548,6 @@ export const PLATFORM_INGRESS = {
     identity: { method: "GET", path: "/api/identity", auth: "none", body: "none", answer: "json", output: PlatformIdentitySchema },
     modelCatalog: { method: "GET", path: "/api/model-catalog", auth: "none", body: "none", answer: "json", output: BrowsingCatalogSchema },
 } as const satisfies Record<string, IngressRouteSpec>;
-
-// The base an OpenAI-shaped client is pointed at for the trial (the daemon's translator): `trialModels` and
-// `trialChat` are its `/models` and `/chat/completions`.
-export const TRIAL_MODEL_API_PATH = "/trial/v1";
 
 export type IngressRouteName = keyof typeof PLATFORM_INGRESS;
 type RouteOf<K extends IngressRouteName> = (typeof PLATFORM_INGRESS)[K];

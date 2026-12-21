@@ -1,5 +1,5 @@
 import type { KeyBalance } from "@intentic/sandbox-contract/contracts/endpoints.contract";
-import { endpointIdOf, isTrialProvider } from "@intentic/sandbox-contract/models/agent-catalog";
+import { endpointIdOf } from "@intentic/sandbox-contract/models/agent-catalog";
 import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import { formatAmount } from "@intentic/ui/format";
 import { t } from "@intentic/ui/i18n";
@@ -19,9 +19,9 @@ import { formatAge, formatReset } from "../../providers/usage/usageStatus";
 const LOW_SHARE = 0.1;
 const LOW_AMOUNT = 1;
 
-// Only a remote server can be a vendor's key: local weights and the free trial have no balance of this kind.
+// Only a remote server can be a vendor's key: local weights have no balance of this kind.
 const readsBalance = (provider: AgentProvider): boolean =>
-    !isTrialProvider(provider) && endpointProviders.value.some((endpoint) => endpoint.id === provider && endpoint.kind === `endpoint`);
+    endpointProviders.value.some((endpoint) => endpoint.id === provider && endpoint.kind === `endpoint`);
 
 // Whether the balance is near the point the vendor refuses the next request.
 export const balanceLow = (balance: KeyBalance): boolean =>

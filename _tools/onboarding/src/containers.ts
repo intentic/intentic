@@ -24,7 +24,6 @@ const docker = async (args: string[], what: string, timeoutMs = 120_000): Promis
 export const SUBNET = `10.89.0.0/24`;
 export const IPS = {
     postgres: `10.89.0.10`,
-    upstream: `10.89.0.11`,
     api: `10.89.0.12`,
     web: `10.89.0.13`,
     webtls: `10.89.0.15`,

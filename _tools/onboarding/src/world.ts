@@ -5,10 +5,10 @@ import { errorMessage } from "@intentic/base/errors";
 import { freePort } from "@intentic/base/fs";
 import { mintCertificate } from "./certs.js";
 import { createNetwork, execIn, IPS, isRunning, logsOf, removeContainer, removeNetwork, startContainer, sweepStrays } from "./containers.js";
-import { dockerAvailable, HOST, plainUrlFor, PUBLISH_HOST, requireLoopback, urlFor } from "./docker.js";
+import { dockerAvailable, HOST, PUBLISH_HOST, requireLoopback, urlFor } from "./docker.js";
 import { IMAGES } from "./images.js";
 
-// Stands up everything every onboarding path shares (postgres, the stand-in model, the platform api, the SPA); only
+// Stands up everything every onboarding path shares (postgres, the platform api, the SPA); only
 // getting a connected sandbox differs, which lives in a provisioner. Api and SPA are the branch's own images
 // (images.ts); everything else is a pinned published image.
 
@@ -36,16 +36,11 @@ const DB = { user: `app`, password: `app`, name: `app` } as const;
 // volume to write it to, where the image's boot refuses to migrate unless told.
 const MIGRATE_WITHOUT_BACKUP = `1`;
 
-// Trial switch: any non-empty value turns it on; off by default, so without this every model list is empty.
-const TRIAL_KEY = `onboarding-trial-key`;
 // A signing key alone hands out setup codes; `.test` is unroutable, so the tunnel dial fails harmlessly.
 // allow(crypto-primitives): the onboarding world's throwaway ingress key: the platform derives its hsig/1 twin from it (hybrid-keys.ts), and `.test` is never dialled
 const INGRESS_SIGNING_KEY = generateKeyPairSync(`ed25519`).privateKey.export({ type: `pkcs8`, format: `pem` }).toString();
 export const SANDBOX_ZONE = `sbx.onboarding.test`;
 const INGRESS_URL = `https://ingress.${SANDBOX_ZONE}`;
-export const TRIAL_MODEL = `fake-flash-latest`;
-// What the journey asserts it read on screen; distinctive enough that no UI copy could match it.
-export const TRIAL_REPLY = `The onboarding journey reached the model.`;
 
 export interface World {
     readonly apiUrl: string;
@@ -129,14 +124,12 @@ export const startWorld = async (): Promise<World> => {
     const networkName = `intentic-onboarding-${run}`;
     const names = {
         postgres: `intentic-onboarding-postgres-${run}`,
-        upstream: `intentic-onboarding-upstream-${run}`,
         api: `intentic-onboarding-api-${run}`,
         web: `intentic-onboarding-web-${run}`,
         webtls: `intentic-onboarding-webtls-${run}`,
     };
     // Pre-allocated rather than left to Docker, so the api and SPA know each other's origin before either starts.
-    const [dbPort, upstreamPort, apiPort, webPort] = await Promise.all([
-        freePort(PUBLISH_HOST),
+    const [dbPort, apiPort, webPort] = await Promise.all([
         freePort(PUBLISH_HOST),
         freePort(PUBLISH_HOST),
         freePort(PUBLISH_HOST),
@@ -175,20 +168,6 @@ export const startWorld = async (): Promise<World> => {
         const webUrl = urlFor(webPort);
         const tls = await mintCertificate();
 
-        await startContainer({
-            name: names.upstream,
-            image: IMAGES.upstream,
-            network: networkName,
-            ip: IPS.upstream,
-            alias: `upstream`,
-            env: { FAKE_UPSTREAM_MODELS: TRIAL_MODEL, FAKE_UPSTREAM_REPLY: TRIAL_REPLY },
-            ports: { 8099: upstreamPort },
-        });
-        started.push(names.upstream);
-        await waitForHttp(`${plainUrlFor(upstreamPort)}/health`, `the stand-in model`, 60_000, names.upstream);
-
-        // Here rather than beside the container that needs it, so postgres finishes initialising while the
-        // stand-in model boots instead of afterwards.
         await waitForPostgres(names.postgres, 120_000);
 
         // At least 32 characters; shorter triggers a Better Auth warning that's noise in this log.
@@ -206,10 +185,6 @@ export const startWorld = async (): Promise<World> => {
                 // Both are browser-facing, so both carry the outside address even though this is a container.
                 API_URL: apiUrl,
                 WEB_ORIGIN: webUrl,
-                // Trial switched on; base ends in `/openai` so the platform derives the native model listing too.
-                TRIAL_KEYS: TRIAL_KEY,
-                TRIAL_BASE_URL: `http://upstream:8099/v1beta/openai`,
-                TRIAL_MODELS: TRIAL_MODEL,
                 // Reachability: lets the wizard mint a setup code; the platform signs, the box carries the grant.
                 INGRESS_SIGNING_KEY,
                 INGRESS_URL,

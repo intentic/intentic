@@ -3,7 +3,7 @@ import { type AccountRoute, heldForAccountMessage } from "../../providers/accoun
 import type { ReachedRoute } from "./account-reach.js";
 import { routingFor } from "../../../conversations/registry/routing.js";
 import type { AgentCapabilities } from "@intentic/sandbox-contract/models/agent-runtimes";
-import { endpointIdOf } from "@intentic/sandbox-contract/models/agent-catalog";
+import { endpointIdOf, isTrialProvider } from "@intentic/sandbox-contract/models/agent-catalog";
 import { decideEffort, type EffortDecision } from "@intentic/sandbox-contract/schemas/endpoint-reasoning";
 import type { AgentHarness, AgentProvider, AgentTurn, RoutedAgentTurn } from "@intentic/sandbox-contract/schemas/agent";
 import type { Capability } from "@intentic/sandbox-contract/schemas/capabilities";
@@ -25,6 +25,7 @@ import { spawnNote } from "../../subagents/spawn-note.js";
 import type { TurnBase } from "../../providers/agent-request.js";
 import { opt } from "../../../opt.js";
 import { privacyTurnRefusal, type TurnContext, type TurnRefusal } from "../../providers/adapter.js";
+import { TRIAL_ENDED } from "../../providers/routes/model-routes.js";
 import type { TurnExperimentStamps } from "../turn/turn-plan.js";
 import { experimentStamps } from "./experiments.js";
 import { honoured, type TurnPrompt } from "./honoured.js";
@@ -320,6 +321,13 @@ const effortWarnings = (facts: AdmittedTurnFacts, runtime: TurnRuntime, effort: 
 
 // What the model the turn resolved to cannot take, refused before anything spawns.
 const servedModelRefusal = (facts: AdmittedTurnFacts, input: RoutedAgentTurn, runtime: TurnRuntime, effort: string | undefined): DecidedRefusal | undefined => {
+    // The free trial, retired on 2026-12-21: a conversation, automation or default saved on it is turned away here,
+    // whatever loop it names, before anything spawns, in the words that offer another model (model-routes.ts TRIAL_ENDED).
+    if (isTrialProvider(runtime.provider)) {
+        const warning = { fields: { conversationId: input.conversationId }, message: "trial: the turn names the retired free trial, refused before sending" };
+        const { code, message } = TRIAL_ENDED;
+        return { ok: false, code, message, warnings: [warning], spawn: false };
+    }
     // The endpoint the conversation last ran on is no longer connected: nothing could serve the turn, so it is kept for
     // another model rather than started into the credential resolver's refusal.
     if (facts.endpointGone !== undefined) {

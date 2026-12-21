@@ -213,6 +213,21 @@ test("a turn on an endpoint no longer connected is refused before anything is se
     });
 });
 
+// The free trial, retired on 2026-12-21. A conversation, automation or default saved on it reads as it was; its next
+// turn is turned away before any credential is asked for, on whatever loop it names, with the code the composer reads as
+// "pick or connect another model".
+test.each(["native", "claude-code", "pi", "muse"] as const)("a turn on the retired free trial (%s) is refused before anything is sent", async (harness) => {
+    const services = servicesWith({
+        logger: unstubbed<Services["logger"]>("logger", { warn: () => {} }),
+        capabilities: unstubbed<Services["capabilities"]>("capabilities", { list: async () => [], get: async () => undefined }),
+    });
+
+    const plan = await planTurn(services, turn({ agent: "endpoint/free-trial", harness, model: "auto" }), context);
+
+    expect(plan).toEqual({ ok: false, code: "trial-unavailable", message: "The free trial has ended. Connect your own AI plan in Sandbox ▸ Models to keep going." });
+    expect(credentials).not.toHaveBeenCalled();
+});
+
 test("the same endpoint serving a large window is planned normally", async () => {
     const big = { id: "gpu-box", kind: "endpoint" as const, config: { baseUrl: "http://gpu.local:8000/v1", protocol: "openai" as const } };
     const services = servicesWith({
@@ -1071,20 +1086,6 @@ test("fast speed is withheld from a routed turn, whose endpoint the harness woul
     // The turn really did take the harness arm and really is routed: otherwise this asserts nothing.
     expect(request.credential).toEqual({ kind: "routed", baseUrl: "http://127.0.0.1:8788", authToken: "local" });
     expect(request.spec.fast).toBeUndefined();
-});
-
-test("the free-trial credential's bounded policy reaches the harness request", async () => {
-    credentials.mockResolvedValue({
-        ok: true,
-        credentials: {
-            endpoint: { baseUrl: "http://127.0.0.1:8788", authToken: "local", model: "free-trial/gemini-flash-latest" },
-            trial: true,
-        },
-    });
-
-    const plan = await planTurn(harnessServices(), turn({ agent: "endpoint/free-trial", harness: "claude-code" }), context);
-
-    expect((plan as { request: AgentRequest }).request.credential).toEqual({ kind: "trial", baseUrl: "http://127.0.0.1:8788", authToken: "local" });
 });
 
 test("fast speed reaches a native Codex turn, which asks for its own fast tier", async () => {

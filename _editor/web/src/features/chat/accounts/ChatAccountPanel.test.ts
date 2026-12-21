@@ -1,6 +1,6 @@
 // The line above the composer when this chat has nothing to send with; it never pitches, and it names a
 // vendor only where the owner named one first. It stays silent through both the account and endpoint reads
-// rather than claiming anything, and for a spent trial, which is connected but out of allowance.
+// rather than claiming anything, and while the empty chat above it asks for a plan itself.
 import "@intentic/testing/dom";
 import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import { TRIAL_PROVIDER } from "@intentic/sandbox-contract/models/agent-catalog";
@@ -106,20 +106,23 @@ jest.doMock(`vue-router`, () => ({
 }));
 
 const { modelRequest, settleModelPick } = await import("../../../models/conversations/accounts/hostModelPicker");
-const { endpointProviders, trialStatus } = await import("../../../models/providers/providerCatalog");
+const { endpointProviders } = await import("../../../models/providers/providerCatalog");
 // The stored pick itself, unmocked: whether a vendor may be named at all is exactly "did the owner name one".
 const { turnDefaults } = await import("../../../models/conversations/run/turnDefaults");
 const { default: ChatAccountPanel } = await import("./ChatAccountPanel.vue");
-const { ACCOUNT_NUDGE } = await import("./accountNudge");
+const { ACCOUNT_NUDGE, PLANS_OFFERED } = await import("./accountNudge");
 
 // The pane's count of presses on a composer with nothing to send with (accountNudge.ts).
 const nudges = ref(0);
+// Whether the empty chat is offering the plans itself (first/FirstPlans.vue).
+const plansOffered = ref(false);
 let app: App | undefined;
 const mount = (): HTMLElement => {
     const element = document.createElement(`div`);
     document.body.append(element);
     app = createApp({ render: () => h(ChatAccountPanel) });
     app.provide(ACCOUNT_NUDGE, nudges);
+    app.provide(PLANS_OFFERED, plansOffered);
     app.component(`Icon`, IconStub);
     app.directive(`tooltip`, {});
     app.mount(element);
@@ -142,7 +145,6 @@ beforeEach(() => {
     provider.value = `claude`;
     // A sandbox nobody has chosen a model in, which is what a first run is.
     turnDefaults.provider.value = undefined;
-    trialStatus.value = { available: false, allowance: 0, used: 0, remaining: 0, health: `unknown` };
     endpointProviders.value = [];
     nudges.value = 0;
     nativeConnectFlow.value = undefined;
@@ -199,7 +201,7 @@ it(`names no vendor where nobody has chosen one, and offers connecting a model a
 });
 
 // Accounts resolve in one hop; endpoints take a capability read, a catalog fetch, and a round-trip, so a fresh
-// sandbox looks briefly empty even with a trial available. Nothing is drawn through it: the composer below stands
+// sandbox looks briefly empty even with an API key in it. Nothing is drawn through it: the composer below stands
 // throughout, and a strip that appears only to be replaced a beat later is the flicker, not a reassurance.
 it(`draws nothing at all until BOTH halves of the picture have landed`, async () => {
     turnDefaults.provider.value = `claude`;
@@ -375,22 +377,11 @@ it(`names who can connect a model, for a reader who cannot`, () => {
     expect(element.textContent).toContain(`The owner, Full access, or someone given AI accounts of their own can connect one.`);
 });
 
-// A spent trial is connected but out of allowance, not missing a connection, so this gate stands down
-// and lets the trial strip say so once.
-it(`stands down for a spent trial instead of calling it unconnected`, () => {
-    provider.value = TRIAL_PROVIDER;
-    trialStatus.value = { available: true, allowance: 20, used: 20, remaining: 0, health: `healthy` };
-
-    expect(mount().textContent).toBe(``);
-});
-
-// An unconfirmed trial is a missing connection, unlike a spent one, so this gate still reports it — by the trial's
-// own name, since the owner chose it, and with no sign-in to push (an endpoint has no account to connect).
-it(`still speaks when the trial is absent rather than spent`, () => {
+// A chat that ran on the free trial, which ended on 2026-12-21: named, since the owner chose it, and with no sign-in to
+// push (an endpoint has no account to connect).
+it(`names the free trial a chat is still on as not connected, and sends its reader to connect a model`, () => {
     provider.value = TRIAL_PROVIDER;
     turnDefaults.provider.value = TRIAL_PROVIDER;
-    // The trial is an endpoint the daemon publishes with its own label; that listing is where its name comes from.
-    endpointProviders.value = [{ id: TRIAL_PROVIDER, label: `Free trial`, kind: `endpoint` }];
 
     const element = mount();
     expect(element.textContent).toContain(`Free trial isn't connected in this sandbox`);
@@ -398,6 +389,17 @@ it(`still speaks when the trial is absent rather than spent`, () => {
     // An endpoint has no sign-in to name, so the way on is the page's, on the reader's choice.
     expect(linkNamed(element, `Connect Free trial`)).toBeUndefined();
     expect(linkNamed(element, `Connect a model`)?.getAttribute(`href`)).toBe(`/s/sbx-1/settings/models`);
+});
+
+// Two asks for the same press, one over the other, was the first thing a new sandbox's chat said.
+it(`stands down while the empty chat offers the plans itself, and is back when it stops`, async () => {
+    plansOffered.value = true;
+    const element = mount();
+    expect(element.textContent).toBe(``);
+
+    plansOffered.value = false;
+    await nextTick();
+    expect(element.textContent).toContain(`No model is connected in this sandbox yet.`);
 });
 
 it(`goes on its own the moment this chat can send`, async () => {

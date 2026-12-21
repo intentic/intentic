@@ -7,7 +7,7 @@ import { EFFORT_TIER_VALUES } from "../schemas/endpoint-reasoning.js";
 
 // The provider/harness/model catalog every picker shares, pure data keyed by the wire vocabulary in schemas/agent.ts.
 // Every table below is derived from PROVIDER_SPECS; what remains here is the shape each surface wants, plus rules about
-// something other than a provider (trial, endpoint namespace, effort/fast-mode gates).
+// something other than a provider (endpoint namespace, effort/fast-mode gates).
 
 export interface CatalogOption {
     readonly label: string;
@@ -36,15 +36,13 @@ export const PROVIDER_VENDOR: Record<NativeProvider, string> = Object.fromEntrie
 
 // An `endpoint/<id>` provider is a model API the user pointed at, opposite in kind from an ACP agent. A slash, never a
 // colon, since `provider:model` is the picker's own key shape.
-// The trial's endpoint id, reserved like `pi`; daemon-provisioned, riding the endpoint kind so no new turn path or
-// adapter was needed. Every surface must disclose it: a trial passes through intentic's own servers.
+// These name the free trial, retired on 2026-12-21: the platform no longer serves it, and a person connects their own AI
+// plan instead. They stay because conversations, defaults and automations that ran on it still carry the id and need its
+// name, and because the extension API's published surface (extension-api surface.json) promises these exports.
 export const TRIAL_ENDPOINT_ID = "free-trial";
 export const TRIAL_PROVIDER = "endpoint/free-trial";
 export const isTrialProvider = (provider: AgentProvider): boolean => provider === TRIAL_PROVIDER;
-
-// A synthetic id, never changing; which real model answers is decided per message by the platform alone.
 export const TRIAL_MODEL_ID = "auto";
-// What the daemon and the trial endpoint call the free trial; the web says it in the reader's language.
 export const TRIAL_LABEL = "Free trial";
 
 export const ENDPOINT_PROVIDER_PREFIX = "endpoint/";
@@ -86,9 +84,7 @@ export const PI_PROVIDER = "pi";
 // OpenCode (straight at the endpoint, in its own protocol), Pi (straight at the endpoint, from a models.json the daemon
 // writes for the turn: the loop a lean turn runs on where the image carries it, harness-profile.ts) and Muse Code (whose
 // provider speaks Responses, which the translator serves for an OpenAI-protocol endpoint); the owner's own key, so no
-// vendor terms. The free trial is the exception, fixed to Claude Code: its one model id is the translator's, its
-// disclosure is that loop's, and its pool refuses a replayed tool call without its own reasoning signature. `pi` runs
-// on its own RPC runtime, and any other id is an installed ACP agent's own.
+// vendor terms. `pi` runs on its own RPC runtime, and any other id is an installed ACP agent's own.
 const ENDPOINT_LOOPS: ProviderLoops = {
     default: "claude-code",
     offered: {
@@ -99,7 +95,6 @@ const ENDPOINT_LOOPS: ProviderLoops = {
         muse: { capabilities: MUSE },
     },
 };
-const TRIAL_LOOPS: ProviderLoops = { default: "claude-code", offered: { "claude-code": { capabilities: CLAUDE_CODE } } };
 const PI_LOOPS: ProviderLoops = { default: "pi", offered: { pi: { capabilities: PI } } };
 const ACP_LOOPS: ProviderLoops = { default: "vendor", offered: { vendor: { capabilities: ACP } } };
 
@@ -110,7 +105,7 @@ export const providerLoops = (provider: AgentProvider): ProviderLoops => {
         return spec.loops;
     }
     if (isEndpointProvider(provider)) {
-        return isTrialProvider(provider) ? TRIAL_LOOPS : ENDPOINT_LOOPS;
+        return ENDPOINT_LOOPS;
     }
     return provider === PI_PROVIDER ? PI_LOOPS : ACP_LOOPS;
 };

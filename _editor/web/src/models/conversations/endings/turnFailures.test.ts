@@ -12,10 +12,9 @@ import { type FailureHost, TurnFailures } from "./turnFailures";
 // The sandbox's account list, as a give-up or a clean turn asks it again; late imported by the module under test.
 const refreshAccounts = jest.fn(async () => []);
 jest.doMock("../accounts/useChat-accounts", () => ({ refreshAccounts }));
-// The catalog a refused model or trial reads again; late imported by the module under test, recorded here.
-const loadTrialStatus = jest.fn(async () => {});
+// The catalog a refused model reads again; late imported by the module under test, recorded here.
 const loadProviderModels = jest.fn(async (_provider: AgentProvider) => {});
-jest.doMock("../accounts/useChat-catalog", () => ({ loadTrialStatus, loadProviderModels }));
+jest.doMock("../accounts/useChat-catalog", () => ({ loadProviderModels }));
 
 // A failure host whose turn records what the failure asked of it; nothing here writes a transcript line, so that seam
 // names itself if a case reaches for it.
@@ -341,8 +340,7 @@ describe(`a failure, by its code's course`, () => {
     });
 
     // Each provider is named after the code that asked, so the catalog's reads say which refusals reloaded what.
-    it(`reads the catalog again for a refused model, a removed endpoint or a trial, and for nothing else`, async () => {
-        loadTrialStatus.mockClear();
+    it(`reads the catalog again for a refused model or a removed endpoint, and for nothing else`, async () => {
         loadProviderModels.mockClear();
         for (const code of AgentErrorCodeSchema.options) {
             // SAFETY: the provider is only ever handed back to the recording catalog above, never resolved as one.
@@ -352,8 +350,7 @@ describe(`a failure, by its code's course`, () => {
             failures.apply({ kind: `error`, message: `The provider's own words.`, code });
             failures.cancelProbe();
         }
-        const reloaded = [`model-unavailable`, `endpoint-gone`, `grok-model-invalid`, `codex-model-invalid`, `trial-model-unavailable`].toSorted();
+        const reloaded = [`model-unavailable`, `endpoint-gone`, `grok-model-invalid`, `codex-model-invalid`].toSorted();
         await waitFor(() => expect(loadProviderModels.mock.calls.map(([provider]) => provider).toSorted()).toEqual(reloaded));
-        expect(loadTrialStatus).toHaveBeenCalledTimes(3);
     });
 });

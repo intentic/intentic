@@ -57,7 +57,7 @@ const writeName = async (name: string): Promise<void> => {
 };
 
 /* How this account signs in, for one that signs in by email code: whether Google is linked beside it, and the press that
-   links it (the free hosted machine and the trial need it). A desktop window on a folder runs as a placeholder for the
+   links it (the free hosted machine needs it). A desktop window on a folder runs as a placeholder for the
    account and cannot link anything; the workspace's own settings can. */
 const methods = computed(() => user.value?.signInMethods);
 const showsSignIn = computed(() => local !== true && signsInByEmail(methods.value));

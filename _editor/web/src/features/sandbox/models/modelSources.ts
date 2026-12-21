@@ -6,11 +6,11 @@ import { here, page } from "../../../lib/routes/links";
 
 // EVERYTHING THIS SANDBOX CAN RUN A MODEL ON, one entry per source, which the grid's tiles and the Models row in the
 // sandbox's menu are both read from: a provider's accounts (its own sign-ins and its
-// subscriptions together), a model on this machine, an endpoint, the free trial. The overview the old AI-account card
+// subscriptions together), a model on this machine, an endpoint. The overview the old AI-account card
 // never gave: there, eight chips each showed one provider's rows, so "what do I have, and is any of it broken" took
 // eight presses to answer. Pure: the view judges each account (usageStatus) and hands the verdicts in.
 
-export type ModelSourceKind = `account` | `local` | `endpoint` | `trial`;
+export type ModelSourceKind = `account` | `local` | `endpoint`;
 
 // Who has to act, if anyone. Drives the dot and the order: what needs the reader comes first, since a broken account is
 // the usual reason somebody opens this page after their first visit.
@@ -27,8 +27,7 @@ export interface AccountReading {
 
 export type ModelSourceInput =
     | { readonly kind: `account`; readonly provider: AgentProvider; readonly label: string; readonly accounts: readonly AccountReading[] }
-    | { readonly kind: `local` | `endpoint`; readonly provider: AgentProvider; readonly label: string }
-    | { readonly kind: `trial`; readonly provider: AgentProvider; readonly label: string; readonly remaining: number };
+    | { readonly kind: `local` | `endpoint`; readonly provider: AgentProvider; readonly label: string };
 
 export interface ModelSource {
     readonly provider: AgentProvider;
@@ -132,24 +131,13 @@ const sourceOf = (input: ModelSourceInput, when: WhenWords): ModelSource => {
                 standing: `ready`,
                 manage: here(page.capabilities(`endpoint`)),
             };
-        case `trial`:
-            return {
-                provider: input.provider,
-                kind: `trial`,
-                label: input.label,
-                count: 1,
-                summary: t(`connect.modelSources.trialLeft`, { count: input.remaining }, input.remaining),
-                line: input.remaining > 0 ? undefined : t(`connect.modelSources.trialSpent`),
-                standing: input.remaining > 0 ? `ready` : `waiting`,
-                manage: undefined,
-            };
     }
 };
 
 const STANDING_ORDER = { attention: 0, blocked: 1, ready: 2, waiting: 3 } as const satisfies Record<ModelSourceStanding, number>;
-const KIND_ORDER = { account: 0, local: 1, endpoint: 2, trial: 3 } as const satisfies Record<ModelSourceKind, number>;
+const KIND_ORDER = { account: 0, local: 1, endpoint: 2 } as const satisfies Record<ModelSourceKind, number>;
 // Providers in the grid's order (the spec table's), so the sources and the tiles they sit under agree.
-// Built once from the table, so a provider outside it (an endpoint, the trial) ranks after every provider without asking
+// Built once from the table, so a provider outside it (an endpoint) ranks after every provider without asking
 // the narrow tuple to hold a wider string.
 const PROVIDER_RANK = new Map<string, number>(NATIVE_PROVIDERS.map((provider, at) => [provider, at]));
 const providerRank = (provider: AgentProvider): number => PROVIDER_RANK.get(provider) ?? NATIVE_PROVIDERS.length;

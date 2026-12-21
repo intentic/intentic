@@ -3,21 +3,29 @@
      takes this slot's place rather than redrawing the screen around it. -->
 <script setup lang="ts">
 import { useT } from "@intentic/ui/i18n";
+import { onBeforeUnmount } from "vue";
 import { computerAgents } from "../../../../client/sandbox/useDaemonRoutes";
 import { composeAgent, startAgent } from "../../../../models/fleet/agentActions";
-import type { Starter } from "../view/firstScreen";
-import TourMark from "../../../tour/TourMark.vue";
+import { holdStarters, type Starter } from "../../../../models/starters/starters";
+import { registerMark } from "../../../tour/tourMarks";
 
 const t = useT();
 
 const { starters } = defineProps<{ starters: readonly Starter[] }>();
+
+// This slot IS the getting-started step for the first agent, so it leads that step's marks and draws none: the hint that
+// used to open over it said what the slot says and covered the composer it fills (2026-12-21).
+const mark = registerMark(`agent`, `board`, 3);
+// A chat beside the board leaves the starters to it.
+const release = holdStarters();
+onBeforeUnmount(() => {
+    mark.release();
+    release();
+});
 </script>
 
 <template>
     <div class="relative flex flex-col gap-2 rounded-xl border border-dashed border-primary-500/50 bg-primary-600/5 p-3.5" data-reveal>
-        <!-- The getting-started mark for the first agent: this slot is where that step is done, so it outranks the
-             composer's and the rail's marks for the same step whenever the board is on screen. -->
-        <TourMark step="agent" place="board" :priority="3" side="bottom" class="absolute -right-1 -top-1" />
         <p class="text-xs font-semibold text-content">{{ t(`agents.firstAgentSlot.title`) }}</p>
         <!-- On this computer it works in the reader's own folder, not a copy of it (local/agents/). -->
         <p class="text-2xs leading-snug text-muted">{{ computerAgents ? t(`local.agents.board.firstLine`) : t(`agents.firstAgentSlot.line`) }}</p>

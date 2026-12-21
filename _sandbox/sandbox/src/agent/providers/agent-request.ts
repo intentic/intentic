@@ -292,8 +292,6 @@ export type TurnCredential =
     | ({ readonly kind: "claude-oauth"; readonly token: string; readonly relay?: string } & ShieldedRoute)
     // A custom Anthropic endpoint and bearer, for a translator-served, minted or endpoint turn; whose allowance it spends.
     | ({ readonly kind: "routed"; readonly baseUrl: string; readonly authToken: string; readonly allowance?: TurnAllowance } & ShieldedRoute)
-    // The platform's free trial: the translator's endpoint, with bounded retries and the trial's own failure frames.
-    | ({ readonly kind: "trial"; readonly baseUrl: string; readonly authToken: string } & ShieldedRoute)
     // A Codex turn on a URL the daemon names: the ChatGPT subscription via the translator, or another provider's route
     // (`hosted`); absent, Codex falls back to the container's key. `allowance` reads when the account it spends reopens,
     // so a rate limit Codex would wait out for hours is handed over at once (runtimes/codex/turn/limit-wait.ts).
@@ -333,7 +331,7 @@ export interface CodexHostedProvider {
 
 // The credentials each loop can spend; a runtime's loop takes a request of its own kind, so a foreign one does not type.
 export type ContainerCredential = Extract<TurnCredential, { readonly kind: "container" }>;
-export type HarnessCredential = Extract<TurnCredential, { readonly kind: "container" | "claude-oauth" | "routed" | "trial" }>;
+export type HarnessCredential = Extract<TurnCredential, { readonly kind: "container" | "claude-oauth" | "routed" }>;
 export type CodexCredential = Extract<TurnCredential, { readonly kind: "container" | "codex-endpoint" }>;
 export type OpenCodeCredential = Extract<TurnCredential, { readonly kind: "container" | "opencode-route" }>;
 export type CursorCredential = Extract<TurnCredential, { readonly kind: "cursor-key" }>;

@@ -24,7 +24,7 @@ flowchart LR
 ```
 
 - Two contracts, both in `@intentic/api-contract`. The editor calls oRPC procedures under `/rpc`; machines (the daemon,
-  `ic`, the edge, a builder, the trial's translator) call the plain routes of `PLATFORM_INGRESS`, its ingress table,
+  `ic`, the edge, a builder) call the plain routes of `PLATFORM_INGRESS`, its ingress table,
   which `src/ingress.ts` registers handlers under. A handler reads its body through the route's schema and refuses with
   `{ "error": … }` and the route's status. (2026-10-05) These routes used to be hand-written here and in the daemon, and
   the boot report kept only the fields a handler listed, so `retrying` and `drift` never reached the editor.
@@ -106,8 +106,8 @@ flowchart LR
   whose webview asks for identity assertions with the session the one-time token gives it. The app finds a parked
   hand-off its deep link never brought by asking `desktop.pending` with its verifier (sessionless; it returns only the
   row's id, which `redeem` still needs that verifier to spend).
-- The free hosted machine, the trial and the Repair agent need a Google sign-in linked to the account
-  (`src/sandbox/hosted/free-lane.ts`). `hostedOffer` answers `needsGoogle` to an email-only account with no open paid
+- The free hosted machine and the Repair agent need a Google sign-in linked to the account
+  (`src/sandbox/hosted/abuse/free-lane.ts`). `hostedOffer` answers `needsGoogle` to an email-only account with no open paid
   plan, and a refused call carries the reason `google-required`, so the editor can offer linking Google, buying a plan,
   or running the sandbox on the reader's own computer. An email-only account that pays for a plan no sandbox is on yet
   has its machine built straight onto that plan's tier, never the free one, and none of the free lane's limits apply.
@@ -470,7 +470,7 @@ flowchart LR
   SmartRouter to its TrieRouter, under which `/api/auth/**` matches nothing. The viewer's build comes from
   `@intentic/share-viewer`, resolved at the first request for it.
 - `src/config.ts` is the one config schema; each field is an env var in SCREAMING_SNAKE. A lane whose credential is
-  unset (Stripe, APNs, FCM, trial keys, Fly) is switched off rather than failing the boot. `SECRETS_KEY` is the
+  unset (Stripe, APNs, FCM, Repair's model keys, Fly) is switched off rather than failing the boot. `SECRETS_KEY` is the
   exception: with `NODE_ENV=production` (the image's) and no key, the boot refuses, since every OAuth token, connect
   token and setup payload would be written in plaintext (`src/crypto.ts`). Development still boots without it, with a
   warning. (2026-11-24) It used to warn in production too.
@@ -510,7 +510,7 @@ flowchart LR
 | `src/pool-signals` | Run-outs shared across one owner's sandboxes ([account-routing.md](../../docs/architecture/account-routing.md)): the latest run-out of each AI subscription pool, the account named only by an HMAC of the provider's own ids under the owner's key (`/pool-signals/key`, `/pool-signals/report`, `/pool-signals/read`, connect token). Every row is the reporting sandbox's owner's; a sandbox reads only its owner's rows for the fingerprints it names, never its own reports; rows go after eight days |
 | `src/compat` | Compatibility reports for the windows-apps catalog: `POST /compat/reports` takes `{ payload, signed }`, the payload signed as the sandbox under `ext:intentic.windows-apps/compat-report` — no session, no connect token; the identity document and signature in the body are the whole credential (60 reports an hour per fingerprint). Rows keep a SHA-256 of the document's key fingerprint and the record fields, never the document. `GET /compat/summary` is public, cached five minutes (`Cache-Control: public, max-age=300`), and counts distinct fingerprints over the last 180 days; rows go after 365 (retention) |
 | `src/push-relay` | Push relay for native installs: APNs for the iPhone app, FCM for the Android editor and Intentic Device apps, never carrying a notification's words to Android |
-| `src/trial` | Free-trial model API, OpenAI-compatible, on the platform's credential. Metered per model call (`TRIAL_DAILY_MESSAGES`, default 12 a day); a turn the daemon opens with a call left may finish on up to `TRIAL_GRACE_STEPS` more (default 25 a day, `POST /trial/turn`) |
+| `src/repair` | The desktop app's Repair agent ([below](#repair-post-apirepairturn)): turns on the platform's own model keys, a daily allowance per account |
 | `src/wallet` | Agent wallet ([below](#agent-wallet)): x402 and MPP payments on Base and Solana signed by a custody provider under the owner's whole policy, checked here on every signature; the owner's approvals, pinned passkeys, history, withdrawals and funding over `/rpc` `wallet.*`; each signature's fate read off the chain when the wallet is read; single-purchase cards on Stripe Issuing or the owner's Link wallet ([below](#cards)) |
 | `src/google-connect` | Connect Google: the Google Workspace card's sign-in on the platform's own OAuth client (`GOOGLE_WORKSPACE_CLIENT_ID`, `GOOGLE_WORKSPACE_CLIENT_SECRET`; redirect URI `WEB_ORIGIN/oauth/google.html`). Builds the consent URL, trades the popup's code (PKCE, session required), and trades a sandbox's refresh token for an hour of access (`POST /google-connect/access-token`, connect token). Stores nothing; both unset, it 404s |
 | `src/share` | Shared links ([platform.md](../../docs/architecture/platform.md#shared-links)): the sandbox's routes (`/sandbox/shares…`, connect token), the share origin's page, frame, assets and viewer API (`SHARE_ORIGIN`, a host of its own, routed by Host ahead of everything else in `app.ts`), passes, rate limits, view counts, the opened and report mails, expiry and purges, and the store (a directory or an S3/R2 bucket). The platform holds only ciphertext and never a link's key |
@@ -780,4 +780,6 @@ these in the stack's directory on the host: `_tools/selfhost/platform`, or in pr
 
 ## Repair (`POST /api/repair/turn`)
 
-Session-authenticated turn endpoint for the desktop Repair agent. Tool definitions and the system prompt live on the server; the app executes tool calls locally. Allowance is **48 turns per user per UTC day** by default (`REPAIR_*` config, separate from the sandbox trial), for an account with a Google sign-in linked. Disabled when no repair/trial model keys are configured.
+Session-authenticated turn endpoint for the desktop Repair agent. Tool definitions and the system prompt live on the server; the app executes tool calls locally. Allowance is **48 turns per user per UTC day** by default (`REPAIR_DAILY_TURNS`), for an account with a Google sign-in linked.
+
+The turn runs on the platform's own model keys (`src/repair/repair-upstream.ts`): `REPAIR_KEYS` and `REPAIR_MODELS`, and where either is empty `TRIAL_KEYS` and `TRIAL_MODELS`, the names Repair shared with the free trial. The trial was retired on 2026-12-21, and a deployment that set only those keeps Repair with no change. A refused key passes the turn to the next key, and a model that refuses on every key or does not answer within 20 seconds passes it to the next model; with no models named, those are Google's `gemini-flash-latest` and then `gemini-flash-lite-latest`. Repair answers 404 when neither name holds a key.

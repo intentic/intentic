@@ -1,14 +1,7 @@
-import type { EndpointToolCalls, ToolCallCheck, TrialStatusResponse } from "@intentic/sandbox-contract/contracts/endpoints.contract";
+import type { EndpointToolCalls, ToolCallCheck } from "@intentic/sandbox-contract/contracts/endpoints.contract";
 import { demoLocalModelFit, demoStartPrefetch } from "../../fixture/sandbox";
-import { freshEdition, noModels } from "../../mode";
 import { endpointBalance, endpointLargerWindow, endpointModels, ollamaConnection } from "./capabilities";
 import type { Doors } from "../doors";
-
-// A fresh sandbox has signed nothing in: the daemon-provisioned free trial is the one thing a chat can run on, with
-// its whole day ahead of it. Every other recording runs on its connected Claude and has no trial to offer.
-const DEMO_TRIAL: TrialStatusResponse = freshEdition && !noModels
-    ? { available: true, allowance: 30, used: 0, remaining: 30, health: `healthy` }
-    : { available: false, allowance: 0, used: 0, remaining: 0, health: `unknown` };
 
 // Each model's tool-call test as the daemon keeps it: the open-weights pair splits (gpt-oss writes its call out in its
 // own channel syntax), Ollama's second model is not tested yet, and anything else passed. A press marks the model as
@@ -37,7 +30,6 @@ const demoToolCalls = (id: string): EndpointToolCalls => ({
 });
 
 export const endpointsDoors = {
-    trial: () => DEMO_TRIAL,
     // A connected model server's catalog, asked of the endpoint connection the Connections page holds.
     models: ({ id }) => endpointModels(id),
     // What a pasted key's vendor says is left on it, where it says anything.

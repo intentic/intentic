@@ -1,58 +1,28 @@
-import { TRIAL_ENDPOINT_ID, TRIAL_MODEL_ID } from "@intentic/sandbox-contract/models/agent-catalog";
 import { services, withTranslator } from "../harness/route-services.testing.js";
 import { memoryCapabilitiesStore } from "../capabilities/capabilities-slice.testing.js";
 import type { Config } from "../env.config.js";
-import { withTrialEndpoint } from "../trial/trial-endpoint.js";
 import { endpointCompatEntries } from "./endpoint-translator.js";
 
-// The trial's routing entry is static, not derived from the availability probe, so its timing relative to the
-// translator's render at boot cannot matter.
+// The translator serves the owner's own endpoints and nothing else. Until 2026-12-21 a sandbox on a platform also got
+// the free trial's entry; the trial is retired, so a platform adds no entry of its own.
 
 const platformConfig = { ...withTranslator, platform: { url: `https://platform.test/` }, connectToken: `tok` } as Config;
 
 const ollama = { id: `ollama`, kind: `endpoint`, config: { baseUrl: `http://host.docker.internal:11434/v1`, protocol: `openai` } } as const;
 
-const trialService = (available: boolean) => ({ available: () => available, status: () => undefined, refresh: async () => undefined });
-
-test("the trial is in the routing table before the availability probe has answered: the fresh-boot render", async () => {
-    const sandbox = services({ config: platformConfig });
-    // The layered store as composition builds it, probe still unanswered: reads hide the trial.
-    const capabilities = withTrialEndpoint(memoryCapabilitiesStore([ollama]), platformConfig, trialService(false), sandbox.platformTunnel);
+test("a sandbox on a platform routes only its owner's endpoints", async () => {
     const entries = await endpointCompatEntries({
-        ...sandbox,
-        capabilities,
+        ...services({ config: platformConfig }),
+        capabilities: memoryCapabilitiesStore([ollama]),
         endpointModels: { models: async () => ({ models: [{ id: `qwen3`, label: `qwen3` }], default: `qwen3` }), forget: async () => {} },
     });
 
-    const trial = entries.find((entry) => entry.prefix === TRIAL_ENDPOINT_ID);
-    expect(trial?.models).toEqual([{ name: TRIAL_MODEL_ID, alias: TRIAL_MODEL_ID }]);
-    expect(trial?.["api-key-entries"]).toEqual([{ "api-key": `tok` }]);
-    // The user's own endpoint is untouched by the trial's special-casing.
-    expect(entries.find((entry) => entry.prefix === `ollama`)?.models).toEqual([{ name: `qwen3`, alias: `qwen3` }]);
+    expect(entries.map((entry) => ({ prefix: entry.prefix, models: entry.models }))).toEqual([{ prefix: `ollama`, models: [{ name: `qwen3`, alias: `qwen3` }] }]);
 });
 
-test("one entry per prefix once the probe HAS answered: the layered capability must not mint a second", async () => {
-    const sandbox = services({ config: platformConfig });
-    const capabilities = withTrialEndpoint(memoryCapabilitiesStore(), platformConfig, trialService(true), sandbox.platformTunnel);
+test("a sandbox with no endpoints routes none", async () => {
     const entries = await endpointCompatEntries({
-        ...sandbox,
-        capabilities,
-        // Reached only if the trial were treated as a discovered endpoint again; its model is constant, never fetched.
-        endpointModels: {
-            models: async () => {
-                throw new Error(`the trial's entry must not fetch a catalog`);
-            },
-            forget: async () => {},
-        },
-    });
-
-    expect(entries.filter((entry) => entry.prefix === TRIAL_ENDPOINT_ID)).toHaveLength(1);
-});
-
-test("a sandbox with no platform carries no trial entry: there is nothing to point it at", async () => {
-    const sandbox = services({ config: withTranslator });
-    const entries = await endpointCompatEntries({
-        ...sandbox,
+        ...services({ config: platformConfig }),
         capabilities: memoryCapabilitiesStore(),
         endpointModels: { models: async () => ({ models: [], default: `` }), forget: async () => {} },
     });

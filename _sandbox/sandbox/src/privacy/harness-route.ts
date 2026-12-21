@@ -26,7 +26,7 @@ export const anthropicUpstream = (): string => {
 export const isAnthropicApi = (url: string): boolean => URL.parse(url)?.host === new URL(ANTHROPIC_API).host;
 
 export const upstreamOf = (credential: HarnessCredential): string =>
-    credential.kind === "routed" || credential.kind === "trial" ? credential.baseUrl : anthropicUpstream();
+    credential.kind === "routed" ? credential.baseUrl : anthropicUpstream();
 
 // The credential as the harness should spend it: unchanged while the shield is off, except a stored Claude account's
 // token, which goes through the gateway either way. `account` names the stored account the token belongs to, absent for

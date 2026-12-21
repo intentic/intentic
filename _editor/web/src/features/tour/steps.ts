@@ -6,7 +6,12 @@
 // What the sandbox cannot say, that the reader put the list away or passed a step over, is theirs and kept per member
 // (gettingStartedChoices.ts).
 
-export const STEP_IDS = [`work`, `agent`, `models`, `land`] as const;
+// THE ORDER THEY ARE WALKED IN, one for every sandbox (2026-12-21). A plan to run on comes first, since no agent starts
+// without one; then the loop itself, a first agent and the review of its work, which needs no code of the reader's (the
+// starters build something); then their own project, for what they do next. The order used to turn on a free trial of
+// ours, which could run a first agent before anything was connected: the same step was second, then third, then first,
+// as one first run went on.
+export const STEP_IDS = [`models`, `agent`, `land`, `work`] as const;
 export type StepId = (typeof STEP_IDS)[number];
 
 // What the sandbox's own data says, each `undefined` until its read has landed: a step nobody has heard about yet is
@@ -16,19 +21,10 @@ export interface StepFacts {
     readonly work: boolean | undefined;
     // Any agent has run here (a sent turn registers one), the archive included.
     readonly agent: boolean | undefined;
-    // A model of the reader's own can run: an account, a key, a local model, anything but the free trial.
+    // A model can run here: an account, a key, a local model.
     readonly models: boolean | undefined;
     // Work was brought in from an agent, or reviewed and filed: someone has been through the whole loop.
     readonly land: boolean | undefined;
-    // Whether anything at all can run here right now, the free trial included. Without it the first agent cannot start,
-    // so connecting a model comes first.
-    readonly runnable: boolean | undefined;
-    // An agent's work is waiting for review right now. That is the payoff the whole list leads to, so it goes next.
-    readonly ready?: boolean;
-    // An agent is working right now. The first task is the reader's whole attention, so one's own model waits for it.
-    readonly running?: boolean;
-    // The free trial is low or spent: connecting one's own model is then the useful next step, task running or not.
-    readonly trialShort?: boolean;
     // The sandbox is past its first days: an agent on it last did anything more than a week ago. Work done in place
     // never lands (it was in the workspace all along), so a land alone cannot tell an old hand from a newcomer.
     readonly established?: boolean;
@@ -39,9 +35,9 @@ export interface Choices {
     readonly skipped: readonly StepId[];
 }
 
-// Which steps a reader may pass over. Bringing work in can be "start from scratch"; one's own model can wait while the
-// trial lasts. Starting an agent and landing its work are the loop the checklist exists to teach.
-export const SKIPPABLE: ReadonlySet<StepId> = new Set<StepId>([`work`, `models`]);
+// Which steps a reader may pass over: bringing work in can be "start from scratch". Nothing runs without a model, and
+// starting an agent and landing its work are the loop the checklist exists to teach.
+export const SKIPPABLE: ReadonlySet<StepId> = new Set<StepId>([`work`]);
 
 export type StepState = `done` | `skipped` | `current` | `todo`;
 
@@ -61,25 +57,12 @@ export interface Progress {
     readonly known: boolean;
 }
 
-// The order steps are walked in: work first, since an agent with nothing to work on can only build from scratch; then
-// the first agent on the trial, then one's own model while it works, then the land. With nothing runnable at all, the
-// model moves to the front, since no agent can start before it; with work waiting for review, the land moves ahead of
-// the model, since nobody should be sent to a settings page while the result they asked for sits unread.
-export const stepOrder = (facts: StepFacts): readonly StepId[] => {
-    if (facts.runnable === false && facts.models === false) {
-        return [`models`, `work`, `agent`, `land`];
-    }
-    const holdsModels = (facts.ready === true || facts.running === true) && facts.land !== true && facts.trialShort !== true;
-    return holdsModels ? [`work`, `agent`, `land`, `models`] : STEP_IDS;
-};
-
 export const progress = (facts: StepFacts, choices: Choices): Progress => {
-    const known = STEP_IDS.every((id) => facts[id] !== undefined) && facts.runnable !== undefined;
+    const known = STEP_IDS.every((id) => facts[id] !== undefined);
     const skipped = new Set(choices.skipped.filter((id) => SKIPPABLE.has(id)));
     const settledState = (id: StepId): StepState | undefined => (facts[id] === true ? `done` : skipped.has(id) ? `skipped` : undefined);
-    const order = stepOrder(facts);
-    const current = known ? order.find((id) => settledState(id) === undefined) : undefined;
-    const rows = order.map((id): StepRow => ({ id, state: settledState(id) ?? (id === current ? `current` : `todo`) }));
+    const current = known ? STEP_IDS.find((id) => settledState(id) === undefined) : undefined;
+    const rows = STEP_IDS.map((id): StepRow => ({ id, state: settledState(id) ?? (id === current ? `current` : `todo`) }));
     return { rows, current, settled: rows.filter((row) => row.state === `done` || row.state === `skipped`).length, total: rows.length, known };
 };
 

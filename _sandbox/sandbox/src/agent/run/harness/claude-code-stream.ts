@@ -15,7 +15,7 @@ import { agentSessionName, browserSessionName } from "@intentic/sandbox-contract
 import { browserServerOfTool } from "../../../browser/sessions/browser-sessions.js";
 import { localCommandText, unknownCommandName } from "../../providers/agent-commands.js";
 import type { SteeringQueue } from "../../checkpoints/agent-steering.js";
-import { apiErrorMessage, contextOverflowFrame, deadKeyFrame, errorFrame, keyMissingFrame, modelUnavailableFrame, retryLimitFrame, retryStormFrame, safeguardFrame, trialRetryFrame } from "../frames/error-frames.js";
+import { apiErrorMessage, contextOverflowFrame, deadKeyFrame, errorFrame, keyMissingFrame, modelUnavailableFrame, retryLimitFrame, retryStormFrame, safeguardFrame } from "../frames/error-frames.js";
 import { fallbackNotice, isSafeguardRefusal, RefusalFork } from "../refusal-fork.js";
 import { InformationalLines } from "../informational.js";
 import { probeRoutedEndpoint, type RoutedEndpoint } from "../../providers/routed-refusal.js";
@@ -395,8 +395,6 @@ export interface StreamSdkArgs {
     readonly allowance: TurnAllowance | undefined;
     // The translator endpoint on a routed turn only, so a retry storm can ask what it is (routed-refusal.ts).
     readonly routed: RoutedEndpoint | undefined;
-    // A platform-owned trial turn has already walked its whole key pool before a retry reaches this stream.
-    readonly trial: boolean;
     // The turn handle children are filed under; absent ⇒ no conversation to file them against (the bench).
     readonly subagents: SubagentTurn | undefined;
     // The checklist the resumed session already holds (task-store.ts); adopted once the fold sees the session id.
@@ -650,10 +648,10 @@ class TurnFold {
      * fifteen minutes ended the turn as a provider outage, which replaced the refusal's hold and was re-run by nothing:
      * five hours of work ended failed for a press (2026-12-05, owl-mf86; 2026-12-03 and 2026-12-01 the same). */
     private async *onFailure(message: SDKAssistantMessage): AsyncGenerator<AgentEvent, boolean> {
-        const read = await errorFrame(message, this.args.allowance, this.args.trial, this.args.routed?.model);
+        const read = await errorFrame(message, this.args.allowance, this.args.routed?.model);
         const failure = this.args.routed === undefined ? read : routedKeyFrame(read, this.args.routed);
         this.overflowed ||= failure.code === "context-overflow";
-        // The provider's own sentence, which the SDK repeats on exit: a frame may reword it (a rate limit, a trial turn).
+        // The provider's own sentence, which the SDK repeats on exit: a frame may reword it (a rate limit).
         this.failures.report(apiErrorMessage(message));
         yield failure;
         return read.code === "claude-token-refused";
@@ -832,11 +830,6 @@ class TurnFold {
     // A retry the loop is waiting out: a terminal frame when it should not be waited out live (returns true, ending the
     // stream), else the provider_retry status.
     private async *onApiRetry(message: Extract<SdkOf<"system">, { subtype: "api_retry" }>): AsyncGenerator<AgentEvent, boolean> {
-        // The platform already exhausted its key pool; another backoff cycle reads as an indefinite spinner.
-        if (this.args.trial) {
-            yield trialRetryFrame(message.error);
-            return true;
-        }
         // A spent allowance is not an outage to ride out live: end the stream as a terminal rate_limit frame and free the
         // conversation's run lock for the resume scheduler. Only where something shows it spent (retryLimitFrame); a
         // throttle is ridden out live like any other retry, since the CLI's own backoff is what lifts it (2026-11-19:

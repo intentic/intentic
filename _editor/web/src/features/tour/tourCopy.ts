@@ -31,8 +31,8 @@ export const stepWords = (step: StepId): StepWords => {
     }
 };
 
-// What passing a step over is called, where a step may be: work can start from nothing, a model can wait for the trial.
-export const skipWords = (step: StepId): string => (step === `work` ? t(`gettingStarted.skip.work`) : t(`gettingStarted.skip.later`));
+// What passing over the one step a reader may is called (steps.ts `SKIPPABLE`): work can start from nothing.
+export const skipWords = (): string => t(`gettingStarted.skip.work`);
 
 export interface HintWords {
     readonly title: string;
@@ -41,26 +41,17 @@ export interface HintWords {
 }
 
 // The places a mark is drawn, and what each says. A place missing for a step says the step's own words.
-export type MarkPlace = `rail` | `workspace` | `composer` | `board` | `models` | `card`;
+export type MarkPlace = `rail` | `workspace` | `composer` | `models` | `card`;
 
-export const hintWords = (step: MarkStep, place: MarkPlace, trial: boolean): HintWords => {
+export const hintWords = (step: MarkStep, place: MarkPlace): HintWords => {
     const open = (label: string, to: string): HintWords[`action`] => ({ label, to });
     switch (`${step}:${place}`) {
         case `work:rail`:
             return { ...words(`workRail`), action: open(t(`gettingStarted.hints.openWorkspace`), here(page.workspace())) };
         case `work:workspace`:
             return { ...words(`workHere`), action: { label: t(`gettingStarted.skip.work`), run: `skipWork` } };
-        case `agent:board`:
-            return {
-                title: t(`gettingStarted.hints.agentBoard.title`),
-                line: trial ? t(`gettingStarted.hints.agentBoard.lineTrial`) : t(`gettingStarted.hints.agentBoard.line`),
-                action: { label: t(`gettingStarted.hints.writeTask`), run: `writeTask` },
-            };
         case `agent:composer`:
-            return {
-                title: t(`gettingStarted.hints.agentComposer.title`),
-                line: trial ? t(`gettingStarted.hints.agentComposer.lineTrial`) : t(`gettingStarted.hints.agentComposer.line`),
-            };
+            return words(`agentComposer`);
         case `agent:rail`:
             return { ...words(`agentRail`), action: open(t(`gettingStarted.hints.openBoard`), here(page.agents())) };
         case `board:rail`:

@@ -2,8 +2,6 @@ import { resetSandboxScope } from "@intentic/extension-api";
 import { STATE_DIR } from "@intentic/constants";
 import type { AttachFrame } from "@intentic/sandbox-contract/events/agent-events";
 import { sandboxRouteName } from "@intentic/sandbox-contract";
-import { TRIAL_PROVIDER } from "@intentic/sandbox-contract/models/agent-catalog";
-import { TrialStatusSchema } from "@intentic/sandbox-contract/contracts/endpoints.contract";
 import { nextTick, ref, toRaw, watch } from "vue";
 import { waitFor, stubGlobal, unstubAllGlobals, advanceTimersByTimeAsync } from "@intentic/testing/bun";
 import { SandboxHttpError } from "../../../client/sandbox/sandboxHttpError";
@@ -61,7 +59,7 @@ jest.doMock("../../../client/sandbox/sandboxRpc", () => ({
             switchAccount: procedureOf(`agent.switchAccount`),
         },
         providers: { list: procedureOf(`providers.list`), models: procedureOf(`providers.models`) },
-        endpoints: { models: procedureOf(`endpoints.models`), trial: procedureOf(`endpoints.trial`) },
+        endpoints: { models: procedureOf(`endpoints.models`) },
         sessions: { list: procedureOf(`sessions.list`), get: procedureOf(`sessions.get`) },
         agents: { transcript: procedureOf(`agents.transcript`) },
     }),
@@ -113,13 +111,15 @@ const storage = {
     },
 };
 
+// A model server of the reader's own: a provider with no sign-in, whose id carries a slash.
+const KEYED = `endpoint/box`;
+
 const { queryClient } = await import("../../../lib/queryPersistence");
 
 // Both connection reads, as a reachable daemon answers them; a real failure throws rather than resolving empty (see
 // refreshAccounts). `accounts` is keyed by provider.
 type Subscriptions = { codex: unknown[]; grok: unknown[]; kimi: unknown[]; gemini: unknown[] };
 const NO_SUBSCRIPTIONS: Subscriptions = { codex: [], grok: [], kimi: [], gemini: [] };
-const NO_TRIAL = TrialStatusSchema.parse({ available: false, allowance: 0, used: 0, remaining: 0, health: `unknown` });
 interface Connections {
     readonly subscriptions?: Subscriptions;
     readonly accounts?: (provider: string) => unknown[];
@@ -140,8 +140,6 @@ const connectionsOf =
                 return { refusals: {} };
             case `agent.commands`:
                 return { commands: [] };
-            case `endpoints.trial`:
-                return NO_TRIAL;
             // Every supported daemon serves the runnable list; nothing beyond the fixed native list runs here.
             case `providers.list`:
                 return { native: [], agents: [], endpoints: [] };
@@ -174,7 +172,7 @@ const { draftOf, heldDrafts, writeDraft } = await import("../drafts/composerDraf
 const { unaskedDraft } = await import("../tabs/tabFacts");
 const { usageByAccount } = await import("../../providers/providerAccounts");
 const { Conversation } = await import("../session/conversation");
-const { endpointProviders, endpointsLoaded, trialStatus } = await import("../../providers/providerCatalog");
+const { endpointProviders, endpointsLoaded } = await import("../../providers/providerCatalog");
 const { turnDefaults } = await import("./turnDefaults");
 
 beforeEach(() => {
@@ -188,7 +186,6 @@ afterEach(async () => {
     jest.clearAllMocks();
     endpointProviders.value = [];
     endpointsLoaded.value = false;
-    trialStatus.value = { available: false, allowance: 0, used: 0, remaining: 0, health: `unknown` };
     turnDefaults.provider.value = `claude`;
     // Let the reconciliation and tab-snapshot watches settle before the next test clears their stores.
     await nextTick();
@@ -591,20 +588,19 @@ describe(`useChat provider reconciliation`, () => {
         expect(new Conversation().selection.provider.value).toBe(`codex`);
     });
 
-    it(`returns an untouched trial fallback to Google once the connected account becomes available`, async () => {
+    it(`returns an untouched fallback to Google once the connected account becomes available`, async () => {
         storage.clear();
         turnDefaults.provider.value = `gemini`;
         resetSandboxScope();
         const chat = useChat();
 
-        // Account and trial reads land independently; the repoint pass waits for both (access.accessKnown).
+        // Account and endpoint reads land independently; the repoint pass waits for both (access.accessKnown).
         mockConnections();
         await refreshConnections(true);
-        endpointProviders.value = [{ id: TRIAL_PROVIDER, label: `Free trial`, kind: `endpoint` }];
+        endpointProviders.value = [{ id: KEYED, label: `Box`, kind: `endpoint` }];
         endpointsLoaded.value = true;
-        trialStatus.value = { available: true, allowance: 12, used: 0, remaining: 12, health: `healthy` };
         await nextTick();
-        expect(chat.provider.value).toBe(TRIAL_PROVIDER);
+        expect(chat.provider.value).toBe(KEYED);
 
         mockConnections({ subscriptions: { codex: [], grok: [], kimi: [], gemini: [{ name: `google.json`, label: `user@gmail.com` }] } });
         await refreshConnections(true);
@@ -703,27 +699,26 @@ describe(`native account connection`, () => {
     });
 
     /* THE CARD FOLLOWS THE CHAT ONLY ONTO A PROVIDER IT CAN CONNECT, which a fresh sandbox is the whole reason for. */
-    it(`keeps the account card on a connectable provider while the chat runs on the free trial`, async () => {
+    it(`keeps the account card on a connectable provider while the chat runs on an endpoint`, async () => {
         const chat = useChat();
         await refreshConnections(true);
-        endpointProviders.value = [{ id: TRIAL_PROVIDER, label: `Free trial`, kind: `endpoint` }];
+        endpointProviders.value = [{ id: KEYED, label: `Box`, kind: `endpoint` }];
         endpointsLoaded.value = true;
-        trialStatus.value = { available: true, allowance: 12, used: 0, remaining: 12, health: `healthy` };
         await nextTick();
-        expect(chat.provider.value).toBe(TRIAL_PROVIDER);
+        expect(chat.provider.value).toBe(KEYED);
 
         chat.showActiveProvider();
 
         expect(chat.managedProvider.value).toBe(turnDefaults.provider.value!);
-        expect(chat.managedProvider.value).not.toBe(TRIAL_PROVIDER);
+        expect(chat.managedProvider.value).not.toBe(KEYED);
     });
 
-    // The other way in: the picker writes whatever provider was chosen, the trial included, and a sandbox
+    // The other way in: the picker writes whatever provider was chosen, an endpoint included, and a sandbox
     // switch re-seeds the card from that pick.
     it(`does not seed the account card from a remembered pick that has no sign-in`, () => {
         const chat = useChat();
         chat.setManagedProvider(`cursor`);
-        turnDefaults.provider.value = TRIAL_PROVIDER;
+        turnDefaults.provider.value = KEYED;
 
         resetSandboxScope();
 
@@ -733,14 +728,14 @@ describe(`native account connection`, () => {
     /* AND A CALL THAT IS MADE STAYS ON ITS ROUTE. */
     it(`keeps an account route on its route for a provider id carrying a slash`, async () => {
         const chat = useChat();
-        chat.setManagedProvider(TRIAL_PROVIDER);
+        chat.setManagedProvider(KEYED);
 
         await chat.startConnect();
 
         // Handed over whole, as the route's one parameter: the client encodes it into a single path segment, which the
         // contract's own table resolves back to the same route.
-        expect(daemon.mock.calls.filter(([procedure]) => procedure === `accounts.start`)).toEqual([[`accounts.start`, { provider: TRIAL_PROVIDER }]]);
-        expect(sandboxRouteName(`POST`, `/accounts/${encodeURIComponent(TRIAL_PROVIDER)}/login/start`)).toBe(`accounts.start`);
+        expect(daemon.mock.calls.filter(([procedure]) => procedure === `accounts.start`)).toEqual([[`accounts.start`, { provider: KEYED }]]);
+        expect(sandboxRouteName(`POST`, `/accounts/${encodeURIComponent(KEYED)}/login/start`)).toBe(`accounts.start`);
         // The ids that carry no slash are handed over as they are, which is what the Cursor call above asserts verbatim.
         expect(sandboxRouteName(`POST`, `/accounts/claude/login/start`)).toBe(`accounts.start`);
     });

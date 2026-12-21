@@ -9,7 +9,6 @@ import {
     isTrialProvider,
     modelsFor,
     providerLabel,
-    TRIAL_LABEL,
 } from "@intentic/sandbox-contract/models/agent-catalog";
 import { KEY_PROVIDERS, keyBeside, keyNamedByDefault } from "@intentic/sandbox-contract/models/key-providers";
 import { compareModelIds, familyOf } from "@intentic/sandbox-contract/models/model-order";
@@ -17,7 +16,6 @@ import type { HelperOnly, ModelBadge } from "@intentic/sandbox-contract/schemas/
 import type { ResolvedReasoning } from "@intentic/sandbox-contract/schemas/endpoint-reasoning";
 import { humanizeModelId } from "@intentic/sandbox-contract/models/model-label";
 import { NATIVE_PROVIDERS, type NativeProvider, PROVIDER_SPECS } from "@intentic/sandbox-contract/models/provider-specs";
-import type { TrialHealth } from "@intentic/sandbox-contract/contracts/endpoints.contract";
 
 // Live per-sandbox catalogs (models, defaults, commands, installed ACP agents) and the label rules
 // pickers read them through. Module state, not per-conversation, since a catalog belongs to the
@@ -167,27 +165,6 @@ export const acpProviders = sandboxRef<readonly { id: string; label: string }[]>
 // a guest, which was otherwise told to connect a provider this sandbox already holds.
 export const nativeReady = sandboxRef<readonly AgentProvider[]>(() => []);
 
-// What's left of today's free trial; `available: false` is both "no trial" and "not loaded yet".
-export const trialStatus = sandboxRef<{
-    available: boolean;
-    allowance: number;
-    used: number;
-    remaining: number;
-    health: TrialHealth;
-    resetsAt?: string;
-    retryAt?: string;
-    // The real model behind the trial's most recent message; the trial routes per message.
-    servedModel?: string;
-    // Steps a task begun within the allowance may still run today to finish past it; absent where the platform grants none.
-    grace?: number;
-}>(() => ({
-    available: false,
-    allowance: 0,
-    used: 0,
-    remaining: 0,
-    health: "unknown",
-}));
-
 // Installed model endpoints; `kind` distinguishes local weights from a remote server, for display only. `beside` is the
 // sign-in a vendor's API key is the per-token alternative to, as the daemon names it (providers.contract.ts).
 export const endpointProviders = sandboxRef<readonly { id: string; label: string; kind: "endpoint" | "localmodel"; beside?: string }[]>(() => []);
@@ -218,16 +195,19 @@ export const providerGlyph = (provider: AgentProvider): "gift" | "cpu" | "server
     return `sparkles`;
 };
 
-// Whether the capability half (endpoints, trial allowance) has loaded, separately from `accountsLoaded`.
+// Whether the capability half (the endpoints) has loaded, separately from `accountsLoaded`.
 export const endpointsLoaded = sandboxRef(() => false);
 // Why the last read of which providers can run failed, while it stays failed: a daemon that answers but refuses it (a
 // 5xx) leaves both halves unknown, and a surface that waits on them would otherwise wait in silence.
 export const runnableReadFailure = sandboxRef<string | undefined>(() => undefined);
 
-// The daemon names the free trial's endpoint in English (TRIAL_LABEL); on screen it is said in the reader's language. A
-// vendor's key is named as one ("Anthropic API key"), not by the id its endpoint was filed under, unless a second key
+// A vendor's key is named as one ("Anthropic API key"), not by the id its endpoint was filed under, unless a second key
 // under the same sign-in needs that id to be told apart, or the owner renamed it, when the name they chose is the one.
+// The free trial, which ended on 2026-12-21, keeps its name for the chats that ran on it.
 const endpointLabel = (provider: AgentProvider): string | undefined => {
+    if (isTrialProvider(provider)) {
+        return t(`chat.providerCatalog.freeTrial`);
+    }
     const label = endpointProviders.value.find((endpoint) => endpoint.id === provider)?.label;
     const beside = keyedBeside(provider);
     const vendor = beside === undefined ? undefined : keyBeside(beside);
@@ -235,7 +215,7 @@ const endpointLabel = (provider: AgentProvider): string | undefined => {
     if (beside !== undefined && vendor !== undefined && id !== undefined && keyNamedByDefault(id, vendor.id) && keysBeside(beside).length === 1) {
         return t(`chat.providerCatalog.apiKey`, { vendor: vendor.label });
     }
-    return label === TRIAL_LABEL && isTrialProvider(provider) ? t(`chat.providerCatalog.freeTrial`) : label;
+    return label;
 };
 
 // A gone endpoint stored under a vendor's own id ("anthropic"), named as the key it was, as it was named while it was

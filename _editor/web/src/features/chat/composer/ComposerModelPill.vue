@@ -1,10 +1,8 @@
 <!-- Model pill (provider mark, name, chevron) that opens <ChatModelPicker>, shared by both composers. -->
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from "vue";
-import { isTrialProvider } from "@intentic/sandbox-contract/models/agent-catalog";
 import type { Conversation } from "../../../models/conversations/session/conversation";
-import { trialBadge } from "../../../models/providers/access";
-import { modelLabelFor, newerVersionOf, trialStatus } from "../../../models/providers/providerCatalog";
+import { newerVersionOf } from "../../../models/providers/providerCatalog";
 import { composerModelReading, stillRunningOn } from "./composerModelLabel";
 import { shortModelLabel } from "../../../models/providers/shortModelLabel";
 import ProviderLogo from "../../../parts/providers/ProviderLogo.vue";
@@ -42,20 +40,6 @@ const runningOn = computed(() => stillRunningOn(choice.value, { streaming: strea
 const nextHint = computed(() =>
     runningOn.value === undefined ? undefined : t(`chat.composerModelPill.fromNextMessage`, { model: modelLabelText.value, running: runningOn.value }),
 );
-// On the free trial the pill is where a reader goes to leave it, so it says so under the pointer: what is left today,
-// which real model answered last (the trial picks one per message, trial-ladder.ts), and that this press is the way to
-// another model or one of their own. Not over the press to choose one (spent), which already says it in its own words,
-// and never over the running reply's own note.
-const trialHint = computed(() => {
-    const badge = reading.value.unset || !isTrialProvider(provider.value) ? undefined : trialBadge(provider.value);
-    if (badge === undefined) {
-        return undefined;
-    }
-    const served = trialStatus.value.servedModel;
-    const lastAnswer = served === undefined ? [] : [t(`chat.composerModelPill.trialServed`, { model: modelLabelFor(provider.value, served) })];
-    return { title: badge, note: [...lastAnswer, t(`chat.composerModelPill.trialNote`)].join(` `) };
-});
-
 // An older version of its family, said on the pill: "Opus 5" and "Opus 5.5" differ by two characters, and four chats in
 // a row ran on the older one before anyone saw it. Silent on Auto (the model underneath is only its fallback) and on
 // the press to choose one.
@@ -117,7 +101,7 @@ defineExpose({ el, label: modelLabelText });
         :aria-expanded="expanded"
         :aria-label="ariaLabel ?? t(`chat.composerModelPill.model`, { modelLabelText })"
         :aria-description="nextHint ?? olderHint?.note"
-        v-tooltip.top="nextHint ?? olderHint ?? trialHint ?? nameHint"
+        v-tooltip.top="nextHint ?? olderHint ?? nameHint"
         @pointerenter="measureName"
     >
         <!-- Nothing here could answer, said quietly: the way on is the notice's press, not this one. A vendor's mark over a chat

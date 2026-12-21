@@ -157,7 +157,7 @@ const select = (tile: TileKey): void => {
 // every other model this sandbox serves or is pointed at for Local models. The worst standing among them colours its dot.
 const STANDING_RANK = { attention: 0, blocked: 1, ready: 2, waiting: 3 } as const satisfies Record<ModelSourceStanding, number>;
 const sourcesOf = (tile: TileKey): readonly ModelSource[] =>
-    sources.value.filter((source) => source.kind !== `trial` && tileOf(source.provider, keyedBeside) === tile);
+    sources.value.filter((source) => tileOf(source.provider, keyedBeside) === tile);
 const tileFacts = computed(() =>
     Object.fromEntries(
         MODEL_TILES.map((tile) => {
@@ -188,7 +188,7 @@ const tileFacts = computed(() =>
     ),
 );
 
-// ARRIVAL: `?provider=` continues a press made elsewhere (a picker row, a trial strip, the chat's "Try again"): open its
+// ARRIVAL: `?provider=` continues a press made elsewhere (a picker row, the first chat's plans, the chat's "Try again"): open its
 // tile, and start its sign-in when nothing of it is connected yet (linkArrival). Without one, the tile whose turn it is:
 // the sign-in waiting on the reader, the one that just failed, else whatever needs a person, else the first connected
 // provider, else the grid's first tile (arrivalTile): the page always arrives with a tile open, as roles does.
@@ -225,7 +225,7 @@ const settleArrival = (): void => {
             // Only when the desktop app's own address named them: an offer remembered from an earlier one is a badge, and
             // does not pull every later visit away from what is connected.
             found: route.query[`found`] === undefined ? undefined : foundRows.value[0],
-            connected: sources.value.find((source) => source.kind !== `trial` && source.standing === `ready`)?.provider,
+            connected: sources.value.find((source) => source.standing === `ready`)?.provider,
         },
         keyedBeside,
     );
@@ -488,7 +488,8 @@ watch([accessKnown, () => route.query[`provider`]], settleArrival);
             <template #info>
                 <ProvidersExplainer :label="t(`sandbox.dataProtection.about`, { name: t(`shared.allProviders`) })" :can-ship="canShip" />
                 <!-- Getting started's mark for connecting a model: this page is where that step is done. -->
-                <TourMark step="models" place="models" :priority="3" side="bottom" />
+                <!-- Not over a sign-in under way: the reader is doing the step, and the hint opened over the tiles it is on. -->
+                <TourMark v-if="live === undefined" step="models" place="models" :priority="3" side="bottom" />
             </template>
             <!-- The owner's own press: credential files on their computers are read for it, never because the page opened.
                  A tool used when the reader chooses, so boring; what it finds is badged on the tiles below. -->

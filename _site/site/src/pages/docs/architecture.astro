@@ -20,7 +20,7 @@ const parts = [
         part: "intentic platform API",
         runs: "intentic",
         holds: "Your account, sign-in, subscription, invitations, and the address each sandbox announces",
-        sees: "No turns, except on the optional free trial. It opens no connection to a sandbox.",
+        sees: "No turns. It opens no connection to a sandbox.",
     },
     {
         part: "intentic ingress",
@@ -62,7 +62,7 @@ const state = [
 >
     <Fragment slot="gist">
         <li><strong>The sandbox holds your work.</strong> Repositories, secrets, transcripts and history stay in its volumes, on its machine, and its daemon checks every request itself.</li>
-        <li><strong>The platform is off the path.</strong> After sign-in, turns, files and terminals go from your browser through intentic's ingress to the sandbox. The platform API relays no turn, except on the free trial.</li>
+        <li><strong>The platform is off the path.</strong> After sign-in, turns, files and terminals go from your browser through intentic's ingress to the sandbox. The platform API relays no turn.</li>
         <li><strong>TLS ends at the ingress.</strong> It reads each request in memory to route it and stores none. A browser on the sandbox's own machine skips it.</li>
         <li><strong>Four boxes, outside in.</strong> Machine, sandbox, area, agent. Docker and bubblewrap keep the walls, and the daemon keeps each person to their folders.</li>
         <li><strong>Full access is trusted.</strong> Owner and Full access turns run as root and can read every secret. What must never meet belongs in separate sandboxes.</li>
@@ -230,7 +230,7 @@ const state = [
             the platform's Fly token reaches. While a hosted sandbox sleeps, the platform holds its Discord bot token if you turned that on.
         </li>
         <li>
-            <strong>The AI providers you connect</strong> with what each turn sends them, and intentic's own on the free trial. <a href="/docs/data-protection/">Data protection</a> lists every place your sandbox sends data.
+            <strong>The AI providers you connect</strong> with what each turn sends them. <a href="/docs/data-protection/">Data protection</a> lists every place your sandbox sends data.
         </li>
         <li><strong>Apple</strong> with the title and one line of each notification to the iPhone app. Android notifications carry none of their words.</li>
         <li><strong>The owner and Full access</strong> with every secret: they reveal secrets, open terminals, and their unfenced turns read the vault and <code>/history</code>.</li>

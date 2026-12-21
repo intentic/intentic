@@ -78,7 +78,7 @@ const KIMI_OFF_PLAN =
 const offPlanMessage = { error: "authentication_failed", message: { content: [{ type: "text", text: KIMI_OFF_PLAN }] } } as SDKAssistantMessage;
 
 test("a plan refusal in the credential envelope is the model being unavailable, said with the turn's model", async () => {
-    const frame = await errorFrame(offPlanMessage, undefined, false, "kimi-k3.1-pro-highspeed");
+    const frame = await errorFrame(offPlanMessage, undefined, "kimi-k3.1-pro-highspeed");
     expect(frame).toMatchObject({ kind: "error", code: "model-unavailable" });
     expect(frame.message).toContain("does not have access");
     expect(frame.message).toContain("kimi-k3.1-pro-highspeed is off the list until the plan covers it");

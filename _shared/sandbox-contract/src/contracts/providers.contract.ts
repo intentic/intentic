@@ -30,7 +30,7 @@ export const RunnableProvidersSchema = z.object({
                 beside: z.string().optional(),
             }),
         )
-        .describe("Model endpoints, already prefixed `endpoint/`, including the daemon-provisioned free trial."),
+        .describe("Model endpoints, already prefixed `endpoint/`."),
     // What this daemon can run each provider on, so an editor offers only loops the daemon behind it has: a newer
     // editor reading an older daemon finds no field and keeps to the loops every daemon had. Strings, not the harness
     // enum, so a newer daemon's loop reaches an older editor as one it skips rather than a listing it refuses.

@@ -121,18 +121,6 @@ test("a native provider is never measured against an endpoint's window", async (
     expect(await shortfallFor(sandbox, { provider: "claude", runtime: "claude-code", model: "claude-opus-5", prompt: "hi" })).toBeUndefined();
 });
 
-// `endpointModels` is left unstubbed on purpose: a catalog read here would throw rather than pass quietly.
-test("the free trial is never measured, and never asked", async () => {
-    const sandbox = services({});
-    await sandbox.capabilities.upsert({
-        id: "free-trial",
-        kind: "endpoint",
-        config: { baseUrl: "https://platform.test/trial/v1", protocol: "openai" },
-    });
-
-    expect(await shortfallFor(sandbox, { provider: "endpoint/free-trial", runtime: "claude-code", model: "auto", prompt: "hi" })).toBeUndefined();
-});
-
 test("a runtime with no measured floor gates nothing, whatever the window says", async () => {
     const sandbox = await withEndpoint([{ id: LOCAL_MODEL, label: "tiny", contextWindow: 16_384 }]);
 

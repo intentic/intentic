@@ -3,10 +3,8 @@ import { endpointIdOf, isTrialProvider } from "@intentic/sandbox-contract/models
 import { NATIVE_PROVIDERS, type NativeProvider } from "@intentic/sandbox-contract/models/provider-specs";
 import type { RunnableProviders } from "@intentic/sandbox-contract/contracts/providers.contract";
 import { sandboxScopeGuard, sandboxValue } from "@intentic/extension-api";
-import { watch } from "vue";
 import { z } from "zod";
 import { reloadOnHotUpdate } from "../../../app/hotReload";
-import { onScreen } from "../../../workbench/window/onScreen";
 import {
     acpProviders,
     endpointProviders,
@@ -20,7 +18,6 @@ import {
     providerModels,
     providerModelsState,
     readCatalogsWith,
-    trialStatus,
 } from "../../providers/providerCatalog";
 import { advertisedLoops } from "../../providers/offeredLoops";
 import { active, conversations } from "../tabs/useChat-tabs";
@@ -175,45 +172,6 @@ export const loadAllProviderModels = async (): Promise<void> => {
 // behind them.
 export const loadActiveProviderModels = (): Promise<void> => loadProviderModels(active.value.selection.provider.value);
 
-// Reads the free trial's remaining allowance, separate from the capability read that discovers the trial exists
-// (different clocks). A failure keeps the previous figures rather than zeroing them.
-export const loadTrialStatus = (): Promise<void> =>
-    // Left as-is on a failure; the next reachable load asks again.
-    readOrKeep(sandboxRpc.endpoints.trial(), (status) => {
-        trialStatus.value = status;
-    });
-
-// While a trial turn runs, each step it takes moves the count, so it is re-read on a slow beat: the strip can then say the
-// allowance ran out under a running task, and that the platform lets the task finish past it (its finish-the-turn
-// grace), rather than learning either only once the turn ends.
-export const TRIAL_TURN_POLL_MS = 15_000;
-export const pollWhileRunning = (load: () => Promise<void>, everyMs: number): ((running: boolean) => void) => {
-    let timer: ReturnType<typeof setInterval> | undefined;
-    return (running) => {
-        clearInterval(timer);
-        timer = undefined;
-        if (running) {
-            // allow(product-polling): the trial allowance is the platform's count, which the daemon reads from it only when asked; only while a trial turn runs and a window shows it
-            timer = setInterval(() => void load(), everyMs);
-        }
-    };
-};
-watch(
-    () => active.value.turn.streaming.value && isTrialProvider(active.value.selection.provider.value) && onScreen.value,
-    pollWhileRunning(loadTrialStatus, TRIAL_TURN_POLL_MS),
-);
-
-// Re-reads the allowance once a turn settles, only for isTrialProvider: every other provider's count isn't this
-// meter's business, and polling after those turns would return the same number.
-watch(
-    () => active.value.turn.streaming.value,
-    (isStreaming, was) => {
-        if (was === true && !isStreaming && isTrialProvider(active.value.selection.provider.value)) {
-            void loadTrialStatus();
-        }
-    },
-);
-
 // The providers this sandbox adds to the fixed native list: ACP agents (the row is the provider itself) and model
 // endpoints (their own catalog, loaded right after). Read from `providers.list`, not `capabilities.list`: which
 // providers a chat may run on is every member's read, while what this box connects to is the operator's alone.
@@ -245,28 +203,20 @@ const readRunnableProviders = async (): Promise<RunnableProviders["endpoints"] |
     acpProviders.value = listing.agents;
     // Ids arrive already prefixed `endpoint/`, and `kind` rides along: it's the only way to tell a local model from a
     // remote server once both are `endpoint/<id>`.
-    endpointProviders.value = listing.endpoints;
+    // The free trial ended on 2026-12-21. A sandbox last updated before that may still list it until it next asks the
+    // platform, and a turn on it would only be refused, so it is not an endpoint this app offers.
+    const endpoints = listing.endpoints.filter((endpoint) => !isTrialProvider(endpoint.id));
+    endpointProviders.value = endpoints;
     // Absent from a daemon older than the field, which offeredLoops answers with the loops every daemon ran.
     advertisedLoops.value = listing.loops;
-    return listing.endpoints;
+    return endpoints;
 };
 
-// The endpoint half: each endpoint's catalog, on the same seam as native ones (not loadAllProviderModels, a fixed
-// list), then the trial allowance. Read last: catalogs must land first, or a chat moved onto the trial keeps an empty
-// model id forever.
+// The endpoint half: each endpoint's catalog, on the same seam as native ones (not loadAllProviderModels, a fixed list).
+// Known only once they have landed: a chat moved onto an endpoint before its catalog keeps an empty model id forever.
 const loadEndpointHalf = async (endpoints: RunnableProviders["endpoints"]): Promise<void> => {
     const current = sandboxScopeGuard();
     await Promise.all(endpoints.map((endpoint) => loadProviderModels(endpoint.id)));
-    await loadTrialStatus();
-    // The allowance read re-probes the platform and the list's read does not, so a trial the daemon's boot probe had not
-    // found yet is missing from the list and found by this read: available, with no endpoint to run on, and a new chat
-    // left on a model that is not connected until the picker read the list again (2026-11-06..10, every new account).
-    if (current() && trialStatus.value.available && !endpoints.some((endpoint) => isTrialProvider(endpoint.id))) {
-        const trial = (await readRunnableProviders())?.find((endpoint) => isTrialProvider(endpoint.id));
-        if (trial !== undefined) {
-            await loadProviderModels(trial.id);
-        }
-    }
     if (current()) {
         endpointsLoaded.value = true;
     }
