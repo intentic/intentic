@@ -16,7 +16,6 @@ const VISUAL_FILES = [
     "components/kit/FeatureTile.astro",
     "components/content/PlanAccounts.astro",
     "components/content/NumberedSteps.astro",
-    "components/DiscordThread.astro",
     "components/ProductShot.astro",
     "components/Window.astro",
 ];

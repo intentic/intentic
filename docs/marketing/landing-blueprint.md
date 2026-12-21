@@ -26,8 +26,8 @@ automations, Discord, Slack, IMAP, memory, pipelines and the Visitor chat webcha
 bolt on. Result: **9,592 px, five arguments and one index**, 10,298 px once `#trust` joined it.
 
 **The environment argument did not die: it was demoted.** It rides in the FAQ's "How is this
-different from a custom GPT", on `/features/review/` (the `prompt-vs-environment` figure) and
-`/features/connect/` (the sandbox and its installed tools), and across `/compare/`. What it no longer
+different from a custom GPT", in the docs' Connections page (the sandbox and its installed tools), and
+across `/compare/`. What it no longer
 gets is four bands of the landing page.
 
 **Re-centered 2026-08-07 (recorded decision).** The headline claim moved off the IDE frame and onto
@@ -89,7 +89,7 @@ slogan with a qualifier underneath long enough to undo it (the hosted box lives 
 And its argument was already made in full by the trust band's first card, including that qualifier and a
 link to the detail, so the page was making its safety case twice and its product case not at all. What
 replaced it is the question the hero raises and the page never answered: you approve everything, so what
-do you approve *with*. Ownership keeps the hero chip, the economics band, `#trust`, `/features/host/`,
+do you approve *with*. Ownership keeps the hero chip, the economics band, `#trust`, `/where-it-runs/`,
 `/privacy` and the FAQ. Do not re-add it as a band.
 
 **Re-cut around the verbs 2026-08-09 (recorded decision, supersedes the loop/extend split).** The
@@ -101,17 +101,16 @@ The tour tells them once, each verb one line and one screen, each linking to the
 The core thesis, the ownership/economics/trust/connect objection bank and every guard below are
 unchanged, and the page got shorter (~9,600 → ~8,000 px), not louder. The old loop's best proof is
 kept where it belongs: the full board leads Orchestrate, the review diff is Supervise's card. The
-sandbox "tools really installed" figure that rode in loop beat ② now lives only on the feature pages
-(`/features/connect/`, `/features/host/`).
+sandbox "tools really installed" figure that rode in loop beat ② was retired with the feature pages
+(2026-12-21).
 
-**Deliberately not on this page (all of it has a home).** The *detailed* product tour: each surface
-with its own screens and figures: lives on `/features/*`; the home's `#verbs` band is a one-line-per-verb
-summary that links there, never a second copy of it. Also off the page: the prompt-vs-environment
-argument (`/features/review/`), the four-layer anatomy (same page), the integrations hub
-(`/features/connect/`), the Discord teammate mock (same page), team sharing (`/features/host/`), the
-workforce triptych and the company topology (`/docs/autonomous-employees/`, `/docs/reference-architecture/`),
-and Visitor chat (`/features/connect/`, `/docs/visitor-chat/`). Adding any of those back as a full band is a
-regression, not an improvement: the `#verbs` tour carries the link instead.
+**Deliberately not on this page (all of it has a home).** The *detailed* tour: each surface with its
+own screens and figures: lives in the docs (Parallel agents, Connections, Automations, Review & land); the
+home's `#verbs` band is a one-line-per-subject summary that links there, never a second copy of it. Also
+off the page: the workforce triptych and the company topology (`/docs/autonomous-employees/`,
+`/docs/reference-architecture/`), team sharing (`/docs/access/`) and Visitor chat (`/docs/visitor-chat/`).
+Adding any of those back as a full band is a regression, not an improvement: the `#verbs` tour carries the
+link instead.
 
 **Deployment is not part of the product (do not re-add).** The monorepo happens to include a
 deployment engine, but it is just one of the many tools an agent can run (like `psql`, a headless
@@ -185,9 +184,8 @@ this paragraph stood alone for a day and was edited on the first turn that touch
   "acme-shop" workspace the live demo runs on), so the site, the demo and the shots tell one story and a
   re-shoot needs no database, API or tunnel. Whole surfaces are captured; a page that wants a detail crops
   in CSS.
-- Feature pages: `_site/site-content/src/product.ts`, a `productPages` array (five verbs) rendered by
-  `_site/site/src/pages/features/[slug].astro`. Adding a verb there gives it a page, a nav row, a footer
-  link, a card on `/features/`, page meta and an llms.txt entry.
+- The Product menu: `_site/site-content/src/product.ts`, `runOptions` (the four machines) and `addOns`
+  (the device apps, extensions). Adding one there gives it a menu row, a footer link and an llms.txt entry.
 
 ## Conversion model
 
@@ -352,46 +350,34 @@ the `run-a-fleet` answer with a link to the guide that owns it). It is not part 
 page: a visitor self-selects into a band, the answers carry the arguments the bands no longer make, and
 it is the page's only FAQPage-eligible content. Do not trim it for length.
 
-## The feature pages (`/features/*`)
+## Product is what a reader can get (2026-12-21)
 
-The landing page sells the claim; these pages show the product: and **they are named as VERBS, not
-surfaces**, because the old surface names (Fleet board, Chat & plan mode, Review & land, the editor…)
-read as table stakes any agentic editor has, and half the menu undersold the product. Five pages, in
-menu order:
+**Recorded decision: the feature pages are retired (do not quietly bring them back).** From 2026-08 the
+Product menu listed four "verbs" (Agent Workspace, Integrations, Automations, Approvals), each with a page
+under `/features/`. They were four views of one workspace, not four things anyone chooses between; they
+repeated the home page's tour and the docs, and three copies of one claim drifted apart (one said every
+agent starts in plan mode). Over 90 days they drew 15 to 75 views each and opened 9 visits between them.
 
-- **Orchestrate**: run the whole fleet, get pulled in only when one needs you (was Fleet board).
-- **Empower**: wire agents into your systems and onto your own website (was Capabilities, Visitor chat folded in).
-- **Automate** (agents that wake on an event under permissions you set (NEW) this had no page before).
-- **Supervise**: plan, approve, review every diff, curate the context (was Chat & plan mode + Review & land + the shared editor).
-- **Delegate**: give the sandbox a server of its own and hand off operation (was Sandbox & ownership).
+- **Product** now lists what a reader gets: **Run it on** (Cloud sandbox, Desktop app, Your server,
+  Intentic OS: `runOptions` in `site-content/src/product.ts`) and **Add to it** (the Android and Wear OS
+  apps, the Extensions gallery: `addOns`). The panel's one action is the live demo, which is the workspace
+  itself.
+- **What the workspace does** is the home page's `#verbs` tour, one line and one screen per subject, each
+  linking the docs page that explains it (Parallel agents, Connections, Automations, Review & land) and
+  named as that page is.
+- **The screens and figures** the feature pages held moved into those docs pages (`DocsShot.astro` frames
+  a capture at the prose column's width). The platform-boundary figure was dropped, not moved: "every
+  credential stays in your sandbox" is not true as drawn (docs/capabilities, "Where the credentials live").
+- **Old addresses** `/features/<verb>/` and `/product/<verb>/` redirect to those docs pages, and
+  `/features/` to the home page (`_site/site/worker.ts`).
 
-**Recorded decision (2026-08-09): surfaces → verbs (do not quietly revert).** The shelf used to be seven
-surface pages grouped run / environment / extend; those noun names filed us next to ordinary editors and
-buried the differentiators. The `page.group` field is gone: the menu and the `/features/` index are one
-flat ordered list of verbs, and each verb folds the relevant surfaces underneath it as proof.
+Rules that still hold for the tour and the docs' screens:
 
-**Two positioning guards baked into the cut:**
-
-- **Delegate is not a deploy product.** It is about running the *sandbox itself* on a server you own and
-  letting it operate autonomously: ownership + autonomy. The deployment engine is still never a pillar
-  (see messaging.md); Delegate never means "ship your app with our deployer", and ownership leads the page
-  so the moat stays legible.
-- **Visitor chat folded into Empower, not deleted.** A website chat widget is one thing you empower an agent to
-  do, not a product of its own: it is a block on `/features/connect/`, and `/docs/visitor-chat/` still owns the
-  deep guide.
-
-Rules that keep them honest:
-
-- **Screenshot-first, with one sanctioned exception.** Each block leads with a real screen and follows
-  with ≤60 words. Where a surface has no honest screenshot (isolation, the platform boundary), the block
-  carries a DIAGRAM (`ProductFigure.astro`), never a mockup. **Automate is diagram-led**: there is no
-  captured automations screen, so its hero is the `triggers` figure and its index card is a mini-diagram.
-  If an automations/roles screen becomes capturable, give it a real hero and demote the figure to a block.
-- **No invented numbers.** The facts strip under each hero carries only things that are true by
-  construction (three lanes, one branch per agent, two fields stored by the platform, 25 catalog
-  entries). Measured numbers have a page of their own, never a number in a hero: `/benchmarks/` (ADEMark's
-  token tests beside Claude Code alone, every figure computed from the published receipts), which the home
-  page's `#measured` band summarises before "What it costs".
+- **Screenshot-first.** A real screen from the demo build; where a subject has no honest screenshot
+  (isolation, an automation's trigger and check), a DIAGRAM, never a mockup.
+- **No invented numbers.** Measured numbers have a page of their own, never a number in a hero:
+  `/benchmarks/` (ADEMark's token tests beside Claude Code alone, every figure computed from the published
+  receipts), which the home page's `#measured` band summarises before "What it costs".
 - The demo fixture (`_site/demo/src/fixture/`) is the world every shot is taken in, so enriching it improves
   the public demo and the marketing shots in the same commit.
 
@@ -435,9 +421,9 @@ is not part of the product.
 ### No new bands (deliberate: the 2026-08-02 cut)
 
 The third recorded no, and the easiest one to undo by accident. **A capability that deserves attention
-belongs on the relevant verb's `/features/*` page and, at most, its verb's line in `#verbs`; it does not
-get a band of its own.** Before adding a section, check whether the thing already has a `/features/*` or
-`/docs/*` page: if it does, the honest move is a link. Fourteen bands is what cost this page its meaning.
+belongs on its docs page and, at most, its subject's line in `#verbs`; it does not get a band of its
+own.** Before adding a section, check whether the thing already has a `/docs/*` page: if it does, the honest
+move is a link. Fourteen bands is what cost this page its meaning.
 
 **The one carve-out, and its boundary.** `#trust` was added later the same day and is not a breach of
 the rule above: the rule governs *capability* creep, and trust is not a capability. A visitor who does
@@ -446,7 +432,7 @@ nice-to-have, and it answers a question the page provably was not answering: the
 in the JSON-LD, told to Google and never to the reader. That is the shape of a legitimate exception:
 **an unanswered objection on the path to the CTA, not a feature that wants more room.** A feature never
 qualifies. If a future band cannot be described as "the reader will not act until this is answered",
-it belongs on a `/features/*` page the `#verbs` tour links to, not on a band of its own.
+it belongs on a docs page the `#verbs` tour links to, not on a band of its own.
 
 ## Conversion checklist
 

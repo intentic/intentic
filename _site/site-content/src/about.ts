@@ -1,4 +1,3 @@
-import { productHref } from "./product";
 import { githubProfileUrl, githubUrl, linkedinProfileUrl, personalSiteUrl } from "./site";
 
 // Who builds this, as data, shared by the landing page's trust band and /about/. Every claim here must be checkable:
@@ -84,7 +83,7 @@ export const trustClaims: TrustClaim[] = [
         title: "Self-hosted",
         line: "The platform never holds your code or keys.",
         tip: { title: "What it holds", body: "Your identity, your sandbox's name and URL, billing state and teammates' grants." },
-        evidence: { label: "See what it holds", href: `${productHref("connect")}#platform` },
+        evidence: { label: "See what it holds", href: "/docs/architecture/#what-each-part-holds" },
     },
     {
         glyph: "code",

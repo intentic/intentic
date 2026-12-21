@@ -2,8 +2,17 @@
 import DocsCodeBlock from "../../components/docs/DocsCodeBlock.astro";
 import DocsLayout from "../../components/docs/DocsLayout.astro";
 import DocsRelated from "../../components/docs/DocsRelated.astro";
+import DocsShot from "../../components/docs/DocsShot.astro";
+import AutomateFigure from "../../components/figures/AutomateFigure.astro";
+import type { ProductShot } from "@intentic/site-content/product";
 
 /* Three mechanisms that get confused for each other, on one page precisely so the differences are visible. */
+
+const screen: ProductShot = {
+    name: "menu-automate",
+    alt: "The Automations screen: two code chores, one woken when work lands and one on a nightly schedule, each with when it last ran and its switch.",
+    frame: "browser",
+};
 
 // The token is a query parameter and the BODY is the payload, verbatim: the daemon reads it as text and hands
 // it to the guard and the prompt, so it does not have to be JSON.
@@ -63,6 +72,7 @@ const triggers = [
         An automation is a trigger, a prompt, and the choices about who runs it. When it fires, the agent wakes with your prompt and whatever
         the trigger carried.
     </p>
+    <DocsShot shot={screen} />
     <table>
         <thead>
             <tr><th>Trigger</th><th>Fires on</th></tr>
@@ -84,6 +94,9 @@ const triggers = [
     <p>
         A <strong>guard</strong> is a shell one-liner run in the workspace before the wake. Exit 0 and the agent wakes; anything else is recorded as skipped. It is the cheap way to stop a schedule spending a turn to discover there was nothing to do: is the queue empty, did the branch move, does yesterday's report already exist.
     </p>
+    <div class="automate-figure">
+        <AutomateFigure />
+    </div>
 
     <h3>Who serves the wake</h3>
     <p>
@@ -185,3 +198,9 @@ const triggers = [
         ]}
     />
 </DocsLayout>
+
+<style>
+    .automate-figure {
+        margin: 1.75rem 0 2rem;
+    }
+</style>

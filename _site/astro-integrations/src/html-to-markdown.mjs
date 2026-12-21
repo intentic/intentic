@@ -258,6 +258,16 @@ function renderTable(node, ctx) {
     return `\n\n${lines.join("\n")}`;
 }
 
+/** An image as Markdown. A site screenshot is a pair, one per skin (ProductShot.astro), and CSS shows one; the mirror
+    keeps the first. */
+function renderImage(node, ctx) {
+    const { src, alt = "", class: classes = "" } = node.attrs;
+    if (!src || classes.split(/\s+/).includes("shot-light")) {
+        return "";
+    }
+    return `\n\n![${alt}](${absolutize(src, ctx.origin)})`;
+}
+
 function renderNode(node, ctx) {
     if (node.type === "text") {
         // Astro's formatter breaks prose across source lines; collapse it back to one paragraph.
@@ -318,10 +328,8 @@ function renderNode(node, ctx) {
             }
             return href ? `[${text}](${absolutize(href, ctx.origin)})` : text;
         }
-        case "img": {
-            const alt = node.attrs.alt ?? "";
-            return node.attrs.src ? `\n\n![${alt}](${absolutize(node.attrs.src, ctx.origin)})` : "";
-        }
+        case "img":
+            return renderImage(node, ctx);
         case "blockquote":
             return asBlock(
                 renderNodes(node.children, ctx)

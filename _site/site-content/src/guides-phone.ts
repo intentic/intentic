@@ -1,7 +1,6 @@
 import { compareHref } from "./compare";
 import { docsHref } from "./docs";
 import { type GuidePage, guidesHref } from "./guides-model";
-import { productHref } from "./product";
 
 /** Phone control, checked against each vendor's own docs on this date: the field moved twice in the month before it. */
 const PUBLISHED_PHONE = "2026-10-19";
@@ -132,7 +131,7 @@ export const phoneGuide: GuidePage = {
     related: [
         { label: "Agents that persist", href: guidesHref("keep-a-coding-agent-running-after-you-close-your-laptop") },
         { label: "Self-hosted web agents", href: guidesHref("self-hosted-alternative-to-claude-code-on-the-web") },
-        { label: "Run a fleet", href: productHref("run") },
+        { label: "Parallel agents, in the docs", href: docsHref("parallel-agents") },
         { label: "Quickstart", href: docsHref("quickstart") },
         { label: "intentic vs Claude Code", href: compareHref("claude-code") },
         { label: "intentic vs Codex", href: compareHref("codex") },

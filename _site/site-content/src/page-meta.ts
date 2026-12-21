@@ -5,7 +5,6 @@ import { docsHref, docsPages } from "./docs";
 import { FACTS_PATH, factsMeta } from "./facts";
 import { guidePages, guidesHref, guidesIndex } from "./guides";
 import { landingContent } from "./landing";
-import { productHref, productPages } from "./product";
 import { referenceHref, referencePages } from "./reference";
 
 export interface PageMeta {
@@ -116,7 +115,6 @@ export const pageMeta: Record<string, PageMeta> = {
     ...Object.fromEntries(docsPages.map((page) => [docsHref(page.id), page.meta])),
     // Entries come from the tree like the other books, so its <head> is as real as an authored page's.
     ...Object.fromEntries(referencePages.map((page) => [referenceHref(page.id), page.meta])),
-    ...Object.fromEntries(productPages.map((page) => [productHref(page.slug), page.meta])),
     ...Object.fromEntries(comparePages.map((page) => [compareHref(page.slug), page.meta])),
     ...Object.fromEntries(guidePages.map((page) => [guidesHref(page.slug), page.meta])),
 };

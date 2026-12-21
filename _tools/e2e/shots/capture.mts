@@ -329,25 +329,7 @@ const SHOTS: Shot[] = [
         region: ['.ui-card:has-text("Cost per day")', '.ui-card:has-text("Cost by agent")'],
     },
 
-    // THE FEATURES MENU'S PREVIEWS: one per row, each its page's surface in the preview window's own shape.
-    {
-        name: "menu-run",
-        path: inDemo(pages.agents()),
-        openFirst: inDemo(pages.agent(`cnv_checkout_stripe`)),
-        waitFor: "text=ATTENTION",
-        settleMs: 1400,
-        storage: CHAT_TUCKED,
-        viewport: MENU,
-    },
-    {
-        name: "menu-connect",
-        path: CATALOGUE,
-        waitFor: 'text="GitLab"',
-        settleMs: 1200,
-        extensions: CONNECTOR_EXTENSIONS,
-        storage: CHAT_TUCKED,
-        viewport: MENU,
-    },
+    // THE AUTOMATIONS SCREEN, for /docs/automations/ and the design kit, in the shape the old menu preview had.
     // Automations is an extension, so this shot is the one that switches it on.
     {
         name: "menu-automate",
@@ -358,20 +340,6 @@ const SHOTS: Shot[] = [
         storage: CHAT_TUCKED,
         viewport: MENU,
     },
-    // The review in a window half again the menu's size: under about 900px the review folds its file list and its
-    // Land now away, which are the two things this preview is of.
-    {
-        name: "menu-review",
-        path: inDemo(pages.agent(`cnv_soft_deletes`)),
-        openFirst: inDemo(pages.agent(`cnv_soft_deletes`)),
-        waitFor: "text=Land now",
-        click: [changesRow("users.ts")],
-        settleMs: 1600,
-        storage: CHAT_TUCKED,
-        viewport: { width: MENU.width * 1.5, height: MENU.height * 1.5 },
-        dpr: 1.5,
-    },
-    { name: "menu-host", path: inDemo(pages.devices()), waitFor: "text=build-box", settleMs: 1400, storage: CHAT_TUCKED, viewport: MENU },
 ];
 
 // THE DESK EDITION'S SHOTS: the same frames the developer page has, on the desk recording. Every one runs in `desk`

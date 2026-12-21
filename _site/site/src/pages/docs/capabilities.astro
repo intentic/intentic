@@ -2,8 +2,21 @@
 import DocsCodeBlock from "../../components/docs/DocsCodeBlock.astro";
 import DocsLayout from "../../components/docs/DocsLayout.astro";
 import DocsRelated from "../../components/docs/DocsRelated.astro";
+import DocsShot from "../../components/docs/DocsShot.astro";
+import type { ProductShot } from "@intentic/site-content/product";
 
 /* The user-facing half of capabilities. */
+
+const catalog: ProductShot = {
+    name: "stage-connect",
+    alt: "The capability catalog, grouped by what each is for: Docker, GitHub, GitLab, npm, Sentry, PostHog, PostgreSQL, MySQL, Discord, Slack, Notion and Stripe among them, the connected ones marked with a check.",
+    frame: "browser",
+};
+const adding: ProductShot = {
+    name: "capability-add",
+    alt: "The GitLab card before it is connected: a name, the instance URL, an access token and a Git access switch, and beside them what it will add to the sandbox: a skill the agent loads next turn and a secret in its environment.",
+    frame: "browser",
+};
 
 const env = `# Two Postgres connections, added as "analytics" and "billing".
 POSTGRES_URL_ANALYTICS=postgres://…
@@ -82,6 +95,7 @@ const shapes = [
 
     <h2>The catalog</h2>
     <p>The "+" grid is grouped by what a connection is <em>for</em>, not by how it works:</p>
+    <DocsShot shot={catalog} />
     <table>
         <thead>
             <tr><th>Section</th><th>Holds</th></tr>
@@ -106,6 +120,7 @@ const shapes = [
     <p>
         Pick a card and you get two things side by side: a <strong>guide</strong> and a <strong>form</strong>. The guide is the part that usually costs the time: where to create the credential and which scopes it needs, with a deep link to the right settings page, at the provider or your own instance. The form is the fields that connection needs, secrets masked.
     </p>
+    <DocsShot shot={adding} />
     <p>
         Saving applies it, and you watch it happen: provisioning runs as a real terminal job with its output on screen, rather than a spinner
         that either succeeds or doesn't. The card then reports one of four states: <strong>active</strong>, <strong>pending</strong>,{" "}

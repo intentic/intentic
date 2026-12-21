@@ -76,6 +76,9 @@ const DIAGRAM_ICONS = {
     "self-hosting": "infrastructure",
     // Where it runs: cloud, desktop and server are the big picture's below; the OS is the app's chip.
     os: "cpu",
+    // What can be added to a running sandbox: the app draws a connected phone or watch as one handset.
+    phone: "mobile",
+    watch: "mobile",
     learn: "book",
     sandbox: "box",
     orchestration: "sitemap",

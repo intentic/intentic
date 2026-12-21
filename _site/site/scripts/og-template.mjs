@@ -109,7 +109,7 @@ function eyebrowFor(pathname) {
     if (p.startsWith("/api")) {
         return "API";
     }
-    if (p.startsWith("/product") || p.startsWith("/features")) {
+    if (["/where-it-runs", "/download", "/os", "/phone", "/watch", "/extensions"].some((prefix) => p.startsWith(prefix))) {
         return "The product";
     }
     if (p.startsWith("/compare")) {

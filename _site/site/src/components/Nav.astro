@@ -1,12 +1,10 @@
 ---
 import AppIcon from "./AppIcon.astro";
 /* The bar starts transparent and lifts after the page scrolls. Its menus open on one shared sheet of lacquer below it. */
-import { getImage } from "astro:assets";
 import { githubStars } from "@intentic/astro-integrations";
-import { type MenuItem, navEntries } from "@intentic/site-content/nav";
+import { navEntries } from "@intentic/site-content/nav";
 import { APP_URL, discordUrl, githubUrl, HOSTED_START_URL } from "@intentic/site-content/site";
 import { isCurrentRow, isCurrentSection } from "../lib/navCurrent";
-import { shotPair } from "../lib/shots";
 import { formatStars, starsPhrase } from "../lib/stars";
 import DiscordIcon from "./DiscordIcon.astro";
 import DownloadCta from "./DownloadCta.astro";
@@ -25,43 +23,6 @@ const currentPath = Astro.url.pathname;
 // Read once per build and shared by every page; null when GitHub could not be read, and the mark then stands alone.
 const stars = await githubStars();
 const githubName = stars === null ? "GitHub repository" : `GitHub repository, ${starsPhrase(stars)}`;
-
-// THE PREVIEW WINDOW. A menu whose rows carry a shot (Features) shows the hovered row's screen beside the list. Its
-// pictures are URLs, not <Image>s, on purpose: the sheet is on every page, and an <img> with a src would be fetched by
-// every page view. The script hands them their src on the reader's first approach to the bar instead.
-// The window is 21rem by about 19rem and the shot COVERS it, so a wide shot is drawn wider than the window: each one's
-// rungs and `sizes` come from how wide it is actually drawn, never past the capture's own width.
-const WINDOW = { width: 336, height: 304 };
-const previewSource = async (src: ImageMetadata) => {
-    const drawn = Math.round(Math.max(WINDOW.width, (WINDOW.height * src.width) / src.height));
-    const widths = [...new Set([drawn, drawn * 2].map((width) => Math.min(width, src.width)))];
-    const image = await getImage({ src, widths, format: "webp" });
-    return { src: image.src, srcset: image.srcSet.attribute, sizes: `${drawn}px` };
-};
-const previewOf = async (item: MenuItem) => {
-    if (item.shot === undefined) {
-        return undefined;
-    }
-    const pair = shotPair(item.shot.name);
-    const [dark, light] = await Promise.all([previewSource(pair.dark), previewSource(pair.light)]);
-    return { href: item.href, dark, light };
-};
-const previews = await Promise.all(
-    navEntries.map(async (entry) => {
-        if (entry.type !== "menu") {
-            return [];
-        }
-        const shots = await Promise.all(entry.sections.flatMap((section) => section.items).map(previewOf));
-        return shots.filter((shot) => shot !== undefined);
-    }),
-);
-// The window opens on the page you are reading when it is one of the rows, and on the first row otherwise.
-const shownPreview = (index: number): string | undefined => {
-    const entry = navEntries[index];
-    const rows = entry?.type === "menu" ? entry.sections.flatMap((section) => section.items) : [];
-    const here = rows.find((item) => item.shot !== undefined && isCurrentRow(item, currentPath));
-    return here?.href ?? previews[index]?.[0]?.href;
-};
 ---
 
 <header class="bar" id="site-bar" data-cta-managed={ctaManaged ? "" : undefined}>
@@ -99,9 +60,9 @@ const shownPreview = (index: number): string | undefined => {
                             {/* Menu chrome stays fixed while its body moves into the shared flyout. */}
                             <div class="menu-panel">
                                 <div class="menu-panel-body" id={`bar-menu-${index}`}>
-                                    <div class:list={["menu-main", { "menu-main--preview": (previews[index]?.length ?? 0) > 0 }]}>
-                                        <div class="menu-rows" style={`--menu-cols:${entry.sections.filter((section) => section.shape !== "strip").length}`}>
-                                            {entry.sections.filter((section) => section.shape !== "strip").map((section) => (
+                                    <div class="menu-main">
+                                        <div class="menu-rows" style={`--menu-cols:${entry.sections.length}`}>
+                                            {entry.sections.map((section) => (
                                                 <div class="menu-section">
                                                     {section.label && <div class="eyebrow eyebrow-bare menu-section-label">{section.label}</div>}
                                                     <ul>
@@ -116,7 +77,6 @@ const shownPreview = (index: number): string | undefined => {
                                                                     aria-current={isCurrentRow(item, currentPath) ? "page" : undefined}
                                                                     target={item.external ? "_blank" : undefined}
                                                                     rel={item.external ? "noopener" : undefined}
-                                                                    data-preview={item.shot ? item.href : undefined}
                                                                 >
                                                                     <NavNiche icon={item.icon} />
                                                                     <span class="menu-item-text">
@@ -131,63 +91,7 @@ const shownPreview = (index: number): string | undefined => {
                                             ))}
                                         </div>
 
-                                        {(previews[index]?.length ?? 0) > 0 && (
-                                            <div class="menu-preview" aria-hidden="true">
-                                                <div class="menu-preview-window">
-                                                    {previews[index]?.map((shot) => (
-                                                        <div
-                                                            class="menu-preview-shot"
-                                                            data-preview={shot.href}
-                                                            data-shown={shot.href === shownPreview(index) ? "" : undefined}
-                                                        >
-                                                            <img
-                                                                class="shot-dark"
-                                                                alt=""
-                                                                sizes={shot.dark.sizes}
-                                                                loading="lazy"
-                                                                decoding="async"
-                                                                data-preview-src={shot.dark.src}
-                                                                data-preview-srcset={shot.dark.srcset}
-                                                            />
-                                                            <img
-                                                                class="shot-light"
-                                                                alt=""
-                                                                sizes={shot.light.sizes}
-                                                                loading="lazy"
-                                                                decoding="async"
-                                                                data-preview-src={shot.light.src}
-                                                                data-preview-srcset={shot.light.srcset}
-                                                            />
-                                                        </div>
-                                                    ))}
-                                                </div>
-                                            </div>
-                                        )}
                                     </div>
-
-                                    {/* A STRIP: a short set of peers the reader picks between, as tiles across the sheet's foot. */}
-                                    {entry.sections
-                                        .filter((section) => section.shape === "strip")
-                                        .map((section) => (
-                                            <div class="menu-strip">
-                                                {section.label && <div class="eyebrow eyebrow-bare menu-section-label">{section.label}</div>}
-                                                <ul style={`--strip-cols:${section.items.length}`}>
-                                                    {section.items.map((item) => (
-                                                        <li>
-                                                            <a
-                                                                href={item.href}
-                                                                class:list={["menu-tile", { current: isCurrentRow(item, currentPath) }]}
-                                                                aria-current={isCurrentRow(item, currentPath) ? "page" : undefined}
-                                                            >
-                                                                <NavNiche icon={item.icon} />
-                                                                <span class="menu-tile-label">{item.label}</span>
-                                                                {item.description && <span class="menu-tile-blurb">{item.description}</span>}
-                                                            </a>
-                                                        </li>
-                                                    ))}
-                                                </ul>
-                                            </div>
-                                        ))}
 
                                     {entry.action && (
                                         <a
@@ -282,33 +186,6 @@ const shownPreview = (index: number): string | undefined => {
         if (trigger && page) {items.push({ menu, trigger, page });}
     }
 
-    /* A preview window shows the row under the pointer or focus, and keeps the last one when the pointer moves on. */
-    for (const { page } of items) {
-        const shots = [...page.querySelectorAll<HTMLElement>(".menu-preview-shot")];
-        if (shots.length === 0) {continue;}
-        for (const row of page.querySelectorAll<HTMLElement>(".menu-item[data-preview]")) {
-            const pick = () => {
-                for (const shot of shots) {shot.toggleAttribute("data-shown", shot.dataset.preview === row.dataset.preview);}
-            };
-            row.addEventListener("pointerenter", pick);
-            row.addEventListener("focus", pick);
-        }
-    }
-
-    /* The window's pictures are fetched on the first approach to the bar, never by the page load itself. Only the
-       skin's own copy of each is fetched: the other twin is `display: none`, and a hidden lazy image never loads. */
-    let warmed = false;
-    const warm = () => {
-        if (warmed) {return;}
-        warmed = true;
-        for (const img of document.querySelectorAll<HTMLImageElement>("img[data-preview-src]")) {
-            img.srcset = img.dataset.previewSrcset ?? "";
-            img.src = img.dataset.previewSrc ?? "";
-        }
-    };
-    links?.addEventListener("pointerenter", warm, { once: true });
-    links?.addEventListener("focusin", warm, { once: true });
-
     const flyout = document.querySelector<HTMLElement>(".flyout");
     const surface = document.querySelector<HTMLElement>(".flyout-surface");
 
@@ -370,7 +247,6 @@ const shownPreview = (index: number): string | undefined => {
             const next = items[i];
             if (!next || next === open) {return;}
             pinned = false;
-            warm();
             // Content drifts toward the next menu; a cold open only rises.
             flyout.style.setProperty("--dir", String(open ? Math.sign(i - items.indexOf(open)) : 0));
 
@@ -702,11 +578,6 @@ const shownPreview = (index: number): string | undefined => {
         transform: translate(-50%, 0);
         transition-delay: 0s;
     }
-    /* No script, no pictures: the window is only ever filled by the script. */
-    .menu-panel .menu-preview {
-        display: none;
-    }
-
     /* The flyout follows the cursor within one stable panel. */
     .flyout {
         position: absolute;
@@ -799,10 +670,6 @@ const shownPreview = (index: number): string | undefined => {
     .menu-main {
         display: grid;
     }
-    .menu-main--preview {
-        grid-template-columns: minmax(0, auto) 21rem;
-        gap: 0.7rem;
-    }
     .menu-rows {
         display: grid;
         grid-template-columns: repeat(var(--menu-cols, 1), minmax(17rem, 1fr));
@@ -822,8 +689,7 @@ const shownPreview = (index: number): string | undefined => {
     /* A ROW IS A GLYPH AND ITS WORDS, on the glass with nothing under either: one level, so the eye goes to the words.
        The glyph rests in the quiet accent and lights under the pointer, which also lays the hover wash; the page you
        are on keeps both, its wash a step deeper. */
-    .menu-section,
-    .menu-strip {
+    .menu-section {
         --niche-plate: none;
         --niche-plate-shadow: none;
         --niche-ink: var(--role-nav-ink);
@@ -894,131 +760,6 @@ const shownPreview = (index: number): string | undefined => {
     .menu-item:hover .menu-item-blurb,
     .menu-item:focus-visible .menu-item-blurb {
         color: var(--color-muted);
-    }
-
-    /* THE STRIP: the menu's peers as small upright tiles across the sheet, under a hairline. Glyph, name, and a few words;
-       the same hover wash and lit glyph as a row, so the two read as one family in two shapes. */
-    .menu-strip {
-        margin-top: 0.7rem;
-        padding-top: 0.6rem;
-        background: linear-gradient(var(--role-nav-glass-edge), var(--role-nav-glass-edge)) top / 100% 1px no-repeat;
-    }
-    .menu-strip ul {
-        display: grid;
-        grid-template-columns: repeat(var(--strip-cols, 4), minmax(8.5rem, 1fr));
-        gap: 0.25rem;
-        margin: 0;
-        padding: 0;
-        list-style: none;
-    }
-    .menu-tile {
-        --niche-size: 1.5rem;
-        --glyph-size: 1.4rem;
-        position: relative;
-        isolation: isolate;
-        display: flex;
-        flex-direction: column;
-        align-items: flex-start;
-        height: 100%;
-        padding: 0.6rem 0.6rem 0.65rem;
-        text-decoration: none;
-    }
-    .menu-tile::before {
-        --cut: 10px;
-        content: "";
-        position: absolute;
-        inset: 0;
-        z-index: -1;
-        background: var(--role-nav-row);
-        clip-path: inset(0 round var(--cut));
-        opacity: 0;
-        transition: opacity 0.18s ease;
-    }
-    .menu-tile:hover,
-    .menu-tile:focus-visible {
-        --niche-lit: 1;
-    }
-    .menu-tile:hover::before,
-    .menu-tile:focus-visible::before {
-        opacity: 1;
-    }
-    .menu-tile:focus-visible {
-        outline-offset: -2px;
-    }
-    .menu-tile.current {
-        --niche-lit: 1;
-    }
-    .menu-tile.current::before {
-        background: var(--role-nav-pick);
-        opacity: 1;
-        transition: none;
-    }
-    .menu-tile-label {
-        margin-top: 0.55rem;
-        font-family: var(--font-sans);
-        font-size: 0.9375rem;
-        font-weight: var(--font-weight-medium);
-        line-height: 1.3;
-        color: var(--color-content);
-    }
-    .menu-tile-blurb {
-        margin-top: 0.1rem;
-        font-size: 0.8125rem;
-        line-height: 1.4;
-        color: var(--color-subtle);
-        transition: color 0.18s ease;
-    }
-    .menu-tile:hover .menu-tile-blurb,
-    .menu-tile:focus-visible .menu-tile-blurb {
-        color: var(--color-muted);
-    }
-
-    /* THE PREVIEW WINDOW: the hovered row's screen, framed in the sheet's own hairline and sunk into it at its foot. Its shots are app screens, so the top-left corner, where the rail and the heading are, is the part kept. */
-    .menu-preview {
-        --cut: 9px;
-        position: relative;
-        align-self: stretch;
-        min-height: 13rem;
-        margin: 0.45rem 0 0.45rem;
-        padding: 1px;
-        background: var(--role-nav-gilt-edge);
-        clip-path: inset(0 round var(--cut));
-    }
-    .menu-preview-window {
-        --inner: calc(var(--cut) - 0.41px);
-        position: relative;
-        height: 100%;
-        overflow: hidden;
-        background: var(--color-canvas);
-        clip-path: inset(0 round var(--inner));
-    }
-    .menu-preview-window::after {
-        content: "";
-        position: absolute;
-        inset: 0;
-        background: linear-gradient(0deg, color-mix(in oklab, var(--color-canvas) 55%, transparent), transparent 38%);
-        pointer-events: none;
-    }
-    .menu-preview-shot {
-        position: absolute;
-        inset: 0;
-        opacity: 0;
-        transform: scale(1.02);
-        transition:
-            opacity 0.32s ease,
-            transform 0.5s cubic-bezier(0.22, 0.68, 0.24, 1);
-    }
-    .menu-preview-shot[data-shown] {
-        opacity: 1;
-        transform: none;
-    }
-    .menu-preview-shot img {
-        position: absolute;
-        inset: 0;
-        width: 100%;
-        height: 100%;
-        object-fit: cover;
-        object-position: left top;
     }
 
     /* THE LINTEL: the sheet's one action, on a ground a step lighter under the sheet's hairline, its arrow at the far
@@ -1252,15 +993,11 @@ const shownPreview = (index: number): string | undefined => {
         .flyout-shift,
         .flyout-finial,
         .flyout-surface,
-        .flyout-page,
-        .menu-preview-shot {
+        .flyout-page {
             transition: none;
         }
         .flyout[data-open] .flyout-finial {
             animation: none;
-        }
-        .menu-preview-shot {
-            transform: none;
         }
         .menu-action-arrow {
             transition: none;

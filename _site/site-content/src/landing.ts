@@ -1,6 +1,7 @@
 import type { ProviderBrand } from "@intentic/constants";
 
-import { productHref, WHERE_IT_RUNS_PATH } from "./product";
+import { docsHref } from "./docs";
+import { WHERE_IT_RUNS_PATH } from "./product";
 
 export interface LandingFact {
     title: string;
@@ -40,10 +41,13 @@ export interface HeroDemo {
     note: string;
 }
 
-/** One row in the tour, one per Features-menu page: a line plus a proof (`shot`, or `figure` for Automations, which has no honest screen to capture). */
+/** One row in the tour: a line plus a proof (`shot`, or `figure` for Automations, which has no honest screen to capture),
+ *  and the docs page that explains it. */
 export interface VerbTourItem {
     label: string;
     href: string;
+    /** Glyph key (site/src/lib/navIcons.ts), the one its subject wears in the app. */
+    icon: string;
     line: string;
     shot?: { name: string; alt: string };
     /** Switch, not content: picks the AutomateFigure.astro diagram over a screenshot; text lives in automate.ts. */
@@ -145,15 +149,16 @@ export const landingContent: LandingContent = {
             note: "The real app, live: approve a plan or read a diff.",
         },
     },
-    // Five rows, one screenful each: the Product menu's four features in its order, then the hub of the four machines.
-    // Automations draws a diagram, not a screenshot.
+    // Five rows, one screenful each: four things you do in the one workspace, then the hub of the four machines. Each
+    // links the docs page that explains it, named as that page is. Automations draws a diagram, not a screenshot.
     verbs: {
         eyebrow: "What you do",
         // One eyebrow ("Why a workspace" style); no heading below, the verbs and screenshots carry it.
         items: [
             {
-                label: "Agent Workspace",
-                href: productHref("run"),
+                label: "Parallel agents",
+                href: docsHref("parallel-agents"),
+                icon: "agents",
                 line: "One board for every agent, the one that needs you first.",
                 shot: {
                     name: "stage-run",
@@ -161,8 +166,9 @@ export const landingContent: LandingContent = {
                 },
             },
             {
-                label: "Integrations",
-                href: productHref("connect"),
+                label: "Connections",
+                href: docsHref("capabilities"),
+                icon: "integrations",
                 line: "Give an agent GitHub, Postgres, Stripe, Discord or any MCP server.",
                 shot: {
                     name: "stage-connect",
@@ -171,7 +177,8 @@ export const landingContent: LandingContent = {
             },
             {
                 label: "Automations",
-                href: productHref("automate"),
+                href: docsHref("automations"),
+                icon: "automations",
                 // Two real jobs before the mechanism: the drawing beside this line is already abstract.
                 line: "Start an agent on a failing pipeline, a new issue or a schedule.",
                 // Only stage with no screenshot: the diagram carries it. An event does not start an agent, your check
@@ -179,8 +186,9 @@ export const landingContent: LandingContent = {
                 figure: "automate",
             },
             {
-                label: "Approvals",
-                href: productHref("review"),
+                label: "Review & land",
+                href: docsHref("review"),
+                icon: "approvals",
                 line: "Nothing lands until you approve the plan and read the diff.",
                 shot: {
                     name: "stage-review",
@@ -190,6 +198,7 @@ export const landingContent: LandingContent = {
             {
                 label: "Where it runs",
                 href: WHERE_IT_RUNS_PATH,
+                icon: "self-hosting",
                 line: "Run it on a server, and invite your team into it.",
                 shot: {
                     name: "stage-host",
@@ -197,7 +206,7 @@ export const landingContent: LandingContent = {
                 },
             },
         ],
-        cta: "Every feature, in detail",
+        cta: "How it all works, in the docs",
     },
     // Answers what the hero's "you approve" promise needs: a two-column comparison of what you approve with.
     workspace: {

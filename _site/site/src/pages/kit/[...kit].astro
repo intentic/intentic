@@ -1,7 +1,6 @@
 ---
 /* THE KIT'S SPECIMEN SHEET (DESIGN.md, "The kit"): every token and every component in its variants, for judging both
    skins. Production asks this route for its paths and is given none. */
-import { productPage } from "@intentic/site-content/product";
 import { DEMO_PATH } from "@intentic/site-content/site";
 import { HALF_COLUMN_SIZES } from "../../lib/shots";
 import ProductShot from "../../components/ProductShot.astro";
@@ -42,10 +41,11 @@ export function getStaticPaths() {
     return import.meta.env.DEV ? [{ params: { kit: undefined } }] : [];
 }
 
-const automationShot = productPage("automate")?.menuShot;
-if (automationShot === undefined) {
-    throw new Error("The design kit needs the Automations menu capture.");
-}
+// The Automations screen, as /docs/automations/ shows it.
+const automationShot = {
+    name: "menu-automate",
+    alt: "The Automations screen: two code chores, one woken when work lands and one on a nightly schedule, each with when it last ran and its switch.",
+};
 
 const TYPE_STEPS = [
     { token: "--text-display-1", sample: "Agents that ship.", class: "display text-display-1" },
@@ -84,7 +84,7 @@ const budgets = Object.entries(COPY_BUDGETS);
             <SectionHead slot="head" id="kit-automations" {...sections.automations} />
             <div class="grid gap-8 lg:grid-cols-2">
                 <div class="flex flex-col gap-4">
-                    <a class="link self-start" href="/features/">Feature index</a>
+                    <a class="link self-start" href="/docs/">Docs overview</a>
                     <div class="flex flex-1 items-center">
                         <Flow {...automateCard} size="sm" />
                     </div>
@@ -94,7 +94,7 @@ const budgets = Object.entries(COPY_BUDGETS);
                     <ProductShot {...automationShot} sizes={HALF_COLUMN_SIZES} class="aspect-16/10 w-full object-cover object-top" />
                 </div>
                 <div class="grid gap-4 lg:col-span-2">
-                    <a class="link justify-self-start" href="/features/automate/">Feature detail</a>
+                    <a class="link justify-self-start" href="/docs/automations/">Docs page</a>
                     <AutomateFigure />
                 </div>
             </div>

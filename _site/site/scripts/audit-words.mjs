@@ -11,7 +11,7 @@
 import { chromium } from "playwright";
 
 const MARKETING = [
-    "/", "/features/", "/features/run/", "/features/connect/", "/features/automate/", "/features/review/", "/pricing/",
+    "/", "/pricing/",
     "/download/", "/where-it-runs/", "/os/", "/phone/", "/watch/", "/extensions/", "/about/", "/benchmarks/", "/compare/",
     "/compare/cursor/", "/guides/", "/guides/run-multiple-coding-agents-in-parallel/", "/facts/", "/blog/",
 ];

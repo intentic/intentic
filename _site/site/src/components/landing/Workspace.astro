@@ -8,7 +8,7 @@ interface Props {
     cta?: { label: string; href: string };
 }
 
-const { content, cta = { href: "/features/review/", label: "How reviewing agent work works" } } = Astro.props;
+const { content, cta = { href: "/docs/review/", label: "How reviewing agent work works" } } = Astro.props;
 ---
 
 <IntroBand id="workspace" intro={content} ground="wall">

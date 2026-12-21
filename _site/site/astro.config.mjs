@@ -6,7 +6,7 @@ import { compareHref, comparePages } from "@intentic/site-content/compare";
 import { docsBook, docsHref, docsPages } from "@intentic/site-content/docs";
 import { guidePages, guidesHref } from "@intentic/site-content/guides";
 import { landingContent } from "@intentic/site-content/landing";
-import { productHref, productPages } from "@intentic/site-content/product";
+import { addOns, runOptions } from "@intentic/site-content/product";
 import { referenceBook, referenceHref, referencePages } from "@intentic/site-content/reference";
 import { ORG_NAME, SITE_URL } from "@intentic/site-content/site";
 import { PAID_TIERS } from "@intentic/constants";
@@ -136,7 +136,6 @@ export default defineConfig({
                     item.changefreq = "weekly";
                 } else if (
                     p.startsWith("/compare/") ||
-                    p.startsWith("/features/") ||
                     p.startsWith("/guides/") ||
                     p === "/pricing/" ||
                     p === "/benchmarks/" ||
@@ -189,7 +188,8 @@ export default defineConfig({
             sections: [
                 // /about/ sits under Overview, not Optional: it answers "who's behind this" for a young domain.
                 { label: "Overview", paths: ["/", "/facts/", "/benchmarks/", "/about/"] },
-                { label: "Product", paths: ["/product/", ...productPages.map((page) => productHref(page.slug)), "/where-it-runs/", "/os/"] },
+                // What a reader can get: the four machines (their pages, once each) and what can be added to a running sandbox.
+                { label: "Product", paths: [...new Set([...runOptions, ...addOns].map((item) => item.href.replace(/#.*$/u, "")))] },
                 // Guides sit above Compare: they answer what a reader asks before knowing this product exists.
                 { label: "Guides", paths: [guidesHref(""), ...guidePages.map((page) => guidesHref(page.slug))] },
                 { label: "Compare", paths: [compareHref(""), ...comparePages.map((page) => compareHref(page.slug))] },

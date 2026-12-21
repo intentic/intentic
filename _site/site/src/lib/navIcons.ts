@@ -78,6 +78,20 @@ const NAV_GLYPHS = {
         jewel: `m12 9.6 2.4 2.4-2.4 2.4-2.4-2.4Z`,
     },
 
+    // What can be added to a running sandbox: a device of yours its agent may use.
+    // A phone: a cut-corner slab, its earpiece and its home bar, the stone lit on the screen.
+    phone: {
+        plane: `M8 2h8l2 2v16l-2 2H8l-2-2V4Z`,
+        line: `M8 2h8l2 2v16l-2 2H8l-2-2V4Z M10.5 5h3 M10.5 19h3`,
+        jewel: `m12 10.4 1.6 1.6-1.6 1.6-1.6-1.6Z`,
+    },
+    // A watch: a cut-corner face on its two straps, the crown to its right, the stone lit on the face.
+    watch: {
+        plane: `M8 7h8l2 2v6l-2 2H8l-2-2V9Z`,
+        line: `M8 7h8l2 2v6l-2 2H8l-2-2V9Z M9 7V3h6v4 M9 17v4h6v-4 M18 11h2v2h-2`,
+        jewel: `m12 10.4 1.6 1.6-1.6 1.6-1.6-1.6Z`,
+    },
+
     // Docs.
     // The app's manuscript, with lines on its pages and a lotus point above the spine.
     learn: {

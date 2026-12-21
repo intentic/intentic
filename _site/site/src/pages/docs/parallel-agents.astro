@@ -2,6 +2,9 @@
 import DocsCodeBlock from "../../components/docs/DocsCodeBlock.astro";
 import DocsLayout from "../../components/docs/DocsLayout.astro";
 import DocsRelated from "../../components/docs/DocsRelated.astro";
+import DocsShot from "../../components/docs/DocsShot.astro";
+import ProductWorktrees from "../../components/figures/product/ProductWorktrees.astro";
+import type { ProductShot } from "@intentic/site-content/product";
 
 /* The mechanics behind the fleet board. */
 
@@ -30,6 +33,12 @@ const childCli = [
     "agents list",
 ].join("\n");
 
+const board: ProductShot = {
+    name: "hero-agents",
+    alt: "The intentic agents board: one agent in Attention with a question for you, three in Active, and three in Finished, where a soft-delete migration offers Land now above release notes already landed and a nightly dependency audit started from Discord. Every card shows model, branch, cost and diff stats.",
+    frame: "browser",
+};
+
 const lanes = [
     {
         name: `Attention`,
@@ -49,6 +58,7 @@ const lanes = [
     <p>
         Press <strong>New agent</strong> and you get a fresh <em>isolated</em> conversation: it runs in its own git worktree of every repo in your workspace, on its own branch. That default is what makes five agents at once a normal afternoon rather than a merge disaster.
     </p>
+    <ProductWorktrees />
 
     <h2>What an isolated conversation gets</h2>
     <p>
@@ -193,6 +203,7 @@ const lanes = [
         <strong>Agents</strong> is a kanban of every conversation, attention leftmost because the board's whole job is to tell you where you
         are needed.
     </p>
+    <DocsShot shot={board} />
     <table>
         <thead>
             <tr><th>Lane</th><th>Holds</th></tr>

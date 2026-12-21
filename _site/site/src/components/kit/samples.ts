@@ -82,7 +82,7 @@ export const headSamples = {
         lede: "A push, an alert or a schedule wakes a fresh session on its own branch.",
         terms: { "fresh session": { title: "A fresh session", body: "A new agent with an empty context, its own transcript and its own checkout." } },
         tip: sampleTip,
-        action: { label: "See automations", href: "/features/automate/" },
+        action: { label: "See automations", href: "/docs/automations/" },
     },
     centre: {
         eyebrow: "Pricing",
@@ -109,7 +109,7 @@ export const tileSamples = [
         title: "Agent workspace",
         line: "Many agents on one board, each in its own sandbox.",
         tip: { title: "One board", body: "Every agent's card shows its model, branch, cost and diff, and opens on its transcript." },
-        href: "/features/run/",
+        href: "/docs/parallel-agents/",
         action: "Open the board",
     },
     {
@@ -121,7 +121,7 @@ export const tileSamples = [
             body: "Credentials are stored in your sandbox, and an agent reaches a system only through the access you grant.",
             link: { label: "Read about access", href: "/docs/" },
         },
-        href: "/features/connect/",
+        href: "/docs/capabilities/",
         action: "See integrations",
     },
     {
@@ -129,7 +129,7 @@ export const tileSamples = [
         title: "Approvals",
         line: "Nothing lands until you have read the diff.",
         tip: { title: "The diff first", body: "An agent's change waits on its card with its tests until you approve, ask again or throw it away." },
-        href: "/features/review/",
+        href: "/docs/review/",
         action: "See approvals",
     },
     {

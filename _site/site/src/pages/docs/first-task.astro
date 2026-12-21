@@ -4,6 +4,8 @@ import FigureNode from "../../components/figures/FigureNode.astro";
 import FigureWire from "../../components/figures/FigureWire.astro";
 import DocsLayout from "../../components/docs/DocsLayout.astro";
 import DocsRelated from "../../components/docs/DocsRelated.astro";
+import DocsShot from "../../components/docs/DocsShot.astro";
+import type { ProductShot } from "@intentic/site-content/product";
 
 /* ONE TASK END TO END, in the controls a first-time reader presses: each step names what is on screen and the page that
    goes deeper. The labels are the editor's own (app/i18n/locales/en.json); a new agent starts in Auto
@@ -26,6 +28,12 @@ const modes = [
     { name: "Plan", does: "Reads, proposes a plan and waits for your approval before it changes anything." },
     { name: "Manual", does: "Asks before each edit and each command." },
 ];
+
+const planShot: ProductShot = {
+    name: "chat-plan",
+    alt: "The docked chat: the task as the person wrote it, the agent's thinking, its four-step plan for adding Stripe checkout, and the bar pinned over the composer that waits for a yes: Approve, Keep planning, or Show in chat to read the plan.",
+    frame: "bare",
+};
 
 const next = [
     { want: "Run several tasks at once", href: "/docs/parallel-agents/", page: "Parallel agents" },
@@ -112,6 +120,7 @@ const next = [
         <li><strong>Approve</strong> runs the plan. Type notes in the composer first and the press reads <strong>Approve with these notes</strong>.</li>
         <li><strong>Keep planning</strong> sends your notes back, and the agent proposes again.</li>
     </ul>
+    <DocsShot shot={planShot} />
     <p>
         A question or a request to run something can stop an agent the same way. <a href="/docs/guardrails/">Guardrails &amp; approvals</a>{" "}
         decides which actions wait for you.

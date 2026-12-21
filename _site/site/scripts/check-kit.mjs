@@ -13,7 +13,7 @@ const render = async (path) => {
 };
 
 try {
-    const [html, features, home, about, architecture] = await Promise.all(["/kit/", "/features/", "/", "/about/", "/docs/architecture/"].map(render));
+    const [html, hub, home, about, architecture] = await Promise.all(["/kit/", "/where-it-runs/", "/", "/about/", "/docs/architecture/"].map(render));
     for (const section of sections) {
         assert.ok(html.includes(`id="kit-${section}"`), `/kit/ did not render the ${section} section`);
     }
@@ -21,7 +21,6 @@ try {
     const compactFlow = /<figure\b[^>]*data-kit-flow[^>]*data-size="sm"/;
     const fullFlow = /<figure class="am"/;
     const accessMap = /<figure\b[^>]*\bdata-map[\s=>]/;
-    assert.match(features, compactFlow);
     assert.match(home, fullFlow);
     assert.match(home, accessMap);
     assert.match(examples, compactFlow);
@@ -75,7 +74,7 @@ try {
     // PageHero's head is SectionHead: its eyebrow and h1 render on the pages that use it.
     for (const [name, page] of [
         ["/about/", about],
-        ["/features/", features],
+        ["/where-it-runs/", hub],
     ]) {
         const hero = band(page, 'class="page-hero');
         assert.match(hero, /class="eyebrow kit-head-eyebrow"[^>]*>[^<]+</, `${name} lost its page head's eyebrow`);
@@ -85,8 +84,8 @@ try {
     // corners on a repeated tile, the download button still narrowed by the page's script, every set ending on PageNext.
     const [pricing, download, compareIndex, guidesIndex] = await Promise.all(["/pricing/", "/download/", "/compare/", "/guides/"].map(render));
     const firstOf = (page, prefix) => new RegExp(`href="(${prefix}[a-z0-9-]+/)"`).exec(page)?.[1];
-    const [comparison, guide, feature] = await Promise.all(
-        [firstOf(compareIndex, "/compare/"), firstOf(guidesIndex, "/guides/"), firstOf(features, "/features/")].map((path) => {
+    const [comparison, guide] = await Promise.all(
+        [firstOf(compareIndex, "/compare/"), firstOf(guidesIndex, "/guides/")].map((path) => {
             assert.ok(path !== undefined, "An index lost the links to its pages");
             return render(path);
         }),
@@ -96,7 +95,6 @@ try {
         ["/download/", download],
         ["a comparison", comparison],
         ["a guide", guide],
-        ["a feature", feature],
     ]) {
         assert.match(band(page, 'class="page-hero'), /<h1 class="display kit-head-heading"/, `${name} no longer opens on PageHero`);
     }
@@ -110,7 +108,6 @@ try {
     for (const [name, page, label] of [
         ["a comparison", comparison, "Next comparison"],
         ["a guide", guide, "Next guide"],
-        ["a feature", feature, "Next"],
     ]) {
         assert.ok(page.includes(`aria-label="${label}"`), `${name} no longer ends on PageNext`);
     }
@@ -124,7 +121,7 @@ try {
         ["/pricing/", pricing],
         ["/download/", download],
         ["/benchmarks/", benchmarks],
-        ["/features/", features],
+        ["/where-it-runs/", hub],
     ]) {
         const bandTags = [...main(page).matchAll(/<section\b[^>]*>/g)].map((tag) => tag[0]);
         const grounds = bandTags.map((tag) => /data-ground="(\w+)"/.exec(tag)?.[1]).filter((ground) => ground !== undefined);

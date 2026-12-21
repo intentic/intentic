@@ -17,7 +17,7 @@ import { COLUMN_SIZES } from "../lib/shots";
 /* THE HUB FOR ONE DECISION: which machine a workspace runs on, made before the sign-in. Four machines in one table,
    the questions once as its column heads and a short answer in each cell, then what holds on all of them. It took in
    the old self-hosting feature page (/features/host/ redirects here): a server of yours is one of the four, not a
-   feature. What our platform holds is drawn once, on /features/connect/, and linked from here. */
+   feature. What our platform holds is drawn once, on /docs/architecture/, and linked from here. */
 
 const glyphOf = { cloud: "cloud", desktop: "desktop", server: "server", os: "os" } as const satisfies Record<RunOptionId, GlyphName>;
 
@@ -140,7 +140,7 @@ const consequences = [
                 slot="head"
                 id="everywhere-heading"
                 heading="The same sandbox on all four"
-                action={{ label: "See what we hold", href: "/features/connect/#platform" }}
+                action={{ label: "See what we hold", href: "/docs/architecture/#what-each-part-holds" }}
             />
             <dl class="grid max-w-5xl gap-x-10 gap-y-8 sm:grid-cols-2 lg:grid-cols-3">
                 {

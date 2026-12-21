@@ -1,7 +1,7 @@
 ---
 import type { LandingContent } from "@intentic/site-content/landing";
 import AutomateFigure from "../figures/AutomateFigure.astro";
-import { productHref, productPages } from "@intentic/site-content/product";
+import { docsHref } from "@intentic/site-content/docs";
 import NavNiche from "../NavNiche.astro";
 import ProductShot from "../ProductShot.astro";
 import Window from "../Window.astro";
@@ -11,8 +11,6 @@ interface Props {
 }
 
 const { content } = Astro.props;
-// Each verb wears its feature's own glyph, the one its row in the Features menu and its tile in the app carry.
-const iconFor = (href: string): string | undefined => productPages.find((page) => productHref(page.slug) === href)?.icon;
 // Stage screenshots size from the shell and viewport bleed.
 const STAGE_SIZES = "(min-width: 102rem) 1440px, (min-width: 84rem) calc(50vw + 624px), (min-width: 48rem) calc(100vw - 3rem), calc(275vw - 11rem)";
 ---
@@ -30,11 +28,11 @@ const STAGE_SIZES = "(min-width: 102rem) 1440px, (min-width: 84rem) calc(50vw + 
                 <div class="stage fade-in">
                     <div class="stage-head">
                         <h3 class="stage-verb">
-                            <NavNiche icon={iconFor(item.href)} />
+                            <NavNiche icon={item.icon} />
                             {item.label}
                         </h3>
                         <p class="stage-line">{item.line}</p>
-                        <a href={item.href} class="link see">See it<span class="sr-only">: {item.label}</span> →</a>
+                        <a href={item.href} class="link see">How it works<span class="sr-only">: {item.label}</span> →</a>
                     </div>
 
                     {item.shot !== undefined && (
@@ -56,6 +54,6 @@ const STAGE_SIZES = "(min-width: 102rem) 1440px, (min-width: 84rem) calc(50vw + 
     }
 
     <div class="shell verbs-close">
-        <a href="/features/" class="link band-cta">{content.cta} →</a>
+        <a href={docsHref("")} class="link band-cta">{content.cta} →</a>
     </div>
 </section>

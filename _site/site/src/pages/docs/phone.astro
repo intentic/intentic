@@ -1,6 +1,8 @@
 ---
 import DocsLayout from "../../components/docs/DocsLayout.astro";
 import DocsRelated from "../../components/docs/DocsRelated.astro";
+import DocsShot from "../../components/docs/DocsShot.astro";
+import type { ProductShot } from "@intentic/site-content/product";
 import DocsFigure from "../../components/figures/DocsFigure.astro";
 import FigureNode from "../../components/figures/FigureNode.astro";
 import FigureWire from "../../components/figures/FigureWire.astro";
@@ -23,6 +25,12 @@ const surfaces = [
         watch: `Not from intentic`,
     },
 ] as const;
+
+const board: ProductShot = {
+    name: "mobile-fleet",
+    alt: "The agents board on a phone: agent cards stacked in one column with model, branch, cost and diff stats.",
+    frame: "phone",
+};
 
 const tasks = [
     { task: `See what needs you`, how: `The board opens first, Attention on top. Only lanes with something in them show.` },
@@ -134,6 +142,7 @@ const flowText =
     </p>
 
     <h2>What you do from the phone</h2>
+    <DocsShot shot={board} />
     <table>
         <thead>
             <tr><th>To</th><th>On the phone</th></tr>

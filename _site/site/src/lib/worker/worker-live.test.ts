@@ -23,7 +23,18 @@ test("assets bypass live content while pages and downloads share the pending rea
         for (const path of ["/_astro/site.css", "/_astro/site.js", "/assets/plate/temple-900.avif", "/fonts/lora.woff2", "/facts.md", "/robots.txt", "/demo/", "/connect", "/update/sandbox-abc"]) {
             expect((await request(path)).status).toBe(200);
         }
-        for (const [path, location] of [["/sitemap.xml", "/sitemap-index.xml"], ["/product/run/", "/features/run/"], ["/docs", "/docs/"]]) {
+        const moved = [
+            ["/sitemap.xml", "/sitemap-index.xml"],
+            ["/docs", "/docs/"],
+            // The retired feature pages, and the /product/<verb> addresses before them, go to the docs pages that explain them.
+            ["/product/run/", "/docs/parallel-agents/"],
+            ["/product/supervise", "/docs/review/"],
+            ["/features/", "/"],
+            ["/features/connect/", "/docs/capabilities/"],
+            ["/features/review.md", "/docs/review.md"],
+            ["/features/chat/", "/"],
+        ];
+        for (const [path, location] of moved) {
             const response = await request(path!);
             expect(response.status).toBe(301);
             expect(response.headers.get("location")).toBe(`https://intentic.dev${location}`);

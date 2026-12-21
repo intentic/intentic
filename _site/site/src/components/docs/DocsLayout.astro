@@ -47,8 +47,8 @@ const breadcrumbs = [
     ...(page && pageId ? [{ name: page.title, path: bookHref(book, pageId) }] : []),
 ];
 
-// The topic's other depths, under the title: most readers land on one deep page and read only it, so the page says
-// where the why (feature page) and the exact calls (API groups) are, and an API group says which page explains it.
+// The topic's other depth, under the title: most readers land on one deep page and read only it, so the page says
+// where the exact calls (API groups) are, and an API group says which page explains it.
 const topic = book.id === "docs" ? topicOfDocs(pageId) : undefined;
 const apiLinks = (topic?.api ?? []).map(apiGroupLink);
 const explainedBy = book.id === "api" ? docsOfApiGroup(pageId) : undefined;
@@ -123,29 +123,17 @@ const { section, prev, next } = bookNeighbours(book, pageId);
                     <h1 class="display mt-3 text-3xl font-semibold sm:text-4xl">{heading}</h1>
                     <p class="mt-4 text-base leading-relaxed text-muted">{lead}</p>
                     {
-                        (topic?.feature || apiLinks.length > 0) && (
-                            <p class="mt-4 flex flex-wrap gap-x-6 gap-y-1 text-sm text-subtle">
-                                {topic?.feature && (
-                                    <span>
-                                        Feature{" "}
-                                        <a href={topic.feature.href} class="text-link hover:underline">
-                                            {topic.feature.label}
+                        apiLinks.length > 0 && (
+                            <p class="mt-4 text-sm text-subtle">
+                                API{" "}
+                                {apiLinks.map((link, index) => (
+                                    <Fragment>
+                                        {index > 0 && ", "}
+                                        <a href={link.href} class="text-link hover:underline">
+                                            {link.label}
                                         </a>
-                                    </span>
-                                )}
-                                {apiLinks.length > 0 && (
-                                    <span>
-                                        API{" "}
-                                        {apiLinks.map((link, index) => (
-                                            <Fragment>
-                                                {index > 0 && ", "}
-                                                <a href={link.href} class="text-link hover:underline">
-                                                    {link.label}
-                                                </a>
-                                            </Fragment>
-                                        ))}
-                                    </span>
-                                )}
+                                    </Fragment>
+                                ))}
                             </p>
                         )
                     }

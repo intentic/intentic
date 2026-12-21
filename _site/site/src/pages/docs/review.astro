@@ -4,9 +4,22 @@ import FigureNode from "../../components/figures/FigureNode.astro";
 import FigureWire from "../../components/figures/FigureWire.astro";
 import DocsLayout from "../../components/docs/DocsLayout.astro";
 import DocsRelated from "../../components/docs/DocsRelated.astro";
+import DocsShot from "../../components/docs/DocsShot.astro";
+import type { ProductShot } from "@intentic/site-content/product";
 
 /* REVIEWING AND LANDING ONE CONVERSATION'S WORK: the docs half of Features > Approvals. The section ids are the ones these
    sections had on Parallel agents, where they lived until 2026-12-21, so links into them keep working. */
+
+const reviewShot: ProductShot = {
+    name: "stage-review",
+    alt: "A finished agent's work waiting for a yes: its branch, its four files grouped by repository, the users route as a diff in which the delete becomes an update, and a Land now button not yet pressed. Beside it, the agent's own report: four files, +210 / −55, held on agent/soft-deletes, and the one thing left to decide.",
+    frame: "browser",
+};
+const changesShot: ProductShot = {
+    name: "workspace-changes",
+    alt: "The workspace Changes tab: six uncommitted files grouped by repo with their line counts, and CheckoutPanel.tsx open beside the list as a side-by-side diff.",
+    frame: "browser",
+};
 
 const whereText =
     "The agent's work stays on its branch, agent/<conversation>, in its own checkout. Land now writes it into your files as " +
@@ -81,6 +94,7 @@ const causes = [
         card. The review lists everything the conversation changed since its branch was cut, grouped by repository, each file with its lines
         added and removed and whether it has landed. It is one cumulative change set, with no staged and unstaged halves.
     </p>
+    <DocsShot shot={reviewShot} />
     <p>
         Move between files with <kbd>↑</kbd> <kbd>↓</kbd> or <kbd>j</kbd> <kbd>k</kbd>. Press <kbd>v</kbd> to mark a file reviewed and move
         to the next, or <kbd>Shift+V</kbd> for its whole group.
@@ -132,6 +146,7 @@ const causes = [
         <strong>Workspace → Changes</strong> then lists the files, each marked with the agent that landed it. The chat's bar offers{" "}
         <strong>Commit</strong> with a message drafted from the work and only this agent's files in it, then the push.
     </p>
+    <DocsShot shot={changesShot} />
 
     <h3 id="landing-automatically">Landing automatically</h3>
     <p>

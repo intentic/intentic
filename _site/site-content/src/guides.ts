@@ -2,7 +2,7 @@ import { compareHref } from "./compare";
 import { docsHref } from "./docs";
 import { compareLink, type GuidePage, guidesHref } from "./guides-model";
 import { phoneGuide } from "./guides-phone";
-import { productHref, WHERE_IT_RUNS_PATH } from "./product";
+import { WHERE_IT_RUNS_PATH } from "./product";
 
 export * from "./guides-model";
 
@@ -144,7 +144,6 @@ export const guidePages: GuidePage[] = [
         ],
         related: [
             { label: "Parallel agents, in the docs", href: docsHref("parallel-agents") },
-            { label: "Run a fleet", href: productHref("run") },
             { label: "Quickstart", href: docsHref("quickstart") },
             { label: "Tools for parallel agents, compared", href: guidesHref("best-tools-for-running-parallel-coding-agents") },
             { label: "intentic vs Superset", href: compareHref("superset") },
@@ -379,7 +378,6 @@ export const guidePages: GuidePage[] = [
             },
         ],
         related: [
-            { label: "Connect agents to your systems", href: productHref("connect") },
             { label: "Connections, in the docs", href: docsHref("capabilities") },
             { label: "Access and permissions", href: docsHref("access") },
             { label: "Claude Code in a Docker sandbox", href: guidesHref("run-claude-code-in-a-docker-sandbox") },
@@ -496,7 +494,7 @@ export const guidePages: GuidePage[] = [
             },
         ],
         related: [
-            { label: "Review agent work", href: productHref("review") },
+            { label: "Review & land, in the docs", href: docsHref("review") },
             { label: "Capabilities and permissions", href: docsHref("access") },
             { label: "Background agents and review", href: guidesHref("self-hosted-background-coding-agents") },
             { label: "Quickstart", href: docsHref("quickstart") },
@@ -1024,7 +1022,6 @@ export const guidePages: GuidePage[] = [
         ],
         related: [
             { label: "Automations, in the docs", href: docsHref("automations") },
-            { label: "Automate", href: productHref("automate") },
             { label: "Agents that persist", href: guidesHref("keep-a-coding-agent-running-after-you-close-your-laptop") },
             { label: "Reviewing agent work", href: guidesHref("review-ai-generated-code-changes") },
             { label: "intentic vs GitHub Copilot", href: compareHref("github-copilot") },

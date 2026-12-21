@@ -17,9 +17,9 @@ const stars = await githubStars();
 type FooterLink = { href: string; label: string; external?: boolean };
 
 /* THE COLUMNS ARE THE BAR'S MENUS, read from the same data (nav.ts), so a page is called one thing at the top of the
-   site and at its foot. Product's two sections are two columns here, as they are two shelves in its menu: ten rows in
-   one column set the height of the whole tier while the rest stopped at five. The bar's plain links (Pricing, About)
-   join the column they belong to, and Company holds what is about the people rather than the product. */
+   site and at its foot. Product's two sections are two columns here, as they are two columns in its menu. The bar's
+   plain links (Pricing, About) join the column they belong to, and Company holds what is about the people rather than
+   the product. */
 const menu = (label: string) => {
     const entry = navEntries.find((candidate) => candidate.label === label);
     return entry?.type === "menu" ? entry : undefined;
@@ -45,8 +45,8 @@ const buildLinks: FooterLink[] = (buildShelf?.groups ?? []).flatMap((group) => [
 ]);
 
 const columns: { label: string; links: FooterLink[] }[] = [
-    { label: "Product", links: [...menuLinks("Product", "What it does"), ...menuAction("Product"), { href: "/pricing/", label: "Pricing" }] },
-    { label: "Where it runs", links: menuLinks("Product", "Where it runs") },
+    { label: "Product", links: [...menuLinks("Product", "Run it on"), ...menuAction("Product"), { href: "/pricing/", label: "Pricing" }] },
+    { label: "Add to it", links: menuLinks("Product", "Add to it") },
     // The Docs menu's rows but Build, which gets its own column of pages: a builder scanning the foot finds the
     // references by name, and the tier keeps its six columns.
     { label: "Docs", links: [...menuLinks("Docs").filter((link) => link.href !== docsHref("build")), ...menuAction("Docs")] },

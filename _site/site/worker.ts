@@ -26,8 +26,8 @@ const countryOf = (request: Request): string | undefined => {
 // Vanity install-script paths, from @intentic/constants' table, which the app also writes into its one-liners.
 const SCRIPTS: Record<string, string> = Object.fromEntries(Object.values(INSTALL_SCRIPTS).map((script) => [script.path, script.file]));
 
-// /product/<verb> now redirects to /features/<verb>; kept since URLs, unlike labels, get bookmarked elsewhere. "delegate"
-// was the self-hosting page, which became the /where-it-runs/ hub (MOVED_PAGES below).
+// /product/<verb> became /features/<verb>, and the feature pages then became the docs pages below; kept since URLs,
+// unlike labels, get bookmarked elsewhere. "delegate" was the self-hosting page, which became the /where-it-runs/ hub.
 const MOVED_VERBS: Record<string, string> = {
     orchestrate: "run",
     empower: "connect",
@@ -40,7 +40,14 @@ const MOVED_PAGES: Record<string, string> = {
     "/developers/http": "/api/",
     "/earn": "/pricing/",
     "/desk": "/",
-    // Self-hosting was a feature page; running it on your own server is one of the hub's four machines now.
+    // The feature pages retired on 2026-12-21: Product became the things a reader gets (the machines, the devices, the
+    // extensions), and each feature's address goes to the docs page that explains it. The index goes home, whose tour
+    // is the same four subjects. Self-hosting was a feature page before that; it is one of the hub's four machines.
+    "/features": "/",
+    "/features/run": "/docs/parallel-agents/",
+    "/features/connect": "/docs/capabilities/",
+    "/features/automate": "/docs/automations/",
+    "/features/review": "/docs/review/",
     "/features/host": "/where-it-runs/",
     "/product/delegate": "/where-it-runs/",
     // The /developers book became the docs' Build shelf (2026-12-21); its overview is the shelf's first page.
@@ -77,8 +84,13 @@ function movedPath(pathname: string): string | undefined {
     }
     let moved: string | undefined;
     if (pathname === "/product" || pathname.startsWith("/product/")) {
-        const [verb = "", ...tail] = pathname.slice("/product".length).replace(/^\//u, "").split("/");
-        moved = ["/features", MOVED_VERBS[verb] ?? verb, ...tail].join("/");
+        // An old verb resolves through the retired feature page it became; anything else under it goes home.
+        const verb = pathname.slice("/product".length).replace(/^\//u, "").split("/")[0]?.replace(/\.md$/u, "") ?? "";
+        const feature = `/features${verb === "" ? "" : `/${MOVED_VERBS[verb] ?? verb}`}`;
+        moved = MOVED_PAGES[feature] ?? "/";
+    } else if (pathname.startsWith("/features/")) {
+        // A feature page from before the four (chat, workspace, fleet…) has no page of its own any more.
+        moved = "/";
     }
     if (moved === undefined) {
         return undefined;

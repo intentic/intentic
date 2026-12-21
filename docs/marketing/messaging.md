@@ -28,7 +28,7 @@ GitHub: the trust layer you can read and run yourself.
   their own business.
 - **Ownership is an answer, not an opener.** "Your machine" removes a fear, it does not create
   a want, so it never buys headline or subhead space. It earns its keep in the hero chip, the
-  economics band, the trust band, the comparison pages, `/features/host/` and the FAQ, where somebody
+  economics band, the trust band, the comparison pages, `/where-it-runs/` and the FAQ, where somebody
   is already asking. It no longer gets a band of its own on the landing page (retired 2026-08-15, see
   landing-blueprint.md): the trust band's first card was already making the whole argument.
 - **No sentence may lean on a word the reader has not been given.** A pronoun needs its noun on the

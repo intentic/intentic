@@ -2,16 +2,15 @@ import { BENCHMARKS_PATH } from "./benchmarks";
 import { comparePages, compareHref } from "./compare";
 import { docsDestinations, docsHref } from "./docs";
 import { guidePages, guidesHref } from "./guides";
-import type { ShotImage } from "./landing";
-import { productHref, productPages, runOptions, WHERE_IT_RUNS_PATH } from "./product";
+import { addOns, runOptions, WHERE_IT_RUNS_PATH } from "./product";
 import { referenceDestinations } from "./reference";
 import { DEMO_PATH, discordUrl } from "./site";
 
 // Site navigation as data: one source for the bar, phone overlay and footer menus. The bar holds Product, Docs,
-// Resources, Pricing and About. Building on intentic is a Docs shelf, not a tab of its own: on a site read almost only by
-// developers, a "Developers" tab separated nobody, and split each topic it held between two books. Compare is a Resources
-// row, not a tab. Download is not a tab of its own: it is one of the four machines under Product, "Where it runs",
-// beside the cloud, a server and Intentic OS, because those are the one decision a reader makes before signing in.
+// Resources, Pricing and About. Product is what a reader can get: the four machines a sandbox runs on (Download is one of
+// them, not a tab), then what can be added to a running one. What the workspace does is the home page's and the docs' to
+// say. Building on intentic is a Docs shelf, not a tab of its own: on a site read almost only by developers, a
+// "Developers" tab separated nobody, and split each topic it held between two books. Compare is a Resources row.
 
 export interface MenuItem {
     label: string;
@@ -23,17 +22,12 @@ export interface MenuItem {
     /** Every page this row stands for, marked current from any of them, not just its href (book rows only). */
     covers?: string[];
     external?: boolean;
-    /** Previewed in the panel's rail while this row is hovered. Product rows only. */
-    shot?: ShotImage;
 }
 
 export interface MenuSection {
     /** Absent for a single-shelf menu, where the rows are the grouping and a header would just repeat the trigger. */
     label?: string;
     items: MenuItem[];
-    /** "strip": a row of small tiles across the panel's foot, under the rows and their preview, rather than a column.
-     *  For a short set of peers the reader picks between (Product's four machines). The phone sheet lists it as rows. */
-    shape?: "strip";
 }
 
 export type NavEntry =
@@ -48,34 +42,22 @@ export type NavEntry =
       }
     | { type: "link"; label: string; href: string; prefix: string; external?: boolean };
 
-// Feature pages as menu rows, one column; each row's label is its page's navLabel, not its slug.
-// Every row carries a shot (even Automations' diagram), so the preview rail never falls back to the row above's picture.
-const productItems = (): MenuItem[] =>
-    productPages.map((page) => {
-        // Falls back to the page hero when there's no menuShot; a hero fits a page column, not the rail's 16:10 box.
-        const shot = page.menuShot ?? (page.hero && { name: page.hero.name, alt: page.hero.alt });
-        return {
-            label: page.navLabel,
-            href: productHref(page.slug),
-            description: page.menuBlurb,
-            icon: page.icon,
-            ...(shot ? { shot } : {}),
-        };
-    });
-
 export const navEntries: NavEntry[] = [
     {
-        // One product, two questions about it: what it does, and which machine it runs on. Singular on purpose: a
-        // "Products" menu would promise a suite, and the four machines are one workspace run four ways.
+        // Two questions a reader brings before signing in: which machine the sandbox runs on, and what else it can have.
+        // Singular on purpose: a "Products" menu would promise a suite, and the four machines are one workspace run four
+        // ways. The demo is the workspace itself, so it is the panel's one action.
         type: "menu",
         label: "Product",
-        prefixes: ["/features", WHERE_IT_RUNS_PATH, "/download", "/os"],
+        prefixes: [WHERE_IT_RUNS_PATH, "/download", "/os", "/phone", "/watch", "/extensions"],
         sections: [
-            { label: "What it does", items: productItems() },
             {
-                label: "Where it runs",
-                shape: "strip",
+                label: "Run it on",
                 items: runOptions.map((option) => ({ label: option.label, href: option.href, description: option.blurb, icon: option.icon })),
+            },
+            {
+                label: "Add to it",
+                items: addOns.map((addOn) => ({ label: addOn.label, href: addOn.href, description: addOn.blurb, icon: addOn.icon })),
             },
         ],
         action: { label: "Try the demo workspace", href: DEMO_PATH },
@@ -106,7 +88,7 @@ export const navEntries: NavEntry[] = [
     {
         type: "menu",
         label: "Resources",
-        prefixes: ["/guides", "/blog", "/compare", "/benchmarks", "/changelog", "/extensions"],
+        prefixes: ["/guides", "/blog", "/compare", "/benchmarks", "/changelog"],
         sections: [
             {
                 items: [
@@ -136,13 +118,6 @@ export const navEntries: NavEntry[] = [
                         href: BENCHMARKS_PATH,
                         description: "Measured against Claude Code and 13 ADEs",
                         icon: "benchmarks",
-                    },
-                    // A catalog people browse, beside the other things published here; installing one is a Docs page.
-                    {
-                        label: "Extensions gallery",
-                        href: "/extensions/",
-                        description: "What people have published",
-                        icon: "extensions",
                     },
                     {
                         label: "Changelog",
