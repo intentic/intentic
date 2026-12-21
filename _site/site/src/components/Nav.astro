@@ -119,6 +119,7 @@ const githubName = stars === null ? "GitHub repository" : `GitHub repository, ${
                 <div class="flyout-shift">
                     <span class="flyout-finial" aria-hidden="true"></span>
                     <div class="flyout-surface"></div>
+                    <div class="flyout-edge" aria-hidden="true"></div>
                 </div>
             </div>
         </nav>
@@ -188,12 +189,20 @@ const githubName = stars === null ? "GitHub repository" : `GitHub repository, ${
 
     const flyout = document.querySelector<HTMLElement>(".flyout");
     const surface = document.querySelector<HTMLElement>(".flyout-surface");
+    const edge = document.querySelector<HTMLElement>(".flyout-edge");
 
-    if (links && flyout && surface && items.length > 0) {
+    if (links && flyout && surface && edge && items.length > 0) {
         /* Switching menus is instant; opening from closed uses a delay. */
         const OPEN_DELAY = 90;
         const CLOSE_GRACE = 140;
         const DRIFT_MS = 340;
+        // The sheet's fade out, as in the styles below.
+        const FADE_MS = 200;
+        // The sheet's morph, shared with the clip's transition in the styles below.
+        const MORPH_MS = 420;
+        const MORPH_EASE = "cubic-bezier(0.22, 0.68, 0.24, 1)";
+        const still = window.matchMedia("(prefers-reduced-motion: reduce)");
+        let morph: Animation | null = null;
 
         // Enhanced navigation disables the per-menu hover panels.
         links.setAttribute("data-enhanced", "");
@@ -213,6 +222,7 @@ const githubName = stars === null ? "GitHub repository" : `GitHub repository, ${
         let openTimer = 0;
         let closeTimer = 0;
         let driftTimer = 0;
+        let closingTimer = 0;
         const idle = () => {
             window.clearTimeout(openTimer);
             window.clearTimeout(closeTimer);
@@ -220,18 +230,38 @@ const githubName = stars === null ? "GitHub repository" : `GitHub repository, ${
 
         /* The flyout is positioned from the trigger and clamped to the viewport; the finial stays under the trigger
            even where the clamp has pushed the sheet off-centre. */
+        /* The glass is as large as the largest menu and clipped down to the one showing, so a switch morphs a clip the
+           compositor animates instead of a size that lays out, paints and re-layers the page on every frame. */
         const place = (item: Menu) => {
             const nav = links.getBoundingClientRect();
             const label = item.trigger.getBoundingClientRect();
-            const size = item.page.getBoundingClientRect();
-            const edge = 12;
+            const sizes = items.map((it) => it.page.getBoundingClientRect());
+            const size = sizes[items.indexOf(item)] ?? item.page.getBoundingClientRect();
+            const margin = 12;
             const centre = label.left + label.width / 2;
-            const room = Math.max(edge, window.innerWidth - edge - size.width);
-            const x = Math.min(Math.max(centre - size.width / 2, edge), room);
+            const room = Math.max(margin, window.innerWidth - margin - size.width);
+            const x = Math.min(Math.max(centre - size.width / 2, margin), room);
             flyout.style.setProperty("--fx", `${Math.round(x - nav.left)}px`);
             flyout.style.setProperty("--fa", `${Math.round(centre - x)}px`);
-            surface.style.setProperty("--fw", `${Math.round(size.width)}px`);
-            surface.style.setProperty("--fh", `${Math.round(size.height)}px`);
+            flyout.style.setProperty("--fw", `${Math.round(size.width)}px`);
+            flyout.style.setProperty("--fh", `${Math.round(size.height)}px`);
+            flyout.style.setProperty("--mw", `${Math.round(Math.max(...sizes.map((r) => r.width)))}px`);
+            flyout.style.setProperty("--mh", `${Math.round(Math.max(...sizes.map((r) => r.height)))}px`);
+        };
+
+        /* The edge and its shadow cannot ride the clip (it would cut the shadow off), so they take the new size at once
+           and are scaled back from the old one, on the clip's own curve: the two stay one outline through the morph. */
+        const resize = (item: Menu) => {
+            const from = edge.getBoundingClientRect();
+            morph?.cancel();
+            place(item);
+            if (still.matches) {return;}
+            const to = edge.getBoundingClientRect();
+            if (to.width === 0 || to.height === 0) {return;}
+            morph = edge.animate(
+                [{ scale: `${from.width / to.width} ${from.height / to.height}` }, { scale: "1 1" }],
+                { duration: MORPH_MS, easing: MORPH_EASE },
+            );
         };
 
         const light = (i: number) => {
@@ -260,17 +290,20 @@ const githubName = stars === null ? "GitHub repository" : `GitHub repository, ${
                     leaving?.removeAttribute("data-leaving");
                     leaving = null;
                 }, DRIFT_MS);
-                place(next);
+                resize(next);
                 light(i);
             } else {
                 /* Closed panels appear at their trigger without sliding. */
                 flyout.setAttribute("data-instant", "");
+                morph?.cancel();
                 place(next);
                 light(i);
                 void flyout.offsetWidth;
                 flyout.removeAttribute("data-instant");
             }
             open = next;
+            window.clearTimeout(closingTimer);
+            flyout.removeAttribute("data-closing");
             flyout.setAttribute("data-open", "");
         };
 
@@ -291,6 +324,9 @@ const githubName = stars === null ? "GitHub repository" : `GitHub repository, ${
             open = null;
             pinned = false;
             flyout.removeAttribute("data-open");
+            flyout.setAttribute("data-closing", "");
+            window.clearTimeout(closingTimer);
+            closingTimer = window.setTimeout(() => flyout.removeAttribute("data-closing"), FADE_MS);
             for (const item of items) {
                 item.menu.removeAttribute("data-open");
                 item.trigger.setAttribute("aria-expanded", "false");
@@ -549,6 +585,8 @@ const githubName = stars === null ? "GitHub repository" : `GitHub repository, ${
         border-radius: 14px;
         background: var(--role-nav-glass);
         backdrop-filter: var(--role-nav-glass-blur);
+    }
+    .menu-panel {
         box-shadow: var(--role-nav-glass-shadow);
     }
 
@@ -578,24 +616,27 @@ const githubName = stars === null ? "GitHub repository" : `GitHub repository, ${
         transform: translate(-50%, 0);
         transition-delay: 0s;
     }
-    /* The flyout follows the cursor within one stable panel. */
+    /* The flyout follows the cursor within one stable panel. It never fades itself: an ancestor below full opacity is a
+       backdrop root, so the glass would blur nothing for the whole fade and snap to blurred on its last frame. The
+       surface fades instead. Its own box stays where the bar puts it while the sheet is translated away from it, so it
+       never takes the pointer either: only the sheet and the gap above it do, or the menu outlives the pointer leaving
+       on whichever side the sheet was clamped away from. Nothing here transitions `visibility`: that one runs on the
+       main thread, and while it waits out its delay every frame repaints and re-layers the whole page. The script holds
+       `data-closing` through the fade and `data-leaving` through a body's drift instead. */
     .flyout {
         position: absolute;
         top: 100%;
         left: 0;
         z-index: 10;
-        opacity: 0;
         visibility: hidden;
         pointer-events: none;
-        transition:
-            opacity 0.2s ease,
-            visibility 0s linear 0.2s;
     }
-    .flyout[data-open] {
-        opacity: 1;
+    .flyout[data-open],
+    .flyout[data-closing] {
         visibility: visible;
+    }
+    .flyout[data-open] .flyout-surface {
         pointer-events: auto;
-        transition-delay: 0s;
     }
     /* The moving part owns the gap below the bar. */
     .flyout-shift {
@@ -609,20 +650,58 @@ const githubName = stars === null ? "GitHub repository" : `GitHub repository, ${
     .flyout-finial {
         display: none;
     }
-    /* Content-box sizing matches the dimensions measured from each body. */
+    /* Content-box sizing matches the dimensions measured from each body. The glass is the largest body's size; the clip,
+       which the compositor animates and which also bounds the pointer, shows the current one. A clip on the glass itself
+       leaves its blur on the page; only an ancestor's would cut it off. */
     .flyout-surface {
         position: relative;
         box-sizing: content-box;
-        width: var(--fw, 22rem);
-        height: var(--fh, 10rem);
+        width: var(--mw, 22rem);
+        height: var(--mh, 10rem);
+        clip-path: inset(0 calc(var(--mw, 0px) - var(--fw, 0px)) calc(var(--mh, 0px) - var(--fh, 0px)) 0 round 14px);
+        opacity: 0;
         transform: translateY(-0.4rem);
         transition:
-            width 0.42s cubic-bezier(0.22, 0.68, 0.24, 1),
-            height 0.42s cubic-bezier(0.22, 0.68, 0.24, 1),
+            clip-path 0.42s cubic-bezier(0.22, 0.68, 0.24, 1),
+            opacity 0.2s ease,
             transform 0.2s ease;
     }
     .flyout[data-open] .flyout-surface {
+        opacity: 1;
         transform: none;
+    }
+    /* The sheet's hairline and drop, over the glass at the visible size; the script scales it through a morph. Its
+       outer shadow paints only outside its box, so lying on top of the glass changes nothing inside. */
+    .flyout-edge {
+        position: absolute;
+        top: var(--gap);
+        left: 0;
+        width: calc(var(--fw, 22rem) + 2px);
+        height: calc(var(--fh, 10rem) + 2px);
+        border-radius: 14px;
+        box-shadow: var(--role-nav-glass-shadow);
+        transform-origin: 0 0;
+        opacity: 0;
+        translate: 0 -0.4rem;
+        transition:
+            opacity 0.2s ease,
+            translate 0.2s ease;
+    }
+    .flyout[data-open] .flyout-edge {
+        opacity: 1;
+        translate: none;
+    }
+    /* The bridge from the bar to the sheet, exactly as wide as the sheet. */
+    .flyout-edge::before {
+        content: "";
+        position: absolute;
+        bottom: 100%;
+        left: 0;
+        width: 100%;
+        height: var(--gap);
+    }
+    .flyout[data-open] .flyout-edge::before {
+        pointer-events: auto;
     }
     .flyout[data-open] .flyout-finial {
         animation: finial-rise 0.2s ease both;
@@ -637,6 +716,7 @@ const githubName = stars === null ? "GitHub repository" : `GitHub repository, ${
     .flyout[data-instant] .flyout-shift,
     .flyout[data-instant] .flyout-finial,
     .flyout[data-instant] .flyout-surface,
+    .flyout[data-instant] .flyout-edge,
     .flyout[data-instant] .flyout-page {
         transition: none;
     }
@@ -650,13 +730,15 @@ const githubName = stars === null ? "GitHub repository" : `GitHub repository, ${
         opacity: 0;
         visibility: hidden;
         transform: translateX(calc(var(--dir, 0) * 12px));
+    }
+    /* Only the body leaving and the one arriving move. A resting body that transitioned too would restart an invisible
+       slide on every switch (the direction changes under it), and the browser ticks those on the main thread. */
+    .flyout-page[data-leaving] {
+        visibility: visible;
+        transform: translateX(calc(var(--dir, 0) * -12px));
         transition:
             opacity 0.16s ease,
-            transform 0.3s cubic-bezier(0.22, 0.68, 0.24, 1),
-            visibility 0s linear 0.3s;
-    }
-    .flyout-page[data-leaving] {
-        transform: translateX(calc(var(--dir, 0) * -12px));
+            transform 0.3s cubic-bezier(0.22, 0.68, 0.24, 1);
     }
     .flyout-page[data-active] {
         opacity: 1;
@@ -665,6 +747,11 @@ const githubName = stars === null ? "GitHub repository" : `GitHub repository, ${
         transition:
             opacity 0.22s ease 0.04s,
             transform 0.34s cubic-bezier(0.22, 0.68, 0.24, 1);
+    }
+    /* A closed sheet keeps its last body lit through the fade, then hides it: a visible descendant overrides the
+       flyout's own hiding, and Tab would walk into links nobody can see. */
+    .flyout:not([data-open], [data-closing]) .flyout-page {
+        visibility: hidden;
     }
 
     .menu-main {
@@ -993,6 +1080,7 @@ const githubName = stars === null ? "GitHub repository" : `GitHub repository, ${
         .flyout-shift,
         .flyout-finial,
         .flyout-surface,
+        .flyout-edge,
         .flyout-page {
             transition: none;
         }
