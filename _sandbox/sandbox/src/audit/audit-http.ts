@@ -38,6 +38,7 @@ export const AUDITED_CHANGES = new Map<string, string>([
     ["secrets.setPolicy", "secret.policy.set"],
     ["guardrails.setPosture", "guardrails.posture.set"],
     ["guardrails.setPaymentCap", "guardrails.payment_cap.set"],
+    ["guardrails.setPaymentConversationCap", "guardrails.payment_conversation_cap.set"],
     ["guardrails.setUseCase", "guardrails.use_case.set"],
     ["guardrails.clearUseCase", "guardrails.use_case.clear"],
     ["guardrails.setItem", "guardrails.item.set"],

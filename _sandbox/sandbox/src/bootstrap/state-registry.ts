@@ -174,6 +174,7 @@ import { refusalLedgerStep } from "../usage/refusal-ledger-step.js";
 import { runOutsDocument } from "../usage/run-outs.js";
 import { usageParksDocument } from "../usage/usage-parks.js";
 import { usageLedgerDocument } from "../usage/usage-store.js";
+import { walletCardsDocument } from "../wallet/cards/card-store.js";
 import { walletLedgerDocument } from "../wallet/wallet-ledger.js";
 import { workflowGateTokensStep, workflowRunsDocument, workflowsDocument } from "../workflows/workflows-store.js";
 import { agentDomainPolicyDocument } from "../workload/domain/agent-domain-policy.js";
@@ -241,10 +242,10 @@ const documentsPart1 = (): readonly DocumentSpec[] => [
     definitionDocument,
     enginePolicyDocument,
     engineStateDocument,
+    runtimeInstallsDocument,
 ];
 
 const documentsPart2 = (): readonly DocumentSpec[] => [
-    runtimeInstallsDocument,
     extensionFiresDocument,
     extensionSettingsDocument,
     extensionUpdatePolicyDocument,
@@ -304,11 +305,11 @@ const documentsPart2 = (): readonly DocumentSpec[] => [
     s2sMirrorsDocument,
     identityAttestationsDocument,
     identityDomainsDocument,
+    sandboxIdentityDocument,
+    s2sOutboxDocument,
 ];
 
 const documentsPart3 = (): readonly DocumentSpec[] => [
-    sandboxIdentityDocument,
-    s2sOutboxDocument,
     s2sThreadsDocument,
     s2sSeenIdsDocument,
     s2sImportedDocument,
@@ -361,6 +362,7 @@ const documentsPart3 = (): readonly DocumentSpec[] => [
     runOutsDocument,
     usageParksDocument,
     usageLedgerDocument,
+    walletCardsDocument,
     walletLedgerDocument,
     workflowRunsDocument,
     workflowsDocument,

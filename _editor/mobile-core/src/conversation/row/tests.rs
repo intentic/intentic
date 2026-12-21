@@ -518,6 +518,38 @@ fn says_how_a_settled_card_ended_in_its_own_word() {
 }
 
 #[test]
+fn says_paid_only_for_a_payment_its_endpoint_confirmed() {
+    let payment = |receipt: serde_json::Value| {
+        row(
+            serde_json::json!({"role": "assistant", "text": "", "paymentOffer": {
+            "requestId": "pay", "status": "approved", "receipt": receipt, "offer": {
+                "url": "https://api.example.com/report", "payTo": "0xabc", "network": "eip155:8453", "asset": "0x83",
+                "assetName": "USDC", "amountUsd": "2.00", "spentTodayUsd": "0", "dailyCapUsd": "5", "host": "api.example.com"}}}),
+        )
+    };
+    assert_eq!(
+        shown(
+            &alone(payment(
+                serde_json::json!({"outcome": "paid", "amountUsd": "2.00"})
+            ))
+            .1
+        ),
+        "◇ Pay $2.00 USDC?\tApproved\n\nPaid $2.00"
+    );
+    // The signature left and the endpoint never confirmed (2026-12-21): it may have gone through, so the card claims
+    // neither that it was paid nor that nothing was spent.
+    assert_eq!(
+        shown(
+            &alone(payment(
+                serde_json::json!({"outcome": "uncertain", "amountUsd": "2.00"})
+            ))
+            .1
+        ),
+        "◇ Pay $2.00 USDC?\tApproved"
+    );
+}
+
+#[test]
 fn gives_a_question_cards_buttons_their_options() {
     let card = card_row(&row(serde_json::json!({
         "role": "assistant",

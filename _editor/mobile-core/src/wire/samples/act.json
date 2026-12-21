@@ -104,6 +104,7 @@
         "terminal declined": { "kind": "terminal_help", "requestId": "req_t_1", "helped": false },
         "capability yes": { "kind": "capability_offer", "requestId": "req_c_1", "connect": true },
         "payment no": { "kind": "payment_offer", "requestId": "req_p_1", "approve": false },
+        "payment approved on the platform": { "kind": "payment_offer", "requestId": "req_p_2", "approve": true, "approvalId": "wap_7Kq2mN" },
         "page answered": { "kind": "page_ask", "requestId": "req_pa_1", "value": "{\"layout\":\"cards\"}" },
         "credential released": { "kind": "credential_offer", "requestId": "req_cr_1", "approve": true }
     },

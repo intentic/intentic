@@ -1,5 +1,6 @@
 import type { WalletConfig } from "@intentic/sandbox-contract/schemas/capabilities";
-import { atomicToUsd, usdcNetworkOf } from "@intentic/sandbox-contract/x402";
+import { atomicToUsd, isWalletAddress, walletUsdcOf } from "@intentic/sandbox-contract/x402";
+import { opt } from "../../opt.js";
 import { usdcBalance } from "../../wallet/x402.js";
 import type { CapabilityHandler } from "../capability.js";
 
@@ -16,13 +17,16 @@ export const walletHandler: CapabilityHandler = {
             dailyCapUsd: wallet.dailyCapUsd,
             ...(wallet.allow !== undefined ? { allow: wallet.allow } : {}),
             ...(wallet.deny !== undefined ? { deny: wallet.deny } : {}),
+            // (2026-12-21) The platform's numbers the owner's browser copies in: printable too, so echoed, never vaulted.
+            ...opt("unaskedMaxUsd", wallet.unaskedMaxUsd),
+            requirePasskey: wallet.requirePasskey,
         };
     },
     // Nothing is keyed by the name (the CLI takes no id); a re-apply re-asks the platform for the same address.
     rename: {},
     async *apply(ctx, id, config) {
         const wallet = config as WalletConfig;
-        const network = usdcNetworkOf(wallet.network);
+        const network = walletUsdcOf(wallet.network);
         yield { kind: "log", message: `Asking the platform for this owner's wallet on ${network?.label ?? wallet.network}…` };
         const answer = await ctx.walletEnsure(wallet.network);
         if (answer.status !== 200) {
@@ -35,7 +39,8 @@ export const walletHandler: CapabilityHandler = {
         let address: string | undefined;
         try {
             const parsed = JSON.parse(answer.body) as { address?: unknown };
-            address = typeof parsed.address === "string" && /^0x[0-9a-fA-F]{40}$/.test(parsed.address) ? parsed.address : undefined;
+            // (2026-12-21) The address its network spells: 0x hex on Base, base58 on Solana.
+            address = typeof parsed.address === "string" && network !== undefined && isWalletAddress(network, parsed.address) ? parsed.address : undefined;
         } catch {
             address = undefined;
         }
@@ -57,7 +62,7 @@ export const walletHandler: CapabilityHandler = {
         if (wallet.address === undefined || wallet.address === "") {
             return { state: "pending", detail: "waiting for the platform's wallet, edit or re-add the entry to retry" };
         }
-        const network = usdcNetworkOf(wallet.network);
+        const network = walletUsdcOf(wallet.network);
         if (network === undefined) {
             return { state: "error", detail: `unsupported network ${wallet.network}` };
         }

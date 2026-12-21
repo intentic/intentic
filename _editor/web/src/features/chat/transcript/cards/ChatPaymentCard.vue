@@ -1,7 +1,12 @@
 <script setup lang="ts">
+import { Notice } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import { computed } from "vue";
+import { computed, ref } from "vue";
+import { RouterLink } from "vue-router";
+import { useSandboxScope } from "../../../../client/sandbox/scope/useSandboxScope";
 import { useTier } from "../../../../client/sandbox/useTier";
+import { here, page } from "../../../../lib/routes/links";
+import { approvalRefusal, paymentSubject, useWalletApproval } from "../../../wallet/walletApproval";
 import type { CardAnswer } from "../../../../models/conversations/session/cardReplies";
 import type { ChatMessage } from "../../../../models/conversations/transcript/transcript";
 import ChatAgentCase from "../../../../components/card/ChatAgentCase.vue";
@@ -19,6 +24,42 @@ const pending = computed(() => card.value.status === `pending`);
 // The wallet that pays is the owner's, and the sandbox takes a payment's answer from the owner alone
 // (wallet/payment-offer.ts), so anyone else is told whose click it waits for instead of offered one it refuses.
 const { isOwner } = useTier();
+
+// The yes goes to the platform first where the daemon named the host (walletApproval.ts): the platform signs above the
+// owner's "without your approval" ceiling only against an approval of exactly this payment, made here. A daemon from
+// before that names no host and takes the bare yes, as it always did. Whatever stops the approval leaves the card
+// waiting, with the reason under it; Skip never needs one.
+const scope = useSandboxScope();
+const approveOnWallet = useWalletApproval();
+const approving = ref(false);
+const refusal = ref<string | undefined>(undefined);
+const approvalIdFor = async (): Promise<{ approvalId?: string } | undefined> => {
+    const { offer, requestId } = card.value;
+    if (offer.host === undefined) {
+        return {};
+    }
+    const sandboxId = scope.id.value;
+    if (sandboxId === undefined) {
+        return undefined;
+    }
+    approving.value = true;
+    try {
+        const approval = await approveOnWallet({ sandboxId, item: requestId, subject: paymentSubject({ ...offer, host: offer.host }) });
+        return { approvalId: approval.approvalId };
+    } catch (caught) {
+        refusal.value = approvalRefusal(caught instanceof Error ? caught : new Error(String(caught)));
+        return undefined;
+    } finally {
+        approving.value = false;
+    }
+};
+const pay = async (): Promise<void> => {
+    refusal.value = undefined;
+    const approval = await approvalIdFor();
+    if (approval !== undefined) {
+        await props.reply({ kind: `payment_offer`, approve: true, ...approval });
+    }
+};
 
 // Where the money goes and how much of the day's cap is already spent, as facts in one column. The endpoint and the payee
 // are shown whole: a truncated host is exactly how a lookalike endpoint gets paid.
@@ -60,6 +101,16 @@ const facts = computed<CardFact[]>(() => [
                     card.receipt.transaction
                 }}</span>
             </template>
+            <!-- The signature left and the endpoint never confirmed: the chain decides, and the wallet's history says what it
+                 decided. Never "nothing was spent". -->
+            <span v-else-if="card.receipt?.outcome === `uncertain`" class="flex min-w-0 items-baseline gap-1.5 text-warning" data-payment-uncertain
+                ><Icon name="clock" class="shrink-0" /><span class="min-w-0"
+                    >{{ t(`chat.chatMessageView.paymentUncertain`) }}
+                    <RouterLink :to="here(page.capabilities(`wallet`))" class="text-link hover:underline">{{
+                        t(`chat.chatMessageView.walletHistory`)
+                    }}</RouterLink></span
+                ></span
+            >
             <span v-else-if="card.receipt" class="inline-flex min-w-0 items-center gap-1.5 text-warning"
                 ><Icon name="exclamation-triangle" class="shrink-0" />{{ t(`chat.chatMessageView.paymentDidntGoThrough`) }}</span
             >
@@ -70,6 +121,10 @@ const facts = computed<CardFact[]>(() => [
             </template>
         </ChatCardOutcome>
 
+        <div v-if="pending && isOwner && refusal !== undefined" class="chat-card-row" data-payment-refusal>
+            <Notice :of="{ tone: `warning`, title: refusal }" />
+        </div>
+
         <div v-if="pending && !isOwner" class="chat-card-row">
             <span class="text-2xs text-muted">{{ t(`chat.chatMessageView.paymentOwnerOnly`) }}</span>
         </div>
@@ -79,7 +134,7 @@ const facts = computed<CardFact[]>(() => [
             <ChatDecisionButton tone="secondary" icon="times" :disabled="settling" @click="reply({ kind: 'payment_offer', approve: false })">{{
                 t(`chat.chatMessageView.skipFree`)
             }}</ChatDecisionButton>
-            <ChatDecisionButton tone="primary" icon="check" :disabled="settling" @click="reply({ kind: 'payment_offer', approve: true })">{{
+            <ChatDecisionButton tone="primary" icon="check" :disabled="settling || approving" @click="pay">{{
                 t(`chat.chatMessageView.pay2`, { amountUsd: card.offer.amountUsd })
             }}</ChatDecisionButton>
         </template>

@@ -68,6 +68,18 @@ test("a reach decides only the kinds that hold something a turn can be denied", 
     expect(withheld.map((capability) => capability.id)).toEqual(["reddit", "laptop"]);
 });
 
+// (2026-12-21) The wallet reached every turn with a shell. Now a reach decides it like any other capability: a person whose
+// row does not list it keeps their conversations from spending it (`wallet fetch` refused, its skill left out), while the
+// owner and anyone with no reach on their row keep it.
+test("a reach decides the wallet: a conversation whose people were not given it does not hold it", () => {
+    const wallet = { id: "wallet", kind: "wallet" as const };
+    const narrowed = withinReach([wallet], reachOfPeople(["cy@example.com"], roster, OWNER));
+    expect(narrowed.withheld).toEqual([wallet]);
+    expect(withinReach([wallet], reachOfPeople([OWNER, "eve@example.com"], roster, OWNER)).kept).toEqual([wallet]);
+    const given = reachOfPeople(["cy@example.com"], [{ email: "cy@example.com", tier: "collaborator", credentials: { capabilities: ["wallet"], secrets: [] } }], OWNER);
+    expect(reachAllows(given, "capability", "wallet")).toBe(true);
+});
+
 test("a withheld connector loses every variable carrying its suffix, its gateway address included", () => {
     const env = { GITHUB_TOKEN_GITHUB: "held", CREDENTIAL_GATEWAY_GITHUB: "http://gw", FLY_API_TOKEN_FLY: "x", PATH: "/bin" };
     const kept = reachCliEnv(env, [{ id: "github", kind: "cli" }], (id) => id.toUpperCase());

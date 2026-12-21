@@ -5,6 +5,7 @@ import { errorMessage } from "@intentic/base/errors";
 import type { RpcMessage } from "../../agent/tools/turn-mounts.js";
 import { onMessages, PROTOCOL_VERSION, ROUTER_CLIENT } from "./browser-schema-cache.js";
 import { networkCallOf, networkCallRefusal, redactNetworkAnswer } from "./network-redaction.js";
+import { lockedRefusal, maskLocked } from "./page/card-entry-lock.js";
 import { placeArtifact, placedNote, SCREENSHOT_VERB, writesFilename } from "../cast/browser-artifacts.js";
 import { describeBoundedWait, pauseOf, sendBoundingWait } from "./bounded-wait.js";
 import { callRouteOf, unroutedReason, withAccountParameter, withSignedInDoor } from "./account-hosts.js";
@@ -456,7 +457,8 @@ export const createBrowserRouter = (manifest: RouterManifest, deps: RouterDeps):
         // says what is cut and why `web` is not exempt), as is a file:// navigation (tool-notes.ts). A refused call costs
         // no bring-up.
         const network = networkCallOf(params);
-        const refusal = network === undefined ? fileUrlRefusal(params) : networkCallRefusal(network);
+        // A page a card's details were typed into is not read back until it loads another document (page/card-entry-lock.ts).
+        const refusal = lockedRefusal(owner, String(message.params?.["name"] ?? "")) ?? (network === undefined ? fileUrlRefusal(params) : networkCallRefusal(network));
         if (refusal !== undefined) {
             return toolRefusal(message.id, refusal);
         }
@@ -479,7 +481,7 @@ export const createBrowserRouter = (manifest: RouterManifest, deps: RouterDeps):
         }
         tellBrowsed(deps.castd, !closed, owner, manifest.conversationId);
         const steered = withSignedInDoor(route.coveredHosts(owner), message.params, withPlacedNote(route.standIn.noted(answer), note));
-        return { ...(network === undefined ? steered : redactNetworkAnswer(network, steered)), id: message.id ?? null };
+        return { ...maskLocked(owner, network === undefined ? steered : redactNetworkAnswer(network, steered)), id: message.id ?? null };
     };
 
     const handle = async (message: RpcMessage, signal?: AbortSignal): Promise<RpcMessage | undefined> => {

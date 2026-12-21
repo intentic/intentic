@@ -2750,12 +2750,23 @@
                         "label": "Réseau",
                         "options": {
                             "eip155_8453": "Base, vrais USDC",
-                            "eip155_84532": "Base Sepolia, argent de test"
+                            "eip155_84532": "Base Sepolia, argent de test",
+                            "solana_5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp": "Solana, vrais USDC",
+                            "solana_EtWTRABZaYq6iMfeYKouRu166VU2xqa1": "Solana Devnet, argent de test"
                         }
                     },
                     "perPaymentMaxUsd": {
                         "hint": "Un plafond strict : tout ce qui coûte plus cher est refusé d'emblée.",
                         "label": "Maximum par paiement (USD)"
+                    },
+                    "unaskedMaxUsd": {
+                        "label": "Maximum sans ton accord (USD)",
+                        "hint": "Un paiement plus cher attend que tu l'approuves. Vide : le maximum par paiement.",
+                        "placeholder": "Comme le maximum par paiement"
+                    },
+                    "requirePasskey": {
+                        "label": "Approuver les paiements avec une clé d'accès",
+                        "hint": "Chaque accord demande aussi une clé d'accès ajoutée à ce portefeuille."
                     }
                 }
             },
@@ -3557,7 +3568,8 @@
             "laneCredential": "L'agent demande à utiliser cet identifiant.",
             "pickedForYou": "Choisi pour vous",
             "savedForMorning": "Gardé pour le matin",
-            "approvedForYou": "Approuvé pour vous"
+            "approvedForYou": "Approuvé pour vous",
+            "noCard": "Pas de carte"
         },
         "catalog": {
             "askBeforeEachEdit": "Demander avant chaque modification et chaque commande.",
@@ -4189,7 +4201,9 @@
             "waitingToSend": "En attente d’envoi",
             "waitingToSendHint": "Envoyé dès son retour",
             "sendNow": "Envoyer maintenant",
-            "cancelSend": "Annuler"
+            "cancelSend": "Annuler",
+            "paymentUncertain": "Est peut-être passé : l'endpoint ne l'a jamais confirmé.",
+            "walletHistory": "Historique du portefeuille"
         },
         "chatModelPicker": {
             "autoArmed": "Votre premier message choisit sur quoi tourne ce chat ; modifiable à tout moment.",
@@ -6083,6 +6097,16 @@
                 "nothingRuns": "Aucun agent de code ne peut encore fonctionner sur cet ordinateur. Configurez-en un ci-dessous.",
                 "setUpMore": "Configurer un autre agent de code"
             }
+        },
+        "cardOffer": {
+            "title": "Payer {amount} par carte ?",
+            "approve": "Approuver {amount}",
+            "issued": "Carte •••• {last4} créée",
+            "issuedBare": "Carte créée",
+            "failed": "Aucune carte créée : {reason}",
+            "failedBare": "Aucune carte créée : rien ne peut être débité.",
+            "ownerOnly": "Seul le propriétaire de cette sandbox peut approuver un achat par carte : le compte qui paie est le sien.",
+            "skip": "Ne pas acheter"
         }
     },
     "common": {
@@ -7257,7 +7281,8 @@
             "pays": "{amount} à {payTo}, sur {network}",
             "clipped": "D'un appel aussi long, seul le début est affiché.",
             "ran": "Passé {when}",
-            "woken": "L'agent a été réveillé pour le faire."
+            "woken": "L'agent a été réveillé pour le faire.",
+            "approveCard": "Approuver {amount} une fois"
         }
     },
     "preview": {
@@ -12790,6 +12815,11 @@
                 "allowedLink": "Revoir",
                 "conversationGo": "Continue sans demander, réglé sur cette conversation",
                 "conversationAsk": "Demande avant de continuer, réglé sur cette conversation"
+            },
+            "conversationCap": {
+                "title": "Maximum par conversation et par jour",
+                "note": "Demandé ou non, dans le plafond quotidien du portefeuille.",
+                "none": "Aucune limite"
             }
         },
         "retention": {
@@ -17838,6 +17868,156 @@
             "port": "port {port}",
             "couldNotUpdate": "Impossible de mettre à jour",
             "notServed": "public/ le contient mais ne le sert pas : {why}"
+        }
+    },
+    "wallet": {
+        "network": {
+            "mainnet": "USDC sur Base",
+            "testnet": "USDC de test sur Base Sepolia",
+            "solana": "USDC sur Solana",
+            "solanaTestnet": "USDC de test sur Solana Devnet"
+        },
+        "status": {
+            "spentToday": "Dépensé aujourd'hui",
+            "spentOf": "{spent} sur {cap}",
+            "unasked": "Sans ton accord",
+            "upTo": "jusqu'à {amount}",
+            "passkey": "au-delà, une clé d'accès",
+            "unreadable": "Impossible de lire le portefeuille."
+        },
+        "fund": {
+            "add": "Ajouter des fonds",
+            "faucet": "Obtenir des USDC de test",
+            "openOnramp": "Ouvrir la page pour ajouter des fonds",
+            "openFaucet": "Ouvrir le faucet d'USDC de test",
+            "failed": "Impossible d'ouvrir un moyen d'ajouter des fonds."
+        },
+        "withdraw": {
+            "open": "Retirer",
+            "to": "Ton adresse (0x…)",
+            "toSolana": "Ton adresse Solana",
+            "amount": "Montant en dollars",
+            "submit": "Retirer",
+            "submitAmount": "Retirer {amount}",
+            "cancel": "Annuler",
+            "badAddress": "Une adresse comme 0x suivie de 40 caractères hexadécimaux.",
+            "badSolanaAddress": "Une adresse Solana : 32 à 44 caractères base58.",
+            "badAmount": "Un montant en dollars, comme 5 ou 2.50.",
+            "overBalance": "Plus que le solde, {balance}.",
+            "failed": "Non retiré.",
+            "running": "Retrait de {amount}"
+        },
+        "history": {
+            "title": "Paiements",
+            "none": "Aucun paiement pour l'instant.",
+            "signed": "Signé",
+            "settled": "Réglé",
+            "expired": "Expiré",
+            "unasked": "Dans tes limites, sans demande",
+            "approved": "Approuvé par toi",
+            "passkey": "Approuvé par toi avec une clé d'accès",
+            "withdrawal": "Retrait",
+            "transaction": "Transaction"
+        },
+        "approvers": {
+            "title": "Clés d'accès qui approuvent",
+            "add": "Ajouter une clé d'accès",
+            "label": "Nom, comme Portable du bureau",
+            "create": "Créer la clé d'accès",
+            "unnamed": "Clé d'accès",
+            "added": "Ajoutée le {date}",
+            "elsewhere": "Créée sur {host} : n'approuve que là-bas",
+            "remove": "Retirer",
+            "none": "Aucune pour l'instant.",
+            "notAdded": "Clé d'accès non ajoutée.",
+            "notRemoved": "Clé d'accès non retirée."
+        },
+        "approve": {
+            "noApprovers": "Ce portefeuille demande une clé d'accès à chaque accord, et aucune n'est encore ajoutée : ajoute-en une dans les clés d'accès du portefeuille.",
+            "cancelled": "La clé d'accès n'a pas été utilisée, donc rien n'a été approuvé.",
+            "refused": "La plateforme a refusé : {reason}",
+            "failed": "Impossible de joindre la plateforme pour l'approuver.",
+            "unknownNetwork": "Ce paiement passe par un réseau que le portefeuille n'utilise pas.",
+            "usedUp": "L'accord pour ce paiement a déjà servi. Appuie à nouveau pour l'approuver encore."
+        },
+        "passkey": {
+            "displayName": "Approbateur du portefeuille Intentic",
+            "noneHere": "Aucune clé d'accès de ce portefeuille n'a été créée sur {host} : ajoutes-en une ici, ou approuve là où la tienne a été créée.",
+            "noneUsed": "Aucune clé d'accès n'a répondu.",
+            "noneMade": "Aucune clé d'accès n'a été créée.",
+            "notAnApprover": "Cette clé d'accès n'est pas une de celles du portefeuille.",
+            "unsupportedKey": "Le portefeuille n'accepte pas le type de clé de cette clé d'accès.",
+            "wrongHost": "Ce navigateur a refusé une clé d'accès pour ce site."
+        },
+        "purchase": {
+            "merchant": "Marchand",
+            "page": "Page",
+            "limit": "Plafond de la carte",
+            "limitValue": "{limit}, marge comprise",
+            "card": "Carte",
+            "railIssuing": "Carte virtuelle pour cet achat",
+            "railLink": "Depuis votre portefeuille Link",
+            "linkAsks": "Link vous redemande dans son app avant que la carte fonctionne."
+        },
+        "cards": {
+            "title": "Cartes",
+            "issuing": "Stripe Issuing",
+            "issuingFor": "Au nom de {name}",
+            "issuingNone": "Non configuré",
+            "setUp": "Configurer",
+            "ready": "Prête",
+            "notReady": "Pas prête",
+            "due": "Stripe demande encore :",
+            "link": "Link",
+            "linkWho": "Pour les clients Link aux États-Unis et au Canada",
+            "linkConnected": "Connecté",
+            "linkPending": "En attente de vous dans Link",
+            "linkDenied": "Refusé dans Link",
+            "linkExpired": "Le code a expiré",
+            "linkConnect": "Connecter",
+            "linkDisconnect": "Déconnecter",
+            "linkOpen": "Saisissez-le sur {host}",
+            "linkPollFailed": "Impossible de consulter Link. Nouvel essai.",
+            "linkNotConnected": "Link non connecté.",
+            "linkNotDisconnected": "Link non déconnecté.",
+            "history": "Achats par carte",
+            "none": "Aucune carte pour l’instant.",
+            "cancel": "Annuler",
+            "notCancelled": "Carte non annulée.",
+            "approveInLink": "Approuver dans Link",
+            "unreadable": "Impossible de lire les cartes.",
+            "status": {
+                "pending": "En attente dans Link",
+                "live": "Active",
+                "used": "Utilisée",
+                "canceled": "Annulée",
+                "expired": "Expirée",
+                "failed": "Échec"
+            }
+        },
+        "cardholder": {
+            "firstName": "Prénom",
+            "lastName": "Nom",
+            "email": "E-mail",
+            "phone": "Téléphone",
+            "line1": "Numéro et rue",
+            "line2": "Appartement, étage (facultatif)",
+            "city": "Ville",
+            "state": "État ou région (facultatif)",
+            "postalCode": "Code postal",
+            "country": "Pays",
+            "pickCountry": "Choisir",
+            "acceptTerms": "J'accepte les conditions de l'émetteur de la carte pour les utilisateurs autorisés.",
+            "submit": "Enregistrer le titulaire",
+            "failed": "Titulaire non enregistré.",
+            "badName": "Prénom et nom : lettres et espaces, 24 caractères au plus en tout.",
+            "badEmail": "Une adresse e-mail, comme ada{'@'}example.com.",
+            "badPhone": "Un numéro de téléphone avec son indicatif pays, comme +4915123456789.",
+            "phoneNeeded": "Les cartes hors des États-Unis ont besoin d’un numéro de téléphone pour les codes 3D Secure.",
+            "badAddress": "La rue, la ville et le code postal sont nécessaires.",
+            "badCountry": "Choisissez le pays de facturation.",
+            "terms": "Acceptez les conditions de l'émetteur de la carte pour configurer des cartes.",
+            "saving": "Enregistrement du titulaire de la carte"
         }
     }
 }

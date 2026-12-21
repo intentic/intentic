@@ -35,6 +35,11 @@ pub const PUSH_UNREGISTER: Endpoint = Endpoint::post("/rpc/push/unregister");
 /// The account's deleted sandboxes that its recovery window still holds: [`TrashList`] (redesign area 3, the account
 /// sheet's "Recently deleted").
 pub const SANDBOX_TRASH: Endpoint = Endpoint::get("/rpc/sandbox/trash");
+/// The owner's wallet on one network as its signer stands: [`WalletNetwork`] in, [`WalletStatus`] out (2026-12-21).
+pub const WALLET_STATUS: Endpoint = Endpoint::post("/rpc/wallet/status");
+/// The owner's yes on one payment a card showed, which the signer asks for above the wallet's "pay without asking"
+/// ceiling: [`WalletApprove`] in, [`WalletApproval`] out. Good for ten minutes and one signature.
+pub const WALLET_APPROVE: Endpoint = Endpoint::post("/rpc/wallet/approve");
 
 /// An account (`UserSchema`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -323,6 +328,69 @@ pub struct PushGrant {
 #[serde(rename_all = "camelCase")]
 pub struct PushDeviceId {
     pub device_id: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WalletNetwork {
+    /// CAIP-2: `eip155:8453` (Base) or `eip155:84532` (Base Sepolia, test money).
+    pub network: String,
+}
+
+/// The owner's wallet on one network (`WalletOwnerStatusSchema`). Amounts are USD as decimal strings, up to six places.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WalletStatus {
+    pub network: String,
+    pub address: String,
+    pub per_payment_max_usd: String,
+    pub daily_cap_usd: String,
+    /// The largest payment the signer makes with no approval of the owner's.
+    pub unasked_max_usd: String,
+    /// The hosts it pays unasked; empty, any host.
+    pub allow_hosts: Vec<String>,
+    /// The hosts it never pays.
+    pub deny_hosts: Vec<String>,
+    /// An approval must carry a passkey co-signature, which only the web can make (its rpId is the editor's host).
+    pub require_passkey: bool,
+    pub spent_today_usd: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub balance_usd: Option<String>,
+    /// The passkeys pinned as approvers, kept whole: the phone reads none of them.
+    pub approvers: Vec<serde_json::Value>,
+}
+
+/// The owner's yes on `subject`, given in `sandbox_id` (the platform's row id) on the card `item` (its request id). The
+/// phone sends no passkey co-signature: a wallet that asks for one is approved on the web.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WalletApprove {
+    pub sandbox_id: String,
+    pub item: String,
+    pub subject: WalletSubject,
+}
+
+/// What an approval binds to (`WalletApprovalSubjectSchema`), of which the phone approves payments only. The platform
+/// digests it again from what it is asked to sign, so it is the card's terms verbatim.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+pub enum WalletSubject {
+    #[serde(rename_all = "camelCase")]
+    Payment {
+        network: String,
+        pay_to: String,
+        amount_usd: String,
+        host: String,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WalletApproval {
+    /// What the payment's reply carries (`act::Reply::PaymentOffer`).
+    pub approval_id: String,
+    pub expires_at: String,
+    /// `session` or `passkey`: how the owner's yes was proven.
+    pub method: String,
 }
 
 /// How an oRPC procedure refuses, on the platform and the daemon alike: `code` is the oRPC name (`NOT_FOUND`,

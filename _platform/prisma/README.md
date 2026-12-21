@@ -33,6 +33,21 @@ flowchart LR
   `share_sign_in_code` a mailed code's HMAC; `share_report` visitors' reports. All go with their share, and a share goes
   with its sandbox or its account. An `AFTER DELETE` trigger on `share` records a `share_purge` row for every deleted
   share, so the store is emptied of it however the row went.
+- The agent wallet's approvals (`20261221130000_wallet_approvals`, the api's `src/wallet`): `wallet` gains the
+  member's rules (`unaskedMaxUsd`, the most paid without asking, seeded from `perPaymentMaxUsd`; `allowHosts`,
+  `denyHosts`; `requirePasskey`). `wallet_payment` becomes a ledger of signed authorizations, x402 payments and
+  withdrawals, with the EIP-3009 `nonce` (unique per wallet), `validBefore`, `status` (`signed`, `settled`, `expired`),
+  the settling `transaction` and the approval it spent; rows from before it read as settled, valid until ten minutes
+  after they were made. `wallet_approver` holds the passkeys (public keys) a member pinned to approve payments, and
+  `wallet_approval` each yes, spent once by the payment it named, both deleted with their account.
+- The wallet's cards (`20261221140000_wallet_cards`, the api's `src/wallet/cards/`): `wallet_card` is one card made
+  for one purchase, on Stripe Issuing or the owner's Link wallet. It holds the rail's id for it, its last four digits,
+  brand and expiry, the purchase it was made for (unique per account by the sandbox's `purchaseId`), its limit and
+  life, how much was authorized and spent, and the approval it spent. It never holds the number or the CVC.
+  `wallet_card_account` is one row per account: the Issuing cardholder's id, and the Link sign-in (its tokens and, while
+  a sign-in runs, its device code, both encrypted with `SECRETS_KEY`). `wallet_approval` gains the `card` kind's
+  `rail`, `amountMinor` and `currency`; its `network`, `payTo` and `amountUsd` become null for a card. Both new tables
+  go with their account. A card whose approval row goes keeps its row, with `approvalId` set null.
 - `trial_usage` holds each account's free-trial spend per UTC day. Its `graceOpen`, `graceOpenedAt` and `graceSteps`
   columns let a turn that started with allowance left finish past it, up to `TRIAL_GRACE_STEPS` (default 25) more
   calls a day (`20261019120000_trial_turn_grace`). A turn the daemon opened and never closed stops counting an hour

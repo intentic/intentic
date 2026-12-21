@@ -238,6 +238,18 @@ export const AgentReplySchema = z.discriminatedUnion("kind", [
         approve: z
             .boolean()
             .describe("Yes releases exactly one payment. Anything else spends nothing. This click is the only way the money can move."),
+        // (2026-12-21) The owner's approval of this payment on the platform (api `wallet.approve`), which the signer
+        // requires above the wallet's "pay without asking" ceiling. A yes without one still releases a payment the
+        // signer would make unasked.
+        approvalId: z.string().min(1).max(64).optional().describe("The platform's id for the owner's approval of exactly this payment."),
+    }),
+    // (2026-12-21) A card purchase (protocol/cards/card-purchase.ts). Every card needs the owner's approval of exactly this
+    // purchase on the platform (api `wallet.approve`, subject `card`): a yes without one issues nothing.
+    z.object({
+        kind: z.literal("card_offer").describe("Answering a request to buy something with a card made for that one purchase."),
+        requestId: z.string().min(1).describe("Which card you are answering."),
+        approve: z.boolean().describe("Yes has the platform make one card for exactly this merchant and amount. Anything else makes none."),
+        approvalId: z.string().min(1).max(64).optional().describe("The platform's id for the owner's approval of exactly this purchase."),
     }),
     // What a page the agent asked on sent back, as JSON text: the page's own answer, handed to the agent as it came.
     z.object({

@@ -137,6 +137,11 @@ export const GuardrailsSchema = z
         paymentCapUsd: GuardrailUsdSchema.default("10").describe(
             "The largest payment that goes through unasked while payments are allowed; one above it is queued for the owner.",
         ),
+        // (2026-12-21) A daily ceiling per conversation (an automation's runs share their conversation's), under the
+        // wallet's own daily cap. Absent: none beyond the wallet's.
+        paymentConversationCapUsd: GuardrailUsdSchema.optional().describe(
+            "The most one conversation may spend from the wallet in a UTC day, asked or not. Absent: only the wallet's daily cap applies.",
+        ),
     })
     .superRefine((document, ctx) => {
         for (const [useCase, rule] of Object.entries(document.useCases)) {
@@ -199,6 +204,12 @@ export type GuardrailsView = z.infer<typeof GuardrailsViewSchema>;
 export const GuardrailPostureSetSchema = z.object({ posture: GuardrailPostureSchema });
 
 export const GuardrailPaymentCapSetSchema = z.object({ paymentCapUsd: GuardrailUsdSchema.describe("The largest payment that goes through unasked.") });
+
+export const GuardrailPaymentConversationCapSetSchema = z.object({
+    paymentConversationCapUsd: GuardrailUsdSchema.optional().describe(
+        "The most one conversation may spend from the wallet in a UTC day. Absent: no ceiling beyond the wallet's daily cap.",
+    ),
+});
 
 export const GuardrailUseCaseParamSchema = z.object({ useCase: GuardrailUseCaseSchema });
 

@@ -20,6 +20,7 @@ mod picture;
 mod push;
 mod title;
 mod waiting;
+mod wallet;
 
 use crate::bridge::{Config, Event, Outcome, Placement, Request, SandboxRow, SessionState};
 use crate::conversation::Conversation;
@@ -149,6 +150,8 @@ pub(crate) struct Client {
     tally: Mutex<counts::Tally>,
     /// The other sandboxes' waiting counts, while the app watches them.
     watch: Mutex<waiting::Watch>,
+    /// Payment cards read for their yes, and the owner's wallets as last read (wallet.rs).
+    wallet: Mutex<wallet::Wallet>,
 }
 
 impl Client {
@@ -167,6 +170,7 @@ impl Client {
             ask_reads: tokio::sync::Semaphore::new(2),
             tally: Mutex::new(counts::Tally::default()),
             watch: Mutex::new(waiting::Watch::default()),
+            wallet: Mutex::new(wallet::Wallet::default()),
         }
     }
 
@@ -813,6 +817,7 @@ impl Client {
     async fn forget_everything(&self) {
         self.close_conversations();
         self.forget_overlay();
+        self.forget_wallet();
         self.forget_counts();
         self.stop_watching_sandboxes();
         self.stored(|store| store.forget_all());

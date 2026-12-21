@@ -1,3 +1,4 @@
+import { createCardSecrets } from "./cards/card-secrets.js";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { CredentialGate, CredentialGateKind, SecretProgramGuard } from "@intentic/sandbox-contract/schemas/secrets";
@@ -158,5 +159,7 @@ export const secretsSliceFake = (devices: KeyringDevices & KeyringSyncDevices = 
         secretMarks: { marker: async () => markerFor(SUITE_MARK_KEY) },
         // No group picked and nothing said of any secret until a suite writes it (the real file: secret-notes.test.ts).
         secretNotes: memorySecretNotes(),
+        // No card held until a suite puts one (cards/card-secrets.test.ts).
+        cardSecrets: createCardSecrets(),
     } satisfies SecretsSlice;
 };

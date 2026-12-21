@@ -1,4 +1,4 @@
-import type { PrismaClient } from "@intentic/prisma";
+import type { Prisma, PrismaClient } from "@intentic/prisma";
 import type { SessionUser } from "../context.js";
 import { storedPreferences } from "./preferences.js";
 
@@ -7,7 +7,7 @@ import { storedPreferences } from "./preferences.js";
  * token, its setup and fix codes and setup payload, an API token's digest, a push device's token and secret, a build's
  * secret. Each is a key to something rather than a fact about the person, and an export is a file people mail around.
  * (2026-11-24) It once named identity, sessions, sandboxes and the hosted lane only, and left out the rest it held: the
- * address's organisations, trash, builds and migrations, trial and Repair usage, API tokens, wallets and payments, push
+ * address's organisations, trash, builds and migrations, trial and Repair usage, API tokens, wallets, payments, approvers and approvals, push
  * devices, project claims, and most of a sandbox's own columns. A new table that names a user or an address belongs here. */
 
 // A sandbox as its owner's export shows it: what it is, where it answers, and what its machines reported of themselves.
@@ -120,6 +120,55 @@ const allOf = async <T extends Record<string, PromiseLike<unknown>>>(queries: T)
     return Object.fromEntries(answers) as { [K in keyof T]: Awaited<T[K]> };
 };
 
+// A yes given on the wallet: what it was for (a payment's network, payee and USD; a card's rail, minor units and
+// currency), where and how it was given, and whether it was spent.
+const APPROVAL_COLUMNS = {
+    kind: true,
+    network: true,
+    payTo: true,
+    amountUsd: true,
+    host: true,
+    rail: true,
+    amountMinor: true,
+    currency: true,
+    sandboxId: true,
+    item: true,
+    method: true,
+    expiresAt: true,
+    spentAt: true,
+    createdAt: true,
+} satisfies Prisma.WalletApprovalSelect;
+
+// (2026-12-21) A card made for one purchase. Never its number or CVC: no row holds them.
+const CARD_COLUMNS = {
+    rail: true,
+    status: true,
+    merchantHost: true,
+    merchantUrl: true,
+    amountMinor: true,
+    limitMinor: true,
+    currency: true,
+    last4: true,
+    brand: true,
+    expMonth: true,
+    expYear: true,
+    expiresAt: true,
+    purchaseId: true,
+    approved: true,
+    sandboxId: true,
+    conversationId: true,
+    authorizedMinor: true,
+    spentMinor: true,
+    merchantName: true,
+    reason: true,
+    usedAt: true,
+    createdAt: true,
+} satisfies Prisma.WalletCardSelect;
+
+// What the card rails hold for the account: its Issuing cardholder's id and its Link wallet's email. Never the Link
+// tokens or a device code in progress.
+const CARD_ACCOUNT_COLUMNS = { stripeCardholderId: true, linkEmail: true, linkTokenExpiresAt: true, createdAt: true, updatedAt: true } satisfies Prisma.WalletCardAccountSelect;
+
 export const dataExportOf = async (prisma: PrismaClient, user: SessionUser) => {
     const userId = user.id;
     // Grants, invites and organisation seats are stored under the address, lowercased (invite.routes.ts, org.routes.ts).
@@ -161,12 +210,42 @@ export const dataExportOf = async (prisma: PrismaClient, user: SessionUser) => {
         }),
         wallets: prisma.wallet.findMany({
             where: { userId },
-            select: { network: true, address: true, providerWalletId: true, perPaymentMaxUsd: true, dailyCapUsd: true, createdAt: true },
+            select: {
+                network: true,
+                address: true,
+                providerWalletId: true,
+                perPaymentMaxUsd: true,
+                dailyCapUsd: true,
+                unaskedMaxUsd: true,
+                allowHosts: true,
+                denyHosts: true,
+                requirePasskey: true,
+                createdAt: true,
+            },
         }),
         walletPayments: prisma.walletPayment.findMany({
             where: { userId },
-            select: { day: true, amountUsd: true, host: true, payTo: true, createdAt: true },
+            select: {
+                day: true,
+                kind: true,
+                amountUsd: true,
+                host: true,
+                payTo: true,
+                status: true,
+                transaction: true,
+                approved: true,
+                sandboxId: true,
+                conversationId: true,
+                createdAt: true,
+                settledAt: true,
+            },
         }),
+        // (2026-12-21) The passkeys pinned as wallet approvers (their public keys) and every yes given on the wallet.
+        walletApprovers: prisma.walletApprover.findMany({ where: { userId }, select: { credentialId: true, publicKey: true, rpId: true, label: true, createdAt: true } }),
+        walletApprovals: prisma.walletApproval.findMany({ where: { userId }, select: APPROVAL_COLUMNS }),
+        // (2026-12-21) The cards made for one purchase each, and what the card rails hold for the account.
+        walletCards: prisma.walletCard.findMany({ where: { userId }, select: CARD_COLUMNS }),
+        walletCardAccounts: prisma.walletCardAccount.findMany({ where: { userId }, select: CARD_ACCOUNT_COLUMNS }),
         pushDevices: prisma.pushDevice.findMany({
             where: { userId },
             select: { platform: true, app: true, sandbox: true, createdAt: true, updatedAt: true },

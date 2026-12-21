@@ -49,6 +49,7 @@ import { createTracingHttpMiddleware } from "./tracing/setup.js";
 import { hostedPlanHttpRoutes } from "./sandbox/hosted/plan/hosted-plan.routes.js";
 import { fleetHttpRoutes } from "./fleet/fleet.routes.js";
 import { orgPolicyHttpRoutes } from "./org/org-policy-http.js";
+import { walletCardHttpRoutes } from "./wallet/cards/wallet-cards.routes.js";
 import { walletHttpRoutes } from "./wallet/wallet.routes.js";
 import { projectsHttpRoutes } from "./projects/projects.routes.js";
 import { directoryHttpRoutes } from "./directory/directory.routes.js";
@@ -557,8 +558,8 @@ export const createApp = (config: Config, prisma: PrismaClient, logger: Logger, 
     // The hosted plan's one non-browser route, Stripe's webhook; off (404s) unless its Stripe keys are set.
     app.route(`/hosted-plan`, hostedPlanHttpRoutes({ config, prisma }));
 
-    // Sandbox doors: wallet (caps re-checked), Connect Google, report passes (projects/), the directory, shared run-outs.
-    app.route(`/wallet`, walletHttpRoutes({ config, prisma }));
+    // Sandbox doors: wallet (caps re-checked) and cards, Connect Google, report passes (projects/), the directory, shared run-outs.
+    app.route(`/wallet`, walletHttpRoutes({ config, prisma })).route(`/wallet`, walletCardHttpRoutes({ config, prisma }));
     app.route(`/google-connect`, googleConnectHttpRoutes({ config, prisma }));
     app.route(`/projects`, projectsHttpRoutes({ config, prisma }));
     app.route(`/directory`, directoryHttpRoutes({ prisma, platform: config.api.url }));

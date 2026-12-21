@@ -2750,12 +2750,23 @@
                         "label": "Netzwerk",
                         "options": {
                             "eip155_8453": "Base, echte USDC",
-                            "eip155_84532": "Base Sepolia, Testgeld"
+                            "eip155_84532": "Base Sepolia, Testgeld",
+                            "solana_5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp": "Solana, echte USDC",
+                            "solana_EtWTRABZaYq6iMfeYKouRu166VU2xqa1": "Solana Devnet, Testgeld"
                         }
                     },
                     "perPaymentMaxUsd": {
                         "hint": "Eine harte Obergrenze: Alles Teurere wird direkt abgelehnt.",
                         "label": "Höchstens pro Zahlung (USD)"
+                    },
+                    "unaskedMaxUsd": {
+                        "label": "Höchstens ohne deine Freigabe (USD)",
+                        "hint": "Eine teurere Zahlung wartet, bis du sie freigibst. Leer: das Maximum pro Zahlung.",
+                        "placeholder": "Wie das Maximum pro Zahlung"
+                    },
+                    "requirePasskey": {
+                        "label": "Zahlungen mit einem Passkey freigeben",
+                        "hint": "Jede Freigabe braucht zusätzlich einen Passkey, den du dieser Wallet hinzugefügt hast."
                     }
                 }
             },
@@ -3557,7 +3568,8 @@
             "laneCredential": "Der Agent bittet darum, diese Zugangsdaten zu verwenden.",
             "pickedForYou": "Für dich gewählt",
             "savedForMorning": "Für morgen aufgehoben",
-            "approvedForYou": "Für dich genehmigt"
+            "approvedForYou": "Für dich genehmigt",
+            "noCard": "Keine Karte"
         },
         "catalog": {
             "askBeforeEachEdit": "Vor jeder Änderung und jedem Befehl fragen.",
@@ -4189,7 +4201,9 @@
             "waitingToSend": "Wartet auf Versand",
             "waitingToSendHint": "Geht raus, sobald Sandbox antwortet",
             "sendNow": "Jetzt senden",
-            "cancelSend": "Abbrechen"
+            "cancelSend": "Abbrechen",
+            "paymentUncertain": "Ist vielleicht durchgegangen: der Endpunkt hat es nie bestätigt.",
+            "walletHistory": "Wallet-Verlauf"
         },
         "chatModelPicker": {
             "autoArmed": "Ihre erste Nachricht legt fest, worauf dieser Chat läuft; Sie können das jederzeit ändern.",
@@ -6083,6 +6097,16 @@
                 "nothingRuns": "Auf diesem Computer kann noch kein Coding-Agent laufen. Richte unten einen ein.",
                 "setUpMore": "Einen weiteren Coding-Agent einrichten"
             }
+        },
+        "cardOffer": {
+            "title": "{amount} per Karte zahlen?",
+            "approve": "{amount} genehmigen",
+            "issued": "Karte •••• {last4} erstellt",
+            "issuedBare": "Karte erstellt",
+            "failed": "Keine Karte erstellt: {reason}",
+            "failedBare": "Keine Karte erstellt: Es kann nichts belastet werden.",
+            "ownerOnly": "Nur der Eigentümer dieser Sandbox kann einen Kartenkauf genehmigen: Das Konto, das zahlt, gehört ihm.",
+            "skip": "Nicht kaufen"
         }
     },
     "common": {
@@ -7257,7 +7281,8 @@
             "pays": "{amount} an {payTo}, über {network}",
             "clipped": "Von einem so langen Aufruf wird nur der Anfang gezeigt.",
             "ran": "Ausgeführt {when}",
-            "woken": "Der Agent wurde geweckt, um ihn auszuführen."
+            "woken": "Der Agent wurde geweckt, um ihn auszuführen.",
+            "approveCard": "{amount} einmal genehmigen"
         }
     },
     "preview": {
@@ -12790,6 +12815,11 @@
                 "allowedLink": "Ansehen",
                 "conversationGo": "Macht ohne Rückfrage weiter, für diese Unterhaltung festgelegt",
                 "conversationAsk": "Fragt vor dem Weitermachen, für diese Unterhaltung festgelegt"
+            },
+            "conversationCap": {
+                "title": "Höchstens pro Unterhaltung und Tag",
+                "note": "Gefragt oder nicht, innerhalb des Tageslimits der Wallet.",
+                "none": "Kein Limit"
             }
         },
         "retention": {
@@ -17838,6 +17868,156 @@
             "port": "Port {port}",
             "couldNotUpdate": "Konnte nicht aktualisiert werden",
             "notServed": "public/ enthält es, liefert es aber nicht aus: {why}"
+        }
+    },
+    "wallet": {
+        "network": {
+            "mainnet": "USDC auf Base",
+            "testnet": "Test-USDC auf Base Sepolia",
+            "solana": "USDC auf Solana",
+            "solanaTestnet": "Test-USDC auf Solana Devnet"
+        },
+        "status": {
+            "spentToday": "Heute ausgegeben",
+            "spentOf": "{spent} von {cap}",
+            "unasked": "Ohne deine Freigabe",
+            "upTo": "bis {amount}",
+            "passkey": "darüber ein Passkey",
+            "unreadable": "Die Wallet konnte nicht gelesen werden."
+        },
+        "fund": {
+            "add": "Guthaben aufladen",
+            "faucet": "Test-USDC holen",
+            "openOnramp": "Seite zum Aufladen öffnen",
+            "openFaucet": "Test-USDC-Faucet öffnen",
+            "failed": "Aufladen konnte nicht geöffnet werden."
+        },
+        "withdraw": {
+            "open": "Abheben",
+            "to": "Deine Adresse (0x…)",
+            "toSolana": "Deine Solana-Adresse",
+            "amount": "Betrag in Dollar",
+            "submit": "Abheben",
+            "submitAmount": "{amount} abheben",
+            "cancel": "Abbrechen",
+            "badAddress": "Eine Adresse wie 0x gefolgt von 40 Hex-Zeichen.",
+            "badSolanaAddress": "Eine Solana-Adresse: 32 bis 44 Base58-Zeichen.",
+            "badAmount": "Ein Betrag in Dollar, etwa 5 oder 2.50.",
+            "overBalance": "Mehr als das Guthaben, {balance}.",
+            "failed": "Nicht abgehoben.",
+            "running": "{amount} wird abgehoben"
+        },
+        "history": {
+            "title": "Zahlungen",
+            "none": "Noch keine Zahlungen.",
+            "signed": "Signiert",
+            "settled": "Abgewickelt",
+            "expired": "Abgelaufen",
+            "unasked": "Innerhalb deiner Limits, ohne Nachfrage",
+            "approved": "Von dir freigegeben",
+            "passkey": "Von dir mit einem Passkey freigegeben",
+            "withdrawal": "Abhebung",
+            "transaction": "Transaktion"
+        },
+        "approvers": {
+            "title": "Passkeys, die freigeben",
+            "add": "Passkey hinzufügen",
+            "label": "Name, etwa Arbeitslaptop",
+            "create": "Passkey erstellen",
+            "unnamed": "Passkey",
+            "added": "Hinzugefügt am {date}",
+            "elsewhere": "Auf {host} erstellt: gibt nur dort frei",
+            "remove": "Entfernen",
+            "none": "Noch keine.",
+            "notAdded": "Passkey nicht hinzugefügt.",
+            "notRemoved": "Passkey nicht entfernt."
+        },
+        "approve": {
+            "noApprovers": "Diese Wallet verlangt für jede Freigabe einen Passkey, und noch keiner ist hinzugefügt: füge einen bei den Passkeys der Wallet hinzu.",
+            "cancelled": "Der Passkey wurde nicht verwendet, also wurde nichts freigegeben.",
+            "refused": "Die Plattform hat abgelehnt: {reason}",
+            "failed": "Die Plattform war für die Freigabe nicht erreichbar.",
+            "unknownNetwork": "Diese Zahlung läuft über ein Netzwerk, das die Wallet nicht nutzt.",
+            "usedUp": "Die Freigabe dieser Zahlung wurde schon verbraucht. Drück noch einmal, um sie neu freizugeben."
+        },
+        "passkey": {
+            "displayName": "Intentic-Wallet-Freigabe",
+            "noneHere": "Keiner der Passkeys dieser Wallet wurde auf {host} erstellt: füge hier einen hinzu oder gib dort frei, wo deiner erstellt wurde.",
+            "noneUsed": "Kein Passkey hat geantwortet.",
+            "noneMade": "Es wurde kein Passkey erstellt.",
+            "notAnApprover": "Dieser Passkey gehört nicht zu dieser Wallet.",
+            "unsupportedKey": "Die Schlüsselart dieses Passkeys nimmt die Wallet nicht an.",
+            "wrongHost": "Dieser Browser hat einen Passkey für diese Seite abgelehnt."
+        },
+        "purchase": {
+            "merchant": "Händler",
+            "page": "Seite",
+            "limit": "Kartenlimit",
+            "limitValue": "{limit}, inklusive Puffer",
+            "card": "Karte",
+            "railIssuing": "Virtuelle Karte für diesen Kauf",
+            "railLink": "Aus deiner Link-Wallet",
+            "linkAsks": "Link fragt dich in seiner App noch einmal, bevor die Karte funktioniert."
+        },
+        "cards": {
+            "title": "Karten",
+            "issuing": "Stripe Issuing",
+            "issuingFor": "Ausgestellt auf {name}",
+            "issuingNone": "Nicht eingerichtet",
+            "setUp": "Einrichten",
+            "ready": "Bereit",
+            "notReady": "Nicht bereit",
+            "due": "Stripe braucht noch:",
+            "link": "Link",
+            "linkWho": "Für Link-Kunden in den USA und Kanada",
+            "linkConnected": "Verbunden",
+            "linkPending": "Wartet auf dich in Link",
+            "linkDenied": "In Link abgelehnt",
+            "linkExpired": "Der Code ist abgelaufen",
+            "linkConnect": "Verbinden",
+            "linkDisconnect": "Trennen",
+            "linkOpen": "Gib ihn auf {host} ein",
+            "linkPollFailed": "Link konnte nicht abgefragt werden. Neuer Versuch.",
+            "linkNotConnected": "Link nicht verbunden.",
+            "linkNotDisconnected": "Link nicht getrennt.",
+            "history": "Kartenkäufe",
+            "none": "Noch keine Karten.",
+            "cancel": "Stornieren",
+            "notCancelled": "Karte nicht storniert.",
+            "approveInLink": "In Link genehmigen",
+            "unreadable": "Die Karten konnten nicht gelesen werden.",
+            "status": {
+                "pending": "Wartet in Link",
+                "live": "Aktiv",
+                "used": "Verwendet",
+                "canceled": "Storniert",
+                "expired": "Abgelaufen",
+                "failed": "Fehlgeschlagen"
+            }
+        },
+        "cardholder": {
+            "firstName": "Vorname",
+            "lastName": "Nachname",
+            "email": "E-Mail",
+            "phone": "Telefon",
+            "line1": "Straße und Hausnummer",
+            "line2": "Wohnung, Etage (optional)",
+            "city": "Ort",
+            "state": "Bundesland oder Region (optional)",
+            "postalCode": "Postleitzahl",
+            "country": "Land",
+            "pickCountry": "Auswählen",
+            "acceptTerms": "Ich akzeptiere die Bedingungen des Kartenausstellers für berechtigte Nutzer.",
+            "submit": "Karteninhaber speichern",
+            "failed": "Karteninhaber nicht gespeichert.",
+            "badName": "Vor- und Nachname: Buchstaben und Leerzeichen, zusammen höchstens 24 Zeichen.",
+            "badEmail": "Eine E-Mail-Adresse, etwa ada{'@'}example.com.",
+            "badPhone": "Eine Telefonnummer mit Ländervorwahl, etwa +4915123456789.",
+            "phoneNeeded": "Karten außerhalb der USA brauchen eine Telefonnummer für 3D-Secure-Codes.",
+            "badAddress": "Straße, Ort und Postleitzahl werden benötigt.",
+            "badCountry": "Wähle das Land deiner Rechnungsadresse.",
+            "terms": "Akzeptiere die Bedingungen des Kartenausstellers, um Karten einzurichten.",
+            "saving": "Karteninhaber wird gespeichert"
         }
     }
 }

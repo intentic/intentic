@@ -46,6 +46,10 @@ model User {
     hostedProvisions HostedProvision[]
     hostedStrikes    HostedStrike[]
     wallets          Wallet[]
+    walletApprovers  WalletApprover[]
+    walletApprovals  WalletApproval[]
+    walletCards      WalletCard[]
+    walletCardAccount WalletCardAccount?
     pushDevices      PushDevice[]
     apiTokens        ApiToken[]
     projectClaims    ProjectClaim[]
@@ -965,6 +969,14 @@ model Wallet {
     providerWalletId String
     perPaymentMaxUsd String          @default("1.00")
     dailyCapUsd      String          @default("5.00")
+    // (2026-12-21) What the signer enforces itself rather than trusting the sandbox to (api wallet/wallet-rules.ts):
+    // the largest payment it signs with no approval of the owner's (the per-payment default, so a wallet from before
+    // this signs as it did), the hosts it pays unasked (empty: any) and never pays, normalized host patterns covering
+    // their subdomains, and whether every approval must carry one of the owner's pinned passkeys.
+    unaskedMaxUsd    String          @default("1.00")
+    allowHosts       String[]        @default([])
+    denyHosts        String[]        @default([])
+    requirePasskey   Boolean         @default(false)
     createdAt        DateTime        @default(now())
     updatedAt        DateTime        @updatedAt
     payments         WalletPayment[]
@@ -980,21 +992,203 @@ model Wallet {
 // cannot both fit under the same remaining cap. `day` is the UTC day the cap resets on, keyed like
 // CreditSpend so the sum is an index scan rather than a date computation.
 model WalletPayment {
-    id        String   @id @default(cuid())
-    walletId  String
-    wallet    Wallet   @relation(fields: [walletId], references: [id], onDelete: Cascade)
-    userId    String
-    day       String
+    id             String          @id @default(cuid())
+    walletId       String
+    wallet         Wallet          @relation(fields: [walletId], references: [id], onDelete: Cascade)
+    userId         String
+    day            String
     // USD decimal string, as signed.
-    amountUsd String
-    // Where it went: the paid endpoint's hostname, and the recipient address off the challenge.
-    host      String
-    payTo     String
-    createdAt DateTime @default(now())
+    amountUsd      String
+    // Where it went: the paid endpoint's hostname, and the recipient address off the challenge. A withdrawal has
+    // no host (empty) and pays the owner's own address.
+    host           String
+    payTo          String
+    // (2026-12-21) `x402` a sandbox's payment, `withdraw` the owner's own money leaving; only x402 counts against
+    // the daily cap.
+    kind           String          @default("x402")
+    // signed | settled | expired (api-contract WalletPaymentRow). Only the chain moves a row out of `signed`: the
+    // reconcile sweep reads the token's authorizationState for the nonce. Rows from before 2026-12-21 carry no nonce
+    // to read and were backfilled `settled`, counted as spent as the cap always counted them.
+    status         String          @default("signed")
+    // The EIP-3009 authorization's bytes32 nonce, hex, and the moment it stops being settleable. (2026-12-21) For a
+    // Solana payment, the SHA-256 of the signed message, hex (the transaction's id is the sponsor's signature, which the
+    // signer never sees), and `validBefore` only an estimate of when to first ask the chain: its expiry is a block height.
+    nonce          String?
+    validBefore    DateTime
+    // (2026-12-21) Solana only: the last block height at which the transaction could land, bounded by the platform's own
+    // reading of the chain when it signed, never the sandbox's. Past it with no landed transaction, the row expires.
+    lastValidBlockHeight BigInt?
+    // The settling transaction's hash, from the daemon's report or the withdrawal's own send.
+    transaction    String?
+    // The owner's approval that released it (null: under the unasked ceiling), and how it was given:
+    // unasked | session | passkey.
+    approvalId     String?         @unique
+    approval       WalletApproval? @relation(fields: [approvalId], references: [id], onDelete: SetNull)
+    approved       String          @default("unasked")
+    // Which sandbox and conversation asked, for the owner's history; never a grant. Not keys: the history outlives
+    // the sandbox.
+    sandboxId      String?
+    conversationId String?
+    settledAt      DateTime?
+    createdAt      DateTime        @default(now())
 
+    @@unique([walletId, nonce])
     @@index([walletId, day])
     @@index([userId, createdAt])
+    @@index([status, validBefore])
     @@map("wallet_payment")
+}
+
+/* (2026-12-21) A passkey the owner pinned as an approver of their wallets (api wallet/wallet-approvals.ts): its public
+ * key as the browser registered it, so the platform checks a co-signature itself instead of asking a sandbox. Pinning
+ * proves possession with a co-signature over the `pin` subject. At most WALLET_APPROVERS_MAX per account. */
+model WalletApprover {
+    id           String   @id @default(cuid())
+    userId       String
+    user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+    // base64url, as WebAuthn names it.
+    credentialId String
+    // { alg: COSE algorithm, jwk } (sandbox-contract s2s/passkey-cosign.ts).
+    publicKey    Json
+    // The editor's host the passkey is scoped to.
+    rpId         String
+    label        String?
+    createdAt    DateTime @default(now())
+
+    @@unique([userId, credentialId])
+    @@map("wallet_approver")
+}
+
+/* (2026-12-21) The owner's yes on one subject (sandbox-contract protocol/wallet/wallet-approval.ts), made over their session
+ * and, where they gave one, a pinned passkey's co-signature. Keyed by the subject's digest: the signer recomputes it
+ * from what it is asked to sign and spends the approval with the signature, in the cap's transaction. Good for ten
+ * minutes and one signature; unspent ones are deleted a day after they lapse, spent ones stay beside their payment. */
+model WalletApproval {
+    id           String         @id @default(cuid())
+    userId       String
+    user         User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+    digest       String
+    // payment | withdraw | card
+    kind         String
+    // The subject's own fields, kept for the history: the network, the recipient (a payment's payTo, a withdrawal's
+    // to), the amount and, for a payment, the host. (2026-12-21) A card purchase has no network, recipient or USD
+    // amount: its rail, its merchant's host (in `host`), and its amount in the currency's minor unit.
+    network      String?
+    payTo        String?
+    amountUsd    String?
+    host         String?
+    rail         String?
+    amountMinor  Int?
+    currency     String?
+    // Where the yes was given: the owner's sandbox and the card or need it answered ("platform" and the form's id for
+    // a withdrawal), the co-signature's `sandbox` and `item`.
+    sandboxId    String
+    item         String
+    // session | passkey, and the pinned passkey that co-signed.
+    method       String
+    credentialId String?
+    expiresAt    DateTime
+    spentAt      DateTime?
+    createdAt    DateTime       @default(now())
+    // The payment it released, or the card it made.
+    payment      WalletPayment?
+    card         WalletCard?
+
+    @@index([userId, digest])
+    @@index([expiresAt])
+    @@map("wallet_approval")
+}
+
+/* (2026-12-21) One card made for one purchase (api wallet/wallet-cards.routes.ts; api-contract
+ * ingress/wallet-card-schemas.ts says what each status means): a Stripe Issuing virtual card or a card from the
+ * owner's Link wallet, against the owner's approval of exactly this rail, merchant host, amount and currency. Never a
+ * card number or CVC: those are read from the rail each time the sandbox that asked is served them. */
+model WalletCard {
+    id                String          @id @default(cuid())
+    userId            String
+    user              User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+    // issuing | link
+    rail              String
+    // pending | live | used | canceled | expired | failed
+    status            String          @default("pending")
+    // The merchant's host as the approval binds it (sandbox-contract card-purchase.ts merchantHostOf), and the URL
+    // the agent named.
+    merchantHost      String
+    merchantUrl       String
+    // Minor units of `currency` (lowercase ISO 4217): what the owner approved, and what the card may take in all
+    // (the approved amount plus the platform's buffer).
+    amountMinor       Int
+    limitMinor        Int
+    currency          String
+    // The rail's own id: an Issuing card `ic_…`, a Link spend request `lsrq_…`. Null while the rail's answer is
+    // outstanding (a call whose answer was lost is reconciled under the row's id as its idempotency key).
+    providerId        String?         @unique
+    last4             String?
+    brand             String?
+    expMonth          Int?
+    expYear           Int?
+    // When the card stops being usable unspent, whatever its printed expiry says.
+    expiresAt         DateTime
+    // The sandbox's own name for the purchase: the same one asked again answers this card.
+    purchaseId        String
+    // The approval it spent (given back, and unlinked, when the rail refused before any card existed), and how it
+    // was given: session | passkey.
+    approvalId        String?         @unique
+    approval          WalletApproval? @relation(fields: [approvalId], references: [id], onDelete: SetNull)
+    approved          String
+    // Which sandbox asked (the only one its details are served to) and in which conversation. Not keys: the
+    // history outlives the sandbox.
+    sandboxId         String?
+    conversationId    String?
+    // What Issuing's real-time authorizations let through (minor units), and how many card-verification
+    // authorizations (a small amount, not the purchase) were let through: at most one.
+    authorizedMinor   Int             @default(0)
+    verificationAuths Int             @default(0)
+    // What the merchant took as the rail reported it, and the merchant as the card network named it.
+    spentMinor        Int?
+    merchantName      String?
+    // A Link card waiting for the owner's yes in Link: where they give it.
+    approvalUrl       String?
+    // Why a card failed or was cancelled, in a few words.
+    reason            String?
+    usedAt            DateTime?
+    // When the card was cancelled at the rail; null while that is still owed (or never was: a card that failed).
+    railCanceledAt    DateTime?
+    createdAt         DateTime        @default(now())
+    updatedAt         DateTime        @updatedAt
+
+    @@unique([userId, purchaseId])
+    @@index([userId, createdAt])
+    // The sweep: open cards past their life.
+    @@index([status, expiresAt])
+    @@map("wallet_card")
+}
+
+/* (2026-12-21) What one account holds on the card rails: the Stripe Issuing cardholder its cards are made out to, and
+ * its Link wallet's sign-in (api wallet/card-link-account.ts). The Link tokens and the pending device code are
+ * ENCRYPTED (api crypto.ts encryptSecret); refresh tokens rotate, so each new one is written the moment it arrives. */
+model WalletCardAccount {
+    id                  String    @id @default(cuid())
+    userId              String    @unique
+    user                User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+    // `ich_…`, or null before the owner set a cardholder up.
+    stripeCardholderId  String?
+    linkAccessToken     String?
+    linkRefreshToken    String?
+    linkTokenExpiresAt  DateTime?
+    linkEmail           String?
+    // A device sign-in in progress: the code Link is polled with (encrypted), the page and code the owner is shown,
+    // until when, how often Link lets it be polled (seconds), and when it last was.
+    linkDeviceCode      String?
+    linkDeviceUrl       String?
+    linkUserCode        String?
+    linkDeviceExpiresAt DateTime?
+    linkDeviceInterval  Int?
+    linkDevicePolledAt  DateTime?
+    createdAt           DateTime  @default(now())
+    updatedAt           DateTime  @updatedAt
+
+    @@map("wallet_card_account")
 }
 
 /* Daily administrative counts retain window facts and rollup-time snapshots by UTC day. */

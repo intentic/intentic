@@ -65,6 +65,15 @@ test("sets the payment cap the resolver queues above", async () => {
     expect(guardrails.rule("payments", { amountUsd: "2.50" })).toEqual({ rule: "allow", source: "posture" });
 });
 
+test("sets and clears what one conversation may spend in a day", async () => {
+    const { routes, guardrails } = await setup();
+    expect((await call(routes.setPaymentConversationCap, { paymentConversationCapUsd: "0.75" }, { context })).guardrails.paymentConversationCapUsd).toBe("0.75");
+    expect((await guardrails.read()).guardrails.paymentConversationCapUsd).toBe("0.75");
+    const cleared = await call(routes.setPaymentConversationCap, {}, { context });
+    expect(cleared.guardrails).not.toHaveProperty("paymentConversationCapUsd");
+    await expect(call(routes.setPaymentConversationCap, { paymentConversationCapUsd: "lots" }, { context })).rejects.toThrow();
+});
+
 test("keeps every write from agents, panels and anyone given only a part of the sandbox, and lets the agent read", () => {
     const { get, ...writes } = guardrailsContract;
     expect(routeAccess("GET", get["~orpc"].meta)).toMatchObject({ floor: "maintainer", right: "none", agent: true, control: "never" });

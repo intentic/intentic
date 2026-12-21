@@ -14,7 +14,7 @@ import { MemoryKillMarkSchema, RetryLadderSchema } from "../schemas/turn-break.j
 import { FreshStartSchema, HandedOffSchema, HandoffOfferSchema } from "../schemas/providers/handoff.js";
 import { ContextPruneSchema, OutputRepairsSchema } from "../schemas/providers/usage.js";
 import { SwitchedSchema } from "../schemas/providers/switched.js";
-import { AgentCommandSchema, browserHelpRequest, capabilityOfferRequest, CapabilityOutcomeSchema, ContextUsageSchema, credentialOfferRequest, CredentialReceiptSchema, pageAskRequest, PageSchema, paymentOfferRequest, PaymentReceiptSchema, PermissionRequestSchema, PlanRequestSchema, QuestionRequestSchema, terminalHelpRequest, TodoItemSchema, ToolCallContentSchema, ToolCallLocationSchema, ToolCallStatusSchema, ToolKindSchema } from "./requests.js";
+import { AgentCommandSchema, browserHelpRequest, capabilityOfferRequest, CapabilityOutcomeSchema, ContextUsageSchema, credentialOfferRequest, CredentialReceiptSchema, pageAskRequest, PageSchema, PermissionRequestSchema, PlanRequestSchema, QuestionRequestSchema, terminalHelpRequest, TodoItemSchema, ToolCallContentSchema, ToolCallLocationSchema, ToolCallStatusSchema, ToolKindSchema, walletEvents } from "./requests.js";
 import { TranscriptPatchSchema, TranscriptRowSchema, TurnNoteSchema } from "./transcript.js";
 import { TranscriptEditorContextSchema } from "./prompt-origins.js";
 import { ReviewFindingsSchema } from "./review.js";
@@ -379,12 +379,8 @@ export const AgentEventSchema = z.discriminatedUnion("kind", [
     // How an accepted ask ended: `connected` (the capability came live, `id` is the agent's handle) or `unfinished`
     // (deadline passed, or the asking command died). A skip needs no outcome; `resolved` already says so.
     CapabilityOutcomeSchema.extend({ kind: z.literal("capability_outcome"), requestId: z.string() }),
-    // A USDC payment awaiting the owner's click. Raised outside the turn generator; not journalled for restore, since
-    // its waiter (the CLI's held connection) dies with the daemon.
-    z.object({ kind: z.literal("payment_offer"), ...paymentOfferRequest }),
-    // How an approved payment ended: `paid` (endpoint confirmed, `transaction` is the onchain hash if stated) or
-    // `failed` (refused or unsettled, nothing left the wallet). A skip needs no receipt.
-    PaymentReceiptSchema.extend({ kind: z.literal("payment_receipt"), requestId: z.string() }),
+    // A USDC payment or a card purchase awaiting the owner's click, and how an approved one ended (requests.ts).
+    ...walletEvents,
     // A gated credential awaiting a named approver's click, not the owner. The daemon holds the exit parked until
     // release; raised outside the turn generator, not journalled, since its waiter dies with the daemon.
     z.object({ kind: z.literal("credential_offer"), ...credentialOfferRequest }),

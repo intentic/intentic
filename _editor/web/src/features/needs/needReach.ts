@@ -5,8 +5,8 @@ import { useSandboxSession } from "../../client/session/sandboxSession";
 
 // WHETHER THE READER MAY ANSWER A NEED, and who it waits on when they may not. Answering is a maintainer's (the
 // `needs.answer` floor), so anyone below reads the need without its answers and is told who it waits on rather than
-// "you". A release is the exception: the people its gate names answer it, whatever their tier. A payment the guardrails
-// queued is the owner's alone, as its card was (needs/queued/queued-need.ts `mayAnswer`).
+// "you". A release is the exception: the people its gate names answer it, whatever their tier. A payment or a card
+// purchase the guardrails queued is the owner's alone, as its card was (needs/queued/queued-need.ts `mayAnswer`).
 
 /** Who answers a need the reader may not, as the words name them. */
 export type NeedWaiter = `owner` | `maintainer`;
@@ -18,8 +18,9 @@ export interface NeedReach {
     readonly waiter: (need: Need) => NeedWaiter;
 }
 
-// A payment from the sandbox's wallet, queued for the owner: nobody else answers it.
-const ownersAlone = (need: Need): boolean => need.subject.kind === `queued` && need.subject.call.gate === `payment`;
+// A payment from the sandbox's wallet, or a card made on the owner's account, queued for the owner: nobody else answers it.
+const ownersAlone = (need: Need): boolean =>
+    need.subject.kind === `queued` && (need.subject.call.gate === `payment` || need.subject.call.gate === `card`);
 
 export const useNeedReach = (): NeedReach => {
     const access = useAccess();

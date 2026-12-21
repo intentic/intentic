@@ -189,6 +189,66 @@
             "ok": true
         }
     },
+    "wallet.status:input": {
+        "base": {
+            "network": "eip155:8453"
+        }
+    },
+    "wallet.status:output": {
+        "asks above a dollar": {
+            "network": "eip155:8453",
+            "address": "0x4b1D6c2E7a2f0E93b1f2cA5d8E7aB9c0D1e2F3a4",
+            "perPaymentMaxUsd": "5.00",
+            "dailyCapUsd": "20.00",
+            "unaskedMaxUsd": "1.00",
+            "allowHosts": [],
+            "denyHosts": ["ads.example.net"],
+            "requirePasskey": false,
+            "spentTodayUsd": "1.50",
+            "balanceUsd": "42.10",
+            "approvers": []
+        },
+        "approved only with a passkey": {
+            "network": "eip155:84532",
+            "address": "0x4b1D6c2E7a2f0E93b1f2cA5d8E7aB9c0D1e2F3a4",
+            "perPaymentMaxUsd": "5",
+            "dailyCapUsd": "20",
+            "unaskedMaxUsd": "0.25",
+            "allowHosts": ["api.example.com"],
+            "denyHosts": [],
+            "requirePasskey": true,
+            "spentTodayUsd": "0",
+            "approvers": [
+                {
+                    "credentialId": "q8Zt3wYkR0m2",
+                    "publicKey": { "alg": -7, "jwk": { "kty": "EC", "crv": "P-256", "x": "f83OJ3D2xF1Bg8vub9tLe1gHMzV76e8Tus9uPHvRVEU", "y": "x_FEzRu9m36HLN_tue659LNpXW6pCyStikYjKIWI5a0" } },
+                    "rpId": "app.intentic.dev",
+                    "label": "Pixel 9",
+                    "createdAt": "2026-12-21T09:00:00.000Z"
+                }
+            ]
+        }
+    },
+    "wallet.approve:input": {
+        "a payment a card showed": {
+            "sandboxId": "sbx_01JB8Z3",
+            "item": "req_p_2",
+            "subject": {
+                "kind": "payment",
+                "network": "eip155:8453",
+                "payTo": "0x52908400098527886E0F7030069857D2E4169EE7",
+                "amountUsd": "2.00",
+                "host": "api.example.com"
+            }
+        }
+    },
+    "wallet.approve:output": {
+        "by the session": {
+            "approvalId": "wap_7Kq2mN",
+            "expiresAt": "2026-12-21T09:10:00.000Z",
+            "method": "session"
+        }
+    },
     "unschemed:RpcError": {
         "no such sandbox": {
             "defined": false,

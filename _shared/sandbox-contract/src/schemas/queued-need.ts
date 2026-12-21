@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { CardRailSchema } from "../protocol/cards/card-purchase.js";
 import { GuardrailSourceSchema, GuardrailUseCaseSchema } from "./guardrails.js";
 
 // The `queued` need (schemas/needs.ts, docs/architecture/guardrails.md "How a gate queues"): a call the owner's
@@ -17,11 +18,11 @@ export const QUEUED_WHERE_MAX = 1_000;
 // The longest environment name (run_command's `in`) a device call's card carries, queued or live.
 export const QUEUED_IN_MAX = 200;
 
-export const QUEUED_GATES = ["device-command", "secret-send", "outward", "payment"] as const;
+export const QUEUED_GATES = ["device-command", "secret-send", "outward", "payment", "card"] as const;
 export const QueuedGateSchema = z
     .enum(QUEUED_GATES)
     .describe(
-        "Which gate queued it: device-command (a delete on one of the owner's computers in a turn that took in outside content), secret-send (a secret going off its host list), outward (an outward action: a message as the owner, a post), payment (a payment above the cap, or every payment where the guardrails queue them).",
+        "Which gate queued it: device-command (a delete on one of the owner's computers in a turn that took in outside content), secret-send (a secret going off its host list), outward (an outward action: a message as the owner, a post), payment (a payment above the cap, or every payment where the guardrails queue them), card (a card purchase, where the guardrails queue payments).",
     );
 export type QueuedGate = z.infer<typeof QueuedGateSchema>;
 
@@ -77,8 +78,20 @@ const PaymentCallSchema = z.object({
     url: z.string().max(4000).describe("The request's URL."),
 });
 
+// (2026-12-21) A card purchase (protocol/cards/card-purchase.ts): what its card would be bound to, as its offer card shows it.
+const CardCallSchema = z.object({
+    gate: z.literal("card"),
+    rail: CardRailSchema,
+    merchantUrl: z.string().max(4000).describe("The merchant's page the agent named."),
+    merchantHost: z.string().max(253).describe("The host the card would be bound to."),
+    amount: z.string().max(40).describe("The amount, in the currency's own decimals."),
+    amountMinor: z.number().int().positive().describe("The same amount in minor units, what the owner's approval binds to."),
+    currency: z.string().max(8).describe("ISO 4217, lowercase."),
+    limit: z.string().max(40).describe("The most the card may take, with the platform's buffer."),
+});
+
 export const QueuedCallSchema = z
-    .discriminatedUnion("gate", [DeviceCallSchema, SecretSendCallSchema, OutwardCallSchema, PaymentCallSchema])
+    .discriminatedUnion("gate", [DeviceCallSchema, SecretSendCallSchema, OutwardCallSchema, PaymentCallSchema, CardCallSchema])
     .describe("Which gate queued it and exactly what it would do, as the card shows it.");
 export type QueuedCall = z.infer<typeof QueuedCallSchema>;
 
@@ -110,5 +123,13 @@ export const QueuedNeedSchema = z.object({
         .number()
         .optional()
         .describe("When the owner's yes was spent: the same call ran then. A yes is used once; the same call after that is decided afresh."),
+    // (2026-12-21) A payment's yes as the editor gives it: the owner's approval of exactly this payment on the platform,
+    // which the wallet's signer asks for above its "pay without asking" ceiling. Absent from an older editor's yes.
+    approvalId: z
+        .string()
+        .min(1)
+        .max(64)
+        .optional()
+        .describe("The owner's approval of this payment on the platform (api `wallet.approve`), which their yes carried; the payment it releases spends it."),
 });
 export type QueuedNeed = z.infer<typeof QueuedNeedSchema>;

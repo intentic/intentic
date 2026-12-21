@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // The in-sandbox guardrails command: what this sandbox stops for, read-only (docs/architecture/guardrails.md). The owner
-// sets one posture, Comfort or Secure, an answer per use case and per item, and a payment cap, on Sandbox ▸ Guardrails;
+// sets one posture, Comfort or Secure, an answer per use case and per item, a payment cap and a daily cap per
+// conversation for payments, on Sandbox ▸ Guardrails;
 // every gate reads them itself. This prints the posture and what each use case answers now with where that answer came
 // from, so an agent can tell a queued call from a refusal and knows what will wait for a person.
 //
@@ -97,7 +98,12 @@ const main = async () => {
     for (const entry of effective) {
         const governs = GOVERNS[entry.useCase] === undefined ? "" : ` — ${GOVERNS[entry.useCase]}`;
         const cap = entry.useCase === "payments" && entry.rule === "allow" ? `, up to $${guardrails.paymentCapUsd} (above it, queued)` : "";
-        lines.push(`  ${pad(entry.useCase, width)}${pad(entry.rule, 7)}(${SOURCES[entry.source] ?? entry.source}${cap})${governs}`);
+        // A ceiling on what one conversation spends in a day, asked or not, where the owner set one.
+        const perConversation =
+            entry.useCase === "payments" && entry.rule !== "never" && guardrails.paymentConversationCapUsd !== undefined
+                ? `; at most $${guardrails.paymentConversationCapUsd} a day per conversation`
+                : "";
+        lines.push(`  ${pad(entry.useCase, width)}${pad(entry.rule, 7)}(${SOURCES[entry.source] ?? entry.source}${cap}${perConversation})${governs}`);
     }
     const items = Object.entries(guardrails.items ?? {});
     lines.push("");

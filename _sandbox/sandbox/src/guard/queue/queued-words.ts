@@ -71,6 +71,15 @@ export const callWords = (call: QueuedCall): CallWords => {
                 declinedSo: "nothing was spent",
                 another: "pay for it another way",
             };
+        case "card":
+            return {
+                doing: `a one-purchase card for ${call.amount} ${call.currency.toUpperCase()} at ${call.merchantHost}`,
+                call: `wallet card --merchant ${call.merchantUrl} --amount ${call.amount} --currency ${call.currency} --rail ${call.rail}`,
+                notYet: "No card has been made yet",
+                again: "Run exactly the same `wallet card` command again now: the same merchant, amount, currency and rail. It makes one card, bound to that merchant and amount.",
+                declinedSo: "no card was made",
+                another: "pay for it another way",
+            };
     }
 };
 

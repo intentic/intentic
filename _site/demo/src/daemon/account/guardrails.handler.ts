@@ -55,6 +55,11 @@ export const guardrailsDoors = {
     get: view,
     setPosture: ({ posture }) => written({ ...document, posture }),
     setPaymentCap: ({ paymentCapUsd }) => written({ ...document, paymentCapUsd }),
+    // Absent clears it, as the daemon's route does: no cap of a conversation's own.
+    setPaymentConversationCap: ({ paymentConversationCapUsd }) => {
+        const { paymentConversationCapUsd: _cleared, ...rest } = document;
+        return written(paymentConversationCapUsd === undefined ? rest : { ...rest, paymentConversationCapUsd });
+    },
     setUseCase: ({ useCase, rule }) => {
         allowed(useCase, rule);
         return written({ ...document, useCases: { ...document.useCases, [useCase]: rule } });

@@ -49,6 +49,15 @@ fn platform_calls() {
     samples.checked::<PushGrant>("push.register:output");
     samples.checked::<PushDeviceId>("push.unregister:input");
     samples.checked::<Done>("push.unregister:output");
+    // A payment card's yes (2026-12-21): the owner's wallet, and their approval of exactly one payment.
+    samples.checked::<WalletNetwork>("wallet.status:input");
+    let wallets = samples.checked::<WalletStatus>("wallet.status:output");
+    assert!(wallets.iter().any(|(_, wallet)| wallet.require_passkey));
+    let asked = samples.checked::<WalletApprove>("wallet.approve:input");
+    assert!(
+        matches!(&asked[0].1.subject, WalletSubject::Payment { host, .. } if host == "api.example.com")
+    );
+    samples.checked::<WalletApproval>("wallet.approve:output");
     let refusals = samples.decoded::<RpcError>("RpcError");
     // The refusal that signs the app out names its case, which a page in front of the api never does.
     assert!(refusals.iter().any(|(_, refusal)| refusal.status == 401
@@ -75,6 +84,8 @@ fn platform_calls() {
         ("desktop.redeem", platform::DESKTOP_REDEEM),
         ("push.register", platform::PUSH_REGISTER),
         ("push.unregister", platform::PUSH_UNREGISTER),
+        ("wallet.status", platform::WALLET_STATUS),
+        ("wallet.approve", platform::WALLET_APPROVE),
     ] {
         assert_platform_route(name, route);
     }

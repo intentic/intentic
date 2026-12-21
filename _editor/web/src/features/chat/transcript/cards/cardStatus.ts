@@ -3,6 +3,7 @@ import type { RequestDocument } from "@intentic/sandbox-contract/events/requests
 import type {
     TranscriptBrowserHelp,
     TranscriptCapabilityOffer,
+    TranscriptCardOffer,
     TranscriptCredentialOffer,
     TranscriptPageAsk,
     TranscriptPaymentOffer,
@@ -101,7 +102,7 @@ export const helpStatus = (help: TranscriptBrowserHelp | TranscriptTerminalHelp)
 
 // Payment and credential release share the same three endings; whether money moved or who released it is the receipt's
 // to say, not this chip. Credential differs only in who may press the buttons.
-export const offerStatus = (offer: TranscriptPaymentOffer | TranscriptCredentialOffer): CardStatus | undefined => {
+export const offerStatus = (offer: TranscriptPaymentOffer | TranscriptCardOffer | TranscriptCredentialOffer): CardStatus | undefined => {
     switch (offer.status) {
         case "approved":
             return { label: t(`chat.cardStatus.approved`), tone: "done" };
@@ -113,6 +114,11 @@ export const offerStatus = (offer: TranscriptPaymentOffer | TranscriptCredential
             return undefined;
     }
 };
+
+// A card purchase ends as a payment's decision does, except where its card could not be made: then nothing can be bought
+// with it, which the chip says rather than a bare "Approved". A card made is the receipt's to say (its last four digits).
+export const cardOfferStatus = (offer: TranscriptCardOffer): CardStatus | undefined =>
+    offer.receipt?.outcome === `failed` ? { label: t(`chat.cardStatus.noCard`), tone: "gone" } : offerStatus(offer);
 
 // Names the destination in the reader's terms, since the risk depends on where the credential is going, not the lane
 // name. Also keys off `kind`: a `session` release of a secret can't happen, secrets are only spent at exits.

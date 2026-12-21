@@ -439,8 +439,17 @@ flowchart LR
   sandboxes to its people (`membersOnly`) moves to a new policy edition, so bound daemons drop the person on their next
   fetch. The erase refuses while the account is the only admin of an organisation other people are still in, the same
   rule an admin's own removal meets. (2026-11-24) Before this, a later account on the same address inherited them all.
-  What the daemons' own rosters hold is theirs to change. The wallet's custody account is not closed with it: no close
-  call to the custody service exists yet, so the wallet row cascades and the custody side keeps its key.
+  What the daemons' own rosters hold is theirs to change. (2026-12-21) The erase also refuses, before anything else is
+  touched, while a wallet on a real-money network (Base, Solana) holds USDC or its balance cannot be read off the
+  chain, and says to withdraw first (`src/wallet/wallet-erase.ts`). The wallet row is the only way anyone could sign
+  for that money again. Test money (Base Sepolia, Solana Devnet) never holds an erase up. A withdrawal needs the
+  platform's relayer on that chain (`CDP_RELAYER_NAME`, `CDP_SOLANA_RELAYER_NAME`); with it switched off, USDC there
+  holds an erase up until it is spent. The custody account itself is not closed, since Coinbase CDP has no call
+  that deletes one: the wallet, its payments, approvals and approvers cascade, and CDP keeps the key of an empty
+  account. USDC sent to that address after the account is gone cannot be moved by anyone. Before the rows go, the
+  account's open cards are cancelled at their rail, the Link sign-in is revoked, and the Issuing cardholder is set
+  inactive, since Stripe deletes no cardholder (`releaseWalletCards`, best-effort: a rail that does not answer holds
+  nothing up).
 - A deleted account's hosted standing outlives it (`sandbox/hosted/abuse/carried-standing.ts`): the suspension, the
   abuse watch's strike count and the month's free minutes, keyed by HMAC-SHA256 of the Google subject and, beside it,
   of the canonical email (lowercased, a `+tag` dropped, and for Gmail the dots dropped), both under a key derived from
@@ -467,8 +476,8 @@ flowchart LR
   warning. (2026-11-24) It used to warn in production too.
 - The GDPR export (`me.export`, `src/me/data-export.ts`) answers every row about the caller, by account or by address:
   sandboxes with their reports, memberships, invites and organisation seats, the hosted lane with builds, migrations and
-  out-of-memory kills, trash, trial and Repair usage, API token metadata, wallets and payments, push devices and project
-  claims. Credentials (tokens, digests, codes, payloads, secrets) stay out, and every query names its columns.
+  out-of-memory kills, trash, trial and Repair usage, API token metadata, wallets and payments, cards and the card
+  account (never a card's number, the Link tokens or the device code), push devices and project claims. Credentials (tokens, digests, codes, payloads, secrets) stay out, and every query names its columns.
 - Bun runs the TypeScript source; there is no build. The image applies migrations and then refuses to start if the
   database differs from `schema.prisma` ([Dockerfile](Dockerfile)).
 - Before it applies a migration, the boot dumps the database (`src/migration-backup.ts`): when `prisma migrate status`
@@ -502,10 +511,189 @@ flowchart LR
 | `src/compat` | Compatibility reports for the windows-apps catalog: `POST /compat/reports` takes `{ payload, signed }`, the payload signed as the sandbox under `ext:intentic.windows-apps/compat-report` — no session, no connect token; the identity document and signature in the body are the whole credential (60 reports an hour per fingerprint). Rows keep a SHA-256 of the document's key fingerprint and the record fields, never the document. `GET /compat/summary` is public, cached five minutes (`Cache-Control: public, max-age=300`), and counts distinct fingerprints over the last 180 days; rows go after 365 (retention) |
 | `src/push-relay` | Push relay for native installs: APNs for the iPhone app, FCM for the Android editor and Intentic Device apps, never carrying a notification's words to Android |
 | `src/trial` | Free-trial model API, OpenAI-compatible, on the platform's credential. Metered per model call (`TRIAL_DAILY_MESSAGES`, default 12 a day); a turn the daemon opens with a call left may finish on up to `TRIAL_GRACE_STEPS` more (default 25 a day, `POST /trial/turn`) |
-| `src/wallet` | Agent wallet: payments signed by a custody provider under per-member caps |
+| `src/wallet` | Agent wallet ([below](#agent-wallet)): x402 and MPP payments on Base and Solana signed by a custody provider under the owner's whole policy, checked here on every signature; the owner's approvals, pinned passkeys, history, withdrawals and funding over `/rpc` `wallet.*`; each signature's fate read off the chain when the wallet is read; single-purchase cards on Stripe Issuing or the owner's Link wallet ([below](#cards)) |
 | `src/google-connect` | Connect Google: the Google Workspace card's sign-in on the platform's own OAuth client (`GOOGLE_WORKSPACE_CLIENT_ID`, `GOOGLE_WORKSPACE_CLIENT_SECRET`; redirect URI `WEB_ORIGIN/oauth/google.html`). Builds the consent URL, trades the popup's code (PKCE, session required), and trades a sandbox's refresh token for an hour of access (`POST /google-connect/access-token`, connect token). Stores nothing; both unset, it 404s |
 | `src/share` | Shared links ([platform.md](../../docs/architecture/platform.md#shared-links)): the sandbox's routes (`/sandbox/shares…`, connect token), the share origin's page, frame, assets and viewer API (`SHARE_ORIGIN`, a host of its own, routed by Host ahead of everything else in `app.ts`), passes, rate limits, view counts, the opened and report mails, expiry and purges, and the store (a directory or an S3/R2 bucket). The platform holds only ciphertext and never a link's key |
 | `src/e2e` | Suites against real Fly and Stripe, gated by `INTENTIC_E2E`; hermetic ones on Docker's Postgres (the hosted plan, wake signals, shared links), gated by `INTENTIC_E2E_HERMETIC` |
+
+## Agent wallet
+
+A member's USDC wallet on Base, Base Sepolia, Solana or Solana Devnet, one per account and network, whose key a
+custody provider holds (`src/wallet/`). The sandbox asks over its connect token (`/wallet/ensure`, `/wallet/sign`,
+`/wallet/sign-svm`, `/wallet/settle`, `/wallet/payments`, `/wallet/status`); the owner acts over their session (`wallet.setPolicy`, `status`, `history`,
+`pinApprover`, `unpinApprover`, `approve`, `withdraw`, `fund`). The container is not a trust boundary, so the signer
+reads every rule from this database and never from the request (2026-12-21; before, it enforced only the two caps and
+the rest lived in the daemon):
+
+- `wallet-rules.ts`, on every signature: USDC on a known network only, `from` the account's own wallet, the stated
+  amount equal to the authorization's value, a window of at most 600 s, the per-payment ceiling, and a host on
+  `denyHosts` refused. Entries cover their subdomains (`hostCovers`, the daemon's own reading). A payment over
+  `unaskedMaxUsd`, or to a host off a non-empty `allowHosts`, needs an `approvalId`; without a valid one the answer is
+  428 `approval_required: …`.
+- `wallet-svm.ts`, on every Solana signature (`/wallet/sign-svm`, 2026-12-21): the sandbox builds the x402 SVM
+  `exact` transaction and the platform reads it back from its bytes (sandbox-contract
+  `protocol/solana/x402-svm.ts`) before any rule runs. It signs only a v0 or legacy message with two signers, no address lookup tables and exactly four
+  instructions: a compute-unit limit (at most 400,000) and price (at most 5 lamports a unit), one SPL `TransferChecked`
+  of the network's USDC mint at 6 decimals, from this wallet's associated token account under this wallet's authority,
+  to the associated token account of the approved `payTo`, of exactly the stated amount, and a memo of 1 to 256 bytes.
+  The fee payer is another account, and no account sits unused. Anything else is refused with the reason, 403. Then
+  the same rules as a Base signature apply, with the approval's digest over the base58 `payTo` as written. The row is
+  keyed by the SHA-256 of the message (the transaction's id is the fee payer's signature, made after it leaves) and
+  keeps the last block height it can land at, which the platform reads itself (the processed height plus twice a
+  blockhash's 150 blocks), never the sandbox's word. The custody provider's answer is checked to be the same message
+  signed by this wallet before it is handed back.
+- `wallet-approvals.ts`: an approval is keyed by the digest of its subject (sandbox-contract
+  `protocol/wallet/wallet-approval.ts`), made over the session for one of the account's own sandboxes (`"platform"` for a
+  withdrawal), good for ten minutes and one signature. A passkey co-signature is verified under a key the owner pinned
+  beforehand (a pin proves holding the key over the `pin` subject; at most ten per account; `rpId` must be
+  `WEB_ORIGIN`'s host), and `requirePasskey` refuses an approval without one. One co-signature makes one approval: the
+  same card and subject asked again answers the standing approval, and a spent one is refused.
+- `wallet-mint.ts`: the day's cap is read, the approval spent and the payment row written (`signed`, the nonce, the
+  window, how it was approved, which sandbox and conversation asked) in one serializable transaction before the
+  custody provider signs. A refused signature drops the row and gives the approval back. The very same authorization
+  asked again signs under its first row. The cap counts `signed` and `settled` x402 rows of the UTC day; an `expired`
+  one frees what it held, and a withdrawal never counts.
+- MPP (2026-12-21): the daemon also pays MPP challenges (the `usdc` and `solana` charge methods) through these same two
+  routes and rules, and nothing here tells them apart: a payment row of the same kind, under the same approval
+  subject. On Base the authorization's nonce is bound to the challenge (keccak256 of its id, realm and request, as
+  draft-usdc-charge-00 has it) instead of random, and its window ends at the challenge's expiry at the latest. One
+  challenge is therefore signed into one authorization at most: the very same one asked again signs under its first
+  row, and any other under its nonce is refused (409). On Solana the transaction is the x402 one.
+- `wallet-ledger.ts`, `wallet-reconcile.ts`: only the chain moves a row out of `signed`, and no timer asks it. A read
+  that depends on a row asks USDC's `authorizationState` for up to 20 of that wallet's rows first: a signature and the
+  status ask about rows whose window closed five minutes ago (they may still hold the day's cap), the history and
+  `/wallet/payments` about every open row. A used nonce settles the row, and a closed window with the nonce unused
+  expires it. An RPC failure leaves the row `signed`, still counted, for the next read. The daemon's `/wallet/settle`
+  adds the transaction hash and reads that one row at once. Approvals are kept until their account goes: a
+  co-signature's challenge carries no time, so the spent row is what refuses it replayed. A Solana row is read off the
+  chain by its message instead (sandbox-contract `protocol/solana/x402-svm-chain.ts`): a signature the daemon
+  reported is fetched and its message compared; otherwise, once the finalized height passes the row's last height, the wallet's
+  recent signatures are searched for the message. Found and succeeded settles it, with that signature as its
+  transaction; not found, or landed and failed, expires it.
+- `wallet-withdraw.ts`: money leaves only under an approval of the exact `withdraw` subject (network, address,
+  amount). On Base the member's account signs an EIP-3009 transfer to the owner's address, and the platform's relayer
+  account sends it, paying the gas. On Solana (2026-12-21) the address must be a wallet's key: not this wallet, not its
+  USDC account, nor any other address a program derived. The platform builds one transaction on a blockhash of its own
+  RPC (sandbox-contract `protocol/solana/svm-withdraw.ts`): a compute budget, the associated-token program's
+  CreateIdempotent for the address's USDC account, and one `TransferChecked` from the wallet's. It tries it unsigned
+  (`simulateTransaction`), so a relayer short of SOL or a transfer the chain would fail is refused before any approval
+  is spent. Then the member's account signs as the transfer's authority and the Solana relayer as fee payer, both with
+  CDP's `sign/transaction`, and the platform sends it with its RPC's `sendTransaction`. CDP's own Solana send is not
+  used: it signs and sends in one and picks the blockhash itself, so the message it sends might not be the one
+  recorded. The row is keyed by the message's hash, like a Solana payment. A send that fails leaves the row `signed`
+  for the chain to settle or expire. The generic gateway has no relayer and refuses.
+- `wallet-fund.ts`: Base Sepolia and Solana Devnet answer Circle's faucet. Base mainnet answers a Coinbase Onramp
+  session for the address when `WALLET_ONRAMP=true` and the CDP API key is set, and otherwise refuses, naming the
+  address to send USDC to, as Solana mainnet always does.
+
+Configuration. `WALLET_CUSTODY_PROVIDER` picks the custody provider, and the wallet is off (every route 404) until that
+provider's credentials are all set:
+
+- `generic` (the default) is an HTTP gateway at `WALLET_CUSTODY_URL` under `WALLET_CUSTODY_KEY`. It cannot withdraw,
+  and holds no Solana wallets.
+- `cdp` is Coinbase CDP Server Wallet v2 (`wallet-cdp.ts`), under `CDP_API_KEY_ID`, `CDP_API_KEY_SECRET` and
+  `CDP_WALLET_SECRET`. The API key can be Ed25519 (base64) or EC (PEM). Each call carries CDP's Bearer JWT; account
+  creation, signing and sending also carry the Wallet Secret's `X-Wallet-Auth` JWT with the body's hash
+  (`wallet-cdp-auth.ts`). Retried writes carry an `X-Idempotency-Key` derived from the act. A member's account is
+  found or made by the name `w-` plus 34 hex digits of SHA-256 over `<user id>:<network>`: an EVM account on Base, a
+  Solana account (`/v2/solana/accounts`) on Solana, which signs with `sign/transaction` on CDP's cluster name
+  (`solana`, `solana-devnet`). CDP does not validate what it signs there; `wallet-svm.ts` is what does.
+- `CDP_RELAYER_NAME` (default `intentic-relayer`) is the platform's own CDP account that sends withdrawals. It is made
+  on first use, and the operator funds its address with a little ETH on each network. Empty switches withdrawals off.
+- `CDP_SOLANA_RELAYER_NAME` (default `intentic-solana-relayer`) is the same on Solana: a CDP Solana account, made on
+  first use, that pays each Solana withdrawal's fee (two signatures and a priority fee, 16,000 lamports at most). Where
+  the owner's address has no USDC account yet, it also pays that account's rent (2,039,280 lamports, about 0.002 SOL),
+  which the owner then holds. The operator funds its address with SOL on each cluster. Empty switches Solana
+  withdrawals off.
+- `CDP_ACCOUNT_POLICY_ID`, optional, is a CDP account policy attached to every member account, so that CDP itself
+  refuses to sign anything but a USDC transfer. Create it once (`POST /platform/v2/policy-engine/policies`):
+
+  ```json
+  { "scope": "account", "description": "Intentic member wallets, USDC transfers only", "rules": [
+      { "action": "accept", "operation": "signEvmTypedData", "criteria": [{ "type": "evmTypedDataVerifyingContract",
+        "operator": "in", "addresses": ["0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", "0x036CbD53842c5426634e7929541eC2318f3dCF7e"] }] },
+      { "action": "reject", "operation": "signEvmHash" },
+      { "action": "reject", "operation": "signEvmTransaction", "criteria": [{ "type": "ethValue", "ethValue": "0", "operator": ">=" }] },
+      { "action": "reject", "operation": "sendEvmTransaction", "criteria": [{ "type": "ethValue", "ethValue": "0", "operator": ">=" }] },
+      { "action": "reject", "operation": "signEvmMessage", "criteria": [{ "type": "evmMessage", "match": ".*" }] } ] }
+  ```
+
+  CDP rejects any operation a rule targets that no accept rule matches, so typed data for another contract is refused
+  too. The relayer must not carry this policy.
+- `CDP_SOLANA_ACCOUNT_POLICY_ID`, optional, is the same fence for the Solana accounts: a transaction calling only the
+  programs a payment or a withdrawal calls (the associated-token program for a withdrawal's CreateIdempotent), moving
+  only USDC, and no message signing or sending. The criteria are as CDP's OpenAPI spells them; this policy has not been
+  run against CDP itself. The Solana relayer must not carry it.
+
+  ```json
+  { "scope": "account", "description": "Intentic member Solana wallets, USDC transfers only", "rules": [
+      { "action": "accept", "operation": "signSolTransaction", "criteria": [
+        { "type": "programId", "operator": "in", "programIds": ["ComputeBudget111111111111111111111111111111",
+          "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA", "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr",
+          "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL"] },
+        { "type": "mintAddress", "operator": "in", "addresses": ["EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+          "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU"] } ] },
+      { "action": "reject", "operation": "sendSolTransaction", "criteria": [{ "type": "solValue", "solValue": "0", "operator": ">=" }] },
+      { "action": "reject", "operation": "signSolMessage", "criteria": [{ "type": "solMessage", "match": ".*" }] } ] }
+  ```
+
+### Cards
+
+(2026-12-21) For a merchant that takes cards and not x402, the agent gets a card made for one purchase
+(`src/wallet/cards/`: the sandbox's door in `wallet-cards.routes.ts`, the owner's in `wallet-cards.orpc.ts`). A
+platform offers either rail, both or neither:
+
+- **Stripe Issuing**: a single-use virtual card on the operator's own Issuing account, made out to a cardholder the
+  owner sets up once. It spends the operator's Issuing balance. The operator recoups that from its users by its own
+  arrangement; nothing here bills the owner.
+- **Link**: a card from the owner's own Link wallet, through a Link spend request. Link asks the owner again in Link's
+  own app before it releases the card, whatever was approved here. Link agent payments are for US and Canada Link
+  customers only ("Agent payments are available to US and Canadian customers", Stripe's Link agent wallet docs).
+
+The sandbox asks over its connect token (`/wallet/cards`, `/wallet/card/issue`, `/wallet/card/credentials`,
+`/wallet/card/cancel`). The owner acts over their session (`wallet.cards`, `setCardholder`, `linkConnect`, `linkPoll`,
+`linkDisconnect`, `cancelCard`) and approves each purchase with `wallet.approve` and the `card` subject.
+
+- A card is made only under an approval of exactly its rail, merchant host, amount and currency, given for the sandbox
+  that asks. The approval is spent in the same serializable transaction that writes the card's row
+  (`card-lifecycle.ts`), and a rail that refuses gives it back. `requirePasskey` on any of the owner's wallets asks a
+  passkey for cards too. The sandbox names each purchase (`purchaseId`): the same id again answers the same card, so a
+  daemon that lost an answer reads it back with `/wallet/cards` instead of asking for a second card.
+- The card's limit is the amount plus `WALLET_CARDS_BUFFER_PERCENT` (at most 20), for tax or shipping the merchant
+  adds. The card lives `WALLET_CARDS_LIFE_MINUTES` from the request, then a sweep, once a minute, cancels it at its rail.
+- The number and CVC are read from the rail when the sandbox asks, answered only to the sandbox that asked and only
+  while the card is live, and never written down. The Link tokens and the device code in progress are stored encrypted
+  with `SECRETS_KEY`.
+- Issuing (`card-stripe.ts`, `card-webhook.ts`): the card carries a spending limit for its whole life and Stripe's
+  `cancel_after.payment_count = 1`. Stripe asks `POST /wallet/cards/webhook` whether to approve each authorization, and
+  the answer is yes only for the first purchase within the limit, in the card's currency, while the card is live; a
+  card it does not know is declined. A verification hold of a dollar or less passes once. The card is marked used and
+  cancelled at Stripe once its purchase is authorized or captured. Stripe's own words for what reading the number
+  takes: "if you're generating virtual cards for use by your users, you might be considered a Service Provider under
+  PCI-DSS rules". Reading full card numbers from Issuing through the API therefore needs the operator's own PCI-DSS
+  compliance. Stripe's API does not check it, so `WALLET_CARDS_STRIPE_PAN_ATTESTED=true` is the operator saying so,
+  and Issuing stays off without it.
+- Link (`card-link.ts`, `card-link-account.ts`): the owner connects their Link wallet with Link's device sign-in. The
+  editor shows Link's page and code and polls `linkPoll`, which asks Link at most once per interval Link names.
+  Refresh tokens rotate, so a new pair is written compare-and-set on the old one. A spend request carries an
+  `idempotency_key` in its body, the card row's id; Link refuses a repeat with 429 rather than answering the first,
+  so a request whose answer was lost is never sent again. `buffer_amount` is experimental at Link: when Link refuses
+  it, the request goes again without it and the limit is the amount. Link gives the owner 30 minutes to answer there;
+  the card's own life, counted from the request, is shorter by default and ends it first. An approved card whose
+  amount, currency or merchant differs from the request is cancelled and refused.
+- Link's device sign-in endpoints (`/device/code`, `/device/token`, `/device/revoke` on `LINK_LOGIN_URL`) are
+  inferred from the source of link-cli and openbot. Stripe's API reference does not document them; it documents an
+  authorization-code flow with a confidential client instead. They may change without notice.
+
+Configuration. Each rail is off until it is configured, and with neither on every card route answers 404:
+
+- Issuing needs `WALLET_CARDS_STRIPE_KEY`, `WALLET_CARDS_STRIPE_WEBHOOK_SECRET` and
+  `WALLET_CARDS_STRIPE_PAN_ATTESTED=true`. Point a Stripe webhook at `/wallet/cards/webhook` with
+  `issuing_authorization.request`, `issuing_authorization.created`, `issuing_authorization.updated` and
+  `issuing_transaction.created`. Stripe waits two seconds for the answer to a request. `WALLET_CARDS_CURRENCY`
+  (default `usd`) is the Issuing balance's currency, and an Issuing purchase in any other is refused.
+- Link needs `LINK_CLIENT_ID`, the client id Link issued the operator. `LINK_API_URL` and `LINK_LOGIN_URL` default to
+  Link's own hosts.
 
 ## Model browsing
 

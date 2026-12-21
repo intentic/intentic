@@ -1,5 +1,6 @@
 import { isOpenNeed, type Need } from "@intentic/sandbox-contract/schemas/needs";
 import { REQUEST_FIELDS, type RequestField } from "@intentic/sandbox-contract/events/transcript";
+import { formatMoney } from "@intentic/sandbox-contract/protocol/cards/card-purchase";
 import { planParts } from "@intentic/sandbox-contract/text/title";
 import type { IconName } from "@intentic/ui";
 import { type AgentStanding, awaitingUser, onlyOwnerCanAnswer } from "../../agent-status/agentStatus-standing";
@@ -26,6 +27,7 @@ const DOCKED_FIELDS: ReadonlySet<RequestField> = new Set<RequestField>([
     `terminalHelp`,
     `capabilityOffer`,
     `paymentOffer`,
+    `cardOffer`,
     `credentialOffer`,
 ]);
 
@@ -38,6 +40,7 @@ const CARD_ICONS = {
     terminalHelp: `terminal`,
     capabilityOffer: `bolt`,
     paymentOffer: `credit-card`,
+    cardOffer: `credit-card`,
     credentialOffer: `key`,
     pageAsk: `globe`,
 } as const satisfies Record<RequestField, IconName>;
@@ -106,6 +109,12 @@ const paymentLabel = (message: ChatMessage): string => {
     return offer === undefined ? `` : `$${offer.amountUsd} ${offer.assetName}`;
 };
 
+// A card purchase by its amount and the shop it is bound to.
+const cardLabel = (message: ChatMessage): string => {
+    const offer = message.cardOffer?.offer;
+    return offer === undefined ? `` : `${formatMoney(offer.amountMinor, offer.currency)} · ${offer.merchantHost}`;
+};
+
 // The few words a chip says, from the card's own data: what a person would call it at a glance.
 const CARD_LABELS = {
     plan: (message) => planParts(message.plan?.text ?? ``).title ?? ``,
@@ -116,6 +125,7 @@ const CARD_LABELS = {
     terminalHelp: (message) => message.terminalHelp?.message ?? ``,
     capabilityOffer: (message) => message.capabilityOffer?.offer.name ?? ``,
     paymentOffer: paymentLabel,
+    cardOffer: cardLabel,
     credentialOffer: (message) => message.credentialOffer?.offer.subject ?? ``,
 } as const satisfies Record<RequestField, (message: ChatMessage) => string>;
 

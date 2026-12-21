@@ -45,8 +45,20 @@ import {
     SetupCodeSchema,
     SignInOptionsSchema,
     UserSchema,
+    WalletApprovalSchema,
+    WalletApproveSchema,
+    WalletApproverSchema,
+    WalletFundSchema,
+    WalletOwnerStatusSchema,
+    WalletPinApproverSchema,
     WalletPolicySchema,
+    WalletPolicyStoredSchema,
+    WalletWithdrawSchema,
 } from "./schemas.js";
+import { WalletPaymentRowSchema, WalletPaymentsSchema } from "./ingress/wallet-schemas.js";
+import { WalletCardIdBodySchema, WalletCardRowSchema } from "./ingress/wallet-card-schemas.js";
+import { WalletCardholderInputSchema, WalletCardholderSchema, WalletCardsOwnerSchema, WalletLinkStateSchema } from "./wallet-cards.js";
+import { WalletNetworkSchema } from "@intentic/sandbox-contract/schemas/capabilities";
 import {
     AdminActionResultSchema,
     AdminAttentionSchema,
@@ -62,6 +74,7 @@ import {
 } from "./admin.js";
 
 export * from "./schemas.js";
+export * from "./wallet-cards.js";
 export * from "./account-preferences.js";
 export * from "./admin.js";
 export * from "./organisations.js";
@@ -304,7 +317,33 @@ export const hostedPlanContract = {
 
 /* THE WALLET'S OWNER-SIDE HALF: the spending caps the signer enforces (schemas.ts WalletPolicySchema). */
 export const walletContract = {
-    setPolicy: oc.route({ method: "POST", path: "/wallet/policy" }).input(WalletPolicySchema).output(WalletPolicySchema),
+    setPolicy: oc.route({ method: "POST", path: "/wallet/policy" }).input(WalletPolicySchema).output(WalletPolicyStoredSchema),
+    // (2026-12-21) The owner's side of the signer: the wallet as it stands, its payments, its approvers, a yes on one
+    // payment or withdrawal, the withdrawal itself, and where to add money.
+    status: oc.route({ method: "POST", path: "/wallet/status" }).input(z.object({ network: WalletNetworkSchema })).output(WalletOwnerStatusSchema),
+    history: oc
+        .route({ method: "POST", path: "/wallet/history" })
+        .input(z.object({ network: WalletNetworkSchema, limit: z.number().int().min(1).max(500).optional() }))
+        .output(WalletPaymentsSchema),
+    pinApprover: oc.route({ method: "POST", path: "/wallet/approvers/pin" }).input(WalletPinApproverSchema).output(WalletApproverSchema),
+    unpinApprover: oc
+        .route({ method: "POST", path: "/wallet/approvers/unpin" })
+        .input(z.object({ credentialId: z.string().min(1).max(512) }))
+        .output(z.object({ ok: z.literal(true) })),
+    approve: oc.route({ method: "POST", path: "/wallet/approve" }).input(WalletApproveSchema).output(WalletApprovalSchema),
+    withdraw: oc.route({ method: "POST", path: "/wallet/withdraw" }).input(WalletWithdrawSchema).output(WalletPaymentRowSchema),
+    fund: oc.route({ method: "POST", path: "/wallet/fund" }).input(z.object({ network: WalletNetworkSchema })).output(WalletFundSchema),
+    // (2026-12-21) Cards for one purchase each (wallet-cards.ts): the rails and the cards made, the Issuing cardholder, the
+    // Link wallet's device sign-in (start, poll, disconnect), and a live card cancelled by hand.
+    cards: oc
+        .route({ method: "POST", path: "/wallet/cards" })
+        .input(z.object({ limit: z.number().int().min(1).max(200).optional() }))
+        .output(WalletCardsOwnerSchema),
+    setCardholder: oc.route({ method: "POST", path: "/wallet/cards/cardholder" }).input(WalletCardholderInputSchema).output(WalletCardholderSchema),
+    linkConnect: oc.route({ method: "POST", path: "/wallet/cards/link/connect" }).input(z.object({})).output(WalletLinkStateSchema),
+    linkPoll: oc.route({ method: "POST", path: "/wallet/cards/link/poll" }).input(z.object({})).output(WalletLinkStateSchema),
+    linkDisconnect: oc.route({ method: "POST", path: "/wallet/cards/link/disconnect" }).input(z.object({})).output(WalletLinkStateSchema),
+    cancelCard: oc.route({ method: "POST", path: "/wallet/cards/cancel" }).input(WalletCardIdBodySchema).output(WalletCardRowSchema),
 };
 
 /* PROJECT CLAIMS: which of the owner's sandboxes answers for a project, the directory behind account-level report

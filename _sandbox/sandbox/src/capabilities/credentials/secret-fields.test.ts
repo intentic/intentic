@@ -187,6 +187,7 @@ const SAMPLES: Record<CapabilityKind, readonly Capability[]> = {
                 dailyCapUsd: "5.00",
                 allow: "api.example.com",
                 deny: "sketchy.example",
+                requirePasskey: "off",
             },
         },
     ],

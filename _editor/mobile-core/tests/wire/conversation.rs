@@ -26,7 +26,8 @@ fn rows() {
         .iter()
         .filter_map(|(_, row)| row.card().map(|(kind, card)| (kind, card.status.clone())))
         .collect();
-    assert_eq!(cards.len(), 9, "one sample per card kind: {cards:?}");
+    // One sample per card kind, and a payment its endpoint did not confirm (`uncertain`, 2026-12-21).
+    assert_eq!(cards.len(), 10, "{cards:?}");
     assert!(cards.contains(&(CardKind::Permission, CardStatus::Always)));
     let plan = row("a plan").card().unwrap().1;
     assert!(plan.status.is_pending() && plan.text("text").unwrap().starts_with("1."));
@@ -97,7 +98,20 @@ fn acting() {
     );
     samples.checked::<Steer>("SteerSchema");
     let replies = samples.checked::<Reply>("AgentReplySchema");
-    assert_eq!(replies.len(), 13);
+    assert_eq!(replies.len(), 14);
+    // The owner's approval on the platform rides the yes; a yes without one is the same reply as before it.
+    assert!(replies.iter().any(|(_, reply)| matches!(
+        reply,
+        Reply::PaymentOffer { approve: true, approval_id: Some(id), .. } if id == "wap_7Kq2mN"
+    )));
+    assert!(replies.iter().any(|(_, reply)| matches!(
+        reply,
+        Reply::PaymentOffer {
+            approve: false,
+            approval_id: None,
+            ..
+        }
+    )));
     samples.checked::<Accepted>("OkSchema");
     let stops = samples.checked::<StopTurn>("StopTurnSchema");
     assert!(

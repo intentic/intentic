@@ -2750,12 +2750,23 @@
                         "label": "Network",
                         "options": {
                             "eip155_8453": "Base, real USDC",
-                            "eip155_84532": "Base Sepolia, test money"
+                            "eip155_84532": "Base Sepolia, test money",
+                            "solana_5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp": "Solana, real USDC",
+                            "solana_EtWTRABZaYq6iMfeYKouRu166VU2xqa1": "Solana Devnet, test money"
                         }
                     },
                     "perPaymentMaxUsd": {
                         "hint": "A hard ceiling: anything dearer is refused outright.",
                         "label": "Most per payment (USD)"
+                    },
+                    "unaskedMaxUsd": {
+                        "label": "Most without your approval (USD)",
+                        "hint": "A dearer payment waits until you approve it. Empty: the most per payment.",
+                        "placeholder": "Same as most per payment"
+                    },
+                    "requirePasskey": {
+                        "label": "Approve payments with a passkey",
+                        "hint": "Each approval also takes a passkey you added to this wallet."
                     }
                 }
             },
@@ -3557,7 +3568,8 @@
             "laneCredential": "The agent is asking to use this credential.",
             "pickedForYou": "Picked for you",
             "savedForMorning": "Saved for morning",
-            "approvedForYou": "Approved for you"
+            "approvedForYou": "Approved for you",
+            "noCard": "No card"
         },
         "catalog": {
             "askBeforeEachEdit": "Ask before each edit and command.",
@@ -4189,7 +4201,9 @@
             "waitingToSend": "Waiting to send",
             "waitingToSendHint": "Sends when the sandbox answers",
             "sendNow": "Send now",
-            "cancelSend": "Cancel"
+            "cancelSend": "Cancel",
+            "paymentUncertain": "May have gone through: the endpoint never confirmed it.",
+            "walletHistory": "Wallet history"
         },
         "chatModelPicker": {
             "autoArmed": "Your first message picks what this chat runs on; change it anytime.",
@@ -6083,6 +6097,16 @@
                 "nothingRuns": "No coding agent can run on this computer yet. Set one up below.",
                 "setUpMore": "Set up another coding agent"
             }
+        },
+        "cardOffer": {
+            "title": "Pay {amount} by card?",
+            "approve": "Approve {amount}",
+            "issued": "Card •••• {last4} made",
+            "issuedBare": "Card made",
+            "failed": "No card made: {reason}",
+            "failedBare": "No card made: nothing can be charged.",
+            "ownerOnly": "Only this sandbox's owner can approve a card purchase: the account that pays is theirs.",
+            "skip": "Don't buy"
         }
     },
     "common": {
@@ -7257,7 +7281,8 @@
             "pays": "{amount} to {payTo}, on {network}",
             "clipped": "Only the start of a call this long is shown.",
             "ran": "Went through {when}",
-            "woken": "The agent was woken to make it."
+            "woken": "The agent was woken to make it.",
+            "approveCard": "Approve {amount} once"
         }
     },
     "preview": {
@@ -12790,6 +12815,11 @@
                 "allowedLink": "Review",
                 "conversationGo": "Goes ahead without asking, set on this conversation",
                 "conversationAsk": "Asks before going ahead, set on this conversation"
+            },
+            "conversationCap": {
+                "title": "Most one conversation spends a day",
+                "note": "Asked or not, within the wallet's daily cap.",
+                "none": "No limit"
             }
         },
         "retention": {
@@ -17838,6 +17868,156 @@
             "port": "port {port}",
             "couldNotUpdate": "Could not update",
             "notServed": "public/ holds it but does not serve it: {why}"
+        }
+    },
+    "wallet": {
+        "network": {
+            "mainnet": "USDC on Base",
+            "testnet": "Test USDC on Base Sepolia",
+            "solana": "USDC on Solana",
+            "solanaTestnet": "Test USDC on Solana Devnet"
+        },
+        "status": {
+            "spentToday": "Spent today",
+            "spentOf": "{spent} of {cap}",
+            "unasked": "Without your approval",
+            "upTo": "up to {amount}",
+            "passkey": "a passkey above it",
+            "unreadable": "Could not read the wallet."
+        },
+        "fund": {
+            "add": "Add funds",
+            "faucet": "Get test USDC",
+            "openOnramp": "Open the page to add funds",
+            "openFaucet": "Open the test USDC faucet",
+            "failed": "Could not open a way to add funds."
+        },
+        "withdraw": {
+            "open": "Withdraw",
+            "to": "Your address (0x…)",
+            "toSolana": "Your Solana address",
+            "amount": "Amount in dollars",
+            "submit": "Withdraw",
+            "submitAmount": "Withdraw {amount}",
+            "cancel": "Cancel",
+            "badAddress": "An address like 0x followed by 40 hex characters.",
+            "badSolanaAddress": "A Solana address: 32 to 44 base58 characters.",
+            "badAmount": "An amount in dollars, like 5 or 2.50.",
+            "overBalance": "More than the balance, {balance}.",
+            "failed": "Not withdrawn.",
+            "running": "Withdrawing {amount}"
+        },
+        "history": {
+            "title": "Payments",
+            "none": "No payments yet.",
+            "signed": "Signed",
+            "settled": "Settled",
+            "expired": "Expired",
+            "unasked": "Within your limits, unasked",
+            "approved": "You approved it",
+            "passkey": "You approved it with a passkey",
+            "withdrawal": "Withdrawal",
+            "transaction": "Transaction"
+        },
+        "approvers": {
+            "title": "Passkeys that approve",
+            "add": "Add passkey",
+            "label": "Name, like Work laptop",
+            "create": "Make passkey",
+            "unnamed": "Passkey",
+            "added": "Added {date}",
+            "elsewhere": "Made on {host}: approves only there",
+            "remove": "Remove",
+            "none": "None yet.",
+            "notAdded": "Passkey not added.",
+            "notRemoved": "Passkey not removed."
+        },
+        "approve": {
+            "noApprovers": "This wallet asks a passkey for each approval, and none is added yet: add one under the wallet's passkeys.",
+            "cancelled": "The passkey was not used, so nothing was approved.",
+            "refused": "The platform refused: {reason}",
+            "failed": "Could not reach the platform to approve this.",
+            "unknownNetwork": "This payment is on a network the wallet does not use.",
+            "usedUp": "This payment's approval was already used. Press again to approve it anew."
+        },
+        "passkey": {
+            "displayName": "Intentic wallet approver",
+            "noneHere": "None of this wallet's passkeys was made on {host}: add one here, or approve where yours was made.",
+            "noneUsed": "No passkey answered.",
+            "noneMade": "No passkey was made.",
+            "notAnApprover": "That passkey is not one of this wallet's.",
+            "unsupportedKey": "This passkey's kind of key is not one the wallet takes.",
+            "wrongHost": "This browser refused a passkey for this site."
+        },
+        "purchase": {
+            "merchant": "Merchant",
+            "page": "Page",
+            "limit": "Card limit",
+            "limitValue": "{limit}, buffer included",
+            "card": "Card",
+            "railIssuing": "Virtual card for this purchase",
+            "railLink": "From your Link wallet",
+            "linkAsks": "Link asks you again in its app before the card works."
+        },
+        "cards": {
+            "title": "Cards",
+            "issuing": "Stripe Issuing",
+            "issuingFor": "Made out to {name}",
+            "issuingNone": "Not set up",
+            "setUp": "Set up",
+            "ready": "Ready",
+            "notReady": "Not ready",
+            "due": "Stripe still needs:",
+            "link": "Link",
+            "linkWho": "For Link customers in the US and Canada",
+            "linkConnected": "Connected",
+            "linkPending": "Waiting for you in Link",
+            "linkDenied": "Declined in Link",
+            "linkExpired": "The code expired",
+            "linkConnect": "Connect",
+            "linkDisconnect": "Disconnect",
+            "linkOpen": "Enter it on {host}",
+            "linkPollFailed": "Could not check on Link. Trying again.",
+            "linkNotConnected": "Link not connected.",
+            "linkNotDisconnected": "Link not disconnected.",
+            "history": "Card purchases",
+            "none": "No cards yet.",
+            "cancel": "Cancel",
+            "notCancelled": "Card not cancelled.",
+            "approveInLink": "Approve in Link",
+            "unreadable": "Could not read the cards.",
+            "status": {
+                "pending": "Waiting in Link",
+                "live": "Live",
+                "used": "Used",
+                "canceled": "Cancelled",
+                "expired": "Expired",
+                "failed": "Failed"
+            }
+        },
+        "cardholder": {
+            "firstName": "First name",
+            "lastName": "Last name",
+            "email": "Email",
+            "phone": "Phone",
+            "line1": "Street and number",
+            "line2": "Apartment, floor (optional)",
+            "city": "City",
+            "state": "State or region (optional)",
+            "postalCode": "Postal code",
+            "country": "Country",
+            "pickCountry": "Pick one",
+            "acceptTerms": "I accept the card issuer's authorized user terms.",
+            "submit": "Save cardholder",
+            "failed": "Cardholder not saved.",
+            "badName": "First and last name: letters and spaces, 24 characters at most together.",
+            "badEmail": "An email address, like ada{'@'}example.com.",
+            "badPhone": "A phone number with its country code, like +4915123456789.",
+            "phoneNeeded": "Cards outside the US need a phone number for 3D Secure codes.",
+            "badAddress": "Street, city and postal code are needed.",
+            "badCountry": "Pick the country you bill from.",
+            "terms": "Accept the card issuer's terms to set up cards.",
+            "saving": "Saving the cardholder"
         }
     }
 }

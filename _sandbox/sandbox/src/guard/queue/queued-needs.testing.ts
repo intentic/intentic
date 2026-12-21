@@ -42,7 +42,8 @@ export interface QueuedNeedsHarness {
     // Every queued need, newest first.
     readonly all: () => Promise<readonly Need[]>;
     readonly needs: () => Needs;
-    readonly approve: (id: string, by?: Answerer) => Promise<Need>;
+    // `approvalId`: a payment's yes as the editor sends it, with the owner's approval of it on the platform.
+    readonly approve: (id: string, by?: Answerer, approvalId?: string) => Promise<Need>;
     readonly decline: (id: string, note?: string, by?: Answerer) => Promise<Need>;
     // The needs built again over the same file, as a daemon restart builds them.
     readonly restart: () => void;
@@ -165,7 +166,7 @@ export const queuedNeedsHarness = (options: { readonly answered?: QueuedNeedDeps
         },
         all: async () => (await built.store.all()).filter((need) => need.subject.kind === "queued"),
         needs: () => built.needs,
-        approve: (id, by = OWNER_ANSWERS) => built.needs.answer(id, { kind: "approve" }, by),
+        approve: (id, by = OWNER_ANSWERS, approvalId) => built.needs.answer(id, { kind: "approve", ...opt("approvalId", approvalId) }, by),
         decline: (id, note, by = OWNER_ANSWERS) => built.needs.answer(id, { kind: "decline", ...opt("note", note) }, by),
         restart: () => {
             built = build(harness);

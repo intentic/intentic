@@ -36,6 +36,9 @@ export const JOB_HOSTED_PLAN = 15;
 // (2026-11-27) Holds the Discord connections sleeping hosted sandboxes' owners let the platform hold, for as long as the
 // replica runs; two replicas would each hold every bot, so one mention would be heard twice.
 export const JOB_SLEEP_WATCH = 16;
+// (2026-12-21) Expires the wallet's cards past their life and cancels them at their rail; two replicas would cancel one
+// card twice (harmless) and race each other's row updates.
+export const JOB_WALLET_CARDS = 17;
 
 export const runExclusive = async (config: Config, key: number, fn: () => Promise<void>): Promise<void> => {
     const client = new Client({ connectionString: config.database.url });

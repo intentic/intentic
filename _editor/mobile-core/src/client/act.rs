@@ -622,7 +622,9 @@ pub(super) fn path_and_body(
     Ok((endpoint.path_with(&pairs), body))
 }
 
-pub(super) fn reply(answer: CardAnswer) -> Reply {
+/// The daemon's reply for `answer`. `approval` is the owner's approval of a payment on the platform, which only a yes on
+/// a payment carries.
+pub(super) fn reply(answer: CardAnswer, approval: Option<String>) -> Reply {
     match answer {
         CardAnswer::Plan {
             request_id,
@@ -693,6 +695,7 @@ pub(super) fn reply(answer: CardAnswer) -> Reply {
         } => Reply::PaymentOffer {
             request_id,
             approve: accept,
+            approval_id: approval.filter(|_| accept),
         },
         CardAnswer::Offer {
             request_id,
@@ -881,8 +884,30 @@ mod tests {
             cancelled: false,
         };
         assert_eq!(
-            serde_json::to_value(reply(answer)).unwrap(),
+            serde_json::to_value(reply(answer, None)).unwrap(),
             serde_json::json!({"kind": "question", "requestId": "q1", "answers": {"Which?": ["A"]}})
+        );
+    }
+
+    #[test]
+    fn a_payments_yes_carries_the_owners_approval_and_a_skip_never_does() {
+        let offer = |accept| CardAnswer::Offer {
+            request_id: "pay_1".into(),
+            offer: OfferKind::Payment,
+            accept,
+        };
+        assert_eq!(
+            serde_json::to_value(reply(offer(true), Some("wap_1".into()))).unwrap(),
+            serde_json::json!({"kind": "payment_offer", "requestId": "pay_1", "approve": true, "approvalId": "wap_1"})
+        );
+        // A card from a daemon before approvals: the yes it always took.
+        assert_eq!(
+            serde_json::to_value(reply(offer(true), None)).unwrap(),
+            serde_json::json!({"kind": "payment_offer", "requestId": "pay_1", "approve": true})
+        );
+        assert_eq!(
+            serde_json::to_value(reply(offer(false), Some("wap_1".into()))).unwrap(),
+            serde_json::json!({"kind": "payment_offer", "requestId": "pay_1", "approve": false})
         );
     }
 }

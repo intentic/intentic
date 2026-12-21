@@ -29,6 +29,15 @@ const PAYMENT = {
     spentTodayUsd: `0.00`,
     dailyCapUsd: `5.00`,
 };
+const CARD_OFFER = {
+    merchantUrl: `https://shop.example.com/checkout`,
+    merchantHost: `shop.example.com`,
+    rail: `issuing` as const,
+    amount: `23.40`,
+    amountMinor: 2340,
+    currency: `eur`,
+    limit: `24.57`,
+};
 const CREDENTIAL = {
     subject: `DATABASE_URL`,
     kind: `secret` as const,
@@ -75,6 +84,12 @@ const CARDS: readonly { readonly event: AgentEvent; readonly field: RequestField
         event: { kind: `payment_offer`, requestId: `r1`, offer: PAYMENT },
         field: `paymentOffer`,
         answer: { kind: `payment_offer`, approve: true },
+        settled: `approved`,
+    },
+    {
+        event: { kind: `card_offer`, requestId: `r1`, offer: CARD_OFFER },
+        field: `cardOffer`,
+        answer: { kind: `card_offer`, approve: true, approvalId: `appr_1` },
         settled: `approved`,
     },
     {
@@ -282,6 +297,7 @@ describe(`refusalOf`, () => {
         expect(refusalOf({ kind: `question`, cancelled: true })).toBe(`Could not dismiss the question: the turn may have ended.`);
         expect(refusalOf({ kind: `permission`, decision: `once` })).toBe(`Could not record your decision: the turn may have ended.`);
         expect(refusalOf({ kind: `payment_offer`, approve: true })).toBe(`Could not record your decision: the offer may have expired.`);
+        expect(refusalOf({ kind: `card_offer`, approve: false })).toBe(`Could not record your decision: the offer may have expired.`);
         expect(refusalOf({ kind: `credential_offer`, approve: true })).toBe(
             `Could not record your decision: the card may have expired, or it may not be yours to answer.`,
         );

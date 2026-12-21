@@ -430,7 +430,7 @@ describe(`the fold and what the answers add up to`, () => {
         const { form } = formOn(WALLET);
 
         expect(form.mainFields(WALLET).map((shown) => shown.key)).toEqual([`network`, `perPaymentMaxUsd`, `dailyCapUsd`]);
-        expect(form.advancedFields(WALLET).map((shown) => shown.key)).toEqual([`allow`, `deny`]);
+        expect(form.advancedFields(WALLET).map((shown) => shown.key)).toEqual([`unaskedMaxUsd`, `requirePasskey`, `allow`, `deny`]);
         expect(form.formSummary.value).toBe(`At most $1.00 each · $5.00 a day.`);
         expect(form.liveEffects.value).toEqual([
             { kind: `spend`, perPaymentUsd: `1.00`, dailyUsd: `5.00` },

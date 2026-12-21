@@ -34,6 +34,37 @@ export const queuedDelete = (now: number): Need => ({
     updatedAt: now - minutes(4),
 });
 
+// A card purchase the owner's guardrails queued (they queue every payment): the checkout agent wants to buy the shop's own
+// test product on the live site, to see an order go through end to end, with a card made for that purchase alone. The
+// transcript specimen draws it live too (specimen.ts), so its Approve can be watched making the approval and settling.
+const QUEUED_CARD_ID = `need-q7card`;
+export const queuedCard = (now: number): Need => ({
+    id: QUEUED_CARD_ID,
+    conversationId: FEATURED_AGENT_ID,
+    subject: {
+        kind: `queued`,
+        call: {
+            gate: `card`,
+            rail: `issuing`,
+            merchantUrl: `https://shop.acme.dev/checkout?item=test-product-eu`,
+            merchantHost: `shop.acme.dev`,
+            amount: `4.99`,
+            amountMinor: 499,
+            currency: `eur`,
+            limit: `5.24`,
+        },
+        useCase: `payments`,
+        source: `cap`,
+        because: `the owner's guardrails queue every payment`,
+        key: `q-7c2d9e1f`,
+        loggedAt: now - minutes(9),
+    },
+    title: `Pay 4.99 EUR by card at shop.acme.dev?`,
+    status: `open`,
+    createdAt: now - minutes(9),
+    updatedAt: now - minutes(9),
+});
+
 const seed = (now: number): Need[] => [
     {
         id: `need-7k2qa`,
@@ -107,6 +138,7 @@ const seed = (now: number): Need[] => [
         updatedAt: now - minutes(2),
     },
     queuedDelete(now),
+    queuedCard(now),
 ];
 
 let needs: Need[] | undefined;

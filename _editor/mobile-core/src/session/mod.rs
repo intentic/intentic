@@ -13,7 +13,8 @@ use crate::wire::auth::{
 use crate::wire::platform::{
     DESKTOP_REDEEM, HandoffRedeem, IDENTITY, IDENTITY_ASSERTION, ME, MintedProof, PlatformIdentity,
     Redeemed, SANDBOX_LIST, SANDBOX_TRASH, SandboxId, SandboxList, SandboxSummary, TrashList,
-    TrashedSandbox, User, WAKE,
+    TrashedSandbox, User, WAKE, WALLET_APPROVE, WALLET_STATUS, WalletApproval, WalletApprove,
+    WalletNetwork, WalletStatus,
 };
 use crate::wire::session::{CONNECT_TOKEN_HEADER, DaemonSession, SESSION, SessionRefusal};
 use crate::wire::{Endpoint, Method, Millis};
@@ -274,6 +275,31 @@ impl Platform<'_> {
         self.call::<serde_json::Value>(&WAKE, Some(cookie), Some(&body))
             .await?;
         Ok(())
+    }
+
+    /// The owner's wallet on `network`: its ceilings, its lists, and whether an approval needs a passkey.
+    pub async fn wallet_status(
+        &self,
+        cookie: &str,
+        network: &str,
+    ) -> Result<WalletStatus, SessionError> {
+        let body = WalletNetwork {
+            network: network.to_owned(),
+        };
+        let (status, _) = self.call(&WALLET_STATUS, Some(cookie), Some(&body)).await?;
+        Ok(status)
+    }
+
+    /// The owner's yes on one payment, made over their session: what the payment's reply carries to the daemon.
+    pub async fn approve(
+        &self,
+        cookie: &str,
+        approve: &WalletApprove,
+    ) -> Result<WalletApproval, SessionError> {
+        let (approval, _) = self
+            .call(&WALLET_APPROVE, Some(cookie), Some(approve))
+            .await?;
+        Ok(approval)
     }
 
     /// The session `held` for `sandbox`'s daemon, while it is worth keeping: itself while it has more than a week left,

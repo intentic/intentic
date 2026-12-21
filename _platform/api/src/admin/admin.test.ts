@@ -41,6 +41,9 @@ const configWith = (overrides?: Record<string, unknown>): Config =>
         ingress: { url: ``, signingKey: ``, zone: `sbx.test` },
         trial: { keys: `k1`, dailyMessages: 12 },
         wallet: { custodyUrl: ``, custodyKey: `` },
+        // Cards off, so an erasure has no card rail to release anything at (card-lifecycle.ts releaseWalletCards).
+        walletCards: { stripeKey: ``, stripeWebhookSecret: ``, stripePanAttested: false },
+        link: { clientId: `` },
         apns: { keyP8: `` },
         email: { apiKey: ``, from: `` },
         webOrigin: `https://app.test`,

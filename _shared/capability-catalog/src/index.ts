@@ -594,6 +594,8 @@ export const CAPABILITY_CATALOG: readonly CapabilityCatalogEntry[] = [
                 options: [
                     { value: "eip155:8453", label: "Base, real USDC" },
                     { value: "eip155:84532", label: "Base Sepolia, test money" },
+                    { value: "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp", label: "Solana, real USDC" },
+                    { value: "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1", label: "Solana Devnet, test money" },
                 ],
                 hint: "Start on test money: the whole flow works with faucet USDC.",
             },
@@ -608,6 +610,24 @@ export const CAPABILITY_CATALOG: readonly CapabilityCatalogEntry[] = [
                 label: "Most per day (USD)",
                 default: "5.00",
                 hint: "Resets at midnight UTC.",
+            },
+            // (2026-12-21) The platform's own checks, pushed with the caps (the editor's walletPolicy.ts): above this, or
+            // to a host off the list below, the signer waits for the owner's approval made on the platform.
+            {
+                key: "unaskedMaxUsd",
+                label: "Most without your approval (USD)",
+                optional: true,
+                advanced: true,
+                placeholder: "Same as most per payment",
+                hint: "A dearer payment waits until you approve it. Empty: the most per payment.",
+            },
+            {
+                key: "requirePasskey",
+                label: "Approve payments with a passkey",
+                default: "off",
+                boolean: true,
+                advanced: true,
+                hint: "Each approval also takes a passkey you added to this wallet.",
             },
             {
                 key: "allow",

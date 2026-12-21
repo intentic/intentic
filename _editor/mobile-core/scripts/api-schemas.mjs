@@ -48,6 +48,9 @@ const PROCEDURES = [
     "desktop.redeem",
     "push.register",
     "push.unregister",
+    // A payment card's yes: the owner's wallet, and their approval of one payment (2026-12-21).
+    "wallet.status",
+    "wallet.approve",
 ];
 
 // Where the platform mounts Better Auth, read off its own configuration rather than spelled a second time here.

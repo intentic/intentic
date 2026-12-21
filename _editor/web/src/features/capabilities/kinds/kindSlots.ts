@@ -31,6 +31,8 @@ import { type ContributionOf, contributionFor } from "../model/effects";
 import { hostPresets, localModelMemorySummary, matchHostPreset, walletPolicySummary } from "../model/previews";
 import { pushWalletPolicy } from "../model/walletPolicy";
 import EndpointToolCalls from "./EndpointToolCalls.vue";
+import WalletActivity from "../../wallet/WalletActivity.vue";
+import WalletOverview from "../../wallet/WalletOverview.vue";
 
 // A component and what it is drawn with, listeners included (`onPick`, `onNotice`), for a `<component :is v-bind>`:
 // each slot below builds the props its own component declares.
@@ -244,6 +246,10 @@ export const KIND_SLOTS = {
         refuseSave: ({ ownsSandbox }) => (ownsSandbox ? undefined : { tone: `warning`, title: t(`capabilities.capabilitySubmit.walletOwnerOnly`) }),
         // THE WALLET'S CAPS ARE THE PLATFORM'S TO ENFORCE, so its tile is two writes (model/walletPolicy.ts).
         afterSave: { run: pushWalletPolicy, refused: () => t(`capabilities.capabilitySubmit.walletCapsNotSaved`) },
+        // The connected wallet as the platform holds it, for its owner: its balance and today's spend above the limits,
+        // what it paid and who may approve under them (features/wallet).
+        formLead: ({ editing }) => (editing === undefined ? undefined : { is: WalletOverview, props: { editing } }),
+        formTail: ({ editing }) => (editing === undefined ? undefined : { is: WalletActivity, props: { editing } }),
     },
     fleet: {
         // The fleet's Allow, one press that writes the card.

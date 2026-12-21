@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { AgentHarnessSchema, AgentProviderSchema } from "../schemas/agent.js";
 import { CredentialGateKindSchema, CredentialGateScopeSchema, CredentialLaneSchema } from "../schemas/secrets.js";
+import { CardRailSchema } from "../protocol/cards/card-purchase.js";
 
 // Requests a turn raises to ask the person something mid-turn; each pauses the turn until `POST /agent/reply` answers it.
 // Shapes shared by the daemon that raises them, the browser that draws them, and the transcript that records them
@@ -194,8 +195,26 @@ export const PaymentOfferSchema = z.object({
     dailyCapUsd: z.string().describe("What may go out in a day."),
     // The agent's one-line case for paying, the only prose on the request that is the model's.
     why: z.string().optional().describe("The agent's case for paying, and the only words on this request that are the agent's."),
+    // (2026-12-21) The paid endpoint's host as the daemon normalised it: with payTo, network and amountUsd, the subject an
+    // approval on the platform binds to (protocol/wallet/wallet-approval.ts). Absent from a daemon before then.
+    host: z.string().optional().describe("The host being paid, as the wallet's lists and the owner's approval name it."),
 });
 export type PaymentOffer = z.infer<typeof PaymentOfferSchema>;
+
+// (2026-12-21) One card purchase offered (protocol/cards/card-purchase.ts): a card made for this purchase alone, on this rail,
+// for this merchant, for this amount. Every field but `why` is the daemon's own reading of what the agent asked, so the
+// owner approves the merchant and the sum the card will be bound to, never the agent's description of them.
+export const CardOfferSchema = z.object({
+    merchantUrl: z.string().describe("The merchant's page the agent named, shown whole: a lookalike host is how a wrong shop gets paid."),
+    merchantHost: z.string().describe("The host the card is bound to: its number goes to a page on this host and nowhere else."),
+    rail: CardRailSchema,
+    amount: z.string().describe("The amount, in the currency's own decimals."),
+    amountMinor: z.number().int().positive().describe("The same amount in minor units, what the approval binds to."),
+    currency: z.string().describe("ISO 4217, lowercase."),
+    limit: z.string().describe("The most the card may take: the amount plus the platform's buffer for exchange rates and rounding."),
+    why: z.string().optional().describe("The agent's case for buying, and the only words on this request that are the agent's."),
+});
+export type CardOffer = z.infer<typeof CardOfferSchema>;
 
 // One gated credential asked for; every field but `why` is the daemon's own, off the gate policy and the exit that
 // would spend it. `approvers` are shown since the request addresses a named list, not the owner.
@@ -400,6 +419,7 @@ export const pageAskRequest = {
 };
 export const capabilityOfferRequest = { requestId: z.string(), offer: CapabilityOfferSchema };
 export const paymentOfferRequest = { requestId: z.string(), offer: PaymentOfferSchema };
+export const cardOfferRequest = { requestId: z.string(), offer: CardOfferSchema };
 export const credentialOfferRequest = { requestId: z.string(), offer: CredentialOfferSchema };
 
 // How an accepted capability offer ended, shared by the frame that reports it and the record that keeps it, so a
@@ -409,13 +429,34 @@ export const CapabilityOutcomeSchema = z.object({
     id: z.string().optional(),
 });
 export type CapabilityOutcome = z.infer<typeof CapabilityOutcomeSchema>;
+// (2026-12-21) `uncertain`: the signature left and the endpoint did not confirm; the chain decides, and the wallet's
+// history says what it decided. Never "nothing was spent".
 export const PaymentReceiptSchema = z.object({
-    outcome: z.enum(["paid", "failed"]),
+    outcome: z.enum(["paid", "failed", "uncertain"]),
     amountUsd: z.string(),
     transaction: z.string().optional(),
     network: z.string().optional(),
 });
 export type PaymentReceipt = z.infer<typeof PaymentReceiptSchema>;
+// (2026-12-21) How an approved card purchase ended for the card: `issued` (the card exists; its last four digits), or
+// `failed` (no card was made, nothing can be charged). What the merchant charged is the wallet's history to say.
+export const CardReceiptSchema = z.object({
+    outcome: z.enum(["issued", "failed"]),
+    last4: z.string().optional(),
+    reason: z.string().optional(),
+});
+export type CardReceipt = z.infer<typeof CardReceiptSchema>;
+// The wallet's frames in the agent-event union. Raised outside the turn generator; not journalled for restore, since
+// their waiter (the CLI's held connection) dies with the daemon. A skip needs no receipt.
+export const walletEvents = [
+    // A USDC payment awaiting the owner's click, and how an approved one ended: `paid` (endpoint confirmed, `transaction`
+    // is the onchain hash if stated), `failed` (refused or unsettled, nothing left the wallet) or `uncertain`.
+    z.object({ kind: z.literal("payment_offer"), ...paymentOfferRequest }),
+    PaymentReceiptSchema.extend({ kind: z.literal("payment_receipt"), requestId: z.string() }),
+    // (2026-12-21) A card purchase awaiting the owner's yes, and how an approved one ended for the card.
+    z.object({ kind: z.literal("card_offer"), ...cardOfferRequest }),
+    CardReceiptSchema.extend({ kind: z.literal("card_receipt"), requestId: z.string() }),
+] as const;
 // Who released a gated credential, or that someone refused it. `released` carries the approver's verified identity, not
 // what the click claimed.
 export const CredentialReceiptSchema = z.object({
@@ -452,6 +493,10 @@ export const PaymentOfferRequestSchema = z.object({
     kind: z.literal("payment_offer").describe("The agent asks to pay for something."),
     ...paymentOfferRequest,
 });
+export const CardOfferRequestSchema = z.object({
+    kind: z.literal("card_offer").describe("The agent asks to buy something with a card made for that purchase."),
+    ...cardOfferRequest,
+});
 export const CredentialOfferRequestSchema = z.object({
     kind: z.literal("credential_offer").describe("The agent asks a named person to release a credential."),
     ...credentialOfferRequest,
@@ -463,6 +508,7 @@ export const ParkedRequestSchema = z.discriminatedUnion("kind", [
     PageAskRequestSchema,
     CapabilityOfferRequestSchema,
     PaymentOfferRequestSchema,
+    CardOfferRequestSchema,
     CredentialOfferRequestSchema,
 ]);
 // Whether a frame is a card the journal keeps for a restart to put back; a record, so a kind added above fails to compile
@@ -474,6 +520,7 @@ const RESTORABLE = {
     page_ask: true,
     capability_offer: true,
     payment_offer: true,
+    card_offer: true,
     credential_offer: true,
 } as const satisfies Record<ParkedRequest["kind"], true>;
 export const isRestorableRequest = (event: { readonly kind: string }): event is ParkedRequest => Object.hasOwn(RESTORABLE, event.kind);

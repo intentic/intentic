@@ -41,6 +41,15 @@ flowchart LR
   through `sandboxRpc`, with a daemon-minted session that a proof establishes (`sandboxSession.ts`). The platform is not
   in that path. The daemon is reached over its tunnel, or over a certified loopback name when it runs on this machine
   (`client/endpoint/endpoint.ts`).
+- **The wallet is the platform's, so its owner speaks to the platform.** The signing key and the owner's limits
+  live on the platform, not in the sandbox, and the daemon only gates. So the wallet's caps are pushed to the platform
+  from this browser when the card is saved (`features/capabilities/model/walletPolicy.ts`). A payment the owner says
+  yes to (the card's Pay, a queued payment's Approve) is first an approval made on the platform, bound to the digest
+  of exactly what the card showed. Where the wallet asks for one, that approval also carries a passkey co-signature.
+  The approval's id then goes to the daemon with the yes (`features/wallet/walletApproval.ts`). A passkey approval is made
+  once per card, so a second try asks under a fresh item. The wallet card's own form carries the rest: the balance,
+  payments, passkeys and a withdrawal (`features/wallet/`). A passkey works only on the host it was made on (its
+  WebAuthn rpId), which is why each one is listed with that host.
 - **Which sandbox a piece of the editor speaks of.** A window has one active sandbox (`app/storage/activeSandbox.ts`), and
   every door written before the scope reads it by default: `sandboxRpc` aims there, `rpcKey` keys there, `supportsRoute`
   answers for its daemon. `client/sandbox/scope/useSandboxScope.ts` names a sandbox once and hands out the same doors aimed
@@ -273,7 +282,7 @@ flowchart LR
   the policy the safety judge reads while commands ask; per service an answer for its outward actions, the item
   `outward.actions:<service>.*`, over the actions the enabled extensions declare as the daemon serves them,
   `settings.outwardActions`, or an older daemon's fixed list, with a stricter `settings.actionRules` key still said;
-  whether work the owner's own setup starts may run, `settings.admission`; and the payment cap) and Keeping
+  whether work the owner's own setup starts may run, `settings.admission`; the payment cap; and what one conversation may spend a day) and Keeping
   (`features/sandbox/retention/`, at `/sandbox/retention`: every period the sandbox keeps anything for, on one page
   since 2026-12-20, whatever key holds it; Simple is conversations, restore points and finished agents
   (`settings.retention.transcriptDays`, `.restorePointKeepDays`, `agentRetentionDays`, the last Agent ▸ Finishing's

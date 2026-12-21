@@ -42,11 +42,29 @@ import {
     TrialAllowanceSchema,
     TrialTurnAnswerSchema,
     TrialTurnBodySchema,
+} from "./ingress-schemas.js";
+import {
     WalletAddressSchema,
     WalletEnsureBodySchema,
     WalletSignatureSchema,
     WalletSignBodySchema,
-} from "./ingress-schemas.js";
+    WalletSignSvmBodySchema,
+    WalletSvmSignatureSchema,
+    WalletSettleBodySchema,
+    WalletPaymentRowSchema,
+    WalletPaymentsBodySchema,
+    WalletPaymentsSchema,
+    WalletStatusBodySchema,
+    WalletSignerStatusSchema,
+} from "./wallet-schemas.js";
+import {
+    WalletCardIdBodySchema,
+    WalletCardIssueBodySchema,
+    WalletCardIssuedSchema,
+    WalletCardRowSchema,
+    WalletCardsBodySchema,
+    WalletCardsSchema,
+} from "./wallet-card-schemas.js";
 import { RequestWakeAnswerSchema, RequestWakeBodySchema, WakeAlarmAnswerSchema, WakeAlarmBodySchema } from "./wake-schemas.js";
 import { SleepHeardBodySchema, SleepHeardSchema, SleepWatchAnswerSchema, SleepWatchBodySchema } from "./sleep-watch-schemas.js";
 import {
@@ -275,6 +293,51 @@ export const PLATFORM_INGRESS = {
         input: WalletSignBodySchema,
         output: WalletSignatureSchema,
     },
+    // (2026-12-21) One Solana payment's transaction, checked instruction by instruction, then signed.
+    walletSignSvm: {
+        method: "POST",
+        path: "/wallet/sign-svm",
+        auth: "connect",
+        body: "json",
+        answer: "json",
+        input: WalletSignSvmBodySchema,
+        output: WalletSvmSignatureSchema,
+    },
+    // (2026-12-21) What became of a signature, the owner's payments, and the signer's view of the wallet.
+    walletSettle: {
+        method: "POST",
+        path: "/wallet/settle",
+        auth: "connect",
+        body: "json",
+        answer: "json",
+        input: WalletSettleBodySchema,
+        output: WalletPaymentRowSchema,
+    },
+    walletPayments: {
+        method: "POST",
+        path: "/wallet/payments",
+        auth: "connect",
+        body: "json",
+        answer: "json",
+        input: WalletPaymentsBodySchema,
+        output: WalletPaymentsSchema,
+    },
+    walletStatus: {
+        method: "POST",
+        path: "/wallet/status",
+        auth: "connect",
+        body: "json",
+        answer: "json",
+        input: WalletStatusBodySchema,
+        output: WalletSignerStatusSchema,
+    },
+    // (2026-12-21) Cards for one purchase each (wallet-card-schemas.ts): what the rails can do and the cards made, one card
+    // made against the owner's approval, its details once it is live, and a card given up unused. 404 everywhere while the
+    // platform offers no card rail.
+    walletCards: { method: "POST", path: "/wallet/cards", auth: "connect", body: "json", answer: "json", input: WalletCardsBodySchema, output: WalletCardsSchema },
+    walletCardIssue: { method: "POST", path: "/wallet/card/issue", auth: "connect", body: "json", answer: "json", input: WalletCardIssueBodySchema, output: WalletCardIssuedSchema },
+    walletCardCredentials: { method: "POST", path: "/wallet/card/credentials", auth: "connect", body: "json", answer: "json", input: WalletCardIdBodySchema, output: WalletCardIssuedSchema },
+    walletCardCancel: { method: "POST", path: "/wallet/card/cancel", auth: "connect", body: "json", answer: "json", input: WalletCardIdBodySchema, output: WalletCardRowSchema },
 
     // Run-outs shared across sandboxes: a provider account's pool ran out here, and the run-outs the owner's other
     // sandboxes saw on the accounts this one holds, each account named by a hash keyed per owner (`poolSignalKey`)

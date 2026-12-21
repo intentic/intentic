@@ -5,6 +5,7 @@ import { callWords, queuedWake } from "../../guard/queue/queued-words.js";
 import type { NeedKindHandler } from "../need-kinds.js";
 import type { NeedsStore } from "../needs-store.js";
 import { declineNoteOf, type Needs } from "../needs.js";
+import { opt } from "../../opt.js";
 
 /* A CALL THE OWNER'S GUARDRAILS QUEUED (schemas/queued-need.ts, docs/architecture/guardrails.md "How a gate queues"):
    a device command, a secret's send, an outward action or a payment that answered `queue`. The gate raises it itself
@@ -20,8 +21,9 @@ import { declineNoteOf, type Needs } from "../needs.js";
 
 export interface QueuedNeedDeps {
     // What the owner's answer leaves in the gate's own records: the safety log's row for a device command, the wallet
-    // ledger's for a declined payment. `why` is the need's, the agent's case where the call carried one.
-    readonly answered: (subject: QueuedNeed, answer: "allowed" | "declined", why: string | undefined) => Promise<void>;
+    // ledger's for a declined payment. `why` is the need's, the agent's case where the call carried one; `conversationId`
+    // the conversation that asked.
+    readonly answered: (subject: QueuedNeed, answer: "allowed" | "declined", why: string | undefined, conversationId: string) => Promise<void>;
     // The bound owner, the one person who answers a payment; undefined where nobody signs in.
     readonly ownerEmail: () => Promise<string | undefined>;
     readonly logger: Pick<Logger, "warn">;
@@ -29,11 +31,15 @@ export interface QueuedNeedDeps {
 
 const subjectOf = (need: Need): QueuedNeed | undefined => (need.subject.kind === "queued" ? need.subject : undefined);
 
+// The gates whose yes spends the owner's money: only the owner answers them, and their yes carries the approval made on
+// the platform (a wallet payment; a card purchase, 2026-12-21).
+const spends = (gate: QueuedNeed["call"]["gate"] | undefined): boolean => gate === "payment" || gate === "card";
+
 export const queuedNeed = (deps: QueuedNeedDeps): NeedKindHandler => {
     const record = async (need: Need, answer: "allowed" | "declined"): Promise<void> => {
         const subject = subjectOf(need);
         if (subject !== undefined) {
-            await deps.answered(subject, answer, need.why).catch((error: Error) => deps.logger.warn({ err: error, need: need.id }, "needs: a queued call's answer was not recorded"));
+            await deps.answered(subject, answer, need.why, need.conversationId).catch((error: Error) => deps.logger.warn({ err: error, need: need.id }, "needs: a queued call's answer was not recorded"));
         }
     };
     return {
@@ -45,21 +51,27 @@ export const queuedNeed = (deps: QueuedNeedDeps): NeedKindHandler => {
         check: async () => undefined,
         answer: async (need, answer) => {
             const subject = subjectOf(need);
-            if (subject === undefined || answer.kind !== "approve") {
+            // A payment's yes, or a card purchase's (2026-12-21), may come as a release too (NeedAnswerSchema), each
+            // carrying the owner's approval of it on the platform where their editor made one; it is kept on the need for
+            // the spend it releases.
+            const yes = answer.kind === "approve" || (answer.kind === "release" && spends(subject?.call.gate));
+            if (subject === undefined || !yes) {
                 return { refused: "A queued call is answered by allowing it, or declined." };
             }
             await record(need, "allowed");
+            const approvalId = spends(subject.call.gate) && (answer.kind === "approve" || answer.kind === "release") ? answer.approvalId : undefined;
             return {
                 status: "met",
                 result: `Allowed: the agent is woken to make it again exactly as it was queued (${callWords(subject.call).doing}), and it runs once.`,
                 use: [],
+                ...opt("subject", approvalId === undefined ? undefined : { ...subject, approvalId }),
             };
         },
         mayAnswer: async (need, by) => {
             if (by.maintainer !== true) {
                 return "Only the owner, or someone with Full access, signed in, answers a call the guardrails queued.";
             }
-            if (subjectOf(need)?.call.gate !== "payment") {
+            if (!spends(subjectOf(need)?.call.gate)) {
                 return undefined;
             }
             const owner = await deps.ownerEmail();

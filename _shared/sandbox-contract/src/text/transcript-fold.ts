@@ -327,6 +327,8 @@ export class TranscriptFold {
                 return this.park(event.requestId, { capabilityOffer: { requestId: event.requestId, offer: event.offer, status: "pending" } });
             case "payment_offer":
                 return this.park(event.requestId, { paymentOffer: { requestId: event.requestId, offer: event.offer, status: "pending" } });
+            case "card_offer":
+                return this.park(event.requestId, { cardOffer: { requestId: event.requestId, offer: event.offer, status: "pending" } });
             case "credential_offer":
                 return this.park(event.requestId, { credentialOffer: { requestId: event.requestId, offer: event.offer, status: "pending" } });
             case "page":
@@ -357,6 +359,10 @@ export class TranscriptFold {
                         };
                     }
                 });
+            case "card_receipt": {
+                const { kind: _kind, requestId, ...receipt } = event;
+                return this.patchParked(requestId, (row) => row.cardOffer !== undefined && Object.assign(row.cardOffer, { receipt }));
+            }
             case "credential_receipt":
                 return this.patchParked(event.requestId, (row) => {
                     if (row.credentialOffer !== undefined) {

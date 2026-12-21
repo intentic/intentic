@@ -1,8 +1,8 @@
-import type { ApiToken, ApiTokenMinted, ApiTokenScope, WalletPolicy } from "@intentic/api-contract";
+import type { ApiToken, ApiTokenMinted, ApiTokenScope } from "@intentic/api-contract";
 
-// THE ACCOUNT'S KEYS AS LIVE STATE: its API tokens (Settings ▸ Tokens) and the caps its wallet signs under (the wallet
-// capability's card pushes them here). A token's value exists only in the answer that minted it, as on the platform,
-// which keeps a digest; here nothing keeps it at all.
+// THE ACCOUNT'S KEYS AS LIVE STATE: its API tokens (Settings ▸ Tokens); the wallet its sandboxes pay from is
+// world/wallet.ts. A token's value exists only in the answer that minted it, as on the platform, which keeps a digest;
+// here nothing keeps it at all.
 
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
@@ -45,14 +45,3 @@ export const revokeToken = (tokenId: string): void => {
         tokens.splice(index, 1);
     }
 };
-
-// The caps the signer holds the wallet to. The card's own copy is the daemon's capability config, which the editor
-// reads back; the platform's is only ever checked at a signature, which no demo payment reaches, so this is the copy.
-let walletPolicy: WalletPolicy | undefined;
-
-/** wallet.setPolicy: the caps the platform's signer will check every payment against, as written. */
-export const writeWalletPolicy = (policy: WalletPolicy): WalletPolicy => {
-    walletPolicy = { ...policy };
-    return { ...walletPolicy };
-};
-

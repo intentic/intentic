@@ -30,10 +30,12 @@ export interface SecretGiven {
     readonly hosts?: readonly string[] | undefined;
 }
 
-// A need met: the daemon's sentence on how, and what the agent can do with it now and next turn.
+// A need met: the daemon's sentence on how, and what the agent can do with it now and next turn. `subject` is the need's
+// subject as the answer left it, where the answer carried something the subject keeps (a queued payment's approval).
 export interface Met {
     readonly result: string;
     readonly use: readonly string[];
+    readonly subject?: NeedSubject;
 }
 
 // A need whose subject was answered elsewhere: what the conversation is told when it is declined for it.

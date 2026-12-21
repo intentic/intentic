@@ -110,6 +110,17 @@ The native mobile client's Rust core: everything the app does that is not drawin
   optional `sandbox`. A sandbox that is not open is reached with its kept session, or one minted for it, so a core a
   notification started in the background can answer too. An answered ask leaves its board card at once. It stays
   hidden until the roster and the asks read stop naming it, and comes back if the daemon refuses the answer.
+- **A payment's yes carries the owner's approval** ([wallet.rs](src/client/wallet.rs), `tests/wallet.rs`). Above the
+  wallet's "pay without asking" ceiling, or for a host off its allow list, the platform signs a payment only against
+  an approval the owner made there. So a yes on a card that names the paid host first reads the wallet
+  (`wallet.status`, kept for 30 s), then asks the platform to approve exactly that payment (`wallet.approve`, with
+  the platform's sandbox id and the card's request id), and the reply carries the approval's id. If the platform
+  refuses or does not answer, nothing is sent and the card keeps waiting. A wallet that asks for a passkey takes one
+  pinned on the web, and the phone's passkeys are not those. There the phone sends nothing and answers `Failed` with
+  code `WALLET_APPROVE_ON_WEB`, unless the signer would make that payment without asking. A card that names no host
+  comes from an older daemon, and its yes goes as it did before; so does a Skip. The card's terms come from the rows
+  the core read it in: an open conversation, or the head of the run the answer sheet read. A receipt says "Paid" only
+  when the endpoint confirmed the payment. When the outcome is unknown (`uncertain`), the card says nothing either way.
 - **A first message's conversation is on the board at once.** A `Send` with no agent puts a card for it at the top
   of Active (`BoardCard.startedHere`), titled from its first words the way the web titles one
   ([title.rs](src/client/title.rs)). The card goes when the roster lists the agent, or when the send is refused.

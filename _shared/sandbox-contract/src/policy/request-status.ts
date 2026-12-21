@@ -59,7 +59,7 @@ const settledQuestion = (question: TranscriptQuestion, reply: AgentReply | undef
 
 export const settledRequests = (cards: TranscriptRequests, reply: AgentReply | undefined): TranscriptRequests => {
     const out: Cards = {};
-    const { plan, question, permission, browserHelp, terminalHelp, capabilityOffer, paymentOffer, credentialOffer, pageAsk } = cards;
+    const { plan, question, permission, browserHelp, terminalHelp, capabilityOffer, paymentOffer, cardOffer, credentialOffer, pageAsk } = cards;
     if (plan !== undefined) {
         out.plan = settledPlan(plan, reply);
     }
@@ -88,6 +88,10 @@ export const settledRequests = (cards: TranscriptRequests, reply: AgentReply | u
     // A yes settles the decision; whether the money moved is the payment_receipt frame's to say.
     if (paymentOffer !== undefined) {
         out.paymentOffer = { ...paymentOffer, status: reply?.kind !== "payment_offer" ? "cancelled" : reply.approve ? "approved" : "skipped" };
+    }
+    // A yes settles the decision; whether a card was made is the card_receipt frame's to say.
+    if (cardOffer !== undefined) {
+        out.cardOffer = { ...cardOffer, status: reply?.kind !== "card_offer" ? "cancelled" : reply.approve ? "approved" : "skipped" };
     }
     // A yes settles the decision; who decided is the credential_receipt frame's, since only the daemon knows.
     if (credentialOffer !== undefined) {

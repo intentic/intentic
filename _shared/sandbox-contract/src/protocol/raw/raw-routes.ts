@@ -176,6 +176,10 @@ export const RAW_ROUTES = {
     "GET /wallet/status": { agent: true, control: "never" },
     "POST /wallet/fetch": { agent: true, control: "never" },
     "GET /wallet/history": { agent: true, control: "never" },
+    // (2026-12-21) `wallet card`: one card for one purchase the owner approves, its details typed by name, never shown.
+    "POST /wallet/card": { agent: true, panel: false, control: "never" },
+    "GET /wallet/cards": { agent: true, control: "never" },
+    "POST /wallet/card/cancel": { agent: true, panel: false, control: "never" },
     // The `agents` CLI's children: start, follow up, answer (never a consent card), cancel, merge held work, list.
     "POST /children/spawn": { agent: true, control: "never" },
     "GET /children/providers": { agent: true, control: "never" },

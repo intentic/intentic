@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { maskCredentialMaterial } from "@intentic/sandbox-contract/policy/credential-material";
+import { maskCardNumbers } from "@intentic/sandbox-contract/protocol/cards/card-purchase";
 import type { RpcMessage } from "../../agent/tools/turn-mounts.js";
 
 // What the router does to @playwright/mcp's two network tools before their answer reaches the transcript. Upstream
@@ -117,10 +118,12 @@ const URL_IN_TEXT = /(\b(?:https?|wss?):\/\/[^\s<>"'`]+)/i;
 
 // URLs and the text between them take different passes: maskCredentialMaterial's bare-value arm reads up to the next
 // space, so run over a sanitized `access_token=***&page=***` it would swallow every parameter after the first.
+// (2026-12-21) A payment card's number, however a body spaces it, is masked wherever it stands (maskCardNumbers): a
+// checkout posts it to the payment processor, and a card typed by name must not come back in a request's body.
 export const sanitizeText = (text: string): string =>
     text
         .split(URL_IN_TEXT)
-        .map((piece, index) => (index % 2 === 1 ? sanitizeUrl(piece) : maskCredentialMaterial(piece)))
+        .map((piece, index) => (index % 2 === 1 ? sanitizeUrl(piece) : maskCredentialMaterial(maskCardNumbers(piece))))
         .join("");
 
 // A whole form-encoded body (an OAuth token exchange: code, code_verifier, client_secret) is masked like a query.
@@ -158,7 +161,7 @@ const redactNetworkText = (text: string, part: NetworkCall["arguments"]["part"])
                 const [, indent = "", name = "", value = ""] = header;
                 return SAFE_HEADERS.has(name.toLowerCase()) ? `${indent}${name}: ${sanitizeText(value)}` : `${indent}${name}: ${MASK}`;
             }
-            return inResult && bodyPart && FORM_BODY.test(line) ? maskQuery(line) : sanitizeText(line);
+            return inResult && bodyPart && FORM_BODY.test(line) ? maskQuery(maskCardNumbers(line)) : sanitizeText(line);
         })
         .join("\n");
 };

@@ -25,9 +25,10 @@ test("the table has one row per kind, in the enum's order", () => {
 });
 
 // Each pin is the hand-kept list the trait replaced, as it stood on 2026-11-23: a change here is a behaviour change.
+// (2026-12-21) The wallet joined the reachable kinds, so a person's reach can keep their conversations from spending it.
 test("every derived set matches the list it replaced", () => {
     expect(where((t) => t.reachable)).toEqual(
-        sorted(["cli", "mcp", "browser", "identity", "ssh", "device", "phone", "webext", "plugin", "extension", "fleet", "link"]),
+        sorted(["cli", "mcp", "browser", "identity", "ssh", "device", "phone", "webext", "plugin", "extension", "fleet", "link", "wallet"]),
     );
     expect(sorted(REACHABLE_CREDENTIAL_KINDS)).toEqual(where((t) => t.reachable));
     expect(where((t) => t.signedInAccount)).toEqual(sorted(["browser", "identity", "webext"]));

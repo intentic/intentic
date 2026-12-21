@@ -206,7 +206,7 @@ const wslMemoryNeedOf = (whole: NeedsSliceDeps["whole"]) =>
 // a loopback daemon's one person answers).
 const queuedNeedOf = (whole: NeedsSliceDeps["whole"], logger: NeedsSliceDeps["logger"]) =>
     queuedNeed({
-        answered: (subject, answer, why) => queuedAnswered(whole(), subject, answer, why),
+        answered: (subject, answer, why, conversationId) => queuedAnswered(whole(), subject, answer, why, conversationId),
         ownerEmail: async () => (whole().auth === undefined ? undefined : await whole().ownerEmail()),
         logger,
     });

@@ -63,6 +63,11 @@ const AWAITING: Record<ParkKind, { readonly title: string; readonly named: strin
         named: "a payment to approve",
         body: "The agent wants to pay for something and nothing moves until you answer.",
     },
+    card_offer: {
+        title: "A card purchase needs your approval",
+        named: "a card purchase to approve",
+        body: "The agent wants a card for one purchase and none is made until you answer.",
+    },
     page_ask: {
         title: "The agent is waiting on a page",
         named: "a page to answer",

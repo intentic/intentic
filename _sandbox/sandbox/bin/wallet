@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The in-sandbox wallet command — how an agent pays x402-payable endpoints in USDC from the sandbox wallet.
+// The in-sandbox wallet command — how an agent pays endpoints that charge over x402 or MPP in USDC from the sandbox wallet.
 // The ASK is the whole of it: `fetch` parks on the daemon, which makes the request itself, parses the
 // endpoint's own 402 challenge, checks the owner's policy caps, raises an approval card in the owner's chat
 // for anything their guardrail for payments does not let through unasked (wallet/payment-offer.ts), has the PLATFORM sign the
@@ -17,8 +17,12 @@
 // takes to answer (bounded by the daemon's own deadline), and undici's default header timeout would kill the
 // wait at five minutes with the card still up.
 //
+// (2026-12-21) `card` asks for a card for ONE purchase at an ordinary merchant (wallet/cards/card-gate.ts): the owner
+// approves each on a card in their chat, the platform makes the card, and the daemon keeps its number, CVC and expiry
+// as secret names typed with type_secret into the merchant's checkout page alone; this command never prints a value.
+//
 // Auth is the per-boot agent token from /run/intentic/agent.token; auth/grants.ts admits it to exactly the
-// three wallet routes this command drives, never to anything credential-shaped.
+// wallet routes this command drives (route-meta `agent: true`), never to anything credential-shaped.
 
 import { readFileSync } from "node:fs";
 import { request } from "node:http";
@@ -32,9 +36,10 @@ const CONVERSATION = process.env.INTENTIC_TURN_OWNER ?? "";
 // The proof that goes with that name, which this daemon run alone can make: a name sent without it is not believed.
 const PROOF = process.env.INTENTIC_TURN_PROOF ?? "";
 
-const USAGE = `wallet — the sandbox's USDC balance, spendable on x402-payable endpoints under the owner's policy
+const USAGE = `wallet — the sandbox's USDC balance, spendable on endpoints that charge over x402 or MPP under the owner's policy
 
-  wallet status                              address, network, balance, and what today's budget has left
+  wallet status                              address, network, balance, what is paid unasked, and what
+                                             today's budget has left
   wallet fetch <url> [options]               fetch a (possibly paid) endpoint; a 402 challenge is paid
                                              from the wallet after policy and the owner's consent
       --method <verb>                        request method (default GET)
@@ -42,11 +47,17 @@ const USAGE = `wallet — the sandbox's USDC balance, spendable on x402-payable 
       --content-type <type>                  override the body's content type
       --max <usd>                            your own ceiling for this one call, e.g. 0.50
       --why "one line"                       your case for spending — shown verbatim on the card
-  wallet history                             the payment ledger, newest first
+  wallet history                             the payment ledger, newest first, each with its outcome and tx
+  wallet card --merchant <https url> --amount <decimal> --currency <iso 4217> --why "one line" [--rail issuing|link]
+                                             a card for ONE purchase at that merchant, for that amount,
+                                             once the owner approves it; answers secret names to type
+  wallet cards                               card purchases, newest first, with the names of any card live now
+  wallet card cancel <purchase>              give a card up unused
 
 \`fetch\` never pays on its own authority. The daemon makes the request, and on a 402 it checks the price
-against the owner's caps (per payment, per day) and their guardrail for payments: within the cap they set,
-it pays; otherwise an approval card goes up in their chat — price, recipient and today's meter on it, parsed
+against the owner's caps (per payment, per day, per conversation) and their guardrail for payments: within
+the cap they set, and within what the platform's signer pays without the owner's approval, it pays;
+otherwise an approval card goes up in their chat — price, recipient, host and today's meter on it, parsed
 from the endpoint's own challenge. Where the guardrail asks, the command waits for the click; where it
 queues, the command answers at once that nothing was paid, and you are told to run the same fetch again if
 they allow it. A skip spends nothing and answers with a sentence to act on. One click covers one payment;
@@ -54,7 +65,22 @@ ask again to repeat. Hold the command open — an answered card, onchain settlem
 real work all happen inside it.
 
 A paid response prints on stdout; the receipt ("paid $0.10, tx 0x…") prints on stderr. A free endpoint
-passes through untouched — \`wallet fetch\` on a 200 is just a fetch.`;
+passes through untouched — \`wallet fetch\` on a 200 is just a fetch. Once the payment has been signed, an
+endpoint that fails or stops answering leaves it uncertain: it may have gone through, it counts against
+the caps, and \`wallet history\` shows what became of it within minutes.
+
+Of MPP's methods it pays \`usdc\` (USDC on Base or Solana) and \`solana\` (USDC, where the endpoint pays the
+network fee); any other method is refused by name, and nothing is spent.
+
+\`card\` asks the owner, every time, on a card showing the merchant's host, amount, currency, rail and your
+--why; nothing pays a card unasked. Once they approve, the platform makes a card for that one purchase: it
+takes up to the amount plus a small buffer, once, and dies within minutes. Its number, CVC, expiry and name
+are never shown: the command prints their secret names, which type_secret (where "page") types into the
+checkout's fields while the page is on that merchant's host, and nowhere else. After one is typed,
+screenshots and page scripts of that browser are refused until the page loads another document. --rail link
+uses the owner's own Link wallet (Link customers in the US and Canada), which asks them again in Link's app.
+If the platform does not answer, whether a card exists is not known: do not ask again, \`wallet cards\`
+shows what became of it.`;
 
 const die = (message) => {
     process.stderr.write(`${message}\n`);
@@ -125,6 +151,15 @@ const GUARDRAIL_WORDS = {
     never: () => "never: no payment is made",
 };
 
+// A ledger row's outcome as history prints it: the two whose money may still move say so. (A row failed before
+// 2026-12-21 may have been one whose endpoint failed after the signature left, so "failed" claims nothing more.)
+const OUTCOME_WORDS = {
+    pending: "pending (signed, outcome not yet known)",
+    uncertain: "uncertain (may have gone through; settles or expires within minutes)",
+    paid: "paid",
+    failed: "failed",
+};
+
 const status = async () => {
     const { status: code, text } = await call("GET", "/wallet/status");
     if (code !== 200) {
@@ -145,10 +180,30 @@ const status = async () => {
     const g = answer.guardrail;
     if (g !== undefined) {
         process.stdout.write(`Guardrail (payments): ${GUARDRAIL_WORDS[g.rule]?.(g.paymentCapUsd) ?? g.rule}\n`);
+        if (g.paymentConversationCapUsd !== undefined) {
+            process.stdout.write(`Per conversation: at most $${g.paymentConversationCapUsd}/day\n`);
+        }
     }
     if (p.allow) process.stdout.write(`Hosts paid unasked: ${p.allow}\n`);
     if (p.deny) process.stdout.write(`Denied hosts: ${p.deny}\n`);
+    // The platform's signer holds the key and has the last word on what it signs without the owner's approval.
+    const s = answer.signer;
+    if (s !== null && s !== undefined) {
+        process.stdout.write(
+            `Signer (platform): pays up to $${s.unaskedMaxUsd} without the owner's approval · max $${s.perPaymentMaxUsd}/payment · cap $${s.dailyCapUsd}/day · $${s.spentTodayUsd} spent today\n`,
+        );
+        if (s.allowHosts.length > 0) process.stdout.write(`Signer pays unasked only: ${s.allowHosts.join(", ")}\n`);
+        if (s.denyHosts.length > 0) process.stdout.write(`Signer denies: ${s.denyHosts.join(", ")}\n`);
+    } else if (answer.signerNote !== undefined) {
+        process.stdout.write(`Signer (platform): not known now (${answer.signerNote})\n`);
+    }
+    if (answer.unaskedUpToUsd !== undefined) {
+        process.stdout.write(`Paid unasked now: up to $${answer.unaskedUpToUsd}\n`);
+    }
     process.stdout.write(`Today: $${answer.spentTodayUsd} spent or in flight, $${answer.remainingTodayUsd} left (resets midnight UTC)\n`);
+    if (answer.openPayments > 0) {
+        process.stdout.write(`Outcome not yet known: ${answer.openPayments} payment(s), counted as spent until it is (\`wallet history\`)\n`);
+    }
 };
 
 const readStdin = async () => {
@@ -206,7 +261,81 @@ const history = async () => {
     for (const row of payments) {
         const when = new Date(row.at).toISOString();
         const tx = row.transaction !== undefined ? ` tx ${row.transaction}` : "";
-        process.stdout.write(`${when} $${row.amountUsd} ${row.outcome}${row.auto ? " (auto)" : ""} ${row.host}${tx}\n`);
+        const status = OUTCOME_WORDS[row.outcome] ?? row.outcome;
+        process.stdout.write(`${when} $${row.amountUsd} ${status}${row.auto ? " (auto)" : ""} ${row.host}${tx}\n`);
+    }
+};
+
+// The secret names of a live card, one per checkout field.
+const printSecrets = (answer) => {
+    const s = answer.secrets;
+    process.stdout.write(`Type with type_secret (where: "page") on ${answer.merchant} only:\n`);
+    process.stdout.write(`  number        ${s.number}\n  cvc           ${s.cvc}\n  expiry MM/YY  ${s.expiry}\n`);
+    process.stdout.write(`  expiry month  ${s.expiryMonth}\n  expiry year   ${s.expiryYear}\n  name on card  ${s.name}\n`);
+};
+
+const CARD_FLAGS = ["--merchant", "--amount", "--currency", "--rail", "--why"];
+
+const cardCommand = async (args) => {
+    if (args[0] === "cancel") {
+        const [, purchase] = args;
+        if (purchase === undefined) {
+            return die(USAGE);
+        }
+        const { status: code, text } = await call("POST", "/wallet/card/cancel", JSON.stringify({ purchase }));
+        if (code !== 200) {
+            return die(`wallet: ${refusalOf(text)}`);
+        }
+        const row = JSON.parse(text);
+        process.stdout.write(`Purchase ${row.purchase}: ${row.status}${row.reason ? ` (${row.reason})` : ""}\n`);
+        return;
+    }
+    const options = {};
+    for (let i = 0; i < args.length; i += 1) {
+        if (!CARD_FLAGS.includes(args[i])) {
+            return die(`wallet: unknown argument ${args[i]}\n\n${USAGE}`);
+        }
+        options[args[i].slice(2)] = args[i + 1] ?? "";
+        i += 1;
+    }
+    if (options.merchant === undefined || options.amount === undefined || options.currency === undefined) {
+        return die(`wallet: card needs --merchant, --amount and --currency\n\n${USAGE}`);
+    }
+    const { status: code, text } = await call("POST", "/wallet/card", JSON.stringify(options));
+    if (code !== 200 && code !== 202) {
+        return die(`wallet: ${refusalOf(text)}`);
+    }
+    const answer = JSON.parse(text);
+    if (code === 202) {
+        process.stdout.write(`Purchase ${answer.purchase}: ${answer.amount} at ${answer.merchant}, waiting for the owner's yes in Link.\n`);
+        if (answer.approvalUrl) process.stdout.write(`Link asks them at: ${answer.approvalUrl}\n`);
+        process.stdout.write(`${answer.note}\n`);
+        return;
+    }
+    process.stdout.write(`Purchase ${answer.purchase}: a card for ${answer.amount} at ${answer.merchant} (${answer.rail}), up to ${answer.limit}, one purchase\n`);
+    process.stdout.write(`Card: ${answer.brand ?? "card"} …${answer.last4 ?? "????"}, expires ${String(answer.expMonth ?? "").padStart(2, "0")}/${answer.expYear ?? ""}`);
+    process.stdout.write(answer.usableUntil ? `, usable until ${answer.usableUntil}\n` : "\n");
+    printSecrets(answer);
+};
+
+const cards = async () => {
+    const { status: code, text } = await call("GET", "/wallet/cards");
+    if (code !== 200) {
+        return die(`wallet: ${refusalOf(text)}`);
+    }
+    const { cards: rows } = JSON.parse(text);
+    if (!Array.isArray(rows) || rows.length === 0) {
+        process.stdout.write("No card purchases yet.\n");
+        return;
+    }
+    for (const row of rows) {
+        const last4 = row.last4 ? ` …${row.last4}` : "";
+        const until = row.usableUntil ? ` until ${row.usableUntil}` : "";
+        const reason = row.reason ? ` (${row.reason})` : "";
+        process.stdout.write(`${row.at} ${row.purchase} ${row.amount} ${row.merchant} ${row.rail} ${row.status}${last4}${until}${reason}\n`);
+        if (row.secrets) {
+            printSecrets(row);
+        }
     }
 };
 
@@ -220,6 +349,12 @@ const main = async () => {
     }
     if (command === "history") {
         return history();
+    }
+    if (command === "card") {
+        return cardCommand(rest);
+    }
+    if (command === "cards") {
+        return cards();
     }
     return die(USAGE);
 };

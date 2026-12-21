@@ -3,6 +3,7 @@ import { loadChunk } from "@intentic/ui/chunk";
 import { type Component, defineAsyncComponent } from "vue";
 import ChatBrowserHelpCard from "./ChatBrowserHelpCard.vue";
 import ChatCapabilityCard from "./ChatCapabilityCard.vue";
+import ChatCardOfferCard from "./ChatCardOfferCard.vue";
 import ChatCredentialCard from "./ChatCredentialCard.vue";
 import ChatPaymentCard from "./ChatPaymentCard.vue";
 import ChatPermissionCard from "./ChatPermissionCard.vue";
@@ -23,6 +24,7 @@ export const CARDS = {
     terminalHelp: ChatTerminalHelpCard,
     capabilityOffer: ChatCapabilityCard,
     paymentOffer: ChatPaymentCard,
+    cardOffer: ChatCardOfferCard,
     credentialOffer: ChatCredentialCard,
     pageAsk: defineAsyncComponent(() => loadChunk(() => import(`../pages/ChatPageAskCard.vue`))),
 } as const satisfies Record<RequestField, Component>;

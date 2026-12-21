@@ -9,7 +9,7 @@
 
 use super::{Client, board_key, link};
 use crate::bridge::{
-    AskCard, BoardAsk, BoardCard, BoardLane, CardAnswer, CardRowKind, Outcome, Ring,
+    AskCard, BoardAsk, BoardCard, BoardLane, CardAnswer, CardRowKind, OfferKind, Outcome, Ring,
 };
 use crate::net::sse::Frame;
 use crate::net::{Auth, HttpError, refusal_names};
@@ -551,6 +551,7 @@ impl Client {
                 page.messages
             }
         };
+        self.saw_payments(sandbox, &rows);
         Ok(rows
             .iter()
             .enumerate()
@@ -704,7 +705,8 @@ impl Client {
     }
 
     /// Answers a card in `sandbox` (the open one when absent). The card's ask leaves its board card at once and comes
-    /// back if the daemon refuses the answer.
+    /// back if the daemon refuses the answer. A yes on a payment takes the owner's approval from the platform first
+    /// (wallet.rs); when that does not come, nothing is sent and the card waits as it was.
     pub(super) async fn answer(
         &self,
         answer: CardAnswer,
@@ -712,9 +714,21 @@ impl Client {
     ) -> Result<Outcome, SessionError> {
         let sandbox = self.sandbox_or_open(sandbox).await?;
         let request = answer.request_id().to_owned();
+        let approval = match &answer {
+            CardAnswer::Offer {
+                offer: OfferKind::Payment,
+                accept: true,
+                ..
+            } => match self.payment_yes(&sandbox, &request).await? {
+                super::wallet::Yes::Plain => None,
+                super::wallet::Yes::Approved(id) => Some(id),
+                super::wallet::Yes::OnTheWeb => return Ok(super::wallet::on_the_web()),
+            },
+            _ => None,
+        };
         let agent = self.answering(&sandbox, &request);
         let sent: Result<Accepted, SessionError> = self
-            .post_in(&sandbox, REPLY.path, &super::act::reply(answer))
+            .post_in(&sandbox, REPLY.path, &super::act::reply(answer, approval))
             .await;
         let agents: Vec<AgentSummary> = self
             .stored(|store| store.get_json(&board_key(&sandbox)))

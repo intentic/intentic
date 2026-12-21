@@ -442,6 +442,10 @@ export const startBootSchedulers = ({ role, services, logger, shutdown }: BootPh
         startComputers(services, shutdown);
         startAcrossSandboxes(services, shutdown);
     }
+    // Payments a restart left open (signed, their outcome unknown) are reconciled a minute in, and while any stays open;
+    services.walletReconcile.kick();
+    // card purchases too, their end read from the platform and a live card's details fetched again (card-reconcile.ts).
+    services.cardReconcile.kick();
 
     // Stop clears timers only; the watch journal survives for the next boot to restore. What a turn left running is
     // judged and handed to a watch by the turn's own close (agent/run/placement/turn-close.ts), which needs this bound. A

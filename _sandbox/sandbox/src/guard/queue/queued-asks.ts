@@ -61,7 +61,10 @@ export interface QueueDeps {
 export type QueuedStanding = "any" | "mark" | "none";
 
 // How a queued call came to run: a standing yes, or the owner's yes on its need, spent now.
-export type QueuedYes = { readonly by: "standing" } | { readonly by: "owner"; readonly answeredBy: string | undefined };
+// A payment's yes carries the owner's approval of it on the platform, where their editor made one.
+export type QueuedYes =
+    | { readonly by: "standing" }
+    | { readonly by: "owner"; readonly answeredBy: string | undefined; readonly approvalId?: string | undefined };
 
 // The need a call raises the first time, in the gate's words: what its card shows.
 export interface QueuedRaise {
@@ -153,6 +156,8 @@ const shownOf = (call: ShownCall): ShownCall => {
                 method: clip(call.method, 16),
                 url: clip(call.url, 4000),
             };
+        case "card":
+            return { ...call, merchantUrl: clip(call.merchantUrl, 4000), merchantHost: clip(call.merchantHost, 253), amount: clip(call.amount, 40), limit: clip(call.limit, 40) };
     }
 };
 
@@ -163,7 +168,7 @@ const carried = (drafted: QueuedRaise["subject"], key: string): QueuedNeed => {
     const clipped =
         call.gate === "device-command"
             ? long(call.program) || (call.cwd !== undefined && call.cwd.length > QUEUED_WHERE_MAX)
-            : call.gate === "payment"
+            : call.gate === "payment" || call.gate === "card"
               ? false
               : long(call.text);
     return QueuedNeedSchema.parse({
@@ -208,7 +213,7 @@ export const createQueuedAsks = (deps: QueueDeps): QueuedAsks => {
             return undefined;
         }
         deps.log({ conversationId: call.conversationId, need: need.id, gate: call.gate, queued: true }, "need: a queued call ran on the owner's yes, which is spent");
-        return { answer: await call.go({ by: "owner", answeredBy: need.answeredBy }) };
+        return { answer: await call.go({ by: "owner", answeredBy: need.answeredBy, ...opt("approvalId", need.subject.approvalId) }) };
     };
     const lockOf = (call: QueuedCall<unknown>, key: string): string => `${call.conversationId}\u0000${key}`;
     return {

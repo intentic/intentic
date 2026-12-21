@@ -23,6 +23,7 @@ const CARD_KINDS: ReadonlySet<AgentEvent["kind"]> = new Set([
     "terminal_help",
     "capability_offer",
     "payment_offer",
+    "card_offer",
     "credential_offer",
 ]);
 

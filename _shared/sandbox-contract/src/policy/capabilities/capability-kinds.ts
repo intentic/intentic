@@ -61,7 +61,8 @@ export const CAPABILITY_KIND_TRAITS = {
     agent: { ...off, group: "services", turnStartMount: true, provider: "agent", tile: "card" },
     endpoint: { ...off, group: "models", provider: "endpoint", tile: "catalog" },
     localmodel: { ...off, group: "models", provider: "endpoint", tile: "catalog" },
-    wallet: { ...off, group: "services", tile: "catalog" },
+    // (2026-12-21) Reachable: a person's reach may keep their conversations from spending it (secrets/credential-reach.ts).
+    wallet: { ...off, group: "services", reachable: true, tile: "catalog" },
     fleet: { ...off, group: "sandboxes", reachable: true, tile: "catalog" },
     link: { ...off, group: "sandboxes", reachable: true, mintsServer: true, tile: "catalog" },
 } as const satisfies Record<CapabilityKind, KindTraits>;

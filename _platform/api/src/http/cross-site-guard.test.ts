@@ -83,6 +83,7 @@ describe(`what the guard leaves to its own check`, () => {
         // A route with a parameter in its path, matched as one segment.
         expect(await (await send(`/sandbox/hosted-build-report/b1`, hostile)).json()).toEqual({ error: `missing build secret` });
         expect(await (await send(`/hosted-plan/webhook`, hostile)).json()).toEqual({ error: `the hosted plan is not enabled on this platform` });
+        expect(await (await send(`/wallet/cards/webhook`, hostile)).json()).toEqual({ error: `Issuing cards are not offered on this platform` });
     });
 
     it(`names Better Auth's routes, the machine routes by method and path, and nothing under /rpc`, () => {

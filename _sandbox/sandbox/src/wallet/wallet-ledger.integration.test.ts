@@ -47,3 +47,31 @@ test("a ledger that cannot be read refuses the read and every write, and is left
     await expect(ledger.record(payment, "refused")).rejects.toThrow("wallet-ledger.json could not be read by this build");
     expect(await readFile(path, "utf8")).toBe(garbled);
 });
+
+test("a row opened with its authorization keeps what reconciling needs, and the cap keeps today's and open rows", async () => {
+    let now = Date.UTC(2026, 11, 20, 12);
+    const ledger = fileWalletLedger(ledgerPath(), () => now, 5);
+    const open = await ledger.open({ ...payment, conversationId: "conv-1" }, { from: "0x857b06519E91e3A54538791bDbb0E22373e36b66", nonce: `0x${"1".repeat(64)}`, validBefore: "1800000060" });
+    await ledger.settle(open, "uncertain");
+    for (let index = 0; index < 6; index += 1) {
+        await ledger.record(payment, "refused");
+    }
+    // All of one day: nothing of today goes, so the ledger holds more than its cap until the day ends.
+    expect(await ledger.all()).toHaveLength(7);
+    now += 24 * 60 * 60_000;
+    await ledger.record(payment, "declined");
+    const rows = await ledger.all();
+    // 8 rows written under a cap of 5: the open one from yesterday stays, and the oldest closed ones of yesterday went.
+    expect(rows).toHaveLength(5);
+    expect(rows[0]).toMatchObject({
+        id: open,
+        outcome: "uncertain",
+        conversationId: "conv-1",
+        from: "0x857b06519E91e3A54538791bDbb0E22373e36b66",
+        nonce: `0x${"1".repeat(64)}`,
+        validBefore: "1800000060",
+    });
+    expect(rows.at(-1)).toMatchObject({ outcome: "declined" });
+    await ledger.settle(open, "paid", { transaction: `0x${"2".repeat(64)}` });
+    expect((await ledger.all())[0]).toMatchObject({ outcome: "paid", transaction: `0x${"2".repeat(64)}` });
+});

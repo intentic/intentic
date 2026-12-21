@@ -2,8 +2,11 @@ import { GrantedTierSchema, MemberTierSchema } from "@intentic/sandbox-contract/
 import { PushNotificationSchema } from "@intentic/sandbox-contract/schemas/push";
 import { ManageRightSchema } from "@intentic/sandbox-contract/schemas/members";
 import { WalletNetworkSchema } from "@intentic/sandbox-contract/schemas/capabilities";
+import { PasskeyCosignSchema } from "@intentic/sandbox-contract/protocol/s2s/passkey-cosign";
+import { WalletApprovalSubjectSchema } from "@intentic/sandbox-contract/protocol/wallet/wallet-approval";
 import { z } from "zod";
 import { BootReportSchema, HostReportSchema, SetupReportSchema } from "./ingress/ingress-schemas.js";
+import { WalletSignerStatusSchema } from "./ingress/wallet-schemas.js";
 import { HOSTED_OVERLAY_MAX_BYTES } from "./ingress/hosted-self-schemas.js";
 
 // Where the oRPC handler is mounted; the client link uses the same base so request URLs line up.
@@ -383,12 +386,69 @@ export const TrashedSandboxSchema = z.object({
 export type TrashedSandbox = z.infer<typeof TrashedSandboxSchema>;
 
 /* THE OWNER'S SPENDING CAPS on the platform's wallet signer (api wallet/), written over a SESSION and nowhere else. */
+const WalletUsdSchema = z.string().regex(/^\d+(\.\d{1,6})?$/);
+const WalletHostListSchema = z.array(z.string().min(1).max(253)).max(200);
 export const WalletPolicySchema = z.object({
     network: WalletNetworkSchema,
-    perPaymentMaxUsd: z.string().regex(/^\d+(\.\d{1,6})?$/),
-    dailyCapUsd: z.string().regex(/^\d+(\.\d{1,6})?$/),
+    perPaymentMaxUsd: WalletUsdSchema,
+    dailyCapUsd: WalletUsdSchema,
+    // (2026-12-21) What the signer enforces itself rather than trusting the sandbox to: the largest payment it signs with
+    // no approval of the owner's (default the per-payment ceiling, which keeps a wallet set up before this as it was),
+    // the hosts it pays unasked (empty: any) and the hosts it never pays, and whether an approval must carry a passkey.
+    // Absent fields leave the stored value as it is.
+    unaskedMaxUsd: WalletUsdSchema.optional(),
+    allowHosts: WalletHostListSchema.optional(),
+    denyHosts: WalletHostListSchema.optional(),
+    requirePasskey: z.boolean().optional(),
 });
 export type WalletPolicy = z.infer<typeof WalletPolicySchema>;
+export const WalletPolicyStoredSchema = WalletPolicySchema.required();
+export type WalletPolicyStored = z.infer<typeof WalletPolicyStoredSchema>;
+
+// A passkey the owner pinned as an approver of their wallet: its public key as registered, so the platform can check a
+// co-signature (sandbox-contract s2s/passkey-cosign.ts) without asking any sandbox. Pinning proves possession with a
+// co-signature over the `pin` subject (sandbox-contract protocol/wallet/wallet-approval.ts).
+export const WalletApproverSchema = z.object({
+    credentialId: z.string().min(1).max(512),
+    publicKey: PasskeyCosignSchema.shape.publicKey,
+    rpId: z.string().min(1).max(253),
+    label: z.string().max(200).optional(),
+    createdAt: z.string(),
+});
+export type WalletApprover = z.infer<typeof WalletApproverSchema>;
+export const WalletPinApproverSchema = WalletApproverSchema.omit({ createdAt: true }).extend({ cosign: PasskeyCosignSchema });
+
+// The owner's yes on one subject (a payment a sandbox's card or need showed, or a withdrawal), made here over their
+// session and, where the wallet asks for one, a passkey co-signature whose digest is the subject's. `sandboxId` and `item`
+// say where the yes was given (the card's request id, the need's id; "platform" and the form's own id for a withdrawal);
+// they are the co-signature's `sandbox` and `item`. An approval is good for ten minutes and for one signature.
+export const WalletApproveSchema = z.object({
+    sandboxId: z.string().min(1).max(200),
+    item: z.string().min(1).max(200),
+    subject: WalletApprovalSubjectSchema,
+    cosign: PasskeyCosignSchema.optional(),
+});
+export const WalletApprovalSchema = z.object({
+    approvalId: z.string(),
+    expiresAt: z.string(),
+    method: z.enum(["session", "passkey"]),
+});
+export type WalletApproval = z.infer<typeof WalletApprovalSchema>;
+
+// The owner's view of one wallet: the signer's (ingress WalletSignerStatusSchema) and the approvers pinned to it.
+export const WalletOwnerStatusSchema = WalletSignerStatusSchema.extend({ approvers: z.array(WalletApproverSchema) });
+export type WalletOwnerStatus = z.infer<typeof WalletOwnerStatusSchema>;
+
+// Money leaving the wallet for an address of the owner's, released by an approval of the `withdraw` subject.
+export const WalletWithdrawSchema = z.object({
+    network: WalletNetworkSchema,
+    to: z.string().min(1).max(200),
+    amountUsd: WalletUsdSchema,
+    approvalId: z.string().min(1).max(64),
+});
+
+// Where the owner adds money: an on-ramp page for this wallet's address (mainnet), or a test-money faucet (testnets).
+export const WalletFundSchema = z.object({ url: z.string().url(), kind: z.enum(["onramp", "faucet"]) });
 
 // The sandbox's public base URL as the OWNER asserts it (sandbox.attach) instead of the daemon announcing it,
 // the "I already run my sandbox behind a domain that works" path, where nothing ever phones home. https only:

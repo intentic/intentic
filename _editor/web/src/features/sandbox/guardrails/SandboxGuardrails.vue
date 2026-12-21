@@ -10,6 +10,7 @@ import GuardrailActions from "./GuardrailActions.vue";
 import GuardrailAdmission from "./GuardrailAdmission.vue";
 import GuardrailGroup from "./GuardrailGroup.vue";
 import GuardrailPaymentCap from "./GuardrailPaymentCap.vue";
+import GuardrailPaymentConversationCap from "./GuardrailPaymentConversationCap.vue";
 import GuardrailPosture from "./GuardrailPosture.vue";
 import GuardrailsSandbox from "./GuardrailsSandbox.vue";
 import GuardrailRow from "../../../parts/sandbox/GuardrailRow.vue";
@@ -63,6 +64,7 @@ const { advanced, level } = detail;
                 <RowGroup data-setting="guardrails-money" :label="groupTitle(`money`)">
                     <GuardrailRow use-case="payments" />
                     <GuardrailPaymentCap />
+                    <GuardrailPaymentConversationCap />
                 </RowGroup>
                 <AgentSafetyPolicy />
             </template>

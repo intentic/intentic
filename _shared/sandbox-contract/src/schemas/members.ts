@@ -74,10 +74,11 @@ export type CredentialReach = z.infer<typeof CredentialReachSchema>;
 
 // The capability kinds a reach can hold back, because each one reaches a turn only through something the daemon hands
 // it per turn (a mount, a variable, a signature, a gateway request). The rest are the sandbox's own machinery with no
-// value to withhold (Docker, a VPN once dialled, a mounted share, a local model, the wallet's owner-approved cards), so a
-// reach neither lists nor removes them: a switch for one would be a line on a screen.
+// value to withhold (Docker, a VPN once dialled, a mounted share, a local model), so a reach neither lists nor removes
+// them: a switch for one would be a line on a screen.
 // The owner's account (`fleet`) and another of their sandboxes (`link`) are among them: a person may be kept from
-// making sandboxes on it, or from handing one work.
+// making sandboxes on it, or from handing one work. (2026-12-21) So is the wallet: a conversation outside it has
+// `wallet fetch` refused and no wallet skill, whatever the owner's guardrail for payments says.
 export const REACHABLE_CREDENTIAL_KINDS: readonly CapabilityKind[] = kindsWhere((traits) => traits.reachable);
 
 // WHICH AI ACCOUNTS A PERSON'S CONVERSATIONS MAY RUN ON: the model accounts that pay for a turn (a Claude or Codex

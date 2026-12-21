@@ -21,6 +21,8 @@ import {
     browserHelpRequest,
     capabilityOfferRequest,
     CapabilityOutcomeSchema,
+    cardOfferRequest,
+    CardReceiptSchema,
     credentialOfferRequest,
     CredentialReceiptSchema,
     pageAskRequest,
@@ -105,6 +107,12 @@ export const TranscriptPaymentOfferSchema = z.object({
     receipt: PaymentReceiptSchema.optional().describe("How the approved payment ended (the payment_receipt frame)."),
 });
 export type TranscriptPaymentOffer = z.infer<typeof TranscriptPaymentOfferSchema>;
+export const TranscriptCardOfferSchema = z.object({
+    ...cardOfferRequest,
+    status: OfferStatusSchema.describe("Where the decision stands."),
+    receipt: CardReceiptSchema.optional().describe("Whether the approved purchase's card was made (the card_receipt frame)."),
+});
+export type TranscriptCardOffer = z.infer<typeof TranscriptCardOfferSchema>;
 export const TranscriptCredentialOfferSchema = z.object({
     ...credentialOfferRequest,
     status: OfferStatusSchema.describe("Where the decision stands."),
@@ -381,6 +389,7 @@ export const TranscriptRowSchema = z.object({
     terminalHelp: TranscriptTerminalHelpSchema.optional().describe("The terminal hand-over this row asked for, and how it ended."),
     capabilityOffer: TranscriptCapabilityOfferSchema.optional().describe("The capability setup this row asked for, the decision, and the outcome."),
     paymentOffer: TranscriptPaymentOfferSchema.optional().describe("The payment this row asked for, the decision, and the receipt."),
+    cardOffer: TranscriptCardOfferSchema.optional().describe("The card purchase this row asked for, the decision, and whether its card was made."),
     watchWake: TranscriptWatchWakeSchema.optional().describe("The condition watch that woke this conversation, and the prompt it was woken with."),
     // A need is not a parked card: it holds no turn open, outlives the one that raised it, and its live state is the
     // needs store's, keyed by `need.id`. What rides here is the need as it was raised, for a reader with no store.
@@ -415,6 +424,7 @@ export const REQUEST_FIELDS = [
     "terminalHelp",
     "capabilityOffer",
     "paymentOffer",
+    "cardOffer",
     "credentialOffer",
     "pageAsk",
 ] as const;

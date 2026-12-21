@@ -67,3 +67,14 @@ test("a block that is not text, and an error answer, pass as they came", () => {
     const failed = { jsonrpc: "2.0" as const, id: 3, error: { code: -32603, message: "browser exited" } };
     expect(redactNetworkAnswer(details, failed)).toBe(failed);
 });
+
+test("a payment card's number is masked in a request body however the form spaced it, and nothing else that is long", () => {
+    if (requestBody === undefined) {
+        throw new Error("a request-body call reads as a network call");
+    }
+    const json = textOf(requestBody, '### Result\n{"card":{"number":"4242 4242 4242 4242","exp":"03/29"},"order":1797864511482}');
+    expect(json).not.toContain("4242 4242 4242 4242");
+    expect(json).toContain("1797864511482");
+    const form = textOf(requestBody, "### Result\ncard[number]=4000056655665556&card[cvc]=314");
+    expect(form).not.toContain("4000056655665556");
+});

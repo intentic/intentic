@@ -1,5 +1,6 @@
 import type {
     CapabilityOfferRequestSchema,
+    CardOfferRequestSchema,
     CredentialOfferRequestSchema,
     PageAskRequestSchema,
     ParkedRequest,
@@ -19,8 +20,9 @@ import type { MayAnswer, ParkedCard, ParkedCards, RequestOptions } from "../../.
 type PageAsk = z.infer<typeof PageAskRequestSchema>;
 type CapabilityOffer = z.infer<typeof CapabilityOfferRequestSchema>;
 type PaymentOffer = z.infer<typeof PaymentOfferRequestSchema>;
+type CardOffer = z.infer<typeof CardOfferRequestSchema>;
 type CredentialOffer = z.infer<typeof CredentialOfferRequestSchema>;
-export type RestoredOffer = PageAsk | CapabilityOffer | PaymentOffer | CredentialOffer;
+export type RestoredOffer = PageAsk | CapabilityOffer | PaymentOffer | CardOffer | CredentialOffer;
 // One card of each kind, as the registry hands it back.
 type RestoredCard = { readonly [K in ParkedRequest["kind"]]: ParkedCard<K> }[ParkedRequest["kind"]];
 
@@ -73,6 +75,8 @@ export const restoreParkedCard = (cards: Pick<ParkedCards, "restore">, request: 
             return cards.restore(request.requestId, "capability_offer", { kind: "capability_offer", requestId: "", connect: false }, conversationId, answering);
         case "payment_offer":
             return cards.restore(request.requestId, "payment_offer", { kind: "payment_offer", requestId: "", approve: false }, conversationId, answering);
+        case "card_offer":
+            return cards.restore(request.requestId, "card_offer", { kind: "card_offer", requestId: "", approve: false }, conversationId, answering);
         case "credential_offer":
             return cards.restore(request.requestId, "credential_offer", { kind: "credential_offer", requestId: "", approve: false }, conversationId, answering);
     }
@@ -96,6 +100,15 @@ const paymentWords = (request: PaymentOffer, reply: Extract<AgentReply, { kind: 
         : `The owner declined paying ${what}: nothing was paid.`;
 };
 
+// (2026-12-21) A card purchase's yes made no card once the daemon restarted under it: the approval it carried may still
+// stand on the platform for its ten minutes, and asking again is what spends it (wallet/card-offer.ts).
+const cardWords = (request: CardOffer, reply: Extract<AgentReply, { kind: "card_offer" }>): string => {
+    const what = `${request.offer.amount} ${request.offer.currency.toUpperCase()} at ${request.offer.merchantHost}`;
+    return reply.approve
+        ? `The owner approved a card for ${what}, but the sandbox restarted before the card was made, so none exists. Run the same \`wallet card\` command again: it asks once more, and that answer is the one that makes the card.`
+        : `The owner declined a card for ${what}: no card was made.`;
+};
+
 const credentialWords = (request: CredentialOffer, reply: Extract<AgentReply, { kind: "credential_offer" }>, caller: Caller | undefined): string => {
     const who = caller?.email ?? "The approver";
     const { subject } = request.offer;
@@ -114,6 +127,9 @@ export const offerAnswerWords = (request: RestoredOffer, reply: AgentReply, call
     }
     if (request.kind === "payment_offer" && reply.kind === "payment_offer") {
         return paymentWords(request, reply);
+    }
+    if (request.kind === "card_offer" && reply.kind === "card_offer") {
+        return cardWords(request, reply);
     }
     if (request.kind === "credential_offer" && reply.kind === "credential_offer") {
         return credentialWords(request, reply, caller);

@@ -9,6 +9,9 @@ import type { StripeGateway } from "./sandbox/hosted/plan/hosted-plan-stripe.js"
 import { accountHoursOf, usageMonth } from "./sandbox/hosted/hosted-usage.js";
 import { lockOrganisation, rulesOf } from "./org/org-policy.js";
 import { purgeGoneShares } from "./share/share-lifecycle.js";
+import { type ChainReader, chainReader } from "./wallet/wallet-chain.js";
+import { releaseWalletCards } from "./wallet/cards/card-lifecycle.js";
+import { walletHoldings } from "./wallet/wallet-erase.js";
 
 /* Before deleting the user row, atomically queue all owned hosted resources and Stripe erasure, move standing to the Google-subject hash,
  * delete sandbox/trash rows so in-flight provisions clean themselves up, and drop every row keyed by the address rather than the
@@ -54,6 +57,27 @@ class LastOrganisationAdmin extends ErasureRefused {
         this.name = `LastOrganisationAdmin`;
     }
 }
+
+// Refused too (2026-12-21): a wallet of the account's still holds USDC on a real-money network, or its balance could not
+// be read. The wallet row is the only way anyone could sign for that money again (wallet/wallet-erase.ts).
+class WalletHoldsMoney extends ErasureRefused {
+    constructor(message: string) {
+        super(message);
+        this.name = `WalletHoldsMoney`;
+    }
+}
+
+const assertWalletsEmpty = async (prisma: PrismaClient, chain: ChainReader, logger: Logger, userId: string): Promise<void> => {
+    const holdings = await walletHoldings(prisma, chain, userId);
+    if (!holdings.ok) {
+        logger.warn({ err: holdings.error, userId, network: holdings.network }, `account erase: the wallet's balance could not be read`);
+        throw new WalletHoldsMoney(`the balance of this account's wallet on ${holdings.network} could not be read; try again, and withdraw what it holds before deleting the account`);
+    }
+    if (holdings.held.length > 0) {
+        const held = holdings.held.map((wallet) => `$${wallet.usd} of USDC in ${wallet.address} (${wallet.network})`).join(` and `);
+        throw new WalletHoldsMoney(`this account's wallet holds ${held}; withdraw it to an address of your own first (Wallet, Withdraw), since nobody can move it once the account is gone`);
+    }
+};
 
 // The account's sandboxes an organisation holds, or none. The erase reads it inside its transaction, after it has taken
 // every owned sandbox's row lock: a bind takes the same lock (org.routes.ts), so one that committed first is seen here
@@ -153,10 +177,13 @@ export const eraseAccount = async (
     config: Config,
     logger: Logger,
     userId: string,
-    // Injectable so tests drive Stripe without it, as in the plan routes.
-    opts: { readonly gateway?: StripeGateway; readonly now?: Date } = {},
+    // Injectable so tests drive Stripe and the wallet's chain without them, as in the plan routes; `cardFetch` carries the
+    // card rails' calls (Stripe Issuing, Link).
+    opts: { readonly gateway?: StripeGateway; readonly now?: Date; readonly chain?: ChainReader; readonly cardFetch?: typeof fetch } = {},
 ): Promise<AccountErasure> => {
     const now = opts.now ?? new Date();
+    // Before the transaction, which a chain read must not hold open; nothing of the account is touched yet.
+    await assertWalletsEmpty(prisma, opts.chain ?? chainReader(), logger, userId);
     const { apps, stripe, carried } = await prisma.$transaction(async (tx) => {
         // Memberships and invites are stored under the address as typed in lowercase (invite.routes.ts, org.routes.ts).
         const email = (await tx.user.findUnique({ where: { id: userId }, select: { email: true } }))?.email.toLowerCase();
@@ -193,6 +220,9 @@ export const eraseAccount = async (
     // The account's shared links went with its sandboxes; their ciphertext goes from the store now (share-lifecycle.ts).
     purgeGoneShares(prisma, config, logger);
     const erased = stripe === undefined ? undefined : await eraseStripeCustomer(prisma, config, logger, stripe, opts.gateway);
+    // (2026-12-21) Open cards cancelled at their rails, the Link grant revoked, the Issuing cardholder switched off, each
+    // best-effort, while the rows still exist; they cascade with the account (wallet/card-lifecycle.ts).
+    await releaseWalletCards({ config, prisma, logger, fetch: opts.cardFetch ?? fetch, now }, userId);
     const outcome: AccountErasure = { apps, destroyed, stripe: erased === undefined ? `none` : erased ? `erased` : `queued`, carried };
     logger.info({ userId, ...outcome }, `account erase: hosted apps, Stripe customer and standing handled before the account goes`);
     return outcome;

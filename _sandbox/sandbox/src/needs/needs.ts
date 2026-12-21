@@ -305,6 +305,7 @@ export const createNeeds = (deps: NeedsDeps): Needs => {
                 status,
                 outcome,
                 updatedAt: now(),
+                ...opt("subject", status === "met" ? met?.subject : undefined),
                 ...(by?.email === undefined ? {} : { answeredBy: by.email }),
                 ...(by?.agent === true ? { byAgent: true, told: "call" as const } : {}),
                 // The guardrails answer inside the raising call, which hears the outcome as its answer.

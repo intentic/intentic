@@ -277,6 +277,76 @@ describe(`an account that owns an organisation's sandbox`, () => {
     });
 });
 
+/* (2026-12-21) A WALLET HOLDING MONEY HOLDS THE ERASE UP: nobody could sign for that USDC once the wallet row cascades
+ * (wallet/wallet-erase.ts). */
+describe(`an account whose wallet holds USDC`, () => {
+    const MAINNET = { userId: `u1`, network: `eip155:8453`, address: `0x857b06519E91e3A54538791bDbb0E22373e36b66` };
+    const chainHolding = (atomic: bigint, down = false) => ({
+        authorizationUsed: async () => false,
+        svmPayment: async () => ({ state: `open` as const }),
+        svmLandingHeight: async () => 0n,
+        svmBlockhash: async () => ({ blockhash: ``, lastValidBlockHeight: 0n }),
+        svmSimulate: async () => undefined,
+        svmSend: async () => ``,
+        balance: jest.fn(async () => {
+            if (down) {
+                throw new Error(`the chain's RPC answered 503`);
+            }
+            return atomic;
+        }),
+    });
+
+    it(`is refused before anything is touched, saying to withdraw first`, async () => {
+        const store = seededStore();
+        store.rows.wallets.push(MAINNET);
+        const fly = flyWith();
+        await expect(eraseAccount(store.prisma, config, logger, `u1`, { gateway: stripeWith().gateway, now: NOW, chain: chainHolding(4_200_000n) })).rejects.toThrow(
+            `this account's wallet holds $4.20 of USDC in ${MAINNET.address} (eip155:8453); withdraw it`,
+        );
+        expect(store.rows.sandboxes.map((sandbox) => sandbox.id)).toEqual([`s1`, `s2`]);
+        expect([...fly.apps].toSorted()).toEqual(Object.values(APPS).toSorted());
+        expect(store.rows.erasures).toEqual([]);
+    });
+
+    it(`is refused while the balance cannot be read, since that is the one thing that matters here`, async () => {
+        const store = seededStore();
+        store.rows.wallets.push(MAINNET);
+        flyWith();
+        await expect(eraseAccount(store.prisma, config, logger, `u1`, { gateway: stripeWith().gateway, now: NOW, chain: chainHolding(0n, true) })).rejects.toThrow(
+            `could not be read`,
+        );
+        expect(store.rows.sandboxes).toHaveLength(2);
+    });
+
+    it(`goes ahead with an empty wallet, and never asks the chain about test money`, async () => {
+        const store = seededStore();
+        store.rows.wallets.push(MAINNET, { ...MAINNET, network: `eip155:84532` });
+        flyWith();
+        const chain = chainHolding(0n);
+        await eraseAccount(store.prisma, config, logger, `u1`, { gateway: stripeWith().gateway, now: NOW, chain });
+        expect(chain.balance).toHaveBeenCalledTimes(1);
+        expect(chain.balance).toHaveBeenCalledWith(`eip155:8453`, MAINNET.address);
+        expect(store.rows.sandboxes.map((sandbox) => sandbox.id)).toEqual([`s2`]);
+    });
+
+    it(`is refused on an operator's deletion too, reading USDC's balanceOf on Base`, async () => {
+        const store = seededStore();
+        store.rows.wallets.push(MAINNET);
+        const calls: string[] = [];
+        flyWith(false, async (input, init) => {
+            calls.push(`${String(input)} ${String(init?.body)}`);
+            // balanceOf(owner) answered with 1.5 USDC, as Base's RPC would.
+            return Response.json({ jsonrpc: `2.0`, id: 1, result: `0x${(1_500_000).toString(16).padStart(64, `0`)}` });
+        });
+        const result = await deleteUserAccount(store.prisma, config, logger, `u1`, stripeWith().gateway);
+        expect(result).toMatchObject({ ok: false, message: expect.stringContaining(`holds $1.50 of USDC`) });
+        expect(calls).toHaveLength(1);
+        expect(calls[0]).toContain(`https://mainnet.base.org`);
+        expect(calls[0]).toContain(`0x70a08231`);
+        expect(store.rows.users.map((user) => user.id)).toEqual([`u1`, `u2`]);
+    });
+});
+
 describe(`what the account's address holds`, () => {
     // The erased address sits in three organisations, holds a grant to somebody else's sandbox, and has one beside it.
     const seated = () => {

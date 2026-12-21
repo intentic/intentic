@@ -25,6 +25,7 @@ import { startSetupFailureMail } from "./sandbox/setup-failure-email.js";
 import { startWakeSignals } from "./sandbox/local-wake/wake-signals.js";
 import { bootIdentityOf, watchPlatformIdentity } from "./sandbox/recovery.js";
 import { startRetention } from "./retention.js";
+import { startWalletCardSweep } from "./wallet/cards/card-lifecycle.js";
 import { shareOriginRefusal } from "./share/share-rules.js";
 import { shareStoreRefusal } from "./share/share-store.js";
 import { emailSignInEnabled } from "./sign-in.js";
@@ -141,6 +142,8 @@ startEdgeGrantWatch(config, logger);
 startEdgeCertificate(prisma, config, logger);
 // Mails the owner once when a setup run on their own computer failed and nobody was watching (setup-failure-email.ts).
 startSetupFailureMail(prisma, config, logger);
+// Expires the wallet's cards past their life and cancels them at their rail, off unless a card rail is configured (card-lifecycle.ts).
+startWalletCardSweep(prisma, config, logger);
 // Tells a machine's held wakes ask that its sandbox was asked for, whichever replica either landed on (wake-signals.ts).
 const wakeSignals = startWakeSignals({ config, prisma, logger });
 const { app } = createApp(config, prisma, logger, wakeSignals);

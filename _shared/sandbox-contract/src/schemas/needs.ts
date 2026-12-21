@@ -387,9 +387,11 @@ export const NeedAnswerSchema = z.discriminatedUnion("kind", [
     z.object({ kind: z.literal("apply") }),
     // 2026-11-18: was `{ scope }`, a yes that lifted what the role withheld; now the role the conversation switches to.
     z.object({ kind: z.literal("grant"), role: entryId.describe("Which of the need's roles the conversation switches to.") }),
-    z.object({ kind: z.literal("release") }),
+    // (2026-12-21) `approvalId`: a queued payment's yes carries the owner's approval of it on the platform, as the
+    // payment card's does (plan-limits.ts `payment_offer`).
+    z.object({ kind: z.literal("release"), approvalId: z.string().min(1).max(64).optional() }),
     // (2026-11-27) `remedy`: a host-power card's answer to a Windows Update restart (POWER_REMEDY); absent is the pause.
-    z.object({ kind: z.literal("approve"), remedy: z.enum(["update-pause", "before-sign-in"]).optional() }),
+    z.object({ kind: z.literal("approve"), remedy: z.enum(["update-pause", "before-sign-in"]).optional(), approvalId: z.string().min(1).max(64).optional() }),
 ]);
 export type NeedAnswer = z.infer<typeof NeedAnswerSchema>;
 

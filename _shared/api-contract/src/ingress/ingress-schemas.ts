@@ -416,38 +416,10 @@ export const TrialAllowanceSchema = TrialStatusSchema.omit({ available: true });
 export const TrialTurnBodySchema = z.object({ state: z.enum(["open", "close"]) });
 export const TrialTurnAnswerSchema = z.object({ grace: z.boolean() });
 
-/* The x402 wallet's signer. */
-
-// Dollars to no more places than USDC's six decimals, so no amount a caller states is cut on its way to atomic units.
-const UsdSchema = z.string().regex(/^\d+(\.\d{1,6})?$/);
-const HEX_ADDRESS = /^0x[0-9a-fA-F]{40}$/;
-
 // Connect Google: the card's refresh token, traded for an hour of access token with the platform's own client secret,
 // which never leaves the platform. Nothing is stored; a refusal carries Google's own error code (`invalid_grant`).
 export const GoogleAccessTokenBodySchema = z.object({ refreshToken: z.string().min(1).max(2048) });
 export const GoogleAccessTokenSchema = z.object({ accessToken: z.string(), expiresIn: z.number() });
-export const WalletEnsureBodySchema = z.object({ network: z.string() });
-export const WalletAddressSchema = z.object({ address: z.string() });
-// One EIP-3009 transferWithAuthorization to sign: the EIP-712 domain off the challenge, so the platform signs what the
-// facilitator will check, and the amount and host for the platform's own ledger row.
-export const WalletSignBodySchema = z.object({
-    network: z.string(),
-    asset: z.string(),
-    domainName: z.string().min(1),
-    domainVersion: z.string().min(1),
-    amountUsd: UsdSchema,
-    host: z.string().min(1),
-    authorization: z.object({
-        from: z.string().regex(HEX_ADDRESS),
-        to: z.string().regex(HEX_ADDRESS),
-        value: z.string().regex(/^\d+$/),
-        validAfter: z.string().regex(/^\d+$/),
-        validBefore: z.string().regex(/^\d+$/),
-        nonce: z.string().regex(/^0x[0-9a-fA-F]{64}$/),
-    }),
-});
-export type WalletSignBody = z.input<typeof WalletSignBodySchema>;
-export const WalletSignatureSchema = z.object({ signature: z.string() });
 
 /* The provisioning door, under an account's API token. */
 

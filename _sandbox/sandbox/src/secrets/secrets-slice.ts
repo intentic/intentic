@@ -41,6 +41,7 @@ import {
 } from "./guards/host-guards.js";
 import { type SecretRegistry, secretRegistryOf } from "./secret-registry.js";
 import { fileSandboxSecrets, notifyingSandboxSecrets, type SandboxSecrets, sandboxSecretsDocument } from "./sandbox-secrets.js";
+import { type CardSecrets, createCardSecrets } from "./cards/card-secrets.js";
 import { fileSecretUses, secretUsesDocument, type SecretUsesStore } from "./secret-uses.js";
 import { fileSecretMarks, type SecretMarks, secretMarksDocument } from "./marks/secret-marks.js";
 import { fileStackGrants, stackGrantsDocument, type StackGrantsStore } from "./stack-grants/stack-grants.js";
@@ -68,6 +69,9 @@ export interface SecretsSlice {
     readonly toolCeiling: ConversationCeilingOf;
     // Secrets a person keeps: pasted into a need's card, or added on the Secrets view.
     readonly sandboxSecrets: SandboxSecrets;
+    // (2026-12-21) A live purchase card's details, in memory only, listed in the registry beside the sandbox's own and
+    // released only to the merchant's page (cards/card-secrets.ts).
+    readonly cardSecrets: CardSecrets;
     // (2026-11-25) Which of them each managed stack may receive, by the owner's grant (stack-grants/stack-grants.ts), and the keyed
     // marks that tell a value changed without saying it (marks/secret-marks.ts): what a managed deploy reads
     // (hosts/stacks/managed-deploy.ts), both in the auth root.
@@ -278,7 +282,12 @@ export const createSecretsSlice = ({
     const accountReach = createConversationAccountReach(chainDeps);
     const toolCeiling = createConversationCeiling(chainDeps);
     const keyrings = createKeyringParts({ authRoot, hub: deviceHub, publicUrl, logger });
-    const secretRegistry = secretRegistryOf(secretVault, sandboxSecrets, {
+    const cardSecrets = createCardSecrets();
+    // The sandbox's own secrets and the live cards' details as one store to the registry; a card's names never collide
+    // with a person's in practice (CARD_<12 hex>_<field>), and where one did the card's would win, since it is the one
+    // the agent was just told to type.
+    const sandboxAndCards = { all: async () => ({ ...(await sandboxSecrets.all()), ...cardSecrets.values() }) };
+    const secretRegistry = secretRegistryOf(secretVault, sandboxAndCards, {
         // A connections hub entry is the hub's to read (hub/), never a value an agent spends by name.
         copies: async () => withoutHubEntries(await keyrings.keyringCopies.all()),
         released: () => keyrings.releasedDeviceValues.all(),
@@ -304,6 +313,7 @@ export const createSecretsSlice = ({
         programGuardFor: (name) => secretProgramGuards.guardFor(name),
         programGuardGate: createProgramGuardGate({ ownerEmail, ...cards, hold }),
         sandboxSecrets,
+        cardSecrets,
         stackGrants: fileStackGrants(join(authRoot, stackGrantsDocument.path)),
         secretMarks: fileSecretMarks(join(authRoot, secretMarksDocument.path)),
         secretNotes: fileSecretNotes(join(authRoot, secretNotesDocument.path)),

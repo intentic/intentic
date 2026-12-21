@@ -98,6 +98,24 @@ describe(`how an ask is named and drawn`, () => {
             },
             { id: 3, role: `assistant`, text: ``, plan: { requestId: `p1`, text: `# Ship the importer\n\nSteps.`, status: `pending` } },
             { id: 4, role: `notice`, text: ``, need: SECRET },
+            {
+                id: 5,
+                role: `assistant`,
+                text: ``,
+                cardOffer: {
+                    requestId: `c1`,
+                    offer: {
+                        merchantUrl: `https://shop.example.com/checkout`,
+                        merchantHost: `shop.example.com`,
+                        rail: `link`,
+                        amount: `23.40`,
+                        amountMinor: 2340,
+                        currency: `eur`,
+                        limit: `24.57`,
+                    },
+                    status: `pending`,
+                },
+            },
         ];
         const asks = pendingAsksOf(rows, NOBODY);
         expect(asks.map((ask) => [ask.label, ask.icon, dockedBody(ask)])).toEqual([
@@ -107,6 +125,8 @@ describe(`how an ask is named and drawn`, () => {
             // A plan is read in the transcript; the dock carries its answers.
             [`Ship the importer`, `list-check`, false],
             [`NPM_TOKEN`, `key`, true],
+            // A card purchase by what it approves and the shop it is bound to.
+            [`23.40 EUR · shop.example.com`, `credit-card`, true],
         ]);
     });
 

@@ -21,5 +21,8 @@ export const queuedText = (call: QueuedCall): { readonly text: string; readonly 
             return { text: call.text, shell: true };
         case `payment`:
             return { text: `${call.method} ${call.url}`, shell: false };
+        // The merchant's page the card would be bound to, whole: its host is what the card may be spent on.
+        case `card`:
+            return { text: call.merchantUrl, shell: false };
     }
 };

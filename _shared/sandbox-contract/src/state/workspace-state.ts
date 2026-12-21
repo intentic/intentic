@@ -69,6 +69,7 @@ const STATE_FILES = [
         why: "Rendered through the wallet CLI and the capability card's live status probe, not from a browser query key.",
         portability: "carry",
     },
+    { path: ".intentic/records/wallet-cards.json", invalidates: [], why: "Card purchases (2026-12-21), never a card's number, CVC or expiry; read by the wallet CLI.", portability: "carry" },
 
     // Named roles: which connected accounts each speaks for, what a session wearing it may do, where it works
     // (RoleSchema). Invalidates `capabilities` too since a role's account list is read together with the

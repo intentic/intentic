@@ -2,6 +2,7 @@ import { join } from "node:path";
 import { CAPABILITY_KIND_TRAITS, isKindOf, type PeerKind } from "@intentic/sandbox-contract/policy/capabilities/capability-kinds";
 import type { McpSdkServerConfigWithInstance, McpServerConfig } from "@anthropic-ai/claude-agent-sdk";
 import { type AgentTurn, profileOf } from "@intentic/sandbox-contract/schemas/agent";
+import { isCardSecretName } from "@intentic/sandbox-contract/protocol/cards/card-purchase";
 import type { Capability } from "@intentic/sandbox-contract/schemas/capabilities";
 import type { CredentialGateKind } from "@intentic/sandbox-contract/schemas/secrets";
 import { ownWorktree, type TurnPlacement } from "../../../conversations/worktrees/isolation.js";
@@ -25,7 +26,7 @@ import { dispatchedResultDoor } from "../../../runners/held-turns/dispatched-chi
 import { ownLaneOf, parentLaneOf } from "../../subagents/child-spec.js";
 import { fanoutTools } from "../../subagents/workflows/script-run-tools.js";
 import { parentSubagentsWrap } from "../../subagents/waiting/parent-forward.js";
-import type { SecretAccess, SecretLane } from "../../../secrets/secret-access.js";
+import type { SecretAccess, SecretLane, SecretTarget } from "../../../secrets/secret-access.js";
 import { watchServer } from "../../verification/watch-server.js";
 import { toolLoadingOf } from "../../../engines/tool-loading.js";
 import type { WatchPlacement } from "../../verification/watchers.js";
@@ -73,7 +74,9 @@ export type HarnessServersDeps = Pick<
     | "workspace"
     // Filled only on a runner (runners/runners-slice.ts), whose children tools go to its parent.
     | "runnerParent"
->;
+> &
+    // A live purchase card's details (secrets/cards/card-secrets.ts); absent where nothing holds one.
+    Partial<Pick<Services, "cardSecrets">>;
 
 // Secret names grouped by the credential they belong to, so a command naming two secrets of one credential is one
 // decision, and different subjects are asked one after another rather than batched onto one card.
@@ -96,6 +99,25 @@ const LANE_PLACE = { shell: "command", code: "script", browser: "page", device: 
     Record<SecretLane, string>
 >;
 
+// A purchase card's details go only to the merchant's checkout page, for the conversation the owner approved the purchase
+// in, while the card is live (secrets/cards/card-secrets.ts); that approval stands for every gate after, so they are not
+// asked again. The names left for them, or why the card's may not go.
+const cardRelease = (
+    deps: HarnessServersDeps,
+    asked: readonly string[],
+    lane: SecretLane,
+    target: SecretTarget,
+    conversationId: string | undefined,
+): { readonly names: readonly string[] } | { readonly refusal: string } => {
+    const cards = asked.some(isCardSecretName) ? deps.cardSecrets : undefined;
+    if (cards === undefined) {
+        return { names: asked };
+    }
+    const carded = asked.filter((name) => cards.isCard(name));
+    const refusal = cards.refusal(carded, lane, target, conversationId);
+    return refusal === undefined ? { names: asked.filter((name) => !carded.includes(name)) } : { refusal };
+};
+
 // The one object behind every secret seam this turn gets: the named registry, the use ledger its exits feed (a write
 // that must never fail or slow the tool call that spent the secret), and the two gates bound to this turn: where the
 // values may go, asked first since a use sent nowhere needs nobody's release, then who must release them. A name only a
@@ -113,7 +135,12 @@ export const turnSecretAccess = (deps: HarnessServersDeps, input: Pick<AgentTurn
             .record({ ...use, at: Date.now() })
             .catch((error: unknown) => deps.logger.warn({ err: error, secret: use.name }, "secret use record failed"));
     },
-    release: async (names, lane, detail, target) => {
+    release: async (asked, lane, detail, target) => {
+        const carded = cardRelease(deps, asked, lane, target, input.conversationId);
+        if ("refusal" in carded) {
+            return carded;
+        }
+        const { names } = carded;
         if (names.length === 0) {
             return { ok: true };
         }

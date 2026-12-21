@@ -22,6 +22,10 @@ const applied = (document: Guardrails, change: GuardrailWrite): Guardrails => {
             return { ...document, posture: change.posture };
         case `cap`:
             return { ...document, paymentCapUsd: change.paymentCapUsd };
+        case `conversationCap`: {
+            const { paymentConversationCapUsd: _cleared, ...rest } = document;
+            return change.paymentConversationCapUsd === undefined ? rest : { ...rest, paymentConversationCapUsd: change.paymentConversationCapUsd };
+        }
         case `useCase`: {
             const useCases = { ...document.useCases };
             if (change.rule === undefined) {
@@ -51,6 +55,7 @@ export const guardrailsFake = (initial: Partial<Guardrails> = {}): GuardrailsFak
     const writes: GuardrailWrite[] = [];
     const model = (): GuardrailsModel => ({
         served: computed(() => served.value),
+        conversationCapServed: computed(() => served.value),
         view: computed(() =>
             served.value ? { guardrails: document.value, unreadable: false, effective: [...effectiveGuardrails(document.value)] } : undefined,
         ),

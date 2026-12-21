@@ -19,8 +19,8 @@ const SAFE_METHODS = new Set([`GET`, `HEAD`, `OPTIONS`]);
 // trustedOrigins, which are the same two origins (auth.ts), so a second check here would only say it again.
 const AUTH_PREFIX = `/api/auth/`;
 
-// Stripe's webhook: signed by Stripe (hosted-plan.routes.ts), never read under a session.
-const STRIPE_WEBHOOK = `/hosted-plan/webhook`;
+// Stripe's webhooks: signed by Stripe (hosted-plan.routes.ts, wallet/wallet-cards.routes.ts), never read under a session.
+const STRIPE_WEBHOOKS = new Set([`/hosted-plan/webhook`, `/wallet/cards/webhook`]);
 
 // The machine routes (api-contract PLATFORM_INGRESS): each is authorized by what the request itself carries (a connect
 // token, a setup or fix code, a report key, the platform token, an API token), never by a cookie a browser attached.
@@ -32,7 +32,7 @@ const routePattern = (path: string): RegExp => {
 const MACHINE_ROUTES = Object.values(PLATFORM_INGRESS).map((route) => ({ method: route.method, pattern: routePattern(route.path) }));
 
 export const exemptFromGuard = (method: string, path: string): boolean =>
-    path.startsWith(AUTH_PREFIX) || path === STRIPE_WEBHOOK || MACHINE_ROUTES.some((route) => route.method === method && route.pattern.test(path));
+    path.startsWith(AUTH_PREFIX) || STRIPE_WEBHOOKS.has(path) || MACHINE_ROUTES.some((route) => route.method === method && route.pattern.test(path));
 
 // The origins a cookie-bearing write may come from: the editor this platform serves and the API's own.
 const allowedOriginsOf = (config: Pick<Config, "webOrigin" | "api">): ReadonlySet<string> =>

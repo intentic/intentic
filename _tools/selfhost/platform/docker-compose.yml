@@ -226,10 +226,44 @@ services:
             HOSTED_PLAN_STRIPE_PORTAL_CONFIGURATION: ${HOSTED_PLAN_STRIPE_PORTAL_CONFIGURATION:-}
             # Where the Stripe client sends its calls: Stripe itself unless a test points it at a stand-in.
             HOSTED_PLAN_STRIPE_API_URL: ${HOSTED_PLAN_STRIPE_API_URL:-}
-            # The agent wallet's signer: the credential authenticating this platform to the custody provider
-            # that holds a member's wallet. Both empty → /wallet routes 404 and the capability stays pending.
+            # The agent wallet's signer (2026-12-21): `generic` (the default) is a custody service at WALLET_CUSTODY_URL
+            # authenticated by WALLET_CUSTODY_KEY; `cdp` is Coinbase CDP Server Wallet v2 and needs all three CDP_*
+            # credentials. The chosen provider's credentials empty → /wallet routes 404 and the capability stays pending.
+            WALLET_CUSTODY_PROVIDER: ${WALLET_CUSTODY_PROVIDER:-generic}
             WALLET_CUSTODY_URL: ${WALLET_CUSTODY_URL:-}
             WALLET_CUSTODY_KEY: ${WALLET_CUSTODY_KEY:-}
+            # The CDP Secret API Key (its id and its Ed25519 or EC private key) and the project's Wallet Secret.
+            CDP_API_KEY_ID: ${CDP_API_KEY_ID:-}
+            CDP_API_KEY_SECRET: ${CDP_API_KEY_SECRET:-}
+            CDP_WALLET_SECRET: ${CDP_WALLET_SECRET:-}
+            # The CDP account that pays gas for withdrawals; it holds ETH on each network and no USDC. Empty → no
+            # withdrawals. CDP_SOLANA_RELAYER_NAME is its Solana twin, holding SOL for fees and recipients' USDC accounts;
+            # empty → no Solana withdrawals. CDP_ACCOUNT_POLICY_ID is the account policy every member wallet gets (the api
+            # README has one), CDP_SOLANA_ACCOUNT_POLICY_ID the one every Solana wallet gets.
+            CDP_RELAYER_NAME: ${CDP_RELAYER_NAME:-intentic-relayer}
+            CDP_SOLANA_RELAYER_NAME: ${CDP_SOLANA_RELAYER_NAME:-intentic-solana-relayer}
+            CDP_ACCOUNT_POLICY_ID: ${CDP_ACCOUNT_POLICY_ID:-}
+            CDP_SOLANA_ACCOUNT_POLICY_ID: ${CDP_SOLANA_ACCOUNT_POLICY_ID:-}
+            # true → "Fund" opens Coinbase Onramp (USDC on Base) for the member's mainnet address; testnets get the faucet.
+            WALLET_ONRAMP: ${WALLET_ONRAMP:-false}
+            # Cards for one purchase each (2026-12-21). Stripe Issuing: the key, the webhook secret (endpoint
+            # /wallet/cards/webhook, events issuing_authorization.request/.created/.updated and issuing_transaction.created)
+            # AND WALLET_CARDS_STRIPE_PAN_ATTESTED=true (you are PCI-DSS compliant as a service provider: the platform reads
+            # each card's number from Stripe's API and hands it to the sandbox) are the switch. Cards spend YOUR Issuing
+            # balance, in WALLET_CARDS_CURRENCY; nothing here bills the member. The api README's wallet notes say more.
+            WALLET_CARDS_STRIPE_KEY: ${WALLET_CARDS_STRIPE_KEY:-}
+            WALLET_CARDS_STRIPE_WEBHOOK_SECRET: ${WALLET_CARDS_STRIPE_WEBHOOK_SECRET:-}
+            WALLET_CARDS_STRIPE_API_URL: ${WALLET_CARDS_STRIPE_API_URL:-}
+            WALLET_CARDS_STRIPE_PAN_ATTESTED: ${WALLET_CARDS_STRIPE_PAN_ATTESTED:-false}
+            WALLET_CARDS_CURRENCY: ${WALLET_CARDS_CURRENCY:-usd}
+            # Over the approved amount a card may take (percent, at most 20), and how long a live card lasts unspent.
+            WALLET_CARDS_BUFFER_PERCENT: ${WALLET_CARDS_BUFFER_PERCENT:-2}
+            WALLET_CARDS_LIFE_MINUTES: ${WALLET_CARDS_LIFE_MINUTES:-15}
+            # Link's agent spend requests (the member's own Link wallet, US and Canada): the OAuth client id is the
+            # switch. The URLs are Link's own unless a test points them at a stand-in.
+            LINK_CLIENT_ID: ${LINK_CLIENT_ID:-}
+            LINK_API_URL: ${LINK_API_URL:-}
+            LINK_LOGIN_URL: ${LINK_LOGIN_URL:-}
             # The iOS push relay. keyP8 is the switch: empty → /push routes 404 and the web app inside the
             # shell reports notifications unsupported rather than half-working.
             APNS_KEY_P8: ${APNS_KEY_P8:-}

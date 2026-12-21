@@ -1,6 +1,7 @@
 import { SHARE_ACCOUNT_MAX_BYTES, SHARE_FILE_MAX_BYTES, SHARE_MAX_BYTES } from "@intentic/api-contract/ingress";
 import { LETS_ENCRYPT_DIRECTORY } from "@intentic/base/acme";
 import { FREE_TIER } from "@intentic/constants";
+import { CARD_BUFFER_PERCENT_MAX } from "@intentic/sandbox-contract/protocol/cards/card-purchase";
 import { repoRoot } from "@intentic/constants/node";
 import { type ConfigDefinition, cliArgs, env, envFile, loadConfig as loadPuristicConfig } from "@puristic/env/index.js";
 import { join } from "node:path";
@@ -342,11 +343,89 @@ export const configSchema = z.object({
             accountMaxBytes: z.coerce.number().int().positive().default(SHARE_ACCOUNT_MAX_BYTES),
         })
         .prefault({}),
-    // The agent wallet's signer; empty custodyUrl/custodyKey disables /wallet. The platform holds no key material.
+    // The agent wallet's signer (wallet/). The platform holds no key material: a custody provider does, and the wallet is
+    // off until the chosen provider's credentials are all set (wallet-custody.ts walletEnabled).
     wallet: z
         .object({
+            // (2026-12-21) `generic`: the HTTP gateway at custodyUrl under custodyKey (wallet-custody.ts). `cdp`: Coinbase
+            // CDP Server Wallet v2 under the CDP_* credentials below (wallet-cdp.ts), the one that can withdraw.
+            custodyProvider: z.enum([`generic`, `cdp`]).default(`generic`),
             custodyUrl: z.string().default(``),
             custodyKey: z.string().default(``).meta({ secret: true }),
+            // On Base mainnet, wallet.fund answers a Coinbase Onramp page for the member's address, minted with the CDP API
+            // key (wallet-fund.ts); off, it refuses. Base Sepolia always answers Circle's faucet.
+            onramp: z.stringbool().default(false),
+        })
+        .prefault({}),
+    // (2026-12-21) The Coinbase Developer Platform project behind WALLET_CUSTODY_PROVIDER=cdp and the onramp: the API key's
+    // id and secret (the Bearer JWT on every call: an Ed25519 key as base64, or an ECDSA one as PEM) and the Wallet
+    // Secret (the X-Wallet-Auth JWT CDP asks of every call that creates an account or signs, base64 DER).
+    cdp: z
+        .object({
+            apiKeyId: z.string().default(``),
+            apiKeySecret: z.string().default(``).meta({ secret: true }),
+            walletSecret: z.string().default(``).meta({ secret: true }),
+            // CDP's API host (wallets, the onramp); pointed elsewhere only for a test double.
+            url: z.url().default(`https://api.cdp.coinbase.com`),
+            // The platform's own CDP account that puts a withdrawal on chain and pays its gas (wallet-cdp.ts), found or
+            // made by this name; it must hold ETH on each network it relays on. Empty switches withdrawals off.
+            // CDP's account-name rule: 2 to 36 letters, digits and inner hyphens.
+            relayerName: z
+                .string()
+                .regex(/^(?:[A-Za-z0-9][A-Za-z0-9-]{0,34}[A-Za-z0-9])?$/)
+                .default(`intentic-relayer`),
+            // (2026-12-21) The same on Solana: the platform's own CDP Solana account that pays a withdrawal's fee, and the
+            // rent of the recipient's USDC account where it has none (wallet-withdraw.ts), found or made by this name; it
+            // must hold SOL on each cluster it pays on. Empty switches Solana withdrawals off.
+            solanaRelayerName: z
+                .string()
+                .regex(/^(?:[A-Za-z0-9][A-Za-z0-9-]{0,34}[A-Za-z0-9])?$/)
+                .default(`intentic-solana-relayer`),
+            // A CDP account policy (its id) attached to every member account the platform makes or finds, so CDP itself
+            // refuses to sign anything but USDC transfers (the rules are in the api README's wallet notes). Empty: none.
+            accountPolicyId: z.string().default(``),
+            // (2026-12-21) The same for every member's Solana account: a policy of signSolTransaction rules (USDC's mint
+            // and the scheme's programs only; the api README's wallet notes). Its own setting, since an EVM-only policy
+            // would leave a Solana account's signing unruled. Empty: none.
+            solanaAccountPolicyId: z.string().default(``),
+        })
+        .prefault({}),
+    // (2026-12-21) Cards for one purchase each (wallet/wallet-cards.routes.ts), on two rails, each off until configured. Stripe
+    // Issuing: one single-use virtual card per approved purchase, spent from the operator's own Issuing balance (the
+    // operator recoups it; nothing here bills the owner). Off until the key, the webhook secret and `stripePanAttested`
+    // are all set: serving a card's full number through the API makes the operator a PCI-DSS service provider.
+    walletCards: z
+        .object({
+            stripeKey: z.string().default(``).meta({ secret: true }),
+            // Signs `POST /wallet/cards/webhook` (Issuing's real-time authorizations, authorizations and transactions).
+            stripeWebhookSecret: z.string().default(``).meta({ secret: true }),
+            // Where the Issuing client sends calls; pointed elsewhere only for a test double.
+            stripeApiUrl: z.url().default(`https://api.stripe.com`),
+            // The currency the Issuing account makes cards in (its balance's); a purchase in another is refused.
+            currency: z
+                .string()
+                .regex(/^[A-Za-z]{3}$/)
+                .transform((code) => code.toLowerCase())
+                .default(`usd`),
+            // The operator's statement that they are PCI-DSS compliant as a service provider, which reading a card's
+            // number and CVC from Issuing's API and handing them to a sandbox makes them. False keeps Issuing off.
+            stripePanAttested: z.stringbool().default(false),
+            // What a card may take over the approved amount (FX, rounding), percent; at most CARD_BUFFER_PERCENT_MAX.
+            bufferPercent: z.coerce.number().min(0).max(CARD_BUFFER_PERCENT_MAX).default(2),
+            // How long a card lasts unspent once live, minutes.
+            lifeMinutes: z.coerce.number().int().positive().max(1440).default(15),
+        })
+        .prefault({}),
+    // (2026-12-21) Link's agent spend requests (wallet/card-link.ts): a card from the owner's own Link wallet, which Link
+    // asks them to approve again in its own app. Off while clientId is empty. Link agent payments are for Link customers
+    // in the US and Canada.
+    link: z
+        .object({
+            // The OAuth client the device sign-in runs under.
+            clientId: z.string().default(``),
+            // Link's API and sign-in hosts; pointed elsewhere only for a test double.
+            apiUrl: z.url().default(`https://api.link.com`),
+            loginUrl: z.url().default(`https://login.link.com`),
         })
         .prefault({}),
     // Push relay's Apple credential: the only way a daemon can notify iOS, since Apple only accepts pushes from it.
@@ -415,6 +494,11 @@ export const CONFIG_SECRETS = [
     `fcm.serviceAccount`,
     `share.s3SecretAccessKey`,
     `share.passSecret`,
+    `wallet.custodyKey`,
+    `cdp.apiKeySecret`,
+    `cdp.walletSecret`,
+    `walletCards.stripeKey`,
+    `walletCards.stripeWebhookSecret`,
 ];
 
 export const loadConfig = (): Config => loadPuristicConfig(definition);

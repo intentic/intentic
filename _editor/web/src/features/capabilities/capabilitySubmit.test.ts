@@ -272,7 +272,7 @@ describe(`the wallet`, () => {
         await submit();
 
         expect(pushWalletPolicy.mock.calls).toEqual([
-            [{ network: `eip155:8453`, perPaymentMaxUsd: `1.00`, dailyCapUsd: `5.00` }],
+            [{ network: `eip155:8453`, perPaymentMaxUsd: `1.00`, dailyCapUsd: `5.00`, requirePasskey: `off` }],
         ]);
         expect(walk.leaveTile.mock.calls).toEqual([[`docker`]]);
     });

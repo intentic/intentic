@@ -285,6 +285,8 @@ describe(`in Polish`, () => {
         expect(entryFields(builtIn(`wallet`))[0]?.options?.map((option) => option.label)).toEqual([
             `Base, prawdziwe USDC`,
             `Base Sepolia, pieniądze testowe`,
+            `Solana, prawdziwe USDC`,
+            `Solana Devnet, pieniądze testowe`,
         ]);
     });
 

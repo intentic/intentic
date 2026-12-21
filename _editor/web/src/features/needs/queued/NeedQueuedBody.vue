@@ -10,6 +10,7 @@ import { Notice } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { RouterLink } from "vue-router";
+import { useSandboxScope } from "../../../client/sandbox/scope/useSandboxScope";
 import ChatDecisionButton from "../../../components/ChatDecisionButton.vue";
 import { here, page } from "../../../lib/routes/links";
 import { useCaseTitle } from "../../../models/sandbox/guardrails/guardrailWords";
@@ -17,15 +18,24 @@ import { useNeeds } from "../../../models/needs/useNeeds";
 import NeedQueuedCall from "./NeedQueuedCall.vue";
 import { useNeedAnswer } from "../needAnswer";
 import { queuedAmount } from "./queuedCall";
+import { purchaseAmount } from "../../wallet/cards/cardPurchase";
+import { approvalRefusal, cardSubject, paymentSubject, useWalletApproval } from "../../wallet/walletApproval";
 
 const t = useT();
 
 const props = defineProps<{ need: Need; subject: QueuedNeed }>();
 
-// A payment's yes names what it spends, so the press is never a surprise on the statement.
+// A payment's or a card purchase's yes names what it spends, so the press is never a surprise on the statement.
 const approveLabel = computed(() => {
     const call = props.subject.call;
-    return call.gate === `payment` ? t(`needs.queued.approvePay`, { amount: queuedAmount(call.amountUsd) }) : t(`needs.queued.approve`);
+    switch (call.gate) {
+        case `payment`:
+            return t(`needs.queued.approvePay`, { amount: queuedAmount(call.amountUsd) });
+        case `card`:
+            return t(`needs.queued.approveCard`, { amount: purchaseAmount(call) });
+        default:
+            return t(`needs.queued.approve`);
+    }
 });
 
 // The guardrail that held it: after outside content that is the risky steps' own row, whichever use case the call is
@@ -35,9 +45,31 @@ const guardrail = computed(() => useCaseTitle(props.subject.source === `outside`
 const needs = useNeeds();
 // The need's answer, wherever it is drawn (needAnswer.ts).
 const { busy, notice, answer } = useNeedAnswer(() => props.need);
+
+// A payment's or a card purchase's yes is the owner's approval of exactly that on the platform first, as its chat card's
+// is (walletApproval.ts), its id carried with the answer; a passkey cancelled or a refusal leaves the need open, saying why.
+const scope = useSandboxScope();
+const approveOnWallet = useWalletApproval();
+const approvalOf = async (id: string): Promise<{ approvalId?: string }> => {
+    const call = props.subject.call;
+    const sandboxId = scope.id.value;
+    const subject = call.gate === `payment` ? paymentSubject(call) : call.gate === `card` ? cardSubject(call) : undefined;
+    if (subject === undefined || sandboxId === undefined) {
+        return {};
+    }
+    try {
+        const approval = await approveOnWallet({ sandboxId, item: id, subject });
+        return { approvalId: approval.approvalId };
+    } catch (caught) {
+        throw new Error(approvalRefusal(caught instanceof Error ? caught : new Error(String(caught))), { cause: caught });
+    }
+};
 const approve = async (): Promise<void> => {
     const id = props.need.id;
-    await answer({ failed: t(`needs.card.couldNotAnswer`), task: () => needs.answer.mutateAsync({ id, answer: { kind: `approve` } }) });
+    await answer({
+        failed: t(`needs.card.couldNotAnswer`),
+        task: async () => needs.answer.mutateAsync({ id, answer: { kind: `approve`, ...(await approvalOf(id)) } }),
+    });
 };
 </script>
 

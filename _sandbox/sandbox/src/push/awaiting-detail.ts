@@ -53,6 +53,7 @@ const LINES = {
     terminal_help: (row) => onRow(row.terminalHelp, (card) => card.message),
     capability_offer: (row) => onRow(row.capabilityOffer, (card) => `Connect ${card.offer.name}`),
     payment_offer: (row) => onRow(row.paymentOffer, (card) => `$${card.offer.amountUsd} to ${hostOf(card.offer.url)}`),
+    card_offer: (row) => onRow(row.cardOffer, (card) => `${card.offer.amount} ${card.offer.currency.toUpperCase()} at ${card.offer.merchantHost}`),
     credential_offer: (row) => onRow(row.credentialOffer, (card) => card.offer.subject),
     page_ask: (row) => onRow(row.pageAsk, (card) => card.page.title),
 } satisfies Record<ParkKind, (row: TranscriptRow) => RowCard | undefined>;

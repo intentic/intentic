@@ -11,7 +11,7 @@ import { SEAT_OFF } from "../daemon/account/seatOff";
 import { seatsOff } from "../mode";
 import { SUPPORT_SWEEP_PATH } from "./browserShots";
 import { KEY_EXPIRE_PROGRAM, SOFT_DELETES_JOBS, SOFT_E2E_JOB, SOFT_TYPECHECK_JOB } from "./fleet";
-import { queuedDelete } from "./needs";
+import { queuedCard, queuedDelete } from "./needs";
 import { PAYOUTS_PAGE } from "./pages";
 
 
@@ -564,6 +564,106 @@ const messages: TranscriptRow[] = [
             receipt: { outcome: `paid`, amountUsd: `0.02`, transaction: `0x4be1…90cf`, network: `base` },
         },
     },
+    // A payment the platform approves too (its host named), still waiting for the owner's yes.
+    {
+        role: `assistant`,
+        text: ``,
+        paymentOffer: {
+            requestId: `pay_spec_open`,
+            offer: {
+                url: `https://api.datafeed.dev/v1/quotes`,
+                payTo: `0x2a7e9c1b4d6f8a0c3e5b7d9f1a3c5e7b9d1f3a5c`,
+                network: `eip155:84532`,
+                asset: `0x036C…CF7e`,
+                assetName: `USDC`,
+                amountUsd: `0.25`,
+                spentTodayUsd: `1.80`,
+                dailyCapUsd: `5.00`,
+                why: `To price the basket against today's quotes.`,
+                host: `api.datafeed.dev`,
+            },
+            status: `pending`,
+        },
+    },
+    // One the chain never confirmed either way: it may have gone through.
+    {
+        role: `assistant`,
+        text: ``,
+        paymentOffer: {
+            requestId: `pay_spec_unsure`,
+            offer: {
+                url: `https://geo.example.org/v2/lookup`,
+                payTo: `0x9b1d3f5a7c9e1b3d5f7a9c1e3b5d7f9a1c3e5b7d`,
+                network: `eip155:8453`,
+                asset: `0x8335…2913`,
+                assetName: `USDC`,
+                amountUsd: `0.10`,
+                spentTodayUsd: `0.24`,
+                dailyCapUsd: `5.00`,
+                why: `To place the three addresses the report names.`,
+                host: `geo.example.org`,
+            },
+            status: `approved`,
+            receipt: { outcome: `uncertain`, amountUsd: `0.10`, network: `eip155:8453` },
+        },
+    },
+    // Card purchases (sandbox-contract CardOfferSchema): one waiting on the owner, a Link card made, and one whose card the
+    // rail refused to make.
+    {
+        role: `assistant`,
+        text: ``,
+        cardOffer: {
+            requestId: `card_spec_open`,
+            offer: {
+                merchantUrl: `https://checkout.chargers.example.eu/cart/7f2c?step=pay`,
+                merchantHost: `checkout.chargers.example.eu`,
+                rail: `issuing`,
+                amount: `23.40`,
+                amountMinor: 2340,
+                currency: `eur`,
+                limit: `24.57`,
+                why: `To buy the replacement USB-C charger the support ticket asks for, from the shop the customer linked.`,
+            },
+            status: `pending`,
+        },
+    },
+    {
+        role: `assistant`,
+        text: ``,
+        cardOffer: {
+            requestId: `card_spec_link`,
+            offer: {
+                merchantUrl: `https://www.printshop.example/cart/pay`,
+                merchantHost: `www.printshop.example`,
+                rail: `link`,
+                amount: `18.50`,
+                amountMinor: 1850,
+                currency: `usd`,
+                limit: `19.43`,
+                why: `To order the 50 event posters in the size the venue asked for.`,
+            },
+            status: `approved`,
+            receipt: { outcome: `issued`, last4: `4242` },
+        },
+    },
+    {
+        role: `assistant`,
+        text: ``,
+        cardOffer: {
+            requestId: `card_spec_failed`,
+            offer: {
+                merchantUrl: `https://tickets.example.org/order/22/pay`,
+                merchantHost: `tickets.example.org`,
+                rail: `issuing`,
+                amount: `42.00`,
+                amountMinor: 4200,
+                currency: `eur`,
+                limit: `44.10`,
+            },
+            status: `approved`,
+            receipt: { outcome: `failed`, reason: `the cardholder is not active yet` },
+        },
+    },
     {
         role: `assistant`,
         text: ``,
@@ -690,6 +790,7 @@ const messages: TranscriptRow[] = [
     // flaky-signup agent is waiting on, drawn live from the needs fixture so answering it here settles it in place, then
     // a secret send allowed and spent, and a payment over the cap declined with a word back.
     { role: `notice`, text: `Run this on ada-air?`, need: queuedDelete(Date.now()) },
+    { role: `notice`, text: `Pay 4.99 EUR by card at shop.acme.dev?`, need: queuedCard(Date.now()) },
     {
         role: `notice`,
         text: `Send SENTRY_AUTH_TOKEN to sentry.acme.dev?`,

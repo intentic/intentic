@@ -69,6 +69,15 @@ export const createGuardrailsRoutes = (services: GuardrailsRoutesDeps) => {
         setPaymentCap: i.setPaymentCap.handler(async ({ input }) =>
             write((current) => ({ ...current, paymentCapUsd: input.paymentCapUsd }), "paymentCapUsd", { paymentCapUsd: input.paymentCapUsd }),
         ),
+        // (2026-12-21) The most one conversation may spend in a day; left out, no ceiling beyond the wallet's own.
+        setPaymentConversationCap: i.setPaymentConversationCap.handler(async ({ input }) => {
+            const cap = input.paymentConversationCapUsd;
+            return write(
+                (current) => (cap === undefined ? without(current, "paymentConversationCapUsd") : { ...current, paymentConversationCapUsd: cap }),
+                "paymentConversationCapUsd",
+                { paymentConversationCapUsd: cap ?? "cleared" },
+            );
+        }),
         setUseCase: i.setUseCase.handler(async ({ input }) => {
             refuseOverride(input.useCase, input.rule);
             return write((current) => ({ ...current, useCases: { ...current.useCases, [input.useCase]: input.rule } }), input.useCase, {

@@ -1,3 +1,4 @@
+import { cardAuditEvent } from "../../wallet/cards/card-audit.js";
 import type { QueuedNeed } from "@intentic/sandbox-contract/schemas/needs";
 import type { Services } from "../../composition.js";
 import { turnRunOf } from "../../conversations/actor/conversation-holdings.js";
@@ -5,6 +6,7 @@ import { type HoldDeps, holdDepsOf } from "../../guard/held-asks.js";
 import type { HeldCards } from "../../guard/held-cards.js";
 import type { QueueDeps } from "../../guard/queue/queued-asks.js";
 import { grantsStanding, supervisorIn } from "../../roles/standing-answer.js";
+import { walletActor, walletAuditEvent } from "../../wallet/wallet-audit.js";
 
 // Where the gates that queue (guard/queue/queued-asks.ts) find the needs, the conversation's standing yes and the log,
 // over the finished services: every seam reads them when a call comes, never when this is built.
@@ -36,19 +38,38 @@ export const gateHoldOf = (
 
 /**
  * What the owner's answer to a queued call leaves in its gate's records: beside the safety log's row for a device
- * command (its outcome stays `queued`), and a declined payment in the wallet's ledger, as a skipped card was.
+ * command (its outcome stays `queued`), and a declined payment in the wallet's ledger and on the audit trail, as a
+ * skipped card was.
  */
 export const queuedAnswered = async (
-    services: Pick<Services, "safetyLog" | "walletLedger">,
+    services: Pick<Services, "safetyLog" | "walletLedger" | "audit" | "cardStore">,
     subject: QueuedNeed,
     answer: "allowed" | "declined",
     why: string | undefined,
+    conversationId?: string,
 ): Promise<void> => {
     if (subject.loggedAt !== undefined) {
         await services.safetyLog.answered(subject.loggedAt, answer, "queued");
     }
     const { call } = subject;
     if (call.gate === "payment" && answer === "declined") {
-        await services.walletLedger.record({ url: call.url, host: call.host, payTo: call.payTo, network: call.network, amountUsd: call.amountUsd, auto: false, why }, "declined");
+        const payment = { url: call.url, host: call.host, payTo: call.payTo, network: call.network, amountUsd: call.amountUsd, auto: false, why, conversationId };
+        await services.walletLedger.record(payment, "declined");
+        services.audit.record(
+            walletAuditEvent("declined", walletActor(conversationId), { host: call.host, network: call.network, amountUsd: call.amountUsd, payTo: call.payTo, approval: "need" }),
+        );
+    }
+    if (call.gate === "card" && answer === "declined") {
+        const { gate: _gate, amountMinor, ...purchase } = call;
+        await services.cardStore.record({ ...purchase, amountMinor, why, conversationId }, "declined");
+        services.audit.record(
+            cardAuditEvent("declined", walletActor(conversationId), {
+                merchantHost: call.merchantHost,
+                rail: call.rail,
+                amount: call.amount,
+                currency: call.currency,
+                approval: "need",
+            }),
+        );
     }
 };

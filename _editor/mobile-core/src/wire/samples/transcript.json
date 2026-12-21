@@ -178,6 +178,26 @@
                 "status": "approved"
             }
         },
+        "a payment whose endpoint did not confirm": {
+            "role": "assistant",
+            "text": "",
+            "paymentOffer": {
+                "requestId": "req_p_2",
+                "offer": {
+                    "url": "https://api.example.com/report",
+                    "payTo": "0x52908400098527886E0F7030069857D2E4169EE7",
+                    "network": "eip155:8453",
+                    "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+                    "assetName": "USDC",
+                    "amountUsd": "2.00",
+                    "spentTodayUsd": "1.50",
+                    "dailyCapUsd": "5.00",
+                    "host": "api.example.com"
+                },
+                "receipt": { "outcome": "uncertain", "amountUsd": "2.00", "network": "eip155:8453" },
+                "status": "approved"
+            }
+        },
         "a credential waiting on its approver": {
             "role": "assistant",
             "text": "",

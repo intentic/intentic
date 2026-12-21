@@ -2,6 +2,7 @@ import type { McpSdkServerConfigWithInstance } from "@anthropic-ai/claude-agent-
 import { sdk } from "../../engines/claude-sdk.js";
 import { toolAnnotations } from "@intentic/sandbox-contract/peer-mcp-server";
 import type { KeyringOrigin } from "@intentic/sandbox-contract/schemas/keyring";
+import { isCardSecretName } from "@intentic/sandbox-contract/protocol/cards/card-purchase";
 import { z } from "zod";
 import { opt } from "../../opt.js";
 import type { SecretWantResult } from "@intentic/sandbox-contract/schemas/sandbox-passwords";
@@ -12,6 +13,7 @@ import { secretReference } from "../../secrets/secret-registry.js";
 import type { SecretTickets } from "../../webext/secret-tickets.js";
 import { browserAccountPage } from "../sessions/browser-sessions.js";
 import { focusedEditable } from "./accounts-tools.js";
+import { lockCardEntry } from "./page/card-entry-lock.js";
 import {
     type KeyringTyping,
     notTypeable,
@@ -106,6 +108,11 @@ const typeOnPage = async (deps: SecretsToolsDeps, secret: TypeableSecret, browse
     const value = await valueForUse(deps.secrets, secret, "browser", host);
     if ("refusal" in value) {
         return fail(value.refusal);
+    }
+    // A purchase card's detail locks the browser against reading it back until the page loads another document
+    // (page/card-entry-lock.ts); locked before the keystrokes, so no read can land between them.
+    if (isCardSecretName(secret.name)) {
+        lockCardEntry(owner, page, value.value);
     }
     // Same human-ish cadence as type_credential; some forms listen for key events.
     await page.keyboard.type(value.value, { delay: 30 });

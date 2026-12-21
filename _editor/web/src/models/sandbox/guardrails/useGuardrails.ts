@@ -28,12 +28,15 @@ import { releasePosture } from "./heldPosture";
 export type GuardrailWrite =
     | { readonly kind: `posture`; readonly posture: GuardrailPosture }
     | { readonly kind: `cap`; readonly paymentCapUsd: string }
+    | { readonly kind: `conversationCap`; readonly paymentConversationCapUsd: string | undefined }
     | { readonly kind: `useCase`; readonly useCase: GuardrailUseCase; readonly rule: GuardrailRule | undefined }
     | { readonly kind: `item`; readonly useCase: GuardrailUseCase; readonly item: string; readonly rule: GuardrailRule | undefined };
 
 export interface GuardrailsModel {
     /** The daemon serves the guardrails routes. */
     readonly served: ComputedRef<boolean>;
+    /** It also takes a day's ceiling per conversation on payments (2026-12-21); an older one serves the rest. */
+    readonly conversationCapServed: ComputedRef<boolean>;
     readonly view: ComputedRef<GuardrailsView | undefined>;
     readonly document: ComputedRef<Guardrails | undefined>;
     /** The reader may change them: the owner or Full access, as the routes' own floor says. */
@@ -72,6 +75,11 @@ export function useGuardrails(): GuardrailsModel {
                 return rpc.setPosture({ posture: change.posture });
             case `cap`:
                 return rpc.setPaymentCap({ paymentCapUsd: change.paymentCapUsd });
+            case `conversationCap`:
+                // Left out, the ceiling is removed.
+                return rpc.setPaymentConversationCap(
+                    change.paymentConversationCapUsd === undefined ? {} : { paymentConversationCapUsd: change.paymentConversationCapUsd },
+                );
             case `useCase`:
                 return change.rule === undefined ? rpc.clearUseCase({ useCase: change.useCase }) : rpc.setUseCase({ useCase: change.useCase, rule: change.rule });
             case `item`:
@@ -98,6 +106,7 @@ export function useGuardrails(): GuardrailsModel {
 
     return {
         served,
+        conversationCapServed: computed(() => served.value && scope.supportsRoute(`guardrails.setPaymentConversationCap`)),
         view,
         document,
         canSet: computed(() => served.value && access.can(`guardrails.setItem`)),

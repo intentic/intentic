@@ -29,6 +29,7 @@ export const ORG_SECTION_ROUTES = {
             // What the agent stops for (guardrails.contract.ts): an organisation that holds the agent's settings holds it.
             "guardrails.setPosture",
             "guardrails.setPaymentCap",
+            "guardrails.setPaymentConversationCap",
             "guardrails.setUseCase",
             "guardrails.clearUseCase",
             "guardrails.setItem",

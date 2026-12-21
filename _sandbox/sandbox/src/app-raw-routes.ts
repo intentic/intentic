@@ -84,6 +84,7 @@ import { speechRawRoutes } from "./speech/speech.routes.js";
 import { voiceRawRoutes } from "./speech/voice/voice.routes.js";
 import { healthRawRoutes } from "./system/boot/health.routes.js";
 import { relinkRawRoutes } from "./system/boot/relink.routes.js";
+import { cardRawRoutes } from "./wallet/cards/cards.routes.js";
 import { walletRawRoutes } from "./wallet/wallet.routes.js";
 import { webextRawRoutes } from "./webext/webext.routes.js";
 import { gateRawRoutes } from "./workflows/gate.routes.js";
@@ -170,6 +171,7 @@ export const appRawRoutes = (services: Services) =>
         voiceRawRoutes(services),
         healthRawRoutes(services),
         relinkRawRoutes(services),
+        cardRawRoutes(services),
         walletRawRoutes(services),
         webextRawRoutes(services),
         gateRawRoutes(services),

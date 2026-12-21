@@ -191,6 +191,10 @@ describe(`me.export`, () => {
                 `apiTokens`,
                 `wallets`,
                 `walletPayments`,
+                `walletApprovers`,
+                `walletApprovals`,
+                `walletCards`,
+                `walletCardAccounts`,
                 `pushDevices`,
                 `projectClaims`,
             ].toSorted(),
@@ -200,7 +204,7 @@ describe(`me.export`, () => {
         const ownedThrough = new Set([`{"sandbox":{"ownerId":"user-1"}}`, `{"machine":{"sandbox":{"ownerId":"user-1"}}}`]);
         expect(calls.filter((made) => !keyedTo.has(JSON.stringify(made.where)) && !ownedThrough.has(JSON.stringify(made.where)))).toEqual([]);
         // One query per section read from the database, and one for the account row the terms and standing come from.
-        expect(calls).toHaveLength(22);
+        expect(calls).toHaveLength(26);
     });
 
     it(`selects no credential: no token, digest, code, payload or secret of any kind`, async () => {

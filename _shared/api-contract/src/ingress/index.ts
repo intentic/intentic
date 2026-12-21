@@ -3,6 +3,7 @@
 export * from "./headers.js";
 export * from "./routes.js";
 export * from "./ingress-schemas.js";
+export * from "./wallet-schemas.js";
 export * from "./directory-schemas.js";
 export * from "./pool-signal-schemas.js";
 export * from "./wake-schemas.js";
@@ -11,4 +12,5 @@ export * from "./compat-schemas.js";
 export * from "./share-schemas.js";
 export * from "./usage-schemas.js";
 export * from "./hosted-self-schemas.js";
+export * from "./wallet-card-schemas.js";
 export * from "../model-catalog.js";

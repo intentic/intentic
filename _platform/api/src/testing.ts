@@ -221,6 +221,8 @@ export type FakeAccountRows = {
     orgs: { id: string; name: string; policy: { membersOnly?: boolean }; policyVersion: number }[];
     seats: { orgId: string; email: string; role: string }[];
     members: { sandboxId: string; email: string }[];
+    // The account's wallets, read by the erase's balance check (wallet/wallet-erase.ts).
+    wallets: { userId: string; network: string; address: string }[];
 };
 
 // Dates by instant, everything else as text: the months (`YYYY-MM`) and ids the platform compares sort that way.
@@ -403,6 +405,7 @@ const EMPTY_ROWS = (): FakeAccountRows => ({
     orgs: [],
     seats: [],
     members: [],
+    wallets: [],
 });
 
 export const fakeAccountStore = (seed: Partial<FakeAccountRows> = {}) => {
@@ -434,6 +437,7 @@ export const fakeAccountStore = (seed: Partial<FakeAccountRows> = {}) => {
         orgMember: table(rows.seats, `email`, (create) => ({ orgId: ``, email: ``, role: `member`, ...create })),
         organisation: organisationDelegate(rows),
         sandboxMember: table(rows.members, `email`, (create) => ({ sandboxId: ``, email: ``, ...create })),
+        wallet: { findMany: jest.fn(async ({ where }: { where: { userId: string } }) => rows.wallets.filter((wallet) => wallet.userId === where.userId)) },
         hostedStanding: table(rows.standing, `subjectHash`, (create) => ({
             subjectHash: ``,
             suspendedAt: null,

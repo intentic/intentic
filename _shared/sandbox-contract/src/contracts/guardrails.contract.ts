@@ -3,6 +3,7 @@ import {
     GuardrailItemParamSchema,
     GuardrailItemSetSchema,
     GuardrailPaymentCapSetSchema,
+    GuardrailPaymentConversationCapSetSchema,
     GuardrailPostureSetSchema,
     GuardrailsViewSchema,
     GuardrailUseCaseParamSchema,
@@ -46,6 +47,16 @@ export const guardrailsContract = {
             description: "While payments are allowed, one at or under this amount in USD goes through unasked and one above it is queued for the owner.",
         })
         .input(GuardrailPaymentCapSetSchema)
+        .output(GuardrailsViewSchema),
+    setPaymentConversationCap: writeRoute
+        .route({
+            method: "PUT",
+            path: "/guardrails/payment-conversation-cap",
+            summary: "Set the most one conversation may spend in a day",
+            description:
+                "A UTC day's ceiling on what one conversation spends from the wallet, paid or still in flight, asked or not, under the wallet's own daily cap. Leaving the amount out removes the ceiling.",
+        })
+        .input(GuardrailPaymentConversationCapSetSchema)
         .output(GuardrailsViewSchema),
     setUseCase: writeRoute
         .route({

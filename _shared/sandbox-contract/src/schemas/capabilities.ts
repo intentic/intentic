@@ -362,15 +362,18 @@ export const LocalModelConfigSchema = z.object({
     profile: HarnessProfileSchema.optional(),
 });
 export type LocalModelConfig = z.infer<typeof LocalModelConfigSchema>;
-// The sandbox wallet: a USDC balance under owner policy, spent on x402-payable endpoints. The signing key lives with
-// the platform, never the container; `address` is the wallet's public address, written back by apply, never typed.
+// The sandbox wallet: a USDC balance under owner policy, spent on endpoints that charge over x402 or MPP. The signing
+// key lives with the platform, never the container; `address` is the wallet's public address, written back by apply,
+// never typed.
 // Which payments go through unasked is the owner's guardrail for payments and its cap (schemas/guardrails.ts), never this
 // agent-writable card; amounts are decimal strings, never floats, since the daemon does arithmetic in atomic units.
 const usdAmount = z.string().regex(/^\d+(\.\d{1,6})?$/, "a USD amount like 0.50 (up to six decimals: USDC's own precision)");
-export const WalletNetworkSchema = z.enum(["eip155:8453", "eip155:84532"]);
+// (2026-12-21) Solana mainnet and devnet beside Base: USDC as an SPL token, paid by a transaction the platform checks
+// and signs (protocol/solana/x402-svm.ts). One network per wallet card; the owner holds one wallet per network.
+export const WalletNetworkSchema = z.enum(["eip155:8453", "eip155:84532", "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp", "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1"]);
 export type WalletNetwork = z.infer<typeof WalletNetworkSchema>;
 export const WalletConfigSchema = z.object({
-    // CAIP-2 chain id; Base mainnet, or Base Sepolia for a zero-real-money test mode.
+    // CAIP-2 chain id: Base or Solana mainnet, or Base Sepolia or Solana devnet for a zero-real-money test mode.
     network: WalletNetworkSchema.default("eip155:8453"),
     // The wallet's public address, the platform's answer at apply time, never a form field.
     address: z.string().optional(),
@@ -380,6 +383,12 @@ export const WalletConfigSchema = z.object({
     dailyCapUsd: usdAmount.default("5.00"),
     allow: z.string().optional(),
     deny: z.string().optional(),
+    // (2026-12-21) The platform's own numbers, as the owner's browser pushes them with the caps (the editor's
+    // walletPolicy.ts): the largest payment the signer releases with no approval of the owner's, and whether an approval
+    // must carry their passkey. This agent-writable copy is the form's; the daemon decides by the platform's answer
+    // (ingress `walletStatus`), never by these fields.
+    unaskedMaxUsd: usdAmount.optional(),
+    requirePasskey: z.enum(["on", "off"]).default("off"),
 });
 export type WalletConfig = z.infer<typeof WalletConfigSchema>;
 // The owner's Intentic account, reachable from inside this sandbox: what lets it create sandboxes on that account

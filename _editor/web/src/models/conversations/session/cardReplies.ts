@@ -13,7 +13,7 @@ import type { TranscriptView } from "./transcriptView";
 import type { TurnClient } from "./turnClient";
 
 // The one way a turn parked on a card is answered, whatever the card: a plan, a question, a permission prompt, the
-// browser and terminal help asks, the capability, payment and credential offers. The daemon un-parks the turn first and
+// browser and terminal help asks, the capability, payment, card and credential offers. The daemon un-parks the turn first and
 // the card freezes only once that landed, by the same rule the daemon's own `resolved` row uses (settledRequests).
 
 type WithoutRequest<R> = R extends unknown ? Omit<R, "requestId"> : never;
@@ -49,6 +49,7 @@ const FIELD_OF: Readonly<Record<CardAnswer["kind"], RequestField>> = {
     terminal_help: `terminalHelp`,
     capability_offer: `capabilityOffer`,
     payment_offer: `paymentOffer`,
+    card_offer: `cardOffer`,
     credential_offer: `credentialOffer`,
     page_ask: `pageAsk`,
 };
@@ -64,6 +65,7 @@ export const refusalOf = (answer: CardAnswer): string => {
         case `permission`:
             return t(`chat.cardReplies.decisionTurnEnded`);
         case `payment_offer`:
+        case `card_offer`:
             return t(`chat.cardReplies.decisionOfferExpired`);
         // The one card whose answer can be refused on who is pressing: enforced server-side against the verified identity.
         case `credential_offer`:

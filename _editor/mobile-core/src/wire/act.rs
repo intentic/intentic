@@ -278,9 +278,16 @@ pub enum Reply {
     /// Yes keeps the agent waiting while the person sets it up; the reply itself connects nothing.
     #[serde(rename_all = "camelCase")]
     CapabilityOffer { request_id: String, connect: bool },
-    /// Yes releases exactly one payment.
+    /// Yes releases exactly one payment. `approval_id` is the owner's yes on exactly this payment, made on the platform
+    /// (`platform::WALLET_APPROVE`), which the wallet's signer asks for above its "pay without asking" ceiling or for a
+    /// host off its allow list. A yes without one still releases a payment the signer makes unasked.
     #[serde(rename_all = "camelCase")]
-    PaymentOffer { request_id: String, approve: bool },
+    PaymentOffer {
+        request_id: String,
+        approve: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        approval_id: Option<String>,
+    },
     /// What the page sent back, as JSON text.
     #[serde(rename_all = "camelCase")]
     PageAsk {
