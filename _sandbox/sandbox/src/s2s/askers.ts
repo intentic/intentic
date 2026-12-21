@@ -60,6 +60,15 @@ export const NOBODY_LISTS =
     "This shell names no conversation (INTENTIC_TURN_OWNER is unset), so no contact or thread is its to see: they are listed and used from an agent's own turn, " +
     "or by a person in the editor. A shell another sandbox operates (its run_command) is a person's terminal, not a turn: hand that sandbox a task to send from there.";
 
+/**
+ * Whether a list refuses this asker with NOBODY_LISTS: only a shell (the agent token's `x-intentic-agent`) naming no
+ * conversation. A caller the daemon admitted with no identity and no agent token (a daemon with its auth off, the editor
+ * of the local profile; a panel) is listed nothing instead, as before 2026-12-20: the 403 failed every page of the
+ * editor that reads the threads against such a daemon (compat run 50819312516).
+ */
+export const refusesNobody = (asker: S2sAsker, c: Pick<Context<AppEnv>, "req">): boolean =>
+    asker.kind === "nobody" && c.req.header("x-intentic-agent") !== undefined;
+
 /** Whether the asker may list, send over and change a contact of this scope. */
 export const mayUse = (asker: S2sAsker, scope: S2sContactScope): boolean =>
     asker.kind !== "nobody" && (scope.kind === "sandbox" ? asker.maintainer : speaksFor(asker, scope.person));

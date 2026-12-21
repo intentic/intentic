@@ -458,8 +458,12 @@ test("an agent's send is held to the owner's action rules, and a turn sees only 
     // The turn acts for the owner (its chain names nobody), so it uses the sandbox's own contacts.
     expect(S2sContactsListSchema.parse((await a.http(undefined, "GET", "/s2s/contacts", undefined, turn)).body).contacts.map((row) => row.id)).toEqual([aToB]);
     // A shell naming no conversation is told so, not shown an empty list (an operated shell read "No contacts yet").
-    expect(await a.http(undefined, "GET", "/s2s/contacts")).toEqual({ status: 403, body: { error: expect.stringContaining("names no conversation") } });
-    expect(await a.http(undefined, "GET", "/s2s/threads")).toEqual({ status: 403, body: { error: expect.stringContaining("names no conversation") } });
+    const shell = { "x-intentic-agent": "agent-token" };
+    expect(await a.http(undefined, "GET", "/s2s/contacts", undefined, shell)).toEqual({ status: 403, body: { error: expect.stringContaining("names no conversation") } });
+    expect(await a.http(undefined, "GET", "/s2s/threads", undefined, shell)).toEqual({ status: 403, body: { error: expect.stringContaining("names no conversation") } });
+    // A caller with neither (the editor of a daemon whose auth is off) is listed nothing, its pages drawn without a refusal.
+    expect(await a.http(undefined, "GET", "/s2s/contacts")).toEqual({ status: 200, body: { contacts: [] } });
+    expect(await a.http(undefined, "GET", "/s2s/threads")).toEqual({ status: 200, body: { threads: [], requests: 0 } });
 
     a.rules = { "messages.message.send": "deny" };
     expect(await a.http(undefined, "POST", "/s2s/messages", { to: aToB, text: "From the agent." }, turn)).toEqual({

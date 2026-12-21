@@ -37,6 +37,13 @@ const PAGES: readonly { readonly path: string; readonly drawn: (page: Page) => P
     },
 ];
 
+// A released daemon's own bug, fixed in the daemon since, which no editor can step around: it answered the call before
+// the editor could know. Each entry names exactly the release that carries it, so the next release is judged in full.
+// 1.466.0 refused a caller with no identity at the Messages lists (403, s2s/askers.ts NOBODY_LISTS), which a daemon with
+// its auth off, as this tier runs it, sees on every page (run 50819312516).
+const KNOWN_DEFECTS = new Map<string, readonly string[]>([[`1.466.0`, [`GET /s2s/threads answered 403`, `GET /s2s/contacts answered 403`]]]);
+const knownDefect = (version: string, trouble: string): boolean => (KNOWN_DEFECTS.get(version) ?? []).includes(trouble);
+
 // How long the daemon's traffic must stay quiet before a page counts as settled. Its /events stream never ends and is
 // not counted; everything else a page asks on arrival has answered by then.
 const QUIET_MS = 2_000;
@@ -259,7 +266,10 @@ test(`today's editor opens its main pages on the released sandbox with nothing f
         });
         await page.close();
     }
-    expect(visits.flatMap((seen) => seen.troubles), `what went wrong against ${daemon.version}`).toEqual([]);
+    expect(
+        visits.flatMap((seen) => seen.troubles).filter((trouble) => !knownDefect(daemon.version, trouble)),
+        `what went wrong against ${daemon.version}`,
+    ).toEqual([]);
     expect(visits.reduce((total, seen) => total + seen.calls(), 0), `calls the pages made to the daemon`).toBeGreaterThan(PAGES.length * 4);
     await context.close();
 });

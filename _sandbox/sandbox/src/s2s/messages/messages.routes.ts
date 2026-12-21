@@ -17,7 +17,7 @@ import { readBoundedJson } from "../../http/bounded-body.js";
 import { defineRawRoutes } from "../../http/raw-route-server.js";
 import { opt } from "../../opt.js";
 import { takeTarget } from "../../workspace/take-target.js";
-import { type AskerDeps, askerOf, mayRead, mayUse, NOBODY_LISTS, type S2sAsker } from "../askers.js";
+import { type AskerDeps, askerOf, mayRead, mayUse, NOBODY_LISTS, refusesNobody, type S2sAsker } from "../askers.js";
 import type { ContactRow } from "../contacts/contacts-store.js";
 import type { S2s } from "../s2s-service.js";
 import { askerDepsOf } from "../s2s-wiring.js";
@@ -129,7 +129,7 @@ export const messagesRoutesOf = (s2s: S2s, deps: MessagesRouteDeps) => {
         },
         "GET /s2s/threads": async (c: Context<AppEnv>) => {
             const asker = await askerOf(deps.askers, c);
-            if (asker.kind === "nobody") {
+            if (refusesNobody(asker, c)) {
                 return c.json({ error: NOBODY_LISTS }, 403);
             }
             const [rows, threads] = await Promise.all([rowsById(), s2s.threads.list()]);
