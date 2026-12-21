@@ -5,9 +5,7 @@
         z-index: 1000; /* PrimeVue's own overlay tier, the floor: AnchoredOverlay raises it above its anchor's own layer (a modal) */
         display: flex;
         flex-direction: column;
-        /* `backwards`, never `both`: an opacity animation that holds its last frame keeps the element a backdrop root,
-           and its glass (glass.css) would blur nothing. */
-        animation: ui-fade-in 0.12s ease-out backwards;
+        animation: ui-fade-in 0.12s ease-out both;
     }
 
     .ui-anchored-surface {
@@ -45,7 +43,7 @@
     }
     .ui-anchored-top::after {
         margin-top: -1px;
-        border-top-color: var(--ui-anchored-arrow-fill, var(--ui-anchored-fill, var(--color-card)));
+        border-top-color: var(--ui-anchored-fill, var(--color-card));
     }
 
     .ui-anchored-bottom::before,
@@ -59,7 +57,7 @@
     }
     .ui-anchored-bottom::after {
         margin-bottom: -1px;
-        border-bottom-color: var(--ui-anchored-arrow-fill, var(--ui-anchored-fill, var(--color-card)));
+        border-bottom-color: var(--ui-anchored-fill, var(--color-card));
     }
 
     .ui-anchored-left::before,
@@ -73,7 +71,7 @@
     }
     .ui-anchored-left::after {
         margin-left: -1px;
-        border-left-color: var(--ui-anchored-arrow-fill, var(--ui-anchored-fill, var(--color-card)));
+        border-left-color: var(--ui-anchored-fill, var(--color-card));
     }
 
     .ui-anchored-right::before,
@@ -87,7 +85,7 @@
     }
     .ui-anchored-right::after {
         margin-right: -1px;
-        border-right-color: var(--ui-anchored-arrow-fill, var(--ui-anchored-fill, var(--color-card)));
+        border-right-color: var(--ui-anchored-fill, var(--color-card));
     }
 
     /* Menus wear a softer frame than other panels; the arrow's outline follows. */

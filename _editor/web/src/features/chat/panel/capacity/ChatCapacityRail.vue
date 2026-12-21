@@ -467,7 +467,7 @@ const OUTLINE_LANES = [[`week`, `session`], [`month`]] as const;
                                 <div
                                     v-for="row in entry.rows"
                                     :key="row.id"
-                                    class="-mx-1.5 -my-0.5 flex flex-col gap-1 rounded-lg px-1.5 py-0.5"
+                                    class="-mx-1.5 -my-1 flex flex-col gap-1 rounded-lg px-2.5 py-1"
                                     :class="{ 'ui-row-select-on': row.mine }"
                                     :data-mine="row.mine || undefined"
                                     data-reveal

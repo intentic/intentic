@@ -31,13 +31,14 @@ const PRESS = `flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center 
 </script>
 
 <template>
-    <!-- Hidden at rest, and taking no pointer then, so a press on the card's corner never lands on an invisible button. Shown
+    <!-- Frosted glass, so the card's corner it lies over reads as blurred light, not as a slab (2026-12-21, the owner).
+         Hidden at rest, and taking no pointer then, so a press on the card's corner never lands on an invisible button. Shown
          while the card is hovered or anything in it has focus, so a keyboard reaches every press too. -->
     <div
         role="toolbar"
         :aria-label="t(`ui.action.moreActions`)"
         data-card-bar
-        class="pointer-events-none absolute -top-3.5 right-3 z-10 flex items-center gap-0.5 rounded-lg border border-line bg-card p-0.5 opacity-0 shadow-md transition-opacity group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100"
+        class="pointer-events-none absolute -top-3.5 right-3 z-10 flex items-center gap-0.5 rounded-lg border border-line bg-card/70 p-0.5 opacity-0 shadow-md backdrop-blur-xl backdrop-saturate-150 transition-opacity group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100"
         @click.stop
         @dblclick.stop
         @pointerdown.stop

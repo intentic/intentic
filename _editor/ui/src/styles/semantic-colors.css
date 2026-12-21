@@ -242,14 +242,6 @@
     --ui-tooltip-content: var(--role-content);
     --ui-tooltip-border: var(--role-line-strong);
 
-/* GLASS: HOW MUCH OF A FLOATING SURFACE'S OWN FILL STAYS (glass.css draws it). Paper is read on all day, so it keeps more
-   of itself than the dark looks do: a page of dark words under a menu blurs to a grey haze, and at much under three
-   quarters that haze is what the menu's own words are read against. */
-    --ui-glass-density: 76%;
-    --ui-glass-dialog-density: 82%;
-    --ui-glass-tip-density: 88%;
-    --ui-glass-blur: blur(24px) saturate(1.5);
-
     /* Half the original 6% highlight; keep it translucent so the enclosing surface and its texture remain visible. */
     --ui-row-open-wash: color-mix(in oklab, var(--color-content) 3%, transparent);
 
@@ -358,13 +350,6 @@
     --ui-tooltip-fill: var(--color-surface-700);
     --ui-tooltip-content: var(--color-surface-0);
     --ui-tooltip-border: var(--color-surface-600);
-
-/* In the dark what lies under a menu blurs to a near-black field with a glow where something was lit, so the glass can
-   thin further before its own words lose their ground. */
-    --ui-glass-density: 70%;
-    --ui-glass-dialog-density: 78%;
-    --ui-glass-tip-density: 86%;
-    --ui-glass-blur: blur(24px) saturate(1.6);
 
 /* GUARANTEED-INVALID, ON PURPOSE — the four states the light scheme re-answers in hue are answered here in lightness, and were already. */
     --ui-hover-wash: initial;

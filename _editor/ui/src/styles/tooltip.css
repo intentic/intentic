@@ -6,9 +6,7 @@
         width: max-content;
         max-width: var(--ui-tooltip-max-width);
         pointer-events: none; /* never eats the hover that summoned it */
-        /* `backwards`, never `both`: an opacity animation that holds its last frame keeps the element a backdrop root,
-           and its glass (glass.css) would blur nothing. */
-        animation: ui-fade-in 0.12s ease-out backwards;
+        animation: ui-fade-in 0.12s ease-out both;
     }
 
     .ui-tooltip-body {

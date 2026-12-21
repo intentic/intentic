@@ -134,49 +134,6 @@
     }
 }
 
-/* THE BOARD'S CARDS ARE GLASS OVER ITS PICTURE, in every look (2026-12-21, the owner: the glass of the menus "across
-   the app"; Silver's since 2026-12-08, silver.css, which keeps its own tones and wash). The ground's two stops (styles.css)
-   thinned to the kit's glass, over the picture frosted past detail (@intentic/ui glass.css), so a card carries the light
-   behind it and none of its trees. Unlayered, because styles.css states the stops and the hover's swap there. */
-html:not([data-skin="silver"])[data-wallpaper] .agents-board .session-card {
-    --session-card-fill-hi: color-mix(in oklab, color-mix(in oklab, var(--color-content) 4%, var(--color-card)) var(--ui-glass-density), transparent);
-    --session-card-fill-lo: color-mix(in oklab, color-mix(in oklab, var(--color-canvas) 10%, var(--color-card)) var(--ui-glass-density), transparent);
-    -webkit-backdrop-filter: var(--ui-glass-blur);
-    backdrop-filter: var(--ui-glass-blur);
-}
-html:not([data-skin="silver"])[data-wallpaper] .agents-board [data-lane] .bg-card:not(.session-card) {
-    background-color: color-mix(in oklab, var(--color-card) var(--ui-glass-density), transparent);
-    -webkit-backdrop-filter: var(--ui-glass-blur);
-    backdrop-filter: var(--ui-glass-blur);
-}
-/* The pointer fades a wash in over the glass rather than swapping a flat fill in for it: a gradient cannot fade, so the
-   swap flashed the card clear for a beat (Silver found it first). */
-html:not([data-skin="silver"])[data-wallpaper] .agents-board .session-card:is(:hover, :active) {
-    background-image: var(--session-card-paint);
-    background-color: transparent;
-}
-html:not([data-skin="silver"])[data-wallpaper] .agents-board .session-card::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-    z-index: -1;
-    border-radius: inherit;
-    pointer-events: none;
-    background: var(--ui-hover-wash, color-mix(in srgb, var(--color-content) 5%, transparent));
-    opacity: 0;
-    transition: opacity var(--motion-hover);
-}
-@media (hover: hover) {
-    html:not([data-skin="silver"])[data-wallpaper] .agents-board .session-card:hover::after {
-        opacity: 1;
-    }
-}
-html:not([data-skin="silver"])[data-wallpaper] .agents-board .session-card:active::after {
-    opacity: 1;
-    background: var(--ui-press-wash, color-mix(in srgb, var(--color-content) 8%, transparent));
-    transition: none;
-}
-
 /* INTENTIC OS'S SCREEN (shell/os/): the wallpaper is the desktop, the picture inside the frame the bar and the rail make
    (features/home/OsDesktop.vue `.os-desktop`, the bar over the picture alone, or a sandbox's rail beside it). The frame
    stays its own solid material over any picture, one piece from the bar's top down the rail (shell/rail/iconRail.css,

@@ -4,15 +4,8 @@
 
 @layer components {
     /* THE SCRIM. Its colour is the theme token (theme.ts `mask`); its blur fades in with it, from `@starting-style`, and
-       out as the leave class lands. The blur is a layer under the dialog, not the mask itself: a mask with a blur of its
-       own would be the dialog's backdrop root, and the dialog's glass (glass.css) would then blur only the mask's
-       colour and let the page through it sharp. */
-    :is(.p-dialog-mask, .ui-scrim)::before {
-        content: "";
-        position: fixed;
-        inset: 0;
-        z-index: -1;
-        pointer-events: none;
+       out as the leave class lands. */
+    .p-dialog-mask {
         -webkit-backdrop-filter: blur(var(--ui-scrim-blur));
         backdrop-filter: blur(var(--ui-scrim-blur));
         transition:
@@ -20,12 +13,12 @@
             backdrop-filter var(--motion-base) var(--ease-smooth);
     }
     @starting-style {
-        .p-dialog-mask::before {
+        .p-dialog-mask {
             -webkit-backdrop-filter: blur(0);
             backdrop-filter: blur(0);
         }
     }
-    .p-dialog-mask.p-overlay-mask-leave-active::before {
+    .p-dialog-mask.p-overlay-mask-leave-active {
         -webkit-backdrop-filter: blur(0);
         backdrop-filter: blur(0);
         transition-duration: var(--motion-quick);
@@ -35,6 +28,8 @@
        centred layout and its own mounting (SignInWall.vue). Anything else uses <Modal>. */
     .ui-scrim {
         background-color: var(--ui-scrim);
+        -webkit-backdrop-filter: blur(var(--ui-scrim-blur));
+        backdrop-filter: blur(var(--ui-scrim-blur));
     }
 
     .ui-dialog-surface {
