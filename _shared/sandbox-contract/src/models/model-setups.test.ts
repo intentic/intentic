@@ -46,8 +46,8 @@ const suggested = (preset: `low` | `medium` | `high`, sources: readonly ModelSou
 
 describe(`a preset worked out from what is connected`, () => {
     test(`spends free sign-ins first on the cheap rungs, and the strongest subscriptions first on High`, () => {
-        expect(suggested(`low`, EVERYTHING)).toEqual([`swe-1-6-slow`, `gemini-3.1-flash-lite`, `gpt-6-luna`, `claude-haiku-5-5`, `kimi-k3`]);
-        expect(suggested(`medium`, EVERYTHING)).toEqual([`gemini-helium`, `swe-2-flash-medium`, `gpt-6.1-terra`, `claude-sonnet-5-6`, `kimi-k3`]);
+        expect(suggested(`low`, EVERYTHING)).toEqual([`swe-1-6-slow`, `gemini-3.1-flash-lite`, `gpt-6-luna`, `claude-haiku-5-5`, `kimi-k2.6`]);
+        expect(suggested(`medium`, EVERYTHING)).toEqual([`gemini-helium`, `swe-2-flash-medium`, `gpt-6.1-terra`, `claude-sonnet-5-6`, `kimi-k3.1-pro`]);
         expect(suggested(`high`, EVERYTHING)).toEqual([`claude-opus-5-6`, `gpt-6.3-astra`, `kimi-k3.1-pro`, `gemini-4-neon-xhigh`]);
     });
 
@@ -65,6 +65,25 @@ describe(`a preset worked out from what is connected`, () => {
         expect(presetPins(`low`, [tiers])).toEqual([{ provider: `claude`, model: `claude-haiku-5-5`, latest: true }]);
         // A run takes the model alone.
         expect(ladderPins({ kind: `preset`, preset: `high` }, [tiers])).toEqual([{ provider: `claude`, model: `claude-opus-5-6`, effort: `medium` }]);
+    });
+
+    test(`runs the free models of Medium at the most effort they offer, and Kimi's strongest at the least`, () => {
+        const sources: ModelSource[] = [
+            { ...LIVE.gemini, efforts: { "gemini-helium": [`minimal`, `low`, `medium`, `high`, `xhigh`] } },
+            // Devin publishes no tiers: the level is the one in the id.
+            LIVE.devin,
+            { ...LIVE.kimi, efforts: { "kimi-k3.1-pro": [`low`, `high`, `max`] } },
+        ];
+        expect(presetPins(`medium`, sources)).toEqual([
+            { provider: `gemini`, model: `gemini-helium`, latest: true, effort: `xhigh` },
+            { provider: `devin`, model: `swe-2-flash-medium`, latest: true },
+            { provider: `kimi`, model: `kimi-k3.1-pro`, latest: true, effort: `low` },
+        ]);
+    });
+
+    test(`keeps Kimi K2.6 on Low as that release, and falls to the newest plain Kimi once it is not listed`, () => {
+        expect(presetPins(`low`, [LIVE.kimi])).toEqual([{ provider: `kimi`, model: `kimi-k2.6` }]);
+        expect(presetPins(`low`, [{ ...LIVE.kimi, models: [`kimi-k3.1-pro`, `kimi-k3`] }])).toEqual([{ provider: `kimi`, model: `kimi-k3`, latest: true }]);
     });
 
     test(`leaves out a provider that is not connected, a local endpoint, and anything past five`, () => {

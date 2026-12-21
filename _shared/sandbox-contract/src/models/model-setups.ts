@@ -96,10 +96,12 @@ const PRESET_RUNG = { high: 0, medium: 1, low: 2 } as const satisfies Record<Pre
 // One place on a preset: a provider, and what it is suggested to run there.
 interface PresetSeat {
     readonly provider: NativeProvider;
+    // One exact release, taken before the line while the provider lists it. Not followed: its successors are another offer.
+    readonly exact?: string;
     // Any id of the line it sits on, read by latestInLine, so no release has to be written here. Absent, or not in the
     // provider's list: its newest model on the preset's rung.
     readonly line?: string;
-    // Held to what the model offers, and left to the model's own default where it publishes no tiers.
+    // Held to what the model offers, so `max` is the most it has, and left to its own default where it publishes no tiers.
     readonly effort?: string;
 }
 
@@ -111,7 +113,8 @@ interface PresetSeat {
 
    Read off the owner's sandbox, which had run this way for a fortnight: of 907 helper calls 41 failed, and nearly all went
    to Devin's free SWE-1.6 Slow, whose slower answers came at 4s in the median. Google is second on Low and first on Medium
-   because its whole Gemini family draws on one weekly allowance: titles spent on Flash-Lite are Helium turns gone. Kimi is
+   because its whole Gemini family draws on one weekly allowance: titles spent on Flash-Lite are Helium turns gone. On Medium
+   the free models run at the most effort they have, since it costs nothing. Kimi is
    last on both, having mostly missed the 20s deadline of the helper jobs that reached it; High keeps it behind Claude and
    Codex, since 12 of its 33 turns there stopped on a spent allowance, 8 of them half way through. */
 const PRESET_SEATS: Readonly<Record<PresetSetup, readonly PresetSeat[]>> = {
@@ -120,15 +123,17 @@ const PRESET_SEATS: Readonly<Record<PresetSetup, readonly PresetSeat[]>> = {
         { provider: "gemini", line: "gemini-flash-lite", effort: "minimal" },
         { provider: "codex", line: "gpt-luna", effort: "low" },
         { provider: "claude", line: "claude-haiku", effort: "low" },
-        { provider: "kimi", line: "kimi", effort: "low" },
+        // The owner's pick over K3, which needs a paid plan and is what the plain line would follow to.
+        { provider: "kimi", exact: "kimi-k2.6", line: "kimi", effort: "low" },
     ],
     medium: [
-        { provider: "gemini", line: "gemini-helium", effort: "high" },
-        // Medium is the level Devin's free plan includes.
-        { provider: "devin", line: "swe-flash-medium" },
+        { provider: "gemini", line: "gemini-helium", effort: "max" },
+        // The level is in the id: Medium is the most Devin's free plan includes, and High and Max need a paid one.
+        { provider: "devin", line: "swe-flash-medium", effort: "max" },
         { provider: "codex", line: "gpt-terra", effort: "high" },
         { provider: "claude", line: "claude-sonnet", effort: "high" },
-        { provider: "kimi", line: "kimi", effort: "high" },
+        // Its strongest model thinking little, rather than plain K3 thinking hard.
+        { provider: "kimi", line: "kimi-pro", effort: "low" },
     ],
     high: [
         // Named, since Fable shares its rung and costs more.
@@ -172,23 +177,25 @@ const newestOnRung = (models: readonly string[], rung: number): string | undefin
 const suggestedModel = (preset: PresetSetup, seat: PresetSeat | undefined, models: readonly string[]): string | undefined => {
     const quick = models.filter((model) => !SLOW.test(model));
     return (
+        (seat?.exact === undefined ? undefined : models.find((model) => model === seat.exact)) ??
         (seat?.line === undefined ? undefined : latestInLine(models, seat.line)) ??
         newestOnRung(quick, PRESET_RUNG[preset]) ??
         (preset === "low" ? models.filter((model) => SLOW.test(model)).toSorted(compareModelIds)[0] : undefined)
     );
 };
 
-const suggestedPin = (source: ModelSource, model: string, effort?: string): ModelPin => {
+const suggestedPin = (source: ModelSource, model: string, seat?: PresetSeat): ModelPin => {
     const offered = source.efforts?.[model] ?? [];
-    return { provider: source.provider, model, latest: true, ...(effort === undefined || offered.length === 0 ? {} : { effort: nearestEffort(effort, offered) }) };
+    const effort = seat?.effort;
+    return { provider: source.provider, model, ...(model === seat?.exact ? {} : { latest: true }), ...(effort === undefined || offered.length === 0 ? {} : { effort: nearestEffort(effort, offered) }) };
 };
 
 const isFree = (pin: ModelPin): boolean => providerSpec(pin.provider)?.access.kind === "free";
 
 /**
  * A preset's models, from what is connected: each connected provider's place on it (PRESET_SEATS), then any other
- * connected provider's newest model on the preset's rung, in the order the sources come in. Every entry is on the latest
- * of its line, so a preset the owner starts editing goes on following releases. `models` must hold only models that can
+ * connected provider's newest model on the preset's rung, in the order the sources come in. Every entry but one named
+ * exactly is on the latest of its line, so a preset the owner starts editing goes on following releases. `models` must hold only models that can
  * run a turn, since a preset feeds whole sessions as well as one-shot jobs. Local endpoints are left out: what someone
  * installed for themselves is theirs to put on a setup, not a suggestion.
  */
@@ -204,7 +211,7 @@ export const presetPins = (preset: PresetSetup, sources: readonly ModelSource[])
         .flatMap((source) => {
             const seat = seats[placeOf(source)];
             const model = suggestedModel(preset, seat, source.models);
-            return model === undefined ? [] : [suggestedPin(source, model, seat?.effort)];
+            return model === undefined ? [] : [suggestedPin(source, model, seat)];
         });
     // A sandbox with free sign-ins alone has little on the frontier and a thin allowance for it, so its hard work steps
     // down to its everyday models rather than stopping.

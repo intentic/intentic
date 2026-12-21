@@ -289,7 +289,7 @@ held for extensions until 2026-11-26 stay recorded as they were (`EXTENSION_ROLE
 `ROLES_BEFORE_CONTRIBUTIONS`), for the editor against an older daemon and for the 2026-10-12 settings conversion.
 
 A preset's list comes from `PRESET_SEATS` (`src/models/model-setups.ts`): one row per provider naming the line it runs
-there and the effort, in try order. Low and Medium lead with the providers whose access is `free` (Devin, Google), High
+there (or one `exact` release) and the effort, in try order. Low and Medium lead with the providers whose access is `free` (Devin, Google), High
 with Claude and Codex. A sandbox with free sign-ins alone gets Medium's models after High's own. A model whose id says
 `slow` is suggested only on Low, and only where its provider lists nothing quicker there.
 
