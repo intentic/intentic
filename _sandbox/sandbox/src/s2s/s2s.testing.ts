@@ -213,8 +213,8 @@ export const s2sDaemon = async (name: string, options: S2sDaemonOptions): Promis
             askers,
             guard: {
                 // Comfort, with no card to raise: a rule that holds is the approvals queue, one that denies a refusal.
-                refusal: async (conversationId, contact, message) => {
-                    const answer = await outward.check(sendAsk(conversationId, contact, message));
+                refusal: async (conversationId, contact, message, toOrigin) => {
+                    const answer = await outward.check(sendAsk(conversationId, contact, message, toOrigin));
                     return answer.allow ? undefined : answer.reason;
                 },
                 record: () => undefined,

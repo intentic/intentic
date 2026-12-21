@@ -184,6 +184,18 @@ describe("the outward gate", () => {
         expect(await queued.all()).toEqual([expect.objectContaining({ subject: expect.objectContaining({ source: "outside" }) })]);
     });
 
+    test("a send back to the contact whose task the turn works on is not raised for that task's outside content, but Secure still queues it", async () => {
+        const taint = createTurnTaint();
+        taint.mark('the contact "intentic" (sandbox-a.example)');
+        publishTurnTaint("conv-out", taint);
+        expect(await gateUnder({}).check(ask({ returnsToOrigin: true }))).toEqual({ allow: true });
+        expect(await queued.all()).toEqual([]);
+        expect(await gateUnder({ posture: "secure" }).check(ask({ returnsToOrigin: true }))).toMatchObject({
+            allow: false,
+            reason: expect.stringContaining("Queued for the owner"),
+        });
+    });
+
     test("never refuses without a card, and an item for one provider beats the use case", async () => {
         const gate = gateUnder({ useCases: { "outward.actions": "never" }, items: { "outward.actions:whatsapp.*": "allow" } });
         expect(await gate.check(ask())).toEqual({ allow: true });

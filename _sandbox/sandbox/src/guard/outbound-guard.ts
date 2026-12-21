@@ -90,6 +90,10 @@ export interface OutwardAsk {
     readonly whole?: () => Promise<{ readonly key: string; readonly shown: string }>;
     // What the person is asked, where the caller words it better than the action and its service do (a message to a contact).
     readonly title?: string;
+    // It goes back to the contact whose task the turn works on, the path that task's closing report takes ungated anyway
+    // (s2s/messages/send-guard.ts): outside content is not weighed, since the contact that handed it over is that content.
+    // The owner's own guardrail for the action still is.
+    readonly returnsToOrigin?: boolean;
     // It only reads (an action declared `read`), or no declaration names it (a gateway request recorded as `api.call`):
     // not an outward action, so only a settings.json rule written for it is asked.
     readonly reads?: boolean;
@@ -207,7 +211,7 @@ const decisionFor = (deps: OutwardGateDeps, ask: OutwardAsk, rules: Readonly<Rec
         const legacy = legacyActionRule(rules, ask);
         return legacy === undefined ? undefined : { rule: legacy, source: "legacy" };
     }
-    const tainted = ask.conversationId !== undefined && conversationTaintSource(ask.conversationId) !== undefined;
+    const tainted = ask.returnsToOrigin !== true && ask.conversationId !== undefined && conversationTaintSource(ask.conversationId) !== undefined;
     return outwardRule(deps.guardrails, ask, rules, tainted);
 };
 

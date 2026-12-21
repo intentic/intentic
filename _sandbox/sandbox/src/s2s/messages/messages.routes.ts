@@ -220,7 +220,8 @@ const withFirstTry = async (s2s: S2s, outcome: S2sMessageSendOutcome): Promise<S
 };
 
 // The task a turn's send is bound to: the one its conversation works on, when it goes to the contact that handed it over,
-// so the files land under that task over there (2026-12-20). It is still the owner's outward action, gated as any other send.
+// so the files land under that task over there (2026-12-20). It is still the owner's outward action, gated as any other
+// send, but not raised for the outside content that very task brought in (send-guard.ts).
 const boundTask = async (deps: MessagesRouteDeps, conversationId: string, row: ContactRow): Promise<string | undefined> => {
     const bound = await deps.taskOf?.(conversationId);
     return bound?.contact === row.id ? bound.requestId : undefined;
@@ -243,12 +244,12 @@ const send = async (s2s: S2s, deps: MessagesRouteDeps, c: Context<AppEnv>): Prom
     }
     // Only an agent's send is the guard's: a person's own, from the editor, is theirs.
     const turn = asker.kind === "turn" && row !== undefined && mayUse(asker, row.scope) ? { asker, row } : undefined;
-    const refused = turn === undefined ? undefined : await deps.guard.refusal(turn.asker.conversationId, turn.row.address, input.data);
+    const task = turn === undefined ? undefined : await boundTask(deps, turn.asker.conversationId, turn.row);
+    const refused = turn === undefined ? undefined : await deps.guard.refusal(turn.asker.conversationId, turn.row.address, input.data, task !== undefined);
     if (turn !== undefined && refused !== undefined) {
         deps.guard.record(turn.asker, turn.row, input.data.text, refused);
         return c.json({ state: "refused", reason: refused });
     }
-    const task = turn === undefined ? undefined : await boundTask(deps, turn.asker.conversationId, turn.row);
     const outcome = await sendMessage({ contacts: s2s.contacts, threads: s2s.threads, outbox: s2s.outbox, now: Date.now }, asker, input.data, task);
     if ("error" in outcome) {
         return c.json({ error: outcome.error }, outcome.status);
