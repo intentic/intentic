@@ -65,15 +65,15 @@ test("moves a dynamic import whose names all come from one module, and names one
 });
 
 test("moves a mock to the module that now serves its names, a spread of the namespace included", () => {
-    const keys = rewrite("jest.doMock(`@barrel`, () => ({ isZone: () => true }));\n");
-    assert.equal(keys.text, "jest.doMock(`@barrel/time/zone`, () => ({ isZone: () => true }));\n");
+    const keys = rewrite("jest.mock(`@barrel`, () => ({ isZone: () => true }));\n");
+    assert.equal(keys.text, "jest.mock(`@barrel/time/zone`, () => ({ isZone: () => true }));\n");
     const spread = rewrite(
-        `import * as real from "@barrel";\nconst kept = real.agentStalled;\n` + `jest.doMock("@barrel", () => ({ ...real, agentStalled: kept }));\n`,
+        `import * as real from "@barrel";\nconst kept = real.agentStalled;\n` + `jest.mock("@barrel", () => ({ ...real, agentStalled: kept }));\n`,
     );
     assert.equal(
         spread.text,
         `import * as real from "@barrel/models/agent-state";\nconst kept = real.agentStalled;\n` +
-            `jest.doMock("@barrel/models/agent-state", () => ({ ...real, agentStalled: kept }));\n`,
+            `jest.mock("@barrel/models/agent-state", () => ({ ...real, agentStalled: kept }));\n`,
     );
     assert.equal(spread.stats.mocks, 1);
     const spans = rewrite(`mock.module("@barrel", () => ({ isZone: 1, AgentSchema: 2 }));\n`);

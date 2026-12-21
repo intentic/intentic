@@ -161,4 +161,5 @@ This process writes:
 pnpm --filter @intentic/local-files test
 pnpm --filter @intentic/local-files build          # dist/cli.js, bundled by bun
 bash _tools/scripts/desktop/stage-local-files.sh   # the compiled binary the desktop app bundles, and its ripgrep
+INTENTIC_FILES_BIN=/path/to/intentic-files pnpm e2e:local  # the local-face e2e against a compiled binary
 ```

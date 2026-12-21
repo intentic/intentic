@@ -144,6 +144,7 @@ jobs:
       signin: ${{ steps.filter.outputs.signin }}
       advisories: ${{ steps.filter.outputs.advisories }}
       devices-windows: ${{ steps.filter.outputs.devices-windows }}
+      agents-aot: ${{ steps.filter.outputs.agents-aot }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -936,13 +937,73 @@ jobs:
             [ "$attempt" -lt 3 ] || exit 1
             sleep "$((attempt * 15))"
           done
-      - run: pnpm e2e:local
+      # The sidecar the installer ships, compiled ahead of time as stage-local-files.sh compiles it, so the tier drives
+      # what Bun's compiler made of it rather than its source (local-stack.ts reads INTENTIC_FILES_BIN).
+      - name: Compile intentic-files ahead of time
+        shell: bash
+        run: bash _tools/scripts/build/compile-agent.sh _devices/local-files native "$RUNNER_TEMP/intentic-files"
+      - run: INTENTIC_FILES_BIN="$RUNNER_TEMP/intentic-files" pnpm e2e:local
+        shell: bash
       - uses: ./.github/actions/upload-artifact-retry
         if: failure()
         with:
           name: local-face-results
           path: _tools/e2e/.cache/local-face-results/
           retention-days: 7
+
+  # The agents that ship as executables Bun compiled ahead of time (compile-agent.sh): intentic-machine, intentic-keyring
+  # and the desktop app's intentic-files. Their suites run compiled the same way (`bun test --aot` compiles each test
+  # and everything it imports, then runs the machine code), so a construct Bun's compiler handles differently from its
+  # JIT fails here and not on a person's computer; then the machine and keyring binaries are built as the release builds
+  # them and asked their version. On `agents-aot` (affected.mjs): those packages and what they import, or the scripts
+  # that compile them. The other platforms' builds are compiled and asked on their own runners by release.yml.
+  agents-aot:
+    needs: [changes, preflight]
+    if: ${{ !cancelled() && needs.changes.outputs.agents-aot == 'true' && needs.preflight.result != 'skipped' }}
+    runs-on: [self-hosted, intentic]
+    concurrency:
+      group: ${{ github.workflow }}-${{ github.ref }}-agents-aot
+      cancel-in-progress: true
+    timeout-minutes: 30
+    container:
+      image: ghcr.io/intentic/ci-base:latest
+      volumes:
+        - /ci-cache:/ci-cache
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    env:
+      COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
+      PNPM_STORE: /ci-cache/pnpm-store
+      TURBO_CACHE_DIR: /ci-cache/turbo
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          clean: false
+      - uses: ./.github/actions/pnpm-setup
+        with:
+          lockfile-drift: measure
+      # One step, every package run whatever the one before it did, so a failed run names every failure at once. The
+      # longer per-test timeout is for the post-quantum release signature a machine suite makes in a hook, ~25 s under
+      # `bun test --aot` where the JIT takes 3. No agent signs; verifying, which they do, takes 6 ms compiled either way.
+      - name: The agents' suites, compiled ahead of time
+        shell: bash
+        run: |
+          set -uo pipefail
+          failed=0
+          for pkg in _devices/machine _devices/keyring _devices/local-files; do
+            echo "::group::$pkg"
+            (cd "$pkg" && ../../node_modules/.bin/bun test --aot --conditions=@intentic/src --isolate --timeout 120000) || failed=1
+            echo "::endgroup::"
+          done
+          exit "$failed"
+      - name: The release's Linux binaries, compiled ahead of time and asked their version
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash _tools/scripts/build/build-agent-binaries.sh _devices/machine intentic-machine linux-x64
+          bash _tools/scripts/build/build-agent-binaries.sh _devices/keyring intentic-keyring linux-x64
 
   # Known security advisories against what pnpm-lock.yaml and every Cargo.lock pin (dependency-advisories.sh says how
   # and why osv-scanner). On `advisories` (affected.mjs): a lockfile, an osv-scanner.toml exception or the scan

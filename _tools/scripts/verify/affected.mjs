@@ -105,6 +105,8 @@ const LOOSE = {
     // Every _devices package by the graph (ROOTS below); by path, the runner the lane runs the suites with and the script
     // that reads its verdict.
     "devices-windows": /^_tools\/(testing\/bin\/suites|scripts\/verify\/suites-verdict)\.mjs$/,
+    // The agents compiled ahead of time for a person's computer (ROOTS below); by path, the scripts that compile them.
+    "agents-aot": /^(_tools\/scripts\/build\/(compile-agent|build-agent-binaries)\.sh|\.github\/workflows\/(ci|release)\.yml)$/,
     "ci-base-changed": /^_tools\/ci-base\//,
     // ci-desktop's FROM is ci-base's mutable `latest`; a ci-base change forces a rebuild here too.
     "ci-desktop-changed": /^_tools\/ci-(desktop|base)\//,
@@ -112,7 +114,15 @@ const LOOSE = {
 
 // Asserts each named script path still exists: a prefix that stops matching doesn't fail, it silently skips the job it
 // triggers, so a rename or move fails here instead.
-const NAMED_SCRIPT_PATHS = ["_tools/scripts/desktop", "_tools/scripts/image", "_tools/scripts/platform", "_tools/scripts/build/build-ic.sh", "_tools/scripts/lib/desktop-artifacts.sh"];
+const NAMED_SCRIPT_PATHS = [
+    "_tools/scripts/desktop",
+    "_tools/scripts/image",
+    "_tools/scripts/platform",
+    "_tools/scripts/build/build-ic.sh",
+    "_tools/scripts/lib/desktop-artifacts.sh",
+    "_tools/scripts/build/compile-agent.sh",
+    "_tools/scripts/build/build-agent-binaries.sh",
+];
 for (const named of NAMED_SCRIPT_PATHS) {
     if (!existsSync(join(root, named))) {
         console.error(`affected.mjs: a trigger names ${named}, which is not in this checkout — the job behind it would silently stop running`);
@@ -133,6 +143,9 @@ const ROOTS = {
     // The packages that run on a person's own computer, Windows among them: ci.yml's devices-windows lane runs their unit
     // suites on the Windows runner. Read from the graph by directory, as that job's `./_devices/*` filter is.
     "devices-windows": [...graph.packages.values()].filter(({ dir }) => dir.startsWith("_devices/")).map(({ name }) => name),
+    // What ships as a standalone executable compiled by Bun ahead of time (compile-agent.sh): ci.yml's agents-aot job runs
+    // their suites compiled the same way and builds the release's binaries.
+    "agents-aot": ["@intentic/machine", "@intentic/keyring", "@intentic/local-files"],
 };
 for (const [trigger, names] of Object.entries(ROOTS)) {
     for (const name of names) {

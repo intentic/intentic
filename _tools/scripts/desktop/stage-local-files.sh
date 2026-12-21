@@ -129,8 +129,9 @@ for triple in "${triples[@]}"; do
     esac
     out="$BINARIES/intentic-files-$triple$ext"
     echo "==> intentic-files for $triple"
-    (cd "$ROOT/_devices/local-files" && bun build src/cli.ts --compile --target="$target" --conditions=@intentic/src \
-        --define "INTENTIC_AGENT_VERSION=\"$VERSION\"" --outfile "$out")
+    # Ahead of time on this computer's own platform, or as the release's native job for the target compiled it
+    # (INTENTIC_AGENT_PREBUILT); compile-agent.sh says the order.
+    bash "$ROOT/_tools/scripts/build/compile-agent.sh" _devices/local-files "$target" "$out" "$VERSION"
     # Shipped inside the installer and run by the app, so it faces the same publisher question as the app itself.
     if [ "$ext" = ".exe" ]; then
         bash "$ROOT/_tools/scripts/build/sign-windows.sh" "$out"

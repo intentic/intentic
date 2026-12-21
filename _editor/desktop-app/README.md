@@ -1335,7 +1335,9 @@ Every installer carries two programs beside the app, both `externalBin` in `taur
 triple into `src-tauri/binaries/` (gitignored), which every cargo command against the crate needs, a check or a
 bundle:
 
-- `intentic-files`, the local windows' file server, compiled with bun by
+- `intentic-files`, the local windows' file server, compiled ahead of time by
+  [compile-agent.sh](../../_tools/scripts/build/compile-agent.sh) (the release takes the Windows one from its native
+  Windows job, release.yml's `agent-binaries`), from
   [stage-local-files.sh](../../_tools/scripts/desktop/stage-local-files.sh) (`pnpm stage:local`). The same script
   stages the ripgrep its search runs into `src-tauri/binaries/search/`, which `resources` carry and `sidecar.rs` names
   to it (`--search-tools`; `INTENTIC_SEARCH_TOOLS` overrides): rg 15.2.0, checked against GitHub's sha256 for each

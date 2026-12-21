@@ -235,10 +235,78 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  # The agents that run on a person's own computer (intentic-machine, intentic-keyring, and the Windows installer's
+  # intentic-files), compiled AHEAD OF TIME on each platform they ship for: Bun's compiler does not cross-compile, so a
+  # platform's machine code is made on that platform (compile-agent.sh says what it buys). GitHub's hosted runners,
+  # free for this public repository, for the four the fleet is not; linux-x64 the fleet's linux-build compiles itself.
+  # linux-build and windows-build take these files through INTENTIC_AGENT_PREBUILT and sign the Windows ones there,
+  # where the signing identity is; INTENTIC_AGENT_REQUIRE_AOT fails a release that would ship a binary without the
+  # compiler instead of quietly bundling one. Each build asks its own binary for its version (build-agent-binaries.sh),
+  # so every platform's stamp is proven on that platform. Only the agents' closure is installed: ~10 s, no turbo, and
+  # the compiler reads their TypeScript sources, so nothing needs building first.
+  agent-binaries:
+    needs: plan
+    if: ${{ needs.plan.outputs.version != '' }}
+    strategy:
+      matrix:
+        include:
+          - target: linux-arm64
+            runner: ubuntu-24.04-arm
+          - target: darwin-arm64
+            runner: macos-15
+          - target: darwin-x64
+            runner: macos-15-intel
+          - target: windows-x64
+            runner: windows-latest
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    # Off the fleet, so off its cache (sandbox-arm64 says why turbo needs pointing elsewhere).
+    env:
+      RELEASE_VERSION: ${{ needs.plan.outputs.version }}
+      AGENT_TARGET: ${{ matrix.target }}
+      TURBO_CACHE_DIR: ${{ github.workspace }}/.turbo-cache
+      INTENTIC_AGENT_REQUIRE_AOT: "1"
+    defaults:
+      run:
+        # Git Bash on Windows: the build scripts are the ones the fleet runs.
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: package.json
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --filter "@intentic-monorepo/root" --filter "@intentic/machine..." --filter "@intentic/keyring..." --filter "@intentic/local-files..."
+      - run: bash _tools/scripts/release/set-versions.sh "$RELEASE_VERSION"
+      - run: bash _tools/scripts/build/build-agent-binaries.sh _devices/machine intentic-machine "$AGENT_TARGET"
+      - run: bash _tools/scripts/build/build-agent-binaries.sh _devices/keyring intentic-keyring "$AGENT_TARGET"
+      # The desktop app's sidecar, which only the Windows installer needs from here: the Linux bundle's is linux-x64,
+      # compiled by linux-build itself.
+      - if: matrix.target == 'windows-x64'
+        run: bash _tools/scripts/build/compile-agent.sh _devices/local-files native _devices/local-files/dist-bin/intentic-files-x86_64-pc-windows-msvc.exe "$RELEASE_VERSION"
+      # One flat folder, so the jobs that take these files find each by its name alone.
+      - name: Gather the binaries
+        run: |
+          mkdir -p agent-binaries
+          cp _devices/machine/dist-bin/* _devices/keyring/dist-bin/* agent-binaries/
+          if [ -d _devices/local-files/dist-bin ]; then cp _devices/local-files/dist-bin/* agent-binaries/; fi
+          ls -l agent-binaries
+      - uses: ./.github/actions/upload-artifact-retry
+        with:
+          name: agent-binaries-${{ matrix.target }}
+          path: agent-binaries
+          if-no-files-found: error
+          retention-days: 7
+
   # The versioned candidate. This is the only build of the Windows installer in the release lifecycle; the
   # publish job downloads and stages it instead of asking cargo-xwin for a similar second file.
   windows-build:
-    needs: [plan, ic-build]
+    needs: [plan, ic-build, agent-binaries]
     if: ${{ needs.plan.outputs.version != '' }}
     runs-on: [self-hosted, intentic, desktop]
     container:
@@ -279,6 +347,8 @@ jobs:
       # Baked into the launcher UI at build time (desktop-app/vite.config.ts). Released installers only — a CI
       # or nightly build gets no key, so the artifacts nobody installs report nothing.
       POSTHOG_KEY: ${{ secrets.POSTHOG_KEY }}
+      # Every agent binary this job ships is compiled ahead of time, here or by agent-binaries (compile-agent.sh).
+      INTENTIC_AGENT_REQUIRE_AOT: "1"
     steps:
       # Nothing a pull request's job left on this runner: the workspace, .git included, and $HOME (header above).
       - name: Start from an empty workspace and home
@@ -298,6 +368,13 @@ jobs:
         with:
           name: ic-release-binaries
           path: _hosts/ic/dist-bin
+      # The installer's intentic-files, compiled ahead of time on Windows by agent-binaries; stage-local-files.sh
+      # takes it from INTENTIC_AGENT_PREBUILT and signs it here.
+      - uses: ./.github/actions/download-artifact-retry
+        with:
+          name: agent-binaries-windows-x64
+          path: ${{ runner.temp }}/agent-prebuilt
+      - run: echo "INTENTIC_AGENT_PREBUILT=$RUNNER_TEMP/agent-prebuilt" >> "$GITHUB_ENV"
       - run: bash _tools/scripts/desktop/build-desktop.sh "$RELEASE_VERSION" --windows-only
       - uses: ./.github/actions/upload-artifact-retry
         with:
@@ -418,7 +495,7 @@ jobs:
   # (the 2026-08-03 lesson, previously enforced by running it inside prepareCmd): a failure here means the
   # publish job never starts, so there is no tag, no Release, and no npm publish.
   linux-build:
-    needs: [plan, ic-build]
+    needs: [plan, ic-build, agent-binaries]
     if: ${{ needs.plan.outputs.version != '' }}
     runs-on: [self-hosted, intentic, desktop]
     container:
@@ -465,6 +542,8 @@ jobs:
       WINDOWS_SIGN_PUBLISHER: ${{ secrets.WINDOWS_SIGN_PUBLISHER }}
       # Baked into the launcher UI at build time — released installers only, same as windows-build.
       POSTHOG_KEY: ${{ secrets.POSTHOG_KEY }}
+      # Every agent binary this job ships is compiled ahead of time, here or by agent-binaries (compile-agent.sh).
+      INTENTIC_AGENT_REQUIRE_AOT: "1"
     steps:
       # Nothing a pull request's job left on this runner: the workspace, .git included, and $HOME (header above).
       - name: Start from an empty workspace and home
@@ -487,12 +566,32 @@ jobs:
           for d in "${PUB[@]}"; do filters+=("--filter=./$d"); done
           pnpm turbo run build "${filters[@]}"
       - run: bash _tools/scripts/release/set-versions.sh "$RELEASE_VERSION"
+      # The agents compiled ahead of time on the platforms this computer is not (agent-binaries), into one folder:
+      # build-agent-binaries.sh and stage-local-files.sh take each from INTENTIC_AGENT_PREBUILT by name, and compile
+      # linux-x64 here. The Windows ones are signed as they are taken, as before.
+      - uses: ./.github/actions/download-artifact-retry
+        with:
+          name: agent-binaries-linux-arm64
+          path: ${{ runner.temp }}/agent-prebuilt
+      - uses: ./.github/actions/download-artifact-retry
+        with:
+          name: agent-binaries-darwin-arm64
+          path: ${{ runner.temp }}/agent-prebuilt
+      - uses: ./.github/actions/download-artifact-retry
+        with:
+          name: agent-binaries-darwin-x64
+          path: ${{ runner.temp }}/agent-prebuilt
+      - uses: ./.github/actions/download-artifact-retry
+        with:
+          name: agent-binaries-windows-x64
+          path: ${{ runner.temp }}/agent-prebuilt
+      - run: echo "INTENTIC_AGENT_PREBUILT=$RUNNER_TEMP/agent-prebuilt" >> "$GITHUB_ENV"
       # The one machine-side agent (computer links + desktop sync), for every platform either capability's card
       # can land on: the sync half has always covered macOS, the computer half rides along there.
       - run: bash _tools/scripts/build/build-agent-binaries.sh _devices/machine intentic-machine linux-x64 linux-arm64 darwin-x64 darwin-arm64 windows-x64
       # intentic-keyring, the vault beside it, for the same platforms: `intentic-machine keyring setup` downloads it from
       # the release the machine itself came from, and checks it against the same signed SHA256SUMS. Built by the closure
-      # step above like the machine (it is in packages.sh's PUB), so its dist/cli.js is there to compile.
+      # step above like the machine (it is in packages.sh's PUB).
       - run: bash _tools/scripts/build/build-agent-binaries.sh _devices/keyring intentic-keyring linux-x64 linux-arm64 darwin-x64 darwin-arm64 windows-x64
       # The ic host-side CLI, all five platforms, as ic-build made them: the Linux bundles below carry ic-linux-amd64
       # beside the app (stage-desktop-ic.sh --release), and the upload at the end carries the directory to publish.

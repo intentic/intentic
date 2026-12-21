@@ -2751,17 +2751,16 @@
     },
     {
       "anchors": [],
-      "behind": 2,
+      "behind": 0,
       "dir": "_devices/keyring",
-      "files": 127,
+      "files": 133,
       "hasTests": true,
-      "loc": 17084,
+      "loc": 18183,
       "name": "@intentic/keyring",
       "oneLiner": "intentic-keyring, the password vault behind Passwords on a user's own computer: a protected service of its own beside intentic-machine that types a secret into a window, answers an ssh or sudo…",
-      "readmeRev": "10e4a78705e6b8951f0f544e4669556ec91ab7a6",
-      "reason": "2 commits have touched this package since its README was written",
-      "stale": true,
-      "updatedAt": 1796671902000
+      "readmeRev": "38984cd8749bf3f81b0d2753dd22aca0f0cf9e23",
+      "stale": false,
+      "updatedAt": 1797880524000
     },
     {
       "anchors": [
@@ -2945,17 +2944,18 @@
           "what": "intentic-machine keyring …; service.ts installs, starts, upgrades and removes intentic-keyring, relay.ts carries the sandbox's keyring calls to its pipe."
         }
       ],
-      "behind": 0,
+      "behind": 1,
       "component": "devices",
       "dir": "_devices/machine",
-      "files": 526,
+      "files": 530,
       "hasTests": true,
-      "loc": 95949,
+      "loc": 96986,
       "name": "@intentic/machine",
       "oneLiner": "intentic-machine, the one agent on a user's own computer: it lets a paired sandbox work on the device under scopes enforced locally, and mirrors a sandbox's folder and ports onto it.",
-      "readmeRev": "cb6434834de3d61caa1184b9361fde8fd4333705",
-      "stale": false,
-      "updatedAt": 1797868066000
+      "readmeRev": "38984cd8749bf3f81b0d2753dd22aca0f0cf9e23",
+      "reason": "1 commit has touched this package since its README was written",
+      "stale": true,
+      "updatedAt": 1797880524000
     },
     {
       "anchors": [
@@ -3166,12 +3166,16 @@
           "what": "chatgptsend and chatgptread on this extension's tool surface."
         },
         {
-          "path": "_devices/webext/src/background/native.ts",
+          "path": "_devices/webext/src/background/passwords/native.ts",
           "what": "the one native-messaging port to Passwords on this computer, requests correlated by id."
         },
         {
-          "path": "_devices/webext/src/background/passwords.ts",
-          "what": "registers the passwords content script and routes capture/fill."
+          "path": "_devices/webext/src/background/passwords/passwords.ts",
+          "what": "turns saving on and off, registers the capture script, says how this browser stands to Passwords, and routes capture/fill."
+        },
+        {
+          "path": "_devices/webext/src/background/passwords/nudge.ts",
+          "what": "when to ask once to turn saving on: the badge, and the Passwords page."
         },
         {
           "path": "_devices/webext/src/content/password-capture.ts",
@@ -3185,15 +3189,15 @@
       "behind": 1,
       "component": "devices",
       "dir": "_devices/webext",
-      "files": 111,
+      "files": 119,
       "hasTests": true,
-      "loc": 17351,
+      "loc": 18748,
       "name": "@intentic/webext",
       "oneLiner": "The Chrome extension that lets an intentic sandbox work in the user's own signed-in browser, on the sites they allow, over one outbound WebSocket.",
-      "readmeRev": "c115de58049c75ddac066494f937aec2e23546d1",
+      "readmeRev": "38984cd8749bf3f81b0d2753dd22aca0f0cf9e23",
       "reason": "1 commit has touched this package since its README was written",
       "stale": true,
-      "updatedAt": 1797377937000
+      "updatedAt": 1797880524000
     },
     {
       "anchors": [
@@ -3400,16 +3404,16 @@
           "what": "and src/link/LinkCard.vue — a web page a link out of the app opened on Intentic OS's screen while the docked sandbox's browser cannot take it, and the sign-in: the app's own card, its strip over the page."
         }
       ],
-      "behind": 2,
+      "behind": 4,
       "component": "editor",
       "dir": "_editor/desktop-app",
       "files": 199,
       "hasTests": true,
-      "loc": 27307,
+      "loc": 27509,
       "name": "@intentic/desktop-app",
       "oneLiner": "The Tauri app for Windows and Linux that opens the editor on a folder of the user's own computer with no account, on the agents that run there from the first launch, shows the hosted workspace and…",
       "readmeRev": "40c91b96ab30dcb5acaa1a93305ec1fbe173a762",
-      "reason": "2 commits have touched this package since its README was written",
+      "reason": "4 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1797857277000
     },
@@ -3453,14 +3457,14 @@
           "what": "what a local window may call, why its documents cannot, and why the workspace gets nothing."
         }
       ],
-      "behind": 6,
+      "behind": 7,
       "dir": "_editor/desktop-app/src-tauri",
       "files": 88,
       "hasTests": true,
-      "loc": 63586,
+      "loc": 63594,
       "oneLiner": "The Rust crate behind the desktop app, owning its windows, tray, intentic:// links, script runs and self-update.",
       "readmeRev": "267db09409af9ee42eafd77ff9c51aa6632c3411",
-      "reason": "6 commits have touched this package since its README was written",
+      "reason": "7 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1797347253000
     },
@@ -3670,16 +3674,16 @@
           "what": "the <Button> tiers and how each maps onto PrimeVue."
         }
       ],
-      "behind": 1,
+      "behind": 2,
       "component": "editor",
       "dir": "_editor/ui",
       "files": 260,
       "hasTests": false,
-      "loc": 34124,
+      "loc": 34129,
       "name": "@intentic/ui",
       "oneLiner": "The design system every editor surface mounts, holding the Vue components, composables, icons, theme tokens, translations and the product's one markdown engine.",
       "readmeRev": "d534bb71140d13a61fc446bab28436f431398636",
-      "reason": "1 commit has touched this package since its README was written",
+      "reason": "2 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1797868106000
     },
@@ -3710,10 +3714,10 @@
           "what": "the persistent shell, split by form factor."
         }
       ],
-      "behind": 8,
+      "behind": 2,
       "component": "editor",
       "dir": "_editor/web",
-      "files": 4509,
+      "files": 4518,
       "hasTests": true,
       "inside": {
         "imports": [
@@ -3732,10 +3736,10 @@
           ["features/capabilities", "models/capabilities", 68],
           ["shell", "lib", 66],
           ["features/sandbox", "parts/sandbox", 65],
+          ["features/messages", "models/messages", 64],
           ["features/workspace", "app", 64],
           ["features/sandbox", "workbench/operations", 61],
           ["models/conversations", "models/providers", 58],
-          ["features/messages", "models/messages", 57],
           ["features/sandbox", "models/providers", 56],
           ["features/chat", "lib", 55],
           ["shell", "features/sandbox", 54],
@@ -3924,6 +3928,7 @@
           ["features/chat", "models/home", 6],
           ["features/chat", "models/terminal", 6],
           ["features/messages", "components", 6],
+          ["features/messages", "features/chat", 6],
           ["features/messages", "parts/messages", 6],
           ["features/messages", "workbench/operations", 6],
           ["features/organisations", "lib", 6],
@@ -4050,7 +4055,6 @@
           ["features/gettingStarted", "models/fleet", 3],
           ["features/gettingStarted", "models/sandbox", 3],
           ["features/home", "app", 3],
-          ["features/messages", "features/chat", 3],
           ["features/messages", "features/sandbox", 3],
           ["features/messages", "lib", 3],
           ["features/needs", "features/wallet", 3],
@@ -4400,6 +4404,7 @@
           ["models/messages", "app", 1],
           ["models/messages", "components", 1],
           ["models/messages", "models/capabilities", 1],
+          ["models/messages", "models/workspace", 1],
           ["models/messages", "workbench/window", 1],
           ["models/needs", "lib", 1],
           ["models/placement", "models/conversations", 1],
@@ -4527,8 +4532,8 @@
           ["models/conversations", "_shared/sandbox-contract", 74],
           ["features/setup", "_editor/ui", 68],
           ["models/sandbox", "_editor/ui", 68],
+          ["features/messages", "_editor/ui", 66],
           ["components", "_editor/ui", 61],
-          ["features/messages", "_editor/ui", 61],
           ["features/browsers", "_editor/ui", 54],
           ["local", "_editor/ui", 52],
           ["models/conversations", "_editor/ui", 49],
@@ -4578,17 +4583,17 @@
           ["client", "_shared/extension-api", 11],
           ["features/wallet", "_shared/sandbox-contract", 11],
           ["models/conversations", "_shared/extension-api", 11],
+          ["models/messages", "_shared/sandbox-contract", 11],
           ["router", "_editor/ui", 11],
+          ["features/messages", "_shared/sandbox-contract", 10],
           ["local", "_shared/sandbox-contract", 10],
           ["models/capabilities", "_shared/sandbox-contract", 10],
           ["models/conversations", "_tools/base", 10],
+          ["models/messages", "_editor/ui", 10],
           ["shell", "_shared/sandbox-contract", 10],
           ["shell", "_tools/base", 10],
           ["features/chat", "_tools/base", 9],
-          ["features/messages", "_shared/sandbox-contract", 9],
           ["models/changes", "_editor/ui", 9],
-          ["models/messages", "_editor/ui", 9],
-          ["models/messages", "_shared/sandbox-contract", 9],
           ["components", "_shared/sandbox-contract", 8],
           ["features/extensions", "_editor/ui", 8],
           ["models/fleet", "_shared/extension-api", 8],
@@ -4835,10 +4840,10 @@
                 "file": "src/features/chat/transcript/attachments/ChatImageThumb.vue"
               }
             ],
-            "files": 360,
+            "files": 361,
             "id": "features/chat",
             "layer": "features",
-            "loc": 44207
+            "loc": 44226
           },
           {
             "entries": [
@@ -5233,6 +5238,13 @@
             "loc": 4281
           },
           {
+            "entries": [],
+            "files": 28,
+            "id": "features/messages",
+            "layer": "features",
+            "loc": 3715
+          },
+          {
             "entries": [
               {
                 "count": 50,
@@ -5303,13 +5315,6 @@
             "id": "models/voice",
             "layer": "models",
             "loc": 3434
-          },
-          {
-            "entries": [],
-            "files": 24,
-            "id": "features/messages",
-            "layer": "features",
-            "loc": 3362
           },
           {
             "entries": [
@@ -5466,6 +5471,30 @@
           {
             "entries": [
               {
+                "count": 16,
+                "file": "src/models/messages/sandboxFace.ts"
+              },
+              {
+                "count": 16,
+                "file": "src/models/messages/useMessages.ts"
+              },
+              {
+                "count": 15,
+                "file": "src/models/messages/messagesApi.ts"
+              },
+              {
+                "count": 9,
+                "file": "src/models/messages/directory.ts"
+              }
+            ],
+            "files": 20,
+            "id": "models/messages",
+            "layer": "models",
+            "loc": 2193
+          },
+          {
+            "entries": [
+              {
                 "count": 14,
                 "file": "src/models/changes/useChanges.ts"
               },
@@ -5526,30 +5555,6 @@
             "id": "router",
             "layer": "composition",
             "loc": 2025
-          },
-          {
-            "entries": [
-              {
-                "count": 16,
-                "file": "src/models/messages/sandboxFace.ts"
-              },
-              {
-                "count": 16,
-                "file": "src/models/messages/useMessages.ts"
-              },
-              {
-                "count": 14,
-                "file": "src/models/messages/messagesApi.ts"
-              },
-              {
-                "count": 9,
-                "file": "src/models/messages/directory.ts"
-              }
-            ],
-            "files": 18,
-            "id": "models/messages",
-            "layer": "models",
-            "loc": 1898
           },
           {
             "entries": [
@@ -6575,13 +6580,13 @@
           }
         ]
       },
-      "loc": 616903,
+      "loc": 617766,
       "name": "@intentic/web",
       "oneLiner": "The Vue app the user works in, with files, chat, terminals and agents, talking to the platform for the account and straight to the sandbox daemon for everything else.",
-      "readmeRev": "6030a5d12d841fc2f95d95e5d1ebe015496d9276",
-      "reason": "8 commits have touched this package since its README was written",
+      "readmeRev": "ea994e5824b3a36290b909430661371c11f4beaa",
+      "reason": "2 commits have touched this package since its README was written",
       "stale": true,
-      "updatedAt": 1797870177000
+      "updatedAt": 1797880476000
     },
     {
       "anchors": [
@@ -6989,7 +6994,7 @@
           "what": ": the board, a group per repository and sections in the order they owe a decision."
         }
       ],
-      "behind": 1,
+      "behind": 0,
       "component": "extensions",
       "dir": "_extensions/forge-inbox",
       "files": 41,
@@ -6997,10 +7002,9 @@
       "loc": 4134,
       "name": "@intentic/ext-forge-inbox",
       "oneLiner": "The Issues & PRs board: the open issues and pull requests (merge requests on GitLab) of every workspace repository mapped to GitHub or GitLab, in the order they owe you a decision, each with the…",
-      "readmeRev": "b7816e1933432114589526165b34191a7dff74cc",
-      "reason": "1 commit has touched this package since its README was written",
-      "stale": true,
-      "updatedAt": 1797881060000
+      "readmeRev": "e93b5f1e865ec57fe4c0a20976dfc15848033cd0",
+      "stale": false,
+      "updatedAt": 1797882060000
     },
     {
       "anchors": [
@@ -7189,7 +7193,7 @@
           "what": "when the page exports and writes the document, and the conflict it holds for the owner."
         }
       ],
-      "behind": 3,
+      "behind": 4,
       "component": "extensions",
       "dir": "_extensions/onlyoffice",
       "files": 81,
@@ -7198,7 +7202,7 @@
       "name": "@intentic/ext-onlyoffice",
       "oneLiner": "Opens Word, spreadsheet and presentation files from the workspace in an ONLYOFFICE editor, running either in the owner's browser from a bundle the sandbox downloads once, or as a document server…",
       "readmeRev": "184385d0771a8f555fc7755878ceadb29772db47",
-      "reason": "3 commits have touched this package since its README was written",
+      "reason": "4 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1795688030000
     },
@@ -7213,6 +7217,14 @@
           "what": ": categories, filters, search and order."
         },
         {
+          "path": "_extensions/passwords/src/app/browsers",
+          "what": ": the browsers here, their passwords brought in, and Attention's offer."
+        },
+        {
+          "path": "_extensions/passwords/src/app/words.ts",
+          "what": ": how the app says things, the lock chip and what Lock costs among them."
+        },
+        {
           "path": "_extensions/passwords/src/app/PasswordsApp.vue",
           "what": ": the app, its panes and its states."
         },
@@ -7221,17 +7233,16 @@
           "what": ": the entry the desktop app imports."
         }
       ],
-      "behind": 1,
+      "behind": 0,
       "dir": "_extensions/passwords",
-      "files": 33,
+      "files": 39,
       "hasTests": true,
-      "loc": 4776,
+      "loc": 5680,
       "name": "@intentic/ext-passwords",
       "oneLiner": "Passwords is the owner's password manager.",
-      "readmeRev": "a3ab49a52deaa54db09eb9804faee0d5f736f132",
-      "reason": "1 commit has touched this package since its README was written",
-      "stale": true,
-      "updatedAt": 1796473245000
+      "readmeRev": "38984cd8749bf3f81b0d2753dd22aca0f0cf9e23",
+      "stale": false,
+      "updatedAt": 1797880524000
     },
     {
       "anchors": [
@@ -7336,9 +7347,9 @@
       "loc": 17126,
       "name": "@intentic/ext-pipelines",
       "oneLiner": "The Pipelines rail view and the fix agents it starts by itself: CI runs from the workspace repositories' GitHub and GitLab remotes on one board, a failing main line with the one fix agent this…",
-      "readmeRev": "7638b7a7cff2328a7de2843327f0962f08c74172",
+      "readmeRev": "e93b5f1e865ec57fe4c0a20976dfc15848033cd0",
       "stale": false,
-      "updatedAt": 1797812117000
+      "updatedAt": 1797882060000
     },
     {
       "anchors": [
@@ -7442,7 +7453,7 @@
           "what": ": the board, in the order its sections owe a decision."
         }
       ],
-      "behind": 1,
+      "behind": 0,
       "component": "extensions",
       "dir": "_extensions/product-health",
       "files": 40,
@@ -7450,10 +7461,9 @@
       "loc": 4762,
       "name": "@intentic/ext-product-health",
       "oneLiner": "The Product health board: what PostHog finds wrong in your product (errors, firing alerts, health checks, Inbox reports), each with the press that puts an agent on it.",
-      "readmeRev": "b7816e1933432114589526165b34191a7dff74cc",
-      "reason": "1 commit has touched this package since its README was written",
-      "stale": true,
-      "updatedAt": 1797881060000
+      "readmeRev": "e93b5f1e865ec57fe4c0a20976dfc15848033cd0",
+      "stale": false,
+      "updatedAt": 1797882060000
     },
     {
       "anchors": [
@@ -7613,7 +7623,7 @@
           "what": "pdf.js loaded once per window, its workers, and the fonts, character maps"
         }
       ],
-      "behind": 0,
+      "behind": 1,
       "component": "extensions",
       "dir": "_extensions/viewers",
       "files": 78,
@@ -7622,7 +7632,8 @@
       "name": "@intentic/ext-viewers",
       "oneLiner": "Read-only viewers for the workspace files that are not source text: images (TIFF and HEIC included), SVG, PDF, audio and video, Word, spreadsheets, slides, RTF and EPUB.",
       "readmeRev": "1eeb57621e8a287af91927fb1fde5ccb47125f73",
-      "stale": false,
+      "reason": "1 commit has touched this package since its README was written",
+      "stale": true,
       "updatedAt": 1796837271000
     },
     {
@@ -7965,7 +7976,7 @@
           "what": "the hostname and signed grant each sandbox gets."
         }
       ],
-      "behind": 0,
+      "behind": 1,
       "component": "platform",
       "dir": "_platform/api",
       "files": 318,
@@ -7974,7 +7985,8 @@
       "name": "@intentic/api",
       "oneLiner": "The platform's HTTP server (@intentic/api): sign-in, the registry of sandboxes and their addresses, hosted Fly machines, the hosted plan, the agent wallet and the encrypted copies behind shared links.",
       "readmeRev": "6030a5d12d841fc2f95d95e5d1ebe015496d9276",
-      "stale": false,
+      "reason": "1 commit has touched this package since its README was written",
+      "stale": true,
       "updatedAt": 1797870177000
     },
     {
@@ -8038,9 +8050,9 @@
       "behind": 0,
       "component": "platform",
       "dir": "_platform/prisma",
-      "files": 90,
+      "files": 152,
       "hasTests": false,
-      "loc": 2548,
+      "loc": 103616,
       "name": "@intentic/prisma",
       "oneLiner": "The platform's Postgres schema, its append-only migration history and the Prisma client generated from them, shared as @intentic/prisma.",
       "readmeRev": "6030a5d12d841fc2f95d95e5d1ebe015496d9276",
@@ -8836,10 +8848,10 @@
           "what": "provider and harness adapter selection."
         }
       ],
-      "behind": 5,
+      "behind": 2,
       "component": "sandbox",
       "dir": "_sandbox/sandbox",
-      "files": 4816,
+      "files": 4819,
       "hasTests": true,
       "inside": {
         "imports": [
@@ -9181,6 +9193,7 @@
           ["speech", "http", 4],
           ["system", "browser", 4],
           ["system", "http", 4],
+          ["system", "workload", 4],
           ["system", "workspace", 4],
           ["terminal", "workload", 4],
           ["wallet", "seams", 4],
@@ -9301,7 +9314,6 @@
           ["share", "(surface)", 3],
           ["share", "store", 3],
           ["share-links", "store", 3],
-          ["system", "workload", 3],
           ["wallet", "secrets", 3],
           ["workflows", "auth", 3],
           ["workspace", "workload", 3],
@@ -10059,6 +10071,7 @@
           ["rules", "_tools/base", 7],
           ["store", "_tools/constants", 7],
           ["webext", "_shared/sandbox-contract", 7],
+          ["workload", "_tools/constants", 7],
           ["agent", "_sandbox/agent-context", 6],
           ["agent", "_tools/constants", 6],
           ["bootstrap", "_tools/base", 6],
@@ -10074,7 +10087,6 @@
           ["speech", "_sandbox/speech", 6],
           ["speech", "_tools/base", 6],
           ["tunnel", "_tools/base", 6],
-          ["workload", "_tools/constants", 6],
           ["(surface)", "_tools/constants", 5],
           ["app-state", "_tools/base", 5],
           ["ci", "_shared/sandbox-contract", 5],
@@ -10379,7 +10391,7 @@
             "files": 108,
             "id": "hosts",
             "layer": "connections",
-            "loc": 18545
+            "loc": 18605
           },
           {
             "entries": [
@@ -10403,7 +10415,7 @@
             "files": 116,
             "id": "system",
             "layer": "host",
-            "loc": 18109
+            "loc": 18149
           },
           {
             "entries": [
@@ -10504,6 +10516,30 @@
           {
             "entries": [
               {
+                "count": 158,
+                "file": "src/store/open-document.ts"
+              },
+              {
+                "count": 155,
+                "file": "src/store/evolution/documents.ts"
+              },
+              {
+                "count": 27,
+                "file": "src/store/evolution/conversions.ts"
+              },
+              {
+                "count": 23,
+                "file": "src/store/json-file.ts"
+              }
+            ],
+            "files": 64,
+            "id": "store",
+            "layer": "foundation",
+            "loc": 10827
+          },
+          {
+            "entries": [
+              {
                 "count": 8,
                 "file": "src/extensions/extension-processes.ts"
               },
@@ -10596,30 +10632,6 @@
             "id": "secrets",
             "layer": "host",
             "loc": 8051
-          },
-          {
-            "entries": [
-              {
-                "count": 158,
-                "file": "src/store/open-document.ts"
-              },
-              {
-                "count": 155,
-                "file": "src/store/evolution/documents.ts"
-              },
-              {
-                "count": 27,
-                "file": "src/store/evolution/conversions.ts"
-              },
-              {
-                "count": 23,
-                "file": "src/store/json-file.ts"
-              }
-            ],
-            "files": 63,
-            "id": "store",
-            "layer": "foundation",
-            "loc": 7660
           },
           {
             "entries": [
@@ -10796,10 +10808,10 @@
                 "file": "src/workload/namespace-entry.ts"
               }
             ],
-            "files": 21,
+            "files": 22,
             "id": "workload",
             "layer": "foundation",
-            "loc": 4664
+            "loc": 4737
           },
           {
             "entries": [
@@ -12533,13 +12545,13 @@
           }
         ]
       },
-      "loc": 793177,
+      "loc": 793520,
       "name": "@intentic/sandbox",
       "oneLiner": "The Node daemon at the center of every sandbox: it runs coding agents in git worktrees, serves the workspace to the editor, and lands their work.",
-      "readmeRev": "6030a5d12d841fc2f95d95e5d1ebe015496d9276",
-      "reason": "5 commits have touched this package since its README was written",
+      "readmeRev": "2326d7919dc1417659f0e06ea243da01a492d4e1",
+      "reason": "2 commits have touched this package since its README was written",
       "stale": true,
-      "updatedAt": 1797870177000
+      "updatedAt": 1797881610000
     },
     {
       "anchors": [
@@ -13201,18 +13213,17 @@
           "what": "a narrow entry point, one of several that keep small bundles off the barrel."
         }
       ],
-      "behind": 1,
+      "behind": 0,
       "component": "shared",
       "dir": "_shared/sandbox-contract",
       "files": 730,
       "hasTests": true,
-      "loc": 107555,
+      "loc": 107599,
       "name": "@intentic/sandbox-contract",
       "oneLiner": "The wire contract between the editor and the sandbox daemon: every route, its schemas and its access policy, as one oRPC contract both ends compile against.",
-      "readmeRev": "b7816e1933432114589526165b34191a7dff74cc",
-      "reason": "1 commit has touched this package since its README was written",
-      "stale": true,
-      "updatedAt": 1797881060000
+      "readmeRev": "e93b5f1e865ec57fe4c0a20976dfc15848033cd0",
+      "stale": false,
+      "updatedAt": 1797882060000
     },
     {
       "anchors": [
@@ -13416,16 +13427,17 @@
           "what": "the account's sandboxes as live state, written by the platform and the machines alike."
         }
       ],
-      "behind": 0,
+      "behind": 1,
       "component": "site",
       "dir": "_site/demo",
       "files": 350,
       "hasTests": false,
-      "loc": 44761,
+      "loc": 44818,
       "name": "@intentic/demo",
       "oneLiner": "The interactive demo at intentic.dev/demo/: the real editor built from @intentic/web source, with its network replaced by an in-browser world of the platform, the sandbox daemons and the services…",
       "readmeRev": "6030a5d12d841fc2f95d95e5d1ebe015496d9276",
-      "stale": false,
+      "reason": "1 commit has touched this package since its README was written",
+      "stale": true,
       "updatedAt": 1797870177000
     },
     {
@@ -13555,7 +13567,7 @@
           "what": "writeFileAtomic (its synchronous twin for a write on the way out, and writeChunksAtomic for content produced a chunk at a time), renameOver, syncDirectories, queueOnFile, pathExists and freePort, the file primitives of every Node tier."
         }
       ],
-      "behind": 1,
+      "behind": 2,
       "component": "tools",
       "dir": "_tools/base",
       "files": 92,
@@ -13564,7 +13576,7 @@
       "name": "@intentic/base",
       "oneLiner": "Runtime primitives that every tier, from the daemon to the browser, must run identically: when-expressions, disposal, async schedulers, untrusted-content tags, size and token formatting, fuzzy path…",
       "readmeRev": "44c00cd31d89170b778e4e31926f6694c6384086",
-      "reason": "1 commit has touched this package since its README was written",
+      "reason": "2 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1797367088000
     },
@@ -13670,16 +13682,16 @@
           "what": "the words this repository retired and what each became."
         }
       ],
-      "behind": 6,
+      "behind": 8,
       "component": "tools",
       "dir": "_tools/constants",
       "files": 40,
       "hasTests": true,
-      "loc": 7213,
+      "loc": 7207,
       "name": "@intentic/constants",
       "oneLiner": "The values several packages must agree on (ports, workspace paths, origins, install-script URLs, sign-in parameters, name limits, the hosted price ladder), defined once so no copy drifts.",
       "readmeRev": "10e4a78705e6b8951f0f544e4669556ec91ab7a6",
-      "reason": "6 commits have touched this package since its README was written",
+      "reason": "8 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1796671902000
     },
@@ -13832,16 +13844,16 @@
           "what": "shared WCAG 2.1 A/AA axe scan and per-rule summaries."
         }
       ],
-      "behind": 4,
+      "behind": 5,
       "component": "tools",
       "dir": "_tools/e2e",
       "files": 47,
       "hasTests": true,
-      "loc": 5494,
+      "loc": 5485,
       "name": "@intentic/e2e",
       "oneLiner": "Playwright harnesses that drive the real web app in Chromium: the sign-in gate, the N-1 check against the released sandbox, the local-stack browser tier, the post-deploy sign-in smoke, the mobile…",
       "readmeRev": "c76f6d49a1370e182ea91eaa3449e2eed77ffe2e",
-      "reason": "4 commits have touched this package since its README was written",
+      "reason": "5 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1797533502000
     },
@@ -14105,16 +14117,17 @@
           "what": "the stateful Fly Machines API over fetch."
         }
       ],
-      "behind": 0,
+      "behind": 1,
       "component": "tools",
       "dir": "_tools/testing",
       "files": 31,
       "hasTests": true,
-      "loc": 3595,
+      "loc": 3607,
       "name": "@intentic/testing",
       "oneLiner": "The test support every package's suites share: the suites runner behind each test script, fakes for Fly and Stripe, and helpers bun test lacks.",
       "readmeRev": "0c16735ccbbc67e848aa4e7da975d873184ee0a5",
-      "stale": false,
+      "reason": "1 commit has touched this package since its README was written",
+      "stale": true,
       "updatedAt": 1797770989000
     },
     {
@@ -14145,7 +14158,7 @@
       "updatedAt": 1792927378000
     }
   ],
-  "generatedAt": 1797881959886,
+  "generatedAt": 1797883161893,
   "orphans": [],
   "repo": "intentic",
   "topics": [

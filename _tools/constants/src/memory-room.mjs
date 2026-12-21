@@ -5,9 +5,8 @@
 // Exclude reclaimable inactive cache; count swapped pages only near full swap. Memory full PSI avg10/avg60 catches paging pressure.
 // I/O full PSI holds background work only: a busy disk may slow a person's turn but must not refuse it.
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { request } from "node:http";
-import { pathToFileURL } from "node:url";
 import { namedSignature, queuedSignature } from "./heavy/command-peaks.mjs";
 import { hostShortOf } from "./heavy/host-short.mjs";
 import { holdShort, notStartedWords, STUCK_MS, stuckWait, waitWords } from "./heavy/memory-floor.mjs";
@@ -569,15 +568,10 @@ const main = async (args) => {
     return answer.notStarted === true ? 75 : 0;
 };
 
-const invokedAs = process.argv[1] === undefined ? undefined : (() => {
-    try {
-        return pathToFileURL(realpathSync(process.argv[1])).href;
-    } catch {
-        // allow(silent-catch): an argv[1] that is not a file is not this module being run as a command
-        return undefined;
-    }
-})();
-if (invokedAs === import.meta.url) {
+// The module the process started from, symlink or not (Node 24, Bun). Not argv[1] against import.meta.url: in a bundle
+// every module's URL is the bundle's, and in an ahead-of-time compiled agent (bun compile) argv[1] is the executable
+// itself, so that comparison ran this command in place of the agent that only imports the module.
+if (import.meta.main) {
     const code = await main(process.argv.slice(2)).catch((error) => {
         process.stderr.write(`[memory-room] skipped: ${error instanceof Error ? error.message : String(error)}\n`);
         return 0;

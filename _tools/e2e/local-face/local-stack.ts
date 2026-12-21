@@ -117,24 +117,15 @@ export interface Sidecar {
 // Hang bound for the process to listen and for a grant's answer; either takes well under a second when it works.
 const SIDECAR_WAIT_MS = 30_000;
 
-// The real CLI from source, as the package's own suites run it (the app bundles the same entry compiled by
-// stage-local-files.sh). `origin` is the one page origin it answers, as the app passes its own.
+// The real CLI from source, as the package's own suites run it, or with INTENTIC_FILES_BIN the executable the app ships
+// (stage-local-files.sh compiles it ahead of time with compile-agent.sh), which CI's local-face job drives so the tier
+// covers what Bun's compiler made of the sidecar, not only its source. `origin` is the one page origin it answers, as
+// the app passes its own.
 export const startSidecar = async (origin: string, scratch: string): Promise<Sidecar> => {
-    const child: ChildProcessWithoutNullStreams = spawn(
-        `bun`,
-        [
-            `--conditions=@intentic/src`,
-            SIDECAR_CLI,
-            `serve`,
-            `--origin`,
-            origin,
-            `--cache`,
-            join(scratch, `office-cache`),
-            `--office-page`,
-            join(scratch, `office-page`),
-        ],
-        { cwd: join(REPO, `_devices/local-files`), stdio: [`pipe`, `pipe`, `pipe`] },
-    );
+    const serve = [`serve`, `--origin`, origin, `--cache`, join(scratch, `office-cache`), `--office-page`, join(scratch, `office-page`)];
+    const binary = process.env[`INTENTIC_FILES_BIN`];
+    const [program, args] = binary === undefined || binary === `` ? [`bun`, [`--conditions=@intentic/src`, SIDECAR_CLI, ...serve]] : [binary, serve];
+    const child: ChildProcessWithoutNullStreams = spawn(program, args, { cwd: join(REPO, `_devices/local-files`), stdio: [`pipe`, `pipe`, `pipe`] });
     let stderr = ``;
     child.stderr.on(`data`, (chunk: Buffer) => {
         stderr += chunk.toString();

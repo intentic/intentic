@@ -1614,8 +1614,8 @@ sleep, a suspended VM or a clock stepped forward, and start the count again (202
 laptop's sleep found the last ping minutes old and killed a healthy agent). That is an unclean exit to every supervisor: systemd's
 `Restart=on-failure` and launchd's `KeepAlive` restart it, on Windows TerminateProcess leaves exit code 1, which the
 launcher passes to the logon task, and the Windows side restarts a distro's agent that stopped. The Worker is made from
-source text, so the compiled binary needs no second file; both it and the SIGKILL were checked under
-`bun build --compile`. Like any crash, a stall counts toward a new release's trial ([`agent-trial.ts`](src/agent-trial.ts)).
+source text, so the compiled binary needs no second file; both it and the SIGKILL were checked in the compiled
+binary, bundled and ahead of time (where Bun runs a Worker made from text interpreted, which is fast enough for a ping). Like any crash, a stall counts toward a new release's trial ([`agent-trial.ts`](src/agent-trial.ts)).
 The stall is read on the monotonic clock, and the wall clock running ten seconds or more ahead of it between two checks
 (Linux's monotonic clock stops while the machine sleeps, so only the wall clock shows the time away) is a sleep too:
 either kind is logged as `watchdog: the agent was paused for N s (a sleep, a freeze, or the clock set forward; checking
@@ -2012,4 +2012,13 @@ node _devices/machine/dist/cli.js status
 node _devices/machine/dist/cli.js doctor        # what the upkeep would do here; --fix does it
 node _devices/machine/dist/cli.js power status  # what this computer's power settings would do to work left running
 node _devices/machine/dist/cli.js ci-fleet status  # the CI runners here and what the fleet service last did
+bash _tools/scripts/build/compile-agent.sh _devices/machine native /tmp/intentic-machine  # the shipped binary, for here
 ```
+
+The released binaries (this agent's and intentic-keyring's, for five platforms) are compiled ahead of time by
+[compile-agent.sh](../../_tools/scripts/build/compile-agent.sh): Bun turns the TypeScript into machine code instead of
+shipping it beside its JIT, which on Windows halved the agent's memory and cut a `status` from 525 ms to 347 ms. Bun
+cannot cross-compile machine code, so release.yml's `agent-binaries` job compiles each platform on a runner of that
+platform and the Linux release job collects them; a build on any other computer bundles the JIT instead
+(`bun build --compile --trim`) for the platforms it is not. ci.yml's `agents-aot` runs this package's tests compiled
+the same way (`bun test --aot`).
