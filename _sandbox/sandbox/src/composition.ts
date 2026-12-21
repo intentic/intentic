@@ -24,7 +24,7 @@ import { fileRolesStore, rolesDocument, type RolesStore } from "./roles/roles-st
 import { areasDocument, type AreasStore, fileAreasStore } from "./areas/areas-store.js";
 import { deriveBytes } from "./derived/derived-blob.js";
 import { deriveText, readDerivedText } from "./derived/derived-text.js";
-import { createBrowserRouters } from "./browser/tools/browser-prepare.js";
+import { createBrowserRouters } from "./browser/tools/backend/browser-prepare.js";
 import type { BrowserRouterFactory } from "./browser/tools/browser-router.js";
 import { desktopServersOf } from "./desktop/desktop-tools.js";
 import { desktopEnv } from "./desktop/program-windows.js";

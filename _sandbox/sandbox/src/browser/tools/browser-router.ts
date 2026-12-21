@@ -1,9 +1,8 @@
-import type { ChildProcess } from "node:child_process";
-import { spawnAs } from "../../workload/workload-class.js";
 import { z } from "zod";
 import { errorMessage } from "@intentic/base/errors";
 import type { RpcMessage } from "../../agent/tools/turn-mounts.js";
-import { onMessages, PROTOCOL_VERSION, ROUTER_CLIENT } from "./browser-schema-cache.js";
+import { type Backend, type BrowserBackendSpec, forward, type Inflight, type Prepared, rpcError, sendTo, spawnBackend } from "./backend/browser-backend.js";
+import { PROTOCOL_VERSION } from "./backend/browser-schema-cache.js";
 import { networkCallOf, networkCallRefusal, redactNetworkAnswer } from "./network-redaction.js";
 import { lockedRefusal, maskLocked } from "./page/card-entry-lock.js";
 import { placeArtifact, placedNote, SCREENSHOT_VERB, writesFilename } from "../cast/browser-artifacts.js";
@@ -15,7 +14,6 @@ import { settleTargets } from "./element-targets.js";
 import { callWebmcp, WEBMCP_CALL_SCHEMA, WEBMCP_CALL_TOOL, type WebmcpTarget, webmcpTargetOf } from "./webmcp-call.js";
 import { appAttachmentOf, type AttachRouter } from "./apps/app-attach.js";
 import type { ScreenBrowserGate } from "./apps/screen-browser-gate.js";
-import type { EndBrowser } from "../sessions/session-store.js";
 import { wantsAnnotation, withAnnotatedScreenshots, withAnnotateParameter } from "./vision/annotated-screenshot.js";
 
 // One MCP server standing in for every browser a turn may drive, hosted in this daemon and reached over HTTP, so a
@@ -36,26 +34,6 @@ export interface McpToolSchema {
     readonly inputSchema?: { readonly type?: string; readonly properties?: Record<string, unknown>; readonly required?: readonly string[] };
     readonly [key: string]: unknown;
 }
-
-// What a prepared owner takes to spawn: the full environment, not a delta, so a headless backend can be handed an
-// environment with DISPLAY removed rather than one this process would merge its own back into.
-export interface BrowserBackendSpec {
-    readonly command: string;
-    readonly args: readonly string[];
-    readonly env: Record<string, string>;
-    // Its X display: held for the backend's whole life, since it relaunches Chromium there after a `browser_close`.
-    readonly support?: BackendSupport;
-}
-
-// `hold` when the backend spawns, handed how to end it (its owner opening the profile themselves), its release once the
-// process is gone. `standing` before each call to a running
-// backend: one whose display died is ended and brought up again, rather than handed a call it can only fail.
-export interface BackendSupport {
-    readonly hold: (end: EndBrowser) => () => void;
-    readonly standing: () => Promise<boolean>;
-}
-
-export type Prepared = BrowserBackendSpec | { readonly refusal: string };
 
 // What one turn may reach: every granted id resolved to its profile owner, and each owner's reserved CDP port.
 export interface RouterManifest {
@@ -142,71 +120,12 @@ const castdAnswer = async (castd: RouterCastd | undefined, owner: string, params
     return result === undefined ? undefined : { jsonrpc: "2.0", result };
 };
 
-// ---- one owner's lazily spawned real server --------------------------------------------------------------------
-
-interface Backend {
-    readonly child: ChildProcess;
-    readonly support: BackendSupport | undefined;
-    // Backend-side request id to the resolver of its answer.
-    readonly pending: Map<number, (message: RpcMessage) => void>;
-    nextId: number;
-    // Settles once the replayed handshake is answered; calls wait on it rather than queueing lines by hand.
-    readonly ready: Promise<void>;
-    // Why it is gone, or going: what every call it still owes is answered with. Undefined while it runs.
-    ended: string | undefined;
-}
-
-// How long an ended backend gets to close its Chromium, which writes the profile's cookies out, before it is killed.
-const END_TIMEOUT_MS = 10_000;
-
-const endProcess = (child: ChildProcess): Promise<void> =>
-    new Promise((resolve) => {
-        // No pid is a process that never started.
-        if (child.pid === undefined || child.exitCode !== null || child.signalCode !== null) {
-            resolve();
-            return;
-        }
-        const overdue = setTimeout(() => child.kill("SIGKILL"), END_TIMEOUT_MS);
-        child.once("exit", () => {
-            clearTimeout(overdue);
-            resolve();
-        });
-        child.kill("SIGTERM");
-    });
-
-const rpcError = (id: RpcMessage["id"], code: number, message: string): RpcMessage => ({ jsonrpc: "2.0", id: id ?? null, error: { code, message } });
-
 // A refusal is a tool result, not a JSON-RPC error: the model reads the sentence and picks another account or waits.
 const toolRefusal = (id: RpcMessage["id"], text: string): RpcMessage => ({
     jsonrpc: "2.0",
     id: id ?? null,
     result: { content: [{ type: "text", text }], isError: true },
 });
-
-// One message written to a backend.
-const sendTo = (backend: Backend, message: RpcMessage): void => {
-    try {
-        backend.child.stdin?.write(`${JSON.stringify(message)}\n`);
-    } catch {
-        // allow(silent-catch): the backend went away mid-write; its exit handler answers everything it still owed.
-    }
-};
-
-// One request to a backend, and its answer.
-const requestOf = (
-    backend: Backend,
-    method: string,
-    params: Record<string, unknown> | undefined,
-): { readonly id: number; readonly answer: Promise<RpcMessage> } => {
-    const id = backend.nextId++;
-    // One tool call can be several requests, and its browser can go between two: nothing would answer the later one.
-    if (backend.ended !== undefined) {
-        return { id, answer: Promise.resolve(rpcError(id, -32603, backend.ended)) };
-    }
-    const answer = new Promise<RpcMessage>((resolve) => backend.pending.set(id, resolve));
-    sendTo(backend, { jsonrpc: "2.0", id, method, ...(params === undefined ? {} : { params }) });
-    return { id, answer };
-};
 
 const ContentAnswerSchema = z.looseObject({ content: z.array(z.unknown()) });
 
@@ -238,9 +157,9 @@ const placeWrittenFile = async (
     return { params: { ...params, arguments: { ...writing.data.arguments, filename: placed } }, note: placedNote(asked, placed, outputDir) };
 };
 
-// The tool's answer with one more text block saying where its file went; an answer carrying no content list (an error)
-// goes back as it came.
-const withPlacedNote = (answer: RpcMessage, note: string | undefined): RpcMessage => {
+// The tool's answer with one more text block, saying where its file went or that its browser is a new one; an answer
+// carrying no content list (an error) goes back as it came.
+const withNote = (answer: RpcMessage, note: string | undefined): RpcMessage => {
     const result = ContentAnswerSchema.safeParse(answer.result);
     if (note === undefined || !result.success) {
         return answer;
@@ -249,7 +168,7 @@ const withPlacedNote = (answer: RpcMessage, note: string | undefined): RpcMessag
 };
 
 export { WEBMCP_CALL_TOOL } from "./webmcp-call.js";
-export { createSchemaCache } from "./browser-schema-cache.js";
+export { createSchemaCache } from "./backend/browser-schema-cache.js";
 
 // A tool call's params, and its arguments, as the router reads and sends them.
 type CallParams = NonNullable<RpcMessage["params"]>;
@@ -278,44 +197,6 @@ const backendCallOf = (listed: readonly McpToolSchema[], call: CallParams, args:
 // The router's line to one owner's backend once it is up: one tools/call sent on it, or why it would not come up.
 type BackendLine = { readonly send: (params: CallParams, signal?: AbortSignal) => Promise<RpcMessage> } | { readonly refusal: string };
 
-// What forward needs of its router: its line to a backend, and the client ids mapped to the backend calls they became.
-interface Wire {
-    readonly request: (backend: Backend, method: string, params: RpcMessage["params"]) => { readonly id: number; readonly answer: Promise<RpcMessage> };
-    readonly send: (backend: Backend, message: RpcMessage) => void;
-    readonly inflight: Map<string | number, { readonly backend: Backend; readonly id: number }>;
-}
-
-// One tools/call sent to a backend and its answer awaited, with the client's id mapped to it so a cancellation chases
-// it, and a client that hangs up cancelling it.
-const forward = async (wire: Wire, backend: Backend, params: NonNullable<RpcMessage["params"]>, clientId: RpcMessage["id"], signal: AbortSignal | undefined): Promise<RpcMessage> => {
-    const sent = wire.request(backend, "tools/call", params);
-    if (clientId !== undefined && clientId !== null) {
-        wire.inflight.set(clientId, { backend, id: sent.id });
-    }
-    // A cancelled call is answered here and now: the backend sends nothing for a request it was told to drop (the MCP
-    // SDK's cancellation), so awaiting its answer would wait for the backend's exit.
-    let hangUp = (): void => undefined;
-    const cancelled = new Promise<RpcMessage>((resolve) => {
-        hangUp = (): void => {
-            wire.send(backend, { jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: sent.id, reason: "client went away" } });
-            backend.pending.delete(sent.id);
-            resolve(rpcError(clientId, -32800, "the call was cancelled"));
-        };
-    });
-    if (signal?.aborted === true) {
-        hangUp();
-    }
-    signal?.addEventListener("abort", hangUp, { once: true });
-    try {
-        return await Promise.race([sent.answer, cancelled]);
-    } finally {
-        signal?.removeEventListener("abort", hangUp);
-        if (clientId !== undefined && clientId !== null) {
-            wire.inflight.delete(clientId);
-        }
-    }
-};
-
 // What an attached app (apps/app-attach.ts) reaches of its router: a line to one backend, ending one backend's process (for an
 // attached app its @playwright/mcp, never the app itself), and whether the router is closed.
 const attachRouterOf = (backends: Map<string, Backend>, line: AttachRouter["line"], closed: () => boolean): AttachRouter => ({
@@ -339,81 +220,36 @@ export interface BrowserRouter {
 
 export const createBrowserRouter = (manifest: RouterManifest, deps: RouterDeps): BrowserRouter => {
     const backends = new Map<string, Backend>();
+    // Owner to why its browser was closed for somebody else, until the call that opens the next one has said so.
+    const losses = new Map<string, string>();
     // Snapshots cut as asked, actions answered with what they changed, a covered element refused at once (page/).
     const pages = createPageFeedback(deps.outputDir);
     // Owner to the bring-up in flight, so two racing first calls prepare, and spawn, once.
     const preparing = new Map<string, Promise<{ readonly backend: Backend } | { readonly refusal: string }>>();
-    // Client request id to the backend call it became, so a cancellation chases its call.
-    const inflight = new Map<string | number, { readonly backend: Backend; readonly id: number }>();
+    const inflight: Inflight = new Map();
     let clientInitialize: Record<string, unknown> | undefined;
     let closed = false;
     // An app browser_connect attached this server to (apps/app-attach.ts): its backend is one more owner here, under its own key.
     const app = appAttachmentOf(manifest.appAttach === true ? deps.attach : undefined, manifest.conversationId, deps.screenBrowser);
 
-    // The environment arrives whole from the prepare step, not merged over the daemon's: a headless backend needs
-    // DISPLAY absent, which a merge could not express.
-    const spawnBackend = (owner: string, spec: BrowserBackendSpec): Backend => {
-        // A service: the browser it drives is restarted on the next call, and Chromium raises its own renderers above it.
-        const child = spawnAs({ class: "service" }, spec.command, [...spec.args], { env: { ...spec.env, ...manifest.backendEnv }, stdio: ["pipe", "pipe", "ignore"] });
-        let markReady: () => void = () => undefined;
-        const backend: Backend = {
-            child,
-            support: spec.support,
-            pending: new Map(),
-            nextId: 1,
-            ready: new Promise((resolve) => (markReady = resolve)),
-            ended: undefined,
-        };
-        backends.set(owner, backend);
-        // Forgotten before its process is gone, so the next call prepares afresh and hears that the profile is taken.
-        const unhold = spec.support?.hold((reason) => {
-            backend.ended = `${owner}: ${reason}`;
-            if (backends.get(owner) === backend) {
-                backends.delete(owner);
-            }
-            return endProcess(child);
+    const bringUp = (owner: string, spec: BrowserBackendSpec): Backend => {
+        const backend = spawnBackend(owner, spec, {
+            env: manifest.backendEnv,
+            conversationId: manifest.conversationId,
+            initialize: clientInitialize,
+            forget: (gone, lost) => {
+                if (backends.get(owner) === gone) {
+                    backends.delete(owner);
+                }
+                if (lost !== undefined) {
+                    losses.set(owner, lost);
+                }
+            },
         });
-        const gone = (): void => {
-            unhold?.();
-            if (backends.get(owner) === backend) {
-                backends.delete(owner);
-            }
-            backend.ended ??= `${owner}: the browser exited mid-call`;
-            markReady();
-            for (const [id, resolve] of backend.pending) {
-                resolve(rpcError(id, -32603, backend.ended));
-            }
-            backend.pending.clear();
-        };
-        child.on("error", gone);
-        child.on("exit", gone);
-        if (child.stdout !== null) {
-            onMessages(child.stdout, (message) => {
-                // A backend-initiated request (elicitation, sampling) has no client to reach over a stateless HTTP
-                // answer; refused, so the backend doesn't wait on it forever.
-                if (message.method !== undefined) {
-                    if (message.id !== undefined) {
-                        sendTo(backend, rpcError(message.id, -32601, `"${message.method}" is not relayed by the browser router`));
-                    }
-                    return;
-                }
-                const resolve = typeof message.id === "number" ? backend.pending.get(message.id) : undefined;
-                if (resolve !== undefined) {
-                    backend.pending.delete(message.id as number);
-                    resolve(message);
-                }
-            });
+        // One ended as it came up, its account just taken, is not kept for the next call.
+        if (backend.ended === undefined) {
+            backends.set(owner, backend);
         }
-        // Replays the handshake the router already answered, so the backend believes it began the conversation; the
-        // client's own initialize params ride along.
-        void requestOf(
-            backend,
-            "initialize",
-            clientInitialize ?? { protocolVersion: PROTOCOL_VERSION, capabilities: {}, clientInfo: ROUTER_CLIENT },
-        ).answer.then(() => {
-            sendTo(backend, { jsonrpc: "2.0", method: "notifications/initialized" });
-            markReady();
-        });
         return backend;
     };
 
@@ -449,7 +285,7 @@ export const createBrowserRouter = (manifest: RouterManifest, deps: RouterDeps):
                 if (closed) {
                     return { refusal: `${owner}: this turn's browsers are already closed` };
                 }
-                return { backend: spawnBackend(owner, prepared) };
+                return { backend: bringUp(owner, prepared) };
             })
             .finally(() => preparing.delete(owner));
         preparing.set(owner, started);
@@ -458,8 +294,9 @@ export const createBrowserRouter = (manifest: RouterManifest, deps: RouterDeps):
 
     const granted = (): string => Object.keys(manifest.accounts).join(", ");
 
-    // An owner's backend, brought up if it is not, and one tools/call sent on it under the client's id.
-    const lineFor = async (owner: string, port: number, clientId: RpcMessage["id"], signal: AbortSignal | undefined): Promise<BackendLine> => {
+    // An owner's backend, brought up if it is not, and one tools/call sent on it under the client's id. `told` is what
+    // the call's answer is to say besides.
+    const lineFor = async (owner: string, port: number, clientId: RpcMessage["id"], signal: AbortSignal | undefined, told: string[] = []): Promise<BackendLine> => {
         const ready = await backendFor(owner, port);
         if ("refusal" in ready) {
             return ready;
@@ -468,12 +305,18 @@ export const createBrowserRouter = (manifest: RouterManifest, deps: RouterDeps):
         if (ready.backend.ended !== undefined) {
             return { refusal: ready.backend.ended };
         }
-        return { send: (sent: CallParams, bound: AbortSignal | undefined = signal) => forward({ request: requestOf, send: sendTo, inflight }, ready.backend, sent, clientId, bound) };
+        // A call castd answers never reaches the backend, and is its agent using it all the same.
+        ready.backend.usedAt &&= Date.now();
+        const lost = losses.get(owner);
+        if (losses.delete(owner)) {
+            told.push(`${owner}: your last browser was closed because ${String(lost)}. This is a new one: the tabs that one had, and anything typed into them, are gone.`);
+        }
+        return { send: (sent: CallParams, bound: AbortSignal | undefined = signal) => forward(inflight, ready.backend, sent, clientId, bound) };
     };
 
     const attachRouter = attachRouterOf(backends, lineFor, () => closed);
 
-    const call = async (message: RpcMessage, signal: AbortSignal | undefined): Promise<RpcMessage> => {
+    const call = async (message: RpcMessage, signal: AbortSignal | undefined, told: string[]): Promise<RpcMessage> => {
         // `account` is stripped either way: a sole-owner router never declared it, so one passed anyway is noise the
         // real server would reject.
         const { account, ...rest } = (message.params?.["arguments"] ?? {}) as Record<string, unknown>;
@@ -510,7 +353,7 @@ export const createBrowserRouter = (manifest: RouterManifest, deps: RouterDeps):
         }
         // The first call for an owner waits on its bring-up; other requests are separate HTTP calls, so a second
         // account's call is not stuck behind the first one's Chromium starting.
-        const ready = await lineFor(owner, reserved.port, message.id, signal);
+        const ready = await lineFor(owner, reserved.port, message.id, signal, told);
         if ("refusal" in ready) {
             return toolRefusal(message.id, ready.refusal);
         }
@@ -526,7 +369,7 @@ export const createBrowserRouter = (manifest: RouterManifest, deps: RouterDeps):
             deps.screenshotTaken?.({ owner, conversationId: manifest.conversationId, params: message.params, answer });
         }
         tellBrowsed(deps.castd, !closed, owner, manifest.conversationId);
-        const steered = withSignedInDoor(route.coveredHosts(owner), message.params, withPlacedNote(route.standIn.noted(answer), note));
+        const steered = withSignedInDoor(route.coveredHosts(owner), message.params, withNote(route.standIn.noted(answer), note));
         return { ...maskLocked(owner, network === undefined ? steered : redactNetworkAnswer(network, steered)), id: message.id ?? null };
     };
 
@@ -560,8 +403,10 @@ export const createBrowserRouter = (manifest: RouterManifest, deps: RouterDeps):
                 } catch (error) {
                     return rpcError(message.id, -32603, `browser tools unavailable: ${errorMessage(error)}`);
                 }
-            case "tools/call":
-                return call(message, signal);
+            case "tools/call": {
+                const told: string[] = [];
+                return withNote(await call(message, signal, told), told[0]);
+            }
             // A call whose backend is still being prepared has sent nothing to cancel; it lands when the backend does.
             case "notifications/cancelled": {
                 const route = inflight.get(message.params?.["requestId"] as string | number);

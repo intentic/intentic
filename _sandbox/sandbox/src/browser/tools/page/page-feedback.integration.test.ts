@@ -6,7 +6,8 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { z } from "zod";
 import type { RpcMessage } from "../../../agent/tools/turn-mounts.js";
-import { type BrowserRouter, createBrowserRouter, createSchemaCache, type Prepared } from "../browser-router.js";
+import type { Prepared } from "../backend/browser-backend.js";
+import { type BrowserRouter, createBrowserRouter, createSchemaCache } from "../browser-router.js";
 import { isolatedBrowserSpec, writeBrowserConfig } from "../browser-tools.js";
 import { FULL_BUDGET } from "./snapshot-views.js";
 

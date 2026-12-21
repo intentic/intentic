@@ -2,9 +2,9 @@ import { spawn } from "node:child_process";
 import type { Readable } from "node:stream";
 import { z } from "zod";
 import { parsedJsonLines } from "@intentic/base/json-lines";
-import { cacheFile } from "../../store/open-document.js";
-import type { RpcMessage } from "../../agent/tools/turn-mounts.js";
-import type { McpToolSchema } from "./browser-router.js";
+import { cacheFile } from "../../../store/open-document.js";
+import type { RpcMessage } from "../../../agent/tools/turn-mounts.js";
+import type { McpToolSchema } from "../browser-router.js";
 
 // What the browser router (browser-router.ts) shares with the probe that learns its tool list: the protocol it speaks
 // to a backend, how it reads a backend's lines, and the tool list itself, probed once per @playwright/mcp version.

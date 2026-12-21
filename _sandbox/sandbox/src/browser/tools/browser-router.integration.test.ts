@@ -5,8 +5,9 @@ import { runInNewContext } from "node:vm";
 import { z } from "zod";
 import type { RpcMessage } from "../../agent/tools/turn-mounts.js";
 import { opt } from "../../opt.js";
-import type { EndBrowser } from "../sessions/session-store.js";
-import { type BackendSupport, type BrowserRouter, createBrowserRouter, createSchemaCache, type Prepared, type RoutedScreenshot } from "./browser-router.js";
+import type { AgentBrowser } from "../sessions/sharing/agent-browsers.js";
+import type { BackendSupport, Prepared } from "./backend/browser-backend.js";
+import { type BrowserRouter, createBrowserRouter, createSchemaCache, type RoutedScreenshot } from "./browser-router.js";
 import { callWebmcp, WEBMCP_CALL_TOOL, webmcpTargetOf } from "./webmcp-call.js";
 
 // Exercise routing against canary child processes: list without prepare, inject/strip account, prepare once and reject ungranted owners cleanly.
@@ -642,12 +643,12 @@ test("a backend holds its support while it lives, and one whose support fell is 
     expect(holds.filter((entry) => entry === "release")).toHaveLength(2);
 });
 
-// The owner opening an account's window ends the agent's browser on it (session-store.ts endAgentBrowsers).
-test("a backend ended from outside says why to the call it was on, and the next call prepares afresh", async () => {
-    const ends: EndBrowser[] = [];
+// Its owner opening an account, or another agent it was given to, ends the agent's browser on it (agent-browsers.ts).
+test("a backend ended from outside says why to the call it was on, and to the first call its next one answers", async () => {
+    const held: AgentBrowser[] = [];
     const support: BackendSupport = {
-        hold: (end) => {
-            ends.push(end);
+        hold: (browser) => {
+            held.push(browser);
             return () => undefined;
         },
         standing: async () => true,
@@ -657,18 +658,24 @@ test("a backend ended from outside says why to the call it was on, and the next 
     const call = (id: number, name: string, args: Record<string, unknown>): Promise<Record<string, unknown>> =>
         rpc(harness.router, { jsonrpc: "2.0", id, method: "tools/call", params: { name, arguments: args } });
     await call(80, "browser_probe", {});
+    expect(held[0]?.conversationId).toBe("conversation-1");
     // Never answered by the stand-in, as a page that never settles would not be.
     const hanging = call(81, "browser_wait_for", { text: "Hang" });
     await new Promise((resolve) => setTimeout(resolve, 100));
-    await ends[0]?.("taken by its owner");
+    // In use for as long as a call is out, however long that is.
+    expect(held[0]?.idleMs()).toBeUndefined();
+    await held[0]?.end("its owner took it");
     // Resolved once the process is gone, which is what lets another browser onto the profile.
     expect(await exists(harness.markers["web"] as string)).toBe(false);
-    expect(JSON.stringify(await hanging)).toContain("web: taken by its owner");
+    expect(JSON.stringify(await hanging)).toContain("closed because its owner took it");
 
     harness.refusals.set("web", "web is open in a login window");
     expect(JSON.stringify(await call(82, "browser_probe", {}))).toContain("open in a login window");
     harness.refusals.clear();
-    expect(JSON.stringify(await call(83, "browser_probe", {}))).toContain("echo:");
+    // SAFETY: a tools/call answer the router relays carries the backend's ToolResult.
+    const textsOf = (answer: Record<string, unknown>): string[] => (answer["result"] as ToolResult).content.map((block) => block.text);
+    expect(textsOf(await call(83, "browser_probe", {}))).toEqual([expect.stringContaining("echo:"), expect.stringContaining("its owner took it. This is a new one")]);
+    expect(textsOf(await call(84, "browser_probe", {}))).toEqual([expect.stringContaining("echo:")]);
 });
 
 test("a file:// navigation is refused with the way to serve it, before any backend is started", async () => {

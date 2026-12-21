@@ -566,6 +566,19 @@ export const closeBrowserSessionsFor = async (owner: string, idleOnly = false): 
     await Promise.all(mine.map((record) => closeBrowserSession(record.name)));
 };
 
+const runningOn = (server: string, owner: string | undefined): BrowserSessionRecord[] =>
+    [...sessions.values()].filter((record) => record.server === server && record.owner === owner && record.finishedAt === undefined);
+
+// Whether a conversation's browser on an account is in use beyond what its calls say: watched, or waiting for a person's
+// help on it (agent-browsers.ts, before it is given to another agent).
+export const accountBrowserInUse = (server: string, owner: string | undefined): boolean => runningOn(server, owner).some((record) => !unused(record));
+
+// Finishes a conversation's session on an account whose browser was just ended, rather than when its connection drops:
+// finishing lets go of the display the account's next browser is about to come up on.
+export const accountBrowserEnded = async (server: string, owner: string | undefined): Promise<void> => {
+    await Promise.all(runningOn(server, owner).map((record) => closeBrowserSession(record.name)));
+};
+
 // Owners with a running record; lets the reaper stop-clock a browser whose conversation left no terminal behind.
 export const runningBrowserOwners = (): string[] => [
     ...new Set([...sessions.values()].flatMap((record) => (record.finishedAt === undefined && record.owner !== undefined ? [record.owner] : []))),

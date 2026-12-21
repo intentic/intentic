@@ -14,11 +14,13 @@ import { workloadStamp } from "../../seams/workload-stamp.js";
 import { browserOutputDir } from "../cast/browser-artifacts.js";
 import type { AgentTool } from "../../agent/tools/agent-tools.js";
 import type { TurnLease } from "../../agent/tools/turn-mounts.js";
-import { type BrowserBackendSpec, type BrowserRouterFactory, createSchemaCache, type McpToolSchema, type RouterManifest } from "./browser-router.js";
+import type { BrowserBackendSpec } from "./backend/browser-backend.js";
+import { type BrowserRouterFactory, createSchemaCache, type McpToolSchema, type RouterManifest } from "./browser-router.js";
 import { type ProfileExit, resolveProfileExit } from "../sessions/browser-exit.js";
 import { chromiumWindowArgs, type Display, displayAnswers, ensureDisplay, holdDisplay } from "../cast/display.js";
 import { acceptLanguage, browserFingerprint, type BrowserFingerprint } from "../sessions/fingerprint.js";
-import { type EndBrowser, holdProfile, isProfileOpen, launchSessionDir, passkeyPath, profileOwner } from "../sessions/session-store.js";
+import { type AgentBrowser, claimProfile, holdProfile } from "../sessions/sharing/agent-browsers.js";
+import { isProfileOpen, launchSessionDir, passkeyPath, profileOwner } from "../sessions/session-store.js";
 import { ensureStealthScript } from "../sessions/stealth.js";
 import { SOFTWARE_GL_ARGS, SOFTWARE_WEBGPU_ARGS, softwareRenderingEnv } from "../sessions/rendering/software-rendering.js";
 import { ANONYMOUS_BROWSER_SERVER, ROUTED_BROWSER_SERVER } from "./browser-servers.js";
@@ -345,9 +347,9 @@ interface BackendHolds {
     readonly profile: boolean;
 }
 
-const holdFor = ({ key, profile }: BackendHolds, end: EndBrowser): (() => void) => {
+const holdFor = ({ key, profile }: BackendHolds, browser: AgentBrowser): (() => void) => {
     const unholdDisplay = holdDisplay(key);
-    const unholdProfile = profile ? holdProfile(key, end) : undefined;
+    const unholdProfile = profile ? holdProfile(key, browser) : undefined;
     return () => {
         unholdProfile?.();
         unholdDisplay();
@@ -360,7 +362,7 @@ const backendOf = (spec: McpServerConfig, holds?: BackendHolds): BrowserBackendS
               command: spec.command,
               args: spec.args ?? [],
               env: spec.env ?? {},
-              ...opt("support", holds === undefined ? undefined : { hold: (end: EndBrowser) => holdFor(holds, end), standing: () => displayAnswers(holds.display) }),
+              ...opt("support", holds === undefined ? undefined : { hold: (browser: AgentBrowser) => holdFor(holds, browser), standing: () => displayAnswers(holds.display) }),
           }
         : { refusal: "the browser server came back with a transport nothing here can spawn" };
 
@@ -393,6 +395,8 @@ export const prepareBrowserOwner = async (
     owner: string,
     // The port this turn already reserved for the owner, so the session view attaches where it was told to.
     port: number,
+    // The conversation asking, which another agent giving up the account for it is told.
+    conversationId?: string,
 ): Promise<BrowserBackendSpec | { readonly refusal: string }> => {
     const runtime = await browserRuntime();
     if (runtime === undefined) {
@@ -416,6 +420,12 @@ export const prepareBrowserOwner = async (
             ),
             webDisplay === undefined ? undefined : { key: ANONYMOUS_BROWSER_SERVER, display: webDisplay, profile: false },
         );
+    }
+    // One agent at a time: another's browser on this account is waited for, or named.
+    const userDataDir = await launchSessionDir(root, owner);
+    const taken = await claimProfile(owner, userDataDir, conversationId);
+    if (taken !== undefined) {
+        return { refusal: taken };
     }
     // Taken by the login window since this turn's manifest was written; two Chromiums on one profile corrupt it.
     // Checked before anything is started, so a refused call costs no display and no exit.
@@ -442,7 +452,7 @@ export const prepareBrowserOwner = async (
         browserServerSpec(
             runtime.cli,
             runtime.executablePath,
-            await launchSessionDir(root, owner),
+            userDataDir,
             await ensureStealthScript(root, owner, fingerprint),
             display,
             await writeBrowserConfig(owner, port, fingerprint, display, exit),

@@ -1,5 +1,6 @@
-import { holdDisplay, releaseDisplay } from "../cast/display.js";
-import { acquireProfileLock, endAgentBrowsers, releaseProfileLock } from "./session-store.js";
+import { holdDisplay, releaseDisplay } from "../../cast/display.js";
+import { endAgentBrowsers } from "./agent-browsers.js";
+import { acquireProfileLock, releaseProfileLock } from "../session-store.js";
 
 // An account's profile, and the display it is drawn on, taken for its owner's window from whichever agents had it open.
 export interface TakenProfile {

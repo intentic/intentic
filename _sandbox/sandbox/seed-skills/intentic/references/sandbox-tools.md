@@ -21,6 +21,10 @@ browser:
   `+accounts`, names them). A site one of those accounts is on is ALWAYS driven with its `account`, never in `web`
   (where a login wall says nothing about the account) and never in the owner's own browser. A login page in an account's
   browser means its session expired: `mcp__accounts__request_help`.
+- **An account opens in one browser at a time.** Where another conversation has it, a call waits up to 40 seconds, then
+  answers with whose it is. It passes on once unused for 2 minutes, and at once on that conversation's `browser_close`:
+  close an account you are done with, above all before handing its task to a subagent. Never end another conversation's
+  browser process.
 
 A turn with no signed-in account has no `account` parameter. A role without the **Web** shelf has no `web`: every call
 names an account.

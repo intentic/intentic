@@ -6,7 +6,8 @@ import type { RpcMessage } from "../../../agent/tools/turn-mounts.js";
 import { scanListeningPorts } from "../../../ports/port-scan.js";
 import { parentPid } from "../../../system/resources/proc-stat.js";
 import { OWNER_WINDOW_FLAG } from "../../sessions/owner-browser.js";
-import type { McpToolSchema, Prepared } from "../browser-router.js";
+import type { Prepared } from "../backend/browser-backend.js";
+import type { McpToolSchema } from "../browser-router.js";
 import { DEFAULT_SCREEN_PROFILES, type GatedBrowser, onScreenBrowserOf, openScreenBrowser, type ScreenBrowserGate } from "./screen-browser-gate.js";
 
 // A Chromium-based app running in this sandbox (an Electron app an agent builds or runs on the sandbox's desktop, a

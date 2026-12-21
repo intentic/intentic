@@ -1,21 +1,22 @@
 import { errorMessage } from "@intentic/base/errors";
 import { CAPABILITY_KIND_TRAITS } from "@intentic/sandbox-contract/policy/capabilities/capability-kinds";
-import type { Services } from "../../composition.js";
-import { browserOutputDir } from "../cast/browser-artifacts.js";
-import { toolCallIdOf, writeScreenshotProvenance } from "../cast/screenshot-provenance.js";
-import { browserAccountPage } from "../sessions/browser-sessions.js";
-import { profileOwner } from "../sessions/session-store.js";
-import { type BrowserRouterFactory, createBrowserRouter, type Prepared, type RouterCastd, type RouterDeps } from "./browser-router.js";
-import { displayOf } from "../cast/display.js";
-import { readRegion } from "../cast/region.js";
-import { castdControlOf, castdPause, castdScreenshot } from "../media/agent-capture.js";
-import { type TurnRecordingDeps, turnBrowsed, turnEnded } from "../media/agent-recording.js";
-import { keepRecording, pruneTurnRecordings } from "../media/recordings.js";
-import { castdOf, ensureCastd } from "../media/castd.js";
-import { ANONYMOUS_BROWSER_SERVER, browserToolSchemas, prepareAttachedApp, prepareBrowserOwner } from "./browser-tools.js";
-import type { ScreenBrowserGate } from "./apps/screen-browser-gate.js";
-import { screenBrowserSitesOf } from "./apps/screen-browser-sites.js";
-import { statePath } from "../../state-paths.js";
+import type { Services } from "../../../composition.js";
+import { browserOutputDir } from "../../cast/browser-artifacts.js";
+import { toolCallIdOf, writeScreenshotProvenance } from "../../cast/screenshot-provenance.js";
+import { browserAccountPage } from "../../sessions/browser-sessions.js";
+import { profileOwner } from "../../sessions/session-store.js";
+import type { Prepared } from "./browser-backend.js";
+import { type BrowserRouterFactory, createBrowserRouter, type RouterCastd, type RouterDeps } from "../browser-router.js";
+import { displayOf } from "../../cast/display.js";
+import { readRegion } from "../../cast/region.js";
+import { castdControlOf, castdPause, castdScreenshot } from "../../media/agent-capture.js";
+import { type TurnRecordingDeps, turnBrowsed, turnEnded } from "../../media/agent-recording.js";
+import { keepRecording, pruneTurnRecordings } from "../../media/recordings.js";
+import { castdOf, ensureCastd } from "../../media/castd.js";
+import { ANONYMOUS_BROWSER_SERVER, browserToolSchemas, prepareAttachedApp, prepareBrowserOwner } from "../browser-tools.js";
+import type { ScreenBrowserGate } from "../apps/screen-browser-gate.js";
+import { screenBrowserSitesOf } from "../apps/screen-browser-sites.js";
+import { statePath } from "../../../state-paths.js";
 
 // The daemon's side of every turn's browser routers: bringing one owner up on the first call that names it. The routers
 // run here rather than as a process per session since display allocation, fingerprints, exits and profile locks are all
@@ -23,7 +24,7 @@ import { statePath } from "../../state-paths.js";
 
 // Second gate, not the only one: a turn's manifest already limits which owners its router may ask for, and this limits
 // the ask to profiles the sandbox actually holds, so no manifest can name a path.
-export const prepareKnownOwner = async (services: Pick<Services, "capabilities" | "workspace">, owner: string, port: number): Promise<Prepared> => {
+export const prepareKnownOwner = async (services: Pick<Services, "capabilities" | "workspace">, owner: string, port: number, conversationId?: string): Promise<Prepared> => {
     const capabilities = await services.capabilities.list();
     const known =
         owner === ANONYMOUS_BROWSER_SERVER ||
@@ -31,7 +32,7 @@ export const prepareKnownOwner = async (services: Pick<Services, "capabilities" 
     if (!known) {
         return { refusal: `no browser profile named "${owner}" in this sandbox` };
     }
-    return prepareBrowserOwner(capabilities, services.workspace.root, owner, port);
+    return prepareBrowserOwner(capabilities, services.workspace.root, owner, port, conversationId);
 };
 
 // `turnNotice` writes a notice into a conversation's running turn: the composition fills it, since a turn is above the
@@ -101,9 +102,8 @@ const routerCastd = (services: () => RouterServices): RouterCastd => {
 // `logger` is optional only so a caller handing just the two stores still compiles; without it a sidecar that failed
 // is said nowhere.
 export const createBrowserRouters = (services: () => RouterServices): BrowserRouterFactory => {
-    const deps: RouterDeps = {
+    const deps: Omit<RouterDeps, "prepare"> = {
         toolSchemas: browserToolSchemas,
-        prepare: (owner, port) => prepareKnownOwner(services(), owner, port),
         // A sidecar that could not be written costs the shot nothing; the agent already has its answer.
         screenshotTaken: (shot) => {
             void writeScreenshotProvenance({
@@ -124,6 +124,7 @@ export const createBrowserRouters = (services: () => RouterServices): BrowserRou
         const { root } = services().workspace;
         return createBrowserRouter(manifest, {
             ...deps,
+            prepare: (owner, port) => prepareKnownOwner(services(), owner, port, manifest.conversationId),
             outputDir: browserOutputDir(root),
             castd: routerCastd(services),
             attach: (socket) => prepareAttachedApp(root, socket),

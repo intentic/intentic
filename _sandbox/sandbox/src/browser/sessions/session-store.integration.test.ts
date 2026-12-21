@@ -10,9 +10,7 @@ import {
     acquireProfileLock,
     clearMarker,
     clearSession,
-    endAgentBrowsers,
     hasSession,
-    holdProfile,
     isProfileOpen,
     launchSessionDir,
     markConnected,
@@ -105,28 +103,6 @@ test("the login lock is exclusive per account", () => {
     releaseProfileLock("reddit-work");
     releaseProfileLock("reddit-personal");
     expect(isProfileOpen("youtube")).toBe(false);
-});
-
-test("taking a profile ends the agents' browsers on it alone, and one that comes up meanwhile", async () => {
-    const ended: string[] = [];
-    const browser = (name: string) => async (): Promise<void> => {
-        ended.push(name);
-    };
-    const releases = [holdProfile("youtube", browser("first")), holdProfile("youtube", browser("second")), holdProfile("reddit-work", browser("other"))];
-    const gone = holdProfile("youtube", browser("gone"));
-    gone();
-
-    expect(acquireProfileLock("youtube")).toBe(true);
-    await endAgentBrowsers("youtube");
-    expect(ended).toEqual(["first", "second"]);
-    // Prepared before the lock was taken, spawned after: it must not sit on the owner's profile.
-    releases.push(holdProfile("youtube", browser("late")));
-    expect(ended).toEqual(["first", "second", "late"]);
-
-    releaseProfileLock("youtube");
-    releases.forEach((release) => release());
-    await endAgentBrowsers("youtube");
-    expect(ended).toHaveLength(3);
 });
 
 test("a profile's holder is the browser its lock names, and never a process that only took over the number", async () => {

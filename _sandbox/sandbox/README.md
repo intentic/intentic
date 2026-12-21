@@ -1168,6 +1168,10 @@ flowchart LR
   writing Playwright into `browser_run_code_unsafe`. The labels are painted on the PNG rather than drawn in the page as
   agent-browser's `screenshot --annotate` does, so a page's CSP, a top-layer dialog or a call that fails midway can
   neither hide them nor leave them behind.)
+- A signed-in profile opens in one Chromium at a time, and `browser/sessions/sharing/agent-browsers.ts` decides whose.
+  Its owner's window ends any agent's browser on it at once (`profile-takeover.ts`). Another agent's call waits up to
+  40 s, gets it once the first has left it unused for 2 minutes, closed it or ended its turn, and is otherwise told
+  which conversation has it. An agent whose browser was closed for somebody else hears so on its next answer.
 - The `browser` server also drives a Chromium-based app the agent started in this sandbox, such as an Electron app on
   its desktop (`browser/tools/apps/app-attach.ts`), in place of `web`. `browser_connect` with the app's DevTools port
   (it was started with `--remote-debugging-port`) brings up one more backend, `--cdp-endpoint` to the app's browser

@@ -12,7 +12,7 @@ import type { ScreencastClientMessage } from "../cast/screencast.js";
 import { resolveProfileExit } from "./browser-exit.js";
 import { browserFingerprint } from "./fingerprint.js";
 import { launchOwnerBrowser, type OwnerBrowser } from "./owner-browser.js";
-import { type TakenProfile, takeProfile } from "./profile-takeover.js";
+import { type TakenProfile, takeProfile } from "./sharing/profile-takeover.js";
 import { launchSessionDir, markConnected, passkeyPath, profileOwner } from "./session-store.js";
 import { stealthInit } from "./stealth.js";
 import type { Services } from "../../composition.js";

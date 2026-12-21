@@ -3,17 +3,18 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { within } from "@intentic/base/async";
 import { freePort } from "@intentic/base/fs";
 import type { Capability } from "@intentic/sandbox-contract/schemas/capabilities";
 import { requires } from "@intentic/testing/requires";
-import { displayOf, ensureDisplay, releaseDisplay } from "../cast/display.js";
-import { type BrowserRouter, createBrowserRouter } from "../tools/browser-router.js";
-import { browserToolSchemas, prepareBrowserOwner } from "../tools/browser-tools.js";
-import { browserSessionContext, browserSessionRunning, closeBrowserSession, openBrowserSession } from "./browser-sessions.js";
-import { browserFingerprint } from "./fingerprint.js";
-import { launchOwnerBrowser, type OwnerBrowser } from "./owner-browser.js";
+import { displayOf, ensureDisplay, releaseDisplay } from "../../cast/display.js";
+import { type BrowserRouter, createBrowserRouter } from "../../tools/browser-router.js";
+import { browserToolSchemas, prepareBrowserOwner } from "../../tools/browser-tools.js";
+import { browserSessionContext, browserSessionRunning, closeBrowserSession, openBrowserSession } from "../browser-sessions.js";
+import { browserFingerprint } from "../fingerprint.js";
+import { launchOwnerBrowser, type OwnerBrowser } from "../owner-browser.js";
 import { takeProfile } from "./profile-takeover.js";
-import { launchSessionDir } from "./session-store.js";
+import { launchSessionDir } from "../session-store.js";
 
 // The owner opening an account's window while an agent's browser is still on its profile, with the real
 // @playwright/mcp and the real Chromium on both sides: an agent that found the site signed out asks its owner to sign
@@ -30,11 +31,23 @@ const account: Capability = { id: ACCOUNT, kind: "browser", config: { platform: 
 let server: Server;
 let origin: string;
 let root: string;
-let router: BrowserRouter;
 let port: number;
+const cookiesSeen: (string | undefined)[] = [];
+const routers: BrowserRouter[] = [];
+
+// One conversation's browsers, as its turn mounts them.
+const routerOf = (conversationId: string, reserved: number): BrowserRouter => {
+    const router = createBrowserRouter(
+        { accounts: { [ACCOUNT]: ACCOUNT }, owners: { [ACCOUNT]: { port: reserved } }, backendEnv: {}, conversationId },
+        { toolSchemas: browserToolSchemas, prepare: (owner, at) => prepareBrowserOwner([account], root, owner, at, conversationId) },
+    );
+    routers.push(router);
+    return router;
+};
 
 beforeAll(async () => {
-    server = createServer((_request, response) => {
+    server = createServer((request, response) => {
+        cookiesSeen.push(request.headers.cookie);
         response.setHeader("content-type", "text/html");
         response.setHeader("set-cookie", "agent=kept; Max-Age=3600; Path=/");
         response.end("<html><title>site</title><body>ok</body></html>");
@@ -44,29 +57,20 @@ beforeAll(async () => {
     origin = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`;
     root = mkdtempSync(join(tmpdir(), "profile-takeover-"));
     port = await freePort();
-    router = createBrowserRouter(
-        { accounts: { [ACCOUNT]: ACCOUNT }, owners: { [ACCOUNT]: { port } }, backendEnv: {} },
-        { toolSchemas: browserToolSchemas, prepare: (owner, reserved) => prepareBrowserOwner([account], root, owner, reserved) },
-    );
 });
 
 afterAll(() => {
-    router.close();
+    routers.forEach((router) => router.close());
     server.close();
     releaseDisplay(ACCOUNT);
     rmSync(root, { recursive: true, force: true });
 });
 
-const navigate = async (): Promise<{ readonly text: string; readonly failed: boolean }> => {
-    const answer = await router.handle({
-        jsonrpc: "2.0",
-        id: 1,
-        method: "tools/call",
-        params: { name: "browser_navigate", arguments: { account: ACCOUNT, url: origin } },
-    });
+const callOn = async (router: BrowserRouter, name: string, args: Record<string, unknown> = {}): Promise<{ readonly text: string; readonly failed: boolean }> => {
+    const answer = await router.handle({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: { account: ACCOUNT, ...args } } });
     // SAFETY: a tools/call answer the router relays or builds carries a tool result, or the JSON-RPC error beside it.
     const { result, error } = answer as { result?: { content: { text: string }[]; isError?: boolean }; error?: { message: string } };
-    return { text: result?.content[0]?.text ?? error?.message ?? "", failed: error !== undefined || result?.isError === true };
+    return { text: result?.content.map((block) => block.text).join("\n") ?? error?.message ?? "", failed: error !== undefined || result?.isError === true };
 };
 
 const openWindow = async (): Promise<OwnerBrowser> => {
@@ -84,6 +88,8 @@ const openWindow = async (): Promise<OwnerBrowser> => {
 };
 
 test.skipIf(!machine.runs)(machine.title("the owner's window takes the profile from an agent's open browser, and gives it back"), async () => {
+    const router = routerOf("agent", port);
+    const navigate = () => callOn(router, "browser_navigate", { url: origin });
     expect(await navigate()).toMatchObject({ failed: false });
 
     // Watched, as every agent's browser is: its session lets the display go when it notices the browser has.
@@ -113,6 +119,28 @@ test.skipIf(!machine.runs)(machine.title("the owner's window takes the profile f
         taken?.release();
     }
 
-    expect(await navigate()).toMatchObject({ failed: false });
+    expect(await navigate()).toMatchObject({ failed: false, text: expect.stringContaining("This is a new one") });
+    router.close();
     // Four Chromium starts, two of them through @playwright/mcp: a couple of seconds idle, far longer on a busy machine.
+}, 120_000);
+
+test.skipIf(!machine.runs)(machine.title("one agent's account goes to another once the first closes its browser, signed in as it was left"), async () => {
+    const parent = routerOf("parent", await freePort());
+    const child = routerOf("child", await freePort());
+    expect(await callOn(parent, "browser_navigate", { url: origin })).toMatchObject({ failed: false });
+
+    // Waits rather than starting a second Chromium on the profile, which Playwright could only refuse.
+    const asked = callOn(child, "browser_navigate", { url: origin });
+    expect(await within(asked, 1_500, "still waiting")).toBe("still waiting");
+    await callOn(parent, "browser_close");
+    // As it closes, not when the wait gives up.
+    expect(await within(asked, 20_000, "never woken")).toMatchObject({ failed: false });
+    expect(cookiesSeen.at(-1)).toContain("agent=kept");
+    expect(parent.live()).toEqual([]);
+
+    // And back, as the other's turn ends.
+    const again = callOn(parent, "browser_navigate", { url: origin });
+    child.close();
+    expect(await within(again, 20_000, "never woken")).toMatchObject({ failed: false, text: expect.stringContaining('conversation "child" needed the account') });
+    // Three Chromium starts through @playwright/mcp: a few seconds idle, far longer on a busy machine.
 }, 120_000);

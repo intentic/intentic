@@ -1,6 +1,6 @@
 import type { Capability } from "@intentic/sandbox-contract/schemas/capabilities";
 import { unstubbed } from "@intentic/testing";
-import type { Services } from "../../composition.js";
+import type { Services } from "../../../composition.js";
 import { prepareKnownOwner } from "./browser-prepare.js";
 
 // The daemon's side of a turn's browser routers: which owners a router may have built. What a prepare actually builds
