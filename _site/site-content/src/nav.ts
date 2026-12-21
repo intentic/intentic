@@ -5,9 +5,9 @@ import { guidePages, guidesHref } from "./guides";
 import { addOns, runOptions, WHERE_IT_RUNS_PATH } from "./product";
 import { DEMO_PATH } from "./site";
 
-// Site navigation as data: one source for the bar, phone overlay and footer menus. The bar holds Product, Docs,
-// Resources, Pricing and About, and only two of them open: a menu earns its panel when a reader picks between things the
-// bar cannot name. Product is what a reader can get: the four machines a sandbox runs on (Download is one of them, not a
+// Site navigation as data: one source for the bar, phone overlay and footer menus. The bar holds Product, Resources,
+// Docs, Pricing and About: the two that open first, then the plain links, so the bar never alternates between them. A
+// menu earns its panel when a reader picks between things the bar cannot name. Product is what a reader can get: the four machines a sandbox runs on (Download is one of them, not a
 // tab), then what can be added to a running one. Docs is a plain link (2026-12-21): its home is the docs' map and every
 // docs page carries the shelves in its sidebar, so a panel of the same seven shelves was a third copy of one list.
 // Resources keeps the four kinds of reading; the footer, which is the site map, lists the rest. Building on intentic is a
@@ -70,14 +70,8 @@ export const navEntries: NavEntry[] = [
         ],
         action: { label: "Try the demo workspace", href: DEMO_PATH },
     },
-    {
-        type: "link",
-        label: "Docs",
-        href: docsHref(""),
-        prefixes: ["/docs", "/api"],
-    },
-    // Resources: the four kinds of reading, in the order they are read. Benchmarks is the Comparisons row's evidence and
-    // is current under it; Community is the Discord mark beside the bar, and the facts page sits in the footer.
+    // Resources: four rows, in the order they are read. Guides and the blog are one row and one hub (/guides/); Community
+    // is the Discord mark beside the bar, and the facts page sits in the footer.
     {
         type: "menu",
         label: "Resources",
@@ -85,25 +79,27 @@ export const navEntries: NavEntry[] = [
         sections: [
             {
                 items: [
+                    // One row for everything written to be read: the guides hub lists the blog's posts under the guides.
                     {
-                        label: "Guides",
+                        label: "Guides & blog",
                         href: guidesHref(""),
-                        description: "Questions people ask about coding agents",
+                        description: "Answers about coding agents, and what we learned",
                         icon: "guides",
-                        covers: [guidesHref(""), ...guidePages.map((page) => guidesHref(page.slug))],
-                    },
-                    {
-                        label: "Blog",
-                        href: "/blog/",
-                        description: "What we worked out, and got wrong",
-                        icon: "blog",
+                        covers: [guidesHref(""), ...guidePages.map((page) => guidesHref(page.slug)), "/blog/"],
                     },
                     {
                         label: "Comparisons",
                         href: compareHref(""),
-                        description: "Against Cursor, Claude Code and cloud agents, with benchmarks",
+                        description: "Cursor, Claude Code, Conductor, cloud agents",
                         icon: "compare",
-                        covers: [compareHref(""), ...comparePages.map((page) => compareHref(page.slug)), BENCHMARKS_PATH],
+                        covers: [compareHref(""), ...comparePages.map((page) => compareHref(page.slug))],
+                    },
+                    // Beside the comparisons, which argue in words what this measures in tokens and dollars.
+                    {
+                        label: "Benchmarks",
+                        href: BENCHMARKS_PATH,
+                        description: "Measured against Claude Code and 13 ADEs",
+                        icon: "benchmarks",
                     },
                     {
                         label: "Changelog",
@@ -114,6 +110,12 @@ export const navEntries: NavEntry[] = [
                 ],
             },
         ],
+    },
+    {
+        type: "link",
+        label: "Docs",
+        href: docsHref(""),
+        prefixes: ["/docs", "/api"],
     },
     // Highest-intent click on a dev-tool site; a visitor who finds no pricing link assumes it's hidden.
     {

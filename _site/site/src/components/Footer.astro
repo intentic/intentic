@@ -2,7 +2,7 @@
 import AppIcon from "./AppIcon.astro";
 import { githubStars } from "@intentic/astro-integrations";
 import { compareFamilies, compareHref, familyPages } from "@intentic/site-content/compare";
-import { BENCHMARKS_PATH } from "@intentic/site-content/benchmarks";
+import { guidesHref } from "@intentic/site-content/guides";
 import { docsDestinations, docsHref, docsSections } from "@intentic/site-content/docs";
 import { navEntries, type MenuItem } from "@intentic/site-content/nav";
 import { APP_URL, discordUrl, githubIssuesUrl, githubUrl, ORG_NAME, ORG_TAGLINE } from "@intentic/site-content/site";
@@ -20,7 +20,7 @@ type FooterLink = { href: string; label: string; external?: boolean };
 /* THE COLUMNS ARE THE BAR'S MENUS, read from the same data (nav.ts), so a page is called one thing at the top of the
    site and at its foot. Product's two sections are two columns here, as they are two columns in its menu. The foot is
    the site map, so it also lists what the bar leaves out: the docs' shelves (the bar's Docs is one link to their map),
-   the benchmarks beside the comparisons, the facts page and Discord. The bar's plain links (Pricing, About) join the
+   the blog by name, the facts page and Discord. The bar's plain links (Pricing, About) join the
    column they belong to, and Company holds what is about the people rather than the product. */
 const menu = (label: string) => {
     const entry = navEntries.find((candidate) => candidate.label === label);
@@ -58,7 +58,13 @@ const columns: { label: string; links: FooterLink[] }[] = [
     { label: "Build", links: buildLinks },
     {
         label: "Resources",
-        links: [...menuLinks("Resources").flatMap((link) => (link.href === compareHref("") ? [link, { href: BENCHMARKS_PATH, label: "Benchmarks" }] : [link])), { href: "/facts/", label: "intentic, in facts" }],
+        // The menu's one "Guides & blog" row is two links here, where a reader scans for the blog by name.
+        links: [
+            ...menuLinks("Resources").flatMap((link) =>
+                link.href === guidesHref("") ? [{ href: link.href, label: "Guides" }, { href: "/blog/", label: "Blog" }] : [link],
+            ),
+            { href: "/facts/", label: "intentic, in facts" },
+        ],
     },
     {
         label: "Company",

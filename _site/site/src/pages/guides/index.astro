@@ -6,9 +6,15 @@ import Footer from "../../components/Footer.astro";
 import Nav from "../../components/Nav.astro";
 import PageHero from "../../components/content/PageHero.astro";
 import Band from "../../components/kit/Band.astro";
+import SectionHead from "../../components/kit/SectionHead.astro";
+import { blogHref, formatPostDate, posts } from "../../lib/posts";
 
-/* The guides hub: each guide's question and its one line. The answer lives on the guide (one home per fact), so the
+/* The guides hub, and the blog's shelf under it (one Resources row, "Guides & blog"): each guide's question and its one
+   line, then each post, newest first, dated. /blog/ stays the posts' own index and feed. The answer lives on the guide (one home per fact), so the
    hub's structured data is the list of guides, not a FAQPage of answers this page no longer shows. */
+
+// A post's first sentence; the whole description stays its meta description and feed summary.
+const firstSentence = (text: string): string => text.split(/(?<=[.!?])\s+(?=\S)/u)[0] ?? text;
 
 const guideList = {
     "@type": "ItemList",
@@ -51,6 +57,33 @@ const guideList = {
                 }
             </ul>
         </Band>
+
+        <!-- The blog: dated, one column, so it reads as writing over time rather than a seventh guide. -->
+        {
+            posts.length > 0 && (
+                <Band ground="plain" id="blog" labelledby="blog-heading">
+                    <SectionHead slot="head" id="blog-heading" heading="From the blog" />
+                    <ol class="max-w-3xl list-none p-0">
+                        {posts.map((post) => (
+                            <li class="group relative border-t border-line py-6">
+                                <time class="text-xs text-subtle" datetime={post.frontmatter.date}>
+                                    {formatPostDate(post.frontmatter.date)}
+                                </time>
+                                <h3 class="mt-1 text-lg font-semibold tracking-tight text-content">
+                                    <a href={blogHref(post.slug)} class="transition-colors group-hover:text-link after:absolute after:inset-0">
+                                        {post.frontmatter.title}
+                                    </a>
+                                </h3>
+                                <p class="mt-2 max-w-copy text-base leading-relaxed text-muted">{firstSentence(post.frontmatter.description)}</p>
+                            </li>
+                        ))}
+                    </ol>
+                    <p class="mt-4 text-sm">
+                        <a class="link" href="/blog/rss.xml">Subscribe by RSS</a>
+                    </p>
+                </Band>
+            )
+        }
     </main>
 
     <Footer />

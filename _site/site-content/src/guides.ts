@@ -12,9 +12,9 @@ const PUBLISHED = "2026-08-12";
 const PUBLISHED_OCTOBER = "2026-10-06";
 
 export const guidesIndex = {
-    eyebrow: "Guides",
+    eyebrow: "Guides & blog",
     heading: "Straight answers about running AI coding agents",
-    sub: "Direct answers to what people ask before they know intentic exists.",
+    sub: "Direct answers to what people ask before they know intentic exists, then the blog: what we learned running a fleet of agents.",
     meta: {
         title: "Guides · Running AI coding agents",
         description:
