@@ -147,8 +147,9 @@ const PRESET_SEATS: Readonly<Record<PresetSetup, readonly PresetSeat[]>> = {
 // Every seat a preset has: with the free ones first, a list cut shorter would drop the subscriptions behind them.
 const PRESET_LENGTH = 5;
 
-// The rungs a preset turns to when nothing connected has a model on its own, nearest first.
-const NEXT_RUNGS = { high: [1, 2], medium: [0, 2], low: [1, 0] } as const satisfies Record<PresetSetup, readonly number[]>;
+// The rungs a preset turns to when nothing connected has a model on its own, nearest first. Low never
+// climbs to the frontier: a title is not worth an Opus call, and its jobs do without a model where there is none.
+const NEXT_RUNGS = { high: [1, 2], medium: [0, 2], low: [1] } as const satisfies Record<PresetSetup, readonly number[]>;
 
 // A model its provider names as the slow one, which it gives away for that.
 const SLOW = /(?:^|[-_])slow(?:$|[-_])/i;

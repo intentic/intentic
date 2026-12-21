@@ -113,9 +113,15 @@ describe(`a preset worked out from what is connected`, () => {
         expect(suggested(`low`, [{ ...LIVE.devin, models: [`swe-1-6-slow`, `swe-1-6-fast-slow`, `swe-1-6-fast`] }, CLAUDE])).toEqual([`swe-1-6-fast`, `claude-haiku-4-5-20251001`]);
     });
 
+    test(`leaves Low empty rather than climb to a frontier model, which Medium still does`, () => {
+        const opus: ModelSource = { provider: `claude`, ready: true, models: [`claude-opus-5-6`] };
+        expect(presetPins(`low`, [opus])).toEqual([]);
+        expect(suggested(`medium`, [opus])).toEqual([`claude-opus-5-6`]);
+    });
+
     test(`takes the nearest rung when nothing connected has a model on its own`, () => {
         const zai: ModelSource = { provider: `zai`, ready: true, models: [`glm-5`, `glm-4.6`] };
-        expect([suggested(`low`, [zai]), suggested(`medium`, [zai]), suggested(`high`, [zai])]).toEqual([[`glm-5`], [`glm-5`], [`glm-5`]]);
+        expect([suggested(`low`, [zai]), suggested(`medium`, [zai]), suggested(`high`, [zai])]).toEqual([[], [`glm-5`], [`glm-5`]]);
     });
 
     test(`is empty while nothing is connected`, () => {
