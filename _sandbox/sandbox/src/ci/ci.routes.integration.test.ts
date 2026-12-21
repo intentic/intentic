@@ -104,7 +104,7 @@ const PIPELINES_MANIFEST = {
     name: "pipelines",
     version: "1.0.0",
     engines: { intentic: "^2.56.0" },
-    contributes: { settings: [{ key: "autoRepair", title: "Repair failing CI", type: "boolean", default: true }] },
+    contributes: { settings: [{ key: "pushFixes", title: "Push main's fixes", type: "boolean", default: true }] },
 };
 
 const extensionHost = async (root: string, enabled: boolean) => {

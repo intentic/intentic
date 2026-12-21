@@ -4,7 +4,7 @@ import type { AgentSummary } from "../../schemas/agents.js";
 import { fixStance } from "../fix-stance.js";
 
 /* WHAT A SOURCE OF FINDINGS PUTS ITS AGENT ON WITHOUT A PRESS (2026-12-21), decided once for every backend that has a fix
-   press: Issues & PRs, Product health, and the Pipelines board on a branch that is not main's. Until then a finding
+   press: Issues & PRs, Product health, and Pipelines, for a failing branch and for main's own repair. Until then a finding
    nobody was on waited in the Inbox for a person to press Fix, however plainly an agent could have started on it (four
    failed checks on bump branches and a pull request with failing checks sat at "nobody is on it" for twelve hours).
 

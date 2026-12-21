@@ -2849,9 +2849,9 @@
       "loc": 6478,
       "name": "@intentic/local-files",
       "oneLiner": "intentic-files, the desktop app's sidecar: it serves the folders and documents the app opens from the user's own disk to the editor's file views, over loopback, one grant per window.",
-      "readmeRev": "b6fbebd008dba86bbc21bba07f123c07c2acf029",
+      "readmeRev": "af834cffe0d4596df9f645ed65fe5f5cfbdcfe62",
       "stale": false,
-      "updatedAt": 1797590424000
+      "updatedAt": 1797883394000
     },
     {
       "anchors": [
@@ -2944,7 +2944,7 @@
           "what": "intentic-machine keyring …; service.ts installs, starts, upgrades and removes intentic-keyring, relay.ts carries the sandbox's keyring calls to its pipe."
         }
       ],
-      "behind": 1,
+      "behind": 0,
       "component": "devices",
       "dir": "_devices/machine",
       "files": 530,
@@ -2952,10 +2952,9 @@
       "loc": 96986,
       "name": "@intentic/machine",
       "oneLiner": "intentic-machine, the one agent on a user's own computer: it lets a paired sandbox work on the device under scopes enforced locally, and mirrors a sandbox's folder and ports onto it.",
-      "readmeRev": "38984cd8749bf3f81b0d2753dd22aca0f0cf9e23",
-      "reason": "1 commit has touched this package since its README was written",
-      "stale": true,
-      "updatedAt": 1797880524000
+      "readmeRev": "af834cffe0d4596df9f645ed65fe5f5cfbdcfe62",
+      "stale": false,
+      "updatedAt": 1797883394000
     },
     {
       "anchors": [
@@ -3404,7 +3403,7 @@
           "what": "and src/link/LinkCard.vue — a web page a link out of the app opened on Intentic OS's screen while the docked sandbox's browser cannot take it, and the sign-in: the app's own card, its strip over the page."
         }
       ],
-      "behind": 4,
+      "behind": 0,
       "component": "editor",
       "dir": "_editor/desktop-app",
       "files": 199,
@@ -3412,10 +3411,9 @@
       "loc": 27509,
       "name": "@intentic/desktop-app",
       "oneLiner": "The Tauri app for Windows and Linux that opens the editor on a folder of the user's own computer with no account, on the agents that run there from the first launch, shows the hosted workspace and…",
-      "readmeRev": "40c91b96ab30dcb5acaa1a93305ec1fbe173a762",
-      "reason": "4 commits have touched this package since its README was written",
-      "stale": true,
-      "updatedAt": 1797857277000
+      "readmeRev": "af834cffe0d4596df9f645ed65fe5f5cfbdcfe62",
+      "stale": false,
+      "updatedAt": 1797883394000
     },
     {
       "anchors": [],
@@ -3714,7 +3712,7 @@
           "what": "the persistent shell, split by form factor."
         }
       ],
-      "behind": 2,
+      "behind": 3,
       "component": "editor",
       "dir": "_editor/web",
       "files": 4518,
@@ -4625,13 +4623,13 @@
           ["models/sandbox", "_shared/sandbox-run", 6],
           ["parts/processes", "_editor/ui", 6],
           ["(surface)", "_editor/ui", 5],
+          ["app", "_shared/sandbox-contract", 5],
           ["features/agents", "_shared/extension-api", 5],
           ["features/inbox", "_editor/ui", 5],
           ["features/setup", "_shared/sandbox-run", 5],
           ["features/workspace", "_tools/constants", 5],
           ["models/voice", "_editor/ui", 5],
           ["workbench/operations", "_editor/ui", 5],
-          ["app", "_shared/sandbox-contract", 4],
           ["extension-host", "_shared/extension-api", 4],
           ["extension-host", "_shared/extension-ui", 4],
           ["extension-host", "_tools/base", 4],
@@ -5131,7 +5129,7 @@
             "files": 56,
             "id": "app",
             "layer": "foundation",
-            "loc": 6718
+            "loc": 6725
           },
           {
             "entries": [
@@ -6580,11 +6578,11 @@
           }
         ]
       },
-      "loc": 617766,
+      "loc": 617787,
       "name": "@intentic/web",
       "oneLiner": "The Vue app the user works in, with files, chat, terminals and agents, talking to the platform for the account and straight to the sandbox daemon for everything else.",
       "readmeRev": "ea994e5824b3a36290b909430661371c11f4beaa",
-      "reason": "2 commits have touched this package since its README was written",
+      "reason": "3 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1797880476000
     },
@@ -7315,6 +7313,10 @@
           "what": "main's one fix agent: streaks, handovers, retries, replacements, a person's stop."
         },
         {
+          "path": "_extensions/pipelines/src/server/repair-switch/repair-switch.ts",
+          "what": "the owner's switch for main's repair: its job being on a rung, the old setting carried onto it once, and the claim on main lines that follows it."
+        },
+        {
           "path": "_extensions/pipelines/src/server/branch-fixer/branch-fixer.ts",
           "what": "the fix agent any other failing branch gets without a press: which branches, and when a pass runs."
         },
@@ -7342,14 +7344,14 @@
       "behind": 0,
       "component": "extensions",
       "dir": "_extensions/pipelines",
-      "files": 101,
+      "files": 103,
       "hasTests": true,
-      "loc": 17126,
+      "loc": 17794,
       "name": "@intentic/ext-pipelines",
       "oneLiner": "The Pipelines rail view and the fix agents it starts by itself: CI runs from the workspace repositories' GitHub and GitLab remotes on one board, a failing main line with the one fix agent this…",
-      "readmeRev": "e93b5f1e865ec57fe4c0a20976dfc15848033cd0",
+      "readmeRev": "2028bf8ec2da427549529ed4e709e20619934349",
       "stale": false,
-      "updatedAt": 1797882060000
+      "updatedAt": 1797883988000
     },
     {
       "anchors": [
@@ -8050,9 +8052,9 @@
       "behind": 0,
       "component": "platform",
       "dir": "_platform/prisma",
-      "files": 152,
+      "files": 90,
       "hasTests": false,
-      "loc": 103616,
+      "loc": 2548,
       "name": "@intentic/prisma",
       "oneLiner": "The platform's Postgres schema, its append-only migration history and the Prisma client generated from them, shared as @intentic/prisma.",
       "readmeRev": "6030a5d12d841fc2f95d95e5d1ebe015496d9276",
@@ -8848,10 +8850,10 @@
           "what": "provider and harness adapter selection."
         }
       ],
-      "behind": 2,
+      "behind": 0,
       "component": "sandbox",
       "dir": "_sandbox/sandbox",
-      "files": 4819,
+      "files": 4820,
       "hasTests": true,
       "inside": {
         "imports": [
@@ -9116,6 +9118,8 @@
           ["runtimes/muse", "engines", 5],
           ["s2s", "engines", 5],
           ["sandboxes", "guard", 5],
+          ["settings", "agent", 5],
+          ["settings", "audit", 5],
           ["share-links", "(surface)", 5],
           ["system", "auth", 5],
           ["workload", "seams", 5],
@@ -9189,7 +9193,6 @@
           ["safety", "store", 4],
           ["sandboxes", "(surface)", 4],
           ["sandboxes", "hosts", 4],
-          ["settings", "agent", 4],
           ["speech", "http", 4],
           ["system", "browser", 4],
           ["system", "http", 4],
@@ -9310,7 +9313,6 @@
           ["seams", "(surface)", 3],
           ["secrets", "capabilities", 3],
           ["secrets", "seams", 3],
-          ["settings", "audit", 3],
           ["share", "(surface)", 3],
           ["share", "store", 3],
           ["share-links", "store", 3],
@@ -9505,6 +9507,7 @@
           ["sessions", "workload", 2],
           ["sessions", "workspace", 2],
           ["settings", "capabilities", 2],
+          ["settings", "compliance", 2],
           ["share-links", "public", 2],
           ["share-links", "seams", 2],
           ["share-links", "share", 2],
@@ -9883,7 +9886,7 @@
           ["sessions", "roles", 1],
           ["sessions", "system", 1],
           ["settings", "auth", 1],
-          ["settings", "compliance", 1],
+          ["settings", "extensions", 1],
           ["settings", "git", 1],
           ["settings", "logs", 1],
           ["settings", "privacy", 1],
@@ -10012,9 +10015,9 @@
           ["environment", "_shared/sandbox-contract", 17],
           ["native-apps", "_shared/sandbox-contract", 17],
           ["roles", "_shared/sandbox-contract", 17],
+          ["settings", "_shared/sandbox-contract", 17],
           ["environment", "_tools/base", 16],
           ["runtimes/acp", "_sandbox/acp-events", 15],
-          ["settings", "_shared/sandbox-contract", 15],
           ["workload", "_tools/base", 15],
           ["capabilities", "_shared/extension-manifest", 14],
           ["guard", "_tools/base", 14],
@@ -10487,7 +10490,7 @@
             "files": 70,
             "id": "workspace",
             "layer": "host",
-            "loc": 11228
+            "loc": 11237
           },
           {
             "entries": [
@@ -10512,30 +10515,6 @@
             "id": "s2s",
             "layer": "connections",
             "loc": 10919
-          },
-          {
-            "entries": [
-              {
-                "count": 158,
-                "file": "src/store/open-document.ts"
-              },
-              {
-                "count": 155,
-                "file": "src/store/evolution/documents.ts"
-              },
-              {
-                "count": 27,
-                "file": "src/store/evolution/conversions.ts"
-              },
-              {
-                "count": 23,
-                "file": "src/store/json-file.ts"
-              }
-            ],
-            "files": 64,
-            "id": "store",
-            "layer": "foundation",
-            "loc": 10827
           },
           {
             "entries": [
@@ -10632,6 +10611,30 @@
             "id": "secrets",
             "layer": "host",
             "loc": 8051
+          },
+          {
+            "entries": [
+              {
+                "count": 158,
+                "file": "src/store/open-document.ts"
+              },
+              {
+                "count": 155,
+                "file": "src/store/evolution/documents.ts"
+              },
+              {
+                "count": 27,
+                "file": "src/store/evolution/conversions.ts"
+              },
+              {
+                "count": 23,
+                "file": "src/store/json-file.ts"
+              }
+            ],
+            "files": 63,
+            "id": "store",
+            "layer": "foundation",
+            "loc": 7660
           },
           {
             "entries": [
@@ -11120,7 +11123,7 @@
           {
             "entries": [
               {
-                "count": 3,
+                "count": 4,
                 "file": "src/compliance/org-pins.ts"
               },
               {
@@ -11343,7 +11346,7 @@
             "files": 18,
             "id": "ci",
             "layer": "orchestration",
-            "loc": 1988
+            "loc": 1990
           },
           {
             "entries": [
@@ -11560,7 +11563,7 @@
           {
             "entries": [
               {
-                "count": 28,
+                "count": 29,
                 "file": "src/audit/audit-http.ts"
               },
               {
@@ -11572,8 +11575,8 @@
                 "file": "src/audit/audit-service.ts"
               },
               {
-                "count": 1,
-                "file": "src/audit/audit-chain.ts"
+                "count": 2,
+                "file": "src/audit/settings-diff.ts"
               }
             ],
             "files": 9,
@@ -11704,6 +11707,30 @@
           {
             "entries": [
               {
+                "count": 12,
+                "file": "src/settings/settings-store.ts"
+              },
+              {
+                "count": 4,
+                "file": "src/settings/skills.ts"
+              },
+              {
+                "count": 1,
+                "file": "src/settings/earlier-defaults-step.ts"
+              },
+              {
+                "count": 1,
+                "file": "src/settings/member-ai-literacy.ts"
+              }
+            ],
+            "files": 15,
+            "id": "settings",
+            "layer": "orchestration",
+            "loc": 1135
+          },
+          {
+            "entries": [
+              {
                 "count": 1,
                 "file": "src/webext/invariant.ts"
               },
@@ -11748,30 +11775,6 @@
             "id": "approvals",
             "layer": "orchestration",
             "loc": 1125
-          },
-          {
-            "entries": [
-              {
-                "count": 12,
-                "file": "src/settings/settings-store.ts"
-              },
-              {
-                "count": 4,
-                "file": "src/settings/skills.ts"
-              },
-              {
-                "count": 1,
-                "file": "src/settings/earlier-defaults-step.ts"
-              },
-              {
-                "count": 1,
-                "file": "src/settings/member-ai-literacy.ts"
-              }
-            ],
-            "files": 14,
-            "id": "settings",
-            "layer": "orchestration",
-            "loc": 1080
           },
           {
             "entries": [
@@ -12545,13 +12548,12 @@
           }
         ]
       },
-      "loc": 793520,
+      "loc": 793748,
       "name": "@intentic/sandbox",
       "oneLiner": "The Node daemon at the center of every sandbox: it runs coding agents in git worktrees, serves the workspace to the editor, and lands their work.",
-      "readmeRev": "2326d7919dc1417659f0e06ea243da01a492d4e1",
-      "reason": "2 commits have touched this package since its README was written",
-      "stale": true,
-      "updatedAt": 1797881610000
+      "readmeRev": "c5b69e61ad6d2f6f66af9efae90ddc558218801a",
+      "stale": false,
+      "updatedAt": 1797883988000
     },
     {
       "anchors": [
@@ -12886,16 +12888,16 @@
           "what": "api.operations, api.autosave and api.notify's types, operationKey, the draft"
         }
       ],
-      "behind": 1,
+      "behind": 2,
       "component": "shared",
       "dir": "_shared/extension-api",
       "files": 45,
       "hasTests": true,
-      "loc": 7863,
+      "loc": 7865,
       "name": "@intentic/extension-api",
       "oneLiner": "The versioned public API an intentic extension compiles against: IntenticApi for its browser half, ExtensionServerApi for its backend half, and the helpers both halves share.",
       "readmeRev": "cb6434834de3d61caa1184b9361fde8fd4333705",
-      "reason": "1 commit has touched this package since its README was written",
+      "reason": "2 commits have touched this package since its README was written",
       "stale": true,
       "updatedAt": 1797868066000
     },
@@ -13218,12 +13220,12 @@
       "dir": "_shared/sandbox-contract",
       "files": 730,
       "hasTests": true,
-      "loc": 107599,
+      "loc": 107681,
       "name": "@intentic/sandbox-contract",
       "oneLiner": "The wire contract between the editor and the sandbox daemon: every route, its schemas and its access policy, as one oRPC contract both ends compile against.",
-      "readmeRev": "e93b5f1e865ec57fe4c0a20976dfc15848033cd0",
+      "readmeRev": "c5b69e61ad6d2f6f66af9efae90ddc558218801a",
       "stale": false,
-      "updatedAt": 1797882060000
+      "updatedAt": 1797883988000
     },
     {
       "anchors": [
@@ -14158,7 +14160,7 @@
       "updatedAt": 1792927378000
     }
   ],
-  "generatedAt": 1797883161893,
+  "generatedAt": 1797884430068,
   "orphans": [],
   "repo": "intentic",
   "topics": [

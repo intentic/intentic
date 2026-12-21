@@ -1,6 +1,11 @@
 # Update engine pins/lockfile and open one long-lived PR; CI, rather than this workflow, tests and blesses each version.
 # Require ENGINE_BUMP_TOKEN with contents/pull-requests write: GITHUB_TOKEN-authored PRs would not start CI.
 # Refresh the same force-pushed branch after failed bumps; a hold in engines.json pauses an individual engine.
+# Each run first merges the PR the last run left open, when every check on its head has finished green
+# (_tools/scripts/ci/bump-merge.mjs), and only then works out the day's bump, from main as the merge left it. So a bump
+# opened one day merges on the next. A failed or cancelled check leaves the PR for a person and the run's summary names
+# the check; a draft is never merged, which is how to hold one. Before 2026-12-21 the run asked GitHub for auto-merge,
+# which GitHub refuses while main has no required check, so every bump waited for a person to press Merge.
 name: Engines
 
 on:
@@ -41,7 +46,47 @@ env:
   BRANCH: engines/bump
 
 jobs:
+  # FIRST, and a job of its own. The pull request the last run left open is merged here when every check on its head
+  # has finished green; `bump` then starts from a fresh checkout that has the merge in it. The other order would
+  # refresh the branch first, and a refreshed branch starts its CI again, so nothing would ever be green when looked at.
+  # What merges, what waits and what is left for a person is _tools/scripts/ci/bump-merge.mjs's to say, and it says it
+  # in this job's summary, naming the checks.
+  merge:
+    runs-on: ubuntu-latest
+    # Read scopes only: the pull request, and its head's check runs, statuses and workflow runs, are read with
+    # GITHUB_TOKEN. The merge is made with ENGINE_BUMP_TOKEN, because a merge made with GITHUB_TOKEN starts no CI on
+    # main. Without that secret nothing merges and the summary says so.
+    permissions:
+      contents: read
+      pull-requests: read
+      checks: read
+      statuses: read
+      actions: read
+    timeout-minutes: 5
+    steps:
+      # Checkout only: the script needs node's builtins and nothing installed, and the runner's own node will do.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Without `--merge` the script reads and says what it would do. That is a dry run, and also a run started from
+      # a branch other than main, whose copy of the script is not the one on main.
+      - name: Merge the open pull request if its checks are green
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BUMP_TOKEN: ${{ secrets.ENGINE_BUMP_TOKEN }}
+          DRY_RUN: ${{ inputs.dry-run }}
+          REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          args=(--branch "$BRANCH")
+          if [ "$DRY_RUN" != "true" ] && [ "$REF" = "refs/heads/main" ]; then args+=(--merge); fi
+          node _tools/scripts/ci/bump-merge.mjs "${args[@]}"
+
   bump:
+    # After `merge` whatever it concluded, short of the run being cancelled: a merge GitHub refused is not a failure
+    # of that job, and one that failed on its own (GitHub not answering) is no reason to skip the day's bump.
+    needs: merge
+    if: ${{ !cancelled() }}
     # GitHub-hosted on purpose. This job asks two registries what they publish and writes a lockfile; it wants nothing
     # from the self-hosted fleet's caches or its docker socket, and the fleet is six processes on one box.
     runs-on: ubuntu-latest
@@ -50,8 +95,11 @@ jobs:
       pull-requests: write
     timeout-minutes: 20
     steps:
+      # The branch's tip as it is NOW, not the commit this run was triggered on: `merge` may have moved main a minute
+      # ago, and a bump worked out from the commit before it would propose the same versions again.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.ref }}
           persist-credentials: false
       # Ahead of setup-node, which needs a pnpm on PATH to resolve the store path `cache: pnpm` keys on. Never
       # `corepack enable`: corepack fetches the `packageManager` tarball on first use, once and unretried, so a
@@ -130,7 +178,8 @@ jobs:
           fi
 
       # A pull request opened with GITHUB_TOKEN is authored by github-actions[bot], whom the contributor-approval
-      # policy parks at `action_required`: runs created, zero jobs, no logs, and no check for auto-merge to wait on.
+      # policy parks at `action_required`: runs created, zero jobs, no logs, and a parked run is one the next
+      # day's merge leaves for a person.
       # Worth opening anyway, since a maintainer can approve those runs by hand — but never worth calling success, or a
       # version CI has not run against would look blessed.
       - name: Open the pull request
@@ -151,15 +200,16 @@ jobs:
 
           Opened by .github/workflows/engines.yml. Every version here is upstream's newest that has aged past the soak
           window in engines.json; the pins and engines.json were written by _tools/scripts/engines/bump-engines.mjs.
-          Merging is what blesses them, so let CI decide. To stop an engine from being proposed again, give it a
-          \`hold\` in engines.json."
+          Merging is what blesses them, so let CI decide: the workflow's next daily run merges this pull request
+          once every check on it has finished green. A failed or cancelled check leaves it for a person, and making
+          it a draft holds it. To stop an engine from being proposed again, give it a \`hold\` in engines.json."
 
           # The pull request is where someone meets the stalled checks, so the reason has to be readable there.
           if [ -z "${BUMP_TOKEN:-}" ]; then
             body="$body
 
           **CI has not run here.** This was opened with \`GITHUB_TOKEN\`, so its runs wait for a maintainer to press
-          *Approve and run* on the Checks tab, and auto-merge has nothing to wait for. An \`ENGINE_BUMP_TOKEN\` secret
+          *Approve and run* on the Checks tab, and the workflow merges nothing without the token. An \`ENGINE_BUMP_TOKEN\` secret
           — a fine-grained PAT or App installation token with \`contents: write\` and \`pull requests: write\` — makes
           the next run open this as a contributor whose checks start on their own."
           fi
@@ -193,14 +243,13 @@ jobs:
               echo "### The bump is open and nothing will verify it"
               echo
               echo "No \`ENGINE_BUMP_TOKEN\` secret, so pull request ${pr} was opened with \`GITHUB_TOKEN\`: its runs are"
-              echo "parked at \`action_required\` until a maintainer approves them on the Checks tab, and auto-merge has"
-              echo "no check to wait for. Add a fine-grained PAT or App installation token with \`contents: write\` and"
+              echo "parked at \`action_required\` until a maintainer approves them on the Checks tab, and the next run"
+              echo "merges nothing without the token. Add a fine-grained PAT or App installation token with \`contents: write\` and"
               echo "\`pull requests: write\` as \`ENGINE_BUMP_TOKEN\` to close the loop."
             } >> "$GITHUB_STEP_SUMMARY"
             echo "::error title=No ENGINE_BUMP_TOKEN::Pull request ${pr} is open but no CI will start on it, so nothing in it can be blessed."
             exit 1
           fi
-          # Needs "Allow auto-merge" on the repository and a required check to wait for; without either, gh refuses and
-          # the pull request simply stays open for a person, which is a worse day, not a broken one.
-          gh pr merge "$pr" --repo "$REPO" --auto --squash \
-            || echo "auto-merge could not be enabled; the pull request is open and waiting for a person" >> "$GITHUB_STEP_SUMMARY"
+          # Nothing merges it here: its checks have only just started. The next run's `merge` job does, once they
+          # have all finished green.
+          echo "Pull request ${pr} is open. The next run of this workflow merges it once every check on it has finished green." >> "$GITHUB_STEP_SUMMARY"

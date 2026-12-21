@@ -90,7 +90,7 @@ interface Forge {
     refuseRerun: boolean;
 }
 
-const harness = async (autoRepair = true, line: Partial<CiMainLine> = {}) => {
+const harness = async (repairOnLadder = true, line: Partial<CiMainLine> = {}) => {
     const fake = await fakeExtensionApi({ manifest: { publisher: "intentic", name: "pipelines" } });
     // The fleet as the fixer sees it: who exists, who runs a turn now, and every word it was sent.
     const agents = new Map<string, AgentSummary>();
@@ -106,7 +106,9 @@ const harness = async (autoRepair = true, line: Partial<CiMainLine> = {}) => {
     const reruns: string[] = [];
     const forge: Forge = { steps: {}, passed: {}, log: "FAIL src/a.test.ts > adds", annotations: {}, runs: {}, refuseRerun: false };
     const devices = new Map<string, { readonly distro?: string; readonly fleet: CiFleet }>();
-    const settings = { autoRepair, pushFixes: true };
+    // The owner's two switches: whether the Main CI repair job is on a rung of the model ladder, and the `pushFixes`
+    // setting.
+    const settings = { repairOnLadder, pushFixes: true };
     // Conversations that refuse words said into them, as the daemon answers one that will not take a message.
     const refuseWords = new Set<string>();
     const project: CiMainLine = { repo: "web", host: "github", project: "acme/web", branches: ["main", "master"], named: false, concluded: [], ...line };
@@ -150,8 +152,10 @@ const harness = async (autoRepair = true, line: Partial<CiMainLine> = {}) => {
         roster: async () => [...agents.values()].filter((card) => card.archivedAt === undefined),
         archivedIds: async () => [...agents.values()].filter((card) => card.archivedAt !== undefined).map(({ id }) => id),
         latestTurn: async () => [],
-        // The failing branches' fixer asks where the job sits (branch-fixer.ts); main's own repair never does.
+        // Where the jobs sit is asked by the switch (repair-switch.ts) and the failing branches' fixer (branch-fixer.ts);
+        // here the switch is `settings.repairOnLadder`.
         jobs: async () => [],
+        placeOwnJob: async () => {},
         say: async (turn) => {
             const id = turn.conversationId ?? "";
             if (turn.isolated !== true && refuseWords.has(id)) {
@@ -205,7 +209,7 @@ const harness = async (autoRepair = true, line: Partial<CiMainLine> = {}) => {
             told.push(row.type);
             sentences.push(row.content);
         },
-        autoRepair: async () => settings.autoRepair,
+        repairOnLadder: async () => settings.repairOnLadder,
         pushFixes: async () => settings.pushFixes,
         knownRun: () => undefined,
         hold: (label): Disposable => {
@@ -257,7 +261,7 @@ test("a run's failed jobs are parked while it goes on, and its finish starts one
     expect(started[0]!.prompt).toContain(`whole log: ${kept}`);
     expect(readFileSync(kept, "utf8")).toBe("FAIL src/a.test.ts > adds");
     expect(started[0]!.prompt).toContain("$GITHUB_API_URL_<CONNECTION>");
-    expect(started[0]!.job).toBe("pipeline-fix");
+    expect(started[0]!.job).toBe("pipeline-repair");
     // The brief is the sandbox's, named so. A row from before the name is read by this opening (the contract's
     // briefs/ci-fix-prompts.ts), so it stays as it is.
     expect(started[0]!.errand).toBe("ci-fix");
@@ -308,7 +312,7 @@ test("each later run's failures go to the same agent as one message: into its li
     await failRun(41);
 
     await failRun(42, ["verify-core", "lint"]);
-    expect(said.map((words) => [words.turn.conversationId, words.turn.job])).toEqual([[FIXER, "pipeline-fix"]]);
+    expect(said.map((words) => [words.turn.conversationId, words.turn.job])).toEqual([[FIXER, "pipeline-repair"]]);
     // No model of its own: the sandbox runs an extension's own message on the job's setup (2026-12-14).
     expect(Object.keys(said[0]!.turn).toSorted()).toEqual(["conversationId", "errand", "job", "prompt"]);
     expect(said[0]!.turn.prompt).toContain(`run 42 failed 2 jobs: "verify-core", "lint"`);
@@ -686,17 +690,26 @@ test("a hand-back kept from before is nobody's wait: the board reads its agent, 
     expect((await failure())?.retryAt).toBeUndefined();
 });
 
-test("with repairs switched off, a failing main is only reported", async () => {
-    const { repair, project, started, failure, failRun } = await harness(false);
+// The owner's one switch (2026-12-21): the job being on a rung of the model ladder, read at each failure.
+test("main's repair starts only while the Main CI repair job is on a rung; on none, a failing main is only reported", async () => {
+    const { repair, project, started, settings, failure, failRun } = await harness(false);
     await jobFailed(repair, project, job(41, 410));
     await failRun(41, ["verify-core", "lint"]);
     expect(started).toEqual([]);
     expect((await failure())?.decisions.map(({ kind }) => kind)).toEqual(["reported"]);
     expect((await mainFailures(repair))[0]).toMatchObject({
         jobs: ["verify-core", "lint"],
-        decision: { kind: "reported", detail: "Repairs are off, so nobody was sent." },
+        decision: { kind: "reported", detail: "The Main CI repair job is on no rung of the model ladder (Sandbox ▸ Agent ▸ Jobs), so nobody was sent." },
     });
     expect((await mainFailures(repair))[0]?.fixer).toBeUndefined();
+    // Put on a rung: the next run that fails starts the agent, as the repair job.
+    settings.repairOnLadder = true;
+    await failRun(42);
+    expect(started.map(({ conversationId, job: as }) => [conversationId, as])).toEqual([[FIXER, "pipeline-repair"]]);
+    // Taken off again mid-failure: the next run's failures are sent to nobody.
+    settings.repairOnLadder = false;
+    await failRun(43);
+    expect(started).toHaveLength(1);
 });
 
 // The streak is kept with the CI store, not in memory: a restart keeps it, and the agent on it stays its only one.

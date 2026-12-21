@@ -70,7 +70,8 @@ export const findingOf = (breakage: Breakage): InboxFinding => {
         fix: offered
             ? {
                   label: stance?.retry === true ? t(`mainFailure.continueFix`) : t(`mainFailure.fixWithAgent`),
-                  role: `pipeline-fix`,
+                  // The job the press runs as (the backend's board.ts): main's one fix agent's, or a fix's.
+                  role: breakage.main ? `pipeline-repair` : `pipeline-fix`,
                   attempt: stance === undefined ? undefined : { summary: stance.label, continuable: stance.retry },
                   loud: true,
               }

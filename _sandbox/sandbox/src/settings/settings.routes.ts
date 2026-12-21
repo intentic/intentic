@@ -20,6 +20,7 @@ import { memberOf } from "./member-of.js";
 import { fileMemberGettingStarted, memberGettingStartedDocument, type MemberGettingStarted } from "./member-getting-started.js";
 import { settingsDocument } from "./settings-store.js";
 import { createCommitIdentityRoutes } from "./commit-identity.routes.js";
+import { createOwnJobRoutes } from "./own-job.routes.js";
 import { versionedSettingsWrite } from "../seams/config-commits/settings-versions.js";
 import { reconcileBakedSkills } from "./skills.js";
 import { requireAgentDomainRollout } from "../workload/domain/agent-domain-rollout.js";
@@ -61,6 +62,7 @@ export const createSettingsRoutes = (services: Services) => {
         // The jobs a setup can be chosen for: the sandbox's own, each installed extension's, and each automation's that starts
         // a new agent (agent/models/declared-roles.ts), each with the setup the owner's placements put it on now.
         modelRoles: i.modelRoles.handler(async () => ({ roles: withPlacements(await services.sandboxSettings.get(), await servedModelRoles(services)) })),
+        ...createOwnJobRoutes(services, versioned),
         set: i.set.handler(async ({ input }) => {
             // A save that would undo what the sandbox's organisation pinned is refused with the items named, rather than
             // stored pinned and leaving the page showing a value that did not stick (compliance/org-pins.ts).

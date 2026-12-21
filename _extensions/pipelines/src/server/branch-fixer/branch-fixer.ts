@@ -14,10 +14,10 @@ import { type CiProject, isMainLine, projectOf, type Repair } from "../repair.js
    itself (main-fixer.ts); a failed run on any other branch waited in the Inbox at "failed, nobody is on it" for somebody
    to press Fix with agent: four failed `extension admission` runs on the registry's `bump/intentic.*` branches sat there
    for twelve hours. The backend now presses the board's own Fix for such a run, as the extension, with no browser open,
-   by the rule every source of findings shares (the contract's state/fixes/auto-fix.ts): only while the owner's `autoRepair` is
-   on and this extension's `pipeline-fix` job is on a rung of the model ladder (Sandbox ▸ Agent ▸ Jobs), once per
-   failure, what failed in the last three days, a few at a time and a day's ceiling. Main's own repair asks the switch
-   alone, as before: a sandbox whose job sits under "Not assigned" keeps it.
+   by the rule every source of findings shares (the contract's state/fixes/auto-fix.ts): only while this extension's
+   `pipeline-fix` job is on a rung of the model ladder (Sandbox ▸ Agent ▸ Jobs), once per failure, what failed in the
+   last three days, a few at a time and a day's ceiling. Main's own repair is another job, `pipeline-repair`, with the
+   same switch of its own: either may be on a rung without the other.
 
    One agent a branch, on the newest failed run of its head commit, read by the rule the Inbox reads it by
    (ciStreaks.ts). Never a main line (main-fixer's), never a release tag, and never a run of a fork's commit: its code
@@ -163,8 +163,8 @@ export const branchFixer = (repair: Repair): BranchFixer => {
     const soon = new Delayer<void>(passDelayMs, { maxWaitMs: PASS_CEILING_MS, unref: true });
     let disposed = false;
 
-    // The owner's two switches, asked before each reading: the setting, and the job being on a rung.
-    const open = async (): Promise<boolean> => !disposed && (await repair.autoRepair()) && jobOnLadder(await repair.daemon.jobs(), PIPELINE_FIX);
+    // The owner's switch, asked before each reading: the job being on a rung. Main's repair job is none of this.
+    const open = async (): Promise<boolean> => !disposed && jobOnLadder(await repair.daemon.jobs(), PIPELINE_FIX);
 
     const pass = (): Promise<readonly string[]> =>
         serially(async () => {

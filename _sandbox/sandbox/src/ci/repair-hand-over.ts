@@ -8,7 +8,8 @@ import { recordExtensionConversation } from "../extensions/runtime/extension-con
    its own documents from then on, and is dropped from the file in the same write. The fix agents named there become that
    extension's conversations, so it hears their runs end as it hears the ones it starts; an owner who had switched
    repairs off in the sandbox's own setting is no longer carried over: that setting is gone, and the extension's own
-   `autoRepair` setting (on by default) is the one switch. A second call answers nothing, whoever asks. */
+   `autoRepair` setting (on by default) is the one switch (until 2026-12-21, when its Main CI repair job being on a rung
+   became it). A second call answers nothing, whoever asks. */
 
 // Every conversation the handed-over state names: each streak's fix agents, and each agent that ended on an owner step.
 const conversationsOf = (handed: CiRepairHandOver): readonly string[] => [

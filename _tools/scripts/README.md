@@ -199,7 +199,7 @@ either side of that time. `node --test _tools/scripts/ledger/ledger.test.mjs` ru
 | [platform/](platform) | api and web image release, the platform and ingress deploys |
 | [db/](db) | the check `db:up` and `db:reset` run before migrating (`verify-target.mjs`): that `DATABASE_URL` reaches the compose service's own Postgres |
 | [desktop/](desktop) | desktop installer builds and install/update checks, `try-onboarding.mjs` |
-| [ci/](ci) | git hooks, runner setup, provider CLI installs, CI failure audit, SDLC scoreboard |
+| [ci/](ci) | git hooks, runner setup, provider CLI installs, CI failure audit, SDLC scoreboard, and when `engines.yml` and `tools.yml` merge their own pull request (`bump-merge.mjs`) |
 | [engines/](engines) | agent engine version pins, the release builds' recorded hashes, and the bumper behind `engines.yml` |
 | [tools/](tools) | the sandbox image's pinned tools, every place each is written, the bumper behind `tools.yml`, and when its bumps go as one batch |
 | [ledger/](ledger) | the harness ledger: what each automatic check, hook and note costs an agent and what it buys, from the sandbox's own records |

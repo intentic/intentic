@@ -15,7 +15,7 @@ import {
 import type { FixResume } from "@intentic/sandbox-contract/state/fix-attempt-plan";
 import { fixStance } from "@intentic/sandbox-contract/state/fix-stance";
 import { z } from "zod";
-import { knownConversationIds, PIPELINE_FIX, startCiFix } from "./ci-fix.js";
+import { knownConversationIds, PIPELINE_REPAIR, startCiFix } from "./ci-fix.js";
 import type { AgentRun } from "./daemon.js";
 import { digestOf, type JobExcerpt } from "./failure-digest.js";
 import type { FixAttemptOutcome } from "./fix-attempts.js";
@@ -67,8 +67,10 @@ import { type CiProject, isMainLine, orElse, projectOf, type Repair, tell } from
  * (RETRY_FIRST_MS..RETRY_MAX_MS); an agent gone, archived or refusing words is replaced by a fresh attempt. With
  * `pushFixes` on it pushes its own fixes to the branch (ci-fix.ts pushNote). Exclude fleet failures and re-run an all-fleet-failure
  * run's failed jobs once, starting nobody, and a job that only might be the fleet's first too (main-fleet.ts).
- * Persist in this extension's record (repair-store.ts) across restarts. With autoRepair off, report failures without starting
- * repairs. (2026-11-26) The daemon's ci/main-fixer.ts until it moved into the pipelines extension: it hears CI on its event
+ * Persist in this extension's record (repair-store.ts) across restarts. Every turn of the agent runs as the `pipeline-repair`
+ * job, and (2026-12-21) that job being on a rung of the model ladder is the owner's one switch (`repairOnLadder`): on no
+ * rung, report failures without starting repairs. Until then the extension's own `autoRepair` setting was the switch,
+ * whatever rung the job was on. (2026-11-26) The daemon's ci/main-fixer.ts until it moved into the pipelines extension: it hears CI on its event
  * stream (`api.events.onCi`: a run that finished, a job that failed with what the forge said of it), reads the forge through
  * the core's routes, and starts and tells its fix agent through POST /agent. */
 
@@ -121,6 +123,9 @@ const release = (batch: Batch): void => {
     clearTimeout(batch.timer);
     batch.held.dispose();
 };
+
+// What the record says of a failure nobody was sent to: the owner's switch, named where it is.
+const NOT_ASSIGNED = "The Main CI repair job is on no rung of the model ladder (Sandbox ▸ Agent ▸ Jobs), so nobody was sent.";
 
 // The one hand-back left, in the few words the sandbox says it in. The decision carries the reason too, for a screen to
 // word in its own language.
@@ -240,6 +245,7 @@ const startAttempt = async (
                 base: ciFixBase(project.repo, streak.firstRunId, await knownConversationIds(repair)),
                 evidence: { failedJobs: opening.jobs, failedJobIds: opening.jobIds, logs: opening.logs, infra: false, infraReasons: [] },
                 preface: opening.preface,
+                job: PIPELINE_REPAIR,
                 ...opt("pushTo", pushTo),
                 ...opt("resume", opening.resume),
             }))(),
@@ -364,7 +370,7 @@ const afterWords = async (repair: Repair, repo: string, branch: string, fixer: s
 // A refusal the daemon answered (a conversation that will not take words), told from a door that never answered.
 const AnsweredSchema = z.object({ status: z.number() });
 
-// The words said to the fix agent as one message, through POST /agent, under this extension's job, named as the errand it
+// The words said to the fix agent as one message, through POST /agent, under this extension's repair job, named as the errand it
 // is (the chat draws it as the sandbox's, not the owner's bubble). Naming no model: a run this extension starts on its own
 // runs on the setup the owner gave the job, whatever it names (2026-12-14; until then each message named the model the
 // agent's card showed). Undefined when the daemon could not be reached, which is tried again with the next news.
@@ -373,7 +379,7 @@ const sayTo = async (repair: Repair, agent: AgentSummary, prompt: string): Promi
         conversationId: agent.id,
         prompt,
         errand: "ci-fix-nudge",
-        job: PIPELINE_FIX,
+        job: PIPELINE_REPAIR,
     };
     try {
         return await repair.daemon.say(turn);
@@ -480,7 +486,7 @@ export const retryFixer = (repair: Repair, repo: string, branch: string): Promis
             return;
         }
         const project = await projectOf(repair, repo);
-        if (project === undefined || !(await repair.autoRepair())) {
+        if (project === undefined || !(await repair.repairOnLadder())) {
             await repair.store.failure(repo, branch, (current) => (current === undefined ? current : withoutRetry(current)));
             return;
         }
@@ -502,7 +508,7 @@ export const retryFixer = (repair: Repair, repo: string, branch: string): Promis
 
 /** A computer the owner step the fix agent's latest turn ended on waits for has stayed connected again (device-return.ts):
  *  the agent is told so, and that the step may now be its own to do, once per step. Nothing is said once the failure
- *  ended, waits for a person, has another fix agent, or repairs were switched off; nor to an agent going already (its
+ *  ended, waits for a person, has another fix agent, or the repair job was taken off the ladder; nor to an agent going already (its
  *  turn ends on what it found), one whose turn broke off (its retry sets it going) or one gone or stopped. */
 export const stepReachable = (repair: Repair, repo: string, branch: string, fixer: string, device: string): Promise<void> =>
     serially(keyOf(repo, branch), async () => {
@@ -512,7 +518,7 @@ export const stepReachable = (repair: Repair, repo: string, branch: string, fixe
             return;
         }
         const project = await projectOf(repair, repo);
-        const agent = project === undefined || !(await repair.autoRepair()) ? undefined : (await readAgent(repair, fixer))?.agent;
+        const agent = project === undefined || !(await repair.repairOnLadder()) ? undefined : (await readAgent(repair, fixer))?.agent;
         const ending = agent === undefined || agent.archivedAt !== undefined ? "gone" : endingOf(agent);
         if (project === undefined || agent === undefined || (ending !== "clean" && ending !== "changed")) {
             return;
@@ -534,7 +540,7 @@ export const stepReachable = (repair: Repair, repo: string, branch: string, fixe
     });
 
 // Hands a run's parked jobs over as one: to a fix agent started for them, or to the one already on the streak. Nobody is
-// told when a later pass ended the failure, it waits for the owner, or repairs were switched off meanwhile.
+// told when a later pass ended the failure, it waits for the owner, or the repair job was taken off the ladder meanwhile.
 const handOverRun = (repair: Repair, project: CiProject, branch: string, runId: number, reason: HandOverReason): Promise<void> =>
     serially(keyOf(project.repo, branch), async () => {
         const key = batchKeyOf(project.repo, runId);
@@ -546,7 +552,7 @@ const handOverRun = (repair: Repair, project: CiProject, branch: string, runId: 
         try {
             const parked = [...batch.jobs.values()];
             const streak = (await repair.store.failures())[keyOf(project.repo, branch)];
-            if (parked.length === 0 || streak === undefined || waitsForOwner(streak) || !(await repair.autoRepair())) {
+            if (parked.length === 0 || streak === undefined || waitsForOwner(streak) || !(await repair.repairOnLadder())) {
                 return;
             }
             const reached =
@@ -630,9 +636,9 @@ export const jobFailed = async (repair: Repair, project: CiProject, heardJob: Fa
         if (streak === undefined || waitsForOwner(streak)) {
             return "code";
         }
-        if (!(await repair.autoRepair())) {
+        if (!(await repair.repairOnLadder())) {
             if (streak.decisions.at(-1)?.kind !== "reported") {
-                await decided(repair, project.repo, job.branch, { kind: "reported", at: Date.now(), detail: "Repairs are off, so nobody was sent." });
+                await decided(repair, project.repo, job.branch, { kind: "reported", at: Date.now(), detail: NOT_ASSIGNED });
             }
             return "code";
         }
@@ -1011,7 +1017,7 @@ const resumeRetry = async (repair: Repair, repo: string, branch: string): Promis
         armRetry(repair, repo, branch, streak.retryAt);
         return;
     }
-    if (streak.decisions.at(-1)?.kind === "spent" && (await repair.autoRepair())) {
+    if (streak.decisions.at(-1)?.kind === "spent" && (await repair.repairOnLadder())) {
         const due = Date.now();
         await repair.store.failure(repo, branch, (current) => (current === undefined ? current : { ...current, retryAt: due }));
         armRetry(repair, repo, branch, due);

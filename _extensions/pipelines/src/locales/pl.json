@@ -54,7 +54,7 @@
             "needsYou": "Agent auto-naprawy czeka na Ciebie. Otwórz go, żeby odpowiedzieć.",
             "proving": "Poprawka jest scalona. Nowy przebieg na {branch} właśnie ją sprawdza.",
             "ready": "Poprawka czeka na gałęzi agenta. Otwórz go, żeby ją przejrzeć i scalić.",
-            "reported": "Auto-naprawa jest wyłączona, więc nie wysłano agenta. Uruchom go albo napraw ręcznie.",
+            "reported": "Zadanie „Main CI repair” nie jest na żadnym szczeblu drabiny modeli, więc nie wysłano agenta. Uruchom go albo napraw ręcznie.",
             "unassigned": "Auto-naprawa czeka, aż przebieg się skończy, żeby jej agent dostał wszystkie błędy naraz. Uruchom go teraz, żeby nie czekać.",
             "waiting": "Agent auto-naprawy czeka, aż wróci jego limit.",
             "waits": "{reason}: agent auto-naprawy czeka na Ciebie. „Kontynuuj naprawę” uruchomi go ponownie.",

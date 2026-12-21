@@ -54,7 +54,7 @@
             "needsYou": "Der Auto-Reparatur-Agent wartet auf Sie. Öffnen Sie ihn, um zu antworten.",
             "proving": "Die Lösung ist drin. Ein neuer Lauf auf {branch} prüft sie gerade.",
             "ready": "Eine Lösung liegt auf dem Branch des Agenten bereit. Öffnen Sie ihn, um sie zu prüfen und zu übernehmen.",
-            "reported": "Die Auto-Reparatur ist aus, daher wurde kein Agent geschickt. Starten Sie einen oder reparieren Sie es von Hand.",
+            "reported": "Die Aufgabe „Main CI repair“ steht auf keiner Stufe der Modell-Leiter, daher wurde kein Agent geschickt. Starten Sie einen oder reparieren Sie es von Hand.",
             "unassigned": "Die Auto-Reparatur wartet, bis der Lauf fertig ist, damit ihr Agent alle Fehler auf einmal bekommt. Starten Sie jetzt einen, um nicht zu warten.",
             "waiting": "Der Auto-Reparatur-Agent pausiert, bis sein Kontingent zurück ist.",
             "waits": "{reason}: Der Auto-Reparatur-Agent wartet auf Sie. „Reparatur fortsetzen“ setzt ihn wieder in Gang.",

@@ -12,7 +12,7 @@ import {
 } from "@intentic/sandbox-contract/schemas/ci";
 import { z } from "zod";
 import { type CiVerdictResponse, FIX_ROUTE, FORGET_ROUTE, JOBS_ROUTE, RUNS_ROUTE, VERDICT_ROUTE } from "../backendRoutes.js";
-import { ciFailureEvidence, jointEvidence, runOf, startCiFix, type WorkflowEvidence } from "./ci-fix.js";
+import { ciFailureEvidence, type FixJob, jointEvidence, PIPELINE_REPAIR, runOf, startCiFix, type WorkflowEvidence } from "./ci-fix.js";
 import { AttemptRefused } from "./fix-attempts.js";
 import { fixPressed, forgetFailure, mainFailures, streakFixerFor, streakRunsBeside } from "./main-fixer.js";
 import { workflowOf } from "./main-streak.js";
@@ -95,9 +95,11 @@ export const fix = async (repair: Repair, input: CiFixParam, caller: ExtensionCa
         });
     }
     // A run of a failing main-line branch is its streak's: the press continues the one fix agent on it, which pushes its
-    // fix to the branch itself while `pushFixes` is on.
+    // fix to the branch itself while `pushFixes` is on. That agent's turns are the repair job's, a pressed one too; a
+    // press on any other run opens that run's own attempt, a fix.
     const streak = run === undefined ? undefined : await streakFixerFor(repair, run);
     const pushTo = run !== undefined && streak !== undefined && (await repair.pushFixes()) ? run.branch : undefined;
+    const job: FixJob | undefined = streak === undefined ? undefined : PIPELINE_REPAIR;
     const start = () =>
         startCiFix(repair, {
             project,
@@ -105,6 +107,7 @@ export const fix = async (repair: Repair, input: CiFixParam, caller: ExtensionCa
             run,
             ...opt("base", streak),
             ...opt("pushTo", pushTo),
+            ...opt("job", job),
             evidence,
             // Never `unattended`: somebody pressed Fix and is watching the board it started from. The pick's fields ARE the
             // turn's, spread verbatim; a model with no allowance left was chosen for later, booked as a composer's send is.

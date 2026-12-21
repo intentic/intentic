@@ -174,6 +174,26 @@ export const withJobsPlaced = (
     return next;
 };
 
+/**
+ * The map after an extension arranged one of its own jobs (`POST /settings/model-roles/own`), or undefined where there is
+ * nothing to write. `beside` named: `job` goes where that job's stored choice is, or off where it has none; in a sandbox
+ * that never placed its jobs both already run on their suggestions, so nothing is written. None named: `job` comes off
+ * every setup, every other job written down where it ran.
+ */
+export const withOwnJobPlaced = (
+    settings: Pick<SetupSettings, "roleSetups">,
+    known: readonly PlacedJob[],
+    job: ModelRole,
+    beside: ModelRole | undefined,
+): Record<ModelRole, string> | undefined => {
+    const stored = settings.roleSetups;
+    if (stored === undefined) {
+        return beside === undefined ? withJobsPlaced(settings, known, [job], () => undefined) : undefined;
+    }
+    const target = beside === undefined ? undefined : stored[beside];
+    return stored[job] === target ? undefined : withJobsPlaced(settings, known, [job], () => target);
+};
+
 // Two lists are the same ladder when every entry names the same model run the same way, in the same order.
 const pinsKey = (pins: readonly ModelPin[]): string =>
     JSON.stringify(pins.map((pin) => Object.fromEntries(Object.entries(pin).filter(([, value]) => value !== undefined).toSorted(([a], [b]) => a.localeCompare(b)))));

@@ -20,7 +20,7 @@ import {
     TimezoneOfferSchema,
     TimezoneStateSchema,
 } from "../schemas/settings.js";
-import { ModelRolesSchema } from "../models/model-roles.js";
+import { ModelRolesSchema, OwnJobPlacedSchema, OwnJobPlacementSchema } from "../models/model-roles.js";
 import { OutwardActionsSchema } from "../schemas/data-protection.js";
 import { OkSchema } from "../schemas/shared.js";
 import { DayWindowQuerySchema } from "../schemas/providers/usage.js";
@@ -117,6 +117,19 @@ export const settingsContract = {
                 "Every job this sandbox picks a model for: its own (commit messages, the safety judge, loop iterations), then each installed extension's (`contributes.modelRoles`: pipeline fixes, maintenance chores), with whether that extension is switched on and the setup the job is on now (`on`; absent for a job on none). A switched-off extension's job stays listed so the owner's choice for it is kept, and is not shown.",
         })
         .output(ModelRolesSchema),
+    // (2026-12-21) Only an extension's own token, and only for a job that extension declares: beside another of its own
+    // jobs, or off the ladder. What it cannot do is reach a rung the owner gave it none of its jobs.
+    ownJob: procedure
+        .route({
+            method: "POST",
+            path: "/settings/model-roles/own",
+            summary: "Arrange one of the calling extension's own jobs",
+            description:
+                "Puts one of the calling extension's jobs on the setup another of its own jobs is on now (`beside`, for a job split out of that one), or takes it off every setup (no `beside`, to carry an off switch the extension kept itself). Refused for a job the calling extension does not declare. In a sandbox that never placed its jobs, `beside` writes nothing: both run on their suggested setups already.",
+        })
+        .meta({ control: "never", panel: false })
+        .input(OwnJobPlacementSchema)
+        .output(OwnJobPlacedSchema),
     // Read off the repositories themselves, not out of the settings file: the declaration is a tracked file in each
     // repository, and only the owner's answer to it lives here.
     repoChecks: procedure

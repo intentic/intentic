@@ -10,7 +10,7 @@ import type { Services } from "../../composition.js";
 // lists them (`GET /settings/model-roles`), and a run naming an extension's job resolves its suggested setup from here
 // while the owner has placed none. One declaration per id: the sandbox's own wins, then the first installed, an enabled
 // one over a switched-off one. An extension that is off keeps its jobs listed, switched off, so a page placing jobs
-// keeps the owner's choice for them and a run core still starts by id (main's fix agent, `pipeline-fix`) still reads it.
+// keeps the owner's choice for them and a run core still starts by id (main's fix agent, `pipeline-repair`) still reads it.
 
 /** Every job, the sandbox's own first, then each installed extension's in inventory order. */
 export const modelRolesOf = (installed: readonly InstalledExtension[]): ModelRoleEntry[] => {

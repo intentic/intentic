@@ -196,9 +196,11 @@ const attemptOnOffer = computed<AgentRunAttempt | undefined>(() => {
         .join(` · `);
     return { summary, continuable: true };
 });
+// The press continues main's one fix agent, whose turns run as the repair job (the backend's board.ts), so the button
+// shows that job's model.
 const picker = useAgentRunPick(
     () => api.models,
-    `pipeline-fix`,
+    `pipeline-repair`,
     () => attemptOnOffer.value,
 );
 

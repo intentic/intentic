@@ -14,6 +14,7 @@ import {
     setupForPins,
     setupsFromRoleLists,
     withJobsPlaced,
+    withOwnJobPlaced,
     withPlacements,
 } from "./model-setups.js";
 
@@ -119,6 +120,37 @@ describe(`which setup a job runs on`, () => {
         expect(placed.map((role) => role.on)).toEqual([`medium`, undefined]);
         expect(placed[1]).not.toHaveProperty(`on`);
         expect(withPlacements({ modelSetups: [], roleSetups: { "forge-fix": `setup-9` } }, served)[0]).not.toHaveProperty(`on`);
+    });
+
+    // What an extension may do with a job of its own (POST /settings/model-roles/own): main's CI repair, split from
+    // `pipeline-fix`, carried onto the rung its work ran on, or carried off for an owner who had switched repairs off.
+    const known = [
+        { id: `commit-message`, setup: `low` as const },
+        { id: `pipeline-fix`, setup: `high` as const },
+        { id: `pipeline-repair`, setup: `high` as const },
+    ];
+
+    test(`a job put beside another of its extension's goes where that one's stored choice is`, () => {
+        const placed = { roleSetups: { "commit-message": `low`, "pipeline-fix": `setup-2` } };
+        expect(withOwnJobPlaced(placed, known, `pipeline-repair`, `pipeline-fix`)).toEqual({ "commit-message": `low`, "pipeline-fix": `setup-2`, "pipeline-repair": `setup-2` });
+        // Already there: nothing to write.
+        expect(withOwnJobPlaced({ roleSetups: { "pipeline-fix": `high`, "pipeline-repair": `high` } }, known, `pipeline-repair`, `pipeline-fix`)).toBeUndefined();
+    });
+
+    test(`beside a job that is on none, it is on none too`, () => {
+        expect(withOwnJobPlaced({ roleSetups: { "commit-message": `low` } }, known, `pipeline-repair`, `pipeline-fix`)).toBeUndefined();
+        expect(withOwnJobPlaced({ roleSetups: { "commit-message": `low`, "pipeline-repair": `medium` } }, known, `pipeline-repair`, `pipeline-fix`)).toEqual({ "commit-message": `low` });
+    });
+
+    test(`in a sandbox that never placed its jobs, beside writes nothing: both run on their suggestions already`, () => {
+        expect(withOwnJobPlaced({}, known, `pipeline-repair`, `pipeline-fix`)).toBeUndefined();
+    });
+
+    test(`taken off the ladder, a job leaves every other job where it ran, written down if nothing was placed yet`, () => {
+        expect(withOwnJobPlaced({}, known, `pipeline-repair`, undefined)).toEqual({ "commit-message": `low`, "pipeline-fix": `high` });
+        expect(withOwnJobPlaced({ roleSetups: { "pipeline-fix": `high`, "pipeline-repair": `high` } }, known, `pipeline-repair`, undefined)).toEqual({ "pipeline-fix": `high` });
+        // Already on none: nothing to write.
+        expect(withOwnJobPlaced({ roleSetups: { "pipeline-fix": `high` } }, known, `pipeline-repair`, undefined)).toBeUndefined();
     });
 });
 

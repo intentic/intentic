@@ -9,22 +9,24 @@ import { unstubbed } from "@intentic/testing";
 import { SETTLES, waitFor } from "@intentic/testing/bun";
 import { agentCard, pipelineRun } from "../../testing.js";
 import { branchFixer, resetBranchFixer } from "./branch-fixer.js";
-import type { AgentRun, PipelinesDaemon } from "../daemon.js";
+import type { AgentRun, Job, PipelinesDaemon } from "../daemon.js";
 import { opt } from "../opt.js";
 import type { CiProject, Repair } from "../repair.js";
 
 /* A failing branch that is no main line gets the board's own Fix pressed for it by the backend (2026-12-21): while the
-   owner's switch is on and the `pipeline-fix` job is on a rung, once per failure, as the extension. The daemon is stood
-   in for by what the pass asks of it (daemon.ts); a failed job's log is kept on disk as the press keeps it. */
+   `pipeline-fix` job is on a rung, once per failure, as the extension. Where main's repair job sits is none of its
+   business: the stand-in for what main's fix agent works with (repair.ts) has no switch to ask. The daemon is stood in
+   for by what the pass asks of it (daemon.ts); a failed job's log is kept on disk as the press keeps it. */
 
 const WEB: CiProject = { repo: "web", host: "github", project: "acme/shop-web", branches: ["main"], named: true, concluded: [] };
 // A job that died before a line of the repository ran: the runner's failure, which the press refuses as "Not the code".
 const RUNNER_DIED: CiFailedStep = { job: "verify", id: 1, step: "Set up job", steps: ["Set up job"] };
 
 interface State {
-    autoRepair: boolean;
     // The setup the `pipeline-fix` job is on, as GET /settings/model-roles serves it; undefined is "Not assigned".
     on: string | undefined;
+    // The same of main's `pipeline-repair` job.
+    repairOn: string | undefined;
     readonly runs: PipelineRun[];
     // What each run's failed jobs died in; absent, a test step of the repository's own.
     readonly steps: Record<number, CiFailedStep[]>;
@@ -38,13 +40,13 @@ interface State {
     readonly logged: string[];
 }
 
-const harness = (switches: { readonly autoRepair?: boolean; readonly on?: string | undefined } = {}) => {
+const harness = (switches: { readonly on?: string | undefined; readonly repairOn?: string | undefined } = {}) => {
     // A pass on a nudge within the test's patience; each test asks for its passes by hand besides.
     resetBranchFixer({ passDelayMs: 5 });
     const now = Date.now();
     const state: State = {
-        autoRepair: switches.autoRepair ?? true,
         on: "on" in switches ? switches.on : "high",
+        repairOn: "repairOn" in switches ? switches.repairOn : "high",
         runs: [],
         steps: {},
         agents: new Map(),
@@ -59,20 +61,19 @@ const harness = (switches: { readonly autoRepair?: boolean; readonly on?: string
         state.runs.push(run);
         return run;
     };
+    const job = (id: string, label: string, on: string | undefined): Job => ({
+        id,
+        label,
+        blurb: label,
+        kind: "run",
+        icon: "wave-pulse",
+        setup: "high",
+        extension: "intentic.pipelines",
+        enabled: true,
+        ...opt("on", on),
+    });
     const daemon = unstubbed<PipelinesDaemon>("daemon", {
-        jobs: async () => [
-            {
-                id: "pipeline-fix",
-                label: "Pipeline fixes",
-                blurb: "The agent started by Fix on a failed pipeline.",
-                kind: "run",
-                icon: "wave-pulse",
-                setup: "high",
-                extension: "intentic.pipelines",
-                enabled: true,
-                ...opt("on", state.on),
-            },
-        ],
+        jobs: async () => [job("pipeline-fix", "Pipeline fixes", state.on), job("pipeline-repair", "Main CI repair", state.repairOn)],
         runs: async () => ({ repos: [], runs: state.runs }),
         mainLines: async () => [WEB],
         roster: async () => [...state.agents.values()],
@@ -95,7 +96,6 @@ const harness = (switches: { readonly autoRepair?: boolean; readonly on?: string
     const repair = unstubbed<Repair>("repair", {
         daemon,
         logger: { info: (_fields, message) => void state.logged.push(message), warn: (_fields, message) => void state.logged.push(message) },
-        autoRepair: async () => state.autoRepair,
         knownRun: () => undefined,
         logsRoot: mkdtempSync(join(tmpdir(), "ci-logs-")),
     });
@@ -125,15 +125,18 @@ test("a code failure on a branch starts exactly one agent, under the pipeline-fi
     expect(state.read).toEqual([7]);
 });
 
-test("with the owner's switch off, a pass reads nothing and starts nobody", async () => {
-    const { state, fails, fixer } = harness({ autoRepair: false });
-    fails(7, 5);
+// The two jobs are two switches: until 2026-12-21 the branches' agent also asked the setting main's repair had.
+test("with Pipeline fixes on a rung and Main CI repair on none a pass starts its agent, and with the reverse it starts nobody", async () => {
+    const mainOff = harness({ repairOn: undefined });
+    mainOff.fails(7, 5);
+    expect(await mainOff.fixer.pass()).toEqual([ciFixConversationId("web", 7)]);
+    expect(mainOff.state.said.map(({ turn }) => turn.job)).toEqual(["pipeline-fix"]);
+
+    const { state, fails, fixer } = harness({ on: undefined, repairOn: "high" });
+    fails(8, 5);
     expect(await fixer.pass()).toEqual([]);
     expect(state.read).toEqual([]);
     expect(state.said).toEqual([]);
-    // Switched on, the next pass starts on it.
-    state.autoRepair = true;
-    expect(await fixer.pass()).toHaveLength(1);
 });
 
 test("with the job on no rung, a pass reads nothing and starts nobody", async () => {

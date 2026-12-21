@@ -610,7 +610,7 @@ flowchart LR
   (`forge/`: runs, jobs, logs, annotations, re-runs, hooks, deployment reports, repository creation), the runs cache,
   edge detection (`ci/events.ts`) and the CI feed, which reaches the extension's event stream with each failed job's
   detail (`seams/ci-feed-bus.ts`). The extension reads the forges through `ci/ci.routes.ts`'s forge routes, claims
-  main lines' failures while its own `autoRepair` setting is on (`ci/main-line-claims.ts`, so `ci` automations listening on every
+  main lines' failures while its Main CI repair job is on a rung (`ci/main-line-claims.ts`, so `ci` automations listening on every
   branch stay off main), and took over what the daemon kept of main's repair once (`ci/repair-hand-over.ts`). `agents
   ci` reads what main is known to fail on from the extension's `main_failures` tool, and what the sandbox's own test runs
   on clean trees at main commits saw fail (`local`, read from the output filter's record under `logs/test-outcomes/`,

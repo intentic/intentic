@@ -12,7 +12,7 @@ import { coveredRuns, failingSince, type MainFailureStory, mainFailuresOf, story
    only one that is the reader's counts. The rest ride the tile's running mark. */
 
 export type OwedKind =
-    // Failed, and nobody is on it: no fix agent, or auto-fix is off.
+    // Failed, and nobody is on it: no fix agent, or main's repair job is on no rung of the model ladder.
     | `unowned`
     // A fix agent was on it and stopped without a fix, or handed it back.
     | `handed-back`
@@ -44,6 +44,8 @@ export interface Breakage {
     readonly branch: string;
     readonly kind: OwedKind | `handled`;
     readonly release: boolean;
+    // A failing main line the backend tracks: a Fix on it continues main's one fix agent, whose turns are the repair job's.
+    readonly main: boolean;
     readonly step?: string | undefined;
     readonly agent?: AgentSummary | undefined;
     // The newest failed run, while the board still lists it.
@@ -154,6 +156,7 @@ export const ciAttention = (
             branch: view.failure.branch,
             kind: STORY_OWES[story],
             release: false,
+            main: true,
             step: view.ownerStep,
             agent: view.fixer,
             run: view.run,
@@ -182,6 +185,7 @@ export const ciAttention = (
             branch: streak.branch,
             kind: agentOwes(agent, steps),
             release: false,
+            main: false,
             step: ownerStepOf(agent, steps),
             agent,
             run: failed.toSorted((a, b) => b.createdAt - a.createdAt).at(0),
@@ -191,7 +195,7 @@ export const ciAttention = (
 
     for (const run of releaseFailures(runs)) {
         const agent = fixes.get(run);
-        tally({ repo: run.repo, branch: run.branch, kind: agentOwes(agent, steps), release: true, step: ownerStepOf(agent, steps), agent, run, since: run.createdAt });
+        tally({ repo: run.repo, branch: run.branch, kind: agentOwes(agent, steps), release: true, main: false, step: ownerStepOf(agent, steps), agent, run, since: run.createdAt });
     }
     return { owed, handled, breakages };
 };

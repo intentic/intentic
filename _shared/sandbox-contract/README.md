@@ -291,8 +291,10 @@ Low preset excludes models whose id explicitly says `slow`, while written pins s
 A job's rung is also the owner's switch for what starts unasked (2026-12-21). The served jobs carry `on`, the rung each
 is on now (`withPlacements`), and an extension's backend starts its own job without a press only while that says one
 (`src/state/fixes/auto-fix.ts`: `jobOnLadder`, and `autoFixPicks` for which findings and how many). A job under "Not
-assigned" waits for a press. Issues & PRs, Product health and the Pipelines board's branch failures read it; main's CI
-repair keeps its own `autoRepair` setting.
+assigned" waits for a press. Issues & PRs, Product health and Pipelines read it, Pipelines for two jobs: a failing
+branch's fix and main's CI repair, which was a setting of the extension's until then. An extension may arrange a job it
+declares itself, and no other (`POST /settings/model-roles/own`, `withOwnJobPlaced`): beside another of its own jobs,
+for a job split out of that one, or off the ladder, to carry an off switch it used to keep itself.
 (2026-12-14) An entry (`ModelPinSchema`) may name the `account` that pays; absent, as in every list written before, it
 runs on the account with the most room. `readyChain` drops an entry whose account is gone wherever the caller read the
 provider's accounts (`ModelSource.accounts`), and its capacity is judged on that account alone (`rungAccounts`), so a

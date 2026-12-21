@@ -213,6 +213,23 @@ export const ModelRolesSchema = z.object({
 });
 export type ModelRoles = z.infer<typeof ModelRolesSchema>;
 
+// (2026-12-21) An extension arranging one of its OWN jobs on the ladder (`POST /settings/model-roles/own`), which only
+// the extension that declares the job may ask. Two moves, neither of which reaches a rung the owner did not already give
+// that extension: beside another of its own jobs, for a job split out of that one, so the split-off work stays on the rung
+// it ran on (main's CI repair, split from `pipeline-fix`); or off the ladder, to carry an "off" the extension used to keep
+// in a setting of its own. Where a job sits afterwards is the owner's on the Jobs page, like any other.
+export const OwnJobPlacementSchema = z.object({
+    job: ModelRoleSchema.describe("The calling extension's job to arrange."),
+    beside: ModelRoleSchema.optional().describe(
+        "Another job of the same extension: `job` goes on the setup that one is on now, or on none where that one is on none. Left out, `job` is taken off every setup.",
+    ),
+});
+export type OwnJobPlacement = z.infer<typeof OwnJobPlacementSchema>;
+export const OwnJobPlacedSchema = z.object({
+    on: z.string().optional().describe("The setup the job is on after the call; absent while it is on none."),
+});
+export type OwnJobPlaced = z.infer<typeof OwnJobPlacedSchema>;
+
 /** A job an extension declares, as it is served: always a whole session, suggested `medium` unless it says otherwise. */
 export const contributedModelRole = (declared: ModelRoleContribution, extension: string, enabled: boolean): ModelRoleEntry => ({
     id: declared.id,

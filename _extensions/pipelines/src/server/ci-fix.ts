@@ -12,7 +12,8 @@ import type { CiProject, Repair } from "./repair.js";
 // One way to put an agent on a failed run, whoever asks: the Pipelines board's Fix press, or main's one fix agent with
 // the first run that fails on a main-line branch (main-fixer.ts). (2026-11-26) The daemon's ci/ci-fix.ts until main's
 // fix agent moved into this extension: the forge is read through the core's routes, and the turn starts through
-// POST /agent under this extension's `pipeline-fix` job.
+// POST /agent under one of this extension's two jobs (2026-12-21): `pipeline-repair` for main's fix agent,
+// `pipeline-fix` for every other fix.
 
 // How much of a failed job's log end is read for the fleet's signs (fleet-verdict.ts): the runner's death is said last.
 export const FIX_LOG_BYTES = 24_000;
@@ -154,6 +155,8 @@ export interface CiFixRequest {
     // The main-line branch the agent pushes its fix to itself (the `pushFixes` setting), instead of leaving it on its
     // branch for the owner to land, commit and push. Absent: it goes through review.
     readonly pushTo?: string | undefined;
+    // The job the turn runs as: main's fix agent's turns are the repair job's, whoever started them. Absent: a fix.
+    readonly job?: FixJob | undefined;
 }
 
 // How the forge's API is reached from here. The token variable holds a placeholder that only the credential gateway
@@ -243,8 +246,8 @@ export const knownConversationIds = async (repair: Pick<Repair, "daemon">): Prom
 ];
 
 // Starts, continues or declines an attempt at a failed run; attempts share an id derived from the run (or the streak it is
-// part of), so the board groups them. The model is the `pipeline-fix` job's (the Models page's setup for it, this
-// extension's declared suggestion where the owner placed none), unless a pick names one: POST /agent's `job` decides.
+// part of), so the board groups them. The model is the request's job's (the Jobs page's setup for it, this extension's
+// declared suggestion where the owner placed none), unless a pick names one: POST /agent's `job` decides.
 export const startCiFix = async (repair: Repair, request: CiFixRequest): Promise<FixAttemptOutcome> => {
     const { project, runId } = request;
     const run = request.run ?? (await runOf(repair, project, runId));
@@ -265,10 +268,16 @@ export const startCiFix = async (repair: Repair, request: CiFixRequest): Promise
         prompt: promptOf(request, where),
         nudge,
         title: ciFixTitle({ title: run?.title, repo: project.repo }),
-        turn: { ...request.turn, isolated: true, job: PIPELINE_FIX },
+        turn: { ...request.turn, isolated: true, job: request.job ?? PIPELINE_FIX },
         resume: request.resume,
     });
 };
 
-// The job its turns run as, this extension's own (`contributes.modelRoles`).
+// The jobs its turns run as, this extension's own (`contributes.modelRoles`), each the owner's switch for what starts
+// without a press while it is on a rung of the model ladder (Sandbox ▸ Agent ▸ Jobs). `pipeline-fix`: a pressed Fix, and
+// the agent a failing branch that is no main line gets by itself (branch-fixer.ts). `pipeline-repair` (2026-12-21, split
+// from `pipeline-fix`): main's one fix agent, every turn of it, its start, each message it is told and a press that
+// continues it (main-fixer.ts).
 export const PIPELINE_FIX = "pipeline-fix";
+export const PIPELINE_REPAIR = "pipeline-repair";
+export type FixJob = typeof PIPELINE_FIX | typeof PIPELINE_REPAIR;

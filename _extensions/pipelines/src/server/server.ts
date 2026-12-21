@@ -14,20 +14,32 @@ import { mainKnown, mainText } from "./main-known.js";
 import { ownerStepSettled } from "./owner-steps/owner-steps.js";
 import type { Repair } from "./repair.js";
 import { repairStore } from "./repair-store.js";
+import { carryAutoRepair, mainLinesClaim, repairSwitch } from "./repair-switch/repair-switch.js";
 
 /* THE PIPELINES EXTENSION'S BACKEND (2026-11-26): main's one fix agent and the Pipelines board's backend, the daemon's ci/
    until then. It hears CI on its own event stream (`ci`), its fix agents' runs ending (`run`), and (2026-12-09) the
    owner's computers coming and going (`devices`); keeps its streaks in its own record, which it takes over from the
-   daemon once (POST /ci/repair/hand-over); claims main lines' failures while the owner's `autoRepair` is on, so no `ci`
+   daemon once (POST /ci/repair/hand-over); claims main lines' failures while main's repair starts by itself, so no `ci`
    automation listening on every branch starts a second agent on main (POST /ci/main-lines/claim); holds work while a
    run's failures wait to be handed over; serves the board's routes under its namespace; and answers `agents ci` with its
    `main_failures` tool, which the turn's shell reaches through the daemon's tools door. (2026-12-21) It also puts a fix
    agent on a failing branch that is no main line, without a press (branch-fixer.ts). CI ingestion (the webhook, the
-   poller, the forge clients, the feed) stays the daemon's. */
+   poller, the forge clients, the feed) stays the daemon's.
+
+   (2026-12-21) Main's repair is a job of its own, `pipeline-repair`, and that job being on a rung of the model ladder
+   (Sandbox ▸ Agent ▸ Jobs) is the owner's one switch for it, as `pipeline-fix` being on one is the branches'
+   (repair-switch/repair-switch.ts); the `autoRepair` setting it asked until then is carried onto the job once and is
+   gone. The claim follows the switch: claimed while the job is on a rung, let go while it is on none, sent at
+   activation and again whenever the answer flips. No event says a job moved on the Jobs page, so the answer is read
+   again (kept a few seconds) at each frame of the CI feed and each settled run: a failing run's own frames while it is
+   still going bring the claim up to date before its failure arrives.
+
+   Activation, in order: the carry; what the daemon kept of main's repair taken over; the claim; the catch-up with what
+   main did while nothing was heard; then the pass over the failing branches. The switch answers nothing before the
+   carry is done. */
 
 // Runs the feed told of, kept for what a job's own frame does not say of its run; the newest this many.
 const RUNS_KEPT = 500;
-const AUTO_REPAIR = "autoRepair";
 const PUSH_FIXES = "pushFixes";
 
 // The tool `agents ci` calls (bin/agents, through POST /tools/pipelines): what main's CI is known to fail on, its rows and
@@ -47,13 +59,12 @@ const inBackground = (logger: Logger, message: string, work: () => Promise<void>
     })();
 };
 
-// One of the owner's switches, as the settings say it now; on until they say otherwise, as both settings' defaults are.
-const switchOn = (api: Pick<ExtensionServerApi, "settings">, key: string): Promise<boolean> =>
+// The owner's `pushFixes` setting, as the settings say it now; on until they say otherwise, as its default is.
+const pushFixesOn = (api: Pick<ExtensionServerApi, "settings">): Promise<boolean> =>
     api.settings.get().then(
-        (values) => values[key] !== false,
+        (values) => values[PUSH_FIXES] !== false,
         () => true,
     );
-const repairsOn = (api: Pick<ExtensionServerApi, "settings">): Promise<boolean> => switchOn(api, AUTO_REPAIR);
 
 // The tool the one inbox server lists CI's findings through (`contributes.tools.inbox`), 2026-12-19.
 const FINDINGS_TOOL = "findings";
@@ -108,12 +119,14 @@ const runMemory = () => {
 // What main's fix agent hears: CI, one repository's news in the order it was heard, each after the last is done with
 // (whether a run fixed or broke a streak is read against what the run before it left), a gap caught up from the forge;
 // its fix agents' runs ending; (2026-12-09) the owner's computers coming and going, each one back for long enough handed
-// to the fix agent whose owner step waited on it (device-return.ts); and the owner's switch, which claims main lines or
-// lets them go. The failing branches' fixer (branch-fixer.ts) hears the same: a run that finished on a branch that is no
-// main line, a gap, one of this extension's fix conversations settling and the switch each ask it for a pass.
-const listen = (api: ExtensionServerApi, repair: Repair, memory: ReturnType<typeof runMemory>, branches: BranchFixer, switched: () => void): Disposable[] => {
+// to the fix agent whose owner step waited on it (device-return.ts). Each frame of the CI feed and each settled turn also
+// brings the claim on main lines up to where the repair job sits now (`claim`). The failing branches' fixer
+// (branch-fixer.ts) hears the same: a run that finished on a branch that is no main line, a gap and one of this
+// extension's fix conversations settling each ask it for a pass.
+const listen = (api: ExtensionServerApi, repair: Repair, memory: ReturnType<typeof runMemory>, branches: BranchFixer, claim: () => Promise<void>): Disposable[] => {
     const inOrder = keyedLock<string>();
     const { logger } = repair;
+    const claimKept = (): void => inBackground(logger, "ci repair: the claim on main lines could not be changed", claim);
     const presence = presenceWatch((device) => {
         inBackground(logger, "ci repair: a computer back could not be told to main's fix agent", () => deviceReturned(repair, device), { device });
     });
@@ -121,6 +134,7 @@ const listen = (api: ExtensionServerApi, repair: Repair, memory: ReturnType<type
         { dispose: presence.dispose },
         api.events.onDevices(({ connected }) => presence.heard(connected)),
         api.events.onCi((events) => {
+            claimKept();
             if (events.length === 0) {
                 inBackground(logger, "ci repair: catching up after a gap failed", () => resumeMainFixer(repair));
                 branches.nudge();
@@ -142,14 +156,10 @@ const listen = (api: ExtensionServerApi, repair: Repair, memory: ReturnType<type
             }
         }),
         api.events.onRunSettled((settled) => {
+            claimKept();
             inBackground(logger, "ci repair: a settled turn could not be read", () => fixerSettled(repair, settled));
             inBackground(logger, "ci fix: a settled turn's owner step could not be kept", () => ownerStepSettled(repair, settled));
             branches.settled(settled.conversationId);
-        }),
-        api.settings.onDidChange((keys) => {
-            if (keys.length === 0 || keys.includes(AUTO_REPAIR)) {
-                switched();
-            }
         }),
     ];
 };
@@ -158,38 +168,35 @@ export const activateServer = (api: ExtensionServerApi): ServerActivation => {
     const logger = loggerOf(api.log);
     const daemon = daemonOf(api.daemon);
     const memory = runMemory();
-    let repairing = repairsOn(api);
+    const store = repairStore(api);
+    // Begun before anything can ask the switch, whose every answer waits for it.
+    const carried = carryAutoRepair({ daemon, store, logger, stored: () => api.settings.get() });
     // What went wrong with getting going, said on the Extensions row.
     let trouble: string | undefined;
     const repair: Repair = {
         daemon,
-        store: repairStore(api),
+        store,
         logger,
         activity: (row) => api.activity.append(row),
-        autoRepair: () => repairing,
+        repairOnLadder: repairSwitch({ daemon, logger, carried }),
         // Read at each start and each word to the agent, so a switch flipped mid-failure holds from its next turn.
-        pushFixes: () => switchOn(api, PUSH_FIXES),
+        pushFixes: () => pushFixesOn(api),
         knownRun: memory.known,
         hold: (label) => api.work.hold(label),
         logsRoot: ciLogsRoot(),
     };
-    // Main lines' failures are this extension's while repairs are on, and every `ci` automation's while they are off.
-    const claim = async (): Promise<void> => {
-        const on = await repairing;
-        await daemon.claimMainLines(on);
-        logger.info({ claimed: on }, "ci repair: main lines' failures claimed as repairs are");
-    };
+    // Main lines' failures are this extension's while the repair job is on a rung, and every `ci` automation's while it
+    // is on none.
+    const claim = mainLinesClaim(repair);
     const branches = branchFixer(repair);
-    const listening = listen(api, repair, memory, branches, () => {
-        repairing = repairsOn(api);
-        inBackground(logger, "ci repair: the claim on main lines could not be changed", claim);
-        branches.nudge();
-    });
+    const listening = listen(api, repair, memory, branches, claim);
     api.routes.mount((request) => boardRoute(repair, request, api.caller(request)));
     api.tools.serve(() => toolsOf(repair));
-    // Taken over once, then caught up with what main did while nothing was heard.
+    // The setting carried onto the job, once; what the daemon kept taken over, once; main lines claimed as the job is
+    // placed; then caught up with what main did while nothing was heard.
     void (async () => {
         try {
+            await carried;
             if (await repair.store.takeOver(() => daemon.handOverRepair())) {
                 logger.info({}, "ci repair: what the daemon kept of main's repair was taken over");
             }

@@ -8,7 +8,8 @@ import { opt } from "./opt.js";
    passed on a main line, the runs re-run for the CI fleet, and the step outside the repository each fix agent ended on.
    Until 2026-11-26 the daemon kept these in its CI store, beside the webhook secret (ci-store.ts there); the first activation takes
    them over (POST /ci/repair/hand-over), so a sandbox's streaks and their turn counts carry across the update. Besides,
-   per repository, the newest run whose news this backend took, from which a gap in its event stream is caught up. */
+   per repository, the newest run whose news this backend took, from which a gap in its event stream is caught up; and
+   (2026-12-21) the mark that the `autoRepair` setting was carried onto the repair job (repair-switch.ts). */
 
 // Fleet re-runs kept per repo; a run older than these is long past being heard of again.
 const FLEET_RERUNS_KEPT = 50;
@@ -37,6 +38,9 @@ const RepairSchema = z.object({
     handedOver: z.boolean().default(false),
     // Keyed by workspace repo: the newest run id whose news was taken, from the feed or a catch-up.
     caughtUp: z.record(z.string(), z.number()).default({}),
+    // (2026-12-21) Whether the `autoRepair` setting this extension had was carried onto its `pipeline-repair` job
+    // (repair-switch.ts): made once, after which the stored setting is never read again.
+    jobCarried: z.boolean().default(false),
 });
 type RepairState = z.infer<typeof RepairSchema>;
 
@@ -81,6 +85,9 @@ export interface RepairStore {
     // Takes over what the daemon kept, once: merged under what is here already, which is newer. Answers whether this was
     // the first time.
     readonly takeOver: (handed: () => Promise<CiRepairHandOver>) => Promise<boolean>;
+    // (2026-12-21) Whether the `autoRepair` setting was carried onto the repair job, and the mark that it was.
+    readonly jobCarried: () => Promise<boolean>;
+    readonly markJobCarried: () => Promise<void>;
 }
 
 const keyOf = (repo: string, branch: string): string => `${repo}\n${branch}`;
@@ -182,5 +189,7 @@ export const repairStore = (api: Pick<ExtensionServerApi, "document">): RepairSt
             });
             return first;
         },
+        jobCarried: async () => (await file.read()).jobCarried,
+        markJobCarried: async () => void (await file.update((state) => (state.jobCarried ? state : { ...state, jobCarried: true }))),
     };
 };

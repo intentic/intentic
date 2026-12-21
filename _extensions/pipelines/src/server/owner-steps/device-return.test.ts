@@ -50,7 +50,7 @@ const harness = async (computers: Readonly<Record<string, boolean>> = { jurek: f
         daemon,
         store: repairStore({ document: (_path, options) => memoryDocument(options.fallback) }),
         logger: { info: () => undefined, warn: () => undefined },
-        autoRepair: async () => true,
+        repairOnLadder: async () => true,
         pushFixes: async () => false,
     });
     // Main failing, its fix agent on it since run 41.
@@ -95,7 +95,7 @@ test("the computer the owner step names comes back: one turn tells the agent the
     await settled();
 
     expect(said).toHaveLength(1);
-    expect(said[0]).toMatchObject({ conversationId: FIXER, errand: "ci-fix-nudge", job: "pipeline-fix" });
+    expect(said[0]).toMatchObject({ conversationId: FIXER, errand: "ci-fix-nudge", job: "pipeline-repair" });
     expect(said[0]?.prompt).toStartWith(`"jurek" is connected to this sandbox again: it was away when your last turn ended on the owner step below`);
     expect(said[0]?.prompt).toContain(`Failing on main now: Windows release smoke ("smoke (windows)").`);
     expect(said[0]?.prompt).toEndWith(`--- the owner step your last turn ended on ---\n${STEP.slice("Owner step: ".length)}`);

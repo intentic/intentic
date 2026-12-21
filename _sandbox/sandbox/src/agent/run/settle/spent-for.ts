@@ -9,7 +9,7 @@ import { declaredModelRoles } from "../../models/declared-roles.js";
 // WHAT A TURN'S SPEND WAS FOR (2026-12-14), stamped on its ledger row (usage.ts `job`, `extension`) so the owner can see
 // what each job and each extension spent. The job is the one routing reads (turn-routing.ts). The extension is the one
 // that opened its conversation at POST /agent (extension-conversations.ts), else, for a run whose job an extension
-// declares (`contributes.modelRoles`), that extension: main's fix agent runs the pipelines extension's `pipeline-fix`
+// declares (`contributes.modelRoles`), that extension: main's fix agent runs the pipelines extension's `pipeline-repair`
 // without the extension having opened anything. The sandbox's own jobs are nobody's, an automation's among them
 // (`automation-<id>`, which no extension declares). A record that cannot be read names none: it costs the row its
 // attribution, never the turn its settle.

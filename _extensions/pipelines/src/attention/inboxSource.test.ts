@@ -31,6 +31,15 @@ describe(`CI's findings`, () => {
         });
     });
 
+    // The press on a failing main line the backend tracks continues main's one fix agent, whose turns are the repair
+    // job's (2026-12-21), so the Inbox's button shows that job's model; with repairs off the failure is only reported.
+    it(`offers Fix on a failing main line as the Main CI repair job, where nobody was sent`, () => {
+        const failed = pipelineRun({ runId: 2, workflow: `test` });
+        const failure = { repo: `web`, branch: `main`, since: 1, runId: 2, jobs: [`unit`], decision: { kind: `reported` as const, at: 2 } };
+        const [finding] = ciAttention([failed], [failure], [], undefined).breakages.map(findingOf);
+        expect(finding).toMatchObject({ move: `you`, severity: `danger`, fix: { label: `Fix with agent`, role: `pipeline-repair`, loud: true } });
+    });
+
     it(`files one a fix agent works as the agent's move, with its stance and no second press`, () => {
         const failed = pipelineRun({ runId: 1 });
         const [finding] = findings([failed], [agentCard(ciFixConversationId(failed.repo, failed.runId), { status: `running` })]);

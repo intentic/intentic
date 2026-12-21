@@ -47,7 +47,8 @@
             "POST /agents/archive",
             "GET /system/devices",
             "GET /system/devices/*/ci-runners",
-            "GET /settings/model-roles"
+            "GET /settings/model-roles",
+            "POST /settings/model-roles/own"
         ],
         "events": [
             "ci",
@@ -58,13 +59,6 @@
     },
     "contributes": {
         "settings": [
-            {
-                "key": "autoRepair",
-                "type": "boolean",
-                "title": "Repair failing CI",
-                "default": true,
-                "description": "Whether failing CI is repaired without asking. The first job that fails on main starts one fix agent, without waiting for the rest of the run, and that agent owns main's failure until a run passes: every later failure on main goes to it, whatever commit brought it, with no turn limit. A turn that fails or is cut off is set going again by itself, and an agent that is gone is replaced; only stopping it hands the failure to you. A failure on the CI fleet itself is re-run once instead. A failed run on any other branch gets one fix agent started for it, once, while the Pipeline fixes job is on a rung of the model ladder (Sandbox ▸ Agent ▸ Jobs), and never on a fork's pull request. That agent's fix waits for your review. Off, all of it is only reported."
-            },
             {
                 "key": "pushFixes",
                 "type": "boolean",
@@ -78,7 +72,14 @@
             {
                 "id": "pipeline-fix",
                 "label": "Pipeline fixes",
-                "explanation": "The agent started by Fix on a failed pipeline, and the one the sandbox puts on main's failing CI. While this job is on a rung, the sandbox also starts it by itself, once, on a failed run of any other branch, never on a fork's pull request.",
+                "explanation": "The agent Fix starts on a failed pipeline. While this job is on a rung, the sandbox also starts it by itself, once, on a failed run of any branch but main's, never on a fork's pull request.",
+                "icon": "wave-pulse",
+                "setup": "high"
+            },
+            {
+                "id": "pipeline-repair",
+                "label": "Main CI repair",
+                "explanation": "The one agent that owns main's failing CI until a run passes. While this job is on a rung, the sandbox starts it by itself at main's first failed job. Under Not assigned, main's failure is only reported.",
                 "icon": "wave-pulse",
                 "setup": "high"
             }

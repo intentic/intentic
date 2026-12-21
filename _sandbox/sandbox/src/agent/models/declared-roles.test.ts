@@ -27,19 +27,32 @@ const installed = (manifest: InstalledExtension["manifest"], enabled: boolean): 
 const acme = (roles: readonly object[]): InstalledExtension["manifest"] =>
     ExtensionManifestSchema.parse({ publisher: "acme", name: "jobs", version: "1.0.0", engines: { intentic: "^2.52.0" }, contributes: { modelRoles: roles } });
 
-test("lists the sandbox's own jobs first, then the pipeline fixes Pipelines declares, as the settings page draws them", () => {
+test("lists the sandbox's own jobs first, then the two jobs Pipelines declares, as the settings page draws them", () => {
     const roles = modelRolesOf([installed(pipelinesManifest, true)]);
     expect(roles.slice(0, CORE_MODEL_ROLES.length).map((role) => role.id)).toEqual(CORE_MODEL_ROLES.map((role) => role.id));
-    expect(roles.at(-1)).toEqual({
-        id: "pipeline-fix",
-        label: "Pipeline fixes",
-        blurb: "The agent started by Fix on a failed pipeline, and the one the sandbox puts on main's failing CI. While this job is on a rung, the sandbox also starts it by itself, once, on a failed run of any other branch, never on a fork's pull request.",
-        kind: "run",
-        icon: "wave-pulse",
-        setup: "high",
-        extension: "intentic.pipelines",
-        enabled: true,
-    });
+    expect(roles.slice(CORE_MODEL_ROLES.length)).toEqual([
+        {
+            id: "pipeline-fix",
+            label: "Pipeline fixes",
+            blurb: "The agent Fix starts on a failed pipeline. While this job is on a rung, the sandbox also starts it by itself, once, on a failed run of any branch but main's, never on a fork's pull request.",
+            kind: "run",
+            icon: "wave-pulse",
+            setup: "high",
+            extension: "intentic.pipelines",
+            enabled: true,
+        },
+        // (2026-12-21) Main's repair, a job of its own: on a rung it starts by itself, which was a setting until then.
+        {
+            id: "pipeline-repair",
+            label: "Main CI repair",
+            blurb: "The one agent that owns main's failing CI until a run passes. While this job is on a rung, the sandbox starts it by itself at main's first failed job. Under Not assigned, main's failure is only reported.",
+            kind: "run",
+            icon: "wave-pulse",
+            setup: "high",
+            extension: "intentic.pipelines",
+            enabled: true,
+        },
+    ]);
 });
 
 test("an extension switched off keeps its job listed, switched off, and the owner's choice for it stays as stored", () => {

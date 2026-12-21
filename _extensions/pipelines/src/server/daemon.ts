@@ -15,7 +15,7 @@ import { z } from "zod";
 // WHAT THE BACKEND ASKS THE DAEMON (2026-11-26), each route declared in the manifest's `permissions.daemon`: the forges'
 // word through the core's CI clients and their credentials (CI ingestion stays core), the conversations main's fix
 // agent runs in (and, 2026-12-09, what its latest turn said), the connected computers a CI runner may be on, and
-// (2026-12-21) where its job sits on the model ladder. Main's fix agent, the branches' (branch-fixer.ts) and the
+// (2026-12-21) where its jobs sit on the model ladder, with one of them arranged there once. Main's fix agent, the branches' (branch-fixer.ts) and the
 // Pipelines board read the daemon through this alone, so a test stands one in.
 
 type Rpc = ExtensionServerApi["daemon"]["rpc"];
@@ -31,6 +31,9 @@ export type TranscriptRow = Awaited<ReturnType<Rpc["agents"]["transcript"]>>["me
 // (2026-12-21) One job a model setup is chosen for, as the daemon serves it (GET /settings/model-roles): the sandbox's own
 // and every extension's, each with the setup it is on now.
 export type Job = Awaited<ReturnType<Rpc["settings"]["modelRoles"]>>["roles"][number];
+// (2026-12-21) One of this extension's own jobs arranged on the ladder (POST /settings/model-roles/own): beside another of
+// its jobs, or, with none named, off every rung.
+export type OwnJobPlacement = Parameters<Rpc["settings"]["ownJob"]>[0];
 
 // What the workflow file of a run says, for its job graph (workflow-graph.ts): the file and those it calls, by key.
 export interface WorkflowFiles {
@@ -61,9 +64,12 @@ export interface PipelinesDaemon {
     readonly archivedIds: () => Promise<readonly string[]>;
     // (2026-12-09) The rows of a conversation's latest turn, what its owner step's computers are read from (device-return.ts).
     readonly latestTurn: (id: string) => Promise<readonly TranscriptRow[]>;
-    // (2026-12-21) The jobs, each with the setup it is on now: what says whether a failing branch's fix agent starts
-    // without a press (branch-fixer.ts).
+    // (2026-12-21) The jobs, each with the setup it is on now: what says whether main's fix agent (repair-switch.ts) and
+    // a failing branch's (branch-fixer.ts) start without a press.
     readonly jobs: () => Promise<readonly Job[]>;
+    // Arranges one of this extension's own jobs, which the daemon lets only its declarer ask: what carries the
+    // `autoRepair` setting onto the repair job, once (repair-switch.ts).
+    readonly placeOwnJob: (placement: OwnJobPlacement) => Promise<void>;
     // Words into a conversation (POST /agent): a turn started, said into the running one, or queued. As the extension, or
     // as the person a caller assertion names, who then owns the conversation it opens.
     readonly say: (turn: AgentRun, as?: ExtensionCaller) => Promise<MessageReceipt>;
@@ -114,6 +120,9 @@ export const daemonOf = (doors: ExtensionServerApi["daemon"]): PipelinesDaemon =
         archivedIds: async () => (await rpc.agents.archived()).agents.map((agent) => agent.id),
         latestTurn: async (id) => (await rpc.agents.transcript({ id, turns: 1 })).messages,
         jobs: async () => (await rpc.settings.modelRoles()).roles,
+        placeOwnJob: async (placement) => {
+            await rpc.settings.ownJob(placement);
+        },
         say: (turn, as) => on(as).rpc.agent.run(turn),
         stop: async (conversationId) => {
             await rpc.agent.stop({ conversationId, live: true });
