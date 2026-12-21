@@ -105,6 +105,8 @@ pub struct LocalFiles {
     home_opening: AtomicBool,
     /// The main window's face on its way to a page built before the file server answered ([`build_home`]).
     home_face: Mutex<HomeFace>,
+    /// A press for the main window while another caller builds it, with the screen it asked for ([`show_home_once_up`]).
+    home_press: Mutex<Option<(crate::windows::present::Press, Option<String>)>>,
     next: AtomicU32,
     next_handoff: AtomicU32,
     /// Document windows (a document opened on its own), by label, and when each was given its document: the next
@@ -923,11 +925,48 @@ fn open_home(
 ) -> Result<(), Trouble> {
     let files = app.state::<LocalFiles>();
     if files.home_opening.swap(true, Ordering::SeqCst) {
+        if let Some(press) = shown {
+            *files.home_press.lock().unwrap() = Some((press, route.map(str::to_string)));
+            show_home_once_up(app);
+        }
         return Ok(());
     }
     let opened = build_home(app, route, shown);
     files.home_opening.store(false, Ordering::SeqCst);
+    show_home_once_up(app);
     opened
+}
+
+/// A press for the main window while another caller builds it (a setup's work out of sight, `open_home_hidden_later`),
+/// answered once that window is in the frame and its page has loaded, as a press on it is from then on (windows.rs
+/// `show_home_route`, which waits for its first screen): asked at each of those, the build's end ([`open_home`]) and the
+/// page's load ([`page_loaded`]), and answered at the one that finds both, the press taken once. Its screen waits for the
+/// load because told to a page still navigating, it lands in the document being left; a booted page's entry keeps it for
+/// its shell (desktop-app local/main.ts). _(Until 2026-12-21) The press was dropped: the workspace lit This computer and
+/// nothing came._
+fn show_home_once_up(app: &AppHandle) {
+    let files = app.state::<LocalFiles>();
+    if files.home_opening.load(Ordering::SeqCst) {
+        return;
+    }
+    if crate::frame::face(app, crate::windows::HOME).is_none() {
+        // The build failed, and said so itself.
+        files.home_press.lock().unwrap().take();
+        return;
+    }
+    if matches!(
+        *files.home_face.lock().unwrap(),
+        HomeFace::Loading | HomeFace::Granted(_)
+    ) {
+        return;
+    }
+    let Some((press, route)) = files.home_press.lock().unwrap().take() else {
+        return;
+    };
+    match route {
+        Some(route) => crate::windows::show_home_route(app, press, &route),
+        None => crate::windows::show_home(app, press),
+    }
 }
 
 /* THE MAIN WINDOW'S PAGE DOES NOT WAIT FOR THE FILE SERVER (2026-12-04). The main window used to be built only once the
@@ -1242,6 +1281,7 @@ pub fn page_loaded(app: &AppHandle, label: &str) {
         if let (Some(script), Some(page)) = (waiting, app.get_webview(label)) {
             let _ = page.eval(script);
         }
+        show_home_once_up(app);
         return;
     }
     if let Some(spare) = app

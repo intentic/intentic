@@ -111,3 +111,18 @@ test("a face handed over by the app is read only when it is whole", async () => 
     expect(faceOf(`face`)).toBeUndefined();
     expect(faceOf(null)).toBeUndefined();
 });
+
+/* The app's navigation said while the page still boots (desktop-app local/main.ts holds it from its first line): the last
+   one is kept for the shell, handed over once, and nothing is kept once the shell listens itself. */
+test("keeps the last navigation said before the shell listens, for the shell alone", async () => {
+    const page = Object.assign(new EventTarget(), { __INTENTIC_LOCAL__: FACE });
+    stubGlobal(`window`, page);
+    const { holdEarlyNavigation, takeEarlyNavigation, LOCAL_NAVIGATE_EVENT } = await freshImport<typeof import("./local")>("./local", import.meta.url);
+    const say = (path: string): void => void page.dispatchEvent(new CustomEvent(LOCAL_NAVIGATE_EVENT, { detail: { path } }));
+    holdEarlyNavigation();
+    say(`/agents`);
+    say(`/device`);
+    expect(takeEarlyNavigation()).toEqual({ detail: { path: `/device` } });
+    say(`/workspace`);
+    expect(takeEarlyNavigation()).toBeUndefined();
+});

@@ -45,6 +45,17 @@ fn chrome_of(label: &str) -> Arc<Chrome> {
         .clone()
 }
 
+/// A face's page loading anew (a reload, the sidecar's new port, the app's copy of the editor put in its place): what the
+/// page before it said about its first screen was that page's, so a press now waits for this one's
+/// ([`screen_is_drawn`], windows.rs `when_drawn`) rather than drawing it half loaded. Its bar stays as it was told, which
+/// the frame's decorations follow: this page says it again as it mounts. _(Until 2026-12-21) A face kept its `drawn` from
+/// its first page for its whole life._
+pub(crate) fn page_loading(label: &str) {
+    if crate::frame::is_face(label) {
+        chrome_of(label).drawn.store(false, Ordering::Relaxed);
+    }
+}
+
 /// A destroyed window's record goes with it, so the next window under that label starts unannounced and gets
 /// its own grace rather than inheriting a bar that was up in a window that no longer exists.
 pub(super) fn forget_chrome(label: &str) {
@@ -319,6 +330,9 @@ pub(super) fn work_the_window(app: &AppHandle, label: &str, verb: WindowVerb) {
         WindowVerb::Mode(mode, look) => announced(app, mode, look),
         // Answered before this is reached too (`handle_link`): about every page of the app, not this window.
         WindowVerb::Prefs(values) => super::prefs::heard(app, label, values),
+        // Only the face the reader is looking at speaks for them.
+        WindowVerb::Stay if crate::frame::shown() == Some(label) => crate::frame::stay(),
+        WindowVerb::Stay => {}
     }
 }
 

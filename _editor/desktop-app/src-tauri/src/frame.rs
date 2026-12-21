@@ -104,9 +104,15 @@ pub fn on_screen(app: &AppHandle) -> bool {
     frame(app).is_some_and(|frame| crate::windows::bounds::window_on_screen(&frame))
 }
 
-/// How many faces [`show`] has drawn so far.
+/// How many faces [`show`] has drawn so far, and how many times the reader stayed on the one drawn ([`stay`]).
 pub fn shows() -> u64 {
     SHOWS.load(Ordering::SeqCst)
+}
+
+/// The reader stayed on the face on screen (setup_link.rs `WindowVerb::Stay`): counted as a draw of it, so a face held
+/// back for its first screen (windows.rs `when_drawn`) stands down, as it does for a face the reader drew meanwhile.
+pub fn stay() {
+    SHOWS.fetch_add(1, Ordering::SeqCst);
 }
 
 /// `work` run on the main thread, and its answer: at once on that thread, waited for from any other. Building and

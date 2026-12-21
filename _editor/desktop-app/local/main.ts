@@ -1,4 +1,4 @@
-import { faceOf, LOCAL_REPOINT_EVENT, type LocalFace } from "@intentic/web/local";
+import { faceOf, holdEarlyNavigation, LOCAL_REPOINT_EVENT, type LocalFace } from "@intentic/web/local";
 import { windowRelay } from "../src/account";
 import { localRoster } from "../src/desktop";
 import { installHost } from "../src/host";
@@ -107,6 +107,8 @@ const warmEditor = (): void => {
     }
 };
 
+// Where the app sends this window while it still boots is kept until the shell listens (the web's local.ts).
+holdEarlyNavigation();
 const given = window.__INTENTIC_LOCAL__ ?? devFace();
 if (given === undefined) {
     warmEditor();

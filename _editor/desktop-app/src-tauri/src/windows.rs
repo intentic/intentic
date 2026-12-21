@@ -77,8 +77,9 @@ const BAR_GRACE: Duration = Duration::from_millis(150);
 /// switch between a sandbox and This computer. So while `replacing` (the frame on screen with the other face in it, or a
 /// window the face takes the place of), it is held until its page says its first screen is drawn (chrome.rs
 /// `screen_is_drawn`), for [`FIRST_SCREEN_WAIT`] at most; and a face the reader had drawn meanwhile (frame.rs `shows`)
-/// stands. Not replacing anything (a launch, the tray), it is drawn at once. Every press that draws a face goes through
-/// here, not only the one that built it: a second press while the page is still coming waits with the first.
+/// stands, as does the face on screen when its page says the reader stayed on it (frame.rs `stay`). Not replacing anything
+/// (a launch, the tray), it is drawn at once. Every press that draws a face goes through here, not only the one that built
+/// it: a second press while the page is still coming waits with the first.
 ///
 /// _(2026-11-11) Held until the page's bar was up. (2026-11-25) Held under the face on screen on Windows rather than
 /// hidden (frame.rs `underlay`), on the reading that the black was a child window shown for the first time. Recorded at
@@ -350,11 +351,15 @@ pub fn show_machine_face_at(
                 let origin = crate::machine_face::face_origin();
                 if let Err(error) = face.eval(open_in_place(&origin, path, &target)) {
                     eprintln!("the sandbox face could not be told where to go ({error}); loading {target}");
+                    chrome::page_loading(WORKSPACE);
                     let _ = face.navigate(url);
                 }
             }
         }
         Some(face) => {
+            // A page of its own from here: what the one leaving said about its screen is no word on this one's, and the
+            // load that would say so starts after this turn.
+            chrome::page_loading(WORKSPACE);
             if let Err(error) = face.navigate(url) {
                 eprintln!("the workspace could not be sent to this computer's sandboxes ({error})");
                 return;
@@ -366,11 +371,17 @@ pub fn show_machine_face_at(
             }
         }
     }
-    if let Some(frame) = crate::frame::frame(app) {
-        take_frame(&frame, replaced.as_ref());
-    }
-    swap_in(app, WORKSPACE, press);
-    close_replaced(replaced);
+    // Drawn once its page has drawn its screen ([`when_drawn`]), as every other press on the workspace is: from Devices'
+    // Open (the frame on This computer) or a folder window, the reader watched the hosted page leave and the editor load
+    // in its place. _(Until 2026-12-21) Swapped in at once, whatever the page was doing._
+    let replacing = frame_in_use(app) || replaced.is_some();
+    when_drawn(app, WORKSPACE, replacing, move |app| {
+        if let Some(frame) = crate::frame::frame(app) {
+            take_frame(&frame, replaced.as_ref());
+        }
+        swap_in(app, WORKSPACE, press);
+        close_replaced(replaced);
+    });
 }
 
 /* THE WORKSPACE'S PAGE, LOADED WHERE NOBODY SEES IT (2026-10-13) — for the wake word, which it listens for (wake.rs). */

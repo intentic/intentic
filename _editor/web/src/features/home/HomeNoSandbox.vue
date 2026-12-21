@@ -30,6 +30,7 @@ import { Button } from "@intentic/ui";
 import Icon from "@intentic/ui/icon";
 import { useT } from "@intentic/ui/i18n";
 import { desktopApp, openThisComputer } from "../../app/environments/desktop";
+import { goToThisComputer } from "../../models/home/thisComputerAway";
 import { computed } from "vue";
 import { RouterLink } from "vue-router";
 import { useAuth } from "../../client/auth/useAuth";
@@ -86,7 +87,7 @@ const inDesktopApp = desktopApp() !== undefined;
             </div>
             <p v-if="inDesktopApp" class="text-xs text-subtle" data-home-this-computer>
                 {{ t(`home.firstRun.thisComputerLead`) }}
-                <button type="button" class="rounded text-link hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-link" @click="openThisComputer(`unrolled`, `agents`)">
+                <button type="button" class="rounded text-link hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-link" @click="goToThisComputer(`unrolled`, (rail) => openThisComputer(rail, `agents`))">
                     {{ t(`home.firstRun.thisComputerLink`) }}
                 </button>
             </p>

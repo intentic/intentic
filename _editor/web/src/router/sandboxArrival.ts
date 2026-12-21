@@ -22,6 +22,12 @@ import type { LocationQueryRaw, RouteLocationNormalized, RouteLocationRaw } from
 // sandbox, and the rail the reader had pressed on folded every other sandbox away into the cluster.
 
 export interface SandboxArrivalHost {
+    /**
+     * The list this page already holds, looked in first: the desktop app's press on a sandbox (This computer's rail, the
+     * bar, the tray) swaps this page in before it is told where to go, so a list past its cache asked of the platform
+     * then kept the sandbox the reader left on screen for a round trip under the press on another (2026-12-21).
+     */
+    readonly held?: () => readonly SandboxSummary[];
     readonly list: () => Promise<readonly SandboxSummary[]>;
     /**
      * The list asked of the platform again, past any cache: a sandbox the desktop app has just made for a folder is the
@@ -64,7 +70,10 @@ export const arriveOnSandbox = async (to: SandboxArrivalRoute, sandbox: SandboxA
         return true;
     }
     const matching = (rows: readonly SandboxSummary[]): SandboxSummary | undefined => rows.find((entry) => entry.id === named);
-    const found = matching(await sandbox.list()) ?? (typeof named === `string` && sandbox.refresh !== undefined ? matching(await sandbox.refresh()) : undefined);
+    const found =
+        matching(sandbox.held?.() ?? []) ??
+        matching(await sandbox.list()) ??
+        (typeof named === `string` && sandbox.refresh !== undefined ? matching(await sandbox.refresh()) : undefined);
     if (found !== undefined) {
         sandbox.select(found.id);
         const project = to.query[`project`];

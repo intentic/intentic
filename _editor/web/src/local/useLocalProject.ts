@@ -1,5 +1,6 @@
 import { errorMessage } from "@intentic/base/errors";
 import { projectDirNameFor } from "@intentic/sandbox-contract/ids/project-dir";
+import { sandboxRef } from "@intentic/extension-api";
 import { computed, ref, watch } from "vue";
 import { askLocalApp, localFace } from "../app/environments/local";
 import { localHost, type LocalFolderSetup, type LocalProjectHost, type LocalProjectPreview } from "../app/environments/localHost";
@@ -15,18 +16,20 @@ import { setupBadgeOf, setupViewOf } from "./setup/setupView";
 // (LocalShell.vue). Where the app cannot answer from here (a page with no app behind it), the press goes to the app by
 // link, as it always did.
 
+// THE FOLDER'S OWN, NOT THE WINDOW'S (2026-12-21). A window moves to another folder in place (folderSwitch.ts), which is a
+// switch of the editor's sandbox, so what is said about one folder is kept for that folder alone and starts afresh on the
+// next (`sandboxRef`). Kept for the window, the folder arrived at showed the last one's failure on its page and its
+// tile ticked on the rail as ready.
+
 // What the page says about the folder before the press; undefined while the app is still weighing it.
-// allow(module-state): one folder per window, so one question about it.
-const preview = ref<LocalProjectPreview | undefined>(undefined);
-// allow(module-state): the one press this window's page has under way.
-const creating = ref(false);
+const preview = sandboxRef<LocalProjectPreview | undefined>(() => undefined);
+// The one press this folder's page has under way.
+const creating = sandboxRef(() => false);
 // Why the last press made nothing, or why the app could not weigh the folder, in the app's own words.
-// allow(module-state): the one page this window's folder has.
-const failure = ref<string | undefined>(undefined);
+const failure = sandboxRef<string | undefined>(() => undefined);
 // This window's folder went into its sandbox while the window watched: its tile stays on the rail, ticked, until the
 // reader opens the sandbox or looks at the page.
-// allow(module-state): the one folder this window follows.
-const justReady = ref(false);
+const justReady = sandboxRef(() => false);
 // The reader sent to the browser from this window to sign in for the folder's sandbox: the page says to finish there,
 // not to sign in again, until the app hears who signed in, or the sign-in runs out as the app's does (auth.rs
 // `ATTEMPT_TTL`) and the page asks again.
@@ -36,8 +39,7 @@ const SIGNING_IN_FOR_MS = 3 * 60_000;
 let signingInUntil: ReturnType<typeof setTimeout> | undefined;
 // The reader signed in from this window on the folder's way: the sign-in stays a step of it, ticked, until the folder is
 // no longer on its way (journey.ts).
-// allow(module-state): the one folder this window follows.
-const signedInHere = ref(false);
+const signedInHere = sandboxRef(() => false);
 
 const host = () => localHost().project;
 
@@ -99,10 +101,11 @@ const watchSetup = (): void => {
             }
         },
     );
+    // The folder's own way in, not a move to another folder already in (folderSwitch.ts).
     watch(
-        () => setup.value?.state,
-        (now, before) => {
-            if (now !== `ready` || before === undefined || before === `ready`) {
+        [() => setup.value?.state, () => localFace()?.path],
+        ([now, folder], [before, folderBefore]) => {
+            if (now !== `ready` || before === undefined || before === `ready` || folder !== folderBefore) {
                 return;
             }
             // In: its tile says so until the reader has seen it, and its page offers the way into it. Nobody is taken
@@ -170,8 +173,7 @@ const create = async (): Promise<void> => {
 };
 
 // Why the page's last press did nothing, said on the page.
-// allow(module-state): the one page this window shows.
-const actionFailure = ref<string | undefined>(undefined);
+const actionFailure = sandboxRef<string | undefined>(() => undefined);
 
 const pressed = async (action: () => Promise<unknown>): Promise<void> => {
     actionFailure.value = undefined;

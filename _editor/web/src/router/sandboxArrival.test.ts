@@ -93,6 +93,20 @@ it(`ignores an id given twice`, async () => {
     expect(router.currentRoute.value.fullPath).toBe(`/workspace`);
 });
 
+// The desktop app swaps this page in before it says where to go: a list past its cache asked of the platform then kept the
+// sandbox left on screen for a round trip under the press on another.
+it(`takes the sandbox from the list it holds, asking the platform only for one it does not`, async () => {
+    const { list, select, router } = stage([MINE, PROJECT]);
+    const held: SandboxArrivalHost = { held: () => [MINE, PROJECT], list, select };
+    const arrive = (path: string) => arriveOnSandbox(router.resolve(path), held);
+
+    await arrive(`/?sandbox=project`);
+    expect({ selected: select.mock.calls, listed: list.mock.calls.length }).toEqual({ selected: [[`project`]], listed: 0 });
+
+    await arrive(`/?sandbox=someone-elses`);
+    expect(list).toHaveBeenCalledTimes(1);
+});
+
 it(`leaves a link that names no sandbox alone, without listing anything`, async () => {
     const { list, router } = stage([MINE]);
 

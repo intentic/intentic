@@ -99,7 +99,7 @@ const reportMissing = (): void =>
 // frame, where a press on that sandbox's tile on this rail goes (sandboxScreen.ts `sameViewPath`), so the rail keeps the
 // shape the reader pressed on.
 export const openNamedSandbox = (to: SandboxArrivalRoute): Promise<true | RouteLocationRaw> => {
-    const { list, refresh, select } = useSandbox();
+    const { sandboxes, list, refresh, select } = useSandbox();
     const pressed = onOsScreen() && Object.keys((to.redirectedFrom ?? to).query).every((key) => key === `sandbox`);
     const from = currentRoute();
     const kept = (id: string): string | undefined => (from === undefined ? undefined : sameViewIn(id, from));
@@ -111,7 +111,7 @@ export const openNamedSandbox = (to: SandboxArrivalRoute): Promise<true | RouteL
         path: rail !== `unrolled` ? sandboxEntryPath(id) : from === undefined ? homeEntryPath(id) : sameViewPath(id, from),
     });
     const landing = pressed ? pressedLanding : linkLanding;
-    return arriveOnSandbox(to, { list, refresh, select, missing: reportMissing, scope: openOnProject, landing });
+    return arriveOnSandbox(to, { held: () => sandboxes.value, list, refresh, select, missing: reportMissing, scope: openOnProject, landing });
 };
 
 /**

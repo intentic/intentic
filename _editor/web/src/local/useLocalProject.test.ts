@@ -1,4 +1,5 @@
 import "@intentic/testing/dom";
+import { resetSandboxScope } from "@intentic/extension-api";
 import { freshImport, stubGlobal, unstubAllGlobals } from "@intentic/testing/bun";
 import { nextTick, ref } from "vue";
 import {
@@ -9,6 +10,7 @@ import {
     type LocalProjectPreview,
     type LocalSetupState,
 } from "../app/environments/localHost";
+import { wearFace } from "../app/environments/local";
 
 // "Work on this with an agent" in a folder's window: its own page, a sandbox of the folder's own under a name derived
 // from the folder's, a press that never waits on it, the sign-in a step of the same way, and a tile on the rail for as
@@ -203,6 +205,25 @@ it(`says on the page why a press did nothing`, async () => {
     act.mockRejectedValueOnce(new Error(`The machine agent didn't answer in time.`));
     await flow.pressed(() => act(`retry`));
     expect(flow.actionFailure.value).toBe(`The machine agent didn't answer in time.`);
+});
+
+// A window moves to another folder in place (folderSwitch.ts), a switch of the editor's sandbox: the folder arrived at
+// started with the last one's failure on its page and its tile ticked as ready on the rail.
+it(`says nothing of the folder it left about the folder it moved to`, async () => {
+    const { act } = fakeProject(NEW);
+    setup.value = CREATING;
+    const flow = (await load()).useLocalProject();
+    act.mockRejectedValueOnce(new Error(`The machine agent didn't answer in time.`));
+    await flow.pressed(() => act(`retry`));
+    await nextTick();
+    expect({ failure: flow.actionFailure.value, inRail: flow.inRail.value }).toEqual({ failure: `The machine agent didn't answer in time.`, inRail: true });
+
+    // Another folder, long since in its sandbox: no tile of its own on the rail, and nothing said on its page.
+    wearFace({ daemonUrl: `http://127.0.0.1:1`, token: `t`, id: `other-folder`, name: `Notes`, path: `C:\\Users\\me\\Notes` });
+    resetSandboxScope();
+    setup.value = setupOf({ state: `ready` }, { name: `Notes`, made: true });
+    await nextTick();
+    expect({ failure: flow.actionFailure.value, inRail: flow.inRail.value }).toEqual({ failure: undefined, inRail: false });
 });
 
 /* THE WAY THROUGH A SIGN-IN, AND INTO THE SANDBOX (2026-10-17): a reader who pressed "Sign in and work on this" was told

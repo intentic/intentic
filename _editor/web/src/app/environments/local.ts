@@ -161,6 +161,26 @@ export const LOCAL_PROJECT_EVENT = `intentic:project`;
 // The app showing this window for a reason of its own (a setup handed over from the workspace, the tray's agent row): the
 // screen it is for, as `detail.path`, a route of the local shell (`/device`). local/LocalShell.vue takes it there.
 export const LOCAL_NAVIGATE_EVENT = `intentic:navigate`;
+
+// The app's `intentic:navigate` said before the shell listens (a press while the main window it was building out of sight
+// still boots: the app's local.rs `show_home_once_added`): kept by the page's entry from its first line (desktop-app
+// local/main.ts), the last one only, for local/LocalShell.vue to take as it mounts. Said to nobody, it was lost, and the
+// press brought This computer up on the screen it was built for, not the one asked for.
+// allow(module-state): one page, one navigation said before its shell
+let earlyNavigation: { readonly detail: unknown } | undefined;
+const keepEarlyNavigation = (event: Event): void => {
+    earlyNavigation = { detail: event instanceof CustomEvent ? event.detail : undefined };
+};
+export const holdEarlyNavigation = (): void => {
+    window.addEventListener(LOCAL_NAVIGATE_EVENT, keepEarlyNavigation);
+};
+/** The navigation held until now, once, and none held after: the shell listens itself from here. */
+export const takeEarlyNavigation = (): { readonly detail: unknown } | undefined => {
+    window.removeEventListener(LOCAL_NAVIGATE_EVENT, keepEarlyNavigation);
+    const taken = earlyNavigation;
+    earlyNavigation = undefined;
+    return taken;
+};
 // This window's folder has its own sandbox now (the app's project.rs `remember`): the way to an agent becomes the way to
 // that sandbox, without a reload (local/folderSandbox.ts).
 export const LOCAL_SANDBOX_EVENT = `intentic:sandbox`;

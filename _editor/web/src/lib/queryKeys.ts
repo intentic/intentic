@@ -1,3 +1,4 @@
+import { computed, type Ref } from "vue";
 import type { ProcedureName } from "../client/sandbox/sandboxRpc";
 import { sandboxKey } from "../app/storage/activeSandbox";
 
@@ -20,6 +21,24 @@ export const rpcKeyAt = (sandboxId: string, procedure: ProcedureName, input?: un
     ...rpcParts(procedure, input, marks),
     sandboxId,
 ];
+
+// The part of a read's key a kept answer must share with the key asked now, beside its sandbox: a project, a contact.
+type KeyPart = (key: readonly unknown[]) => unknown;
+const NO_PART: KeyPart = () => undefined;
+
+/**
+ * A read's last answer kept on screen while its next one is asked (`placeholderData`), only while its key and the one
+ * asked now (`key`) name the same sandbox (every key ends with it, `sandboxKey`) and the same `part`. `keepPreviousData`
+ * alone drew one sandbox's answer on the page of the sandbox switched to, until that one answered, or for as long as it
+ * could not (2026-12-21). A new function with every key: vue-query hands an answer already kept on to the next key
+ * without asking again while the function is the same one.
+ */
+export const keepWithinSandbox = (key: Readonly<Ref<readonly unknown[]>>, part: KeyPart = NO_PART) =>
+    computed(() => {
+        const now = key.value;
+        return <T>(previous: T | undefined, previousQuery: { readonly queryKey: readonly unknown[] } | undefined): T | undefined =>
+            previousQuery !== undefined && previousQuery.queryKey.at(-1) === now.at(-1) && part(previousQuery.queryKey) === part(now) ? previous : undefined;
+    });
 
 // Changes lists refresh after a land or ref move, including the session commits shown for a selected branch.
 const WORKING_REVIEW: readonly ProcedureName[] = [`git.changes`, `git.viewChanges`, `git.fileDiff`, `git.branchLandings`];

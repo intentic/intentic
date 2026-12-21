@@ -1,5 +1,5 @@
 import { indexOfTerm, type MatchSnippet, type Speaker, searchable, searchTermOf } from "@intentic/sandbox-contract/schemas/agent-search";
-import { keepPreviousData, useQuery } from "@tanstack/vue-query";
+import { useQuery } from "@tanstack/vue-query";
 import { useSettled } from "@intentic/ui/async";
 import { computed, ref } from "vue";
 import { boolPreference } from "@intentic/ui/preference";
@@ -13,7 +13,7 @@ import type { FleetAgent } from "../../../models/fleet/useAgents-fleet";
 import { handleOf, type IdMatch, idMatchOf } from "./idMatch";
 import { providerLabel } from "@intentic/sandbox-contract/models/agent-catalog";
 import { modelLabelFor } from "../../../models/providers/providerCatalog";
-import { rpcKey } from "../../../lib/queryKeys";
+import { keepWithinSandbox, rpcKey } from "../../../lib/queryKeys";
 
 // Filters the fleet by what was said, as a factory (not a singleton) so each surface owns its own query. Matches in two
 // tiers, local per keystroke over open transcripts and titles, debounced daemon for the rest, merged as a union so
@@ -160,20 +160,22 @@ export function useAgentFilter() {
     // since the same words under the other rule cache separately.
     const search = computed(() => ({ query: settled.value, ...(matchCase.value ? { caseSensitive: `true` } : {}) }));
 
+    const fleetKey = computed(() => rpcKey(`agents.search`, search.value));
     const fleetSearch = useQuery({
-        queryKey: computed(() => rpcKey(`agents.search`, search.value)),
+        queryKey: fleetKey,
         queryFn: ({ signal }) => sandboxRpc.agents.search(search.value, { signal }),
         enabled,
-        placeholderData: keepPreviousData,
+        placeholderData: keepWithinSandbox(fleetKey),
     });
 
     // The never-carded conversations: sessions no agent entry owns. Fetched here rather than through useChat's
     // loadSessions, which writes the singleton History popover list a board query must not rewrite.
+    const sessionKey = computed(() => rpcKey(`sessions.list`, search.value));
     const sessionSearch = useQuery({
-        queryKey: computed(() => rpcKey(`sessions.list`, search.value)),
+        queryKey: sessionKey,
         queryFn: ({ signal }) => sandboxRpc.sessions.list(search.value, { signal }),
         enabled,
-        placeholderData: keepPreviousData,
+        placeholderData: keepWithinSandbox(sessionKey),
     });
 
     // The daemon's answer by agent id; empty while the query is too short or the answer is for an older one.

@@ -1,6 +1,6 @@
 import { t } from "@intentic/ui/i18n";
 import type { WorkspaceSearchGroup, WorkspaceSearchMode, WorkspaceSearchResult } from "@intentic/sandbox-contract/schemas/workspace/workspace-search";
-import { keepPreviousData, useInfiniteQuery } from "@tanstack/vue-query";
+import { useInfiniteQuery } from "@tanstack/vue-query";
 import type { Ref } from "vue";
 import { useSettled } from "@intentic/ui/async";
 import { computed } from "vue";
@@ -9,7 +9,7 @@ import { firstTextPages, streamingPages } from "./streamedSearch";
 import { useSearchOptions } from "./useSearchOptions";
 import { isShared, workspaceDir, workspaceView } from "../../../app/workspaceScope";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
-import { WORKSPACE_SEARCH } from "../../../lib/queryKeys";
+import { keepWithinSandbox, WORKSPACE_SEARCH } from "../../../lib/queryKeys";
 
 // Search over /work via the sandbox daemon (workspace.search). Two scopes, two verbs:
 // text → the daemon's `find` (ripgrep): one literal/regex pattern, phrase-matched, case-insensitive unless Aa.
@@ -29,6 +29,12 @@ const firstTextPage = firstTextPages({
     stream: (input, signal) => sandboxRpc.workspace.searchStream(input, { signal }),
     search: (input, signal) => sandboxRpc.workspace.search(input, { signal }),
 });
+
+// The project a search's key asked in (its input, before the sandbox that ends every key), when it named one.
+const dirOf = (key: readonly unknown[]): unknown => {
+    const input = key.at(-2);
+    return typeof input === `object` && input !== null && `dir` in input ? input.dir : undefined;
+};
 
 const hitsOf = (groups: readonly WorkspaceSearchGroup[]): number => groups.reduce((sum, group) => sum + group.hits.length, 0);
 
@@ -73,14 +79,17 @@ export function useWorkspaceSearch(filter: Ref<string>, scope: Ref<SearchScope>,
         }
         return search;
     });
+    // Every switch is in the key: flipping one is a different search, and its previous answer stays cached.
+    const key = computed(() => WORKSPACE_SEARCH.of(input.value));
     const query = useInfiniteQuery({
-        // Every switch is in the key: flipping one is a different search, and its previous answer stays cached.
-        queryKey: computed(() => WORKSPACE_SEARCH.of(input.value)),
+        queryKey: key,
         queryFn: ({ pageParam, signal }) => pageOf(input.value, pageParam, signal),
         initialPageParam: undefined as string | undefined,
         getNextPageParam: (last: WorkspaceSearchResult) => last.cursor,
         enabled,
-        placeholderData: keepPreviousData,
+        // The search before stays on screen while the next is asked, as words are typed, but never across a sandbox or a
+        // project switch: its hits are paths of a tree no longer beside it, and a press on one opened it there.
+        placeholderData: keepWithinSandbox(key, dirOf),
     });
 
     const pages = computed<readonly WorkspaceSearchResult[]>(() => (enabled.value ? (query.data.value?.pages ?? []) : []));

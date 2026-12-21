@@ -6,7 +6,7 @@ import { loadChunk } from "@intentic/ui/chunk";
 import { computed, defineAsyncComponent, onMounted, onUnmounted, provide, ref, unref, watch, watchPostEffect } from "vue";
 import { isNavigationFailure, NavigationFailureType, RouterView, useRoute, useRouter } from "vue-router";
 import { holdFirstScreenUntil } from "../lib/windows/firstScreenDrawn";
-import { LOCAL_NAVIGATE_EVENT, LOCAL_PROJECT_ASK_EVENT, localFace } from "../app/environments/local";
+import { LOCAL_NAVIGATE_EVENT, LOCAL_PROJECT_ASK_EVENT, localFace, takeEarlyNavigation } from "../app/environments/local";
 import { type LocalView, localHost } from "../app/environments/localHost";
 import { useAccount } from "../client/auth/useAccount";
 import { computerAgents, folderSurface } from "../client/sandbox/useDaemonRoutes";
@@ -331,6 +331,11 @@ const onAskProject = (): void => project.ask((path) => void router.push(path));
 onMounted(() => {
     window.addEventListener(LOCAL_NAVIGATE_EVENT, onNavigate);
     window.addEventListener(LOCAL_PROJECT_ASK_EVENT, onAskProject);
+    // One said while the page still booted, kept for this moment (local.ts `holdEarlyNavigation`).
+    const early = takeEarlyNavigation();
+    if (early !== undefined) {
+        onNavigate(new CustomEvent(LOCAL_NAVIGATE_EVENT, { detail: early.detail }));
+    }
 });
 onUnmounted(() => {
     window.removeEventListener(LOCAL_NAVIGATE_EVENT, onNavigate);

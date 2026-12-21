@@ -74,7 +74,10 @@ macro_rules! local_page {
             .on_page_load({
                 let app = app.clone();
                 move |page, payload| match payload.event() {
-                    PageLoadEvent::Started => page_started(page.label()),
+                    PageLoadEvent::Started => {
+                        page_started(page.label());
+                        super::chrome::page_loading(page.label());
+                    }
                     PageLoadEvent::Finished => {
                         crate::launch::reached(crate::launch::Stage::Shown);
                         crate::local::page_loaded(&app, page.label())

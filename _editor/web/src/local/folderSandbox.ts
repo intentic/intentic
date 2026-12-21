@@ -1,5 +1,5 @@
 import { sandboxRef } from "@intentic/extension-api";
-import { readonly, ref, type Ref } from "vue";
+import { readonly, type Ref } from "vue";
 import { LOCAL_HOLDER_EVENT, LOCAL_SANDBOX_EVENT, LOCAL_SANDBOX_OPENING_EVENT, localFace } from "../app/environments/local";
 import { heldAnew, openingStage } from "./appEvents";
 
@@ -73,8 +73,8 @@ export type SandboxOpening = `opening` | `starting`;
 const OPENING_FOR_MS = 15_000;
 const STARTING_FOR_MS = 120_000;
 
-// allow(module-state): one folder per window, so one press on its way.
-const stage = ref<SandboxOpening | undefined>(undefined);
+// The folder's one press on its way: a window moved to another folder (folderSwitch.ts) has none for it yet.
+const stage = sandboxRef<SandboxOpening | undefined>(() => undefined);
 let deadline: ReturnType<typeof setTimeout> | undefined;
 let openingHeard = false;
 

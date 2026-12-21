@@ -665,6 +665,10 @@ pub enum WindowVerb {
     /// A page saying the preferences that follow the account (`window?do=prefs&values=<JSON>`): the workspace's whole
     /// set, or a choice made on a local page, which the app carries to its other pages (windows/prefs.rs).
     Prefs(crate::windows::prefs::Values),
+    /// The face on screen saying its reader stayed (`window?do=stay`, 2026-12-21): they pressed for the other face and,
+    /// while it was held back for its first screen (windows.rs `when_drawn`), went on with this one. The held face is not
+    /// drawn over them when its screen comes. An older app drops the link, and draws it then as before.
+    Stay,
 }
 
 /// Where `intentic://launcher` puts the reader down on this computer's face.
@@ -1431,6 +1435,7 @@ pub fn parse_link(url: &str, source: Source) -> Option<Link> {
             ),
             "shown" => WindowVerb::Shown(get("sandbox").filter(|id| is_sandbox_id(id))?),
             "prefs" => WindowVerb::Prefs(crate::windows::prefs::values_of(&get("values")?)?),
+            "stay" => WindowVerb::Stay,
             _ => return None,
         })),
         "window" => None,
@@ -2648,6 +2653,7 @@ L"}"#,
             ),
             ("intentic://window?do=drag", WindowVerb::Drag),
             ("intentic://window?do=raise", WindowVerb::Raise),
+            ("intentic://window?do=stay", WindowVerb::Stay),
             (
                 "intentic://window?do=fullscreen&value=1",
                 WindowVerb::Fullscreen(true),

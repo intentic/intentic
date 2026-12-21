@@ -61,7 +61,8 @@ import { type RailTile, useRailMemory } from "./rail/railMemory";
 import { type SectionTile, tileLabel, tileParts, useConnectionsBadge, useSectionTiles } from "./rail/sectionTiles";
 import { useRailSplit } from "./rail/railSplit";
 import { useRailMorph } from "./rail/railMorph";
-import { appOpening } from "../models/home/thisComputerAway";
+import { appOpening, onThisComputer } from "../models/home/thisComputerAway";
+import ThisComputerHold from "./ThisComputerHold.vue";
 import { onScreen } from "../workbench/window/onScreen";
 import RailIcon from "./rail/RailIcon.vue";
 import RailMore from "./rail/RailMore.vue";
@@ -550,6 +551,9 @@ useGettingStarted();
         <!-- The tucked chat's scratch pad, floating in the section's own cell: opening it must not reflow the page the reader
              opened it to talk about. Outside the gate, like the chat column: a stalled sandbox is a thing to ask about. -->
         <ChatQuickBar v-if="sandboxBeside && !nothingOpen" />
+
+        <!-- On the way to This computer, lit on the rail: the sandbox's page and chat covered until the app draws it. -->
+        <ThisComputerHold v-if="onThisComputer && !os" />
 
         <!-- Portals to body, so it overlays the whole shell regardless of where it sits in the grid. -->
         <QuickOpen />

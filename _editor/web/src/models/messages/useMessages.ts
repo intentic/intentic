@@ -3,7 +3,7 @@ import { useSandboxQuery } from "../../client/sandbox/useSandboxQuery";
 import { supportsRoute } from "../../client/sandbox/useDaemonRoutes";
 import { floorUnlessPushed } from "../../client/sandbox/daemon/runtimePushes";
 import { useTier } from "../../client/sandbox/useTier";
-import { S2S_ATTESTATIONS, S2S_CONTACTS, S2S_ME, S2S_OUTBOX, S2S_TASKS, S2S_THREAD, S2S_THREADS } from "../../lib/queryKeys";
+import { keepWithinSandbox, S2S_ATTESTATIONS, S2S_CONTACTS, S2S_ME, S2S_OUTBOX, S2S_TASKS, S2S_THREAD, S2S_THREADS } from "../../lib/queryKeys";
 import { queryClient } from "../../lib/queryPersistence";
 import { useWaitingLinkTasks } from "../sandbox/useInboundLinks";
 import { useMessagesApi } from "./messagesApi";
@@ -82,13 +82,14 @@ export const useConversation = (partner: MaybeRefOrGetter<string | undefined>) =
     const { threads, list } = useThreads();
     const summaries = computed(() => threads.value.filter((thread) => thread.contact === toValue(partner)));
     const ids = computed(() => summaries.value.map((thread) => thread.id).toSorted());
+    const key = computed(() => S2S_THREAD.of(`partner`, toValue(partner), ids.value.join(`,`)));
     const { query, loaded } = useSandboxQuery({
-        queryKey: computed(() => S2S_THREAD.of(`partner`, toValue(partner), ids.value.join(`,`))),
+        queryKey: key,
         queryFn: () => Promise.all(ids.value.map((id) => api.thread(id))),
         enabled: computed(() => toValue(partner) !== undefined && list.value !== undefined),
         // allow(product-polling): only for a daemon that does not push `messages` (floorUnlessPushed); none otherwise
         refetchInterval: computed(() => floorUnlessPushed(`messages`, THREADS_REFRESH_MS)),
-        placeholderData: (previous, previousQuery) => (previousQuery?.queryKey[2] === toValue(partner) ? previous : undefined),
+        placeholderData: keepWithinSandbox(key, (asked) => asked[2]),
     });
     return { loaded, summaries, threads: computed(() => query.data.value ?? []) };
 };
