@@ -42,13 +42,23 @@ export const startGpuWatch = (services: Services, logger: Pick<Logger, "warn">):
         sample: async () => sampleGpuUse({ devices: gpuHere() }),
         warn: (message) => logger.warn(message),
     });
-    // allow(product-polling): which processes hold a GPU device node open has no event to wait on; a /proc scan of ~20 ms.
-    const sampler = startPeriodic({
-        warmupMs: 0,
-        everyMs: GPU_SAMPLE_MS,
-        run: use.tick,
-        onError: (error) => logger.warn({ err: error }, "gpu: what uses the GPU could not be read; the next sample tries again"),
-    });
+    const sample = (): (() => void) => {
+        // allow(product-polling): which processes hold a GPU device node open has no event to wait on; a /proc scan of ~20 ms.
+        const sampler = startPeriodic({
+            warmupMs: 0,
+            everyMs: GPU_SAMPLE_MS,
+            run: use.tick,
+            onError: (error) => logger.warn({ err: error }, "gpu: what uses the GPU could not be read; the next sample tries again"),
+        });
+        return () => {
+            sampler.dispose();
+            use.stop();
+        };
+    };
+    // Only while something could use a GPU from here: always in a sandbox with a GPU of its own, else while one of the
+    // owner's computers is connected, the only place a `gpu-run --on` run can go. A sandbox with neither has nothing to
+    // record and does not wake for it (bootstrap/idle.integration.test.ts).
+    const stopSampling = gpuHere() ? sample() : whileHostsConnected(() => services.hostHub.connected(), sample);
     const pass = createCrashWatch({
         logsDir,
         self: async () => hostRunningSelf(services),
@@ -73,7 +83,7 @@ export const startGpuWatch = (services: Services, logger: Pick<Logger, "warn">):
         },
     );
     return () => {
-        sampler.dispose();
+        stopSampling();
         use.stop();
         stopPasses();
         stopState();
