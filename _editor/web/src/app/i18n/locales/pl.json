@@ -13051,6 +13051,12 @@
                 "taken": "Skopiowano do {folder}: {files}",
                 "failed": "Nie udało się zapisać plików"
             },
+            "act": {
+                "label": "Zleć agentowi",
+                "note": "Tworzy szkic polecenia, bez wysyłania.",
+                "prompt": "Zajmij się tą wiadomością od {name}. Przeczytaj ją poleceniem `messages show {thread}` (wiadomość {message}).",
+                "promptOn": "Zajmij się tą wiadomością od {name}: „{subject}”. Przeczytaj ją poleceniem `messages show {thread}` (wiadomość {message})."
+            },
             "composer": {
                 "subject": "Temat",
                 "message": "Wiadomość",

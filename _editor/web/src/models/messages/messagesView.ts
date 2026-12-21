@@ -52,6 +52,13 @@ const TASK_NAME_MAX = 120;
 export type DeliveryMark = `queued` | `sent` | `undelivered` | undefined;
 export const deliveryMark = (message: S2sThreadMessage): DeliveryMark => (message.direction === `out` ? (message.delivery?.state ?? `sent`) : undefined);
 
+/**
+ * A received message a reader may give to an agent: a contact's own words or its report. The rest of a thread (a
+ * request, a key change, a receipt, a task's traffic, an attestation) is the app's to settle, by the controls drawn on it.
+ */
+export const givenToAgent = (message: Pick<S2sThreadMessage, `direction` | `kind`>): boolean =>
+    message.direction === `in` && (message.kind === `message` || message.kind === `report`);
+
 export interface ContactSections {
     readonly waiting: S2sContact[];
     readonly known: S2sContact[];

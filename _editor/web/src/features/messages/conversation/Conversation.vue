@@ -11,7 +11,7 @@ import { sandboxAvatar } from "../../../models/messages/sandboxFace";
 import { here, page } from "../../../lib/routes/links";
 import { type ByLine, type ChatPartner, replyThread, type TimelineEntry, timelineOf } from "../../../models/messages/conversations";
 import { showTimeline } from "../../../models/messages/messageReads";
-import { tasksOfContact } from "../../../models/messages/messagesView";
+import { givenToAgent, tasksOfContact } from "../../../models/messages/messagesView";
 import { useContactTasks, useConversation } from "../../../models/messages/useMessages";
 import { useAgents } from "../../../models/fleet/useAgents";
 import { chatParked } from "../../../models/conversations/panel/chatPanelLayout";
@@ -67,6 +67,11 @@ const days = computed((): Day[] => {
     }
     return grouped;
 });
+
+// Each thread's subject, by which a message is named to an agent.
+const topics = computed(() => new Map(threads.value.map(({ thread }) => [thread.id, thread.subject])));
+// The newest message an agent could be given: its press shows at rest, the older ones' under the pointer (ChatMessage).
+const newestGivable = computed(() => entries.value.findLast((entry) => entry.kind === `message` && givenToAgent(entry.message))?.key);
 
 const contact = computed(() => props.partner.contact);
 const canReply = computed(() => contact.value?.state === `accepted`);
@@ -239,6 +244,8 @@ const sent = (): void => {
                                             :opens="entry.opens"
                                             :contact-name="partner.name"
                                             :can-resend="canReply"
+                                            :topic="topics.get(entry.message.thread)"
+                                            :newest="entry.key === newestGivable"
                                             :class="entry.opens ? `mt-3` : `mt-0.5`"
                                             @resent="sent"
                                         />

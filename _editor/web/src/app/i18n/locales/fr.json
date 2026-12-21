@@ -13778,6 +13778,12 @@
                 "taken": "Copié dans {folder} : {files}",
                 "failed": "Impossible de placer les fichiers"
             },
+            "act": {
+                "label": "Confier à l’agent",
+                "note": "Prépare le prompt, sans l’envoyer.",
+                "prompt": "Occupe-toi de ce message de {name}. Lis-le avec `messages show {thread}` (message {message}).",
+                "promptOn": "Occupe-toi de ce message de {name} : « {subject} ». Lis-le avec `messages show {thread}` (message {message})."
+            },
             "composer": {
                 "subject": "Objet",
                 "message": "Message",

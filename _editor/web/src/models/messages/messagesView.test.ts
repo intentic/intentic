@@ -5,6 +5,7 @@ import {
     contactsBadge,
     deliveryMark,
     fingerprintGroups,
+    givenToAgent,
     messagesBadge,
     noticeTone,
     shortFingerprint,
@@ -131,6 +132,15 @@ it(`marks a sent message by its delivery, and a received one not at all`, () => 
     // A sent message the daemon gave no delivery for was taken: nothing waits on it.
     expect(deliveryMark(message(`out`, 1))).toBe(`sent`);
     expect(deliveryMark(message(`in`, 1))).toBeUndefined();
+});
+
+it(`offers an agent a contact's received words and reports, nothing sent and nothing the app settles itself`, () => {
+    expect(givenToAgent({ direction: `in`, kind: `message` })).toBe(true);
+    expect(givenToAgent({ direction: `in`, kind: `report` })).toBe(true);
+    expect(givenToAgent({ direction: `out`, kind: `message` })).toBe(false);
+    expect(givenToAgent({ direction: `in`, kind: `contact.request` })).toBe(false);
+    expect(givenToAgent({ direction: `in`, kind: `task.update` })).toBe(false);
+    expect(givenToAgent({ direction: `in`, kind: `attestation.issued` })).toBe(false);
 });
 
 it(`puts requests waiting on a person first, oldest first, then contacts by name, blocked ones last`, () => {

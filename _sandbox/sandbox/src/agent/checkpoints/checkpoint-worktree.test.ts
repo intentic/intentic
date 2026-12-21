@@ -45,7 +45,7 @@ const gitFake = (options: { dirty?: readonly string[]; broken?: readonly string[
             return { stdout: dirty ? "M file.ts\0" : "", stderr: "" };
         }
         // `diff --cached --quiet` exits non-zero when the index differs from HEAD, which is what makes commitIndex commit.
-        if (verb === "diff" && args.includes("--cached") && dirty) {
+        if (verb === "diff" && args.includes("--cached") && args.includes("--quiet") && dirty) {
             throw new Error("exit 1");
         }
         if (verb === "diff-tree") {

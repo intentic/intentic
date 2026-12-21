@@ -445,6 +445,45 @@ test("a conversation's root worktree commit spares declared submodules too", asy
     expect(listed).not.toContain("stray");
 });
 
+// 2026-12-21: retiring a conversation's checkout removed the nested checkout standing at a declared submodule's path,
+// then captured the root one around it, and the capture committed "the submodule was deleted" onto the branch. A card
+// whose work had landed read ready again, and the next land of it refused on the submodule's path.
+test("a conversation's checkout that lost a declared submodule's folder commits no removal of it", async () => {
+    const { work, historyRoot } = await tempBase();
+    const { work: elsewhere } = await tempBase();
+    const upstream = await nestedRepo(elsewhere, "lib");
+    await ensureRootRepo(workspacePaths(work), historyRoot);
+    await commitRootBaseline(workspacePaths(work));
+    await declareSubmodule(work, upstream, "lib");
+    const worktree = await agentWorktree(work, "agent-one");
+    const pointer = await sh(worktree, "rev-parse", "HEAD:lib");
+    await rm(join(worktree, "lib"), { recursive: true, force: true });
+
+    // The folder alone: nothing of the conversation's to commit.
+    expect(await commitWorktreeRemainder("root", worktree, "Agent: one", work)).toBe(false);
+    await writeFile(join(worktree, "notes.md"), "agent work\n");
+    expect(await commitWorktreeRemainder("root", worktree, "Agent: one", work)).toBe(true);
+
+    expect(await sh(worktree, "show", "--format=", "--name-status", "HEAD")).toBe("A\tnotes.md");
+    expect(await sh(worktree, "rev-parse", "HEAD:lib")).toBe(pointer);
+});
+
+test("a submodule a conversation took out, its .gitmodules entry with it, is committed as removed", async () => {
+    const { work, historyRoot } = await tempBase();
+    const { work: elsewhere } = await tempBase();
+    const upstream = await nestedRepo(elsewhere, "lib");
+    await ensureRootRepo(workspacePaths(work), historyRoot);
+    await commitRootBaseline(workspacePaths(work));
+    await declareSubmodule(work, upstream, "lib");
+    const worktree = await agentWorktree(work, "agent-one");
+    await rm(join(worktree, "lib"), { recursive: true, force: true });
+    await rm(join(worktree, ".gitmodules"));
+
+    expect(await commitWorktreeRemainder("root", worktree, "Agent: one", work)).toBe(true);
+
+    expect(await sh(worktree, "show", "--format=", "--name-status", "HEAD")).toBe("D\t.gitmodules\nD\tlib");
+});
+
 // The local profile's ensure: the folder is the user's own.
 
 test("local ensure of a folder that is not a repo inits in-tree, excludes state, and takes a baseline", async () => {

@@ -13778,6 +13778,12 @@
                 "taken": "Copiado en {folder}: {files}",
                 "failed": "No se pudieron guardar los archivos"
             },
+            "act": {
+                "label": "Encargar al agente",
+                "note": "Prepara el prompt, sin enviarlo.",
+                "prompt": "Ocúpate de este mensaje de {name}. Léelo con `messages show {thread}` (mensaje {message}).",
+                "promptOn": "Ocúpate de este mensaje de {name}: «{subject}». Léelo con `messages show {thread}` (mensaje {message})."
+            },
             "composer": {
                 "subject": "Asunto",
                 "message": "Mensaje",

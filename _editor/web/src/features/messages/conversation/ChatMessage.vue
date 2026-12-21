@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { attestationText, type S2sMessageSendOutcome, type S2sThreadMessage } from "@intentic/sandbox-contract/schemas/s2s";
 import { tierAtLeast } from "@intentic/sandbox-contract/schemas/shared";
-import { explorerColorClass, iconForEntry, Notice, type NoticeModel, ui } from "@intentic/ui";
+import { explorerColorClass, iconForEntry, Notice, type NoticeModel, ui, useDevice } from "@intentic/ui";
 import { noticeFrom } from "@intentic/ui/async";
 import { formatBytes, formatClock } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
@@ -11,8 +11,9 @@ import { useTier } from "../../../client/sandbox/useTier";
 import type { ByLine } from "../../../models/messages/conversations";
 import { useMessagesApi } from "../../../models/messages/messagesApi";
 import { vouchFacts } from "../../../models/messages/attestations";
-import { deliveryMark } from "../../../models/messages/messagesView";
+import { deliveryMark, givenToAgent } from "../../../models/messages/messagesView";
 import { pictureType } from "../../../models/messages/messagePictures";
+import { composeAgent } from "../../../models/fleet/agentActions";
 import { operationAt } from "../../../workbench/operations/operations";
 import AttestationMessage from "./AttestationMessage.vue";
 import MessagePictures from "./MessagePictures.vue";
@@ -31,7 +32,10 @@ import { resendKey, resendMessage } from "./useComposer";
 // there is room: a clock while it waits to be delivered, one tick once the contact's sandbox took it, two once the
 // contact read it. What needs a look is said in words under the bubble, as a
 // chat app says "Not delivered": still waiting and how often it was tried, or what went wrong, with Send again for words
-// alone (files are not kept to send twice).
+// alone (files are not kept to send twice). A received message starts nothing here by itself, so one a contact wrote
+// offers the way to give it to an agent, in the free margin beside its foot where the reading ends: at rest on the newest
+// one received, the likeliest to be acted on, and on the others while under the pointer (always, faintly, on a phone), as
+// the agent chat shows a prompt's pencil.
 
 const props = defineProps<{
     message: S2sThreadMessage;
@@ -44,12 +48,17 @@ const props = defineProps<{
     contactName: string;
     /** The contact still takes messages, so one not delivered can be sent again. */
     canResend: boolean;
+    /** Its thread's subject, which names it to an agent where it carries none of its own. */
+    topic?: string | undefined;
+    /** The newest one received: the one a reader is most likely to act on, so its way to an agent shows at rest. */
+    newest?: boolean;
 }>();
 const emit = defineEmits<{ resent: [] }>();
 
 const t = useT();
 const api = useMessagesApi();
-const { tier } = useTier();
+const { tier, canDrive } = useTier();
+const { mobile } = useDevice();
 
 const out = computed(() => props.message.direction === `out`);
 const at = computed(() => formatClock(props.message.receivedAt ?? props.message.sentAt));
@@ -97,6 +106,17 @@ const deliveryWords = computed((): string | undefined => {
             return undefined;
     }
 });
+
+// GIVEN TO AN AGENT as a prompt left in the composer, not sent: it names the message by what `messages show` takes, so the
+// agent reads the contact's words as another sandbox's, never as the reader's own, and the reader says what to do with
+// them before it goes.
+const givable = computed(() => canDrive.value && givenToAgent(props.message));
+const giveToAgent = (): void => {
+    const { id, thread } = props.message;
+    const named = { name: props.contactName, thread, message: id };
+    const subject = (props.message.subject ?? props.topic ?? ``).trim();
+    composeAgent(subject === `` ? t(`sandbox.messages.act.prompt`, named) : t(`sandbox.messages.act.promptOn`, { ...named, subject }));
+};
 
 // One file, read whole into the tab and saved under its own name; the object URL held a beat past the click.
 const HOLD_MS = 10_000;
@@ -180,7 +200,7 @@ const said = computed(() => notice.value ?? resendNotice.value);
 </script>
 
 <template>
-    <article class="flex max-w-[85%] flex-col" :class="out ? `ml-auto items-end` : `mr-auto items-start`" :data-message="message.id" :data-direction="message.direction">
+    <article class="group/message flex max-w-[85%] flex-col" :class="out ? `ml-auto items-end` : `mr-auto items-start`" :data-message="message.id" :data-direction="message.direction">
         <p v-if="by || message.as || kindWord" class="flex items-baseline gap-1.5 px-1 pb-1 text-2xs text-subtle">
             <RouterLink v-if="by?.to" :to="by.to" class="font-medium text-muted hover:text-content hover:underline" data-by>{{ by.text }}</RouterLink>
             <span v-else-if="by" class="font-medium text-muted" data-by>{{ by.text }}</span>
@@ -226,6 +246,19 @@ const said = computed(() => notice.value ?? resendNotice.value);
                     <Icon v-if="read" name="check" class="-ml-1.5 size-3" />
                 </span>
             </p>
+            <!-- Its box starts at the bubble's own edge, so the pointer never leaves the message on its way to the press. -->
+            <span v-if="givable" class="absolute bottom-0 left-full pl-1 transition-opacity" :class="newest ? `` : mobile ? `opacity-40` : `opacity-0 focus-within:opacity-100 group-hover/message:opacity-100`">
+                <button
+                    v-tooltip.right="{ title: t(`sandbox.messages.act.label`), note: t(`sandbox.messages.act.note`) }"
+                    type="button"
+                    :class="ui.iconButton({ size: `md`, tone: `subtle` })"
+                    :aria-label="t(`sandbox.messages.act.label`)"
+                    data-give-to-agent
+                    @click="giveToAgent"
+                >
+                    <Icon name="sparkles" class="text-sm" />
+                </button>
+            </span>
         </div>
         <!-- What about it needs a look, said under it: still on its way, or not delivered and why, with the way to send it again. -->
         <p v-if="flagged" class="flex flex-wrap items-center justify-end gap-x-2 gap-y-0.5 px-1 pt-1 text-right text-2xs" :class="mark === `undelivered` ? `text-danger` : `text-subtle`" data-delivery-words>

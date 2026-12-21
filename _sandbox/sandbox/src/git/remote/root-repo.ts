@@ -1,5 +1,5 @@
 import { lstat, rm, writeFile } from "node:fs/promises";
-import { isAbsolute, join } from "node:path";
+import { isAbsolute, join, resolve } from "node:path";
 import { pathExists } from "@intentic/base/fs";
 import { undefinedIfMissing } from "@intentic/base/errors";
 import { STATE_DIR } from "@intentic/constants";
@@ -12,7 +12,7 @@ import { latchedMainBranch } from "../main-line-lock.js";
 import type { WorkspacePaths } from "../../workspace/workspace.js";
 import { commitIndex, stageAll, unstagePaths } from "../changes/changes-index.js";
 import { scratchOf, scratchScopeOf } from "../changes/scratch.js";
-import { submodulePaths } from "../gitlinks/gitlinks.js";
+import { absentSubmodules, submodulePaths } from "../gitlinks/gitlinks.js";
 import { AGENT_GIT_AUTHOR } from "../../git-identity.js";
 import { ignoreFileMode, keepWorktreeRecords } from "./repo-git-dirs.js";
 import { ensureLines } from "../../store/plain-files/text-file.js";
@@ -214,6 +214,11 @@ const stagedGeneratedSkills = async (dir: string, git: GitRunner): Promise<strin
 // gitlinks and newly staged generated skills dropped between staging and commit, no commit hook consulted. `workspaceRoot` is the main tree's root.
 // `leave` names paths that stay out of the commit as they are in the tree: a land's, whose own commit is still to come
 // (version-landed.ts), so this one cannot take them under another subject.
+// A conversation's copy also keeps every declared submodule whose folder is merely gone from it (gitlinks.ts
+// absentSubmodules). On 2026-12-21 a landed child's idle checkout was retired: the nested checkout at `integra` went
+// first, the capture of the root checkout around it committed the submodule as deleted, and the child's branch carried
+// that commit past its landed tip. Its card read ready again, and the land pressed on it refused on `integra`, a
+// repository the child never changed. In the main tree a folder is the owner's to remove, so its capture records it.
 export const commitWorktreeRemainder = async (
     repo: string,
     dir: string,
@@ -229,8 +234,9 @@ export const commitWorktreeRemainder = async (
     await detachFromSharedLine(dir, await latchedMainBranch(main, git).catch(() => undefined), git);
     const scratch = await scratchOf(dir, await scratchScopeOf(repo, workspaceRoot, dir), git);
     await stageAll(dir, scratch, git).catch(skippedPaths);
+    const kept = resolve(dir) === resolve(main) ? [] : await absentSubmodules(dir, git);
     // Back to HEAD in the index only: the tree keeps them, uncommitted, for the commit that owes them.
-    await unstagePaths(dir, repo === "root" ? [...leave, ...(await stagedGeneratedSkills(dir, git))] : leave, git);
+    await unstagePaths(dir, [...leave, ...kept, ...(repo === "root" ? await stagedGeneratedSkills(dir, git) : [])], git);
     if (repo === "root") {
         const gitlinks = await strayGitlinks(dir, git);
         if (gitlinks.length > 0) {

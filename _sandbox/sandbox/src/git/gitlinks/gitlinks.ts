@@ -42,6 +42,28 @@ export const gitlinkKinds = async (dir: string, gitlinks: ReadonlySet<string>, g
     return new Map([...gitlinks].map((path) => [path, declared === undefined || declared.has(path) ? "submodule" : "embedded"]));
 };
 
+// The declared submodules a stage-everything just took out of the index only because nothing stands at their path:
+// HEAD records each as a gitlink, `.gitmodules` still declares it, and its folder is gone. In a conversation's copy that
+// folder is the nested repository's own checkout, which comes and goes with the composition, so its absence is no edit
+// the conversation wrote: a retire removes it before it captures the root checkout around it, and a repo that leaves the
+// composition takes it along. A submodule taken out on purpose loses its `.gitmodules` entry too and is not listed. A
+// .gitmodules git cannot parse reads every one as declared, as gitlinkKinds does. `diff --cached --raw -z` rows are
+// `:<src mode> <dst mode> <src sha> <dst sha> D` NUL `<path>` NUL; no staged removal, nothing else read.
+export const absentSubmodules = async (dir: string, git: GitRunner = defaultGit): Promise<string[]> => {
+    const fields = (await git(dir, ["diff", "--cached", "--raw", "-z", "--no-renames", "--no-abbrev", "--diff-filter=D"])).stdout.split("\0");
+    const removed = fields.flatMap((row, index) => {
+        const path = fields[index + 1];
+        return index % 2 === 0 && row.startsWith(":160000 ") && path !== undefined ? [path] : [];
+    });
+    if (removed.length === 0) {
+        return removed;
+    }
+    // allow(silent-catch): an unreadable .gitmodules is answered by reading every gitlink as declared.
+    const declared = await submodulePaths(dir, git).catch(() => undefined);
+    const gone = await Promise.all(removed.map(async (path) => (declared === undefined || declared.has(path)) && !(await pathExists(join(dir, path)))));
+    return removed.filter((_, index) => gone[index] === true);
+};
+
 // A path Stop tracking will not take: not a gitlink in the index, or one .gitmodules declares.
 export class NotEmbeddedRepository extends Error {
     constructor(readonly paths: readonly string[]) {
