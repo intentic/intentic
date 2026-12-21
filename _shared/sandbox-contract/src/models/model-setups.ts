@@ -1,8 +1,9 @@
 import { z } from "zod";
 import { type ModelPin, ModelPinSchema } from "../schemas/agent.js";
 import { isEndpointProvider } from "./agent-catalog.js";
-import { compareModelIds, modelRungOf } from "./model-order.js";
-import type { ModelSource } from "./model-pins.js";
+import { compareModelIds, latestInLine, modelRungOf } from "./model-order.js";
+import { followLatest, type ModelSource, nearestEffort } from "./model-pins.js";
+import { type NativeProvider, providerSpec } from "./provider-specs.js";
 import { coreModelRole, type ModelRole, type ModelRoleEntry, type ModelRoleSpec, PRESET_SETUPS, type PresetSetup, ROLES_BEFORE_CONTRIBUTIONS } from "./model-roles.js";
 
 // A setup is a named, ordered list of models that any number of jobs run on: edited once, used by every job put there.
@@ -92,8 +93,60 @@ export const ladderIsEmpty = (ladder: SetupLadder): boolean => ladder.kind === `
 
 const PRESET_RUNG = { high: 0, medium: 1, low: 2 } as const satisfies Record<PresetSetup, number>;
 
-// Enough to step over one spent account and then another; a preset longer than this would mostly be read, not tried.
-const PRESET_LENGTH = 3;
+// One place on a preset: a provider, and what it is suggested to run there.
+interface PresetSeat {
+    readonly provider: NativeProvider;
+    // Any id of the line it sits on, read by latestInLine, so no release has to be written here. Absent, or not in the
+    // provider's list: its newest model on the preset's rung.
+    readonly line?: string;
+    // Held to what the model offers, and left to the model's own default where it publishes no tiers.
+    readonly effort?: string;
+}
+
+/* WHAT EACH PRESET SUGGESTS, IN THE ORDER IT IS TRIED (2026-12-21).
+
+   Until then a preset took connected providers in the provider table's order, Claude first, so titles, commit subjects
+   and everyday sessions spent the subscription the hard work needed while a free sign-in sat unused. Low and Medium now
+   spend what costs nothing first (ProviderAccess `free`: Devin and Google), then the subscriptions, cheapest line first.
+
+   Read off the owner's sandbox, which had run this way for a fortnight: of 907 helper calls 41 failed, and nearly all went
+   to Devin's free SWE-1.6 Slow, whose slower answers came at 4s in the median. Google is second on Low and first on Medium
+   because its whole Gemini family draws on one weekly allowance: titles spent on Flash-Lite are Helium turns gone. Kimi is
+   last on both, having mostly missed the 20s deadline of the helper jobs that reached it; High keeps it behind Claude and
+   Codex, since 12 of its 33 turns there stopped on a spent allowance, 8 of them half way through. */
+const PRESET_SEATS: Readonly<Record<PresetSetup, readonly PresetSeat[]>> = {
+    low: [
+        { provider: "devin" },
+        { provider: "gemini", line: "gemini-flash-lite", effort: "minimal" },
+        { provider: "codex", line: "gpt-luna", effort: "low" },
+        { provider: "claude", line: "claude-haiku", effort: "low" },
+        { provider: "kimi", line: "kimi", effort: "low" },
+    ],
+    medium: [
+        { provider: "gemini", line: "gemini-helium", effort: "high" },
+        // Medium is the level Devin's free plan includes.
+        { provider: "devin", line: "swe-flash-medium" },
+        { provider: "codex", line: "gpt-terra", effort: "high" },
+        { provider: "claude", line: "claude-sonnet", effort: "high" },
+        { provider: "kimi", line: "kimi", effort: "high" },
+    ],
+    high: [
+        // Named, since Fable shares its rung and costs more.
+        { provider: "claude", line: "claude-opus", effort: "medium" },
+        { provider: "codex", line: "gpt-astra", effort: "medium" },
+        { provider: "kimi", line: "kimi-pro", effort: "high" },
+        { provider: "gemini", line: "gemini-neon", effort: "high" },
+    ],
+};
+
+// Every seat a preset has: with the free ones first, a list cut shorter would drop the subscriptions behind them.
+const PRESET_LENGTH = 5;
+
+// The rungs a preset turns to when nothing connected has a model on its own, nearest first.
+const NEXT_RUNGS = { high: [1, 2], medium: [0, 2], low: [1, 0] } as const satisfies Record<PresetSetup, readonly number[]>;
+
+// A model its provider names as the slow one, which it gives away for that.
+const SLOW = /(?:^|[-_])slow(?:$|[-_])/i;
 
 // The first segment most of a catalog's ids share (`gemini`, `gpt`, `claude`): the provider's own family, as opposed to
 // a model it also serves from someone else, which Google's catalog does with Claude's.
@@ -113,26 +166,68 @@ const newestOnRung = (models: readonly string[], rung: number): string | undefin
     return onRung.find((model) => model.split(/[-_]/)[0] === own) ?? onRung[0];
 };
 
-/**
- * A preset's models, from what is connected: each connected provider's newest model of its own on the preset's rung, in
- * the order the sources come in, at most three. `models` must hold only models that can run a turn, since a preset feeds whole
- * sessions as well as one-shot jobs. Local endpoints are left out: what someone installed for themselves is theirs to
- * put on a setup, not a suggestion.
- */
-export const presetPins = (preset: PresetSetup, sources: readonly ModelSource[]): readonly ModelPin[] =>
-    sources
-        .filter((source) => source.ready && !isEndpointProvider(source.provider))
-        .flatMap((source) => {
-            // Cheap jobs are on the interaction path (titles, commits, summaries); an explicitly slow model is
-            // unsuitable for the automatic Low preset. An owner's written pins remain authoritative.
-            const models = preset === "low" ? source.models.filter((model) => !/(?:^|[-_])slow(?:$|[-_])/i.test(model)) : source.models;
-            const newest = newestOnRung(models, PRESET_RUNG[preset]);
-            return newest === undefined ? [] : [{ provider: source.provider, model: newest }];
-        })
-        .slice(0, PRESET_LENGTH);
+// What one provider is suggested on a preset: its seat's line, else its newest model on the rung. A slow model never
+// stands in for a stronger one (a Devin account with nothing else once had its small slow model suggested as High); on Low
+// it is taken where the provider offers nothing quicker, since the jobs there are short and it is free.
+const suggestedModel = (preset: PresetSetup, seat: PresetSeat | undefined, models: readonly string[]): string | undefined => {
+    const quick = models.filter((model) => !SLOW.test(model));
+    return (
+        (seat?.line === undefined ? undefined : latestInLine(models, seat.line)) ??
+        newestOnRung(quick, PRESET_RUNG[preset]) ??
+        (preset === "low" ? models.filter((model) => SLOW.test(model)).toSorted(compareModelIds)[0] : undefined)
+    );
+};
 
+const suggestedPin = (source: ModelSource, model: string, effort?: string): ModelPin => {
+    const offered = source.efforts?.[model] ?? [];
+    return { provider: source.provider, model, latest: true, ...(effort === undefined || offered.length === 0 ? {} : { effort: nearestEffort(effort, offered) }) };
+};
+
+const isFree = (pin: ModelPin): boolean => providerSpec(pin.provider)?.access.kind === "free";
+
+/**
+ * A preset's models, from what is connected: each connected provider's place on it (PRESET_SEATS), then any other
+ * connected provider's newest model on the preset's rung, in the order the sources come in. Every entry is on the latest
+ * of its line, so a preset the owner starts editing goes on following releases. `models` must hold only models that can
+ * run a turn, since a preset feeds whole sessions as well as one-shot jobs. Local endpoints are left out: what someone
+ * installed for themselves is theirs to put on a setup, not a suggestion.
+ */
+export const presetPins = (preset: PresetSetup, sources: readonly ModelSource[]): readonly ModelPin[] => {
+    const connected = sources.filter((source) => source.ready && !isEndpointProvider(source.provider));
+    const seats = PRESET_SEATS[preset];
+    const placeOf = (source: ModelSource): number => {
+        const at = seats.findIndex((seat) => seat.provider === source.provider);
+        return at === -1 ? seats.length : at;
+    };
+    const pins = connected
+        .toSorted((left, right) => placeOf(left) - placeOf(right))
+        .flatMap((source) => {
+            const seat = seats[placeOf(source)];
+            const model = suggestedModel(preset, seat, source.models);
+            return model === undefined ? [] : [suggestedPin(source, model, seat?.effort)];
+        });
+    // A sandbox with free sign-ins alone has little on the frontier and a thin allowance for it, so its hard work steps
+    // down to its everyday models rather than stopping.
+    const stepped = preset === "high" && pins.every(isFree) ? [...pins, ...presetPins("medium", sources)] : pins;
+    if (stepped.length > 0) {
+        return stepped.filter((pin, at) => stepped.findIndex((other) => other.provider === pin.provider && other.model === pin.model) === at).slice(0, PRESET_LENGTH);
+    }
+    // Everything connected sits on another rung (Z.ai's one line, say): suggested from there, not from nowhere.
+    for (const rung of NEXT_RUNGS[preset]) {
+        const near = connected.flatMap((source) => {
+            const model = newestOnRung(source.models.filter((id) => !SLOW.test(id)), rung);
+            return model === undefined ? [] : [suggestedPin(source, model)];
+        });
+        if (near.length > 0) {
+            return near.slice(0, PRESET_LENGTH);
+        }
+    }
+    return [];
+};
+
+/** What a ladder runs on now: a written list, or a preset worked out from `sources`, each entry on one exact model. */
 export const ladderPins = (ladder: SetupLadder, sources: readonly ModelSource[]): readonly ModelPin[] =>
-    ladder.kind === `pins` ? ladder.pins : presetPins(ladder.preset, sources);
+    followLatest(ladder.kind === `pins` ? ladder.pins : presetPins(ladder.preset, sources), sources);
 
 /** The models a job runs on, in try order, before readiness filters them (model-pins.ts `readyChain`). */
 export const rolePins = (

@@ -1,4 +1,4 @@
-import { accountGone, type ModelSource, modelPinKey, openingRung, parsePinned, readyChain, rungAccounts, rungModel } from "./model-pins.js";
+import { accountGone, followLatest, followsLatest, type ModelSource, modelPinKey, nearestEffort, openingRung, parsePinned, readyChain, rungAccounts, rungModel, withLatest } from "./model-pins.js";
 import type { FleetCapacity } from "./plan-pools.js";
 import type { ModelPin } from "../schemas/agent.js";
 
@@ -152,5 +152,36 @@ describe("an entry naming its account", () => {
             return serving > 0 ? { kind: `serving`, serving, accounts: 2 } : { kind: `spent`, accounts: 1 };
         };
         expect(openingRung([work, anyOpus, codex], capacity)).toBe(anyOpus);
+    });
+});
+
+// An entry may stay on the newest version of its model (ModelPinSchema `latest`), so a release moves the list and not
+// its owner.
+describe("an entry on the latest of its line", () => {
+    const opus: ModelPin = { provider: `claude`, model: `claude-opus-4-8`, latest: true, account: `work`, effort: `xhigh`, thinking: true };
+
+    test("runs the newest one its provider lists, with everything else it names", () => {
+        expect(followLatest([opus], [CLAUDE])).toEqual([{ provider: `claude`, model: `claude-opus-5`, account: `work`, effort: `xhigh`, thinking: true }]);
+        // The page keeps the entry following.
+        expect(withLatest([opus], [CLAUDE])).toEqual([{ ...opus, model: `claude-opus-5` }]);
+    });
+
+    test("carries its effort to the nearest the newer model offers", () => {
+        const tiers = (...offered: string[]): ModelSource => ({ ...CLAUDE, efforts: { "claude-opus-5": offered } });
+        expect(followLatest([opus], [tiers(`low`, `medium`, `high`)])[0]?.effort).toBe(`high`);
+        expect(followLatest([opus], [tiers(`max`)])[0]?.effort).toBe(`max`);
+        expect(nearestEffort(`medium`, [`high`, `low`])).toBe(`low`);
+    });
+
+    test("runs as stored where its provider lists nothing of the line, or was not read", () => {
+        const { latest: _latest, ...stored } = opus;
+        expect(followLatest([opus], [])).toEqual([stored]);
+        expect(followLatest([opus], [{ ...CLAUDE, models: [] }])).toEqual([stored]);
+    });
+
+    test("leaves every other entry alone", () => {
+        const fixed = pin(`claude:claude-opus-4-8`);
+        expect(followLatest([fixed], [CLAUDE])).toEqual([fixed]);
+        expect([followsLatest([fixed]), followsLatest([fixed, opus])]).toEqual([false, true]);
     });
 });

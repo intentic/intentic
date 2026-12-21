@@ -213,6 +213,11 @@ describe(`what replacing a list of models changes`, () => {
         expect(pinChanges([opus, haiku], [plainOpus, haiku])).toEqual([{ kind: `settings`, before: opus, after: plainOpus }]);
     });
 
+    test(`a kept model put on the latest of its line is a change of its settings: another model after the next release`, () => {
+        const following: ModelPin = { ...haiku, latest: true };
+        expect(pinChanges([haiku], [following])).toEqual([{ kind: `settings`, before: haiku, after: following }]);
+    });
+
     test(`a kept model taken off the account it named is a change of its settings too`, () => {
         const onWork: ModelPin = { ...haiku, account: `work` };
         expect(pinChanges([onWork], [haiku])).toEqual([{ kind: `settings`, before: onWork, after: haiku }]);
@@ -237,7 +242,7 @@ describe(`what replacing a list of models changes`, () => {
     test(`a preset's view carries what it would be suggested, written or not; an owner's setup carries none`, () => {
         const settings = { modelSetups: [{ id: `low`, pins: [opus] }, { id: `setup-1`, name: `Reviews`, pins: [haiku] }], roleSetups: {} };
         const { setups } = setupsView(settings, [CLAUDE], JOBS);
-        expect(setups.find((setup) => setup.id === `low`)?.suggested).toEqual([haiku]);
+        expect(setups.find((setup) => setup.id === `low`)?.suggested).toEqual([{ ...haiku, latest: true }]);
         expect(setups.find((setup) => setup.id === `setup-1`)?.suggested).toBeUndefined();
     });
 });

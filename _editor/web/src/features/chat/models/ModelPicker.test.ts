@@ -37,7 +37,7 @@ const { browsingCatalog } = await import("../../../models/providers/loadBrowsing
 const { NATIVE_PROVIDERS } = await import("@intentic/sandbox-contract/models/provider-specs");
 
 let app: App | undefined;
-const mountWith = (props: { readonly helperJobs?: boolean; readonly provider?: string; readonly model?: string }): HTMLElement => {
+const mountWith = (props: { readonly helperJobs?: boolean; readonly provider?: string; readonly model?: string; readonly lines?: boolean; readonly latest?: boolean }): HTMLElement => {
     const element = document.createElement(`div`);
     document.body.append(element);
     app = createApp({ render: () => h(ModelPicker, { provider: `claude`, model: `claude-opus-4-6`, ...props }) });
@@ -203,6 +203,39 @@ it(`opens its cursor on the picked model, and on a search's best match while sea
     search(``);
     await nextTick();
     expect(cursor()).toContain(`Sonnet`);
+});
+
+// A list whose entries may follow a line: "Opus" is one row, and which release that is today is said beside it.
+it(`offers each line at its latest where a pick may follow one, and ticks the line rather than its release`, async () => {
+    providerAccounts.value = { ...providerAccounts.value, claude: [{ id: `acct-1`, label: `Claude`, connectedAt: 0 }] };
+    providerModels.value = {
+        ...providerModels.value,
+        claude: [
+            { value: `claude-opus-5-6`, label: `Claude Opus 5.6` },
+            { value: `claude-opus-5-5`, label: `Claude Opus 5.5` },
+        ],
+    };
+    const rows = (element: HTMLElement): (string | undefined)[] =>
+        [...element.querySelectorAll(`[role="option"]`)].map((row) => row.getAttribute(`aria-label`) ?? undefined);
+
+    let element = mountWith({ lines: true, latest: true, model: `claude-opus-5-6` });
+    expect(rows(element)).toEqual([`Claude Opus, Latest: Opus 5.6, current model`]);
+    const fold = [...element.querySelectorAll(`button`)].find((button) => button.textContent?.trim() === `Exact versions (2)`);
+    fold?.click();
+    await nextTick();
+    expect(rows(element)).toEqual([`Claude Opus, Latest: Opus 5.6, current model`, `Claude Opus 5.6`, expect.stringContaining(`Claude Opus 5.5`)]);
+    app?.unmount();
+    document.body.innerHTML = ``;
+
+    // The same release, kept: its own row is on the list and ticked, and the line's is not.
+    element = mountWith({ lines: true, model: `claude-opus-5-6` });
+    expect(rows(element)).toEqual([`Claude Opus, Latest: Opus 5.6`, `Claude Opus 5.6, current model`]);
+    app?.unmount();
+    document.body.innerHTML = ``;
+
+    // A chat runs one model, so the composer's list names releases as before.
+    element = mountWith({ model: `claude-opus-5-6` });
+    expect(rows(element)).toEqual([`Claude Opus 5.6, current model`]);
 });
 
 // With nothing connected every row is locked, so the way to unlock them leads the list; once anything runs it goes,

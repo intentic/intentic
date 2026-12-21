@@ -1,4 +1,4 @@
-import { humanizeModelId } from "./model-label.js";
+import { humanizeModelId, lineLabelOf } from "./model-label.js";
 
 // One humanizer for every id no catalog names, on both sides of the wire.
 test("title-cases the tokens and keeps vendor acronyms upper", () => {
@@ -20,4 +20,18 @@ test("drops a release stamp, and leaves a build number the vendor spelled as its
     expect(humanizeModelId("claude-haiku-4-5-20251001")).toBe("Claude Haiku 4.5");
     expect(humanizeModelId("claude-3-5-sonnet-2024-10-22")).toBe("Claude 3.5 Sonnet");
     expect(humanizeModelId("grok-4.20-0309-reasoning")).toBe("Grok 4.20 0309 Reasoning");
+});
+
+test.each([
+    ["Claude Opus 5.6", "Claude Opus"],
+    ["GPT-6.3-Astra", "GPT Astra"],
+    ["Kimi K3.1 Pro", "Kimi Pro"],
+    ["SWE-2 Flash Medium", "SWE Flash Medium"],
+    ["Gemini 3.1 Flash-Lite", "Gemini Flash-Lite"],
+    ["Gemini Helium", "Gemini Helium"],
+    // A size is not a version, and a name that is all version is still a name.
+    ["GPT-OSS 120B", "GPT-OSS 120B"],
+    ["o3", "o3"],
+])("the line %s is a release of is called %s", (label, line) => {
+    expect(lineLabelOf(label)).toBe(line);
 });

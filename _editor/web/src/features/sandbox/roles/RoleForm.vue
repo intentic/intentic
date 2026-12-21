@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import type { HarnessProfile } from "@intentic/sandbox-contract/models/harness/harness-profile";
 import type { ModelPin } from "@intentic/sandbox-contract/schemas/agent";
+import { withLatest } from "@intentic/sandbox-contract/models/model-pins";
 import type { SystemPromptMode } from "@intentic/sandbox-contract/schemas/settings";
 import type { TurnBriefingNoteId } from "@intentic/sandbox-contract/schemas/roles";
 import { BrandMark, Notice, type NoticeModel, SearchBar, ui } from "@intentic/ui";
 import ToggleSwitch from "primevue/toggleswitch";
-import { computed, ref, shallowRef } from "vue";
+import { computed, ref, shallowRef, watch } from "vue";
 import HarnessProfileChoice from "../../../parts/harness/HarnessProfileChoice.vue";
 import AddModelButton from "../agent-settings/models/AddModelButton.vue";
 import { pinKnobSummary, pinnedList } from "../agent-settings/models/modelPinList";
@@ -16,6 +17,7 @@ import RoleBriefingFields from "./RoleBriefingFields.vue";
 import RoleFormTabs, { type RoleFormSection } from "./RoleFormTabs.vue";
 import RoleKitFields from "./RoleKitFields.vue";
 import type { BrowserAccount } from "../../extensions/useBrowserAccounts";
+import { readLatestCatalogs, roleSources } from "../../../models/providers/roleModel";
 import { useRepos } from "../../../models/workspace/tree/useRepos";
 import { formatBytes } from "@intentic/ui/format";
 import { useSandboxStorage } from "../overview/storage/useSandboxStorage";
@@ -120,9 +122,11 @@ const setCarried = (repo: string, on: boolean): void => {
 };
 
 // Same editor Sandbox ▸ Agent ▸ Jobs uses, over the draft's own list, since the ladder rides the role's autosave like
-// any other field. Knobs on: an entry here says how it runs, not just which model.
+// any other field. Knobs on: an entry here says how it runs, not just which model. One on the latest of its line is drawn
+// at the model that is today, so its provider's list is read.
+watch(() => draft.models, readLatestCatalogs, { immediate: true });
 const models = pinnedList<ModelPin>({
-    read: () => draft.models,
+    read: () => withLatest(draft.models, roleSources.value),
     write: (pins) => {
         draft.models = [...pins];
     },

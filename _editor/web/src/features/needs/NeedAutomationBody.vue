@@ -10,7 +10,7 @@ import {
     type WatchSource,
     watchSentence,
 } from "@intentic/sandbox-contract/schemas/automations";
-import { isPresetSetup, presetPins, storedSetup } from "@intentic/sandbox-contract/models/model-setups";
+import { isPresetSetup, ladderPins, setupLadder, storedSetup } from "@intentic/sandbox-contract/models/model-setups";
 import type { PresetSetup } from "@intentic/sandbox-contract/models/model-roles";
 import type { AutomationNeed, Need } from "@intentic/sandbox-contract/schemas/needs";
 import { Code, Icon, Notice, ui } from "@intentic/ui";
@@ -23,7 +23,7 @@ import ChatDecisionButton from "../../components/ChatDecisionButton.vue";
 import { useNeedAnswer } from "./needAnswer";
 import { useNeeds } from "../../models/needs/useNeeds";
 import { roleLabel } from "../../models/sandbox/roles/builtInRoles";
-import { readConnectedCatalogs, roleSources } from "../../models/providers/roleModel";
+import { readConnectedCatalogs, readLatestCatalogs, roleSources } from "../../models/providers/roleModel";
 import { useSandboxSettings } from "../../models/sandbox/useSandboxSettings";
 
 const t = useT();
@@ -125,10 +125,13 @@ const rungWords = (it: Automation): string | undefined => {
     const id = it.setup ?? AUTOMATION_JOB_SETUP;
     const stored = storedSetup({ modelSetups: settings.value?.modelSetups ?? [] }, id);
     const name = stored?.name ?? (isPresetSetup(id) ? PRESET_NAMES[id]() : id);
-    if (stored?.pins === undefined && isPresetSetup(id)) {
+    const ladder = setupLadder({ modelSetups: settings.value?.modelSetups ?? [] }, id);
+    if (ladder.kind === `preset`) {
         readConnectedCatalogs();
+    } else {
+        readLatestCatalogs(ladder.pins);
     }
-    const [first] = stored?.pins ?? (isPresetSetup(id) ? presetPins(id, roleSources.value) : []);
+    const [first] = ladderPins(ladder, roleSources.value);
     return first === undefined ? name : t(`needs.automation.rungFirst`, { rung: name, model: modelLabelFor(first.provider, first.model) });
 };
 

@@ -7,15 +7,16 @@ import { roleLadder } from "@intentic/sandbox-contract/models/model-setups";
 import type { Services } from "../../composition.js";
 import { declaredSuggestion } from "./declared-roles.js";
 import { failingStreak } from "./role-model-health.js";
-import { ladderPinsNow } from "./role-model.js";
+import { ladderPinsNow, pinsNow } from "./role-model.js";
 import { rungCapacity, withNamedAccounts } from "./role-model-quota.js";
 
 // Resolves which of a `run` role's pinned models this sandbox can actually start; read once before the session starts,
 // since a refusal mid-turn cannot be replayed like the one-shot helper chain. Checks readiness, a named account still
 // connected, and the recorded quota only, the same predicate that greys a pin in the settings row.
 
-// No catalogs are read: pins are taken verbatim (the picker's custom-id escape hatch), so readiness is the only fact
-// needed here, and the accounts of a provider an entry names one on (withNamedAccounts).
+// No catalogs are read here: an entry on the latest of its line is resolved before this (pinsNow), and pins are then taken
+// verbatim (the picker's custom-id escape hatch), so readiness is the only fact needed, and the accounts of a provider an
+// entry names one on (withNamedAccounts).
 const readinessSources = async (services: Services): Promise<ModelSource[]> => {
     const [ready, capabilities] = await Promise.all([services.providerReadiness(), services.capabilities.list()]);
     return [
@@ -44,10 +45,12 @@ export const runRoleModel = async (services: Services, role: ModelRole): Promise
 // Walks any ordered ladder of pins, whoever wrote it (a setup, a role, an automation); readiness, accounts and quota
 // are sandbox facts, not the caller's. An empty ladder answers undefined and the caller decides what that means. The
 // pin answered carries the account it names, for the turn to run on (turn-routing.ts).
-export const pinnedRunModel = async (services: Services, pinned: readonly ModelPin[]): Promise<ModelPin | undefined> => {
-    if (pinned.length === 0) {
+export const pinnedRunModel = async (services: Services, written: readonly ModelPin[]): Promise<ModelPin | undefined> => {
+    if (written.length === 0) {
         return undefined;
     }
+    // A role's own ladder comes here as stored; a setup's was resolved on the way, and passes through.
+    const pinned = await pinsNow(services, written);
     return headOf(services, readyChain(await withNamedAccounts(services, await readinessSources(services), pinned), pinned));
 };
 

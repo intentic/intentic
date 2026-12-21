@@ -69,7 +69,7 @@ export const carryPinKnobs = (
 };
 
 // Drops stored knobs a runtime ignores so pins and summaries cannot lie about what will run. The account an entry names
-// is no knob and is kept: which account pays is the entry's own say, as its model is.
+// is no knob and is kept: which account pays is the entry's own say, as its model is, and as following its line is.
 export const honoredPinKnobs = (pin: ModelPin): ModelPin => {
     const harness = pin.harness ?? `native`;
     const capabilities = capabilitiesOf(pin.provider, harness);
@@ -78,6 +78,7 @@ export const honoredPinKnobs = (pin: ModelPin): ModelPin => {
     const honored: ModelPin = {
         provider: pin.provider,
         model: pin.model,
+        ...(pin.latest === true ? { latest: true } : {}),
         ...(pin.harness !== undefined ? { harness: pin.harness } : {}),
         ...(pinsEffort(pin.provider, harness) && pin.effort !== undefined && pin.effort !== `` ? { effort: pin.effort } : {}),
         ...(thinkingOfferedFor(pin.provider) && pin.thinking !== undefined ? { thinking: pin.thinking } : {}),

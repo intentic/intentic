@@ -1,8 +1,9 @@
 import { errorMessage } from "@intentic/base/errors";
 import { endpointProvider } from "@intentic/sandbox-contract/models/agent-catalog";
-import { type ModelChoice, modelPinKey, type ModelSource, pinnedAccount, readyChain, rungKey } from "@intentic/sandbox-contract/models/model-pins";
+import { followLatest, followsLatest, type ModelChoice, modelPinKey, type ModelSource, pinnedAccount, readyChain, rungKey } from "@intentic/sandbox-contract/models/model-pins";
 import type { AgentProvider, ModelPin } from "@intentic/sandbox-contract/schemas/agent";
 import type { ModelRole } from "@intentic/sandbox-contract/models/model-roles";
+import type { Model } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
 import { NATIVE_PROVIDERS, type NativeProvider } from "@intentic/sandbox-contract/models/provider-specs";
 import { ladderIsEmpty, ladderPins, roleLadder, type SetupLadder } from "@intentic/sandbox-contract/models/model-setups";
 import type { Services } from "../../composition.js";
@@ -22,60 +23,88 @@ import { createRepeatGate } from "../../logs/repeat-gate.js";
 // (model-setups.ts, model-pins.ts) decides the setup and the order, this file supplies the facts and executes it. Every
 // ask names its own role and reads that role's setup rather than one shared chain.
 
-// One provider's catalog, from the same table `/providers/{provider}/models` serves, less what cannot run a turn: a
-// preset setup is worked out from it and feeds whole sessions too. A read failure degrades to an empty list rather than
-// failing the whole resolution.
-const catalogOf = async (services: Services, provider: NativeProvider): Promise<readonly string[]> => {
-    const catalog = await services.providerCatalogs[provider].models().catch(() => undefined);
-    return catalog?.models.filter((model) => model.helperOnly === undefined).map((model) => model.id) ?? [];
+type Catalog = Pick<ModelSource, "models" | "efforts">;
+
+const NO_CATALOG: Catalog = { models: [] };
+
+// What a catalog's rows offer a ladder, less what cannot run a turn (a preset setup is worked out from it and feeds whole
+// sessions too) and the ids that are one thinking level of a row already here.
+const offeredBy = (rows: readonly Model[]): Catalog => {
+    const offered = rows.filter((model) => model.helperOnly === undefined && model.foldedInto === undefined);
+    return {
+        models: offered.map((model) => model.id),
+        efforts: Object.fromEntries(offered.flatMap((model) => (model.efforts === undefined ? [] : [[model.id, model.efforts] as const]))),
+    };
 };
+
+// One provider's catalog, from the same table `/providers/{provider}/models` serves. A read failure degrades to an empty
+// list rather than failing the whole resolution.
+const catalogOf = async (services: Services, provider: NativeProvider): Promise<Catalog> => {
+    const catalog = await services.providerCatalogs[provider].models().catch(() => undefined);
+    return catalog === undefined ? NO_CATALOG : offeredBy(catalog.models);
+};
+
+// Which providers a resolution needs the models of; every other one is not read.
+type Wanted = (provider: AgentProvider) => boolean;
 
 // Local-model endpoints as sources: ready simply by being installed, so there is no separate credential to check. One
 // with nothing published just never wins.
-const endpointSources = async (services: Services): Promise<ModelSource[]> => {
+const endpointSources = async (services: Services, wanted: Wanted): Promise<ModelSource[]> => {
     const endpoints = (await services.capabilities.list()).flatMap((capability) => {
         const config = endpointConfigOf(capability);
-        return config === undefined ? [] : [{ id: capability.id, config }];
+        return config === undefined || !wanted(endpointProvider(capability.id)) ? [] : [{ id: capability.id, config }];
     });
     return Promise.all(
         endpoints.map(async ({ id, config }) => ({
             provider: endpointProvider(id),
             ready: true,
-            models: await services.endpointModels
+            ...(await services.endpointModels
                 .models(id, config)
-                .then((catalog) => catalog.models.map((model) => model.id))
-                .catch(() => []),
+                .then((catalog) => offeredBy(catalog.models))
+                .catch(() => NO_CATALOG)),
         })),
     );
 };
 
 // Every native provider plus every configured endpoint, whether each can run, and what it publishes; catalogs load
 // concurrently since they are independent cached reads.
-const modelSources = async (services: Services): Promise<ModelSource[]> => {
+const modelSources = async (services: Services, wanted: Wanted = () => true): Promise<ModelSource[]> => {
     const ready = await services.providerReadiness();
     const [native, endpoints] = await Promise.all([
         Promise.all(
-            NATIVE_PROVIDERS.map(async (provider) => ({
+            NATIVE_PROVIDERS.filter(wanted).map(async (provider) => ({
                 provider,
                 ready: ready[provider],
                 // Skip the catalog read for a provider that cannot run; it will never be picked anyway.
-                models: ready[provider] ? await catalogOf(services, provider) : [],
+                ...(ready[provider] ? await catalogOf(services, provider) : NO_CATALOG),
             })),
         ),
-        endpointSources(services),
+        endpointSources(services, wanted),
     ]);
     return [...native, ...endpoints];
 };
 
-// What a setup runs on right now: a written list as written, a preset worked out from what is connected. Catalogs are
-// read only for a preset, the one ladder that needs them.
+/**
+ * A written list as it runs now, each entry on the latest of its line resolved to the newest its provider lists. Only
+ * those entries' catalogs are read, so a list of exact models costs nothing.
+ */
+export const pinsNow = async (services: Services, pins: readonly ModelPin[]): Promise<readonly ModelPin[]> => {
+    if (!followsLatest(pins)) {
+        return pins;
+    }
+    return followLatest(pins, await modelSources(services, (provider) => pins.some((pin) => pin.latest === true && pin.provider === provider)));
+};
+
+// What a setup runs on right now: a written list, or a preset worked out from what is connected.
 export const ladderPinsNow = async (services: Services, ladder: SetupLadder): Promise<readonly ModelPin[]> =>
-    ladder.kind === "pins" ? ladder.pins : ladderPins(ladder, await modelSources(services));
+    ladder.kind === "pins" ? pinsNow(services, ladder.pins) : ladderPins(ladder, await modelSources(services));
 
 // Whether this role has any models to run on, read off its setup rather than the resolved chain, for a caller that must
 // never start the walk at all.
-export const roleModelIsSet = async (services: Services, role: ModelRole): Promise<boolean> =>
-    (await ladderPinsNow(services, roleLadder(await services.sandboxSettings.get(), role))).length > 0;
+export const roleModelIsSet = async (services: Services, role: ModelRole): Promise<boolean> => {
+    const ladder = roleLadder(await services.sandboxSettings.get(), role);
+    return ladder.kind === "pins" ? ladder.pins.length > 0 : (await ladderPinsNow(services, ladder)).length > 0;
+};
 
 // A model that was asked and refused, with the reason it gave; carried up because a fully spent chain is a message only
 // this walk can report.

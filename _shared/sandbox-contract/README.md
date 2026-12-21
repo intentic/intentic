@@ -286,8 +286,19 @@ by an editor and a daemon of different releases.
 Saved `roleSetups` maps stay as written, including jobs left off, empty maps and the choice for a job whose extension
 is off; connecting an account fills the preset model lists without requiring a placement step. The six jobs the table
 held for extensions until 2026-11-26 stay recorded as they were (`EXTENSION_ROLES_BEFORE_CONTRIBUTIONS`,
-`ROLES_BEFORE_CONTRIBUTIONS`), for the editor against an older daemon and for the 2026-10-12 settings conversion. The automatic
-Low preset excludes models whose id explicitly says `slow`, while written pins stay as the owner set them.
+`ROLES_BEFORE_CONTRIBUTIONS`), for the editor against an older daemon and for the 2026-10-12 settings conversion.
+
+A preset's list comes from `PRESET_SEATS` (`src/models/model-setups.ts`): one row per provider naming the line it runs
+there and the effort, in try order. Low and Medium lead with the providers whose access is `free` (Devin, Google), High
+with Claude and Codex. A sandbox with free sign-ins alone gets Medium's models after High's own. A model whose id says
+`slow` is suggested only on Low, and only where its provider lists nothing quicker there.
+
+An entry with `latest` runs the newest version its provider lists in the line of its `model` (`latestInLine` in
+`src/models/model-order.ts`), which stays a real id for a reader that does not know the field. The line is read off the
+id. A vendor that renames one (Google's Flash became Helium) is a row in `RENAMED_LINES`. Suggested entries carry it,
+so a preset someone edits goes on following releases. `followLatest` resolves a list for a run and `withLatest` for a
+page that edits it.
+
 A job's rung is also the owner's switch for what starts unasked (2026-12-21). The served jobs carry `on`, the rung each
 is on now (`withPlacements`), and an extension's backend starts its own job without a press only while that says one
 (`src/state/fixes/auto-fix.ts`: `jobOnLadder`, and `autoFixPicks` for which findings and how many). A job under "Not

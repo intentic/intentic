@@ -479,6 +479,14 @@ export const runPickOf = (choice: {
 export const ModelPinSchema = z.object({
     provider: AgentProviderSchema.describe("Which provider serves this work."),
     model: z.string().min(1).describe("Which of its models. Both halves, because a model name only means anything to the provider that serves it."),
+    // (2026-12-21) Every list named exact versions, so each release left its owner re-picking the same models by hand.
+    // `model` stays a real id: what an older reader runs, and what runs while the provider's list cannot be read.
+    latest: z
+        .boolean()
+        .optional()
+        .describe(
+            "Keep this entry on the newest version of its model: `claude-opus-5-5` with this set runs whichever Opus the provider lists as newest. Leave it out to stay on exactly the model named.",
+        ),
     // (2026-12-14) Optional, so every list written before it reads as it did: absent is the account with the most room.
     // A list is a ladder, so a named account that cannot serve is stepped over rather than run into (model-pins.ts).
     account: z

@@ -7,6 +7,7 @@ import { pino } from "pino";
 import type { Services } from "../../composition.js";
 import { claudeLimitRefusal } from "../providers/claude/claude-usage.testing.js";
 import { routeTurn } from "../run/turn/turn-routing.js";
+import { roleRunModel } from "./run-role-model.js";
 
 // A job's turn names no model: its setup does, and where an entry names the account that pays (ModelPinSchema
 // `account`), the turn carries that account. An entry whose account is spent or gone is stepped over to the next.
@@ -29,6 +30,19 @@ const services = (pins: readonly ModelPin[], accounts: readonly string[], spent:
         providerReadiness: async () =>
             Object.fromEntries(NATIVE_PROVIDERS.map((provider) => [provider, provider === `claude`])) as Awaited<ReturnType<Services[`providerReadiness`]>>,
         capabilities: unstubbed<Services[`capabilities`]>(`capabilities`, { list: async () => [] }),
+        // Claude's list alone: reading any other provider's is a read this turn never needed, and throws.
+        providerCatalogs: unstubbed<Services[`providerCatalogs`]>(`providerCatalogs`, {
+            claude: unstubbed<Services[`providerCatalogs`][`claude`]>(`providerCatalogs.claude`, {
+                models: async () => ({
+                    models: [
+                        { id: `claude-opus-5-6`, label: `Claude Opus 5.6`, efforts: [`low`, `medium`, `high`] },
+                        { id: `claude-opus-5-5`, label: `Claude Opus 5.5` },
+                        { id: `claude-sonnet-5`, label: `Claude Sonnet 5` },
+                    ],
+                    default: `claude-opus-5-6`,
+                }),
+            }),
+        }),
         roles: unstubbed<Services[`roles`]>(`roles`, { get: async () => undefined }),
         usage: unstubbed<Services[`usage`]>(`usage`, { turns: async () => [] }),
         claudeStore: unstubbed<Services[`claudeStore`]>(`claudeStore`, {
@@ -73,4 +87,24 @@ test("a turn that names its own account keeps it", async () => {
     const turn = await routeTurn(services([WORK], [`work`, `home`]), { prompt: `fix the pipeline`, job: JOB, account: `home` });
 
     expect(turn).toMatchObject({ model: `claude-opus-5-5`, account: `home` });
+});
+
+// An entry on the latest of its line (ModelPinSchema `latest`): the setup is not edited when a release lands.
+test("an entry on the latest of its line runs the newest version listed, on its own account and an effort that version takes", async () => {
+    const turn = await routed(services([{ ...WORK, effort: `xhigh`, latest: true }], [`work`, `home`]));
+
+    expect(turn).toMatchObject({ agent: `claude`, model: `claude-opus-5-6`, effort: `high`, account: `work` });
+    expect(Object.hasOwn(turn, `latest`)).toBe(false);
+});
+
+test("a role card's own list follows its line too", async () => {
+    const deps = unstubbed<Services>(`services`, {
+        ...services([ANY_SONNET], [`home`]),
+        roles: unstubbed<Services[`roles`]>(`roles`, {
+            // SAFETY: roleRunModel reads the card's models alone.
+            get: async () => ({ models: [{ provider: `claude`, model: `claude-opus-5-5`, latest: true }] }) as Awaited<ReturnType<Services[`roles`][`get`]>>,
+        }),
+    });
+
+    expect(await roleRunModel(deps, `reviewer`)).toEqual({ provider: `claude`, model: `claude-opus-5-6` });
 });

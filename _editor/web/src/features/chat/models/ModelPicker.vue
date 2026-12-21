@@ -7,7 +7,8 @@ import { accessKnown, hasSignIn, providerReady, trialBadge } from "../../../mode
 import { formatReset } from "../../../models/providers/usage/usageStatus";
 import { providerWithheld, spentModels } from "../../../models/providers/aiReach";
 import { badgeMeta } from "./catalog";
-import { shortModelLabel } from "../../../models/providers/shortModelLabel";
+import { shortLineLabel, shortModelLabel } from "../../../models/providers/shortModelLabel";
+import { latestWords } from "../../../models/providers/modelPins";
 import { type CatalogLoadState, providerDisplayLabel, providerModelsState } from "../../../models/providers/providerCatalog";
 import { useAccess } from "../../../client/sandbox/access/useAccess";
 import { useTier } from "../../../client/sandbox/useTier";
@@ -15,6 +16,8 @@ import {
     customEntryFor,
     filterEntries,
     foldUnconnected,
+    lineBlocks,
+    lineEntries,
     newerThanEntry,
     normalize,
     type PickerEntry,
@@ -56,6 +59,8 @@ const {
     leadRows,
     leadSelected,
     helperJobs = false,
+    lines = false,
+    latest = false,
 } = defineProps<{
     // The pair the list checkmarks; both, since a model id is only meaningful under the provider that vends it.
     provider: AgentProvider;
@@ -70,6 +75,11 @@ const {
     // True where the pick is for one-shot helper jobs (a commit message, a title), the one place a helper-only model
     // may be picked. Everywhere else such a row is listed and refused, saying why.
     helperJobs?: boolean;
+    // True where a pick is kept as an entry of a list, which may follow a line of models rather than name one release:
+    // each line then leads its lane as one row ("Opus", at its latest), and the exact versions wait behind the fold.
+    lines?: boolean;
+    // Whether the selected pair is such an entry, so its line's row is ticked and not the release it is at.
+    latest?: boolean;
 }>();
 
 const { mobile } = useDevice();
@@ -94,6 +104,9 @@ const isLead = (entry: PickerEntry): boolean => (leadRows ?? []).some((lead) => 
 // run yet, so the models they can use lead the list rather than share it with models that would only be refused.
 const leadAwareReady = (candidate: AgentProvider): boolean =>
     (leadRows ?? []).some((entry) => entry.provider === candidate) || source.value.runnable(candidate);
+
+// A coding agent of this computer names its models by aliases of its own, which have no versions to follow.
+const lineRows = computed<readonly PickerEntry[]>(() => (lines && sandboxSide.value ? lineEntries(source.value.entries()) : []));
 
 // Rail lanes: the providers the sections offer (a retired trial drops out of both), folded by the same rule.
 const offered = computed(() => source.value.offered(provider));
@@ -157,6 +170,8 @@ const sections = computed<
         hidden: number;
         expanded: boolean;
         collapsible: boolean;
+        // Whether the fold holds exact versions under their lines, rather than older ones under the newest.
+        lined: boolean;
         // What this provider costs if not connected, or that it is not shared with the reader; undefined while searching,
         // where each row carries its own.
         badge: string | undefined;
@@ -180,6 +195,7 @@ const sections = computed<
         hidden: 0,
         expanded: false,
         collapsible: false,
+        lined: false,
         badge: undefined,
         withheld: false,
         trial: undefined,
@@ -189,7 +205,8 @@ const sections = computed<
         // name is asking for that model, not for the mode sitting above it.
         // A retired trial is not found by name either, nor the catalog of a sign-in or key its lane does not draw (one
         // model listed twice, under two ids); every other row keeps search's whole-catalogue reach.
-        const catalog = source.value.entries().filter((entry) => offered.value.includes(entry.provider));
+        // A line leads the releases of it a query finds as well.
+        const catalog = [...lineRows.value, ...source.value.entries()].filter((entry) => offered.value.includes(entry.provider));
         const matched = filterEntries([...(leadRows ?? []), ...catalog], query.value, rail.value, leadAwareReady, source.value.older);
         // Ranked hits first, custom entry last, so Enter takes the real match; search stays flat, no family folding.
         const rows = withRows(customEntry.value === undefined ? matched : [...matched, customEntry.value]);
@@ -203,8 +220,12 @@ const sections = computed<
             const isExpanded = expanded.value.has(section.key);
             const single = section.providers.length === 1 ? section.providers[0] : undefined;
             // The selected model survives collapse only for the current provider's lane; only that checkmark is real.
-            const blocks = pickerBlocks(section.groups, section.providers.includes(provider) ? model : undefined, isExpanded);
-            const rowCount = blocks.reduce((count, block) => count + block.entries.length, 0);
+            const selected = section.providers.includes(provider) && !latest ? model : undefined;
+            const blocks = lines ? lineBlocks(section.groups, lineRows.value, selected, isExpanded) : pickerBlocks(section.groups, selected, isExpanded);
+            const rows = blocks.flatMap((block) => block.entries);
+            const rowCount = rows.length;
+            // The models themselves: a line's row stands for one the fold still holds.
+            const models = rows.filter((entry) => entry.latest === undefined).length;
             return {
                 key: section.key,
                 label: section.label,
@@ -212,10 +233,11 @@ const sections = computed<
                 providers: section.providers,
                 blocks: blocks.map((block) => ({ key: block.key, label: block.label, rows: withRows(block.entries) })),
                 rowCount,
-                hidden: section.total - rowCount,
+                hidden: section.total - models,
                 expanded: isExpanded,
                 // Offered only when it would actually change the list, so a short group never grows a dead control.
-                collapsible: isExpanded || section.total > rowCount,
+                collapsible: isExpanded || section.total > models,
+                lined: models < rowCount,
                 badge: single === undefined ? undefined : source.value.chip(single),
                 withheld: single !== undefined && providerWithheld(single),
                 trial: single === undefined ? undefined : trialBadge(single),
@@ -231,7 +253,9 @@ const flat = computed<readonly PickerEntry[]>(() =>
 // A selected lead row takes the tick alone: while a mode is on there is no model pick to confirm, and ticking the one
 // it would fall back to would claim a decision nobody has made yet.
 const isSelected = (entry: PickerEntry): boolean =>
-    leadSelected === undefined ? entry.provider === provider && entry.value === model : entry.key === leadSelected;
+    leadSelected === undefined
+        ? entry.provider === provider && entry.value === model && (entry.latest !== undefined) === latest
+        : entry.key === leadSelected;
 
 // The cursor (`ui-row-cursor`, a wash) opens on the pick (`ui-row-select-on`, ink), as a listbox opens on the value it
 // holds; resting on the first row put it on "Auto" while another model was picked (2026-11-24). A search rests on its
@@ -349,9 +373,11 @@ watch(now, () => { if (sandboxSide.value) { void browsingCatalog.refresh(); } },
 // No account of the reader's can serve this model now, by the answer Usage left and the spawn listing read (aiReach.ts spentModels):
 // dimmed and stamped, never hidden nor disabled, as it comes back on its own. Unlike `isLocked`: a provider with no credential.
 const spentRows = computed(() => spentModels(source.value.entries(), now.value));
-const isCooling = (entry: PickerEntry): boolean => spentRows.value.has(entry.key);
+// A line's row is the release it is at, so it is spent when that is.
+const modelKey = (entry: PickerEntry): string => (entry.latest === undefined ? entry.key : `${entry.provider}:${entry.value}`);
+const isCooling = (entry: PickerEntry): boolean => spentRows.value.has(modelKey(entry));
 const coolingBadge = (entry: PickerEntry): string | undefined => {
-    const reopensAt = spentRows.value.get(entry.key)?.reopensAt;
+    const reopensAt = spentRows.value.get(modelKey(entry))?.reopensAt;
     return !isCooling(entry) ? undefined : reopensAt === undefined ? t(`chat.modelPicker.unavailable`) : t(`chat.modelPicker.backAt`, { at: formatReset(reopensAt, now.value) });
 };
 
@@ -367,6 +393,7 @@ const rowAriaLabel = (entry: PickerEntry): string => {
     const helperOnly = refusedWhy(entry);
     return [
         entry.label,
+        ...(entry.latest === undefined ? [] : [latestWords(entry.latest)]),
         ...(isSelected(entry) ? [t(`chat.modelPicker.currentModel`)] : []),
         ...(isLocked(entry) ? [source.value.chip(entry.provider) ?? t(`chat.modelPicker.notConnected`)] : []),
         ...(isWithheld(entry) && !searching.value ? [t(`common.access.short.notShared`)] : []),
@@ -487,7 +514,7 @@ onMounted(() => {
                                 :class="isSelected(row.entry) ? 'text-accent' : 'text-muted'"
                             />
                             <span data-select-title class="max-w-[55%] shrink-0 truncate text-sm text-content md:text-xs">
-                                {{ shortModelLabel(row.entry.label) }}
+                                {{ row.entry.latest === undefined ? shortModelLabel(row.entry.label) : shortLineLabel(row.entry.latest) }}
                             </span>
                             <span
                                 v-if="source.older(row.entry)"
@@ -496,7 +523,9 @@ onMounted(() => {
                                 v-tooltip.top="olderWords(row.entry)[0]"
                                 >{{ t(`chat.modelPicker.older`) }}</span
                             >
-                            <span class="min-w-0 flex-1 truncate text-2xs text-subtle">{{ refusedWhy(row.entry) ?? row.entry.description }}</span>
+                            <span class="min-w-0 flex-1 truncate text-2xs text-subtle">{{
+                                refusedWhy(row.entry) ?? (row.entry.latest === undefined ? row.entry.description : latestWords(row.entry.latest))
+                            }}</span>
                             <!-- No account can serve this model until then; the instant, not a dot, since the wait is the decision. -->
                             <span v-if="isCooling(row.entry)" class="shrink-0 whitespace-nowrap text-2xs text-warning">
                                 {{ coolingBadge(row.entry) }}
@@ -527,12 +556,20 @@ onMounted(() => {
                         :aria-label="
                             section.expanded
                                 ? t(`chat.modelPicker.showFewerModels`, { label: section.label })
-                                : t(`chat.modelPicker.showOlderModels`, { hidden: section.hidden, label: section.label })
+                                : section.lined
+                                  ? t(`chat.modelPicker.showExactVersions`, { hidden: section.hidden, label: section.label })
+                                  : t(`chat.modelPicker.showOlderModels`, { hidden: section.hidden, label: section.label })
                         "
                         @click="toggleExpanded(section.key)"
                     >
                         <Icon :name="section.expanded ? `chevron-up` : `chevron-down`" class="shrink-0 text-[0.6rem]" aria-hidden="true" />
-                        <span>{{ section.expanded ? t(`ui.action.showFewer`) : t(`chat.modelPicker.showOlder`, { hidden: section.hidden }) }}</span>
+                        <span>{{
+                            section.expanded
+                                ? t(`ui.action.showFewer`)
+                                : section.lined
+                                  ? t(`chat.modelPicker.exactVersions`, { hidden: section.hidden })
+                                  : t(`chat.modelPicker.showOlder`, { hidden: section.hidden })
+                        }}</span>
                     </button>
                     <PickerFoldRow v-if="section.key === foldAfter" v-model="othersOpen" />
                 </template>

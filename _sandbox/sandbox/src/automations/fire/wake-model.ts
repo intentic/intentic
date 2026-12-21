@@ -2,7 +2,7 @@ import type { AgentTurn, ModelPin } from "@intentic/sandbox-contract/schemas/age
 import { AUTOMATION_JOB_SETUP, automationJob } from "@intentic/sandbox-contract/schemas/automations";
 import { capabilitiesOf } from "@intentic/sandbox-contract/models/agent-catalog";
 import { roleLadder } from "@intentic/sandbox-contract/models/model-setups";
-import { ladderPinsNow } from "../../agent/models/role-model.js";
+import { ladderPinsNow, pinsNow } from "../../agent/models/role-model.js";
 import { pinnedRunModel } from "../../agent/models/run-role-model.js";
 import type { Services } from "../../composition.js";
 import type { AutomationRecord } from "../automations-store.js";
@@ -31,7 +31,9 @@ const keepsToolList = (rung: ModelPin): boolean => capabilitiesOf(rung.provider,
 // now, a preset worked out from what is connected. A record still holding a list of its own, which could not move onto a
 // rung when the ladder was full, runs on that list as before.
 const wakeLadder = async (services: Services, automation: AutomationRecord): Promise<readonly ModelPin[]> =>
-    automation.models ?? (await ladderPinsNow(services, roleLadder(await services.sandboxSettings.get(), automationJob(automation.id), AUTOMATION_JOB_SETUP)));
+    automation.models !== undefined
+        ? pinsNow(services, automation.models)
+        : ladderPinsNow(services, roleLadder(await services.sandboxSettings.get(), automationJob(automation.id), AUTOMATION_JOB_SETUP));
 
 // What a wake runs on: the rung it opens on, and the rungs behind it a spent allowance moves it onto (wake-fallback.ts).
 export interface WakeModel {

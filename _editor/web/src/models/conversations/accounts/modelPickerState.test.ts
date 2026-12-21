@@ -12,6 +12,8 @@ import {
     isAutoPick,
     laneKeyOf,
     lanesOf,
+    lineBlocks,
+    lineEntries,
     type PickerEntry,
     pickerBlocks,
     offeredProviders,
@@ -540,4 +542,64 @@ it(`lists a thinking level folded into another row nowhere, which the meter pick
         [`gemini-3.8-flash`, `Gemini 3.8 Flash`],
     ]);
     translatorAccounts.value = { ...translatorAccounts.value, gemini: [] };
+});
+
+// A list whose entries may follow a line ("the latest Opus") rather than name one release: a rung of the model ladder, a
+// role's models.
+describe(`rows standing for the newest of their line`, () => {
+    const google = [
+        entry(`gemini`, `gemini-helium`, `Gemini Helium`),
+        entry(`gemini`, `gemini-3.8-flash`, `Gemini 3.8 Flash`),
+        entry(`gemini`, `gemini-3.1-flash-lite`, `Gemini 3.1 Flash-Lite`),
+    ];
+    const claude = [
+        entry(`claude`, `claude-opus-5-5`, `Claude Opus 5.5`),
+        entry(`claude`, `claude-opus-5-6`, `Claude Opus 5.6`),
+        entry(`claude`, `claude-haiku-5-5`, `Claude Haiku 5.5`),
+    ];
+    const drawn = (rows: readonly PickerEntry[]): (readonly [string, string | undefined])[] => rows.map((row) => [row.label, row.latest]);
+
+    test(`one per line, named without a version, at the release it is today`, () => {
+        expect(drawn(lineEntries(claude))).toEqual([
+            [`Claude Opus`, `Claude Opus 5.6`],
+            [`Claude Haiku`, `Claude Haiku 5.5`],
+        ]);
+        // Flash went on as Helium, so it is no line of its own.
+        expect(drawn(lineEntries(google))).toEqual([
+            [`Gemini Helium`, `Gemini Helium`],
+            [`Gemini Flash-Lite`, `Gemini 3.1 Flash-Lite`],
+        ]);
+    });
+
+    test(`none for a local model, a helper-only one, or a name with no version to follow`, () => {
+        expect(lineEntries([entry(`endpoint/ollama`, `qwen3-32`, `Qwen3 32`)])).toEqual([]);
+        expect(lineEntries([{ ...claude[0]!, helperOnly: `no-tool-calls` }])).toEqual([]);
+        expect(lineEntries([entry(`cursor`, `auto`, `Auto`)])).toEqual([]);
+    });
+
+    test(`lead their lane, with every exact version behind the fold`, () => {
+        const lines = lineEntries(claude);
+        const shown = (selected: string | undefined, expanded: boolean) =>
+            lineBlocks(familyGroups(claude), lines, selected, expanded).map((block) => [block.label, block.entries.map((row) => row.key)]);
+
+        expect(shown(undefined, false)).toEqual([[undefined, [`claude:claude-opus-5-6@latest`, `claude:claude-haiku-5-5@latest`]]]);
+        // An entry kept on one release is on the list, whichever release that is.
+        expect(shown(`claude-opus-5-6`, false)[0]?.[1]).toContain(`claude:claude-opus-5-6`);
+        expect(shown(undefined, true).slice(1)).toEqual([
+            [`Claude Opus`, [`claude:claude-opus-5-6`, `claude:claude-opus-5-5`]],
+            [`Claude Haiku`, [`claude:claude-haiku-5-5`]],
+        ]);
+    });
+
+    test(`leave a lane with no line as it is drawn anywhere`, () => {
+        const local = familyGroups([entry(`endpoint/ollama`, `qwen3-32`, `Qwen3 32`)]);
+        expect(lineBlocks(local, [], undefined, false)).toEqual(pickerBlocks(local, undefined, false));
+    });
+
+    test(`answer a search for the line and not for a version`, () => {
+        const rows = [...lineEntries(claude), ...claude];
+        const found = (query: string): string[] => filterEntries(rows, query, undefined, () => true).map((row) => row.key);
+        expect(found(`opus`)[0]).toBe(`claude:claude-opus-5-6@latest`);
+        expect(found(`opus 5.6`)).toEqual([`claude:claude-opus-5-6`]);
+    });
 });

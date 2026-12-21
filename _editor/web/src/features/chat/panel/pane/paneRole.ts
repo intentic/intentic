@@ -4,7 +4,7 @@ import { computed, type Ref, watch } from "vue";
 import { useAgents } from "../../../../models/fleet/useAgents";
 import { useRoles } from "../../../../models/sandbox/roles/useRoles";
 import { builtInOf, roleLabel } from "../../../../models/sandbox/roles/builtInRoles";
-import { roleSources } from "../../../../models/providers/roleModel";
+import { readLatestCatalogs, roleSources } from "../../../../models/providers/roleModel";
 import type { ChatRouting } from "../../routing/chatRoute";
 import type { Conversation } from "../../../../models/conversations/session/conversation";
 
@@ -27,6 +27,10 @@ export const usePaneRole = (host: PaneRoleHost) => {
     // Never blank: no pick is All accounts, a built-in is named, and a card that is gone shows its id.
     const roleName = computed(() => roleLabel(conversation().selection.actsAs.value, roles.value));
     const roleFace = computed(() => pickedRole.value ?? { id: conversation().selection.actsAs.value ?? FULL_ACCESS_ROLE, label: roleName.value });
+
+    // A card's model on the latest of its line is resolved as the card is put on, here or by the router (chatRoute.ts), so
+    // its provider's list is read before either.
+    watch(roles, (cards) => readLatestCatalogs(cards.flatMap((card) => card.models ?? [])), { immediate: true });
 
     // Picking no longer moves the chat between trees: a card says where it starts and what it may touch, and the
     // role's own model goes on with it, when it has one (the `wearModel` pick).

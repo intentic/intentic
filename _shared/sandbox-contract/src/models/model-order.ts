@@ -20,6 +20,35 @@ export const familyOf = (id: string): string => {
     return stem === "" ? id : stem;
 };
 
+// The words a routed channel ends an id on to fix one model's capacity or thinking level in its name. `max` and
+// `thinking` are left out: gpt-5.1-codex-max is a model of its own, and kimi-k2-thinking is one its vendor sells as such.
+const LEVEL_WORDS: ReadonlySet<string> = new Set(["tiered", "minimal", "low", "medium", "high", "xhigh"]);
+
+// The line an id is a release of, whatever level it is spelled at: gemini-4-neon-xhigh and gemini-4-neon are both
+// `gemini-neon`. What "the latest Opus" is the latest of.
+const lineStemOf = (id: string): string => {
+    const words = familyOf(id).split("-");
+    while (words.length > 1 && LEVEL_WORDS.has(words.at(-1) ?? "")) {
+        words.pop();
+    }
+    return words.join("-");
+};
+
+// A line its vendor went on under another name, which no rule can read off the ids. Google's own replacement table
+// (aistudio.google.com/docs/choosing-a-model, read 2026-12-21): Flash and Hydrogen became Helium, Argon became Carbon and
+// Pro became Neon. Flash-Lite kept its name. A new rename is one row.
+const RENAMED_LINES: Readonly<Record<string, string>> = {
+    "gemini-flash": "gemini-helium",
+    "gemini-hydrogen": "gemini-helium",
+    "gemini-argon": "gemini-carbon",
+    "gemini-pro": "gemini-neon",
+};
+
+// The release an unnumbered id of a renamed line stands at: Google numbered these up to 4 and ships Helium with no number
+// at all, which would otherwise read as the oldest model on its rung.
+const UNNUMBERED_RELEASE: readonly number[] = [4, 1];
+const NEW_NAMES: ReadonlySet<string> = new Set(Object.values(RENAMED_LINES));
+
 export interface ModelRelease {
     // Version components in id order; empty for an unversioned id, which then reads as the oldest of its tier.
     readonly version: readonly number[];
@@ -32,11 +61,12 @@ export const releaseOf = (id: string): ModelRelease => {
         .filter((segment) => VERSION_SEGMENT.test(segment))
         .map((segment) => segment.replace(/^[vk]/i, ""));
     const stamps = numeric.filter((segment) => DATE_SEGMENT.test(segment)).map(Number);
+    const version = numeric
+        .filter((segment) => !DATE_SEGMENT.test(segment))
+        .flatMap((segment) => segment.split(".").map(Number))
+        .filter((component) => Number.isFinite(component));
     return {
-        version: numeric
-            .filter((segment) => !DATE_SEGMENT.test(segment))
-            .flatMap((segment) => segment.split(".").map(Number))
-            .filter((component) => Number.isFinite(component)),
+        version: version.length === 0 && NEW_NAMES.has(lineStemOf(id)) ? UNNUMBERED_RELEASE : version,
         date: Math.max(0, ...stamps),
     };
 };
@@ -76,6 +106,9 @@ const TIER_RANK: Readonly<Record<string, number>> = {
     // Everyday: the workhorse a step below the frontier.
     sonnet: 1,
     flash: 1,
+    // Google's names for the line Flash became.
+    hydrogen: 1,
+    helium: 1,
     mini: 1,
     // Efficient: the cheap/fast end, the rung that costs less than the one above it.
     haiku: 2,
@@ -159,6 +192,38 @@ export const compareModelIds = (left: string, right: string): number => {
 // The order for a catalog its endpoint published as an unordered set (everything but Anthropic). Ties break on id, not
 // arrival order, since a registry can reorder a tied set between refreshes.
 export const compareUnrankedModelIds = (left: string, right: string): number => compareModelIds(left, right) || left.localeCompare(right);
+
+// The names a line has gone by from this one on, newest first: gemini-flash answers [gemini-helium, gemini-flash].
+const namesOnwards = (stem: string): readonly string[] => {
+    const names = [stem];
+    for (let next = RENAMED_LINES[stem]; next !== undefined && !names.includes(next); next = RENAMED_LINES[next]) {
+        names.unshift(next);
+    }
+    return names;
+};
+
+/**
+ * The newest model `models` lists in the line `id` is a release of (claude-opus-5-5 → claude-opus-5-6), followed across a
+ * vendor's renames; undefined when the list holds none of that line. `id` need not be listed, nor carry a version.
+ *
+ * A level spelled into an id is held to while the list has it: SWE-2 Flash Medium is on Devin's free plan and SWE-2 Flash
+ * High is not, so the newest Flash of a Medium one is the newest Medium, or one naming no level.
+ */
+export const latestInLine = (models: readonly string[], id: string): string | undefined => {
+    const spelling = familyOf(id);
+    for (const stem of namesOnwards(lineStemOf(id))) {
+        const line = models.filter((model) => lineStemOf(model) === stem);
+        const alike = line.filter((model) => familyOf(model) === spelling || familyOf(model) === stem);
+        const spelledAlike = (model: string): number => (familyOf(model) === spelling ? 0 : 1);
+        const [newest] = (alike.length > 0 ? alike : line).toSorted(
+            (left, right) => compareRelease(releaseOf(left), releaseOf(right)) || spelledAlike(left) - spelledAlike(right) || compareUnrankedModelIds(left, right),
+        );
+        if (newest !== undefined) {
+            return newest;
+        }
+    }
+    return undefined;
+};
 
 // True only for an id that spells out a level above the quiet end, so an unannotated id is never accused of it.
 // Exported so a settings row can label a pinned thinking variant.

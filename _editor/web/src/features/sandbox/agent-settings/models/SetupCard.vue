@@ -132,7 +132,13 @@ const nameOf = (pins: readonly ModelPin[]): ((pin: ModelPin) => string) => {
 const changeRow = (change: PinChange, modelName: (pin: ModelPin) => string): TipRow => {
     // How it runs, and on which account where it names one: the suggestion names none, so moving back is a change too.
     const how = (pin: ModelPin): string =>
-        [pinKnobSummary(pin) ?? t(`sandbox.agentModels.changes.defaults`), pinAccountLabel(pin)].filter((part) => part !== undefined).join(` · `);
+        [
+            ...(pin.latest === true ? [t(`chat.modelPicker.latest`)] : []),
+            pinKnobSummary(pin) ?? t(`sandbox.agentModels.changes.defaults`),
+            pinAccountLabel(pin),
+        ]
+            .filter((part) => part !== undefined)
+            .join(` · `);
     switch (change.kind) {
         case `first`:
             return { label: t(`sandbox.agentModels.changes.first`), value: `${modelName(change.before)} → ${modelName(change.after)}` };

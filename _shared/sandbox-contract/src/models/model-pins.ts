@@ -1,4 +1,6 @@
 import type { AgentProvider, ModelPin } from "../schemas/agent.js";
+import { EFFORT_TIER_VALUES } from "../schemas/endpoint-reasoning.js";
+import { latestInLine } from "./model-order.js";
 import type { FleetCapacity, ModelRef } from "./plan-pools.js";
 
 // The order to try models in for a job's setup (model-setups.ts), shared by daemon and browser so both agree what a job
@@ -13,8 +15,12 @@ export interface ModelSource {
     // Same connection predicate every surface gates on; a nonempty catalog does not imply ready to send.
     readonly ready: boolean;
     // The models it can run a turn on, newest-first order not assumed. readyChain never reads it (a pin is verbatim);
-    // a preset setup is worked out from it (model-setups.ts `presetPins`), so a helper-only model is left out.
+    // a preset setup is worked out from it (model-setups.ts `presetPins`) and an entry on the latest of its line is
+    // resolved against it (followLatest), so a helper-only model is left out, and so is an id folded into another.
     readonly models: readonly string[];
+    // The effort tiers each of those models publishes, by id; a model that publishes none, or a caller that read none, is
+    // absent.
+    readonly efforts?: Readonly<Record<string, readonly string[]>> | undefined;
     // Its connected accounts by id, where the caller has read them: an entry naming an account not among them is stepped
     // over (readyChain). Absent where nobody read them, which judges no entry's account; a caller walking a list that
     // names one reads them (the daemon's run-role-model.ts, the editor's roleModel.ts).
@@ -65,6 +71,38 @@ export const accountGone = (sources: readonly ModelSource[], choice: ModelChoice
     const source = sources.find((candidate) => candidate.provider === choice.provider);
     return source !== undefined && !accountConnected(source, choice);
 };
+
+// The effort `wanted` becomes on a model offering `offered`: itself, else the strongest tier below it, else the weakest
+// one there is. The editor clamps what it draws by the same rule (effortScale.ts `clampEffort`).
+export const nearestEffort = (wanted: string, offered: readonly string[]): string => {
+    const tiers: readonly string[] = EFFORT_TIER_VALUES;
+    const ranked = offered.toSorted((left, right) => tiers.indexOf(left) - tiers.indexOf(right));
+    return offered.includes(wanted) ? wanted : (ranked.findLast((tier) => tiers.indexOf(tier) <= tiers.indexOf(wanted)) ?? ranked[0] ?? wanted);
+};
+
+const onLatest = (pin: ModelPin, sources: readonly ModelSource[]): ModelPin => {
+    const source = pin.latest === true ? sources.find((candidate) => candidate.provider === pin.provider) : undefined;
+    const model = source === undefined ? undefined : latestInLine(source.models, pin.model);
+    if (model === undefined || model === pin.model) {
+        return pin;
+    }
+    const offered = source?.efforts?.[model];
+    return { ...pin, model, ...(pin.effort === undefined || offered === undefined ? {} : { effort: nearestEffort(pin.effort, offered) }) };
+};
+
+/**
+ * A list as it stands today, for a page that shows and edits it: each entry on the latest of its line (ModelPinSchema
+ * `latest`) names the newest model its provider lists there, and stays on the latest. One whose provider's list was not
+ * read, or no longer holds its line, keeps the model it was stored with.
+ */
+export const withLatest = (pins: readonly ModelPin[], sources: readonly ModelSource[]): readonly ModelPin[] => pins.map((pin) => onLatest(pin, sources));
+
+/** A list as a run takes it: withLatest's models, as plain entries, since a run is on one model. */
+export const followLatest = (pins: readonly ModelPin[], sources: readonly ModelSource[]): readonly ModelPin[] =>
+    withLatest(pins, sources).map(({ latest: _latest, ...pin }) => pin);
+
+/** Whether a list has an entry that must be resolved against its provider's models before it runs. */
+export const followsLatest = (pins: readonly ModelPin[]): boolean => pins.some((pin) => pin.latest === true);
 
 // Filters pinned entries to ready providers only, and an entry naming an account to one still connected; there is no
 // floor beneath a written list, so an account left unnamed is never reached. Returns whole pins, not bare pairs, since

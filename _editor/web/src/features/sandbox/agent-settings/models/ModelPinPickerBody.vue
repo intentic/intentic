@@ -86,15 +86,18 @@ const configure = (patch: Partial<ModelPin>): void => {
 
 /* A pick answers and closes, like the composer; the controls below write through and stay open as entry settings. */
 const pick = (entry: PickerEntry): void => {
+    // A line's row keeps the entry on the line; a release's own takes it off.
+    const latest = entry.latest === undefined ? undefined : true;
     const targetHarness = pin?.provider === entry.provider ? (pin.harness ?? `native`) : `native`;
     const next =
         pin?.provider === entry.provider && pin !== undefined
-            ? { ...pin, model: entry.value }
+            ? { ...pin, model: entry.value, latest }
             : {
                   ...defaultPinRunSettings(entry.provider, targetHarness),
                   ...carryPinKnobs(pin, entry.provider, targetHarness),
                   provider: entry.provider,
                   model: entry.value,
+                  latest,
               };
     emit(`pick`, honoredPinKnobs(pruned(next)));
     emit(`close`);
@@ -116,6 +119,7 @@ const selectCredential = (target: TurnPick, account: string | undefined): void =
                 ...carryPinKnobs(pin, target.provider, `native`),
                 provider: target.provider,
                 model: target.value,
+                latest: pin.latest,
                 account,
             }),
         ),
@@ -128,7 +132,16 @@ const unpickable = (entry: PickerEntry): boolean =>
 </script>
 
 <template>
-    <ModelPicker :provider="provider" :model="model" :unpickable="unpickable" :helper-jobs="helperJobs" @pick="pick" @close="emit(`close`)">
+    <ModelPicker
+        lines
+        :provider="provider"
+        :model="model"
+        :latest="shown?.latest === true"
+        :unpickable="unpickable"
+        :helper-jobs="helperJobs"
+        @pick="pick"
+        @close="emit(`close`)"
+    >
         <template #footer>
             <!-- The composer picker's own footer, so a reader can't tell whether this opened from a settings row or the composer. -->
             <PickerFooter v-if="footerVisible">

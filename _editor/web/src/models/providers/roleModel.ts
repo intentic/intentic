@@ -23,13 +23,29 @@ import { modelCapacity } from "./usage/usageStatus";
 // settings page resolve over the same providers. Its accounts once read, so an entry naming one that is gone is stepped
 // over here as the run steps over it (contract readyChain); unread, no entry's account is judged.
 export const roleSources = computed(() =>
-    [...NATIVE_PROVIDERS, ...endpointProviders.value.map((endpoint) => endpoint.id)].map((provider) => ({
-        provider,
-        ready: providerReady(provider),
-        models: (providerModels.value[provider] ?? []).filter((option) => option.helperOnly === undefined).map((option) => option.value),
-        accounts: accessKnown.value ? connectedAccountIds(provider) : undefined,
-    })),
+    [...NATIVE_PROVIDERS, ...endpointProviders.value.map((endpoint) => endpoint.id)].map((provider) => {
+        const offered = (providerModels.value[provider] ?? []).filter((option) => option.helperOnly === undefined && option.foldedInto === undefined);
+        return {
+            provider,
+            ready: providerReady(provider),
+            models: offered.map((option) => option.value),
+            efforts: Object.fromEntries(offered.flatMap((option) => (option.efforts === undefined ? [] : [[option.value, option.efforts] as const]))),
+            accounts: accessKnown.value ? connectedAccountIds(provider) : undefined,
+        };
+    }),
 );
+
+/**
+ * Reads the catalogs a list's entries on the latest of their line are resolved against (contract withLatest); a list of
+ * exact models reads nothing. Until one lands, its entries stand on the model they were stored with.
+ */
+export const readLatestCatalogs = (pins: readonly ModelPin[]): void => {
+    for (const pin of pins) {
+        if (pin.latest === true) {
+            demandCatalog(pin.provider);
+        }
+    }
+};
 
 // Reads every connected provider's catalog that nothing has read yet, for a preset to be worked out from; a catalog
 // already read or loading is left alone (demandCatalog).
@@ -73,6 +89,8 @@ export function useRoleModel(role: ModelRole): RoleModel {
         const ladder = roleLadder(settings.value, role, suggested.value);
         if (ladder.kind === `preset`) {
             readConnectedCatalogs();
+        } else {
+            readLatestCatalogs(ladder.pins);
         }
         return ladderPins(ladder, roleSources.value);
     });

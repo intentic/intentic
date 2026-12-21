@@ -17,6 +17,7 @@ jest.doMock(`../../../chat/models/ModelPicker.vue`, () => ({
             return () =>
                 h(`div`, [
                     h(`button`, { class: `pick-claude`, onClick: () => emit(`pick`, { provider: `claude`, value: `claude-opus-5` }) }, `Claude`),
+                    h(`button`, { class: `pick-latest`, onClick: () => emit(`pick`, { provider: `claude`, value: `claude-opus-5`, latest: `Claude Opus 5` }) }, `Opus`),
                     h(`button`, { class: `pick-codex`, onClick: () => emit(`pick`, { provider: `codex`, value: `gpt-5.6` }) }, `Codex`),
                     h(
                         `button`,
@@ -331,4 +332,22 @@ describe(`an entry's account`, () => {
         host.querySelector<HTMLButtonElement>(`.pick-codex`)!.click();
         expect(picked.at(-1)).toEqual(expect.not.objectContaining({ account: expect.anything() }));
     });
+});
+
+// A line's row puts the entry on the latest of its line, and a release's own row takes it off; how it runs stays.
+test("picking a line keeps the entry following it, and picking a release pins that release", async () => {
+    const host = mount({ pin: { provider: `claude`, model: `claude-haiku-4-5`, effort: `high`, account: `work` }, knobs: true });
+    await nextTick();
+    host.querySelector<HTMLButtonElement>(`.pick-latest`)!.click();
+    expect(picked).toEqual([{ provider: `claude`, model: `claude-opus-5`, latest: true, effort: `high`, account: `work` }]);
+    app?.unmount();
+    document.body.innerHTML = ``;
+
+    const following = mount({ pin: { provider: `claude`, model: `claude-opus-5`, latest: true, effort: `high` }, knobs: true });
+    await nextTick();
+    // A knob is the entry's, not the model's: changing one leaves it on its line.
+    chip(following, `Extended thinking`).click();
+    expect(written.at(-1)).toMatchObject({ model: `claude-opus-5`, latest: true });
+    following.querySelector<HTMLButtonElement>(`.pick-claude`)!.click();
+    expect(picked.at(-1)).toEqual({ provider: `claude`, model: `claude-opus-5`, effort: `high` });
 });

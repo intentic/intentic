@@ -5,6 +5,7 @@ import {
     FRONTIER_LINES,
     frontierLineOf,
     isFrontierModel,
+    latestInLine,
     namesThinking,
     releaseOf,
     sameRelease,
@@ -287,4 +288,48 @@ test("sameRelease finds the same id, else the same family and version under the 
     expect(sameRelease(["claude-opus-5-20260201", "claude-opus-4-5-20251101"], "claude-opus-5")).toBe("claude-opus-5-20260201");
     expect(sameRelease(["claude-opus-5-20260201"], "claude-opus-6")).toBeUndefined();
     expect(sameRelease(["claude-sonnet-5-5"], "claude-opus-5-5")).toBeUndefined();
+});
+
+// "The latest Opus": what a list entry that follows its line runs (model-pins.ts followLatest).
+describe("the latest of a model's line", () => {
+    const CLAUDE = ["claude-sonnet-5-6", "claude-opus-5-6", "claude-opus-5-5", "claude-fable-6", "claude-haiku-4-5-20251001", "claude-haiku-5-5"];
+
+    test.each([
+        ["claude-opus-4-6", "claude-opus-5-6"],
+        ["claude-opus-5-6", "claude-opus-5-6"],
+        ["claude-haiku-4-5-20251001", "claude-haiku-5-5"],
+        // A line named without a version, as a preset's table names it.
+        ["claude-sonnet", "claude-sonnet-5-6"],
+    ])("%s is followed to %s", (from, to) => {
+        expect(latestInLine(CLAUDE, from)).toBe(to);
+    });
+
+    test("never crosses to another line, and answers nothing where the list has none of it", () => {
+        expect(latestInLine(["gpt-6.3-astra", "gpt-6-luna"], "gpt-6.1-terra")).toBeUndefined();
+        expect(latestInLine(["gemini-3.5-flash-lite", "gemini-helium"], "gemini-3.1-flash-lite")).toBe("gemini-3.5-flash-lite");
+        expect(latestInLine([], "claude-opus-5-5")).toBeUndefined();
+    });
+
+    test("reads past a thinking level spelled into an id, and holds to it while the list has it", () => {
+        expect(latestInLine(["gemini-4-neon-xhigh", "gemini-5-neon"], "gemini-4-neon-xhigh")).toBe("gemini-5-neon");
+        // Medium is the one Devin gives away: a newer High is another offer.
+        expect(latestInLine(["swe-2-flash-medium", "swe-3-flash-high"], "swe-2-flash-medium")).toBe("swe-2-flash-medium");
+        expect(latestInLine(["swe-2-flash-medium", "swe-3-flash-high", "swe-3-flash-medium"], "swe-2-flash-medium")).toBe("swe-3-flash-medium");
+        expect(latestInLine(["swe-3-flash-high"], "swe-2-flash-medium")).toBe("swe-3-flash-high");
+    });
+
+    test("follows a line its vendor renamed, and stays on the old name until the new one is listed", () => {
+        expect(latestInLine(["gemini-3.8-flash", "gemini-helium", "gemini-4-hydrogen"], "gemini-3.8-flash")).toBe("gemini-helium");
+        expect(latestInLine(["gemini-3.8-flash", "gemini-helium"], "gemini-4-hydrogen-xhigh")).toBe("gemini-helium");
+        expect(latestInLine(["gemini-3-flash", "gemini-3.8-flash"], "gemini-3-flash")).toBe("gemini-3.8-flash");
+    });
+});
+
+test("a renamed line's unnumbered id is newer than the numbered ones it replaced, on the same rung", () => {
+    expect(["gemini-3.8-flash", "gemini-helium", "gemini-4-hydrogen", "gemini-3.1-pro"].toSorted(compareModelIds)).toEqual([
+        "gemini-3.1-pro",
+        "gemini-helium",
+        "gemini-4-hydrogen",
+        "gemini-3.8-flash",
+    ]);
 });

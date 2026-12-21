@@ -311,8 +311,9 @@ test("a preset is worked out from the connected accounts' catalogs, and says so"
     };
     const host = await mountPage();
 
-    expect(orderOn(card(host, `Low`))).toEqual([`CLAUDE · Haiku 4.5`, `CODEX · GPT 5.6 Luna`]);
-    expect(orderOn(card(host, `High`))).toEqual([`CLAUDE · Opus 5`]);
+    // Codex before Claude on the cheap rung, and each entry on the latest of its line.
+    expect(orderOn(card(host, `Low`))).toEqual([`CODEX · GPT LunaLatest: GPT 5.6 Luna`, `CLAUDE · HaikuLatest: Haiku 4.5`]);
+    expect(orderOn(card(host, `High`))).toEqual([`CLAUDE · OpusLatest: Opus 5`]);
     expect(card(host, `Low`).textContent).toContain(`Suggested`);
 });
 
@@ -381,10 +382,31 @@ test("adding to a suggested preset writes it whole, from then on its own list", 
 
     button(card(host, `Low`), `Add a model to Low`).click();
     await flush();
-    expect([opened?.header, opened?.current]).toEqual([`Add a fallback model`, { provider: `claude`, model: `claude-haiku-4-5` }]);
+    const suggested = { provider: `claude`, model: `claude-haiku-4-5`, latest: true };
+    expect([opened?.header, opened?.current]).toEqual([`Add a fallback model`, suggested]);
     answer?.pick(luna);
 
-    expect(patch).toHaveBeenCalledWith({ modelSetups: [{ id: `low`, pins: [{ provider: `claude`, model: `claude-haiku-4-5` }, luna] }] });
+    // The suggested entries stay on the latest of their line, so an edited preset still follows releases.
+    expect(patch).toHaveBeenCalledWith({ modelSetups: [{ id: `low`, pins: [suggested, luna] }] });
+});
+
+test("an entry on the latest of its line is named by the line, with the release it is at today beside it", async () => {
+    providerModels.value = {
+        claude: [
+            { value: `claude-opus-5-5`, label: `Claude Opus 5.5` },
+            { value: `claude-opus-5-6`, label: `Claude Opus 5.6` },
+        ],
+    };
+    // Written when 5.5 was the newest: the page draws what a run takes now, and one kept on a release stays there.
+    settings.value = {
+        ...settings.value,
+        modelSetups: [{ id: `high`, pins: [{ ...entry(`claude`, `claude-opus-5-5`), latest: true }, entry(`claude`, `claude-opus-5-5`)] }],
+    };
+    const host = await mountPage();
+
+    const [following, fixed] = orderOn(card(host, `High`));
+    expect(following).toBe(`CLAUDE · OpusLatest: Opus 5.6`);
+    expect(fixed).toBe(`CLAUDE · Opus 5.5`);
 });
 
 test("reordering a setup writes that setup's list and touches no job", async () => {
@@ -582,7 +604,7 @@ test("while a job is in flight, the list and a new setup are places to drop it",
     await dragTo(host, labelOf(RUN), () => host.querySelector(`[data-setup-drop="new"]`)!);
     // A copy of what it ran, so the move changes nothing until the new setup is edited.
     expect(patch).toHaveBeenLastCalledWith({
-        modelSetups: [{ id: `setup-1`, name: `Rung 1`, pins: [{ provider: `claude`, model: `claude-opus-5` }] }],
+        modelSetups: [{ id: `setup-1`, name: `Rung 1`, pins: [{ provider: `claude`, model: `claude-opus-5`, latest: true }] }],
         roleSetups: { ...withoutJudge, [RUN]: `setup-1` },
     });
 });

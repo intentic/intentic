@@ -12,6 +12,27 @@ const VERSION_PART = /^\d{1,2}$/;
 
 const titled = (token: string): string => (ACRONYMS.has(token.toLowerCase()) ? token.toUpperCase() : token.charAt(0).toUpperCase() + token.slice(1));
 
+// A version inside a published label: a word of its own ("5.6", "K3.1", "v4") or one hyphened onto a name ("SWE-2").
+const LABEL_VERSION = /^[a-z]?\d+(?:\.\d+)*$/i;
+
+/**
+ * A model's label with its version left out, for the line it is a release of: "Claude Opus 5.6" → "Claude Opus",
+ * "GPT-6.3-Astra" → "GPT Astra", "SWE-2 Flash Medium" → "SWE Flash Medium". A label that is all version is kept.
+ */
+export const lineLabelOf = (label: string): string => {
+    const line = label
+        .split(/\s+/)
+        .flatMap((word) => {
+            const parts = word.split("-");
+            const named = parts.filter((part) => !LABEL_VERSION.test(part));
+            // Rejoined only where nothing was taken out: "Flash-Lite" is one word, "GPT-6.3-Astra" was three.
+            return named.length === parts.length ? [word] : named;
+        })
+        .filter((word) => word !== "")
+        .join(" ");
+    return line === "" ? label : line;
+};
+
 /** Raw model id → display label: `claude-opus-5-5` → "Claude Opus 5.5", `gpt-5-codex` → "GPT 5 Codex". */
 export const humanizeModelId = (id: string): string => {
     const words: string[] = [];

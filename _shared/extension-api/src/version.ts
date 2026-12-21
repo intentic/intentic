@@ -348,4 +348,8 @@
 // on the rung its work ran on), or off the ladder (an off switch it kept in a setting of its own, carried). Additive: an
 // older host answers no `on`, so nothing starts unasked there. The recorded surface grows `wireExports` by the subpath
 // and re-records the CI wire digest.
-export const extensionApiVersion = "2.89.0";
+// 2.90.0 (2026-12-21) gives an entry of a model list optional `latest` (`ModelPinSchema` in
+// `@intentic/sandbox-contract/schemas/agent`): it runs the newest version of its model its provider lists, and `model` is
+// the one it was stored with. Additive: what a run or `api.models.rungs` hands an extension names the model itself, as
+// before, and an older host runs the stored one. Re-records the agent, automations, automation-revisions and roles digests.
+export const extensionApiVersion = "2.90.0";

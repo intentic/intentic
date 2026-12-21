@@ -1,8 +1,9 @@
-import { ACCESS_COST } from "@intentic/sandbox-contract/models/provider-specs";
+import { ACCESS_COST, NATIVE_PROVIDERS } from "@intentic/sandbox-contract/models/provider-specs";
 import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import type { HelperOnly, ModelBadge } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
 import { PROVIDERS, accessFor, isTrialProvider, providerLabel } from "@intentic/sandbox-contract/models/agent-catalog";
-import { compareModelIds, familyOf } from "@intentic/sandbox-contract/models/model-order";
+import { lineLabelOf } from "@intentic/sandbox-contract/models/model-label";
+import { compareModelIds, familyOf, latestInLine, releaseOf } from "@intentic/sandbox-contract/models/model-order";
 import { computed } from "vue";
 import {
     type ModelOption,
@@ -36,6 +37,9 @@ export interface PickerEntry extends TurnPick {
     // Set where the model may run one-shot helper jobs only. Listed and not pickable for a chat, so the reader sees why
     // a model they connected is not theirs to chat with; pickable for a helper job.
     readonly helperOnly?: HelperOnly;
+    // Set on a row standing for the newest release of its line ("Claude Opus") rather than for one model: the label of
+    // the model that is today, which is the row's own `value`. Only a list whose entries may follow a line draws these.
+    readonly latest?: string;
 }
 
 // The picker's own row for "let a model choose", in the list's grammar so it can be searched and arrowed to like any
@@ -77,6 +81,27 @@ export const pickerEntries = computed<readonly PickerEntry[]>(() => [
     ...acpProviders.value.map((agent) => pickerEntryFor(agent.id, { label: agent.label, value: `` })),
 ]);
 
+// Whether a provider's list is a vendor's own, where a newer id is a newer version of the same model: an endpoint's or an
+// agent's is whatever somebody installed (as newerVersionOf holds).
+const hasLines = (provider: AgentProvider): boolean => NATIVE_PROVIDERS.some((native) => native === provider) || keyedBeside(provider) !== undefined;
+
+/**
+ * One row per line of each vendor's models, standing for its newest release: what an entry that follows its line is
+ * picked by. A model no version tells apart (Cursor's Auto) has no line to follow and is left to its own row.
+ */
+export const lineEntries = (entries: readonly PickerEntry[]): readonly PickerEntry[] => {
+    const listed = new Map<AgentProvider, PickerEntry[]>();
+    for (const entry of entries.filter((candidate) => chatPickable(candidate) && hasLines(candidate.provider))) {
+        listed.set(entry.provider, [...(listed.get(entry.provider) ?? []), entry]);
+    }
+    return [...listed.values()].flatMap((own) => {
+        const ids = own.map((entry) => entry.value);
+        return own
+            .filter((entry) => releaseOf(entry.value).version.length > 0 && latestInLine(ids, entry.value) === entry.value)
+            .map(({ description: _description, ...entry }) => ({ ...entry, key: `${entry.key}@latest`, label: lineLabelOf(entry.label), latest: entry.label }));
+    });
+};
+
 // The newer version a row's family has superseded it with, if any: the picker tags the row and search sinks it.
 export const newerThanEntry = (entry: PickerEntry): ModelOption | undefined => {
     if (providerReady(entry.provider)) {
@@ -96,8 +121,12 @@ export const isOlderEntry = (entry: PickerEntry): boolean => newerThanEntry(entr
 // matches the way a model does.
 export { normalize };
 
+// The id a row is searched by. A row standing for a line answers to the line, not to the version it is at today: "opus 5.6"
+// asks for that release.
+const idWords = (entry: PickerEntry): string => (entry.latest === undefined ? entry.value : familyOf(entry.value));
+
 const haystackFor = (entry: PickerEntry): string =>
-    normalize(`${entry.label} ${entry.value} ${providerLabel(entry.provider)} ${(entry.badges ?? []).join(` `)}`);
+    normalize(`${entry.label} ${idWords(entry)} ${providerLabel(entry.provider)} ${(entry.badges ?? []).join(` `)}`);
 
 // How well a row answers the typed words, summed over them (matchLevel.ts): the name or id opening with a word, then
 // holding it whole, then a word starting with it, beat a word that only hides it ("high" in "HighSpeed" is a word
@@ -107,7 +136,7 @@ export const entryMatch = (entry: PickerEntry, query: string): number =>
         .split(/\s+/)
         .filter((token) => token.length > 0)
         .reduce(
-            (sum, token) => sum + bestMatch(token, [entry.label, entry.value], [providerLabel(entry.provider), ...(entry.badges ?? [])]),
+            (sum, token) => sum + bestMatch(token, [entry.label, idWords(entry)], [providerLabel(entry.provider), ...(entry.badges ?? [])]),
             0,
         );
 
@@ -245,6 +274,38 @@ export const pickerBlocks = (groups: readonly FamilyGroup[], selected: string | 
             ? undefined
             : groups.flatMap((group) => group.older).find((entry) => entry.value === selected);
     return [{ key: `latest`, entries: pinned === undefined ? latest : [...latest, pinned] }];
+};
+
+/**
+ * The same group where its entries may follow a line: collapsed, one row per line (lineEntries) and the exact model
+ * selected, if one is; expanded, every exact version under its family's header after them. A group with no line (local
+ * models, an agent) draws as it does anywhere.
+ */
+export const lineBlocks = (
+    groups: readonly FamilyGroup[],
+    lines: readonly PickerEntry[],
+    selected: string | undefined,
+    expanded: boolean,
+): readonly PickerBlock[] => {
+    const lineOf = new Map(lines.map((line) => [`${line.provider}:${line.value}`, line] as const));
+    const members = groups.map((group) => ({ group, entries: [group.latest, ...group.older] }));
+    // A family with no line leads with its newest itself; one whose line went on under another name leads with nothing.
+    const first = members.flatMap(({ group, entries }) => {
+        const line = entries.flatMap((entry) => lineOf.get(entry.key) ?? []);
+        return line.length > 0 ? line : releaseOf(group.latest.value).version.length === 0 ? [group.latest] : [];
+    });
+    if (!first.some((entry) => entry.latest !== undefined)) {
+        return pickerBlocks(groups, selected, expanded);
+    }
+    const led = new Set(first.map((entry) => entry.key));
+    const exact = members
+        .map(({ group, entries }) => ({ key: group.latest.key, label: group.label, entries: entries.filter((entry) => !led.has(entry.key)) }))
+        .filter((block) => block.entries.length > 0);
+    if (expanded) {
+        return [{ key: `latest`, entries: first }, ...exact];
+    }
+    const pinned = selected === undefined ? undefined : exact.flatMap((block) => block.entries).find((entry) => entry.value === selected);
+    return [{ key: `latest`, entries: pinned === undefined ? first : [...first, pinned] }];
 };
 
 // Sort key for a locked provider: free, then subscription, then key (ACCESS_COST order); ACP agents and model

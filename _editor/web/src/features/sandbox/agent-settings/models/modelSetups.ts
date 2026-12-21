@@ -12,7 +12,7 @@ import {
 } from "@intentic/sandbox-contract/models/model-setups";
 import { type ModelRole, PRESET_SETUPS, type PresetSetup } from "@intentic/sandbox-contract/models/model-roles";
 import type { ModelPin } from "@intentic/sandbox-contract/schemas/agent";
-import { modelPinKey, type ModelSource, pinnedAccount } from "@intentic/sandbox-contract/models/model-pins";
+import { modelPinKey, type ModelSource, pinnedAccount, withLatest } from "@intentic/sandbox-contract/models/model-pins";
 
 // The Models page as data: every setup in the order the page draws it, the jobs on each, and the writes each press makes.
 // Nothing here is held between visits; it is all read off the two settings (modelSetups, roleSetups) through the
@@ -30,6 +30,7 @@ export interface SetupView {
     readonly name: string | undefined;
     /** A preset still worked out from what is connected, rather than a list someone wrote. */
     readonly derived: boolean;
+    /** Each entry on the latest of its line naming the model that is today. */
     readonly pins: readonly ModelPin[];
     /** A preset's list as worked out from what is connected now, written or not; nothing on a setup of the owner's. */
     readonly suggested: readonly ModelPin[] | undefined;
@@ -59,7 +60,7 @@ export function setupsView(settings: SetupSettings, sources: readonly ModelSourc
             preset,
             name: stored?.name,
             derived: stored?.pins === undefined,
-            pins: stored?.pins ?? suggested,
+            pins: stored?.pins === undefined ? suggested : withLatest(stored.pins, sources),
             suggested,
             roles: rolesOn(preset),
         };
@@ -70,7 +71,7 @@ export function setupsView(settings: SetupSettings, sources: readonly ModelSourc
             return [];
         }
         seen.add(setup.id);
-        return [{ id: setup.id, preset: undefined, name: setup.name, derived: false, pins: setup.pins ?? [], suggested: undefined, roles: rolesOn(setup.id) }];
+        return [{ id: setup.id, preset: undefined, name: setup.name, derived: false, pins: withLatest(setup.pins ?? [], sources), suggested: undefined, roles: rolesOn(setup.id) }];
     });
     return { setups: [...presets, ...own], unassigned: ids.filter((role) => placed.get(role) === undefined) };
 }
@@ -123,9 +124,10 @@ export type PinChange =
     | { readonly kind: `order`; readonly pins: readonly ModelPin[] }
     | { readonly kind: `settings`; readonly before: ModelPin; readonly after: ModelPin };
 
-// The account an entry names is one of its settings here: the same model moved onto another account is a change to say.
+// The account an entry names is one of its settings here: the same model moved onto another account is a change to say. So
+// is following its line: the same model today, and another one after the next release.
 const sameKnobs = (a: ModelPin, b: ModelPin): boolean =>
-    a.effort === b.effort && a.thinking === b.thinking && a.fast === b.fast && a.harness === b.harness && pinnedAccount(a) === pinnedAccount(b);
+    (a.latest === true) === (b.latest === true) && a.effort === b.effort && a.thinking === b.thinking && a.fast === b.fast && a.harness === b.harness && pinnedAccount(a) === pinnedAccount(b);
 
 /**
  * Everything replacing `now` with `next` changes, most consequential first: which model a job runs on first, the

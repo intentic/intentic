@@ -54,7 +54,9 @@ const emit = defineEmits<{ promote: [number]; remove: [number]; edit: [number, H
                 >
                     <ProviderLogo v-if="entry.choice" :provider="entry.choice.provider" class="shrink-0 text-xs text-muted" />
                     <!-- Minimum width on the name: without it, a long `detail` (flex-1, zero basis) would squeeze the name away first. -->
-                    <span class="min-w-[6rem] flex-1 truncate" v-tooltip.top.overflow="entry.label">{{ entry.label }}</span>
+                    <span class="min-w-[6rem] flex-1 truncate" v-tooltip.top.overflow="entry.latest === undefined ? entry.label : `${entry.label} · ${entry.latest}`"
+                        >{{ entry.label }}<span v-if="entry.latest" class="ml-2 text-2xs text-subtle">{{ entry.latest }}</span></span
+                    >
                     <!-- Shows only fields actually set, so provider defaults add nothing to read; truncates with its own tooltip. -->
                     <span v-if="entry.detail" class="min-w-0 shrink truncate text-2xs text-subtle" v-tooltip.top.overflow="entry.detail">{{
                         entry.detail

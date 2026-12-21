@@ -1,7 +1,7 @@
 // The named faces a sandbox shows the outside world: which accounts each speaks for, where it works, what it is told and
 // what it runs on. What a conversation wearing one may reach is access, not the card (docs/architecture/access.md).
 import { z } from "zod";
-import { type ModelSource, readyChain } from "../models/model-pins.js";
+import { followLatest, type ModelSource, readyChain } from "../models/model-pins.js";
 import { type ModelPin, ModelPinSchema } from "./agent.js";
 import { entryId } from "./internal.js";
 import { SkillDraftSchema, SkillNameSchema, SYSTEM_PROMPT_MAX, SystemPromptModeSchema } from "./settings.js";
@@ -236,7 +236,7 @@ export type Role = z.infer<typeof RoleSchema>;
 // Ladder filtered to connected providers, deduplicated. Empty (absent, or every provider disconnected) means the card
 // has no opinion — the caller decides, not "run nothing".
 export const roleModels = (card: Pick<Role, "models">, sources: readonly ModelSource[]): readonly ModelPin[] =>
-    readyChain(sources, card.models ?? []);
+    readyChain(sources, followLatest(card.models ?? [], sources));
 // Which role a new chat belongs to is asked with what it runs on, in one reading: chat-route.ts.
 // The one stock role id; lives here because the daemon and the automations form are separate packages that must
 // agree on it exactly, or a Visitor chat pins to a card nobody creates.

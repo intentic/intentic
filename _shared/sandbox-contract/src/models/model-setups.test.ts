@@ -4,6 +4,7 @@ import { endpointProvider } from "./agent-catalog.js";
 import type { ModelRole } from "./model-roles.js";
 import {
     ladderIsEmpty,
+    ladderPins,
     MODEL_SETUPS_MAX,
     ModelSetupSchema,
     placedJobs,
@@ -30,31 +31,77 @@ const GEMINI: ModelSource = { provider: `gemini`, ready: true, models: [`gemini-
 
 const NOTHING_SET = { modelSetups: [], roleSetups: {} };
 
+// Five sign-ins as a well-connected sandbox has them, the ids those on the owner's own rungs on 2026-12-21 and a neighbour or
+// two each: what the suggested lists were drawn up on.
+const LIVE = {
+    claude: { provider: `claude`, ready: true, models: [`claude-sonnet-5-6`, `claude-opus-5-6`, `claude-fable-5-2`, `claude-haiku-5-5`, `claude-opus-5-5`] },
+    codex: { provider: `codex`, ready: true, models: [`gpt-6.3-astra`, `gpt-6.3-sol`, `gpt-6.1-terra`, `gpt-6-luna`] },
+    kimi: { provider: `kimi`, ready: true, models: [`kimi-k3.1-pro`, `kimi-k3`, `kimi-k2.6`] },
+    gemini: { provider: `gemini`, ready: true, models: [`gemini-4-neon-xhigh`, `gemini-helium`, `gemini-3.8-flash`, `gemini-3.1-flash-lite`] },
+    devin: { provider: `devin`, ready: true, models: [`swe-2-flash-medium`, `swe-1-6-slow`] },
+} as const satisfies Record<string, ModelSource>;
+const EVERYTHING = Object.values(LIVE);
+
+const suggested = (preset: `low` | `medium` | `high`, sources: readonly ModelSource[]): string[] => presetPins(preset, sources).map((pin) => pin.model);
+
 describe(`a preset worked out from what is connected`, () => {
-    test(`takes each connected provider's newest model on the preset's rung, in the order they come`, () => {
-        expect(presetPins(`high`, [CLAUDE, CODEX, GEMINI]).map((pin) => pin.model)).toEqual([`claude-opus-5`, `gpt-5.6-sol`, `gemini-3-pro`]);
-        expect(presetPins(`medium`, [CLAUDE, CODEX, GEMINI]).map((pin) => pin.model)).toEqual([`claude-sonnet-5`, `gpt-5.6-terra`, `gemini-3-flash`]);
-        expect(presetPins(`low`, [CLAUDE, CODEX, GEMINI]).map((pin) => pin.model)).toEqual([`claude-haiku-4-5-20251001`, `gpt-5.6-luna`, `gemini-3-flash-lite`]);
+    test(`spends free sign-ins first on the cheap rungs, and the strongest subscriptions first on High`, () => {
+        expect(suggested(`low`, EVERYTHING)).toEqual([`swe-1-6-slow`, `gemini-3.1-flash-lite`, `gpt-6-luna`, `claude-haiku-5-5`, `kimi-k3`]);
+        expect(suggested(`medium`, EVERYTHING)).toEqual([`gemini-helium`, `swe-2-flash-medium`, `gpt-6.1-terra`, `claude-sonnet-5-6`, `kimi-k3`]);
+        expect(suggested(`high`, EVERYTHING)).toEqual([`claude-opus-5-6`, `gpt-6.3-astra`, `kimi-k3.1-pro`, `gemini-4-neon-xhigh`]);
     });
 
-    test(`leaves out a provider that is not connected, a local endpoint, and anything past three`, () => {
+    test(`falls to a provider's newest model on the rung where its suggested line is not listed`, () => {
+        expect(suggested(`high`, [CLAUDE, CODEX, GEMINI])).toEqual([`claude-opus-5`, `gpt-5.6-sol`, `gemini-3-pro`]);
+        expect(suggested(`medium`, [CLAUDE, CODEX, GEMINI])).toEqual([`gemini-3-flash`, `gpt-5.6-terra`, `claude-sonnet-5`]);
+        expect(suggested(`low`, [CLAUDE, CODEX, GEMINI])).toEqual([`gemini-3-flash-lite`, `gpt-5.6-luna`, `claude-haiku-4-5-20251001`]);
+    });
+
+    test(`keeps every entry on the latest of its line, at an effort the model publishes`, () => {
+        const tiers = { ...LIVE.claude, efforts: { "claude-opus-5-6": [`low`, `medium`, `high`], "claude-sonnet-5-6": [`low`, `medium`] } };
+        expect(presetPins(`high`, [tiers])).toEqual([{ provider: `claude`, model: `claude-opus-5-6`, latest: true, effort: `medium` }]);
+        // Held to what it offers, and nothing said where it publishes no tiers.
+        expect(presetPins(`medium`, [tiers])).toEqual([{ provider: `claude`, model: `claude-sonnet-5-6`, latest: true, effort: `medium` }]);
+        expect(presetPins(`low`, [tiers])).toEqual([{ provider: `claude`, model: `claude-haiku-5-5`, latest: true }]);
+        // A run takes the model alone.
+        expect(ladderPins({ kind: `preset`, preset: `high` }, [tiers])).toEqual([{ provider: `claude`, model: `claude-opus-5-6`, effort: `medium` }]);
+    });
+
+    test(`leaves out a provider that is not connected, a local endpoint, and anything past five`, () => {
         const local: ModelSource = { provider: endpointProvider(`ollama`), ready: true, models: [`qwen-coder`] };
-        const extra: ModelSource = { provider: `grok`, ready: true, models: [`grok-5-heavy`] };
-        expect(presetPins(`high`, [{ ...CLAUDE, ready: false }, local, CODEX, GEMINI, extra]).map((pin) => pin.provider)).toEqual([`codex`, `gemini`, `grok`]);
-        expect(presetPins(`high`, [CLAUDE, CODEX, GEMINI, extra])).toHaveLength(3);
+        const grok: ModelSource = { provider: `grok`, ready: true, models: [`grok-5-heavy`] };
+        const zai: ModelSource = { provider: `zai`, ready: true, models: [`glm-5`] };
+        expect(presetPins(`high`, [{ ...CLAUDE, ready: false }, local, grok, CODEX, GEMINI]).map((pin) => pin.provider)).toEqual([`codex`, `gemini`, `grok`]);
+        expect(presetPins(`high`, [...EVERYTHING, grok, zai])).toHaveLength(5);
     });
 
     test(`takes a provider's own model over one it serves from another maker`, () => {
         const google: ModelSource = { provider: `gemini`, ready: true, models: [`claude-opus-4-6-thinking`, `gemini-3-pro`, `gemini-3-flash`] };
-        expect(presetPins(`high`, [google])).toEqual([{ provider: `gemini`, model: `gemini-3-pro` }]);
+        expect(suggested(`high`, [google])[0]).toBe(`gemini-3-pro`);
         // With none of its own on the rung, the borrowed one still serves.
-        expect(presetPins(`high`, [{ ...google, models: [`claude-opus-4-6-thinking`, `gemini-3-flash`, `gemini-3-flash-lite`] }])).toEqual([
-            { provider: `gemini`, model: `claude-opus-4-6-thinking` },
-        ]);
+        expect(suggested(`high`, [{ ...google, models: [`claude-opus-4-6-thinking`, `gemini-3-flash`, `gemini-3-flash-lite`] }])[0]).toBe(`claude-opus-4-6-thinking`);
+    });
+
+    test(`with free sign-ins alone, High steps down to the everyday models`, () => {
+        expect(suggested(`high`, [LIVE.gemini, LIVE.devin])).toEqual([`gemini-4-neon-xhigh`, `gemini-helium`, `swe-2-flash-medium`]);
+        // One subscription is enough for High to stay what it says.
+        expect(suggested(`high`, [LIVE.gemini, LIVE.devin, LIVE.claude])).toEqual([`claude-opus-5-6`, `gemini-4-neon-xhigh`]);
+    });
+
+    test(`never puts a slow model on High or Medium, nor on Low beside a quicker one`, () => {
+        expect(suggested(`high`, [LIVE.devin])).toEqual([`swe-2-flash-medium`]);
+        expect(suggested(`medium`, [LIVE.devin])).toEqual([`swe-2-flash-medium`]);
+        expect(suggested(`low`, [{ ...LIVE.devin, models: [`swe-1-6-slow`, `swe-1-6-fast-slow`, `swe-1-6-fast`] }, CLAUDE])).toEqual([`swe-1-6-fast`, `claude-haiku-4-5-20251001`]);
+    });
+
+    test(`takes the nearest rung when nothing connected has a model on its own`, () => {
+        const zai: ModelSource = { provider: `zai`, ready: true, models: [`glm-5`, `glm-4.6`] };
+        expect([suggested(`low`, [zai]), suggested(`medium`, [zai]), suggested(`high`, [zai])]).toEqual([[`glm-5`], [`glm-5`], [`glm-5`]]);
     });
 
     test(`is empty while nothing is connected`, () => {
         expect(presetPins(`low`, [])).toEqual([]);
+        expect(presetPins(`high`, [])).toEqual([]);
     });
 });
 
@@ -74,6 +121,13 @@ describe(`which setup a job runs on`, () => {
     test(`a written preset is run as written, and stops following what is connected`, () => {
         const settings = { modelSetups: [{ id: `low`, pins: [opus] }], roleSetups: { "commit-message": `low` } };
         expect(rolePins(settings, `commit-message`, [CLAUDE, CODEX])).toEqual([opus]);
+    });
+
+    test(`an entry on the latest of its line runs the newest one listed, and one that is not stays where it was put`, () => {
+        const settings = { modelSetups: [{ id: `high`, pins: [{ ...opus, latest: true }, opus] }], roleSetups: { "pipeline-fix": `high` } };
+        expect(rolePins(settings, `pipeline-fix`, [LIVE.claude])).toEqual([{ ...opus, model: `claude-opus-5-6` }, opus]);
+        // Its provider's list unread, it runs the model it was stored with.
+        expect(rolePins(settings, `pipeline-fix`, [])).toEqual([opus, opus]);
     });
 
     test(`a preset that was only renamed still follows what is connected`, () => {
@@ -168,17 +222,6 @@ test(`per-job lists become setups every job runs exactly as before on`, () => {
     }
     // A job that never had a list, or had an empty one, ran on nothing and is on none.
     expect([settings.roleSetups[`loop-iteration`], settings.roleSetups[`safety-judge`]]).toEqual([undefined, undefined]);
-});
-
-
-test("Low skips explicitly slow models and keeps the fast capable alternatives", () => {
-    expect(presetPins("low", [
-        { provider: "devin", ready: true, models: ["swe-1-6-slow", "swe-1-6-fast-slow", "swe-1-6-fast"] },
-        CLAUDE,
-    ])).toEqual([
-        { provider: "devin", model: "swe-1-6-fast" },
-        { provider: "claude", model: "claude-haiku-4-5-20251001" },
-    ]);
 });
 
 describe(`a list of models written elsewhere, moved onto a setup`, () => {
