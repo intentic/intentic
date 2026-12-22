@@ -85,6 +85,7 @@ const visible = (el: HTMLElement): string => {
     copy.querySelectorAll(`.sr-only`).forEach((node) => node.remove());
     return copy.textContent ?? ``;
 };
+const remeasureButtons = (el: HTMLElement): HTMLButtonElement[] => [...el.querySelectorAll<HTMLButtonElement>(`button[aria-label*="easure plan limits"]`)];
 const spoken = (el: HTMLElement): string[] => [...el.querySelectorAll(`.sr-only`)].map((node) => node.textContent ?? ``);
 
 // The name each bar is drawn under: the window length it measures, fitting two bars per account.
@@ -179,10 +180,10 @@ it(`names a provider that has fallen off the list, and when it comes back`, () =
     expect(visible(el)).toContain(`spent · back ${formatReset(NOW_SECONDS + 90_000)}`);
 });
 
-// Every provider spent is the corner's whole column (the board's Finished lane, 2026-11-29): it keeps its heading, so the
-// age is not left alone in an unnamed card; no sentence repeats what the lines say; and a credential that can't serve
-// rides the heading's mark, as it does beside bars, rather than taking a line of its own.
-it(`keeps a spent fleet's column to its heading and one dated line per provider`, () => {
+// Every provider spent is the corner's whole column (the board's Finished lane, 2026-11-29): the controls ride its first
+// line, so the age is never alone in a card; no sentence repeats what the lines say; and a credential that can't serve
+// rides the column's mark, as it does beside bars, rather than taking a line of its own.
+it(`keeps a spent fleet's column to one dated line per provider`, () => {
     const el = mount([
         {
             id: `a`,
@@ -196,19 +197,20 @@ it(`keeps a spent fleet's column to its heading and one dated line per provider`
         },
     ]);
 
-    expect(visible(el)).toContain(`Usage left`);
+    expect(visible(el)).not.toContain(`Usage left`);
+    expect(remeasureButtons(el)).toHaveLength(1);
     expect(visible(el)).not.toContain(`Nothing has room right now`);
     expect(visible(el)).toContain(`Claude Code`);
     expect(visible(el)).not.toContain(`can't serve`);
-    const mark = el.querySelector(`[data-capacity-aside]`);
+    const mark = el.querySelector(`[data-capacity-mark]`);
     expect(mark?.textContent).toContain(`1 can't serve · no seat`);
     // The spent provider is drawn, so the mark's card does not list it a second time.
     expect(mark?.textContent).not.toContain(`Claude Code · spent`);
 });
 
 // Lines with no bar (a provider that publishes no limits, one spent outright) cost the column a row each under the bars;
-// while bars stand there they ride one mark by the heading instead, said in full to a screen reader.
-it(`folds what has no bar into the heading's mark while bars are drawn`, () => {
+// while bars stand there they ride one mark by the age instead, said in full to a screen reader.
+it(`folds what has no bar into the column's mark while bars are drawn`, () => {
     const el = mount(
         [
             {
@@ -225,12 +227,35 @@ it(`folds what has no bar into the heading's mark while bars are drawn`, () => {
     );
 
     expect(barWidths(el)).toEqual([`60%`]);
-    const mark = el.querySelector(`[data-capacity-aside]`);
+    const mark = el.querySelector(`[data-capacity-mark]`);
     expect(mark).not.toBeNull();
     expect(drawn(el)).not.toContain(`no published limits`);
     expect(drawn(el)).not.toContain(`Claude Code`);
     expect(mark?.textContent).toContain(`Grok · no published limits`);
     expect(mark?.textContent).toMatch(/Unavailable.*Claude Code · spent/);
+});
+
+// The column has no heading row: its controls stand on the first provider's line and on no other, so the height goes to bars.
+it(`puts the age and its mark on the first provider's row alone, under no heading`, () => {
+    heldAccounts.value = [{ provider: `claude`, account: `a`, resumesAt: HELD_UNTIL }];
+    const el = mount([{ id: `a`, label: `first@example.com`, usage: weeklyUsage(60, undefined, Date.now() - 10 * 3_600_000) }], {
+        ...NO_ROUTED,
+        grok: [{ name: `grok-1`, label: `grok` }],
+        gemini: [{ name: `g-1`, label: `g`, usage: weeklyUsage(40) }],
+    });
+
+    expect(visible(el)).not.toContain(`Usage left`);
+    const [press, ...others] = remeasureButtons(el);
+    expect(others).toEqual([]);
+    const row = press?.closest(`[data-reveal]`);
+    expect(row).toBe(el.querySelector(`[data-reveal]`));
+    expect(row?.textContent).toMatch(/ago/);
+    // One mark for what has no bar and for what a re-read could not reach: two of one glyph on a row read as two faults.
+    const marks = el.querySelectorAll(`[data-capacity-mark]`);
+    expect(marks).toHaveLength(1);
+    expect(marks[0]?.querySelector(`.tabular-nums`)?.textContent).toBe(`1`);
+    expect(marks[0]?.textContent).toContain(`Grok · no published limits`);
+    expect(marks[0]?.textContent).toContain(`Can't re-read first@example.com yet`);
 });
 
 // An account past the red line but not yet exhausted keeps its row; steering is by tone (danger red) rather than
@@ -309,8 +334,6 @@ it(`draws both the session and the week, each named by its own window`, () => {
     // Each stands beside its window's length, short enough to need no legend; the week comes first.
     expect(lanes(el)).toEqual([`wk`, `5h`]);
     expect([...el.querySelectorAll(`[aria-hidden="true"] .tabular-nums`)].map((node) => node.textContent?.trim())).toEqual([`13%`, `88%`]);
-    // Every figure is what is left, said once above them rather than on each lane.
-    expect(el.textContent).toContain(`Usage left`);
 });
 
 it(`draws unknown-length windows without a weekly token beside nested family lanes`, () => {
@@ -593,12 +616,14 @@ it(`marks the account the chat beside it runs on, and tells the panel it is sayi
 
     const marked = [...el.querySelectorAll<HTMLElement>(`[data-mine]`)];
     expect(marked.map((row) => row.textContent?.includes(`b@example.com`) && row.textContent.includes(`This chat`))).toEqual([true]);
+    // Seen as the row's plate, never as words beside the name.
+    expect(visible(el)).not.toContain(`This chat`);
     expect(spoken(el).some((line) => line.startsWith(`This chat · b@example.com`))).toBe(true);
     expect(el.querySelector(`[data-carried]`)?.getAttribute(`data-carried`)).toBe(`claude:b`);
 });
 
-// A lone account's row has no title line to grow "This chat" on; the heading says it instead, so the pick never moves the lanes.
-it(`keeps an unnamed picked row's lanes put by saying This chat on its heading`, async () => {
+// A lone account's row has no title line, and the pick must not grow it one: that would move the lanes.
+it(`keeps an unnamed picked row's lanes put`, async () => {
     providerAccounts.value = {
         claude: [
             claude({
@@ -621,8 +646,8 @@ it(`keeps an unnamed picked row's lanes put by saying This chat on its heading`,
     const marked = el.querySelector<HTMLElement>(`[data-mine]`);
     expect(marked).not.toBeNull();
     expect(marked?.querySelector(`[data-select-title]`)).toBeNull();
-    expect(drawn(el)).not.toContain(`This chat`);
-    expect(visible(el)).toContain(`This chat`);
+    expect(visible(el)).not.toContain(`This chat`);
+    expect(spoken(el)).toContain(`This chat`);
 });
 
 // Under a Finished lane scrolling past its window (the board's corner, Agents.vue), the column gives the cards its height:
@@ -646,7 +671,7 @@ it(`folds to one row of figures while what it stands under needs the height, and
 
     // The roomiest account's figure, no bars, no account names; the press says the same in words.
     const glance = el.querySelector<HTMLElement>(`[data-capacity-glance]`);
-    expect(glance?.textContent).toContain(`Usage left`);
+    expect(glance?.textContent).not.toContain(`Usage left`);
     expect(glance?.textContent).toContain(`62%`);
     expect(barWidths(el)).toEqual([]);
     expect(el.textContent).not.toContain(`a@example.com`);
