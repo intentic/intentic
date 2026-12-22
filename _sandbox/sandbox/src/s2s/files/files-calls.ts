@@ -1,4 +1,4 @@
-import { open, readFile, stat } from "node:fs/promises";
+import { open } from "node:fs/promises";
 import { serialLock } from "@intentic/base/async";
 import { undefinedIfMissing } from "@intentic/base/errors";
 import { fenceIntersection, foldPath } from "@intentic/sandbox-contract/policy/fence-paths";
@@ -15,6 +15,7 @@ import {
 } from "@intentic/sandbox-contract/schemas/s2s";
 import type { Logger } from "pino";
 import { opt } from "../../opt.js";
+import { readRegularFile } from "../../store/plain-files/regular-file.js";
 import { writeWorkspaceFile } from "../../workspace/files/workspace-files.js";
 import { resolveWorkspacePath } from "../../workspace/files/workspace-files-paths.js";
 import type { TextSearch } from "../../workspace/text-search.js";
@@ -71,11 +72,8 @@ const onDisk = async (root: string, path: string, folders: readonly string[]): P
 };
 
 const currentOf = async (abs: string): Promise<Current> => {
-    const entry = await stat(abs).catch(undefinedIfMissing);
-    if (entry === undefined) {
-        return { kind: "absent" };
-    }
-    return entry.isFile() ? { kind: "file", bytes: await readFile(abs) } : { kind: "folder" };
+    const read = readRegularFile(abs, {}).then((found): Current => (found === undefined ? { kind: "folder" } : { kind: "file", bytes: found.bytes }));
+    return (await read.catch(undefinedIfMissing)) ?? { kind: "absent" };
 };
 
 // One part of a file: its bytes from `offset`, at most `length` of them, with the whole file's size and hash; undefined

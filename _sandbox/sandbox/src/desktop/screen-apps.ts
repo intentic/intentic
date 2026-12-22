@@ -1,10 +1,11 @@
-import { access, constants, mkdir, open, readdir, readFile, stat } from "node:fs/promises";
+import { access, constants, mkdtemp, open, readdir, stat } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, extname, isAbsolute, join, relative } from "node:path";
 import { type DesktopEntry, desktopFileId, type ReadEntry, readDesktopEntry, shownEntries, tryExecOf } from "@intentic/desktop-automation/desktop-entries";
 import { type ScreenApp, type ScreenApps, ScreenUrlSchema } from "@intentic/sandbox-contract/schemas/screen-apps";
 import { undefinedIfMissing } from "@intentic/base/errors";
 import { readTextIfExists } from "@intentic/base/fs";
+import { withRegularFile } from "../store/plain-files/regular-file.js";
 import { spawnAs } from "../workload/workload-class.js";
 import { drivableBrowser } from "./on-screen.js";
 
@@ -189,16 +190,12 @@ export const iconDataUrl = async (icon: string | null, dataDirs: readonly string
         if (type === undefined) {
             continue;
         }
-        const info = await stat(candidate).catch(undefinedIfMissing);
-        const size = info?.isFile() === true ? info.size : undefined;
-        if (size === undefined) {
+        // null for one too big to carry, undefined for none here.
+        const bytes = await withRegularFile(candidate, {}, async (handle, info) => (info.size > ICON_BYTES ? null : await handle.readFile())).catch(undefinedIfMissing);
+        if (bytes === undefined) {
             continue;
         }
-        if (size > ICON_BYTES) {
-            return null;
-        }
-        const bytes = await readFile(candidate).catch(undefinedIfMissing);
-        return bytes === undefined ? null : `data:${type};base64,${bytes.toString("base64")}`;
+        return bytes === null ? null : `data:${type};base64,${bytes.toString("base64")}`;
     }
     return null;
 };
@@ -258,6 +255,9 @@ export class ScreenAppRefusal extends Error {
 // that finds no display. All take milliseconds; an app that starts keeps running far past this.
 const EARLY_EXIT_MS = 1_200;
 
+// Where a started app's output goes under /tmp: a directory of this name, the app's id and a random ending.
+const SCREEN_APP_LOG_PREFIX = "intentic-screen-app-";
+
 // The last words the app said before it ended, for the refusal.
 const lastWords = (log: string): string =>
     log
@@ -291,12 +291,11 @@ export const launchScreenApp = async (place: ScreenAppsPlace, id: string, url?: 
     if (url !== undefined && !ScreenUrlSchema.safeParse(url).success) {
         throw new ScreenAppRefusal("notBrowser", "Only an http or https link opens in this sandbox's browser.");
     }
-    // Kept after the start, for whoever wants to know why an app went away later.
-    const logs = join(tmpdir(), "intentic-screen-apps");
-    await mkdir(logs, { recursive: true });
-    const logPath = join(logs, `${id}.log`);
+    // Kept after the start, for whoever wants to know why an app went away later (scratch-sweep.ts removes it in time). A
+    // new directory each start: under a fixed name in /tmp, a link left there would have this truncate what it points at.
+    const logPath = join(await mkdtemp(join(tmpdir(), `${SCREEN_APP_LOG_PREFIX}${id}-`)), "output.log");
     // The child gets its own copy of the descriptor as it is spawned, so the daemon's is closed straight after.
-    const log = await open(logPath, "w");
+    const log = await open(logPath, "wx", 0o600);
     const child = await (async () => {
         try {
             return spawnAs({ class: "panel" }, place.onScreen, url === undefined ? [...app.argv] : [...app.argv, url], { detached: true, stdio: ["ignore", log.fd, log.fd] });

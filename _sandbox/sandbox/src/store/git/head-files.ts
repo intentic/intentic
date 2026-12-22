@@ -1,6 +1,7 @@
-import { lstat, readFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { undefinedIfMissing } from "@intentic/base/errors";
+import { errnoCode, undefinedIfMissing } from "@intentic/base/errors";
+import { readRegularFile } from "../plain-files/regular-file.js";
 import { commonDirOf, gitDirOf } from "./git-dir.js";
 
 // HEAD'S SHA, AND A BRANCH'S, OFF THE FILES GIT KEEPS THEM IN, for the readers that ask it of every repo at every tool
@@ -74,13 +75,13 @@ export const headBranchFromFiles = async (checkout: string): Promise<{ readonly 
     if (gitDir === undefined) {
         return undefined;
     }
-    const path = join(gitDir, "HEAD");
-    // A HEAD kept as a symbolic link to its ref would read as the commit the ref holds: a detached one.
-    const at = await lstat(path).catch(undefinedIfMissing);
-    if (at?.isFile() !== true) {
+    // A HEAD kept as a symbolic link to its ref would read as the commit the ref holds: a detached one. The open itself
+    // refuses the link (ELOOP), so none put there meanwhile is followed.
+    const read = await readRegularFile(join(gitDir, "HEAD"), { follow: false }).catch((error: Error) => (errnoCode(error) === "ELOOP" ? undefined : undefinedIfMissing(error)));
+    if (read === undefined) {
         return undefined;
     }
-    const head = (await readFile(path, "utf8")).trim();
+    const head = read.bytes.toString("utf8").trim();
     if (OBJECT_NAME.test(head)) {
         return {};
     }

@@ -1,5 +1,5 @@
 import { constants } from "node:fs";
-import { copyFile, mkdir, open, stat } from "node:fs/promises";
+import { copyFile, mkdir, open } from "node:fs/promises";
 import { join } from "node:path";
 import { errnoCode, errorMessage } from "@intentic/base/errors";
 import { sizeLabel } from "@intentic/base/format";
@@ -80,9 +80,9 @@ const namedCopy = async (root: string, from: string, stem: string): Promise<stri
 
 // A PNG's width and height off its header, and its size on disk; just the size for anything else.
 const pictureSize = async (path: string): Promise<string> => {
-    const bytes = (await stat(path)).size;
     const file = await open(path, "r");
     try {
+        const bytes = (await file.stat()).size;
         const head = Buffer.alloc(24);
         const { bytesRead } = await file.read(head, 0, 24, 0);
         const png = bytesRead === 24 && head.toString("latin1", 12, 16) === "IHDR";

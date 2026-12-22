@@ -1,4 +1,5 @@
-import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { constants } from "node:fs";
+import { mkdir, open, writeFile } from "node:fs/promises";
 import type { IncomingMessage } from "node:http";
 import { basename, join } from "node:path";
 import { errorMessage } from "@intentic/base/errors";
@@ -61,23 +62,41 @@ const send = async (deps: RouteDeps, connection: AgentConnection, { text }: Cont
     return { body: `Sent to ${connection.creatorName() ?? "the owner"} in the ${connection.slotId} chat.` };
 };
 
+// The file at `path`: its bytes, or only its size when that is past `limit`; undefined when no regular file is there.
+// Measured and read through one descriptor, so what is uploaded is the file that was measured; opened without waiting,
+// so a pipe never holds the request.
+const readOutbound = async (path: string, limit: number): Promise<{ readonly size: number; readonly bytes?: Uint8Array<ArrayBuffer> } | undefined> => {
+    // allow(silent-catch): a file that cannot be opened is answered as none there.
+    const handle = await open(path, constants.O_RDONLY | constants.O_NONBLOCK).catch(() => undefined);
+    if (handle === undefined) {
+        return undefined;
+    }
+    try {
+        const info = await handle.stat();
+        if (!info.isFile()) {
+            return undefined;
+        }
+        return info.size > limit ? { size: info.size } : { size: info.size, bytes: new Uint8Array(await handle.readFile()) };
+    } finally {
+        await handle.close();
+    }
+};
+
 const sendFile = async (connection: AgentConnection, { path, caption }: ControlRequest): Promise<Answer> => {
     const to = connection.creator();
     if (path === undefined || to === undefined) {
         return { status: 400, body: "path required: `whatsapp-agent send-file <path> [caption…]`" };
     }
     const file = outboundOf(path);
-    const size = await stat(path).then(
-        (found) => (found.isFile() ? found.size : undefined),
-        () => undefined,
-    );
-    if (size === undefined) {
+    const limit = SIZE_LIMITS[file.kind];
+    const found = await readOutbound(path, limit);
+    if (found === undefined) {
         return { status: 404, body: `No file at ${path}.` };
     }
-    if (size > SIZE_LIMITS[file.kind]) {
-        return { status: 413, body: `${path} is ${Math.ceil(size / 1_024)} KB, over WhatsApp's ${Math.floor(SIZE_LIMITS[file.kind] / 1_024)} KB for a ${file.kind}: make it smaller, or send a link instead.` };
+    if (found.bytes === undefined) {
+        return { status: 413, body: `${path} is ${Math.ceil(found.size / 1_024)} KB, over WhatsApp's ${Math.floor(limit / 1_024)} KB for a ${file.kind}: make it smaller, or send a link instead.` };
     }
-    const mediaId = await connection.api.upload({ name: basename(path), mimeType: file.mimeType, bytes: new Uint8Array(await readFile(path)) });
+    const mediaId = await connection.api.upload({ name: basename(path), mimeType: file.mimeType, bytes: found.bytes });
     let extras: MediaExtras = {};
     if (caption !== undefined && takesCaption(file.kind)) {
         extras = { ...extras, caption: caption.slice(0, CAPTION_MAX) };

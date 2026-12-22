@@ -24,6 +24,9 @@ const TMP_SWEEPS: readonly { readonly prefix: string; readonly maxAgeMs: number 
     // A Devin sign-in's home (runtimes/devin/accounts/devin-login.ts), which holds the key once a code is redeemed: removed
     // as the sign-in ends, fifteen minutes at most, unless the daemon stopped first.
     { prefix: "intentic-devin-login-", maxAgeMs: 24 * 3_600_000 },
+    // What an app started on the owner's screen printed (desktop/screen-apps.ts), a directory per start. A week after its
+    // last line; an app still running keeps writing to the file it holds open.
+    { prefix: "intentic-screen-app-", maxAgeMs: 7 * 24 * 3_600_000 },
     // bin/devices' scratch: the tar a folder travels as (push, copy, a run's gathered artifacts) and exec's stage and
     // delta. Each removes its own as it exits; a refused push (before it did) and a killed exec left theirs (2026-11-24,
     // rog: 7.4 GB of push tars and an exec's 0.5 GB delta in one sandbox's /tmp). A day is past any still packing or sending.

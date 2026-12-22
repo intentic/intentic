@@ -106,8 +106,8 @@ test("the devices CLI's scratch in /tmp ages out after a day, and an agent's own
 });
 
 // Each is removed as its turn ends, so one is only here when the daemon died first (or, a jailed turn's sessions, always).
-test("what a turn's own directory leaves in /tmp ages out after a week, past any turn still using it", () => {
-    for (const entry of ["intentic-pi-a1B2c3", "intentic-cursor-skills-a1B2c3", "intentic-mask-a1B2c3", "intentic-jail-sessions-a1B2c3"]) {
+test("what a turn's own directory or a started screen app leaves in /tmp ages out after a week", () => {
+    for (const entry of ["intentic-pi-a1B2c3", "intentic-cursor-skills-a1B2c3", "intentic-mask-a1B2c3", "intentic-jail-sessions-a1B2c3", "intentic-screen-app-org.example.Calc-a1B2c3"]) {
         expect(tmpSweepAgeOf(entry)).toBe(7 * 24 * 60 * MINUTE);
     }
 });

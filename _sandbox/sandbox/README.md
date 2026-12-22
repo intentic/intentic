@@ -1379,7 +1379,7 @@ flowchart LR
   Chromium already running on that profile takes the url as a new tab, and the process started for it exits 0 at once,
   the clean hand-over above. Any other app is refused a url with a sentence (400).
   Both routes are maintainer-floored and reach no control token. The app's output goes to
-  `$TMPDIR/intentic-screen-apps/<id>.log`.
+  `$TMPDIR/intentic-screen-app-<id>-<random>/output.log`, a new directory each start, swept a week after its last line.
   (2026-12-07) **The agent can drive a browser it shows there.** `on-screen` starts a Chromium-family browser
   (`chromium`, `google-chrome`, `brave`, `microsoft-edge` and their channels, matched on the command's file name;
   `on-screen chromium` is Playwright's build when no `chromium` is installed) with a profile of its own at
