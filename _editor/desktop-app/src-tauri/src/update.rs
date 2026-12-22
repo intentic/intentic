@@ -11,6 +11,7 @@ use tauri_plugin_updater::{Update, UpdaterExt};
 use crate::commands::VERSION;
 
 mod pq;
+mod staging;
 
 /* This app is tray-resident by design — the × hides the workspace rather than ending the process (windows.rs) — and `main` cuts a release most days. */
 
@@ -259,16 +260,14 @@ fn installed_anew(app: &AppHandle) -> bool {
 }
 
 /// Where a verified download waits. The app's own cache directory: discardable by definition, per OS user like
-/// everything else this app keeps, and cleared of anything stale on the way in.
+/// everything else this app keeps.
 fn staging_dir(app: &AppHandle) -> Option<PathBuf> {
-    let dir = app.path().app_cache_dir().ok()?.join("updates");
-    std::fs::create_dir_all(&dir).ok()?;
-    Some(dir)
+    Some(app.path().app_cache_dir().ok()?.join("updates"))
 }
 
-/// Throw away everything staged. Called before a download so two versions can never both be on disk, and
-/// after an install attempt so a build that failed to apply cannot be retried on every launch forever — the
-/// same take-once rule the parked setup has (state.rs), and for the same reason.
+/// Throw away everything staged: this copy is on the newest release, or is one that installs none itself. An install
+/// takes its own file away before it starts, so a build that failed to apply cannot be retried on every launch forever,
+/// the same take-once rule the parked setup has (state.rs), and for the same reason.
 fn clear_staging(app: &AppHandle) {
     if let Some(dir) = staging_dir(app) {
         let _ = std::fs::remove_dir_all(&dir);
@@ -289,10 +288,8 @@ pub fn start(app: &AppHandle) {
     }
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        // Anything a previous session staged is unusable now: `install` is a method on the `Update` those
-        // bytes came with, that value lived in memory, and it died with the process that held it. Re-checking
-        // is what produces a fresh one — cheap, and the alternative is a cache directory that only grows.
-        clear_staging(&app);
+        // What a previous session staged is left for the check: `install` is a method on the `Update` those bytes came
+        // with, which died with that process, and the check is what produces a fresh one to verify them against.
         tokio::time::sleep(FIRST_CHECK_AFTER).await;
         // allow(product-polling): a wall-clock schedule: the release feed has no push, so it is asked every few hours (and at once when the workspace comes back on screen, `nudge`)
         loop {
@@ -360,6 +357,7 @@ async fn check_now(app: &AppHandle) {
         Ok(Some(update)) => update,
         Ok(None) => {
             *app.state::<UpdateState>().failures.lock().unwrap() = 0;
+            clear_staging(app);
             return set(app, Stage::Current);
         }
         Err(error) => {
@@ -377,6 +375,7 @@ async fn check_now(app: &AppHandle) {
 
     /* `latest.json` names an AppImage for `linux-x86_64`, so this copy has no artifact of its own to be moved onto. */
     if updatable() == Updatable::OtherPackaging {
+        clear_staging(app);
         return set(
             app,
             Stage::Manual {
@@ -389,6 +388,18 @@ async fn check_now(app: &AppHandle) {
             },
         );
     }
+    /* A DOWNLOAD THE LAST RUN FINISHED AND NEVER INSTALLED (2026-12-22): the app ended by the computer's shutdown, a crash,
+     * or a Quit with work under way. It used to be thrown away at every launch and the same hundred megabytes fetched
+     * again twenty seconds later. It passes the same two signatures as a download, or it is not used. */
+    let waiting = staging_dir(app).and_then(|dir| {
+        staging::kept(&dir, &version, |bytes| {
+            found.verify(bytes).map_err(|error| error.to_string())?;
+            pq_checked(&found, bytes)
+        })
+    });
+    if let Some(file) = waiting {
+        return offer(app, found, file);
+    }
     set(
         app,
         Stage::Downloading {
@@ -396,7 +407,6 @@ async fn check_now(app: &AppHandle) {
             percent: 0,
         },
     );
-    clear_staging(app);
 
     let progress = app.clone();
     let announced = AtomicU8::new(0);
@@ -439,20 +449,12 @@ async fn check_now(app: &AppHandle) {
     };
     // The plugin checked the minisign signature; the release's post-quantum one is checked here, before anything is
     // staged (update/pq.rs). A refusal is lasting, as a minisign one is: the same bytes will not verify next time.
-    match pq::check(
-        &found.raw_json,
-        found.download_url.as_str(),
-        &version,
-        &bytes,
-    ) {
-        Ok(pq::Checked::Verified) => {
-            eprintln!("intentic: update v{version}: post-quantum signature verified")
-        }
-        Ok(pq::Checked::NoKey | pq::Checked::Unsigned) => {}
-        Err(reason) => return record_failure(app, settled, Some(version), &reason, true),
+    if let Err(reason) = pq_checked(&found, &bytes) {
+        return record_failure(app, settled, Some(version), &reason, true);
     }
 
-    // A disk with no room or no cache directory is this machine's, and passes: the next check tries again.
+    // A disk with no room or no cache directory is this machine's, and passes: the next check tries again. The version
+    // staged before is given up only once this one is on disk, so a pass that fails leaves the offer it found.
     let Some(dir) = staging_dir(app) else {
         return record_failure(
             app,
@@ -462,15 +464,32 @@ async fn check_now(app: &AppHandle) {
             false,
         );
     };
-    let file = dir.join(format!("intentic-{version}"));
-    if let Err(error) = std::fs::write(&file, &bytes) {
-        return record_failure(app, settled, Some(version), &error.to_string(), false);
+    match staging::put(&dir, &version, &bytes) {
+        Ok(file) => offer(app, found, file),
+        Err(error) => record_failure(app, settled, Some(version), &error.to_string(), false),
     }
+}
+
+/// The release's post-quantum signature over `bytes`, the download of `update` (update/pq.rs).
+fn pq_checked(update: &Update, bytes: &[u8]) -> Result<(), String> {
+    let version = &update.version;
+    let checked = pq::check(
+        &update.raw_json,
+        update.download_url.as_str(),
+        version,
+        bytes,
+    )?;
+    if checked == pq::Checked::Verified {
+        eprintln!("intentic: update v{version}: post-quantum signature verified");
+    }
+    Ok(())
+}
+
+/// The verified download in `file` is ready to install.
+fn offer(app: &AppHandle, update: Update, file: PathBuf) {
+    let version = update.version.clone();
     *app.state::<UpdateState>().failures.lock().unwrap() = 0;
-    *app.state::<UpdateState>().ready.lock().unwrap() = Some(Staged {
-        update: found,
-        file,
-    });
+    *app.state::<UpdateState>().ready.lock().unwrap() = Some(Staged { update, file });
     set(app, Stage::Ready { version });
 }
 

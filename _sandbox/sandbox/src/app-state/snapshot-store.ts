@@ -6,15 +6,20 @@ import { mapPool } from "@intentic/base/async";
 import { errnoCode } from "@intentic/base/errors";
 import type { AppStateTrigger } from "@intentic/sandbox-contract/schemas/app-state";
 import type { AppStateRootSpec } from "./app-state-roots.js";
-import { readEntry, sameEntry, type TreeEntry, walkRoot } from "./app-state-tree.js";
+import { entryKey, readEntry, sameEntry, type TreeEntry, walkRoot } from "./app-state-tree.js";
 import { planRestore, type RestorePlan } from "./restore-plan.js";
 import { planSnapshot, type SnapshotStep, type StoredEntry } from "./snapshot-plan.js";
 
-/* THE STORE, on the history volume (`app-state/` there): `snapshots/<id>/tree/<root>/…` holds each snapshot's files and
- * `snapshots/<id>/manifest.json` what they are, written last, so a snapshot without one was never finished. A snapshot
- * is built under `incoming/<id>/` and renamed into place whole. The history volume, rather than beside each root, since
- * one store links across every snapshot whichever root a file came from, nothing the workspace syncs or exports sees
- * it, and the home roots it takes are on the container's own layer, which a recreate throws away. */
+/* THE STORE, on the history volume (`app-state/` there): `snapshots/<id>/manifest.json` says what each snapshot holds, and
+ * `objects/` the copies of its files, each named by every snapshot that holds the file as it was then. A copy is made in
+ * place before the manifest that names it, and a manifest is written under `incoming/<id>/` and renamed into place whole,
+ * so a snapshot that is listed has everything it names; copies no manifest names are what a crash left, and the first
+ * read clears them. A snapshot goes manifest first, then the copies no other one names. The history volume, rather than
+ * beside each root, since nothing the workspace syncs or exports sees it, and the home roots it takes are on the
+ * container's own layer, which a recreate throws away.
+ * Snapshots taken before 2026-12-22 (version 1) hold their files in a tree of their own, `snapshots/<id>/tree/<root>/…`,
+ * hard-linked from one to the next; they are read and restored as they are until retention lets them go, and the first
+ * snapshot after them links each file it still needs into `objects/`. */
 
 export interface SnapshotMeta {
     readonly id: string;
@@ -25,10 +30,10 @@ export interface SnapshotMeta {
 }
 
 export interface SnapshotManifest extends SnapshotMeta {
-    readonly version: 1;
+    readonly version: 1 | 2;
     readonly roots: readonly { readonly id: string; readonly path: string }[];
     readonly entries: readonly StoredEntry[];
-    // Bytes copied rather than linked.
+    // Bytes copied, the files another snapshot already held left out.
     readonly wrote: number;
     // `<root>/<path>` of files that changed on every try while they were copied.
     readonly unsettled: readonly string[];
@@ -40,7 +45,10 @@ const COPY_CONCURRENCY = 16;
 const COPY_TRIES = 3;
 
 const snapshotsDir = (store: string): string => join(store, "snapshots");
-const treeOf = (store: string, id: string, root: string): string => join(snapshotsDir(store), id, "tree", root);
+const objectsDir = (store: string): string => join(store, "objects");
+// Where the copy of a file that snapshot `id` holds is.
+const copyOf = (store: string, id: string, entry: StoredEntry): string =>
+    entry.object === undefined ? join(snapshotsDir(store), id, "tree", entry.root, entry.path) : join(objectsDir(store), entry.object);
 
 // Sortable by time, unique within the millisecond.
 export const snapshotId = (takenAt: number): string =>
@@ -96,51 +104,68 @@ interface Built {
     readonly unsettled: boolean;
 }
 
-// `previous` is the snapshot a `link` step links to.
-const buildFile = async (
-    store: string,
-    stage: string,
-    specs: ReadonlyMap<string, AppStateRootSpec>,
-    step: SnapshotStep,
-    previous: string | undefined,
-): Promise<Built | undefined> => {
-    const { entry } = step;
-    const to = join(stage, "tree", entry.root, entry.path);
-    if (step.action === "symlink") {
-        await symlink(entry.target ?? "", to);
-        await settleAttributes(to, entry);
-        return { stored: { ...entry, ino: 0 }, wrote: 0, unsettled: false };
+// What one capture builds its files with.
+interface Building {
+    readonly store: string;
+    readonly specs: ReadonlyMap<string, AppStateRootSpec>;
+    // The snapshot a `reuse` step's copy belongs to.
+    readonly previous: string | undefined;
+    // The copies on disk as the capture began: one a manifest names but somebody removed is made again.
+    readonly standing: ReadonlySet<string>;
+    // A name for a copy of this capture's own.
+    readonly newObject: () => string;
+}
+
+// The previous snapshot's copy, named again; undefined when it is not there to name.
+const reused = async ({ store, previous, standing, newObject }: Building, from: StoredEntry): Promise<StoredEntry | undefined> => {
+    if (from.object !== undefined) {
+        return standing.has(from.object) ? from : undefined;
     }
-    if (step.action === "link" && step.from !== undefined && previous !== undefined) {
-        const linked = await link(join(treeOf(store, previous, entry.root), entry.path), to).then(
-            () => true,
-            () => false,
-        );
-        if (linked) {
-            return { stored: step.from, wrote: 0, unsettled: false };
-        }
+    // From a version 1 snapshot's own tree, once: the copy outlives that tree under a name of its own.
+    if (previous === undefined) {
+        return undefined;
     }
-    const spec = specs.get(entry.root);
+    const object = newObject();
+    try {
+        await link(copyOf(store, previous, from), join(objectsDir(store), object));
+        return { ...from, object };
+        // allow(silent-catch): a copy that cannot be linked is read from the live file instead, which has not changed.
+    } catch {
+        return undefined;
+    }
+};
+
+const buildFile = async (building: Building, step: SnapshotStep): Promise<Built | undefined> => {
+    const { entry, from } = step;
+    if (step.action === "note") {
+        return { stored: from ?? { ...entry, ino: 0 }, wrote: 0, unsettled: false };
+    }
+    const again = step.action === "reuse" && from !== undefined ? await reused(building, from) : undefined;
+    if (again !== undefined) {
+        return { stored: again, wrote: 0, unsettled: false };
+    }
+    const object = building.newObject();
+    const to = join(objectsDir(building.store), object);
+    const spec = building.specs.get(entry.root);
     const copied = spec === undefined ? undefined : await copyIn(spec, entry, to);
     if (copied === undefined) {
         return undefined;
     }
-    await settleAttributes(to, copied.entry);
     const { ino } = await lstat(to);
     // A copy that never held still is recorded as changed, so the next snapshot copies the file again.
     const recorded = copied.settled ? copied.entry : { ...copied.entry, mtimeMs: -1 };
-    return { stored: { ...recorded, ino }, wrote: copied.entry.size, unsettled: !copied.settled };
+    return { stored: { ...recorded, ino, object }, wrote: copied.entry.size, unsettled: !copied.settled };
 };
 
 export interface Capture {
     // Undefined when nothing changed since `previous`.
     readonly manifest: SnapshotManifest | undefined;
     readonly walkedMs: number;
-    readonly linked: number;
+    readonly reused: number;
     readonly copied: number;
 }
 
-// Reads every root and writes a snapshot of it, linking what `previous` already holds unchanged.
+// Reads every root and writes a snapshot of it, naming what `previous` already holds unchanged.
 export const captureSnapshot = async (
     store: string,
     specs: readonly AppStateRootSpec[],
@@ -152,37 +177,28 @@ export const captureSnapshot = async (
     const walkedMs = performance.now() - started;
     const plan = planSnapshot(live, previous?.entries);
     if (!plan.changed && previous !== undefined) {
-        return { manifest: undefined, walkedMs, linked: 0, copied: 0 };
+        return { manifest: undefined, walkedMs, reused: 0, copied: 0 };
     }
     const stage = join(store, "incoming", meta.id);
     await mkdir(stage, { recursive: true, mode: 0o700 });
-    await Promise.all(specs.map((spec) => mkdir(join(stage, "tree", spec.id), { recursive: true })));
-    const folders = plan.steps.filter((step) => step.action === "mkdir");
-    for (const { entry } of folders) {
-        await mkdir(join(stage, "tree", entry.root, entry.path));
-    }
-    const byRoot = new Map(specs.map((spec) => [spec.id, spec]));
-    const built = new Map<string, Built | undefined>();
-    await mapPool(
-        plan.steps.filter((step) => step.action !== "mkdir"),
-        COPY_CONCURRENCY,
-        async (step) => {
-            built.set(`${step.entry.root}/${step.entry.path}`, await buildFile(store, stage, byRoot, step, previous?.id));
-        },
-    );
-    // Folders last, so one the app keeps read-only still took its files.
-    for (const { entry } of folders.toReversed()) {
-        await settleAttributes(join(stage, "tree", entry.root, entry.path), entry);
-    }
+    await mkdir(objectsDir(store), { recursive: true, mode: 0o700 });
+    let made = 0;
+    const building: Building = {
+        store,
+        specs: new Map(specs.map((spec) => [spec.id, spec])),
+        previous: previous?.id,
+        standing: new Set(await readdir(objectsDir(store))),
+        newObject: () => `${meta.id}-${(made++).toString(36)}`,
+    };
+    const built = new Map<SnapshotStep, Built | undefined>();
+    await mapPool(plan.steps, COPY_CONCURRENCY, async (step) => {
+        built.set(step, await buildFile(building, step));
+    });
     const entries: StoredEntry[] = [];
     let wrote = 0;
     const unsettled: string[] = [];
     for (const step of plan.steps) {
-        if (step.action === "mkdir") {
-            entries.push({ ...step.entry, ino: 0 });
-            continue;
-        }
-        const one = built.get(`${step.entry.root}/${step.entry.path}`);
+        const one = built.get(step);
         if (one === undefined) {
             continue;
         }
@@ -193,7 +209,7 @@ export const captureSnapshot = async (
         }
     }
     const manifest: SnapshotManifest = {
-        version: 1,
+        version: 2,
         ...meta,
         roots: specs.map((spec) => ({ id: spec.id, path: spec.path })),
         entries,
@@ -203,7 +219,28 @@ export const captureSnapshot = async (
     await writeFile(join(stage, "manifest.json"), JSON.stringify(manifest));
     await mkdir(snapshotsDir(store), { recursive: true, mode: 0o700 });
     await rename(stage, join(snapshotsDir(store), meta.id));
-    return { manifest, walkedMs, linked: plan.linked, copied: plan.copied };
+    return { manifest, walkedMs, reused: plan.reused, copied: plan.copied };
+};
+
+// An entry the snapshot read before it holds too, as the one object: thirty snapshots of the same few thousand files
+// were held as thirty lists of their own, 27 MB of the daemon's heap (2026-12-22).
+const sharing = (manifests: readonly SnapshotManifest[]): SnapshotManifest[] => {
+    let before = new Map<string, StoredEntry>();
+    return manifests.map((manifest) => {
+        const held = new Map<string, StoredEntry>();
+        const entries = manifest.entries.map((entry) => {
+            const key = entryKey(entry);
+            const was = before.get(key);
+            const one =
+                was !== undefined && was.ino === entry.ino && was.object === entry.object && was.mtimeMs === entry.mtimeMs && sameEntry(was, entry)
+                    ? was
+                    : entry;
+            held.set(key, one);
+            return one;
+        });
+        before = held;
+        return { ...manifest, entries };
+    });
 };
 
 // Every finished snapshot's manifest, newest first; a folder without one is a capture that never finished.
@@ -220,17 +257,64 @@ export const readManifests = async (store: string): Promise<SnapshotManifest[]> 
             }
         }),
     );
-    return read.filter((manifest): manifest is SnapshotManifest => manifest?.version === 1).toSorted((a, b) => b.takenAt - a.takenAt || (a.id < b.id ? 1 : -1));
+    const finished = read.filter((manifest): manifest is SnapshotManifest => manifest?.version === 1 || manifest?.version === 2);
+    return sharing(finished.toSorted((a, b) => b.takenAt - a.takenAt || (a.id < b.id ? 1 : -1)));
 };
 
-export const removeSnapshot = (store: string, id: string): Promise<void> => rm(join(snapshotsDir(store), id), { recursive: true, force: true });
+const objectsIn = (manifests: readonly SnapshotManifest[]): Set<string> => {
+    const objects = new Set<string>();
+    for (const { entries } of manifests) {
+        for (const { object } of entries) {
+            if (object !== undefined) {
+                objects.add(object);
+            }
+        }
+    }
+    return objects;
+};
+
+const removeObjects = (store: string, objects: Iterable<string>): Promise<void> =>
+    mapPool([...objects], COPY_CONCURRENCY, (object) => rm(join(objectsDir(store), object), { force: true }));
+
+// Deletes the snapshots `drop` and the copies none of `keep` names.
+export const removeSnapshots = async (store: string, drop: readonly SnapshotManifest[], keep: readonly SnapshotManifest[]): Promise<void> => {
+    if (drop.length === 0) {
+        return;
+    }
+    const unused = objectsIn(drop);
+    for (const manifest of keep) {
+        for (const { object } of manifest.entries) {
+            if (object !== undefined) {
+                unused.delete(object);
+            }
+        }
+    }
+    for (const { id } of drop) {
+        await rm(join(snapshotsDir(store), id), { recursive: true, force: true });
+    }
+    await removeObjects(store, unused);
+};
+
+// Clears the copies no snapshot names: a capture or a removal a crash cut short. Only when every snapshot on disk was
+// read, since one that could not be may still name copies nothing else does.
+export const clearOrphans = async (store: string, manifests: readonly SnapshotManifest[]): Promise<void> => {
+    const [ids, objects] = await Promise.all([snapshotsDir(store), objectsDir(store)].map((dir) => readdir(dir).catch((): string[] => [])));
+    if (ids === undefined || objects === undefined || ids.length !== manifests.length) {
+        return;
+    }
+    const named = objectsIn(manifests);
+    await removeObjects(
+        store,
+        objects.filter((object) => !named.has(object)),
+    );
+};
 
 // What a crash left half-built.
 export const clearIncoming = (store: string): Promise<void> => rm(join(store, "incoming"), { recursive: true, force: true });
 
 export interface RootRestore {
     readonly spec: AppStateRootSpec;
-    readonly plan: RestorePlan;
+    readonly plan: RestorePlan<StoredEntry>;
 }
 
 // What restoring `manifest` would change in each root it holds of `specs`.
@@ -253,7 +337,7 @@ const putFileBack = async (from: string, to: string, entry: TreeEntry): Promise<
     await rename(temporary, to);
 };
 
-const putBack = async (store: string, id: string, spec: AppStateRootSpec, entry: TreeEntry): Promise<void> => {
+const putBack = async (store: string, id: string, spec: AppStateRootSpec, entry: StoredEntry): Promise<void> => {
     const to = join(spec.path, entry.path);
     if (entry.kind === "dir") {
         // Recursive, so a folder already standing (one only `settle` changes) is no error.
@@ -264,7 +348,7 @@ const putBack = async (store: string, id: string, spec: AppStateRootSpec, entry:
         await symlink(entry.target ?? "", to);
         await settleAttributes(to, entry);
     } else {
-        await putFileBack(join(treeOf(store, id, spec.id), entry.path), to, entry);
+        await putFileBack(copyOf(store, id, entry), to, entry);
     }
 };
 

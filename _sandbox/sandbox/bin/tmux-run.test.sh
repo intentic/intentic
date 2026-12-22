@@ -32,10 +32,13 @@ mkdir -p "$INTENTIC_TERMINAL_LOGS_DIR"
 DS=agent-selfdoor
 DOORPID=""
 QUEUEHOLDER=""
+# A tmux server of its own. On the sandbox's shared one two runs of this script ended each other's sessions, and the
+# daemon's reaper ended them too: the owner-stamp case names a conversation that does not exist, which is what it reaps.
+export TMUX_TMPDIR="$(mktemp -d)"
+unset TMUX
 cleanup() {
-    tmux kill-session -t "$S" 2>/dev/null
-    tmux kill-session -t "$R" 2>/dev/null
-    tmux kill-session -t "$DS" 2>/dev/null
+    tmux kill-server 2>/dev/null
+    rm -rf "$TMUX_TMPDIR"
     [ -n "$DOORPID" ] && kill "$DOORPID" 2>/dev/null
     [ -n "$QUEUEHOLDER" ] && kill "$QUEUEHOLDER" 2>/dev/null
     rm -rf "$LOGS" ${F:+"$F"}
@@ -131,6 +134,22 @@ C="$(mktemp -d "${TMPDIR:-/tmp}/intentic-run-XXXXXXXX")"
 printf 'sleep 2; echo late; exit 4\n' > "$C/line"; printf '5\n' > "$C/soft"
 out="$(INTENTIC_RUN_FILTER=0 INTENTIC_RUN_SOFT_TIMEOUT_S=1 bash "$W" -f "$C/line" "$S")"; rc=$?
 [ "$out" = late ] && [ "$rc" = 4 ] || { echo "FAIL: soft file did not extend the wait, got out='$out' rc=$rc (want late/4)"; exit 1; }
+
+# While the command runs the wrapper asks /proc, four times a second, and tmux itself only now and then: a client per look
+# was the wrapper's whole cost for as long as a command ran. The stub counts, and hands every call to the real tmux.
+N="$(mktemp -d)"
+printf '#!/usr/bin/env bash\n[ "$1" = display ] && echo asked >> %q\nexec %q "$@"\n' "$N/asked" "$(command -v tmux)" > "$N/tmux"
+chmod +x "$N/tmux"; : > "$N/asked"
+out="$(PATH="$N:$PATH" bash "$W" "$S" 'sleep 3; echo slept; exit 6' run)"; rc=$?
+asked="$(wc -l < "$N/asked")"
+rm -rf "$N"
+[ "$out" = slept ] && [ "$rc" = 6 ] || { echo "FAIL: a 3 s command got out='$out' rc=$rc (want slept/6)"; exit 1; }
+[ "$asked" -le 3 ] || { echo "FAIL: asked tmux about a running pane $asked times in 3 s (want at most 3)"; exit 1; }
+# A pane somebody closes still ends the wait at once, with a failure.
+( sleep 1; tmux kill-window -t "=$S:closed" 2>/dev/null ) &
+started=$SECONDS
+bash "$W" "$S" 'sleep 30' closed >/dev/null; rc=$?
+[ "$rc" = 1 ] && [ $((SECONDS - started)) -le 8 ] || { echo "FAIL: a closed pane ended with rc=$rc after $((SECONDS - started)) s (want 1, at once)"; exit 1; }
 
 # Queue waiting pauses the foreground window. Real locks and the real queue-run exercise the record handover.
 # The shared tmux server can predate this worktree's mount. /tmp carries the script under test into its pane.
@@ -314,4 +333,4 @@ out="$(PATH="$F/stub:$PATH" INTENTIC_PANES_SOCKET="$F/no-door.sock" bash "$W" "$
 [ "$rc" = 5 ] && [ "$out" = "plain" ] || { echo "FAIL: a missing door did not degrade to a plain run (exit $rc, '$out')"; exit 1; }
 grep -q 'pane door would not open' "$err" || { echo "FAIL: a missing door was not named: '$(cat "$err")'"; exit 1; }
 
-echo "PASS: tmux-run returns full output + real exit code, -e env, -f command files, pkill-proof, pipeline statuses, output cap, soft timeout + filter, honest fallback, door mode"
+echo "PASS: tmux-run returns full output + real exit code, -e env, -f command files, pkill-proof, pipeline statuses, output cap, soft timeout + filter, honest fallback, door mode, few tmux calls while running"

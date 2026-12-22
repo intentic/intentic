@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { lstat, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { undefinedIfMissing } from "@intentic/base/errors";
 import { commonDirOf, gitDirOf } from "./git-dir.js";
@@ -16,15 +16,16 @@ const OBJECT_NAME = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 // Refs a linked worktree keeps for itself rather than in the common dir; everything else is shared.
 const PER_WORKTREE = /^refs\/(?:bisect|worktree|rewritten)\//;
 
+// One search over the text rather than a string per line: a repository every conversation branches from packs thousands of
+// refs (344 KB here, 2026-12-22).
 const packedRef = async (commonDir: string, name: string): Promise<string | undefined> => {
     const packed = await readFile(join(commonDir, "packed-refs"), "utf8").catch(undefinedIfMissing);
-    for (const line of packed?.split("\n") ?? []) {
-        const [sha, ref] = line.split(" ");
-        if (ref === name && sha !== undefined && OBJECT_NAME.test(sha)) {
-            return sha;
-        }
+    const at = packed?.indexOf(` ${name}\n`) ?? -1;
+    if (packed === undefined || at === -1) {
+        return undefined;
     }
-    return undefined;
+    const sha = packed.slice(packed.lastIndexOf("\n", at - 1) + 1, at);
+    return OBJECT_NAME.test(sha) ? sha : undefined;
 };
 
 // A ref's sha in `store`: its loose file, else its packed-refs line; undefined where neither names an object outright.
@@ -35,6 +36,9 @@ const refIn = async (store: string, name: string): Promise<string | undefined> =
     }
     return packedRef(store, name);
 };
+
+/** A ref's sha off the files of the git dir `store`, a bare one's too; undefined where git must say. */
+export const storeRefFromFiles = refIn;
 
 /** HEAD's sha read off the checkout's files, or undefined where git must say (see above). */
 export const headShaFromFiles = async (checkout: string): Promise<string | undefined> => {
@@ -61,4 +65,26 @@ export const headShaFromFiles = async (checkout: string): Promise<string | undef
 export const refShaFromFiles = async (checkout: string, name: string): Promise<string | undefined> => {
     const gitDir = await gitDirOf(checkout);
     return gitDir === undefined || PER_WORKTREE.test(name) ? undefined : refIn(await commonDirOf(gitDir), name);
+};
+
+/** The branch HEAD names, off the checkout's files: none (`{}`) for a detached HEAD, the unborn branch for a repository
+ *  with no commit, as `git branch --show-current` has both; undefined where git must say. */
+export const headBranchFromFiles = async (checkout: string): Promise<{ readonly branch?: string } | undefined> => {
+    const gitDir = await gitDirOf(checkout);
+    if (gitDir === undefined) {
+        return undefined;
+    }
+    const path = join(gitDir, "HEAD");
+    // A HEAD kept as a symbolic link to its ref would read as the commit the ref holds: a detached one.
+    const at = await lstat(path).catch(undefinedIfMissing);
+    if (at?.isFile() !== true) {
+        return undefined;
+    }
+    const head = (await readFile(path, "utf8")).trim();
+    if (OBJECT_NAME.test(head)) {
+        return {};
+    }
+    const branch = /^ref:\s*refs\/heads\/(\S+)$/.exec(head)?.[1];
+    // What a reftable repository writes there for a git that does not know the format: its HEAD is in the table.
+    return branch === undefined || branch === ".invalid" ? undefined : { branch };
 };

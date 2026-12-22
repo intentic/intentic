@@ -5,6 +5,7 @@ import { isContextOverflowText, isRateLimited } from "../../engines/failure-sent
 import { workspacePath } from "../../sessions/vocabulary/tool-calls.js";
 import { opt } from "../../opt.js";
 import { limitFrame } from "../../agent/run/frames/limits/limit-cause.js";
+import { type RunningOutputs, runningOutputs } from "../decorators/running-output.js";
 import { type MuseEvent, type MuseItem, type MuseToolArgs, type MuseTurnError, shellResultOf, toolArgsOf } from "./muse-wire.js";
 
 // One Muse turn's notifications as the daemon's frames: prose and reasoning as they stream, each tool call as a card
@@ -13,10 +14,6 @@ import { type MuseEvent, type MuseItem, type MuseToolArgs, type MuseTurnError, s
 // are the loop's (muse-agent.ts), since answering them is a round trip.
 
 type ErrorFrame = Extract<AgentEvent, { kind: "error" }>;
-
-// How often a running command's output goes out, in ms: each frame carries the whole output so far, so one per delta
-// would send a long log once per line.
-const OUTPUT_EVERY_MS = 250;
 
 // How much of one side of an edit a card carries.
 const DIFF_CHARS = 32_000;
@@ -28,8 +25,8 @@ export interface MuseStreamState {
     readonly parts: Map<string, string>;
     // Tool cards already opened, by item id.
     readonly opened: Set<string>;
-    // Each running command's output so far, and when it last went out.
-    readonly output: Map<string, { text: string; at: number }>;
+    // Each running command's output so far, and when it next goes out.
+    readonly output: RunningOutputs;
     // What the turn's model calls spent, summed from each completion's own report.
     readonly spent: { input: number; output: number; cacheRead: number; cacheWrite: number; calls: number };
     // A planning phase holds its prose one message deep: the last one held is the plan.
@@ -45,7 +42,7 @@ export const museStreamState = (options: { readonly holdMessages?: boolean } = {
     streamed: new Map(),
     parts: new Map(),
     opened: new Set(),
-    output: new Map(),
+    output: runningOutputs(),
     spent: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, calls: 0 },
     holdMessages: options.holdMessages === true,
     planText: undefined,
@@ -174,8 +171,8 @@ function* toolFrames(method: "item/started" | "item/updated" | "item/completed",
         }
         return;
     }
-    state.output.delete(item.itemId);
-    const { content, exitCode } = settledContent(item, opening);
+    const held = state.output.end(item.itemId);
+    const { content = held === undefined ? undefined : [{ type: "text" as const, text: held }], exitCode } = settledContent(item, opening);
     const status = settledStatus(item, exitCode);
     if (!state.opened.delete(item.itemId)) {
         // Seen only once done (after a gap, or a single-shot call): opened and settled in one frame.
@@ -271,13 +268,9 @@ function* itemFrames(method: "item/started" | "item/updated" | "item/completed",
 function* deltaFrames(event: Extract<MuseEvent, { method: "item/delta" }>, context: MuseStreamContext, state: MuseStreamState): Generator<AgentEvent> {
     const { itemId, field, delta } = event.params;
     if (field === "output") {
-        const running = state.output.get(itemId) ?? { text: "", at: 0 };
-        running.text += delta;
-        state.output.set(itemId, running);
-        const now = (context.now ?? Date.now)();
-        if (now - running.at >= OUTPUT_EVERY_MS) {
-            running.at = now;
-            yield { kind: "tool_call_update", id: itemId, content: [{ type: "text", text: running.text }] };
+        const shown = state.output.add(itemId, delta, context.now?.());
+        if (shown !== undefined) {
+            yield { kind: "tool_call_update", id: itemId, content: [{ type: "text", text: shown }] };
         }
         return;
     }

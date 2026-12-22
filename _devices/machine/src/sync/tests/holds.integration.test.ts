@@ -16,6 +16,7 @@ const { pairingSlugs, readState, setOwnerPaused, setTransferSince, setUnreachabl
 const {
     holdSessions,
     holdsSync,
+    holdWhenMoved,
     markOwnerPausesAdopted,
     PROBATION_SILENCE_MS,
     recordOf,
@@ -28,7 +29,7 @@ const {
     syncHolds,
     UNREACHABLE_HOLD_MS,
 } = await import("../holds.js");
-const { resumeSessions, sessionName } = await import("../mutagen.js");
+const { passListing, readAllSessions, resumeSessions, sessionName } = await import("../mutagen.js");
 const { mutagenSession, realProjectRunner } = await import("../project/project-remote.js");
 const { exclusively, transferHold, whileHeld } = await import("../project/project-transfer.js");
 const { holdSyncDuringSwaps } = await import("../mirror.js");
@@ -281,6 +282,72 @@ describe("a sandbox that stops answering", () => {
         await setUnreachableSince(SANDBOX, undefined);
         await holdSessions(mutagen.path, await pairings(), quiet);
         expect([await mutagen.paused(MAIN), await mutagen.paused(STATE)]).toEqual([false, false]);
+    });
+});
+
+describe("a pass", () => {
+    // The watcher's passes, five seconds apart, each with a listing of its own as mirror.ts gives it; `lists` counts how
+    // often Mutagen was started for one.
+    const passing = (path: string) => {
+        const memory = { agreed: undefined };
+        const seen = { lists: 0, answers: true };
+        const pass = async (due = false): Promise<void> => {
+            const listing = passListing(() => {
+                seen.lists += 1;
+                return seen.answers ? readAllSessions(path) : undefined;
+            });
+            await holdWhenMoved(path, await pairings(), quiet, memory, { due, listing });
+        };
+        return { seen, pass };
+    };
+
+    it("starts Mutagen while the holds stand as it last agreed only when a report is due", async () => {
+        const mutagen = await statefulMutagen([MAIN, STATE]);
+        const { seen, pass } = passing(mutagen.path);
+        for (let tick = 0; tick < 12; tick += 1) {
+            await pass(tick % 3 === 0);
+        }
+        expect(seen.lists).toBe(4);
+        expect(await mutagen.calls()).toEqual([]);
+    });
+
+    it("acts on a hold the moment it is kept or let go, and again every pass until Mutagen took it", async () => {
+        const mutagen = await statefulMutagen([MAIN, STATE]);
+        const { seen, pass } = passing(mutagen.path);
+        await pass();
+        await setOwnerPaused(SANDBOX, 1);
+        await pass();
+        expect([await mutagen.paused(MAIN), await mutagen.paused(STATE)]).toEqual([true, true]);
+
+        await setOwnerPaused(SANDBOX, undefined);
+        await mutagen.set({ untaken: [MAIN] });
+        await pass();
+        await pass();
+        expect(await mutagen.paused(MAIN)).toBe(true);
+        await mutagen.set({});
+        await pass();
+        expect(await mutagen.paused(MAIN)).toBe(false);
+        const settled = seen.lists;
+        await pass();
+        expect(seen.lists).toBe(settled);
+    });
+
+    it("asks again after a listing that did not answer, and finds a pause made in Mutagen itself on the next due pass", async () => {
+        const mutagen = await statefulMutagen([MAIN, STATE], [MAIN]);
+        const { seen, pass } = passing(mutagen.path);
+        seen.answers = false;
+        await pass();
+        await pass();
+        expect(seen.lists).toBe(2);
+        seen.answers = true;
+        await pass();
+        expect(await mutagen.paused(MAIN)).toBe(false);
+
+        await writeFile(join(mutagen.path, "..", "state", MAIN), "paused");
+        await pass();
+        expect(await mutagen.paused(MAIN)).toBe(true);
+        await pass(true);
+        expect(await mutagen.paused(MAIN)).toBe(false);
     });
 });
 

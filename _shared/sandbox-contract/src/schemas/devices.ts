@@ -498,6 +498,17 @@ export type SharedIdentity = z.infer<typeof SharedIdentitySchema>;
 const deviceKeyNotes = { cardlessHosts: z.array(CardlessHostSchema).optional(), sharedIdentities: z.array(SharedIdentitySchema).optional() };
 export const DevicesListSchema = z.object({ devices: z.array(DeviceSchema), ...deviceKeyNotes });
 export type DevicesList = z.infer<typeof DevicesListSchema>;
+// (2026-12-22) A reader that only needs which computers are connected and what each last said asks for `held`, and no
+// computer is called for it: a backend that looks every minute, all day, would otherwise make every connected computer
+// describe itself and list its containers every minute. A sandbox from before it ignores the key and reads as always.
+export const DevicesReadSchema = z.object({
+    held: z
+        .stringbool()
+        .optional()
+        .describe(
+            "Answer from what the sandbox already holds, without asking any computer: which are connected is as of now, what each says about itself and its sandboxes is as it last said.",
+        ),
+});
 
 // The physical computer a device is an environment of. Windows and every WSL distro on it are one machine with one
 // Docker engine, one screen and one set of disks, each environment holding its own agent and its own door.

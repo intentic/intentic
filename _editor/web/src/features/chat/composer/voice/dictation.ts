@@ -1,5 +1,5 @@
 import { sandboxValue } from "@intentic/extension-api";
-import { effectScope, type Ref, watch } from "vue";
+import { effectScope, type Ref, watch, type WatchHandle } from "vue";
 import { useVoiceInput, type VoiceInput } from "../../../../models/voice/useVoiceInput";
 
 interface Listener {
@@ -25,12 +25,15 @@ const createDictation = (draft: Ref<string>, input: VoiceInput) => {
         }
         owner?.grew();
     };
-    // A phrase's final replaces its guess before the next guess appears. This watch lives with the input.
-    effectScope(true).run(() => watch(input.interim, showGuess, { flush: `sync` }));
+    // A phrase's final replaces its guess before the next guess appears. This watch lives with the input, from the first
+    // press: made any sooner it would be made during a composer's setup, and a watch holds the component that made it, so
+    // every open chat kept the first pane it was drawn in, long after that pane had gone.
+    let following: WatchHandle | undefined;
     return {
         input,
         start: (listener: Listener): void => {
             owner = listener;
+            following ??= effectScope(true).run(() => watch(input.interim, showGuess, { flush: `sync` }));
             input.start((text, { live }) => {
                 const committed = beforeGuess ?? draft.value.trim();
                 beforeGuess = undefined;

@@ -1,7 +1,8 @@
 import { type FileHandle, lstat, open, readdir, readlink } from "node:fs/promises";
 import { join } from "node:path";
 import { pidsOf, procFile } from "../../../seams/session-processes.js";
-import { parseProcStat } from "../../../system/resources/proc-stat.js";
+import type { ParsedProcStat } from "../../../system/resources/proc-stat.js";
+import { readStatsIn } from "../../../system/resources/proc/proc-table.js";
 
 // A command waiting for input nobody will type, told apart from one that is merely quiet by what the kernel says it is
 // doing rather than by what it printed. An agent's command runs in a tmux pane whose terminal is its stdin (bin/tmux-run),
@@ -70,9 +71,8 @@ interface StatFields {
     readonly cpuTicks: number;
 }
 
-const statFields = (line: string): StatFields | undefined => {
-    const parsed = line === "" ? undefined : parseProcStat(line);
-    if (parsed?.session === undefined || parsed.foreground === undefined || parsed.cpuTicks === undefined) {
+const statFields = (parsed: ParsedProcStat): StatFields | undefined => {
+    if (parsed.session === undefined || parsed.foreground === undefined || parsed.cpuTicks === undefined) {
         return undefined;
     }
     return { pgrp: parsed.pgrp, session: parsed.session, foreground: parsed.foreground, cpuTicks: parsed.cpuTicks };
@@ -279,10 +279,16 @@ export interface RunToSample {
 // Every process on the machine, read once and grouped by the session it belongs to.
 const sessions = async (procRoot: string): Promise<Map<number, { pid: number; fields: StatFields }[]>> => {
     const bySession = new Map<number, { pid: number; fields: StatFields }[]>();
-    for (const pid of await pidsOf(procRoot)) {
-        const fields = statFields(await procFile(join(procRoot, String(pid), "stat")));
-        if (fields !== undefined) {
-            bySession.set(fields.session, [...(bySession.get(fields.session) ?? []), { pid, fields }]);
+    for (const [pid, stat] of await readStatsIn(procRoot)(await pidsOf(procRoot))) {
+        const fields = statFields(stat);
+        if (fields === undefined) {
+            continue;
+        }
+        const members = bySession.get(fields.session);
+        if (members === undefined) {
+            bySession.set(fields.session, [{ pid, fields }]);
+        } else {
+            members.push({ pid, fields });
         }
     }
     return bySession;

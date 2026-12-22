@@ -8,6 +8,7 @@ import { IGNORED_OUTPUTS_LISTED, type IgnoredOutput } from "@intentic/sandbox-co
 import { REFERENCE_DIR } from "@intentic/workspace-ignore";
 import { currentRepos } from "../../workspace/watch/repo-watch.js";
 import { resolveRealWithin, resolveWithin } from "../../workspace/files/workspace-files-paths.js";
+import { readOnFeed } from "../feed/checkout-feed.js";
 import { isByproductName } from "./scratch.js";
 
 // What a conversation made for its owner that the repository's ignore rules exclude: the render in `out/`, the report as
@@ -94,7 +95,14 @@ const skipped = (path: string, skip: readonly string[]): boolean => skip.some((f
 // The ignored rows of `git status --ignored=matching`: a folder an ignore rule names as one `dir/` row git does not
 // descend into, and every other ignored file on its own, found inside new folders too. `ls-files --directory` drops an
 // ignored file inside a new folder that also holds a file git would add, which is exactly where a render sits.
-const ignoredRows = async (dir: string, git: GitRunner): Promise<string[]> => {
+// Read once per change netd counted in the checkout (git/feed): an open review asked it of every repository every few
+// seconds, a full status each (2026-12-22: most of the 31,000 git processes a day the review spawned). The rows move only
+// with what the feed counts, an ignored entry made or gone in a folder that is not ignored itself and the ignore files;
+// what a listed folder holds moves uncounted, and is walked afresh on every read below. Only a file made in an ignored
+// folder that also holds tracked ones, which git lists one by one, waits for the feed's own age limit.
+const ignoredRows = (dir: string, git: GitRunner): Promise<string[]> => readOnFeed("ignored-rows", dir, git, () => readIgnoredRows(dir, git));
+
+const readIgnoredRows = async (dir: string, git: GitRunner): Promise<string[]> => {
     const { stdout } = await git(dir, ["status", "--porcelain=v1", "-z", "--ignored=matching", "--untracked-files=all", "--no-renames"]);
     return stdout
         .split("\0")

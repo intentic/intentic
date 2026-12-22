@@ -15,7 +15,7 @@ import { takeCaret } from "../files/caretRequest";
 import { normalizationEdits } from "../files/normalizeOnSave";
 import { useEditorSelection } from "../../../models/workspace/files/useEditorSelection";
 import { followHostSize } from "../files/editorLayout";
-import { editorType, useMonaco, watchEditorType } from "../files/useMonaco";
+import { bindEditorKey, editorType, useMonaco, watchEditorType } from "../files/useMonaco";
 import type { LineJump } from "../../../models/workspace/tabs/workspaceTabs";
 
 // Single Monaco editor for both read-only preview and (with `editable`) editing, coloured by Shiki; no lang or
@@ -46,6 +46,7 @@ const pointerOptions = (): Pick<Monaco.editor.IStandaloneEditorConstructionOptio
 
 const host = ref<HTMLElement>();
 let stopFollowing = (): void => {};
+let saveKey: Monaco.IDisposable | undefined;
 const editor = shallowRef<Monaco.editor.IStandaloneCodeEditor>();
 let monaco: typeof Monaco | undefined;
 let model: Monaco.editor.ITextModel | undefined;
@@ -221,8 +222,8 @@ onMounted(async () => {
 
     if (editable) {
         model.onDidChangeContent(() => emit(`change`, model?.getValue() ?? ``));
-        view.addCommand(m.KeyMod.CtrlCmd | m.KeyCode.KeyS, doSave);
-        // Monaco's command binds the key, but Ctrl/Cmd+S still reaches the browser's Save-page dialog: stop it.
+        saveKey = bindEditorKey(m, [view], m.KeyMod.CtrlCmd | m.KeyCode.KeyS, doSave);
+        // The binding takes the key, but Ctrl/Cmd+S still reaches the browser's Save-page dialog: stop it.
         view.onKeyDown((event) => {
             if (primaryHeld(event) && event.keyCode === m.KeyCode.KeyS) {
                 event.preventDefault();
@@ -323,6 +324,7 @@ onBeforeUnmount(() => {
         }
     }
     stopFollowing();
+    saveKey?.dispose();
     model?.dispose();
     editor.value?.dispose();
 });

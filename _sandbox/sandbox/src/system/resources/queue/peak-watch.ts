@@ -1,6 +1,7 @@
 import { mapPool } from "@intentic/base/async";
 import { type ReadText, readText } from "../cgroup.js";
 import { listPids, procUnits } from "../process-scan.js";
+import { type ReadStats, readStats, statsThrough } from "../proc/proc-table.js";
 import { type ParsedProcStat, parseProcStat } from "../proc-stat.js";
 
 /* HOW MUCH MEMORY ONE QUEUED HEAVY COMMAND HELD AT ITS PEAK (2026-11-22, the shinobi-society audit), for the price the
@@ -26,10 +27,12 @@ const READ_CONCURRENCY = 8;
 export interface PeakProc {
     readonly listPids: () => Promise<readonly number[]>;
     readonly readText: ReadText;
+    // Every stat in one go; read through `readText` where absent.
+    readonly readStats?: ReadStats;
     readonly pageBytes: () => Promise<number>;
 }
 
-const LIVE_PROC: PeakProc = { listPids, readText, pageBytes: async () => (await procUnits()).pageBytes };
+const LIVE_PROC: PeakProc = { listPids, readText, readStats, pageBytes: async () => (await procUnits()).pageBytes };
 
 export interface PeakWatch {
     // The pid this daemon sees for a process memory-room named by `pid` and `startTicks` from its own pid namespace: the
@@ -85,16 +88,8 @@ const statOf = async (proc: PeakProc, pid: number): Promise<ParsedProcStat | und
     return text === undefined ? undefined : parseProcStat(text);
 };
 
-const everyStat = async (proc: PeakProc): Promise<Map<number, ParsedProcStat>> => {
-    const stats = new Map<number, ParsedProcStat>();
-    await mapPool(await proc.listPids(), READ_CONCURRENCY, async (pid) => {
-        const stat = await statOf(proc, pid);
-        if (stat !== undefined) {
-            stats.set(pid, stat);
-        }
-    });
-    return stats;
-};
+const everyStat = async (proc: PeakProc): Promise<Map<number, ParsedProcStat>> =>
+    (proc.readStats ?? statsThrough(proc.readText))(await proc.listPids());
 
 // Each tree's memory now, resident and swapped, from one scan of every process shared by all of them, raising its peak.
 const sampleTrees = async (proc: PeakProc, sampling: readonly Watched[]): Promise<void> => {

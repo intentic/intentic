@@ -1,8 +1,9 @@
 import { appendFile } from "node:fs/promises";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
-import { sleep } from "@intentic/base/async";
+import { serialLock, sleep } from "@intentic/base/async";
 import { errorMessage } from "@intentic/base/errors";
+import { rotateIfLarge } from "@intentic/local-agent";
 import { type KeyringPaths, keyringPaths } from "../address.js";
 import { fileAudit } from "../audit.js";
 import { BackendReader } from "../backends.js";
@@ -102,12 +103,23 @@ const withAfterSetup = (keyring: Keyring, run: ServiceRun, files: KeyringPaths, 
     },
 });
 
+/** The service's own log: a line per message, in order, rolled as the audit is (audit.ts), so a service that never stops never grows it past two files. */
+export const serviceLog = (path: string, limit?: number): ((message: string) => void) => {
+    const queue = serialLock();
+    return (message) => {
+        const line = `${new Date().toISOString()} service: ${message}\n`;
+        const written = queue(async () => {
+            await rotateIfLarge(path, limit);
+            await appendFile(path, line);
+        });
+        // allow(silent-catch): the log is where a failure would be said, so a line it cannot take has nowhere else to go.
+        void written.catch(() => undefined);
+    };
+};
+
 export const runService = async (run: ServiceRun, runner: Runner): Promise<never> => {
     const files = keyringPaths(run.vaultDir, "linux");
-    const log = (message: string): void => {
-        // allow(silent-catch): the log is where a failure would be said, so a line it cannot take has nowhere else to go.
-        void appendFile(files.log, `${new Date().toISOString()} service: ${message}\n`).catch(() => undefined);
-    };
+    const log = serviceLog(files.log);
     const link = new HelperLink();
     const beforeWrite = run.beforeWrite ?? ((file: VaultFile) => Promise.resolve(file));
     const keyring = new Keyring({

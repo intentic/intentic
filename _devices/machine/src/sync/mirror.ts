@@ -30,7 +30,7 @@ import { readSwaps } from "../device/sandbox-rounds/ic-swaps.js";
 import type { SwapRecord } from "../device/sandbox-rounds/swap-records.js";
 import { type PublishedPorts, publishedPortsReader } from "./docker-ports.js";
 import { realBridgeExec, realLocalMemo, runGitBridge } from "./bridge/git-bridge.js";
-import { holdSessions, holdsSync, recordOf, RELEASE_FORWARDS_MS, settledFromStep, shouldReleaseForwards, swapBegan, swapStep, syncHeld, syncHolds, UNREACHABLE_HOLD_MS } from "./holds.js";
+import { type HoldMemory, holdsSync, holdWhenMoved, recordOf, RELEASE_FORWARDS_MS, settledFromStep, shouldReleaseForwards, swapBegan, swapStep, syncHeld, syncHolds, UNREACHABLE_HOLD_MS } from "./holds.js";
 import { createHeartbeat, stopHeartbeat } from "./heartbeat.js";
 import { guardDisks } from "./low-disk.js";
 import {
@@ -1220,6 +1220,8 @@ interface Watch {
     sshConfig: string;
     // The sandboxes the last pass took for asleep on this computer (asleep.ts), so a sleep and a waking are each said once.
     readonly asleep: Set<string>;
+    // The holds Mutagen last agreed with, so a pass asks it again only once they move or a report is due (holds.ts).
+    readonly held: HoldMemory;
 }
 
 const watchLoop = async (log: Log, generation: Generation): Promise<void> => {
@@ -1323,6 +1325,7 @@ const startWatch = async (log: Log, generation: Generation): Promise<Watch | und
         changes: createChangeFollow(mutagen, tracking.sessionsPending, say, generation.signal),
         sshConfig,
         asleep: new Set(),
+        held: { agreed: undefined },
     };
     await prepareSessions(
         mutagen,
@@ -1344,9 +1347,10 @@ const startWatch = async (log: Log, generation: Generation): Promise<Watch | und
 const holdThenReport = async (watch: Watch, dialed: readonly Dialed<Pairing>[], tick: number): Promise<void> => {
     const { mutagen, say } = watch;
     const listing = passListing(() => readAllSessions(mutagen));
-    await guard(say, "holding file sync still where something holds it", async () => void (await holdSessions(mutagen, (await readState()).pairings, say, Date.now(), listing)));
+    const due = tick % REPORT_EVERY_TICKS === 0;
+    await guard(say, "holding file sync still where something holds it", async () => await holdWhenMoved(mutagen, (await readState()).pairings, say, watch.held, { due, listing }));
     watch.progress("holding file sync");
-    if (tick % REPORT_EVERY_TICKS === 0) {
+    if (due) {
         await guard(say, "posting this machine's reports", async () => await postReports(dialed, mutagen, watch.reportUnsupported, watch.gone, say, listing));
     }
 };

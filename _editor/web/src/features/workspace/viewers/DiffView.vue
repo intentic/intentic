@@ -7,7 +7,7 @@ import { highlightLangFor, lineStat, type CodeAnalysis, type LineStat } from "@i
 import { requestCodeAnalysis } from "../health/codeAnalysisClient";
 import { landingChange, type ImportSide } from "../health/codeLanding";
 import { followHostSize } from "../files/editorLayout";
-import { editorType, useMonaco, watchEditorType } from "../files/useMonaco";
+import { bindEditorKey, closeDiffEditor, editorType, useMonaco, watchEditorType } from "../files/useMonaco";
 import { PATCH_GAP } from "./diffPatch";
 import { useT } from "@intentic/ui/i18n";
 
@@ -32,6 +32,7 @@ const { ensureMonaco, ensureLanguage } = useMonaco();
 const { showComments, toggleShowComments, diffLayout, diffOpen } = useLayout();
 const host = ref<HTMLElement>();
 let stopFollowing = (): void => {};
+let stepKeys: readonly Monaco.IDisposable[] = [];
 // The stored preference is a desktop one: two panes cannot fit a phone, so mobile is always inline regardless. Nor do
 // they fit a pane: a review beside a preview and a docked chat on a laptop leaves each half a column of fragments, so
 // below this width (rem) the diff reads inline too. The preference is left as it is, and the diff splits again as soon
@@ -218,10 +219,13 @@ onMounted(async () => {
     if (disposed) {
         return; // unmounted (fast file-switch) while the sides were stripped
     }
-    // VSCode's diff-nav keys on the modified pane, bound before reveal, which may still be waiting on the diff.
+    // VSCode's diff-nav keys on either pane, bound before reveal, which may still be waiting on the diff.
     const modifiedEditor = editor.getModifiedEditor();
-    modifiedEditor.addCommand(m.KeyCode.F7, () => editor.goToDiff(`next`));
-    modifiedEditor.addCommand(m.KeyMod.Shift | m.KeyCode.F7, () => editor.goToDiff(`previous`));
+    const panes = [modifiedEditor, editor.getOriginalEditor()];
+    stepKeys = [
+        bindEditorKey(m, panes, m.KeyCode.F7, () => editor.goToDiff(`next`)),
+        bindEditorKey(m, panes, m.KeyMod.Shift | m.KeyCode.F7, () => editor.goToDiff(`previous`)),
+    ];
     await reveal(editor);
 });
 
@@ -246,9 +250,10 @@ watch(showComments, async () => {
 onBeforeUnmount(() => {
     disposed = true;
     stopFollowing();
-    diff.value?.dispose();
-    original?.dispose();
-    modified?.dispose();
+    stepKeys.forEach((key) => key.dispose());
+    if (diff.value !== undefined) {
+        closeDiffEditor(diff.value);
+    }
 });
 </script>
 

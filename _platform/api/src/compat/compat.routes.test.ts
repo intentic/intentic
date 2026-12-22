@@ -76,8 +76,9 @@ const reportOf = (name: string, records: readonly ReturnType<typeof recordOf>[],
     };
 };
 
-/* THE REPORT TABLE IN MEMORY: createMany appends with the next seq, findMany answers the window's rows the way the
- * summary's select reads them. */
+/* THE REPORT TABLE IN MEMORY: createMany appends with the next seq, and the summary's query answers the window's rows.
+ * Which of them Postgres leaves out is the query's own (e2e/platform-queries.e2e.test.ts); the arithmetic is over any set
+ * that holds each sandbox's latest. */
 interface StoredRow extends CompatReportRow {
     readonly id: string;
 }
@@ -93,27 +94,19 @@ const fakePrisma = () => {
             }
             return { count: data.length };
         },
-        findMany: async ({ where, select }: { where?: { createdAt?: { gte?: Date } }; select?: Record<string, unknown> }) => {
-            const gte = where?.createdAt?.gte?.getTime();
-            return rows.filter((row) => gte === undefined || row.createdAt.getTime() >= gte).map((row) => {
-                if (select === undefined) {
-                    return row;
-                }
-                // SAFETY: `select` names only CompatReportRow fields, every one of which StoredRow carries.
-                return Object.fromEntries(Object.keys(select).map((key) => [key, row[key as keyof StoredRow]]));
-            });
-        },
     };
-    // SAFETY: only the two delegates the compat routes call, each in the shape they read.
-    const prisma: PrismaClient = { compatReport } as never;
-    return { prisma, rows };
+    const $queryRaw = jest.fn(async (_sql: TemplateStringsArray, since: Date) => rows.filter((row) => row.createdAt.getTime() >= since.getTime()));
+    // SAFETY: only the two calls the compat routes make, each in the shape they read.
+    const prisma: PrismaClient = { compatReport, $queryRaw } as never;
+    const failNext = () => void $queryRaw.mockImplementationOnce(() => Promise.reject(new Error(`no database`)));
+    return { prisma, rows, computed: () => $queryRaw.mock.calls.length, failNext };
 };
 
 const AnswerSchema = z.union([z.object({ ok: z.literal(true) }), z.object({ error: z.string() }), CompatSummarySchema]);
 
 const compat = () => {
     let now = START;
-    const { prisma, rows } = fakePrisma();
+    const { prisma, rows, computed, failNext } = fakePrisma();
     const host = new Hono<{ Variables: { logger: Logger } }>();
     host.use(async (c, next) => {
         c.set(`logger`, logger);
@@ -136,6 +129,8 @@ const compat = () => {
         post,
         summary,
         rows,
+        computed,
+        failNext,
         advance: (ms: number) => {
             now += ms;
         },
@@ -264,5 +259,24 @@ describe(`compat summary`, () => {
         expect((await api.summary()).body.entries[`notepad-plus-plus`]).toEqual({ works: 1, total: 2 });
         api.advance(COMPAT_SUMMARY_CACHE_MS);
         expect((await api.summary()).body.entries[`notepad-plus-plus`]).toEqual({ works: 2, total: 3 });
+    });
+
+    it(`is computed once for the reads that come together when the window has passed`, async () => {
+        const api = compat();
+        await api.post(reportOf(`sandbox-a`, [recordOf({ catalogId: `notepad-plus-plus` })]));
+        const answers = await Promise.all(Array.from({ length: 20 }, () => api.summary()));
+        expect(answers.map((answer) => answer.body.entries[`notepad-plus-plus`])).toEqual(Array.from({ length: 20 }, () => ({ works: 1, total: 1 })));
+        expect(api.computed()).toBe(1);
+        api.advance(COMPAT_SUMMARY_CACHE_MS);
+        await api.summary();
+        expect(api.computed()).toBe(2);
+    });
+
+    it(`is computed again after a computation that failed`, async () => {
+        const api = compat();
+        await api.post(reportOf(`sandbox-a`, [recordOf({ catalogId: `notepad-plus-plus` })]));
+        api.failNext();
+        await expect(api.summary()).rejects.toThrow();
+        expect((await api.summary()).body.entries[`notepad-plus-plus`]).toEqual({ works: 1, total: 1 });
     });
 });

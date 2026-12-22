@@ -20,7 +20,7 @@ import {
     sessionKind,
     sessionsOf,
 } from "./reaping/session-policy.js";
-import { bothLeft, createPassClock, NOTHING_LEFT, nextPassAt, type PassLeft, processesLeft } from "./reaping/reaper-clock.js";
+import { bothLeft, createPassClock, NOTHING_LEFT, nextPassAt, type PassLeft, processesLeft, spacedPasses } from "./reaping/reaper-clock.js";
 import { type ScratchSweepDeps, sweepScratch as sweepTmpScratch } from "./reaping/scratch-sweep.js";
 
 // A signal sent to a process that exited meanwhile (ESRCH), or whose id now names someone else's (EPERM), lost a race
@@ -64,6 +64,10 @@ const BROWSER_IDLE_MS = 10 * 60_000;
 
 // How soon a pass follows one that left something on a clock of its own (reaping/reaper-clock.ts).
 const SWEEP_INTERVAL_MS = 60_000;
+// How far apart the passes are that tmux's changes and beginning runs ask for. A pass reads tmux and every process on the
+// machine, and agents at work change tmux on every command (84 changes a minute on 2026-12-22, each a pass until then),
+// while the shortest grace a pass serves is two minutes.
+const CHANGE_SPACING_MS = 10_000;
 
 // The browser records the reaper closes (browser/sessions/browser-sessions.ts), handed in since browsers sit above
 // system/: the owners with a browser running, the sessions nobody has driven for `idleMs`, and closing either.
@@ -94,6 +98,9 @@ export interface ReaperDeps {
     readonly keptJobDirs?: (root: string) => readonly string[];
     // The processes on this machine; procfs's (resources/process-scan.ts) by default.
     readonly scan?: () => Promise<ScannedProcess[]>;
+    // Told once a forced reap (an archive, a discard) has ended what the conversation ran: what the daemon only kept open
+    // for those processes to reach goes with them.
+    readonly onForcedReap?: (owner: string) => void;
     // Fires with the conversation id the moment a run finishes, seeding the stop clock.
     readonly onOwnerStopped: (listener: (owner: string) => void) => () => void;
     // Fires with the conversation id as a run begins: while it runs, the passes keep a minute's clock.
@@ -225,6 +232,18 @@ const scratchDepsOf = ({ logger, keptJobDirs }: ReaperDeps): ScratchSweepDeps =>
 // longer license a survivor outside the daemon's group.
 const FORCED_KILL_AFTER_MS = 10_000;
 
+// The processes of a conversation that is over, whatever the registry says of it by now.
+const leftBehindBy = async (owner: string, deps: ReaperDeps, group: number): Promise<Leftover[]> => {
+    const [scanned, panes] = await Promise.all([(deps.scan ?? scanProcesses)(), deps.panePids("fresh")]);
+    return leftoverProcesses(scanned, {
+        group,
+        ownerLive: (candidate) => candidate !== owner && (deps.processOwnerLive ?? deps.ownerLive)(candidate),
+        ownerKnown: (candidate) => candidate === owner || deps.ownerKnown(candidate),
+        panePids: new Set(panes.keys()),
+        selfPid: process.pid,
+    }).filter((leftover) => leftover.owner === owner);
+};
+
 export const createResourceReaper = (deps: ReaperDeps): ResourceReaper => {
     const { logger } = deps;
     const processGraceMs = deps.processGraceMs ?? PROCESS_GRACE_MS;
@@ -254,6 +273,7 @@ export const createResourceReaper = (deps: ReaperDeps): ResourceReaper => {
     let subscriptions: (() => void)[] | undefined;
     const scheduled = new Set<ReturnType<typeof setTimeout>>();
     const clock = createPassClock(() => void sweep());
+    const passes = spacedPasses(clock, CHANGE_SPACING_MS, () => void sweep());
 
     const ownerStoppedSince = (owner: string, now: number): number | undefined => {
         if (deps.ownerLive(owner)) {
@@ -449,6 +469,7 @@ export const createResourceReaper = (deps: ReaperDeps): ResourceReaper => {
         try {
             do {
                 again = false;
+                passes.began();
                 left = await pass();
             } while (again);
         } catch (error) {
@@ -457,9 +478,10 @@ export const createResourceReaper = (deps: ReaperDeps): ResourceReaper => {
             left = { held: true, dueAt: undefined };
         } finally {
             running = false;
+            passes.ended();
         }
         if (subscriptions !== undefined) {
-            clock.set(nextPassAt(left, Date.now(), intervalMs));
+            clock.set(passes.nextAt(nextPassAt(left, Date.now(), intervalMs)));
         }
     };
 
@@ -483,14 +505,7 @@ export const createResourceReaper = (deps: ReaperDeps): ResourceReaper => {
             if (group !== undefined && process.platform === "linux") {
                 // The conversation is over: SIGTERM its processes now; survivors meet SIGKILL on a pass after.
                 // A pane listing that fails rejects to the catch below rather than exempting nothing.
-                const [scanned, panes] = await Promise.all([(deps.scan ?? scanProcesses)(), deps.panePids("fresh")]);
-                const mineToo = leftoverProcesses(scanned, {
-                    group,
-                    ownerLive: (candidate) => candidate !== owner && processOwnerLive(candidate),
-                    ownerKnown: (candidate) => candidate === owner || deps.ownerKnown(candidate),
-                    panePids: new Set(panes.keys()),
-                    selfPid: process.pid,
-                }).filter((leftover) => leftover.owner === owner);
+                const mineToo = await leftBehindBy(owner, deps, group);
                 for (const leftover of mineToo) {
                     if (askToEnd(leftover.pid)) {
                         asked.add(leftover.pid);
@@ -511,13 +526,15 @@ export const createResourceReaper = (deps: ReaperDeps): ResourceReaper => {
         } catch (error) {
             logger.warn({ err: error, owner }, "reaper: on-demand reap failed");
         }
+        if (options.force === true) {
+            deps.onForcedReap?.(owner);
+        }
     };
 
     const start = (): void => {
         if (subscriptions !== undefined) {
             return;
         }
-        const kick = (): void => void sweep();
         subscriptions = [
             deps.onOwnerStopped((owner) => {
                 stoppedAt.set(owner, Date.now());
@@ -528,10 +545,10 @@ export const createResourceReaper = (deps: ReaperDeps): ResourceReaper => {
             }),
             deps.onWorkBegan?.((owner) => {
                 working.add(owner);
-                kick();
+                passes.changed();
             }) ?? ((): void => undefined),
             // A session, pane or client changed: what the passes keep a clock for may have begun, or ended.
-            (deps.onTmuxChange ?? tmuxFollow.onChange)(kick),
+            (deps.onTmuxChange ?? tmuxFollow.onChange)(passes.changed),
         ];
     };
 

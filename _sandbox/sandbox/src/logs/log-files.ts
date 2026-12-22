@@ -6,6 +6,7 @@ import type { LogFileEntry } from "@intentic/sandbox-contract/schemas/logs";
 import { writeFileAtomic } from "@intentic/base/fs";
 import { forkedExec } from "@intentic/base/git";
 import { MARKER_FILE } from "../system/boot/restarts/boot-marker.js";
+import { RESOURCE_METRICS_FILE } from "../system/resources/resource-metrics.js";
 import { PERF_ROLLUPS_FILE } from "../system/resources/rollups/perf-rollup.js";
 import { GPU_USE_FILE, HOST_CRASHES_FILE, RESTART_INTENT_FILE, RESTARTS_FILE } from "../system/boot/restarts/restart-record.js";
 import { logsRoot } from "../seams/logs-root.js";
@@ -71,6 +72,9 @@ const ARCHIVED = new Map([
     // The agents' failed commands (command-runs-log.ts) are kept a month whatever their volume, since telling a failure
     // that stopped from one that still recurs takes weeks of conversations; a line is a few hundred bytes.
     [COMMAND_RUNS_FILE, { keepMs: 31 * DAY_MS, maxBytes: 16_000_000 }],
+    // A sample a minute, archived by its writer (SELF_CAPPED below): 9 to 18 KB each on a busy machine, which compress
+    // about twelvefold, so a week costs about 10 MB where the 40 MB the live file was held to had come down to two days.
+    [RESOURCE_METRICS_FILE, { keepMs: 8 * DAY_MS, maxBytes: 32_000_000 }],
 ]);
 
 // `<log>.<ISO time with - for :>.gz`, so names sort as times do.
@@ -95,8 +99,9 @@ const KEPT = new Set([MARKER_FILE, RESTART_INTENT_FILE, RESTARTS_FILE, HOST_CRAS
 const WHOLE_FILE = /\.(?:cpuprofile|heapprofile|heapsnapshot|json|gz)$/;
 
 // Logs whose writer cuts them to a cap of its own, under the queue its appends go through (system/resources/
-// resource-metrics.ts): a cut here could only race those appends. Still evicted by age and count like any other.
-const SELF_CAPPED = new Set(["resource-metrics.jsonl"]);
+// resource-metrics.ts), and archives what the cut drops through archiveLines: a cut here could only race those appends.
+// Still evicted by age and count like any other.
+const SELF_CAPPED = new Set([RESOURCE_METRICS_FILE]);
 
 // A file mid-write: the staging name an atomic write renames into place (`.<name>.<random>.tmp`, stagingOf in
 // @intentic/base/fs; pane-log-clean and the capped logs write through it), or `<name>.tmp`, the fixed one pane-log-clean
@@ -222,11 +227,16 @@ const pastCount = (root: string, newestFirst: readonly PrunedFile[]): PrunedFile
 const archiveSegment = async (path: string, now: number): Promise<void> => {
     const previous = await readFile(rotatedSegment(path)).catch(undefinedIfMissing);
     if (previous !== undefined && previous.length > 0) {
-        await writeFileAtomic(archiveName(path, now), await gzipAsync(previous));
+        await archiveLines(path, previous, now);
     }
 };
 
 const gzipAsync = promisify(gzip);
+
+/** Keeps `lines` a log is about to drop as a compressed archive beside it, under the time of the cut; readers find it through archivedSegments. */
+export const archiveLines = async (path: string, lines: Buffer, now: number = Date.now()): Promise<void> => {
+    await writeFileAtomic(archiveName(path, now), await gzipAsync(lines));
+};
 
 const cutToTail = async (root: string, path: string, now: number): Promise<void> => {
     if (ARCHIVED.has(relativeName(root, path))) {
@@ -300,7 +310,7 @@ export const pruneLogFiles = async (root: string, now: number = Date.now()): Pro
 // Global tmux hooks pipe every pane through pane-log-clean, which owns the file and renders the screen instead of raw
 // escapes. Session name is sanitized; paired with pane id for a unique file name.
 const pipeHook = (dir: string): string =>
-    `pipe-pane -o "mkdir -p ${dir}; exec pane-log-clean ${dir}/#{s|[^a-zA-Z0-9_.-]|_|:session_name}-#{pane_id}.log #{pane_width} #{pane_height}"`;
+    `pipe-pane -o "mkdir -p ${dir}; exec pane-log-clean ${dir}/#{s|[^a-zA-Z0-9_.-]|_|:session_name}-#{pane_id}.log #{pane_width} #{pane_height} #{pane_pid}"`;
 
 // Matches INTENTIC_TERMINAL_LOGS_DIR (bootstrap/daemon-env.ts); bin/tmux-run composes `$dir/$session-$pane.log` from it for the output
 // filter's footer.

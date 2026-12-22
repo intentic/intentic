@@ -19,13 +19,32 @@ const FRAMES_PER_SECOND = 50;
 // For a voice heard through a laptop's speaker: speech stays clear, and it is still a twelfth of the PCM.
 const SAY_BITRATE = 32_000;
 
-let binding: typeof import("mediaplex") | null | undefined;
+// What both the package and the bindings under it export.
+type Codec = Pick<typeof import("mediaplex"), "OpusEncoder">;
 
-const mediaplex = (): typeof import("mediaplex") | null => {
+let binding: Codec | null | undefined;
+
+// The binding itself on Linux, without the package's own pick between glibc and musl: that calls
+// process.report.getReport(), which waits for every worker thread to answer, and held the daemon's event loop 2.2 s in a
+// boot whose database worker was busy (2026-12-20). A binding for the other libc does not load, so the next is tried.
+const linuxBinding = (): Codec | undefined => {
+    const beside = createRequire(createRequire(import.meta.url).resolve("mediaplex"));
+    for (const libc of process.platform === "linux" ? ["gnu", "musl"] : []) {
+        try {
+            // SAFETY: the package's index re-exports this module's OpusEncoder under the same `create`.
+            return beside(`mediaplex-linux-${process.arch}-${libc}`) as Codec;
+        } catch {
+            // allow(silent-catch): not installed or not this libc's; the package itself has the last word below
+        }
+    }
+    return undefined;
+};
+
+const mediaplex = (): Codec | null => {
     if (binding === undefined) {
         try {
             // SAFETY: the module's own type is what `typeof import` names; require returns that module.
-            binding = createRequire(import.meta.url)("mediaplex") as typeof import("mediaplex");
+            binding = linuxBinding() ?? (createRequire(import.meta.url)("mediaplex") as typeof import("mediaplex"));
         } catch {
             // allow(silent-catch): no binary for this platform is an answer (PCM), not a failure
             binding = null;
@@ -39,7 +58,7 @@ const codec = (rate: number): OpusEncoder => {
     if (loaded === null) {
         throw new Error("Opus is not available on this sandbox");
     }
-    return new loaded.OpusEncoder(rate, 1);
+    return loaded.OpusEncoder.create(rate, 1);
 };
 
 /** Whether this sandbox speaks Opus: what the hello's `voiceCodecs` says. */
@@ -81,7 +100,7 @@ export const opusPcmDecoder = (rate: number, channels: 1 | 2): ((packet: Uint8Ar
     if (loaded === null) {
         throw new Error("Opus is not available on this sandbox");
     }
-    const decoder = new loaded.OpusEncoder(rate, channels);
+    const decoder = loaded.OpusEncoder.create(rate, channels);
     return (packet) => {
         const pcm = decoder.decode(Buffer.from(packet.buffer, packet.byteOffset, packet.byteLength));
         const bytes = Math.min(pcm.byteLength, packetSamples(packet, rate) * channels * 2);

@@ -2,7 +2,7 @@ import { errorMessage } from "@intentic/base/errors";
 import { BoundedMap } from "@intentic/base/held";
 import { parseJsonWith } from "@intentic/base/json";
 import { plainText } from "@intentic/base/plain-text";
-import type { CiDeploymentAnswer, CiDeploymentReport, PipelineJob } from "@intentic/sandbox-contract/schemas/ci";
+import type { CiDeploymentAnswer, CiDeploymentReport, PipelineJob, PipelineRun } from "@intentic/sandbox-contract/schemas/ci";
 import { ORPCError } from "@orpc/server";
 import { z } from "zod";
 import type { GitHost } from "../capabilities/cli/git-access.js";
@@ -13,6 +13,7 @@ import { jobLists, runKey } from "./job-lists.js";
 import { type ForgeProject, projectPage, WorkspaceRemoteError } from "./projects.js";
 import { CiRateLimited, CiRefused, throwOn } from "./refusals.js";
 import { epoch, type GithubRun, githubRun, githubStatus, isSettled } from "./runs.js";
+import { unchangedReads } from "./unchanged.js";
 import { remoteWorkflow, workflowCalls } from "./workflow-calls.js";
 
 // The repository reads, narrowed to what they promise: an answer without an id or a path is no answer. An empty
@@ -178,6 +179,9 @@ const annotationsAsked = (fetchFn: FetchFn, project: ForgeProject, jobId: number
 // Settled once every job has completed; an empty list is a run whose jobs have not been made yet.
 const githubJobLists = jobLists<GithubJob>((jobs) => jobs.length > 0 && jobs.every((job) => job.status === "completed"));
 
+// Each repository's runs as last listed, asked for again with the name GitHub gave that answer.
+const githubRunLists = unchangedReads<readonly PipelineRun[]>();
+
 // What a sandbox's hook on a GitHub repository delivers: each finished run, and each finished job, so a failure is heard
 // the moment its job fails rather than when the whole run does; and (2026-12-15) each issue and pull request that moves,
 // so the Issues & PRs board (the forge-inbox extension) reads it within a minute instead of on its next round.
@@ -269,13 +273,17 @@ export const githubClient = (fetchFn: FetchFn): ForgeClient => {
     return {
         createRepository: (host, name, owner, warn) => createRepository(host, name, owner, warn, fetchFn),
         reportDeployment: (project, report) => reportDeployment(fetchFn, project, report),
-        listRuns: async (project, limit) => {
-            const listed = await json<{ workflow_runs: GithubRun[] }>(
-                await fetchFn(githubApi(project, `/actions/runs?per_page=${limit}`), { headers: githubHeaders(project.account.token) }),
-                "github runs list",
-            );
-            return listed.workflow_runs.map((run) => githubRun(project, run));
-        },
+        listRuns: async (project, limit) => [
+            ...(await githubRunLists.get(
+                fetchFn,
+                {
+                    key: `${project.account.token}\n${project.repo}`,
+                    url: githubApi(project, `/actions/runs?per_page=${limit}`),
+                    headers: githubHeaders(project.account.token),
+                },
+                async (response) => (await json<{ workflow_runs: GithubRun[] }>(response, "github runs list")).workflow_runs.map((run) => githubRun(project, run)),
+            )),
+        ],
         failedJobs: async (project, runId) => (await jobsOf(project, runId)).map(({ job }) => job),
         failedSteps: jobsOf,
         passedJobs: async (project, runId) => (await jobListOf(project, runId)).filter((job) => job.conclusion === "success").map((job) => job.name),

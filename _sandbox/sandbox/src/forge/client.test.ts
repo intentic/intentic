@@ -209,6 +209,52 @@ test("github client lists runs and reruns/cancels via the vendor endpoints", asy
     expect(calls.at(-1)).toMatchObject({ method: "POST", url: "https://api.github.com/repos/acme/web/actions/runs/1/rerun-failed-jobs" });
 });
 
+// The board and the poller list a repository's runs about every minute, and nearly always get the list they had.
+test("github's runs are listed again only when they moved, whoever asks, and never across tokens", async () => {
+    const run = (id: number, conclusion: string) => ({
+        id,
+        head_branch: "main",
+        head_sha: "abc",
+        status: "completed",
+        conclusion,
+        html_url: `u${id}`,
+        created_at: "2026-07-29T10:00:00Z",
+        updated_at: "2026-07-29T10:01:00Z",
+    });
+    let runs = [run(1, "success")];
+    const answered: { readonly status: number; readonly bytes: number }[] = [];
+    const forge: FetchFn = async (_input, init) => {
+        const body = JSON.stringify({ workflow_runs: runs });
+        const etag = `W/"${runs.map((each) => each.id).join("-")}"`;
+        const same = new Headers(init?.headers).get("if-none-match") === etag;
+        answered.push({ status: same ? 304 : 200, bytes: same ? 0 : body.length });
+        return same ? new Response(null, { status: 304, headers: { etag } }) : new Response(body, { status: 200, headers: { etag } });
+    };
+    const listed = async (project = githubProject) => (await forgeClientFor("github", forge).listRuns(project, 15)).map((each) => [each.runId, each.status]);
+
+    expect(await listed()).toEqual([[1, "success"]]);
+    // A client is made per read; what it holds is the transport's.
+    for (let read = 0; read < 10; read += 1) {
+        expect(await listed()).toEqual([[1, "success"]]);
+    }
+    expect(answered.map((each) => each.status)).toEqual([200, ...Array.from({ length: 10 }, () => 304)]);
+
+    runs = [run(2, "failure"), ...runs];
+    expect(await listed()).toEqual([
+        [2, "failed"],
+        [1, "success"],
+    ]);
+    expect(answered.at(-1)?.status).toBe(200);
+    expect(await listed()).toHaveLength(2);
+    expect(answered.at(-1)?.status).toBe(304);
+
+    // Another account's token reads for itself, and so does the same repository mapped under another name.
+    await listed({ ...githubProject, account: { ...githubProject.account, token: "another" } });
+    expect(answered.at(-1)?.status).toBe(200);
+    await listed({ ...githubProject, repo: "renamed" });
+    expect(answered.at(-1)?.status).toBe(200);
+});
+
 test("ensureHook is idempotent by delivery url; removeHook deletes exactly the matching hooks", async () => {
     const spec = { url: "https://sandbox.example.com/ci/webhook/github", secret: "S" };
     const creating: { method: string; url: string; body?: string }[] = [];

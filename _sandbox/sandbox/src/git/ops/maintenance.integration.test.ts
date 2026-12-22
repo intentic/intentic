@@ -162,6 +162,20 @@ describe("a repository nothing has written to since its last pass", () => {
         expect(await passOver(work)).toEqual([]);
     });
 
+    // git takes and drops objects/maintenance.lock after every fetch that brought nothing, and the remote was fetched every
+    // two minutes: that alone moved the store's folder, and no repository was ever skipped (2026-12-22).
+    test("is skipped though git took its maintenance lock and found nothing to do, and not once an object lands", async () => {
+        const work = await realRepo();
+        await passOver(work);
+        commit(work, "maintenance", "run", "--auto", "--quiet");
+        await writeFile(join(work, ".git", "objects", "maintenance.lock"), "");
+        await rm(join(work, ".git", "objects", "maintenance.lock"));
+        expect(await passOver(work)).toEqual([]);
+        // An object alone, no ref moved: in a fan-out folder of its own, or in one already there.
+        execFileSync("git", ["hash-object", "-w", "--stdin"], { cwd: work, input: "loose\n" });
+        expect(await passOver(work)).toContain("maintenance run --quiet --task=loose-objects");
+    });
+
     test("is not, where a task failed in its last pass: that pass is run again", async () => {
         const work = await realRepo();
         expect(await passOver(work, "--task=commit-graph")).toContain("maintenance run --quiet --task=commit-graph");

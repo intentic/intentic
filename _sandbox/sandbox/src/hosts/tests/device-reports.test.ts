@@ -667,8 +667,11 @@ test("a listing slower than the reading's deadline lands when it answers, and is
 // waiting is on screen in a second instead of at the next poll. Silent on a routine refresh: news it already has.
 test("announces only a landing that changes what the view says", async () => {
     jest.useFakeTimers();
+    let ports: DeviceReport["ports"] = [];
+    let memoryBytes = 1_000;
+    const box = (): DeviceSandbox => ({ slug: "sandbox-a", container: "intentic-sandbox-a", running: true, image: "img", usage: { memoryBytes, measuredAt: Date.now() } });
     const { services, calls } = fakeServices("push-pc", async (call) =>
-        call.tool === "report" ? report("push", { capturedAt: Date.now() }) : answer("[]"),
+        call.tool === "report" ? report("push", { capturedAt: Date.now(), ports, agent: { running: true, lastTickAt: Date.now() } }) : answer(JSON.stringify([box()])),
     );
 
     // The machine's first reading: nothing was known about it before, so watchers are told.
@@ -682,10 +685,81 @@ test("announces only a landing that changes what the view says", async () => {
     await waitFor(() => expect(calls).toHaveLength(4));
     expect(published).toEqual([]);
 
-    // A reading that had gone quiet, replaced: the frame is the whole point of the wait ending early.
+    // A reader that looks every minute replaces a reading that had gone quiet each time. Only its clocks and what the
+    // container used have moved, so no window is told to read the list again.
+    for (const pulls of [3, 4, 5]) {
+        memoryBytes += 1_000;
+        jest.setSystemTime(Date.now() + 61_000);
+        await devices(services);
+        await waitFor(() => expect(calls).toHaveLength(pulls * 2));
+    }
+    expect(published).toEqual([]);
+
+    // The same look finding something else said: every window reads it now, though none of them was the one looking.
+    ports = [{ port: 5173, host: "127.0.0.1", sandboxId: "sandbox-a", state: "mirrored" }];
     jest.setSystemTime(Date.now() + 61_000);
     await devices(services);
     expect(published).toEqual(["devices"]);
+    published.length = 0;
+
+    // The machine changed under the reading: the next one is announced whatever it says, since a view waits on it.
+    stalePull("push-pc");
+    await devices(services);
+    expect(published).toEqual(["devices"]);
+});
+
+// A machine slower than the settle window: its reader is served the old copy, memory figures included, and no other look
+// may come. The landing tells it, even where the figures are all that moved.
+test("a reader served an old copy is told when the new reading lands, its figures alone being news", async () => {
+    jest.useFakeTimers();
+    let memoryBytes = 1_000;
+    let slowMs = 0;
+    const box = (): DeviceSandbox => ({ slug: "sandbox-a", container: "intentic-sandbox-a", running: true, image: "img", usage: { memoryBytes, measuredAt: Date.now() } });
+    const { services } = fakeServices("late-figures-pc", async (call) => {
+        if (slowMs > 0) {
+            await new Promise((resolve) => setTimeout(resolve, slowMs));
+        }
+        return call.tool === "report" ? report("late-figures", { capturedAt: Date.now() }) : answer(JSON.stringify([box()]));
+    });
+    await devices(services);
+    published.length = 0;
+
+    jest.setSystemTime(Date.now() + 3_600_000);
+    memoryBytes = 9_000;
+    slowMs = 4_000;
+    const reading = devices(services);
+    await advanceTimersByTimeAsync(2_500);
+    expect((await reading)[0]?.sandboxes?.[0]?.usage?.memoryBytes).toBe(1_000);
+    expect(published).toEqual([]);
+
+    await advanceTimersByTimeAsync(2_000);
+    expect(published).toEqual(["devices"]);
+    expect((await devices(services))[0]?.sandboxes?.[0]?.usage?.memoryBytes).toBe(9_000);
+});
+
+// The Deployments watch reads the list every minute, all day, for which computers are connected and what their agents
+// can do. A pull each time is a process on every connected computer for an answer nobody reads.
+test("a held read answers from the reading in hand and asks no machine, however old it is", async () => {
+    jest.useFakeTimers();
+    const { services, calls } = fakeServices("held-pc", async (call) => (call.tool === "report" ? report("held") : answer("[]")));
+
+    // Never read: connected, and a named gap rather than an empty machine.
+    expect(await devices(services, { held: true })).toEqual([expect.objectContaining({ hostId: "held-pc", online: true, gap: "unreported" })]);
+    expect(calls).toHaveLength(0);
+
+    await devices(services);
+    expect(calls).toHaveLength(2);
+
+    // An hour of a look every minute: what the machine last said, and it is never asked.
+    for (let minute = 0; minute < 60; minute += 1) {
+        jest.setSystemTime(Date.now() + 60_000);
+        expect((await devices(services, { held: true }))[0]?.report?.hostname).toBe("held");
+    }
+    expect(calls).toHaveLength(2);
+
+    // The first reader who wants it live still gets it live.
+    await devices(services);
+    expect(calls).toHaveLength(4);
 });
 
 // The switcher's remove dialog offers a button instead of a command only when a connected machine lists the sandbox,
@@ -753,7 +827,8 @@ test("re-reads a live machine's facts beside a pull every two minutes, and annou
 
     jest.setSystemTime(Date.now() + 2 * 60_000);
     await devices(services);
-    await waitFor(() => expect(published.toSorted()).toEqual(["devices", "hosts"]));
+    // `hosts` alone re-reads the Devices list too (state/runtime-state.ts); the reading beside it said nothing new.
+    await waitFor(() => expect(published).toEqual(["hosts"]));
     expect(describes).toBe(2);
     expect((await devices(services))[0]?.facts?.links).toEqual({ total: 1, unreachable: 0 });
 });

@@ -6,6 +6,7 @@ import { keyedLock } from "@intentic/base/async";
 import { undefinedIfMissing } from "@intentic/base/errors";
 import type { Logger } from "pino";
 import { checkedOutBranch, commonDirOf, gitDirOf, headBranchIn } from "../../store/git/git-dir.js";
+import { headShaFromFiles, refShaFromFiles } from "../../store/git/head-files.js";
 import { commitWorktreeRemainder } from "../../git/remote/root-repo.js";
 import { convergeJoinedRepo } from "../../git/remote/repo-git-dirs.js";
 import { bornIfEmpty } from "../../git/remote/first-commit.js";
@@ -16,12 +17,12 @@ import type { PerfTracker } from "../../system/resources/perf.js";
 import { discoverRepos } from "../../workspace/layout/repo-discovery.js";
 import { adminFor, freshAdminFor, healSharedCheckoutLinks, type LinkHeal, linkOne } from "../../workspace/layout/worktree-links.js";
 import type { WorkspacePaths } from "../../workspace/workspace.js";
-import { branchSha, dropAgentRef, parkAgentRefs, unparkAgentRef } from "../../git/agent-refs.js";
+import { branchSha, dropAgentRef, liveBranchExists, parkAgentRefs, unparkAgentRef } from "../../git/agent-refs.js";
 import { withConversationTrailer } from "../../git-identity.js";
 import { claudeStoreOf, type StoreOwner } from "../../sessions/session-store.js";
 import { mirroredDirs, overlaysDir, PACKAGE_STORE, type TurnIsolation } from "./isolation.js";
 import { coneForScope } from "./worktree-cone.js";
-import { addWorktree } from "./checkout-aside.js";
+import { addWorktree, CHECKOUT_WORKERS } from "./lifecycle/checkout-aside.js";
 import { mirrorLinks } from "./mirror-links.js";
 import { keepLocalFiles } from "./lifecycle/local-files.js";
 import { includeIntoCheckout } from "./lifecycle/worktree-include.js";
@@ -228,9 +229,16 @@ export const createAgentWorktrees = (
         });
     };
 
-    // What a name resolves to, undefined when nothing: exit 1 is `-q --verify`'s own "no such thing". Any other failure
-    // throws, since a git that could not run has said nothing about the name.
+    // What HEAD or a full ref name resolves to, undefined when nothing: exit 1 is `-q --verify`'s own "no such thing".
+    // Any other failure throws, since a git that could not run has said nothing about the name. Off the ref files where
+    // they hold it (store/git/head-files.ts): composing a new conversation asks four names of every repository.
     const verifiedSha = async (dir: string, name: string): Promise<string | undefined> => {
+        const onFile = git === defaultGit ? (name === "HEAD" ? headShaFromFiles(dir) : refShaFromFiles(dir, name)) : undefined;
+        // allow(silent-catch): a file this cannot read is git's to read.
+        const held = await onFile?.catch(() => undefined);
+        if (held !== undefined) {
+            return held;
+        }
         try {
             return (await git(dir, ["rev-parse", "-q", "--verify", name])).stdout.trim();
         } catch (error) {
@@ -259,7 +267,7 @@ export const createAgentWorktrees = (
         }
     };
 
-    const branchExists = async (dir: string, branch: string): Promise<boolean> => (await verifiedSha(dir, `refs/heads/${branch}`)) !== undefined;
+    const branchExists = (dir: string, branch: string): Promise<boolean> => liveBranchExists(dir, branch, git);
 
     // Which of a composition's checkouts are standing off `agent/<id>`, in composition order. Two small file reads per
     // repo, so a turn's opening pays nothing measurable for an answer it would otherwise never get.
@@ -406,7 +414,7 @@ export const createAgentWorktrees = (
             // One --force: git refuses a path whose registration outlived its directory ("missing but already
             // registered worktree") without it. It still refuses a path that exists and is non-empty, and a LOCKED
             // registration (that takes -f twice), so it never lands on files or overrides a lock.
-            await git(mainDir(repo), ["worktree", "add", "--force", target, `agent/${id}`]).catch((error: unknown) =>
+            await git(mainDir(repo), [...CHECKOUT_WORKERS, "worktree", "add", "--force", target, `agent/${id}`]).catch((error: unknown) =>
                 logger.warn({ err: error, repo }, "agents: worktree re-attach failed"),
             );
         }
@@ -669,7 +677,12 @@ export const createAgentWorktrees = (
             await eachRepo(recorded, "root-last", (repo) =>
                 withRepoLock(repo, async () => {
                     const main = mainDir(repo);
-                    await removeCheckout(main, worktreeDir(id, repo));
+                    const target = worktreeDir(id, repo);
+                    // An archived conversation's checkout went when it was archived, its record with it: nothing to ask
+                    // git about, in a purge that asks it of thousands.
+                    if ((await pathExists(target)) || (await adminFor(main, target)) !== undefined) {
+                        await removeCheckout(main, target);
+                    }
                     // Both spellings: archived commits sit on the parked shelf; `branch -D` alone leaves them
                     // unreachable.
                     await dropAgentRef(main, `agent/${id}`, git);

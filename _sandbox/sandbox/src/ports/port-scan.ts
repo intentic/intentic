@@ -1,6 +1,7 @@
 import { readdir, readFile, readlink } from "node:fs/promises";
 import { join } from "node:path";
 import { cachedAsync } from "@intentic/base/held";
+import { listenerTables } from "../system/resources/proc/listener-tables.js";
 import { parentPid, parseProcStat } from "../system/resources/proc-stat.js";
 
 // Discovers every listening TCP socket via procfs, no lsof/ss dependency. The only way to see ports bound outside the
@@ -139,14 +140,11 @@ const resolvePids = async (procRoot: string, wanted: ReadonlySet<string>): Promi
 // Docker's embedded DNS answers outside the PID namespace, the one unowned listener nameable by address.
 const DOCKER_EMBEDDED_DNS_ADDRESS = "0B00007F"; // 127.0.0.11, /proc/net/tcp little-endian hex
 
-const readTables = (procRoot: string): Promise<string[]> =>
-    Promise.all(["tcp", "tcp6"].map((table) => readFile(join(procRoot, "net", table), "utf8").catch(() => "")));
-
 // What the listening sockets are, as one string: every LISTEN row's port and inode, sorted. Two reads of the kernel's
 // tables and no fd walk, so it can be asked as often as the scan below is wanted: while it is the same, no socket
 // opened or closed, and the scan's answer still stands.
 export const listenerFingerprint = async (procRoot = "/proc"): Promise<string> =>
-    (await readTables(procRoot))
+    (await listenerTables(procRoot))
         .flatMap(parseListeners)
         .map((listener) => `${String(listener.port)}:${listener.inode}`)
         .toSorted()
@@ -170,7 +168,7 @@ export const cachedScan = <T>(
 // Every forwardable TCP port in the sandbox's netns, attributed to its owning process where procfs allows. procRoot is
 // injectable for test fixtures; dual-stack listeners collapse to one row.
 export const scanListeningPorts = async (procRoot = "/proc"): Promise<ListeningPort[]> => {
-    const tables = await readTables(procRoot);
+    const tables = await listenerTables(procRoot);
     const byPort = new Map<number, { port: number; host: LoopbackHost; forwardable: boolean; address: string; inode: string }>();
     for (const listener of tables.flatMap(parseListeners)) {
         const existing = byPort.get(listener.port);

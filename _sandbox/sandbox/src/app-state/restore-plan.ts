@@ -4,15 +4,15 @@ import { entryKey, sameEntry, type TreeEntry } from "./app-state-tree.js";
  * snapshot uses to call a file unchanged. Only what a snapshot takes is touched: a cache folder the walk leaves out is
  * neither removed nor put back, unless the folder holding it goes. */
 
-export interface RestorePlan {
+export interface RestorePlan<Entry extends TreeEntry = TreeEntry> {
     // Live entries to delete, deepest first; none lies under another, since removing a folder takes what is in it.
     readonly remove: readonly TreeEntry[];
     // How many live entries go, the contents of removed folders included.
     readonly gone: number;
     // Snapshot entries to put back, parents first: folders made, files copied over, links made again.
-    readonly create: readonly TreeEntry[];
+    readonly create: readonly Entry[];
     // Folders that stay but whose mode or owner moved.
-    readonly settle: readonly TreeEntry[];
+    readonly settle: readonly Entry[];
     readonly unchanged: number;
 }
 
@@ -21,11 +21,11 @@ const depthOf = (path: string): number => path.split("/").length;
 // Whether `path` is `folder` or lies inside it.
 const under = (path: string, folder: string): boolean => path === folder || path.startsWith(`${folder}/`);
 
-export const planRestore = (snapshot: readonly TreeEntry[], live: readonly TreeEntry[]): RestorePlan => {
+export const planRestore = <Entry extends TreeEntry>(snapshot: readonly Entry[], live: readonly TreeEntry[]): RestorePlan<Entry> => {
     const held = new Map(snapshot.map((entry) => [entryKey(entry), entry]));
     const standing = new Map(live.map((entry) => [entryKey(entry), entry]));
     const removing: TreeEntry[] = [];
-    const settle: TreeEntry[] = [];
+    const settle: Entry[] = [];
     let unchanged = 0;
     for (const entry of live) {
         const was = held.get(entryKey(entry));

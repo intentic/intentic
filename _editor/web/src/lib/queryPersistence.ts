@@ -7,6 +7,7 @@ import { accountPartition } from "@intentic/ui/storage";
 import { buildId } from "../app/buildEpoch";
 import { reportClient } from "../app/clientDiagnostics";
 import { recordPerf } from "../app/perf/perf";
+import { releaseUnobserved } from "./queries/queryRelease";
 import { throttleTrailing } from "./throttleTrailing";
 import { whenIdle } from "./whenIdle";
 import { markBoot } from "../app/perf/boot";
@@ -90,6 +91,7 @@ export const queryClient = new QueryClient({
         },
     },
 });
+releaseUnobserved(queryClient);
 
 let uninstall: (() => void) | undefined;
 

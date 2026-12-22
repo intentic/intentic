@@ -166,6 +166,40 @@ export const watchEditorType = (apply: (type: { fontSize: number; lineHeight: nu
     watch(useTextSize().scale, () => apply(editorType(surface)));
 };
 
+/**
+ * Binds a key to `run` while one of `editors` holds the caret, until disposed. In place of an editor's own `addCommand`,
+ * whose binding is the page's: nothing takes it back when its editor is disposed, so every file and diff ever opened
+ * stayed in memory behind its key, and with two editors open the one opened last answered for both.
+ */
+export const bindEditorKey = (
+    monaco: typeof Monaco,
+    editors: readonly Monaco.editor.ICodeEditor[],
+    key: number,
+    run: () => void,
+): Monaco.IDisposable => {
+    const command = `intentic.editorKey.${key}.${editors[0]?.getId()}`;
+    const registered = monaco.editor.addCommand({ id: command, run });
+    const bound = monaco.editor.addKeybindingRule({ keybinding: key, command, when: editors.map((editor) => `editorId == '${editor.getId()}'`).join(` || `) });
+    return {
+        dispose: () => {
+            bound.dispose();
+            registered.dispose();
+        },
+    };
+};
+
+/**
+ * Closes a diff editor and the two texts it compares. Its model goes first: a diff editor disposed while it still holds
+ * one is never collected, and kept both sides' text and its whole DOM with it, for every diff ever looked at.
+ */
+export const closeDiffEditor = (editor: Monaco.editor.IStandaloneDiffEditor): void => {
+    const held = editor.getModel();
+    editor.setModel(null);
+    editor.dispose();
+    held?.original.dispose();
+    held?.modified.dispose();
+};
+
 export function useMonaco() {
     return { ensureMonaco, ensureLanguage };
 }

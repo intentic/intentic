@@ -13,7 +13,8 @@ import type { LineVia, SpokenLine } from "./transcript-search.js";
 // Bump on any change to the tables or how lines are extracted/folded; a mismatch deletes the file and rebuilds.
 // 2: deeds (tool calls, question cards, notices, runs) beside speech, in the `via` column.
 // 3: said_rows, so forgetting a source finds its lines by key instead of scanning every line said.
-const SCHEMA_VERSION = "3";
+// 4: detail=none, which halves the file.
+const SCHEMA_VERSION = "4";
 
 const DDL = `
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -26,7 +27,8 @@ CREATE TABLE IF NOT EXISTS source (
 );
 CREATE INDEX IF NOT EXISTS source_kind ON source(kind);
 /* The lines said and done. The folded column is the only tokenized one, everything else is carried for the answer;
-   via is empty for speech and names the deed otherwise. */
+   via is empty for speech and names the deed otherwise. detail=none: which line holds a trigram, not where in it, is all
+   the LIKE below asks of the index, and the positions were half the file (1.4 GB for 980,000 lines, 2026-12-22). */
 CREATE VIRTUAL TABLE IF NOT EXISTS said USING fts5(
     key UNINDEXED,
     kind UNINDEXED,
@@ -34,7 +36,8 @@ CREATE VIRTUAL TABLE IF NOT EXISTS said USING fts5(
     via UNINDEXED,
     text UNINDEXED,
     fold,
-    tokenize='trigram'
+    tokenize='trigram',
+    detail='none'
 );
 /* Which lines each source owns. fts5 indexes only tokenized columns, so "DELETE FROM said WHERE key = ?" read the
    whole table (230-800 MB a forget, and every put forgets first). A side table beats an external-content fts5 over

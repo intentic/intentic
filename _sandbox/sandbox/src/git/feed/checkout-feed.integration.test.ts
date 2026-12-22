@@ -7,7 +7,8 @@ import type { FromNode } from "@intentic/sandbox-contract/netd-wire";
 import { defaultGit, type GitRunner, observeGitCommands } from "@intentic/base/git";
 import { statusPaths } from "../changes/changes.js";
 import { gitSlice } from "../git-slice.js";
-import { type CheckoutFeed, MAX_WATCHED, netdCheckoutFeed, readOnFeed, useCheckoutFeed } from "./checkout-feed.js";
+import { type CheckoutFeed, heldReadings, MAX_WATCHED, netdCheckoutFeed, readOnFeed, STATUS_AGE_MS, useCheckoutFeed } from "./checkout-feed.js";
+import { onLocalDisks } from "./whole-sight.js";
 
 // The daemon's half of the change feed against a stand-in netd: which checkouts it names, how its questions batch,
 // and that a status read is taken once per generation and never handed out to be changed under the next reader.
@@ -160,8 +161,8 @@ test("a reading kept for a checkout is not served for the one that replaced it, 
 });
 
 // An extension update or revert swaps checkouts by renaming them, so the install's path holds another checkout whose
-// HEAD netd never watched: the slice's HEAD read, kept per generation, must not answer with the one that left.
-test("an installed checkout's HEAD is read once while its count stands, and afresh for the checkout swapped in", async () => {
+// HEAD netd never watched: the slice's HEAD reads must not answer with the one that left.
+test("an installed checkout's HEAD is read off its files, its short form asked of git once a commit, and both afresh for the checkout swapped in", async () => {
     const parent = await tempDir();
     const repoAt = async (name: string, content: string): Promise<{ dir: string; head: string }> => {
         const dir = join(parent, name);
@@ -185,11 +186,15 @@ test("an installed checkout's HEAD is read once while its count stands, and afre
     });
     expect(await git.fullHead(live.dir)).toBe(live.head);
     expect(await git.fullHead(live.dir)).toBe(live.head);
+    expect(runs).toHaveLength(0);
+    expect(await git.head(live.dir)).toBe(live.head.slice(0, 7));
+    expect(await git.head(live.dir)).toBe(live.head.slice(0, 7));
     expect(runs).toHaveLength(1);
 
     await rename(live.dir, join(parent, "ext.previous"));
     await rename(staged.dir, live.dir);
     expect(await git.fullHead(live.dir)).toBe(staged.head);
+    expect(await git.head(live.dir)).toBe(staged.head.slice(0, 7));
 });
 
 // A feed standing still at one generation per directory, until the test moves it.
@@ -255,4 +260,102 @@ test("an agent's status around a command spawns no git while the checkout's coun
     generations.set(dir, 8);
     expect((await statusPaths(dir)).toSorted()).toEqual(["a.txt", "b.txt"]);
     expect(runs).toHaveLength(2);
+});
+
+// A key names a conversation's checkout, a base commit, a list of paths: most are never asked for again.
+test("a reading past its age is let go though nothing asks for it again, each by the age its own reader gave", async () => {
+    useCheckoutFeed(stillFeed(new Map([["/repo", 1]])));
+    const start = Date.now();
+    const clock = jest.spyOn(Date, "now").mockReturnValue(start);
+    try {
+        for (let index = 0; index < 20; index += 1) {
+            await readOnFeed(`base-${String(index)}`, "/repo", defaultGit, async () => index);
+        }
+        await readOnFeed("late", "/repo", defaultGit, async () => "late", STATUS_AGE_MS);
+        expect(heldReadings()).toBe(21);
+        clock.mockReturnValue(start + 2 * 60_000);
+        await readOnFeed("another", "/repo", defaultGit, async () => "another");
+        expect(heldReadings()).toBe(2);
+    } finally {
+        clock.mockRestore();
+    }
+});
+
+describe("a reader that asks for a longer age", () => {
+    // A repository, a feed whose count for it never moves, and a reading of it taken again `minutes` later.
+    const standing = async () => {
+        const dir = await tempDir();
+        await exec("git", ["-C", dir, "init", "-q"]);
+        await writeFile(join(dir, "a.txt"), "a\n");
+        await exec("git", ["-C", dir, "add", "-A"]);
+        await exec("git", ["-C", dir, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "one"]);
+        useCheckoutFeed(stillFeed(new Map([[dir, 1]])));
+        let reads = 0;
+        const read = () =>
+            readOnFeed("kind", dir, defaultGit, async () => {
+                reads += 1;
+                return reads;
+            }, STATUS_AGE_MS);
+        const start = Date.now();
+        return {
+            dir,
+            at: async (minutes: number): Promise<number> => {
+                const clock = jest.spyOn(Date, "now").mockReturnValue(start + minutes * 60_000);
+                try {
+                    return await read();
+                } finally {
+                    clock.mockRestore();
+                }
+            },
+        };
+    };
+
+    test("is given it on a disk of this kernel's own, and no longer than it asked for", async () => {
+        const { at } = await standing();
+        expect([await at(0), await at(1), await at(9), await at(10), await at(11)]).toEqual([1, 1, 1, 2, 2]);
+    });
+
+    test("is not where the checkout records another repository's commit, which moves with nothing here to count", async () => {
+        const { dir, at } = await standing();
+        const inner = join(dir, "inner");
+        await exec("git", ["-C", dir, "clone", "-q", dir, inner]);
+        await exec("git", ["-C", dir, "-c", "advice.addEmbeddedRepo=false", "add", "inner"]);
+        expect([await at(0), await at(0.9), await at(1), await at(1.5), await at(2)]).toEqual([1, 1, 2, 2, 3]);
+        // Why: a commit made inside changes the outer status and writes no file the outer checkout holds.
+        const fresh: GitRunner = async (...asked) => defaultGit(...asked);
+        await exec("git", ["-C", dir, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "records inner"]);
+        expect(await statusPaths(dir, fresh)).toEqual([]);
+        await exec("git", ["-C", inner, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "two"]);
+        expect(await statusPaths(dir, fresh)).toEqual(["inner"]);
+    });
+
+    test("is not for a folder that is no checkout", async () => {
+        const start = Date.now();
+        useCheckoutFeed(stillFeed(new Map([["/repo", 1]])));
+        const clock = jest.spyOn(Date, "now").mockReturnValue(start);
+        try {
+            await readOnFeed("kind", "/repo", defaultGit, async () => 1, STATUS_AGE_MS);
+            clock.mockReturnValue(start + 60_000);
+            expect(await readOnFeed("kind", "/repo", defaultGit, async () => 2, STATUS_AGE_MS)).toBe(2);
+        } finally {
+            clock.mockRestore();
+        }
+    });
+});
+
+test("only a filesystem every write of which goes through this kernel is trusted, its nested mounts with it", () => {
+    const mounts = (...entries: readonly (readonly [string, string])[]) =>
+        entries.map(([mountPoint, fsType]) => ({ mountPoint, fsType, source: "", mountOptions: [], superOptions: [] }));
+    const container = mounts(["/", "overlay"], ["/disk", "ext4"], ["/other", "ext4"]);
+    expect(onLocalDisks(container, "/disk/app", true)).toBe(true);
+    // Docker Desktop's bind mount of the owner's own folder, a share mounted inside a checkout, one stacked over a disk.
+    expect(onLocalDisks(mounts(["/", "overlay"], ["/disk", "fuse.grpcfuse"]), "/disk/app", true)).toBe(false);
+    const share = [...container, ...mounts(["/disk/app/media", "cifs"])];
+    expect(onLocalDisks(share, "/disk/app", true)).toBe(false);
+    expect(onLocalDisks(share, "/disk/app", false)).toBe(true);
+    expect(onLocalDisks(share, "/disk/app-two", true)).toBe(true);
+    expect(onLocalDisks([...container, ...mounts(["/disk", "9p"])], "/disk", true)).toBe(false);
+    expect(onLocalDisks(mounts(["/disk", "ext4"], ["/disk", "9p"]), "/disk/app", true)).toBe(false);
+    // No mount table to read: nothing is claimed.
+    expect(onLocalDisks([], "/disk", true)).toBe(false);
 });

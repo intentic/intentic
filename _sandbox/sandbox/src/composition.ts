@@ -358,7 +358,13 @@ const providersSliceOf = (
     });
 
 // Reaper keys to the same three facts as everything else: whose work, whether it's live, whether it's ours.
-const createReaper = ({ conversations, agents, events, logger, resources }: Pick<Services, "conversations" | "agents" | "events" | "logger"> & { readonly resources: () => Services["resources"] }): ResourceReaper =>
+const createReaper = ({
+    conversations,
+    agents,
+    events,
+    logger,
+    whole,
+}: Pick<Services, "conversations" | "agents" | "events" | "logger"> & { readonly whole: () => Pick<Services, "resources" | "sshAgent"> }): ResourceReaper =>
     createResourceReaper({
         browsers: {
             runningOwners: runningBrowserOwners,
@@ -368,7 +374,7 @@ const createReaper = ({ conversations, agents, events, logger, resources }: Pick
             closeFor: closeBrowserSessionsFor,
         },
         browserUnderPressure: async () => {
-            const { reading, stallSustainedLimitPercent } = await resources().snapshot();
+            const { reading, stallSustainedLimitPercent } = await whole().resources.snapshot();
             return (reading.stallSustainedPercent ?? 0) >= stallSustainedLimitPercent;
         },
         ownerLive: (owner) => owner === DAEMON_OWNER || conversationBusy(conversations, owner),
@@ -394,6 +400,8 @@ const createReaper = ({ conversations, agents, events, logger, resources }: Pick
         // A conversation's managed dev preview outlives its turn as a pane's process does (processes/dev-previews.ts).
         panePids: withPreviewHolders(panePids, createPreviewKeeper({ logger })),
         keptJobDirs,
+        // Its ssh agent socket, which a finished conversation's jobs may still dial until they are ended here.
+        onForcedReap: (owner) => void whole().sshAgent.forget(owner),
         onOwnerStopped: (listener) => events.subscribe("run.settled", (settled) => listener(settled.conversationId)),
         onWorkBegan: (listener) => events.subscribe("run.began", (began) => listener(began.conversationId)),
         logger,
@@ -611,7 +619,7 @@ export const createServices = (config: Config, logger: Logger, logFiles = openLo
     const push = filePushStore(join(config.historyRoot, pushDocument.path));
     // A reaction's failure is its own; the announcement it answered has already been made.
     const events = createDomainEvents((name, error) => logger.warn({ err: error, event: name }, "domain event: a reaction failed"));
-    const reaper = createReaper({ conversations, agents, events, logger, resources: () => whole().resources });
+    const reaper = createReaper({ conversations, agents, events, logger, whole });
     // A settled turn's outside-content taint drops with the turn; the registry must be told when that moment is.
     events.subscribe("run.settled", (settled) => clearTurnTaint(settled.conversationId));
     const capabilitiesParts = createCapabilitiesSlice({

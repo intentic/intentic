@@ -24,11 +24,11 @@ import { commandingCards, withHostShell } from "./egress/host-shell.js";
 import { withEgressOwnerKeys } from "./egress/owner-keys.js";
 import { runnerUpFlow } from "./flows/runner-up-flow.js";
 import type { Services } from "../composition.js";
-import { opt } from "../opt.js";
 import type { SyncEnrollmentRow } from "../peers/desktop-sync.js";
 import { publishRuntimeChange } from "../seams/runtime-feed.js";
 import { type HostClient, type HostFiles, hostConnections, hostSummaries, readHostFiles } from "./host-peer.js";
 import { hostIdFrom, setupHostCard } from "./host-seed.js";
+import { machineOfHost, platformOf, pulledHost } from "./devices/pulled-host.js";
 import { factsDue, factsTakenAtHello, refreshFactsBeside, refreshFactsNow, refreshFactsUntilSettled } from "./device-facts-refresh.js";
 import { type AnswerMemory, type DescribedHalf, heard, keepLastAnswer, landLateHalf, type LateHalves, type LateLandings, lateReason, LIST_SANDBOXES_ARGS, type ListedHalf, listedOf, noteReading, type Reading, readHalf, silenceOf, whenLanded, worthAnnouncing } from "./device-listing.js";
 
@@ -92,6 +92,8 @@ interface PullEntry {
     answered: AnswerMemory;
     /** Moved by `stalePull`: a refresh sent under an older count read the machine before it changed, and lands nowhere. */
     epoch: number;
+    /** A reader was served a copy old enough to read as quiet while the refresh ran, and shows its figures until told. */
+    handedOld?: boolean | undefined;
     unansweredSince?: number | undefined; // when the oldest ask for its report not answered yet went out (device-listing.ts)
 }
 
@@ -238,9 +240,11 @@ const refresh = (services: Services, id: string, entry: PullEntry): Promise<Pull
             if (entry.inflight === inflight) {
                 entry.inflight = undefined;
             }
+            const { handedOld } = entry;
+            entry.handedOld = undefined;
             // Pushed on the /events stream as `devices`, which re-reads the Devices read and nothing else: a machine that
             // answers after the reader was served the copy it held is on screen in a second, not at the browser's next poll.
-            if (worthAnnouncing(had, result, entry.at)) {
+            if (worthAnnouncing({ ...had, handedOld }, result, entry.at)) {
                 publishRuntimeChange("devices");
             }
             return result;
@@ -270,10 +274,11 @@ const pullCached = async (services: Services, id: string): Promise<PullResult> =
         return held;
     }
     const settle = entry.took > PULL_SETTLE_MS ? 0 : PULL_SETTLE_MS - (Date.now() - entry.sentAt);
-    if (settle <= 0) {
-        return held;
+    const settled = settle <= 0 ? undefined : await within(inflight, settle, undefined, { unref: true });
+    if (settled === undefined) {
+        entry.handedOld = true;
     }
-    return (await within(inflight, settle, undefined, { unref: true })) ?? held;
+    return settled ?? held;
 };
 
 // The reading a reader is handed, with how long the machine has left its asks unanswered as of now (device-listing.ts).
@@ -289,55 +294,6 @@ export const warmPull = (services: Services, id: string): void => {
         void refresh(services, id, entry);
     }
 };
-
-// Maps os.platform()'s spelling (win32, darwin) to capability-card slugs; unknown tokens pass through as-is.
-const PLATFORM_SLUGS: Record<string, string> = { win32: "windows", darwin: "macos", linux: "linux" };
-
-// The capability card's platform wins when set; it's known even before the machine ever answers.
-const platformOf = (declared: string | undefined, report: DeviceReport | undefined): string | undefined =>
-    declared ?? (report === undefined ? undefined : (PLATFORM_SLUGS[report.os] ?? report.os));
-
-// One host pull as the pieces a row is assembled from: the machine's own description, where it lands, everything this
-// side knows about the machine regardless of whether it described itself, and the gap standing in for a missing
-// description. Containers sit in `known` rather than the report because they answer to their own switch.
-const pulledHost = (
-    host: HostSummary,
-    result: PullResult,
-): {
-    readonly report: DeviceReport | undefined;
-    readonly platform: string | undefined;
-    readonly known: Partial<Device>;
-    readonly gap: DeviceGap;
-} => {
-    const report = "report" in result ? result.report : undefined;
-    const platform = platformOf(host.platform, report);
-    return {
-        report,
-        platform,
-        known: {
-            hostId: host.id,
-            // A per-connection row names its card; a per-card summary's id is the card.
-            card: host.card ?? host.id,
-            online: host.online,
-            ...(machineOfHost(host) === undefined ? {} : { machineId: machineOfHost(host) }),
-            ...(platform === undefined ? {} : { platform }),
-            ...(host.facts === undefined ? {} : { facts: host.facts }),
-            ...(host.version === undefined ? {} : { agentVersion: host.version }),
-            ...(host.lastSeen === undefined ? {} : { lastSeen: host.lastSeen }),
-            ...opt("silentFor", result.silentFor),
-            ...opt("manages", host.manages),
-            ...(result.sandboxes === undefined ? {} : { sandboxes: [...result.sandboxes] }),
-            ...(result.sandboxesUnread === undefined ? {} : { sandboxesUnread: result.sandboxesUnread }),
-            ...(result.movedAway === undefined ? {} : { movedAway: [...result.movedAway] }),
-        },
-        // A result with neither half is not representable; "offline" keeps the fallback a named gap rather than none.
-        gap: "gap" in result ? result.gap : "offline",
-    };
-};
-
-// The computer a host connection is on: what its agent said at connect, else what its enrollment recorded when it last
-// did (a side asleep since this daemon booted has no facts, and still has a machine).
-const machineOfHost = (host: HostSummary): string | undefined => host.facts?.machineId ?? host.environments[0]?.machineId;
 
 // The one join between the two doors: the same computer, and the same OS install on it. Both halves must have said:
 // an agent too old to carry a machine id leaves its rows apart, which is honest, where the hostname this replaced
@@ -459,10 +415,21 @@ export const mergeDevices = (
     return rows;
 };
 
+// A machine's reading as it is held, asked for by nobody: a machine never read yet reads as a gap, never as an empty one.
+const heldReading = (host: HostSummary): PullResult => pulled.get(host.id)?.result ?? { gap: host.online ? "unreported" : "offline" };
+
+interface DevicesAsk {
+    /** The cards and enrollments a caller already read for the same request. */
+    readonly files?: HostFiles | undefined;
+    /** Answer from the readings in hand: which machines are connected is as of now, what each says is as it last said. */
+    readonly held?: boolean | undefined;
+}
+
 // IO half: reads both doors and every up host, feeding mergeDevices. Timed as its own perf span (devices.read vs
-// devices.pull) so a slow tab is attributable to the daemon or to a machine. `given` is the cards and enrollments a
-// caller already read for the same request.
-export const devices = async (services: Services, given?: HostFiles): Promise<Device[]> =>
+// devices.pull) so a slow tab is attributable to the daemon or to a machine. A held read (2026-12-22) starts no pull: the
+// Deployments watch looks at this list every minute with nobody watching, and each look had every connected computer
+// describe itself and list its containers (10,080 of the 10,824 pulls of a day with seven computers connected).
+export const devices = async (services: Services, { files: given, held = false }: DevicesAsk = {}): Promise<Device[]> =>
     services.perf.track("devices.read", {}, async () => {
         const files = given ?? (await readHostFiles(services));
         // Per environment, not per card: Windows and each distro on it run their own agent, so each is read through its
@@ -473,7 +440,7 @@ export const devices = async (services: Services, given?: HostFiles): Promise<De
                 host,
                 // An offline machine is never asked; the call would just hang until the deadline for an answer already
                 // known.
-                result: host.online ? await served(services, host.id) : ({ gap: "offline" } as const),
+                result: !host.online ? ({ gap: "offline" } as const) : held ? heldReading(host) : await served(services, host.id),
             })),
         );
         const fleet = await services.syncFleet();
@@ -485,14 +452,14 @@ export const devices = async (services: Services, given?: HostFiles): Promise<De
 // The host-capability devices as the readings ALREADY IN HAND describe them: `devices` without the asking, for callers
 // that must not spend a round trip on a laptop (composing a turn's prompt, deciding whether a route can act at all).
 // Sync enrollments are absent on purpose rather than for cheapness: a volunteered report carries no `hostId`, so it
-// could never be the machine a command is sent to. A host never read yet reads as a gap, never as an empty machine.
+// could never be the machine a command is sent to.
 export const heldHostDevices = async (services: Services): Promise<Device[]> =>
     mergeDevices(
         [],
         [],
         hostConnections(await hostSummaries(services)).map((host) => ({
             host,
-            result: pulled.get(host.id)?.result ?? ({ gap: host.online ? "unreported" : "offline" } as const),
+            result: heldReading(host),
         })),
     );
 

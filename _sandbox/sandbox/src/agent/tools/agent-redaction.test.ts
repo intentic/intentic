@@ -176,6 +176,17 @@ test("maskTargets dedupes, trims, marks the short ones contextual and orders lon
     ]);
 });
 
+test("the same secrets are answered with the same list, and a changed one is masked from the next result on", () => {
+    // Every tool result reads the stores afresh; building the list and its search again for each was most of its cost.
+    const before = maskTargets([named("linear/token", TOKEN), named("b", "padded_credential")]);
+    expect(maskTargets([named("linear/token", TOKEN), named("b", "padded_credential")])).toBe(before);
+
+    const rotated = maskTargets([named("linear/token", "rotated_0123456789"), named("b", "padded_credential")]);
+    expect(maskDeep(`${TOKEN} rotated_0123456789`, rotated)).toBe(`${TOKEN} {{secret:linear/token}}`);
+    expect(maskDeep("rotated_0123456789", maskTargets([named("renamed", "rotated_0123456789"), named("b", "padded_credential")]))).toBe("{{secret:renamed}}");
+    expect(maskTargets([])).toEqual([]);
+});
+
 test("maskDeep returns the SAME reference when nothing matched", () => {
     // How the hook tells unchanged from rewritten without re-comparing a large result.
     const targets = maskTargets([named("linear/token", TOKEN)]);
@@ -195,6 +206,16 @@ test("non-string leaves survive the walk unchanged", () => {
 
 // A value below the length floor masks only in a secret-like context, and nothing else distinguishes that from one that
 // is covered everywhere; this closes that reporting gap.
+test("a secret added to a list already masked against, or changed in it, is masked from then on", () => {
+    const masked = (name: string): string => `{{secret:${name}}}`;
+    const secrets: NamedSecret[] = [named("first", "first-value-1234")];
+    expect(maskDeep("first-value-1234 second-value-5678", maskTargets(secrets))).toBe(`${masked("first")} second-value-5678`);
+    secrets.push(named("second", "second-value-5678"));
+    expect(maskDeep("first-value-1234 second-value-5678", maskTargets(secrets))).toBe(`${masked("first")} ${masked("second")}`);
+    secrets[0] = named("first", "rotated-value-99");
+    expect(maskDeep("first-value-1234 rotated-value-99", maskTargets(secrets))).toBe(`first-value-1234 ${masked("first")}`);
+});
+
 test("unmaskableSecrets names the stored values under the length floor", () => {
     expect(
         unmaskableSecrets([named("identity/password", "Short1#"), named("github/token", "ghp_aaaaaaaaaaaaaaaaaaaa"), named("db/pin", "  1234  ")]),

@@ -1,9 +1,9 @@
 // Needs jsdom: DOMPurify has no `sanitize` under node, and happy-dom strips tags but keeps `<script>` content, worse
 // than nothing. Only this file needs a document; the rest of the suite stays on node.
 import "@intentic/testing/dom";
-import { watchEffect } from "vue";
+import { ref, watchEffect } from "vue";
 import { STATE_DIR, WORKSPACE_ROOT } from "@intentic/constants";
-import { copyCodeFromEvent, escapeHtml } from "@intentic/ui/markdown";
+import { copyCodeFromEvent, createStreamingMarkdown as createEngineStream, escapeHtml, renderMarkdown as renderEngine } from "@intentic/ui/markdown";
 import { waitFor } from "@intentic/testing/bun";
 import { createStreamingMarkdown, markdownParseCount, renderMarkdown, type RenderedMarkdown, settledEnd } from "./renderMarkdown";
 import { useMarkdown } from "./useMarkdown";
@@ -245,6 +245,129 @@ describe(`streaming split`, () => {
         const rewritten = stream.render(`Different entirely.\n\nOther`);
         expect(prose(rewritten)).toContain(`Different entirely.`);
         expect(prose(rewritten)).not.toContain(`First version.`);
+    });
+
+    // A long answer is held in runs, each parsed until it closes. Every block that settles used to have everything
+    // settled before it parsed again, so what an answer cost grew with the square of its length.
+    describe(`over a long answer`, () => {
+        const paragraph = (index: number): string => `Paragraph ${index} says what changed in \`file${index}.ts\` and **why**, at an ordinary length.\n\n`;
+        const paragraphs = (count: number, from = 0): string => Array.from({ length: count }, (_, index) => paragraph(from + index)).join(``);
+        const stream = (text: string, step = 97): { parts: RenderedMarkdown; parsed: number } => {
+            let parsed = 0;
+            const streaming = createEngineStream((fragment) => {
+                parsed += fragment.textContent?.length ?? 0;
+            });
+            let parts: RenderedMarkdown = [];
+            for (let end = step; end < text.length + step; end += step) {
+                parts = streaming.render(text.slice(0, end));
+            }
+            return { parts, parsed };
+        };
+        // One run's markup beside another's is the whole document's, but for the white space between blocks.
+        const markup = (html: string): string => html.replace(/>\s+</g, `><`).trim();
+
+        it(`parses text in proportion to its length`, () => {
+            const once = stream(paragraphs(100)).parsed;
+            const fourfold = stream(paragraphs(400)).parsed;
+            expect(fourfold / once).toBeLessThan(5);
+        });
+
+        it(`never touches a closed run again`, () => {
+            const streaming = createEngineStream();
+            const early = streaming.render(paragraphs(120));
+            const late = streaming.render(paragraphs(240));
+            expect(early.length).toBeGreaterThan(2);
+            // Everything but the run still taking blocks and the tail.
+            const closed = early.slice(0, -2);
+            expect(late.slice(0, closed.length)).toEqual([...closed]);
+        });
+
+        it(`writes the same markup as the whole answer rendered at once`, () => {
+            const blocks = [
+                paragraph(1),
+                `## A heading\n\n`,
+                `- one\n- two\n\n`,
+                `1. first\n\n2. second\n\n   a paragraph inside it\n\n3. third\n\n`,
+                "```ts\nconst a = 1;\n\nconst b = 2;\n```\n\n",
+                `| a | b |\n|---|---|\n| 1 | 2 |\n\n`,
+                `> quoted\n> twice\n\n`,
+                `---\n\n`,
+            ];
+            const text = `${blocks.join(``).repeat(30)}The end.`;
+            const { parts } = stream(text);
+            expect(runs(parts)).toBeGreaterThan(3);
+            expect(markup(prose(parts))).toBe(markup(renderEngine(text)));
+        });
+
+        it(`keeps a list whole when it is still growing as a run closes`, () => {
+            const list = Array.from({ length: 80 }, (_, index) => `${index + 1}. item number ${index + 1} of a long list\n\n`).join(``);
+            const text = `${paragraphs(20)}${list}After the list.\n\nThe end.`;
+            const { parts } = stream(text);
+            expect(prose(parts).match(/<ol/g)).toHaveLength(1);
+            expect(markup(prose(parts))).toBe(markup(renderEngine(text)));
+        });
+
+        it(`resolves a link whose definition arrives at the very end`, () => {
+            const text = `See [the docs][ref] first.\n\n${paragraphs(80)}[ref]: https://example.com/docs\n\nThe end.`;
+            const { parts } = stream(text);
+            expect(prose(parts)).toContain(`href="https://example.com/docs"`);
+            expect(markup(prose(parts))).toBe(markup(renderEngine(text)));
+        });
+
+        it(`resolves a link to a definition far above it`, () => {
+            const text = `[ref]: https://example.com/docs\n\n${paragraphs(80)}See [the docs][ref] last.\n\nThe end.`;
+            expect(prose(stream(text).parts)).toContain(`href="https://example.com/docs"`);
+        });
+
+        it(`leaves raw HTML open across the blocks it wraps`, () => {
+            const text = `<details><summary>More</summary>\n\n${paragraphs(80)}</details>\n\nAfter it.\n\nThe end.`;
+            const { parts } = stream(text);
+            const holder = document.createElement(`div`);
+            holder.innerHTML = prose(parts);
+            expect(holder.querySelectorAll(`details > p`)).toHaveLength(80);
+        });
+
+        it(`keeps a document's metadata at its top and nowhere else`, () => {
+            const text = `---\ntitle: "Notes"\n---\n\n${paragraphs(80)}The end.`;
+            const html = prose(stream(text).parts);
+            expect(html.match(/<[a-z]+ class="md-frontmatter"/g)).toHaveLength(1);
+            expect(html.indexOf(`md-frontmatter`)).toBeLessThan(html.indexOf(`Paragraph 0 `));
+        });
+
+        // A picture's bytes and the workspace tree its links resolve against arrive while the answer is still being written.
+        it(`draws a closed run again when what its decorator read changes, and only that run`, () => {
+            const landed = ref(false);
+            let decorated = 0;
+            const streaming = createEngineStream((fragment) => {
+                decorated += 1;
+                const image = fragment.querySelector(`img`);
+                image?.setAttribute(`src`, landed.value ? `blob:here` : `data:,`);
+            });
+            const text = `![shot](a.png)\n\n${paragraphs(120)}`;
+            for (let end = 97; end < text.length; end += 97) {
+                streaming.render(text.slice(0, end));
+            }
+            const before = streaming.render(text);
+            expect(runs(before)).toBeGreaterThan(3);
+            expect(prose(before)).toContain(`data:,`);
+            const settled = decorated;
+
+            landed.value = true;
+            const after = streaming.render(text);
+            expect(prose(after)).toContain(`blob:here`);
+            expect(after.slice(1)).toEqual(before.slice(1));
+            // The picture's run and the tail, which every frame parses.
+            expect(decorated - settled).toBe(2);
+        });
+
+        it(`hands back the same figure once its run has closed`, () => {
+            const streaming = createEngineStream();
+            const opening = "Intro.\n\n```mermaid\nflowchart LR\n    a --> b\n```\n\n";
+            const figureIn = (parts: RenderedMarkdown): RenderedMarkdown[number] | undefined => parts.find((part) => part.kind === `figure`);
+            const early = figureIn(streaming.render(`${opening}${paragraphs(60)}`));
+            expect(early).toEqual(expect.any(Object));
+            expect(figureIn(streaming.render(`${opening}${paragraphs(200)}`))).toBe(early);
+        });
     });
 });
 
@@ -587,5 +710,16 @@ describe(`finished prose across mounts`, () => {
         // Whose workspace the words are about is part of what a parse means: another agent's copy links elsewhere.
         void useMarkdown(words, false, `agent-2`).value;
         expect(markdownParseCount() - before).toBe(2);
+    });
+
+    // The picture cache lets go of pictures nothing shows, and revokes their addresses with them.
+    it(`never draws a picture from an address its cache has let go`, () => {
+        const held = ref(`blob:first`);
+        const picture = (): string => held.value;
+        const words = `Look at this: ![shot](shots/a.png)`;
+        expect(prose(useMarkdown(words, false, undefined, picture).value)).toContain(`src="blob:first"`);
+
+        held.value = `blob:second`;
+        expect(prose(useMarkdown(words, false, undefined, picture).value)).toContain(`src="blob:second"`);
     });
 });

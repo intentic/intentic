@@ -1,10 +1,10 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, renameSync, rmSync, symlinkSync, unlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { defaultGit } from "@intentic/base/git";
 import { branchSha } from "../../git/agent-refs.js";
-import { headShaFromFiles, refShaFromFiles } from "./head-files.js";
+import { headBranchFromFiles, headShaFromFiles, refShaFromFiles } from "./head-files.js";
 
 // HEAD read off the files must be git's own answer wherever it gives one: a loose ref, a packed one, a detached HEAD,
 // a linked worktree's, and nothing at all where git would have to say (unborn, no checkout).
@@ -65,4 +65,50 @@ test(`branchSha answers as git's listing does, the parked spelling first`, async
     git(repo, "update-ref", "refs/agent/three", "HEAD~1");
     expect(await branchSha(repo, "agent/three", defaultGit)).toBe(git(repo, "rev-parse", "HEAD~1"));
     expect(await branchSha(repo, "agent/gone", defaultGit)).toBeUndefined();
+});
+
+// packed-refs is searched as one text: a name that ends or begins another's must not answer for it.
+test(`every packed ref reads as git reads it, the first and the last line and names inside one another among them`, async () => {
+    const packed = join(root, "packed");
+    git(root, "init", "-q", packed);
+    git(packed, "commit", "-q", "--allow-empty", "-m", "one");
+    const names = ["refs/heads/a", "refs/heads/agent/a", "refs/heads/agent/a-b", "refs/heads/z", "refs/heads/y/z", "refs/zz/heads/a"];
+    for (const name of names) {
+        git(packed, "commit", "-q", "--allow-empty", "-m", name);
+        git(packed, "update-ref", name, "HEAD");
+    }
+    git(packed, "tag", "-a", "-m", "peeled", "v1");
+    git(packed, "pack-refs", "--all");
+    for (const name of [...names, "refs/tags/v1"]) {
+        expect(await refShaFromFiles(packed, name)).toBe(git(packed, "rev-parse", name));
+    }
+    expect(await refShaFromFiles(packed, "refs/heads/agent")).toBeUndefined();
+    expect(await refShaFromFiles(packed, "heads/a")).toBeUndefined();
+});
+
+test(`the branch HEAD names reads as git has it: born or not, detached, a linked worktree's own`, async () => {
+    const named = join(root, "named");
+    git(root, "init", "-q", named);
+    expect(await headBranchFromFiles(named)).toEqual({ branch: git(named, "branch", "--show-current") });
+    git(named, "commit", "-q", "--allow-empty", "-m", "one");
+    git(named, "checkout", "-q", "-b", "fix/a.b");
+    expect(await headBranchFromFiles(named)).toEqual({ branch: "fix/a.b" });
+    const linked = join(root, "named-linked");
+    git(named, "worktree", "add", "-q", "-b", "other", linked);
+    expect(await headBranchFromFiles(linked)).toEqual({ branch: "other" });
+    git(named, "checkout", "-q", "--detach");
+    expect(await headBranchFromFiles(named)).toEqual({});
+    expect(git(named, "branch", "--show-current")).toBe("");
+});
+
+test(`a HEAD that is a symbolic link, and a folder with none, are git's to say`, async () => {
+    const linkedHead = join(root, "linked-head");
+    git(root, "init", "-q", linkedHead);
+    git(linkedHead, "commit", "-q", "--allow-empty", "-m", "one");
+    unlinkSync(join(linkedHead, ".git", "HEAD"));
+    symlinkSync("refs/heads/main", join(linkedHead, ".git", "HEAD"));
+    expect(await headBranchFromFiles(linkedHead)).toBeUndefined();
+    renameSync(join(linkedHead, ".git", "HEAD"), join(linkedHead, ".git", "HEAD.away"));
+    expect(await headBranchFromFiles(linkedHead)).toBeUndefined();
+    expect(await headBranchFromFiles(join(root, "nowhere"))).toBeUndefined();
 });

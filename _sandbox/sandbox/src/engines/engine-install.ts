@@ -266,6 +266,10 @@ const stage = async (
     version: string,
 ): Promise<{ ok: true; prefix: string } | { ok: false; version: string; reason: string; quarantined: false }> => {
     const staging = join(engineDir(descriptor.id), ".staging");
+    // Emptied first: this engine has no other install under way (`installing`), so what is here is a download a daemon
+    // that stopped mid-install left, which nothing else removes from the volume.
+    // allow(silent-catch): a leftover that cannot be removed costs its space, and must not cost the install.
+    await rm(staging, { recursive: true, force: true }).catch(() => undefined);
     await mkdir(staging, { recursive: true }).catch(() => undefined);
     const prefix = await mkdtemp(join(staging, `${version}-`)).catch(() => mkdtemp(join(tmpdir(), `engine-${descriptor.id}-`)));
     try {

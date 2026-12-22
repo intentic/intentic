@@ -51,26 +51,54 @@ test("an empty history root is the explicit persistence opt-out", async () => {
 });
 
 /* THE SERIES CUTS ITSELF, because the logs prune cut it in place beside its appends, and a reader could meet it half written. */
-test("past its own cap the series keeps the newest whole samples that fit in most of a week, and a torn last line costs only itself", async () => {
+test("past its own cap the series keeps the newest whole samples, hands the rest over to be archived, and a torn last line costs only itself", async () => {
     const historyRoot = await mkdtemp(join(tmpdir(), "resource-metrics-"));
     roots.push(historyRoot);
     const path = join(historyRoot, "logs", RESOURCE_METRICS_FILE);
     await mkdir(join(historyRoot, "logs"));
-    // Just past forty megabytes of thousand-byte lines, and a fragment a crash left at the end.
-    await writeFile(path, `${`${"x".repeat(999)}\n`.repeat(40_001)}{"torn`);
+    // Just past six megabytes of thousand-byte lines, and a fragment a crash left at the end.
+    const old = Array.from({ length: 6_001 }, (_, index) => `${String(index).padStart(6, "0")}${"x".repeat(993)}`);
+    await writeFile(path, `${old.join("\n")}\n{"torn`);
     const snapshot = withCgroup("2026-08-09T00:00:00.000Z", 0, {});
     const sampler: ResourceSampler = { sample: jest.fn(async () => snapshot), stop: jest.fn() };
-    const metrics = startResourceMetrics({ historyRoot, logger: { warn: jest.fn(), error: jest.fn() }, intervalMs: 3_600_000, sampler });
+    const archived: { readonly path: string; readonly lines: string[] }[] = [];
+    const archive = async (from: string, lines: Buffer): Promise<void> => {
+        archived.push({ path: from, lines: lines.toString("utf8").split("\n") });
+    };
+    const metrics = startResourceMetrics({ historyRoot, logger: { warn: jest.fn(), error: jest.fn() }, intervalMs: 3_600_000, sampler, archive });
     await metrics.sample();
     metrics.stop();
 
     const text = await readFile(path, "utf8");
-    expect(Buffer.byteLength(text)).toBeLessThanOrEqual(30_000_000);
+    expect(Buffer.byteLength(text)).toBeLessThanOrEqual(1_000_000);
     const lines = text.split("\n").filter((line) => line !== "");
     // The fragment ended a line of its own rather than swallowing the sample, which is the newest line whole.
     expect(lines.at(-2)).toBe('{"torn');
     expect(JSON.parse(lines.at(-1) ?? "")).toEqual(snapshot);
-    expect(lines.slice(0, -2).every((line) => line === "x".repeat(999))).toBe(true);
+    // Every sample once: in the archive up to the cut, in the file from it on.
+    expect(archived.map((cut) => cut.path)).toEqual([path]);
+    expect(archived[0]?.lines.at(-1)).toBe("");
+    expect([...(archived[0]?.lines.slice(0, -1) ?? []), ...lines.slice(0, -2)]).toEqual(old);
+});
+
+test("a cut whose archive fails leaves the series whole, and the next sample cuts it", async () => {
+    const historyRoot = await mkdtemp(join(tmpdir(), "resource-metrics-"));
+    roots.push(historyRoot);
+    const path = join(historyRoot, "logs", RESOURCE_METRICS_FILE);
+    await mkdir(join(historyRoot, "logs"));
+    await writeFile(path, `${"x".repeat(999)}\n`.repeat(6_001));
+    const sampler: ResourceSampler = { sample: jest.fn(async () => withCgroup("2026-08-09T00:00:00.000Z", 0, {})), stop: jest.fn() };
+    const archive = jest.fn(async (): Promise<void> => {});
+    archive.mockRejectedValueOnce(new Error("no space left on device"));
+    const metrics = startResourceMetrics({ historyRoot, logger: { warn: jest.fn(), error: jest.fn() }, intervalMs: 3_600_000, sampler, archive });
+    await metrics.sample();
+    const whole = (await readFile(path, "utf8")).split("\n").length;
+    await metrics.sample();
+    metrics.stop();
+
+    expect(whole).toBe(6_003);
+    expect(archive).toHaveBeenCalledTimes(2);
+    expect((await readFile(path, "utf8")).length).toBeLessThanOrEqual(1_000_000);
 });
 
 // OOM alarm: fires on the delta between samples, never on the first sample after a restart.

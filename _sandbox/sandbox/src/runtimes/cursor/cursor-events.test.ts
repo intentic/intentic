@@ -140,14 +140,18 @@ test("a start arriving after its own completion is not drawn a second time, nor 
     expect(mapper.map(update({ type: "tool-call-started", callId: "x1", modelCallId: "x1", toolCall: call }))).toEqual([]);
 });
 
-test("live shell output accumulates, because content REPLACES rather than appends", () => {
+// Each frame carries all of the output so far, so one per delta sent a long log whole for every piece of it.
+test("live shell output accumulates, because content REPLACES rather than appends, at most a few times a second", () => {
     const mapper = createCursorEventMapper(CWD);
-    mapper.map(update({ type: "tool-call-started", callId: "c5", modelCallId: "m5", toolCall: { type: "shell", args: { command: "ls" } } }));
+    const call = { type: "shell", args: { command: "ls" } };
+    mapper.map(update({ type: "tool-call-started", callId: "c5", modelCallId: "m5", toolCall: call }));
     expect(mapper.map(update({ type: "shell-output-delta", event: { output: "one\n" } }))).toEqual([
         { kind: "tool_call_update", id: "c5", content: [{ type: "text", text: "one\n" }] },
     ]);
-    expect(mapper.map(update({ type: "shell-output-delta", event: { output: "two\n" } }))).toEqual([
-        { kind: "tool_call_update", id: "c5", content: [{ type: "text", text: "one\ntwo\n" }] },
+    expect(mapper.map(update({ type: "shell-output-delta", event: { output: "two\n" } }))).toEqual([]);
+    // A result with no output of its own leaves the card with what the command printed, the held back piece included.
+    expect(mapper.map(update({ type: "tool-call-completed", callId: "c5", modelCallId: "m5", toolCall: call }))).toEqual([
+        { kind: "tool_call_update", id: "c5", status: "completed", content: [{ type: "text", text: "one\ntwo\n" }] },
     ]);
 });
 

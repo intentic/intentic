@@ -75,30 +75,16 @@ const isJson = (type: string | null): boolean => type !== null && /^application\
 const requestBody = async (c: Context<AppEnv>): Promise<Uint8Array<ArrayBuffer> | undefined> =>
     c.req.method === "GET" || c.req.method === "HEAD" ? undefined : new Uint8Array(await c.req.arrayBuffer());
 
-// What the relay sends of a body it does not mask: the same bytes, unless it is an Anthropic request whose tools carry a
-// dialect line. Read only when the bytes name one, so every other request goes byte for byte as it came. A body the
-// shield masks is replaced whole further on (maskedBody), so it is left as it came here.
-const relayedBody = (masking: boolean, protocol: GatewayProtocol | undefined, contentType: string | null, raw: Uint8Array<ArrayBuffer> | undefined) => {
-    if (masking || protocol !== "anthropic" || raw === undefined || !isJson(contentType)) {
-        return raw;
-    }
-    const text = new TextDecoder().decode(raw);
-    if (!text.includes('"$schema"')) {
-        return raw;
-    }
-    try {
-        const parsed = toJson(JSON.parse(text));
-        const compacted = compactAnthropicTools(parsed);
-        return compacted === parsed ? raw : new TextEncoder().encode(JSON.stringify(compacted));
-    } catch {
-        // allow(silent-catch): a body this cannot read is the provider's to refuse, exactly as it came.
-        return raw;
-    }
-};
+// What the relay sends of a body it does not mask: the same bytes, an Anthropic request's less its tools' dialect lines. A
+// body the shield masks is replaced whole further on (maskedBody), so it is left as it came here.
+const relayedBody = (masking: boolean, protocol: GatewayProtocol | undefined, contentType: string | null, raw: Uint8Array<ArrayBuffer> | undefined) =>
+    masking || protocol !== "anthropic" || raw === undefined || !isJson(contentType) ? raw : compactAnthropicTools(raw);
 
 // The masked body as it goes, an Anthropic one less its tools' dialect lines like every relayed one.
-const maskedBody = (protocol: GatewayProtocol, shielded: Json): Uint8Array<ArrayBuffer> =>
-    new TextEncoder().encode(JSON.stringify(protocol === "anthropic" ? compactAnthropicTools(shielded) : shielded));
+const maskedBody = (protocol: GatewayProtocol, shielded: Json): Uint8Array<ArrayBuffer> => {
+    const bytes = new TextEncoder().encode(JSON.stringify(shielded));
+    return protocol === "anthropic" ? compactAnthropicTools(bytes) : bytes;
+};
 
 const isEventStream = (type: string | null): boolean => type !== null && /^text\/event-stream\b/iu.test(type);
 

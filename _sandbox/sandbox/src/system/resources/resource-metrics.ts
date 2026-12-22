@@ -26,9 +26,10 @@ const SAMPLE_INTERVAL_MS = 60_000;
 export const RESOURCE_METRICS_FILE = "resource-metrics.jsonl";
 
 // The series caps itself, cut under the same queue as its appends, so a cut never loses a sample written beside it; the
-// logs prune leaves it alone. Its own figures, not the logs tree's 5MB: that would hold under a day of samples, and these
-// keep about a week.
-const SERIES_CAP = { overBytes: 40_000_000, keepBytes: 30_000_000 };
+// logs prune leaves it alone. What a cut drops, some nine hours of samples, is handed to `archive`, which keeps it
+// compressed for the week the diagnostics read back (logs/log-files.ts ARCHIVED): a sample had grown to 12 KB, and the
+// 40 MB kept here uncompressed before held two days of them.
+const SERIES_CAP = { overBytes: 6_000_000, keepBytes: 1_000_000 };
 
 export interface ProcessRow {
     readonly pid: number;
@@ -220,6 +221,15 @@ const v8Snapshot = () => {
     };
 };
 
+/** What each count grew by since `before`, the ones that did not left out. */
+export const countsSince = (now: Readonly<Record<string, number>>, before: Readonly<Record<string, number>>): Record<string, number> =>
+    Object.fromEntries(
+        Object.entries(now).flatMap(([name, count]) => {
+            const grew = count - (before[name] ?? 0);
+            return grew > 0 ? [[name, grew]] : [];
+        }),
+    );
+
 export interface ResourceSnapshot {
     readonly schema: 2;
     readonly at: string;
@@ -266,6 +276,7 @@ const createResourceSampler = (
     let lastAt = 0;
     let previousProcessCpu: ReadonlyMap<number, number> = new Map();
     let lastProcesses: readonly KnownProcess[] = [];
+    let lastGitCallers: Readonly<Record<string, number>> = {};
 
     const sample = async (): Promise<ResourceSnapshot> => {
         const now = performance.now();
@@ -302,6 +313,9 @@ const createResourceSampler = (
         gcCount = 0;
         gcTotalMs = 0;
         gcMaxMs = 0;
+        const callersNow = gitRunCallers();
+        const gitCallers = countsSince(callersNow, lastGitCallers);
+        lastGitCallers = callersNow;
         const selfStatusPromise = readText("/proc/self/status").then((text) => (text === undefined ? undefined : parseProcStatus(text)));
         const openFdsPromise = readdir("/proc/self/fd")
             .then((entries) => entries.length)
@@ -331,6 +345,10 @@ const createResourceSampler = (
                 eventLoop,
                 gc,
                 faults,
+                // Git runs by the operation that asked for them (perf spans, HTTP routes; "unlabelled" for the rest), so a
+                // rate of git has a reason beside it. Only the callers of this window: the table of every caller since boot
+                // was half of each sample.
+                gitCallers,
             },
             daemon: {
                 pid: process.pid,
@@ -352,9 +370,6 @@ const createResourceSampler = (
                 gitSpawn: gitSpawnStats(),
                 // Cumulative since boot, by subcommand; a rate is the difference between two samples.
                 gitRuns: gitRunCounts(),
-                // The same runs by the operation that asked for them (perf spans, HTTP routes; "unlabelled" for the
-                // rest), so a rate of git has a reason beside it.
-                gitCallers: gitRunCallers(),
             },
             // The resource budget's own snapshot beside the raw figures: the limit, used, free and stall every admission
             // was judged by, so the log reads what the gate saw.
@@ -387,6 +402,8 @@ export interface ResourceMetricsOptions {
     readonly owners?: () => Readonly<Record<string, unknown>>;
     // The resource budget's snapshot (workload/resource-budget.ts), logged as `system.room`.
     readonly room?: () => Promise<unknown>;
+    // Keeps the samples a cut of the series at `path` drops; absent, they are gone.
+    readonly archive?: (path: string, lines: Buffer) => Promise<void>;
     readonly intervalMs?: number;
     readonly sampler?: ResourceSampler;
     // Names what the workload leaf's OOM killed on each sample (cgroup-oom.ts). The daemon's own, reading the kernel's log
@@ -470,6 +487,7 @@ export const startResourceMetrics = ({
     logger,
     owners = () => ({}),
     room,
+    archive,
     intervalMs = SAMPLE_INTERVAL_MS,
     sampler: suppliedSampler,
     oom: suppliedOom,
@@ -491,7 +509,7 @@ export const startResourceMetrics = ({
     // Programs already named as unstamped this run: each is said once (process-summaries.ts unstampedNews).
     const unstampedSaid = new Set<string>();
     const path = resourceMetricsPath(historyRoot);
-    const series = lineLog(path, { cap: SERIES_CAP });
+    const series = lineLog(path, { cap: { ...SERIES_CAP, ...(archive === undefined ? {} : { dropped: (lines: Buffer) => archive(path, lines) }) } });
     const sample = (): Promise<void> => {
         if (inFlight !== undefined) {
             return inFlight;

@@ -2,7 +2,7 @@ import { createHmac } from "node:crypto";
 import { pollUntil } from "@intentic/base/async";
 import { z } from "zod";
 import type { Display } from "../browser/cast/display.js";
-import { configureCastd, stopCastd } from "../browser/media/castd.js";
+import { castdOf, configureCastd, stopCastd } from "../browser/media/castd.js";
 import { answering, castAnswer, FAKE_KEY, fakeCastd, GEOMETRY_SCREEN } from "../browser/media/castd.testing.js";
 import { DESKTOP_KEY } from "./agent-desktop.js";
 import { desktopPicture } from "./desktop-media.js";
@@ -51,5 +51,42 @@ describe("the desktop's picture on castd changing hands", () => {
         expect(drops.every((asked) => asked.path.includes("read_write=1"))).toBe(true);
         media?.stop();
         stopCastd(DESKTOP_KEY);
+    });
+});
+
+const PLACE = { x: 100, y: 50, width: 640, height: 480, scale: 1 };
+
+describe("one window's castd, which ends with the last view of it", () => {
+    test("is let go of when it never answers, rather than started again and again for a view that went to video", async () => {
+        const fake = fakeCastd({ startMs: 50 });
+        configureCastd(fake.deps);
+        const { media } = await desktopPicture(DISPLAY, "0x2a", true, async () => PLACE, () => undefined, () => true);
+        expect(media).toBeUndefined();
+        expect(castdOf(`${DESKTOP_KEY}-window-0x2a`)).toBeUndefined();
+        expect(fake.live.size).toBe(0);
+    });
+
+    test("outlives a view that closes while the next one waits for it", async () => {
+        const fake = fakeCastd();
+        answering(fake, { ...GEOMETRY_SCREEN, crop: { x: 100, y: 50, w: 640, h: 480 }, resizable: false });
+        configureCastd(fake.deps);
+        const key = `${DESKTOP_KEY}-window-0x2b`;
+        const open = () => desktopPicture(DISPLAY, "0x2b", true, async () => PLACE, () => undefined, () => false);
+        const { media: first } = await open();
+        const castd = castdOf(key);
+        expect(castd).not.toBeUndefined();
+        let answers: (up: boolean) => void = () => undefined;
+        const waiting = new Promise<boolean>((resolve) => {
+            answers = resolve;
+        });
+        const ready = jest.spyOn(castd!, "ready").mockReturnValue(waiting);
+        const second = open();
+        expect(await pollUntil(() => ready.mock.calls.length === 1, { intervalMs: 1, timeoutMs: 2_000 })).toBe(true);
+        first?.stop();
+        answers(true);
+        const { media } = await second;
+        expect(castdOf(key)).toBe(castd);
+        media?.stop();
+        expect(castdOf(key)).toBeUndefined();
     });
 });

@@ -1,3 +1,4 @@
+import { lookDue } from "./input-wait-follow.js";
 import { blockedDescriptor, blockedSet, INPUT_WAIT_MS, inputWaitOf, type RunSample, setDescriptors, stillnessAfter } from "./input-wait.js";
 
 // The two decisions the probe makes without the machine: which descriptor a blocked syscall names, and whether a run has
@@ -90,5 +91,34 @@ describe("a run waiting for input", () => {
     it("is never one that reads no terminal, however long it has sat still", () => {
         const first = stillnessAfter(undefined, look(1_000, { reader: undefined }));
         expect(inputWaitOf(stillnessAfter(first, look(1_000 + 10 * INPUT_WAIT_MS, { reader: undefined })))).toBeUndefined();
+    });
+});
+
+describe("when a followed run is looked at", () => {
+    // Every look the 2 s clock makes over a stretch of a run's life, each noted as its last.
+    const looks = (from: number, to: number, wait?: { since: number; pid: number; program: string }): number => {
+        let lookedAt: number | undefined;
+        let count = 0;
+        for (let now = from; now < to; now += 2_000) {
+            if (lookDue({ since: 0, lookedAt, wait }, now)) {
+                lookedAt = now;
+                count++;
+            }
+        }
+        return count;
+    };
+
+    it("leaves a run alone while it settles, then looks at every tick of its first minute", () => {
+        expect(lookDue({ since: 0, lookedAt: undefined, wait: undefined }, 2_000)).toBe(false);
+        expect(looks(4_000, 60_000)).toBe(28);
+    });
+
+    it("looks at a long run every ten seconds, a clock running a little early included", () => {
+        expect(looks(3_600_000, 3_660_000)).toBe(6);
+        expect(lookDue({ since: 0, lookedAt: 100_000, wait: undefined }, 109_990)).toBe(true);
+    });
+
+    it("looks at every tick at one that is waiting, so an answer is seen at once", () => {
+        expect(looks(3_600_000, 3_660_000, { since: 0, pid: 5, program: "npm" })).toBe(30);
     });
 });

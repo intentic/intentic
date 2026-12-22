@@ -10,11 +10,11 @@ import { publishRuntimeChange } from "../../seams/runtime-feed.js";
 import { releaseDisplay } from "../cast/display.js";
 import { placeWindow } from "../cast/region.js";
 import { armPasskeys } from "../tools/passkeys.js";
-import { freshNavigation, navigationCommitted, watchLoading, watchNavigation } from "../navigation/page-navigation.js";
+import { freshNavigation, type HearRequests, navigationCommitted, watchLoading, watchNavigation } from "../navigation/page-navigation.js";
 import { type FrontReader, frontReader } from "../state/front-reader.js";
 import { frontTab } from "../state/front-tab.js";
 import { historyOf } from "../state/page-history.js";
-import { pageRecorded, recordOfPage } from "../state/page-records.js";
+import { forgetOldClosed, pageRecorded, recordOfPage } from "../state/page-records.js";
 import { noteBrowsing } from "../history/browsing-feed.js";
 import { nextSeq, onWindowWatchers, windowChanged, windowWatched } from "../state/window-feed.js";
 import type { BrowserSessionRecord, PageRecord } from "../state/window-record.js";
@@ -147,7 +147,7 @@ const navigationMoved = (record: BrowserSessionRecord, entry: PageRecord): void 
 
 // The page's own DevTools session, for what Playwright says nothing about after the fact: a dialog closing, by whichever
 // hand (the owner's answer over the view, or the agent's browser_handle_dialog), and Chromium's own loading flag.
-const watchPageSession = async (record: BrowserSessionRecord, context: BrowserContext, entry: PageRecord): Promise<void> => {
+const watchPageSession = async (record: BrowserSessionRecord, context: BrowserContext, entry: PageRecord, hear: HearRequests): Promise<void> => {
     const session = await context.newCDPSession(entry.page).catch(() => undefined);
     if (session === undefined) {
         return;
@@ -163,7 +163,7 @@ const watchPageSession = async (record: BrowserSessionRecord, context: BrowserCo
     await session.send("Page.enable").catch(() => undefined);
     // allow(silent-catch): its file chooser and permission asks (permissions/arm-page.ts); a page closing has none left.
     void armPageTools(record, entry.page, entry.id, session, () => windowChanged(record, true)).catch(() => undefined);
-    await watchLoading(session, entry.navigation, () => navigationMoved(record, entry));
+    await watchLoading(session, entry.navigation, () => navigationMoved(record, entry), hear);
     // Its target id, which the tab helper's sound is keyed by (window-summary.ts): read now, so the tab is listed with its
     // sound from here on rather than once something else asks for the id.
     await pageTargetId(entry);
@@ -201,14 +201,14 @@ const watchPage = (record: BrowserSessionRecord, page: Page): void => {
         entry.dialog = dialog;
         windowChanged(record);
     });
+    const hear = watchNavigation(page, entry.navigation, () => navigationMoved(record, entry));
     if (record.context !== undefined) {
-        void watchPageSession(record, record.context, entry);
+        void watchPageSession(record, record.context, entry, hear);
         // A popup lands wherever a display with no window manager puts it; over its opener, where the viewer looks.
         void placeWindow(record.context, page).catch(() => undefined);
     }
     void notePage(record, entry);
     watchFavicon(record, entry);
-    watchNavigation(page, entry.navigation, () => navigationMoved(record, entry));
     page.on("framenavigated", (frame) => {
         if (frame.parentFrame() === null) {
             navigationCommitted(entry.navigation, frame.url());
@@ -217,14 +217,14 @@ const watchPage = (record: BrowserSessionRecord, page: Page): void => {
     });
     // SPA titles set post-load; domcontentloaded is the only signal for that.
     page.on("domcontentloaded", () => void notePage(record, entry));
-    // Closed tab leaves the strip; active falls back to the newest still-open page until Chromium says which one it put
-    // in front. lastPageId is untouched here.
+    // Its tab leaves the strip, and the newest one still open is in front until Chromium says which it put there.
     page.on("close", () => {
         noteClosed(record, entry);
         entry.closed = true;
         if (record.activePageId === entry.id) {
             record.activePageId = [...record.pages.values()].findLast((other) => !other.closed)?.id;
         }
+        forgetOldClosed(record);
         record.front?.schedule();
         windowChanged(record);
     });
@@ -269,7 +269,7 @@ const finish = (record: BrowserSessionRecord): void => {
 // The help-request flow's state side lives in browser-help.ts, over the same windows.
 export { clearBrowserHelp, raiseBrowserHelp } from "./browser-help.js";
 
-// Polls Chromium's DevTools endpoint then attaches over CDP.
+// Polls Chromium's DevTools endpoint then attaches over CDP, and lets go again where its window was closed meanwhile.
 // Tolerant of failure: a session that never attaches still lists (unwatchable but real) rather than vanishing.
 const attach = async (record: BrowserSessionRecord): Promise<BrowserContext | undefined> => {
     const endpoint = `http://127.0.0.1:${record.port}`;
@@ -280,7 +280,7 @@ const attach = async (record: BrowserSessionRecord): Promise<BrowserContext | un
         try {
             const browser = await chromium.connectOverCDP(endpoint);
             const context = browser.contexts()[0];
-            if (context === undefined) {
+            if (context === undefined || record.finishedAt !== undefined) {
                 await browser.close();
                 return undefined;
             }

@@ -42,7 +42,18 @@ test("finds every row's frame and reads it back, however many frames came before
     expect(reopened?.rows).toBe(15);
     expect(reopened?.frames).toEqual(index?.frames);
     const { frame, line } = frameOfRow(reopened!, 10);
-    expect(JSON.parse((await readFrame(path, reopened!.frames[frame]!))[line]!)).toEqual({ role: "user", text: "row 10" });
+    expect(JSON.parse((await readFrame(path, reopened!.frames[frame]!)).line(line)!)).toEqual({ role: "user", text: "row 10" });
+});
+
+test("a frame's lines come back one at a time as they were written, whatever characters they hold, in the bytes they are stored in", async () => {
+    const path = join(dir, "transcript.jsonl.zst");
+    const written = ["plain", "zażółć → ✓", "", "😀 two units", `long ${"é".repeat(70_000)}`].map((text) => JSON.stringify({ role: "user", text }));
+    const index = await appendLog(path, undefined, written);
+    const frame = await readFrame(path, index.frames[0]!);
+    expect(frame.all()).toEqual(written);
+    expect(written.map((_, at) => frame.line(at))).toEqual(written);
+    expect(frame.line(written.length)).toBeUndefined();
+    expect(frame.bytes).toBe(Buffer.byteLength(jsonlOf(written)));
 });
 
 test("opening reads past a torn last frame without touching it, and a repair cuts it so the next frame lands whole", async () => {

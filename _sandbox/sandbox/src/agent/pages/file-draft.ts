@@ -51,8 +51,11 @@ class FileDraft {
         this.json = new PartialJsonStrings(new Set([tool.path, tool.text, ...(tool.old === undefined ? [] : [tool.old]), ...(tool.replaceAll === undefined ? [] : [tool.replaceAll])]));
     }
 
+    // Nothing more is read once nothing more will be said: past the cap, or of a file outside the workspace.
     feed(partial: string): void {
-        this.json.feed(partial);
+        if (!this.truncated && this.file !== null) {
+            this.json.feed(partial);
+        }
     }
 
     // The file this draft writes, once it is known; what the `done` frame names too.

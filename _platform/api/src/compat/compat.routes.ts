@@ -58,6 +58,18 @@ interface Standing {
     rating?: { value: string; at: number; seq: number };
 }
 
+// The rows of the window the summary can turn on: each sandbox's latest on an entry among its runs and its other
+// reports, rated and unrated apart, so its latest run and its latest rating are both among them. Chosen inside Postgres,
+// since the reports are append-only and one sandbox may send thousands an hour: read here, a busy window is hundreds of
+// thousands of rows in this process at every recompute.
+const latestReports = (prisma: PrismaClient, since: Date): Promise<CompatReportRow[]> =>
+    prisma.$queryRaw<CompatReportRow[]>`
+        SELECT DISTINCT ON ("catalogId", "sandboxHash", ("op" = 'run'), ("rating" IS NULL))
+            "sandboxHash", "catalogId", "op", "ok", "rating", "createdAt", "seq"
+        FROM "compat_report"
+        WHERE "createdAt" >= ${since}
+        ORDER BY "catalogId", "sandboxHash", ("op" = 'run'), ("rating" IS NULL), "createdAt" DESC, "seq" DESC`;
+
 // Whether `row` postdates what `held` already names: a later createdAt, or the same instant's later seq (one batch).
 const later = (held: { at: number; seq: number } | undefined, row: CompatReportRow): boolean => {
     if (held === undefined) {
@@ -119,8 +131,15 @@ export const compatHttpRoutes = ({ prisma, allowances = prismaCodeAllowances(pri
     const app = new Hono<CompatEnv>();
     const ingress = ingressServer(app, `/compat`);
     const limit = bodyLimit({ maxSize: COMPAT_BODY_LIMIT_BYTES, onError: (c) => c.json({ error: `request body too large` }, 413) });
-    // The last computed summary and when; one per process, which is all the cache asks for.
+    // The last computed summary and when; one per process, which is all the cache asks for. A read that comes while one
+    // is being computed waits for that one.
     let cached: { readonly at: Date; readonly body: CompatSummary } | undefined;
+    let computing: Promise<CompatSummary> | undefined;
+    const compute = async (at: Date): Promise<CompatSummary> => {
+        const body = compatSummaryOf(await latestReports(prisma, new Date(at.getTime() - COMPAT_SUMMARY_WINDOW_MS)), at);
+        cached = { at, body };
+        return body;
+    };
 
     ingress(
         `compatReport`,
@@ -173,15 +192,11 @@ export const compatHttpRoutes = ({ prisma, allowances = prismaCodeAllowances(pri
 
     ingress(`compatSummary`, async (c, kit) => {
         const at = now();
-        if (cached === undefined || at.getTime() - cached.at.getTime() >= COMPAT_SUMMARY_CACHE_MS) {
-            const rows = await prisma.compatReport.findMany({
-                where: { createdAt: { gte: new Date(at.getTime() - COMPAT_SUMMARY_WINDOW_MS) } },
-                select: { sandboxHash: true, catalogId: true, op: true, ok: true, rating: true, createdAt: true, seq: true },
-            });
-            cached = { at, body: compatSummaryOf(rows, at) };
-        }
+        const fresh = cached !== undefined && at.getTime() - cached.at.getTime() < COMPAT_SUMMARY_CACHE_MS ? cached.body : undefined;
+        const recompute = (): Promise<CompatSummary> => (computing ??= compute(at).finally(() => (computing = undefined)));
+        const summary = fresh ?? (await recompute());
         c.header(`cache-control`, `public, max-age=${COMPAT_SUMMARY_CACHE_MS / 1000}`);
-        return kit.answer(cached.body);
+        return kit.answer(summary);
     });
 
     return app;

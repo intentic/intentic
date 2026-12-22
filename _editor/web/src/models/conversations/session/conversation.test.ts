@@ -850,6 +850,10 @@ describe(`Conversation`, () => {
             [2, `Aug 10, 2026`],
             [6, `Aug 11, 2026`],
         ]);
+        // The same day of another month, and of another year, is another day.
+        const apart = [new Date(2026, 7, 10, 9), new Date(2026, 8, 10, 9), new Date(2027, 8, 10, 9)];
+        const later = turnsOf(apart.map((date, index) => ({ id: index + 1, role: `user` as const, text: `again`, sentAt: date.getTime() })));
+        expect([...dayMarksOf(later).values()]).toEqual([`Aug 10, 2026`, `Sep 10, 2026`, `Sep 10, 2027`]);
         // A transcript nothing is stamped in draws no marker at all rather than a plausible-looking date.
         expect(dayMarksOf(turnsOf([{ id: 1, role: `user`, text: `hi` }])).size).toBe(0);
     });

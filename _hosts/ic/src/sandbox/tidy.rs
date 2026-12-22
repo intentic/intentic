@@ -10,11 +10,13 @@ use crate::record::{self, ChannelRecord, Pin};
 use crate::sandbox::labels;
 use crate::sandbox::lock::{self, Wait};
 use crate::sandbox::side::{self, Adoption, Keeper, Side};
+use crate::sandbox::superseded::{self, Swept};
 use crate::sandbox::{backup, container_of, live_slugs, mirror, now_ms, parked_of, trash};
 use crate::ui;
 use crate::util::{bail, Result};
 
 /* Reclaim unused images/builds/pins under sandbox locks; never directly delete volumes. Archive stale/report-only records for 90 days.
+ * The releases updates leave with no tag go by a rule of their own (superseded.rs).
  * Prune build cache no build has used in a week, then the least recently used above a cap (engine-wide, so under no
  * lock: BuildKit keeps what a build holds).
  * Unclaimed volumes enter removal trash in unattended runs, retaining the seven-day undo window.
@@ -335,6 +337,7 @@ struct Tally {
     busy: Vec<String>,
     adopted: Vec<(String, Adoption)>,
     dangling: usize,
+    superseded: Swept,
     records: Vec<String>,
     records_pruned: usize,
     orphan_volumes: Vec<String>,
@@ -345,6 +348,8 @@ struct Tally {
     /// Repositories from before one backup was all one kept, trimmed to their newest snapshot: the bytes given back.
     trimmed: Vec<(String, u64)>,
     build_cache: BuildCache,
+    /// Bytes of ic's own files nothing reads any more: downloads another way overtook, spools of runs that died.
+    spent_files: u64,
 }
 
 /// What the build cache step did, or in a dry run would do.
@@ -511,9 +516,18 @@ pub fn run(dry_run: bool, as_json: bool, auto: bool) -> Result<()> {
     /* OVERLAY BUILDS LEFT DANGLING: a rebuild retags, and the build before it keeps only its label. */
     tally.dangling = dangling_builds(dry_run);
 
+    /* RELEASES UPDATES LEFT BEHIND: after the pins and the builds above, which hold the releases they were made on. */
+    tally.superseded = superseded::sweep(dry_run, &live);
+
     /* BUILD CACHE no build has used in a week, then the least recently used above the cap: after the images, whose
      * removal can leave cache that backed them private, and so prunable. */
     tally.build_cache = build_cache(dry_run);
+
+    /* FILES OF OUR OWN nothing reads any more: an image fetched ahead that Docker got another way or no setup came for, the
+     * downloads of earlier engines, and the layers an apply was reading when it was killed. */
+    tally.spent_files = crate::image_cache::sweep(dry_run)
+        + crate::engine::sweep_cache(dry_run)
+        + crate::sandbox::live_apply::spool::sweep(&intentic_home(), dry_run);
 
     /* RECORDS. */
     if let Ok(entries) = std::fs::read_dir(intentic_home()) {
@@ -912,6 +926,21 @@ fn cache_refusal(stderr: &str) -> String {
     }
 }
 
+/// The report's row for the releases updates left behind, or None when there was nothing to take. Pure.
+fn superseded_row(swept: &Swept, verb: &str) -> Option<(ui::Tone, String)> {
+    match swept {
+        Swept::Removed(images) if images.is_empty() => None,
+        Swept::Removed(images) => Some((
+            ui::Tone::Ok,
+            format!(
+                "{verb} {} updates left behind, unused for a day",
+                crate::util::plural(images.len(), "image")
+            ),
+        )),
+        Swept::Skipped(why) => Some((ui::Tone::Skip, format!("not looked at: {why}"))),
+    }
+}
+
 /// The report's build cache row, or None when there was nothing to take. Pure.
 fn build_cache_row(cache: &BuildCache, dry_run: bool) -> Option<(ui::Tone, String)> {
     match cache {
@@ -1065,11 +1094,16 @@ fn report(tally: &Tally, dry_run: bool, purged: &[String]) -> Value {
             entry
         }).collect::<Vec<Value>>(),
         "danglingBuilds": tally.dangling,
+        "supersededImages": match &tally.superseded {
+            Swept::Removed(images) => json!(images),
+            Swept::Skipped(_) => json!([]),
+        },
         // In a dry run, `bytes` is what the prune would take.
         "buildCache": match &tally.build_cache {
             BuildCache::Reclaimed(bytes) => json!({ "bytes": bytes, "unusedForHours": BUILD_CACHE_UNUSED_HOURS, "cacheMountUnusedForHours": BUILD_CACHE_MOUNT_UNUSED_HOURS, "keptBytes": BUILD_CACHE_MAX_BYTES }),
             BuildCache::Skipped(why) => json!({ "bytes": 0, "unusedForHours": BUILD_CACHE_UNUSED_HOURS, "cacheMountUnusedForHours": BUILD_CACHE_MOUNT_UNUSED_HOURS, "keptBytes": BUILD_CACHE_MAX_BYTES, "skipped": why }),
         },
+        "spentFileBytes": tally.spent_files,
         "records": tally.records,
         "recordsPruned": tally.records_pruned,
         "purgedFromTrash": purged,
@@ -1123,8 +1157,21 @@ fn say(tally: &Tally, dry_run: bool, purged: &[String], unattended: bool) {
             format!("{verb} {} a rebuild left behind", tally.dangling),
         ));
     }
+    if let Some((tone, meta)) = superseded_row(&tally.superseded, verb) {
+        rows.push(ui::Item::new(tone, "earlier releases", meta));
+    }
     if let Some((tone, meta)) = build_cache_row(&tally.build_cache, dry_run) {
         rows.push(ui::Item::new(tone, "build cache", meta));
+    }
+    if tally.spent_files > 0 {
+        rows.push(ui::Item::new(
+            ui::Tone::Ok,
+            "files",
+            format!(
+                "{verb} {} of downloads and working files nothing reads any more",
+                crate::util::human_bytes(tally.spent_files)
+            ),
+        ));
     }
     if !tally.records.is_empty() {
         rows.push(ui::Item::new(

@@ -2,13 +2,16 @@ import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events"
 
 // A page as the model is still writing it: the tool call's arguments stream in as JSON text a few characters at a time
 // (`input_json_delta`), and the chat draws the page's markup as it arrives, the way it draws prose. This reads the
-// `html` and `title` strings out of that partial JSON, one character at a time and never twice, and says what is new
+// `html` and `title` strings out of that partial JSON, each character once, and says what is new
 // at most a few times a second; the frames it yields are live state only (`page_draft`), never transcript.
 
 // Most frames per second a draft sends: the frame redraws on each, and a reader cannot follow more.
 const EMIT_EVERY_MS = 150;
 
 type State = "start" | "key" | "afterKey" | "value" | "string" | "other" | "afterValue" | "done";
+
+// A run of a string's characters that stand for themselves.
+const PLAIN = /[^"\\]+/y;
 
 // The string values of a flat JSON object, decoded as the text arrives. Only the keys asked for are kept; a value of any
 // other shape is skipped over (nested objects and arrays included) without being held, except a wanted key's scalar
@@ -45,14 +48,25 @@ export class PartialJsonStrings {
     }
 
     feed(text: string): void {
-        for (const char of text) {
-            this.step(char);
+        let at = 0;
+        while (at < text.length) {
+            // Inside a string, everything up to its next quote or escape goes in as one piece: joined a character at a
+            // time, a string the length of a file held a node of its own for each of them.
+            PLAIN.lastIndex = at;
+            const run = this.state === "string" && this.escape === undefined ? PLAIN.exec(text)?.[0] : undefined;
+            if (run === undefined) {
+                this.step(text.charAt(at));
+                at += 1;
+            } else {
+                this.append(run);
+                at += run.length;
+            }
         }
     }
 
-    private append(char: string): void {
+    private append(text: string): void {
         if (this.wanted.has(this.key)) {
-            this.values.set(this.key, (this.values.get(this.key) ?? "") + char);
+            this.values.set(this.key, (this.values.get(this.key) ?? "") + text);
         }
     }
 

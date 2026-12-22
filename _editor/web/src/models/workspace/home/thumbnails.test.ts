@@ -1,6 +1,7 @@
 // Where a picture is read from and in which encoding; a final refusal is nothing to draw, never a fetch that never ends.
 import { nextTick, ref } from "vue";
 import { STATE_DIR } from "@intentic/constants";
+import { resetSandboxScope } from "@intentic/extension-api";
 import { freshImport } from "@intentic/testing/bun";
 import { agentScope, SHARED_SCOPE } from "../../../app/workspaceScope";
 import { SandboxHttpError } from "../../../client/sandbox/sandboxHttpError";
@@ -140,6 +141,69 @@ it(`downloads the original under its own name`, async () => {
     }
     expect(asked()).toEqual([{ route: `/workspace/raw?${query({ path: SHOT })}`, accept: null }]);
     expect(clicked).toEqual([{ href: `blob:picture`, download: `after.png` }]);
+});
+
+// An object URL keeps its bytes until it is revoked, and a chat asks for every screenshot it shows.
+describe(`what drawn pictures hold`, () => {
+    const counted = (named = ``): { revoked: string[] } => {
+        let made = 0;
+        globalThis.URL.createObjectURL = jest.fn(() => `blob:${named}${(made += 1)}`);
+        const revoked: string[] = [];
+        globalThis.URL.revokeObjectURL = jest.fn((url: string) => void revoked.push(url));
+        // Forty megabytes each, against a budget of ninety-six.
+        blob.mockImplementation(async () => new Blob([new Uint8Array(40 * 1024 * 1024)]));
+        return { revoked };
+    };
+    afterEach(() => {
+        document.body.replaceChildren();
+        jest.restoreAllMocks();
+    });
+
+    it(`lets the pictures nothing shows any more go once they hold more than the budget`, async () => {
+        const { revoked } = counted();
+        const { picture } = await load();
+        let now = 0;
+        jest.spyOn(performance, `now`).mockImplementation(() => now);
+        const drawn = async (path: string): Promise<string | undefined> => {
+            now += 10 * 60_000;
+            picture(SHARED_SCOPE, path, `view`);
+            await settle();
+            return picture(SHARED_SCOPE, path, `view`)?.url;
+        };
+        // The first is still on screen when the budget runs out, the second is not.
+        const shown = document.createElement(`img`);
+        shown.src = (await drawn(`a.png`))!;
+        document.body.append(shown);
+        await drawn(`b.png`);
+        await drawn(`c.png`);
+
+        expect(revoked).toEqual([`blob:2`]);
+        expect(await drawn(`a.png`)).toBe(`blob:1`);
+    });
+
+    it(`lets every picture it fetched go with the sandbox they were read from, and never one handed to it`, async () => {
+        const { revoked } = counted(`lent-`);
+        const { picture, rememberOriginal } = await load();
+        rememberOriginal(`staged.png`, `blob:staged`);
+        picture(SHARED_SCOPE, `a.png`, `view`);
+        await settle();
+
+        resetSandboxScope();
+        // Every page these cases loaded answers to the switch; this one's pictures are what it says.
+        expect(revoked).toContain(`blob:lent-1`);
+        expect(revoked).not.toContain(`blob:staged`);
+    });
+
+    it(`lets a picture go when its file is written again`, async () => {
+        const { revoked } = counted();
+        const { picture, forgetPicture } = await load();
+        picture(SHARED_SCOPE, `a.png`, `view`);
+        await settle();
+
+        forgetPicture(SHARED_SCOPE, `a.png`);
+        expect(revoked).toEqual([`blob:1`]);
+        expect(picture(SHARED_SCOPE, `a.png`, `view`)).toBeUndefined();
+    });
 });
 
 describe(`what a home tile draws`, () => {

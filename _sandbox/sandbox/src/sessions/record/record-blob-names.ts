@@ -41,7 +41,7 @@ export const recordBlobNames = (): RecordBlobNames => {
             const names = new Set<string>();
             // One frame at a time, so a sweep holds one decoded frame and never a whole record.
             for (const frame of (await openLog(path))?.frames ?? []) {
-                for (const line of await readFrame(path, frame)) {
+                for (const line of (await readFrame(path, frame)).all()) {
                     for (const hash of blobNamesIn(line)) {
                         names.add(hash);
                     }

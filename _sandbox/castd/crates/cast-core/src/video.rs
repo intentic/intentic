@@ -513,9 +513,10 @@ enum Flow {
 const TRACK_HOLD_MAX: Duration = Duration::from_secs(1);
 
 /// What may hold the next capture back. Only the steering viewer gates the capture: anyone else who falls behind is
-/// skipped by the encode loop instead. A viewer silent for 4 s (a dead socket, a tab the browser froze) is reset to
-/// wait for a keyframe, so it stops counting as behind. A viewer whose pictures ride a track acks nothing: what gates it
-/// is how far the track runs ahead of its link's share (`Client::track_full`).
+/// skipped by the encode loop instead. A viewer silent for 4 s (a dead socket, a tab the browser froze) stops counting
+/// as behind and starts over from a keyframe once its socket has taken what it was sent (`Client::stall`). A viewer whose
+/// pictures ride a track acks nothing: what gates it is how far the track runs ahead of its link's share
+/// (`Client::track_full`).
 fn flow(hub: &Hub, interval_ms: f64) -> Flow {
     let steer = hub.steering.load(Ordering::Relaxed);
     let mut flow = Flow::Open;
@@ -534,10 +535,16 @@ fn flow(hub: &Hub, interval_ms: f64) -> Flow {
             continue;
         }
         if age > 4000 {
-            log::warn!("viewer {} stalled ({n} frames, {age} ms); resyncing", c.id);
-            c.inflight.lock().clear();
-            c.needs_keyframe.store(true, Ordering::Relaxed);
-            c.started.store(false, Ordering::Relaxed);
+            c.stall();
+            log::warn!(
+                "viewer {} stalled ({n} frames, {age} ms); {}",
+                c.id,
+                if c.is_stuck() {
+                    "waiting for its socket to take them"
+                } else {
+                    "resyncing"
+                }
+            );
             continue;
         }
         if c.id == steer && rate::behind(n, age as f64, c.rtt_ms(), interval_ms) {

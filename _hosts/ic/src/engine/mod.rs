@@ -45,6 +45,7 @@ pub use compact::Args as CompactArgs;
 pub use disk::reclaimed as prune_reclaimed;
 pub use disk::DiskArgs;
 pub use disk::Level as DiskLevel;
+pub use fetch::sweep as sweep_cache;
 pub use moves::CopyArgs;
 pub use record::EngineRecord;
 #[cfg(windows)]

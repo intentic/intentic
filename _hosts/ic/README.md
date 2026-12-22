@@ -529,7 +529,8 @@ flowchart LR
   (2026-10-05: one shared name let each side's `rm -f` kill the other's backup mid-run).
 - `ic sandbox tidy` removes what updates leave behind (images and records of sandboxes that are gone, superseded
   environment builds and the ones a rebuild left dangling, build cache no build has used in a week (cache mounts: 30
-  days) and then the least recently used past 40 GB of it, layers before cache mounts, the trash past its window) and names volumes and networks that belong to no sandbox (all five families,
+  days) and then the least recently used past 40 GB of it, layers before cache mounts, the releases a newer one took the
+  tag from, the trash past its window, downloads and working files of ic's own nothing reads any more) and names volumes and networks that belong to no sandbox (all five families,
   `intentic-{workspace,history,docker,dind-docker,nix}-<slug>`, and the network; never a runner's). Unattended (`--auto`,
   or no terminal: the machine agent's daily round) it moves a set nothing claims (no container, no record here, no
   trash entry, not labelled by another side) into the trash, which
@@ -548,6 +549,10 @@ flowchart LR
   it keeps cache an image shares, which would free nothing. A dry run adds up the same records from `docker buildx du
   --verbose`, since `du` ignores `until`, and a docker that cannot read or prune its cache skips that step, never the
   tidy. (2026-11: rog held 39.45 GB of build cache, all of it reclaimable.)
+  An untagged release goes a day after a round first found it unused (2026-12-22, [`superseded.rs`](src/sandbox/superseded.rs)):
+  no container runs it, whatever its state and whoever made it, no record here or on a sandbox's volume names it, and
+  nothing that stays is built on it. It has to be one the registry serves, by the digest docker holds it under or, where
+  docker keeps none, by asking, so what goes can be pulled again and a person's own build never does.
   `ic sandbox reset-owner <slug>` moves an unreadable owner file aside, the one way back in for an owner the daemon
   locks out because it cannot read who owns it.
 - **This machine's sandboxes with no network** (2026-10-16, [`loopback.rs`](src/sandbox/loopback.rs)).
@@ -990,9 +995,12 @@ flowchart LR
     hashing a volume, the reshape) keep the move's heartbeat fresh, so no other `ic` reads a move still working as dead.
     The old copies stay for 7 days in
     `~/.intentic/engine/moves.json` and `ic engine cleanup` (also run by tidy)
-    removes them; after a move's copies are due (or with `--now`), cleanup also removes unused sandbox images marked by
-    the Intentic source label or sandbox image repository and stopped `egress-helper` containers left on the old engine
-    when their sandboxes are gone. It never removes volumes, images used by any container, or unmarked images. No listing
+    removes them; after a move's copies are due (or with `--now`), cleanup also removes stopped `egress-helper`
+    containers left on the old engine when their sandboxes are gone and, once this PC's sandboxes run on the other
+    engine, the images ic left there: releases, untagged or under the sandbox image repository, and the builds and
+    rollback pins of sandboxes with no container there, by tidy's rule for releases (unused for a day, or now with
+    `--now`). It never removes volumes, images used by any container, or an image that only carries the Intentic source
+    label, which a person's own build made from ours inherits. No listing
     names a moved copy as a sandbox (`ic sandbox list` skips `<name>.moved`), and a `docker system
     prune` on that engine can take one sooner, since it is a stopped container. Sandboxes kept by a WSL-side `ic` stay
     on Docker Desktop. Measured on omen: 1.47 GB of volumes

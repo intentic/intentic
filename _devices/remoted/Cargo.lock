@@ -2165,6 +2165,7 @@ dependencies = [
  "hyper",
  "hyper-util",
  "rustls",
+ "socket2",
  "tokio",
  "tokio-rustls",
 ]

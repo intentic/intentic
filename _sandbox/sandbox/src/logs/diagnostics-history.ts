@@ -11,10 +11,11 @@ import { bootHistoryDocument } from "../system/boot/restarts/boot-history.js";
 import { crashesDuring, describePreviousRun, type PreviousRun, RESTARTS_FILE, RUN_ENDINGS, type RunEnding } from "../system/boot/restarts/restart-record.js";
 import { PostMortemSchema } from "../system/resources/memory-records.js";
 import { PAUSED_LINE } from "../system/resources/loop/loop-watchdog.js";
+import { RESOURCE_METRICS_FILE } from "../system/resources/resource-metrics.js";
 import { type HostCrashRow, readHostCrashes } from "../system/boot/restarts/host-crash-rows.js";
 import { utcDay, type UsageStore } from "../usage/usage-store.js";
 import { compactRecord } from "./diagnostics-shape.js";
-import { type LevelName, readLogLines } from "./diagnostics.js";
+import { type LevelName, logPaths, readLogLines, SERIES_BUDGET_BYTES } from "./diagnostics.js";
 import { logsRoot } from "./log-files.js";
 import { parseRecord, type ScanCoverage, scanNewestFirst } from "./log-read.js";
 
@@ -117,7 +118,7 @@ const uptimeBoots = async (historyRoot: string, sinceMs: number | undefined): Pr
     const boots: number[] = [];
     let newerUptime: number | undefined;
     const UPTIME = /"uptimeSeconds":(\d+(?:\.\d+)?)/;
-    await scanNewestFirst([join(logsRoot(historyRoot), "resource-metrics.jsonl")], { sinceMs, budgetBytes: 48_000_000 }, (raw, at) => {
+    await scanNewestFirst(await logPaths(historyRoot, RESOURCE_METRICS_FILE), { sinceMs, budgetBytes: SERIES_BUDGET_BYTES }, (raw, at) => {
         const found = UPTIME.exec(raw);
         if (found === null || at === undefined) {
             return;

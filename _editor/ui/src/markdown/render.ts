@@ -1,5 +1,6 @@
 import DOMPurify from "dompurify";
 import { Marked } from "marked";
+import { computed, type ComputedRef } from "vue";
 import { type CodeBlock, codeBlockHtml, escapeHtml } from "./code.js";
 import { type Figure, splitFigureSegments } from "./figures.js";
 import { frontmatterHtml, splitFrontmatter } from "./frontmatter.js";
@@ -128,14 +129,15 @@ const parseParts = (text: string, decorate: MarkdownDecorator | undefined, leadi
 };
 
 // Swaps each placeholder for its real markup. Runs on every render, not cached with the parse, so a block picks up
-// highlighting once it settles.
-const substitute = (parts: MarkdownParts, colour: boolean): string =>
+// highlighting once it settles. `above` is how many code blocks of the same prose come before this run of it, for the
+// cap on how many are coloured (code.ts).
+const substitute = (parts: MarkdownParts, colour: boolean, above = 0): string =>
     parts.blocks.length === 0
         ? parts.html
         : parts.html.replace(CODE_PLACEHOLDER, (match, index: string) => {
               const at = Number(index);
               const block = parts.blocks[at];
-              return block === undefined ? match : codeBlockHtml(block, at, colour);
+              return block === undefined ? match : codeBlockHtml(block, above + at, colour);
           });
 
 const asText = (source: string): string => (typeof source === `string` ? source : String(source ?? ``));
@@ -165,12 +167,13 @@ const parseDocument = (text: string, decorate: MarkdownDecorator | undefined, le
 
 // Figures pass through by identity so a streaming diagram is not redrawn, or re-imported, every frame. Empty prose
 // runs are dropped rather than rendered as blank wrappers, since surfaces style the first/last block by position.
-const renderDocument = (document: readonly ParsedPart[], colour: boolean): MarkdownPart[] =>
-    document.flatMap((part): MarkdownPart[] => {
+// `above` counts the code blocks before this stretch of a streamed document, which only its opening prose carries on.
+const renderDocument = (document: readonly ParsedPart[], colour: boolean, above = 0): MarkdownPart[] =>
+    document.flatMap((part, index): MarkdownPart[] => {
         if (part.kind === `figure`) {
             return [part];
         }
-        const html = substitute(part.parts, colour);
+        const html = substitute(part.parts, colour, index === 0 ? above : 0);
         return html === `` ? [] : [{ kind: `html`, html }];
     });
 
@@ -188,8 +191,8 @@ export const renderParsedMarkdown = (parsed: ParsedMarkdown): RenderedMarkdown =
 export const renderMarkdownParts = (source: string, decorate?: MarkdownDecorator): RenderedMarkdown =>
     renderParsedMarkdown(parseMarkdownParts(source, decorate));
 
-// Streaming re-render splits the message at the last point provably finished: that prefix parses once and returns
-// byte-identical HTML, so Vue skips patching it (preserving selection), and only the short tail is re-parsed.
+// Streaming re-render splits the message at the last point provably finished: that prefix returns byte-identical HTML
+// from frame to frame, so Vue skips patching it (preserving selection), and only the short tail is re-parsed.
 
 // Opens or closes a code block; inside one, a blank line is content, not a block boundary.
 const FENCE = /^ {0,3}(?:```|~~~)/;
@@ -259,6 +262,63 @@ export const settledEnd = (text: string, from: number): number => {
     return settled;
 };
 
+/* THE SETTLED PART IS HELD IN RUNS. Each block that settled used to have the whole settled prefix parsed again and its
+   DOM replaced, so a reply cost the square of its length: 80 KB of prose set 22.6 MB of HTML, and its last frames took
+   14ms each against 2ms at the start (2026-12-22). Only the newest run is parsed again as blocks join it; past RUN_CHARS
+   it closes in front of its last block, and a closed run keeps its parse, its markup and its DOM until the turn ends.
+   The last block stays open because it alone can still grow past a blank line (a list taking another item). */
+const RUN_CHARS = 2048;
+
+// A line that defines a link (`[ref]: url`), which every `[text][ref]` in the document reads, above it as well as below.
+const DEFINITION = /^ {0,3}\[[^\]\n]+\]:/m;
+
+// Where a run's last block starts, 0 while it holds one block. Undefined when the blocks before it cannot stand apart
+// from what follows: raw HTML may be closed by a later block, a definition is read by later ones, and offsets that do not
+// add up to the source (CRLF) say nothing about where a block starts.
+const lastBlockStart = (source: string, leading: boolean): number | undefined => {
+    const head = leading ? (splitFrontmatter(source)?.matter.raw.length ?? 0) : 0;
+    const body = source.slice(head);
+    try {
+        const tokens = marked.lexer(body);
+        let standsAlone = true;
+        marked.walkTokens(tokens, (token) => {
+            standsAlone &&= token.type !== `html` && token.type !== `def`;
+        });
+        let start = 0;
+        let end = 0;
+        for (const token of tokens) {
+            start = token.type === `space` ? start : end;
+            end += token.raw.length;
+        }
+        if (!standsAlone || end !== body.length) {
+            return undefined;
+        }
+        return start === 0 ? 0 : head + start;
+    } catch {
+        // allow(silent-catch): text the lexer will not read cannot be cut, which is what undefined says; the parse that draws it meets the same error.
+        return undefined;
+    }
+};
+
+// One run of settled text as it is drawn. Computeds, so a frame that only wrote the tail hands back the same parts, and
+// what a run was drawn from still reaches it: a highlight landing or a copy press draws it again, and whatever its
+// decorator read (a picture still on its way, the tree its file links resolved against) parses that run alone again.
+interface SettledRun {
+    readonly drawn: ComputedRef<readonly MarkdownPart[]>;
+    // Code blocks in the prose this run ends on, counting that prose's earlier runs (`above` for the next one).
+    readonly codeBlocks: number;
+}
+
+const settledRun = (source: string, decorate: MarkdownDecorator | undefined, leading: boolean, above: number): SettledRun => {
+    const parsed = computed(() => parseDocument(source, decorate, leading));
+    const last = parsed.value.at(-1);
+    const own = last?.kind === `prose` ? last.parts.blocks.length : 0;
+    return {
+        drawn: computed(() => renderDocument(parsed.value, true, above)),
+        codeBlocks: parsed.value.some((part) => part.kind === `figure`) ? own : above + own,
+    };
+};
+
 export interface StreamingMarkdown {
     readonly render: (source: string) => RenderedMarkdown;
 }
@@ -267,7 +327,33 @@ export interface StreamingMarkdown {
 export const createStreamingMarkdown = (decorate?: MarkdownDecorator): StreamingMarkdown => {
     let boundary = 0;
     let settledSource = ``;
-    let settled: readonly ParsedPart[] = [];
+    let closed: SettledRun[] = [];
+    // The run still taking blocks: everything settled from `openFrom` on.
+    let open: SettledRun | undefined;
+    let openFrom = 0;
+    // Whether runs can still be closed (lastBlockStart); a document that cannot be cut keeps one run, parsed whole.
+    let cuts = true;
+    const reset = (): void => {
+        closed = [];
+        openFrom = 0;
+    };
+    const run = (from: number, to: number): SettledRun =>
+        settledRun(settledSource.slice(from, to), decorate, from === 0, closed.at(-1)?.codeBlocks ?? 0);
+    const settle = (arrived: string): void => {
+        if (closed.length > 0 && DEFINITION.test(arrived)) {
+            reset();
+            cuts = false;
+        }
+        if (cuts && boundary - openFrom > RUN_CHARS) {
+            const cut = lastBlockStart(settledSource.slice(openFrom), openFrom === 0);
+            cuts = cut !== undefined;
+            if (cut !== undefined && cut > 0) {
+                closed.push(run(openFrom, openFrom + cut));
+                openFrom += cut;
+            }
+        }
+        open = run(openFrom, boundary);
+    };
     return {
         render: (source) => {
             const text = asText(source);
@@ -275,23 +361,24 @@ export const createStreamingMarkdown = (decorate?: MarkdownDecorator): Streaming
             if (!text.startsWith(settledSource)) {
                 boundary = 0;
                 settledSource = ``;
-                settled = [];
+                open = undefined;
+                cuts = true;
+                reset();
             }
             const next = settledEnd(text, boundary);
             if (next > boundary) {
+                const arrived = text.slice(boundary, next);
                 boundary = next;
                 settledSource = text.slice(0, next);
-                // Reparses the whole settled prefix, not just the new chunk, so blocks needing earlier context (list
-                // continuation,
-                // reference links) keep resolving.
-                settled = parseDocument(settledSource, decorate, true);
+                settle(arrived);
             }
             // Tail renders as parts too, not one string, so a trailing diagram draws immediately instead of waiting for
             // text
             // after it; left uncoloured since it changes every frame.
             // The tail starts the document only while nothing has settled in front of it.
             return [
-                ...renderDocument(settled, true),
+                ...closed.flatMap((settled) => settled.drawn.value),
+                ...(open?.drawn.value ?? []),
                 ...renderDocument(parseDocument(text.slice(boundary), decorate, boundary === 0), false),
             ];
         },

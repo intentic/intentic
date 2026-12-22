@@ -249,7 +249,8 @@ if [ -n "$door" ]; then
 else
     first="$(printf 'tmux set-option -w -t "$TMUX_PANE" remain-on-exit on \\; set-option -w -t "$TMUX_PANE" remain-on-exit-format %q 2>/dev/null' "$epitaph")"
 fi
-printf '%s\nexport INTENTIC_QUEUE_CAPTURE_DIR=%q/queue\nexport INTENTIC_PIPESTATUS_FILE=%q/pipestatus\nexec 3> >(exec tee -a %q/out)\nteepid=$!\nbash %q/cmd >&3 2>&1\ncode=$?\nexec 3>&-\n%s\nwait "$teepid" 2>/dev/null\necho "$code" > %q/status.part\nmv %q/status.part %q/status\n[ -p %q/wake ] && printf x 2>/dev/null 1<>%q/wake\nexit $code\n' "$first" "$d" "$d" "$d" "$d" "$sweep" "$d" "$d" "$d" "$d" "$d" > "$d/runner"
+# The runner first leaves its own pid beside the capture: the pane's process, which the wait loop below asks /proc about.
+printf 'echo "$$" >%q/pid\n%s\nexport INTENTIC_QUEUE_CAPTURE_DIR=%q/queue\nexport INTENTIC_PIPESTATUS_FILE=%q/pipestatus\nexec 3> >(exec tee -a %q/out)\nteepid=$!\nbash %q/cmd >&3 2>&1\ncode=$?\nexec 3>&-\n%s\nwait "$teepid" 2>/dev/null\necho "$code" > %q/status.part\nmv %q/status.part %q/status\n[ -p %q/wake ] && printf x 2>/dev/null 1<>%q/wake\nexit $code\n' "$d" "$first" "$d" "$d" "$d" "$d" "$sweep" "$d" "$d" "$d" "$d" "$d" > "$d/runner"
 
 # The persistent pane log (written by the global pipe-pane hooks, src/logs/log-files.ts, VT-rendered to clean
 # text by pane-log-clean): the filter names its raw-output retention and cache after it. Path known only after the
@@ -362,7 +363,22 @@ endpane() {
     tmux kill-window -t "$pane" 2>/dev/null
 }
 # Whether the pane is still alive: tmux's answer, or the door's for a domain.
+#
+# Asked four times a second for as long as a command runs, so while the pane's process is there it is /proc that answers,
+# from this shell: a tmux client a time was 3 ms of CPU through the namespace hop, and a curl more, for every command
+# running, a background job's for hours (measured 2026-12-22). Every PANE_ASK_TICKS-th look still asks tmux, for the one
+# thing /proc cannot say: that the process outlived a pane somebody closed. No pid yet (the runner has only just been
+# started) asks tmux too.
+PANE_ASK_TICKS=20
+pane_ticks=0
+panepid=""
 panealive() {
+    if [ -z "$panepid" ]; then
+        read -r panepid 2>/dev/null <"$d/pid"
+        case "$panepid" in *[!0-9]*) panepid="" ;; esac
+    fi
+    pane_ticks=$((pane_ticks + 1))
+    [ -n "$panepid" ] && [ -d "/proc/$panepid" ] && [ $((pane_ticks % PANE_ASK_TICKS)) -ne 0 ] && return 0
     if [ -n "$door" ]; then
         [ "$(doorcall --get --data-urlencode "pane=$pane" http://pane/dead 2>/dev/null)" = "0" ]
         return
@@ -423,6 +439,7 @@ queue_clock() {
     queue_note=""
     queued_cs=0
     [ -d "$d/queue" ] || return 0
+    local count=0
     for file in "$d"/queue/wait.*; do
         [ -f "$file" ] && [ ! -L "$file" ] || continue
         { read -r start end pid; read -r note; } <"$file"
@@ -437,7 +454,14 @@ queue_clock() {
             fi
         fi
         intervals+="$start $end"$'\n'
+        count=$((count + 1))
     done
+    # One wait, the usual case, is its own sum. Sorting it anyway started two processes four times a second for the rest
+    # of a queued command's life.
+    if [ "$count" -le 1 ]; then
+        [ "$count" -eq 1 ] && [ "$end" -gt "$start" ] && queued_cs=$((end - start))
+        return 0
+    fi
     while read -r start end; do
         [ -n "$start" ] || continue
         if [ "$start" -gt "$merged_end" ]; then

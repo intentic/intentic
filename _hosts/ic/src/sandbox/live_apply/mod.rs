@@ -21,6 +21,7 @@ pub mod decide;
 #[cfg(test)]
 mod e2e;
 pub mod export;
+pub mod spool;
 pub mod tarstream;
 pub mod update;
 pub mod update_decide;
@@ -305,10 +306,7 @@ pub(crate) fn put_in_place(
 
     let untouched = |why: String| Failed::Untouched(why);
     std::fs::create_dir_all(intentic_home()).map_err(|err| untouched(err.to_string()))?;
-    let spool = tempfile::Builder::new()
-        .prefix("live-apply-")
-        .tempdir_in(intentic_home())
-        .map_err(|err| untouched(err.to_string()))?;
+    let spool = spool::Spool::new_in(&intentic_home()).map_err(|err| untouched(err.to_string()))?;
     let count = new.layers.len().saturating_sub(from);
     let blobs = if count == 0 {
         Vec::new()

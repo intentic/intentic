@@ -2,6 +2,7 @@ import { stat } from "node:fs/promises";
 import { defaultGit, type GitRunner, politeGit } from "@intentic/base/git";
 import { commonDirOf, gitDirOf } from "../../store/git/git-dir.js";
 import type { NetdLink } from "../../netd/netd-link.js";
+import { seesEveryWrite } from "./whole-sight.js";
 
 // netd counts each watched checkout's changes (_sandbox/netd, feed.rs): a generation that moves whenever anything
 // a `git status` there reads may have changed, read only after every write that finished before the question was
@@ -23,7 +24,8 @@ export interface CheckoutFeed {
 export const MAX_WATCHED = 160;
 
 // A kept reading older than this is taken again whatever the count says: the bound on how long a change the feed
-// could not see (a filesystem inotify is blind to) stays unread.
+// could not see (a filesystem inotify is blind to) stays unread. A reader that asks for longer gets it only where the feed
+// sees every write (whole-sight.ts).
 const MAX_AGE_MS = 60_000;
 
 // What a checkout is, as netd watches it: its own directory and its git dir, by device and inode. netd's watches hold
@@ -55,8 +57,10 @@ interface Watch {
 export const netdCheckoutFeed = (link: Pick<NetdLink, "tell" | "sync">): CheckoutFeed => {
     // The watch each directory was given, or undefined for one that is no checkout, least recently read first (Map order).
     const watched = new Map<string, Promise<Watch | undefined>>();
-    // The highest generation handed out per directory across all its watches: where its next watch counts on from.
-    const handed = new Map<string, number>();
+    // The highest generation handed out for any directory: every watch counts on from above it, so none repeats a number an
+    // earlier watch of its directory gave. One number for all of them, since a directory's own would have to be kept for
+    // every checkout the daemon ever read.
+    let highest = -1;
     let batch: { readonly dirs: string[]; readonly answer: Promise<(number | null)[]> } | undefined;
 
     const release = (dir: string, held: Promise<Watch | undefined>): void => {
@@ -74,7 +78,7 @@ export const netdCheckoutFeed = (link: Pick<NetdLink, "tell" | "sync">): Checkou
             watched.set(dir, held);
             return held;
         }
-        const offset = (handed.get(dir) ?? -1) + 1;
+        const offset = highest + 1;
         const resolving = (async (): Promise<Watch | undefined> => {
             const checkout = await checkoutIdentity(dir);
             if (checkout === undefined) {
@@ -128,7 +132,7 @@ export const netdCheckoutFeed = (link: Pick<NetdLink, "tell" | "sync">): Checkou
                 return undefined;
             }
             const generation = counted.kept.offset + counted.count;
-            handed.set(dir, Math.max(handed.get(dir) ?? -1, generation));
+            highest = Math.max(highest, generation);
             return generation;
         },
     };
@@ -136,12 +140,35 @@ export const netdCheckoutFeed = (link: Pick<NetdLink, "tell" | "sync">): Checkou
 
 interface Reading {
     readonly generation: number;
-    readonly at: number;
+    // How long it is served on the count alone, moved on a MAX_AGE_MS each time the feed is found to see every write; and
+    // the end of the age its reader gave.
+    trusted: number;
+    readonly until: number;
     readonly value: Promise<unknown>;
 }
 
 const readings = new Map<string, Reading>();
 let feed: CheckoutFeed | undefined;
+
+// A reading past its age is never served again, and its key (a conversation's checkout, a base commit, a list of paths)
+// may never be asked for again either: they went on being held, change lists and all, until the daemon stopped
+// (2026-12-22). Looked through at most once per SWEEP_MS, on a new reading.
+const SWEEP_MS = 60_000;
+let swept = 0;
+const sweepReadings = (now: number): void => {
+    if (now - swept < SWEEP_MS) {
+        return;
+    }
+    swept = now;
+    for (const [key, reading] of readings) {
+        if (now >= reading.until) {
+            readings.delete(key);
+        }
+    }
+};
+
+/** Readings held now, for the test of what is let go. */
+export const heldReadings = (): number => readings.size;
 
 // The daemon behind netd names its feed at boot; without one (a test, a tool) every read goes to git.
 export const useCheckoutFeed = (next: CheckoutFeed | undefined): void => {
@@ -152,21 +179,33 @@ export const useCheckoutFeed = (next: CheckoutFeed | undefined): void => {
 // The generation of the checkout at `dir`, or undefined where nothing counts it.
 export const checkoutGeneration = async (dir: string): Promise<number | undefined> => feed?.generation(dir);
 
+// For a reader of nothing but what `git status` reads, which is what netd counts: the longer age it may ask for. Scans of
+// the Changes panel come about a minute apart, as commands of one turn do, so at the usual age each read every checkout
+// again, a status apiece for a dozen nothing had touched (2026-12-22).
+export const STATUS_AGE_MS = 10 * 60_000;
+
 // Reads `read` once per generation of `dir`'s checkout, for `kind` of reading; readers asking at one generation share
 // it. Only the daemon's own runners are kept: a caller with a runner of its own (a test double, a private index) reads
-// afresh.
-export const readOnFeed = async <T>(kind: string, dir: string, git: GitRunner, read: () => Promise<T>): Promise<T> => {
+// afresh. `maxAgeMs` past the usual minute is given where nothing can change unseen (MAX_AGE_MS).
+export const readOnFeed = async <T>(kind: string, dir: string, git: GitRunner, read: () => Promise<T>, maxAgeMs: number = MAX_AGE_MS): Promise<T> => {
     const generation = feed === undefined || (git !== defaultGit && git !== politeGit) ? undefined : await feed.generation(dir);
     if (generation === undefined) {
         return read();
     }
     const key = `${kind}\u0000${dir}`;
     const held = readings.get(key);
-    if (held !== undefined && held.generation === generation && Date.now() - held.at < MAX_AGE_MS) {
-        return structuredClone((await held.value) as T);
+    const now = Date.now();
+    if (held !== undefined && held.generation === generation && now < held.until) {
+        if (now >= held.trusted && (await seesEveryWrite(dir))) {
+            held.trusted = now + MAX_AGE_MS;
+        }
+        if (now < held.trusted) {
+            return structuredClone((await held.value) as T);
+        }
     }
     const value = read();
-    readings.set(key, { generation, at: Date.now(), value });
+    sweepReadings(now);
+    readings.set(key, { generation, trusted: now + Math.min(maxAgeMs, MAX_AGE_MS), until: now + maxAgeMs, value });
     // A failed reading is not kept: the next asker reads again.
     value.catch(() => {
         if (readings.get(key)?.value === value) {

@@ -19,7 +19,7 @@ import {
 } from "@intentic/base/git";
 import { defineSlice } from "../seams/slice.js";
 import { changedFiles } from "./changes/changes.js";
-import { readOnFeed } from "./feed/checkout-feed.js";
+import { headShaFromFiles } from "../store/git/head-files.js";
 import {
     type ActionResult,
     checkoutRef,
@@ -196,6 +196,38 @@ const createGitSlice = ({ whole }: CompositionCore): GitSlice => {
     };
 };
 
+// allow(silent-catch): a file this cannot read is git's to read, which answers or fails as it always did.
+const headFromFiles = (dir: string): Promise<string | undefined> => headShaFromFiles(dir).catch(() => undefined);
+
+// How git abbreviates a commit of the checkout at `dir`, asked once per commit: the few extensions and plugins installed,
+// each at one commit until it is updated. The oldest goes first.
+const SHORT_HEADS = 64;
+const shortHeads = new Map<string, Promise<string>>();
+const shortHead = async (dir: string): Promise<string> => {
+    const sha = await headFromFiles(dir);
+    if (sha === undefined) {
+        return gitHead(dir);
+    }
+    const key = `${dir}\0${sha}`;
+    const held = shortHeads.get(key);
+    if (held !== undefined) {
+        return held;
+    }
+    const reading = gitAbbreviated(dir, sha);
+    shortHeads.set(key, reading);
+    for (const [oldest] of shortHeads) {
+        if (shortHeads.size <= SHORT_HEADS) {
+            break;
+        }
+        shortHeads.delete(oldest);
+    }
+    // A read that failed is not kept: the next ask reads again.
+    reading.catch(() => shortHeads.delete(key));
+    return reading;
+};
+
+const gitAbbreviated = async (dir: string, sha: string): Promise<string> => (await defaultGit(dir, ["rev-parse", "--short", sha])).stdout.trim();
+
 const gitVerbs = (whole: CompositionCore["whole"]): GitSlice["git"] => ({
     init: gitInit,
     status: gitStatus,
@@ -203,12 +235,10 @@ const gitVerbs = (whole: CompositionCore["whole"]): GitSlice["git"] => ({
     commitAll: gitCommitAll,
     clone: gitClone,
     checkout: gitCheckout,
-    // Kept per generation of the checkout (git/feed): its HEAD file, the ref it names and packed-refs all move the
-    // count. Every caller reads an installed extension's or plugin's own checkout, which the extensions list, each
-    // bundle and each capability status ask after on every read; an update's swap is a new checkout at the path,
-    // which the feed tells apart.
-    head: (dir) => readOnFeed("head-short", dir, defaultGit, () => gitHead(dir)),
-    fullHead: (dir) => readOnFeed("head-full", dir, defaultGit, () => gitFullHead(dir)),
+    // Off HEAD's own files. Every caller reads an installed extension's or plugin's own checkout, which the extensions
+    // list, each bundle and each capability status ask after on every read.
+    head: shortHead,
+    fullHead: async (dir) => (await headFromFiles(dir)) ?? gitFullHead(dir),
     // Never prompting (nobody is at a turn-start sync to answer), and through the gateway for a remote only it reaches.
     sync: async (dir) => gitSync(dir, await daemonGit(whole(), { GIT_TERMINAL_PROMPT: "0" })),
     changedFiles,

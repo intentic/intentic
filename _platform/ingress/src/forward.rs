@@ -11,6 +11,7 @@ use http::{Request, Response, Version};
 use hyper_util::client::legacy::Client;
 use hyper_util::client::legacy::connect::HttpConnector;
 use hyper_util::rt::{TokioExecutor, TokioIo};
+use relay::keepalive;
 use tokio::net::TcpStream;
 
 use crate::body::{self, Body};
@@ -33,6 +34,9 @@ impl Default for Forwarder {
     fn default() -> Self {
         let mut connector = HttpConnector::new();
         connector.set_nodelay(true);
+        connector.set_keepalive(Some(keepalive::ASKED_AFTER));
+        connector.set_keepalive_interval(Some(keepalive::ASKED_AGAIN));
+        connector.set_keepalive_retries(Some(keepalive::UNANSWERED));
         Self {
             client: Client::builder(TokioExecutor::new())
                 .set_host(false)
@@ -83,6 +87,8 @@ impl Forwarder {
             .await
             .map_err(|error| ForwardError::Unreachable(error.to_string()))?;
         let _ = stream.set_nodelay(true);
+        // A peer that lost power says nothing: without this its spliced socket, and the browser's, stay for good.
+        let _ = relay::end_when_gone(&stream);
         let (mut parts, sent) = request.into_parts();
         let path = parts
             .uri

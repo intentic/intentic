@@ -248,8 +248,8 @@ export class VisitorChatElement extends HTMLElement {
     private schedulePoll(): void {
         window.clearTimeout(this.pollTimer);
         // Nothing can be queued for a thread that never wrote, so a visitor who is only reading the page never polls, nor
-        // one whose tab is hidden.
-        if (!this.spoke || document.visibilityState === "hidden") {
+        // one whose tab is hidden. Nor a widget the page has taken out, whose last answer may land after it went.
+        if (!this.spoke || !this.isConnected || document.visibilityState === "hidden") {
             return;
         }
         const base = this.open ? POLL_OPEN_MS : POLL_CLOSED_MS;

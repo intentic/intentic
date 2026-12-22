@@ -36,7 +36,8 @@ use crate::records::{
     self, Killer, MemoryKill, NETD_KILLS_FILE, NetdKill, PRESSURE_FILE, PressureSample,
     PressureTop, Psi, Records,
 };
-use procs::{Kill, PROC, Procs, Spared};
+pub use procs::PROC;
+use procs::{Kill, Procs, Spared};
 
 // How often the guard reads while memory is short, or always where no alarm could be armed (alarm.rs). Nine small cgroup
 // files a second, which the kernel answers from counters.

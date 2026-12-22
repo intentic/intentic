@@ -1,3 +1,4 @@
+import type { EventEmitter } from "node:events";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
@@ -113,6 +114,9 @@ test.skipIf(!chromium.runs)(
             // Arriving anywhere else forgets the failure.
             await page.goto(`${origin}/again`);
             const arrived = await pageWhen(name!, (listed) => listed.url === `${origin}/again` && listed.loading !== true && listed.title !== undefined);
+            // At rest, nothing in the daemon asks for the page's own requests, which Playwright would keep for it.
+            // SAFETY: Playwright's client objects are event emitters, which their types leave out.
+            expect((daemonPage as unknown as EventEmitter).listenerCount("request")).toBe(0);
             // Its history reaches back past /start to the tab's first page, about:blank.
             expect(arrived).toEqual({ id: "p1", url: `${origin}/again`, title: "Arrived", active: true, canGoBack: true, canGoForward: false });
         } finally {

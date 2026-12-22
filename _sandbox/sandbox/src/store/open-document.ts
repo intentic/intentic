@@ -211,6 +211,9 @@ export type LedgerCap =
           // At most this many bytes kept, in whole lines: only these are read, so a ledger far past its cap never
           // enters memory whole.
           readonly keepBytes?: number;
+          // Handed the whole lines a cut is about to drop, oldest first, before the ledger is rewritten without them: a
+          // crash between the two leaves them in both places, and a throw leaves the ledger uncut for the next append.
+          readonly dropped?: (lines: Buffer) => Promise<void>;
       };
 
 export interface LedgerOptions {
@@ -276,19 +279,23 @@ const mendTail = async (path: string): Promise<void> => {
     }
 };
 
-// The newest whole lines of an open file `size` bytes long, at most `keepBytes` of them when given. One byte before the
-// cut rides along, to tell a cut that fell on a line boundary from one inside a line, whose remains are dropped.
-const newestLines = async (handle: FileHandle, size: number, keepBytes: number | undefined): Promise<string[]> => {
+// The newest whole lines of an open file `size` bytes long, at most `keepBytes` of them when given, and where in the file
+// they begin. One byte before the cut rides along, to tell a cut that fell on a line boundary from one inside a line,
+// whose remains are dropped.
+const newestLines = async (handle: FileHandle, size: number, keepBytes: number | undefined): Promise<{ readonly start: number; readonly lines: string[] }> => {
     const length = Math.min(keepBytes ?? size, size);
     const lead = length < size ? 1 : 0;
     const { buffer, bytesRead } = await handle.read(Buffer.alloc(length + lead), 0, length + lead, size - length - lead);
     const chunk = buffer.subarray(0, bytesRead);
     const newline = lead === 0 ? -1 : chunk.indexOf(0x0a);
     const aligned = lead === 0 ? chunk : chunk.subarray(newline === -1 ? chunk.length : newline + 1);
-    return aligned
-        .toString("utf8")
-        .split("\n")
-        .filter((line) => line !== "");
+    return {
+        start: size - aligned.length,
+        lines: aligned
+            .toString("utf8")
+            .split("\n")
+            .filter((line) => line !== ""),
+    };
 };
 
 // Cuts the ledger to its cap's newest lines once it has passed the cap; answers whether it did.
@@ -300,8 +307,13 @@ const pruneOver = async (path: string, cap: Exclude<LedgerCap, "never">): Promis
         if (size <= cap.overBytes) {
             return false;
         }
-        const lines = await newestLines(handle, size, cap.keepBytes);
-        kept = cap.keepLines === undefined ? lines : lines.slice(Math.max(0, lines.length - cap.keepLines));
+        const { start, lines } = await newestLines(handle, size, cap.keepBytes);
+        const over = cap.keepLines === undefined ? 0 : Math.max(0, lines.length - cap.keepLines);
+        kept = lines.slice(over);
+        if (cap.dropped !== undefined) {
+            const { buffer, bytesRead } = await handle.read(Buffer.alloc(start), 0, start, 0);
+            await cap.dropped(Buffer.concat([buffer.subarray(0, bytesRead), ...lines.slice(0, over).map((line) => Buffer.from(`${line}\n`))]));
+        }
     } finally {
         await handle.close();
     }

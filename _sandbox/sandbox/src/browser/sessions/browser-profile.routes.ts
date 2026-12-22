@@ -73,8 +73,9 @@ const createBrowserProfileRoute = (services: Services) =>
             closed = true;
             unregisterAccess?.();
             unregisterAccess = undefined;
-            await view?.stop();
+            const open = view;
             view = undefined;
+            await open?.stop();
             try {
                 await owned?.close();
             } catch (err) {
@@ -258,8 +259,11 @@ const createBrowserProfileRoute = (services: Services) =>
                 } finally {
                     attachedNow();
                     // Left while it was still starting, when cleanup had no window to close yet: this one, left open,
-                    // would keep the profile from everyone else.
+                    // would keep the profile from everyone else, and its view's timers would go on for the daemon's life.
                     if (closed) {
+                        const late = view;
+                        view = undefined;
+                        await late?.stop();
                         await owned?.close();
                     }
                 }

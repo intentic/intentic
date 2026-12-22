@@ -60,7 +60,7 @@ export const kickPlanChange = (prisma: PrismaClient, config: Config, logger: Log
 export const applyDuePlanChanges = async (prisma: PrismaClient, config: Config, logger: Logger, now: Date = new Date()): Promise<number> => {
     const due = await prisma.hostedMachine.findMany({
         where: { planTo: { not: null }, planAt: { lte: now }, migratingId: null },
-        select: { sandboxId: true, tier: true, planTo: true, planAt: true, wokeAt: true },
+        select: { id: true, sandboxId: true, tier: true, planTo: true, planAt: true, wokeAt: true },
     });
     let tried = 0;
     for (const machine of due) {
@@ -70,7 +70,7 @@ export const applyDuePlanChanges = async (prisma: PrismaClient, config: Config, 
             continue;
         }
         // sequential, one machine at a time: a resize holds its machine for minutes and the provider rate-limits
-        const last = await prisma.hostedMigration.findFirst({ where: { sandboxId: machine.sandboxId }, orderBy: { startedAt: `desc` }, select: { finishedAt: true } });
+        const last = await prisma.hostedMigration.findFirst({ where: { hostedMachineId: machine.id }, orderBy: { startedAt: `desc` }, select: { finishedAt: true } });
         const finishedAt = last?.finishedAt ?? null;
         if (finishedAt !== null && now.getTime() - finishedAt.getTime() < RETRY_AFTER_MS && machine.planTo !== machine.tier) {
             continue;

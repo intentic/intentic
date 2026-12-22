@@ -47,7 +47,7 @@ const RUNTIME_DOMAINS = [
     // `hosts` also carries a desktop-sync enrollment made or revoked, which is what moves `sync-health` (GET /system/sync).
     { domain: "hosts", invalidates: [["capabilities"], ["devices"], ["hosts"], ["sync-health"]] },
     // A machine's reading landing with news: its first, a change in whether it answers or in the containers it holds, or
-    // one replacing a copy old enough to read as quiet (hosts/device-reports.ts). Only the Devices read moves with it: it
+    // one saying anything new in place of a copy old enough to read as quiet (hosts/device-listing.ts). Only the Devices read moves with it: it
     // rode `hosts` until 2026-11-06, which re-read the capability list, the rosters and the sync state in every window too.
     { domain: "devices", invalidates: [["devices"]] },
     { domain: "webext", invalidates: [["capabilities"], ["webext"]] },

@@ -2,7 +2,7 @@ import { join } from "node:path";
 import { type CapabilityContribution, contributionDiscriminator, fieldApplies } from "@intentic/extension-manifest";
 import type { CapabilityKind } from "@intentic/sandbox-contract/schemas/capabilities";
 import { normalizeHostPattern } from "@intentic/sandbox-contract/policy/secret-hosts";
-import { enabledExtensions, type ExtensionHost, type InstalledExtension } from "./extension-inventory/installed-extensions.js";
+import { enabledExtensions, type ExtensionHost, type InstalledExtension, installedExtensions } from "./extension-inventory/installed-extensions.js";
 import type { CapabilityCtx } from "./capability.js";
 import { extensionRead } from "./extension-dirs.js";
 
@@ -124,6 +124,11 @@ export const contributionRegistry = (host: ExtensionHost): Promise<ReadonlyMap<s
 // gateway message walk.
 export const cachedEnabledExtensions = (host: ExtensionHost): Promise<readonly InstalledExtension[]> =>
     cachedFor(host, "enabled", () => enabledExtensions(host));
+
+// Every installed extension, switched off ones too, from the same cache: what names a supervised service by its
+// extension on each terminals and ports listing, the second asked every five seconds by every paired computer.
+export const cachedInstalledExtensions = (host: ExtensionHost): Promise<readonly InstalledExtension[]> =>
+    cachedFor(host, "installed", () => installedExtensions(host));
 
 // Looks up the entry by the kind's discriminator field (a cli `provider`, a browser `platform`); undefined if the kind
 // has none, or the declaring extension is missing or disabled.

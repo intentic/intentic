@@ -13,22 +13,32 @@ export interface HistorySlice {
 
 export const historySlice = defineSlice<HistorySlice>({
     build: ({ config, workspace, logger }: Pick<CompositionCore, "config" | "workspace" | "logger">) => {
-        const checkouts = new Map<string, WorkspaceHistory>();
+        // One history a checkout while snapshots of it run, so two of them queue on its lock: conversations and their
+        // checkouts come and go for as long as the daemon runs.
+        const checkouts = new Map<string, { readonly history: WorkspaceHistory; running: number }>();
         return {
             history: {
                 ...createWorkspaceHistory({ workspace, historyRoot: config.historyRoot, logger }),
                 checkpointIn: async (dir, checkout, label) => {
                     const key = JSON.stringify([checkout, dir]);
-                    let history = checkouts.get(key);
-                    if (history === undefined) {
-                        history = createWorkspaceHistory({
+                    const held = checkouts.get(key) ?? {
+                        history: createWorkspaceHistory({
                             workspace: workspacePaths(dir),
                             historyRoot: join(config.historyRoot, "checkout-history", encodeURIComponent(checkout), encodeURIComponent(dir)),
                             logger,
-                        });
-                        checkouts.set(key, history);
+                        }),
+                        running: 0,
+                    };
+                    checkouts.set(key, held);
+                    held.running += 1;
+                    try {
+                        await held.history.snapshot("user", label);
+                    } finally {
+                        held.running -= 1;
+                        if (held.running === 0) {
+                            checkouts.delete(key);
+                        }
                     }
-                    await history.snapshot("user", label);
                 },
             },
         };

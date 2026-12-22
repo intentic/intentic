@@ -15,6 +15,8 @@ export const nextSeq = (): number => {
 };
 
 const watchers = new Map<string, Set<() => void>>();
+// Who hears a window's changes without anyone looking at it, by the window's name.
+const listeners = new Map<string, Set<() => void>>();
 // Who hears a window's watchers come and go (its front reader, front-reader.ts), by the window's name.
 const watcherHooks = new Map<string, Set<() => void>>();
 
@@ -45,6 +47,21 @@ export const watchWindow = (name: string, listener: () => void): (() => void) =>
     };
 };
 
+// Calls `listener` after every change to the window named `name` as watchWindow does, for the daemon's own bookkeeping
+// (own-tabs.ts keeps the window's tabs): it is nobody watching, so what is asked of Chromium only for a viewer
+// (front-reader.ts's backstop) is not asked for it. Answers how to stop.
+export const hearWindow = (name: string, listener: () => void): (() => void) => {
+    const set = listeners.get(name) ?? new Set();
+    set.add(listener);
+    listeners.set(name, set);
+    return () => {
+        set.delete(listener);
+        if (set.size === 0 && listeners.get(name) === set) {
+            listeners.delete(name);
+        }
+    };
+};
+
 // Calls `hook` each time someone starts or stops watching the window named `name`; answers how to stop.
 export const onWindowWatchers = (name: string, hook: () => void): (() => void) => {
     const set = watcherHooks.get(name) ?? new Set();
@@ -64,7 +81,7 @@ export const windowWatched = (name: string): boolean => (watchers.get(name)?.siz
 // (a tab in front, a navigation setting off or arriving) is what a viewer is waiting on, so the list goes sooner too.
 export const windowChanged = (record: { readonly name: string; seq: number }, milestone = false): void => {
     record.seq = nextSeq();
-    for (const listener of watchers.get(record.name) ?? []) {
+    for (const listener of [...(watchers.get(record.name) ?? []), ...(listeners.get(record.name) ?? [])]) {
         listener();
     }
     if (milestone) {

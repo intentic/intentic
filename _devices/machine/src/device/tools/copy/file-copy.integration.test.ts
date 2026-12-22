@@ -2,9 +2,11 @@ import { createHash, randomBytes } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { agentHome } from "@intentic/local-agent";
 import type { DeviceScopes } from "@intentic/sandbox-contract/schemas/capabilities";
 import { type CopyKind, FILE_COPY_CHUNK_BYTES } from "@intentic/sandbox-contract/schemas/device-files";
 import { ScopeError } from "../../policy.js";
+import { copyLeftovers, LEFTOVER_KEEP_MS } from "./copy-leftovers.js";
 import { copyFile } from "./file-copy.js";
 import { grantWith } from "../../device-testing.js";
 
@@ -190,4 +192,47 @@ test("a folder goes off as one tar and back on as a folder, merging into one tha
     await put({ path: dir, name: "copied", kind: "tar", bytes: read.bytes, overwrite: true });
     expect(readFileSync(join(copied, "index.html"), "utf8")).toBe("<h1>hi</h1>");
     expect(readFileSync(join(copied, "kept.txt"), "utf8")).toBe("mine");
+});
+
+/* An agent that ended mid-copy: what is on disk is what such a copy leaves, since nothing in memory is asked. */
+
+const machine = agentHome("machine").dir;
+const leftoversIn = async (days: number): Promise<string[]> =>
+    (await copyLeftovers(machine, Date.now() + days * LEFTOVER_KEEP_MS)).map(({ what }) => what);
+
+test("a copy that ended either way leaves nothing to clean up after it", async () => {
+    const dir = fresh();
+    await put({ path: join(dir, "whole.bin"), bytes: Buffer.from("abc") });
+    const given = id();
+    await copyFile({ op: "put-open", copy: given, path: join(dir, "given-up.bin"), name: "x", kind: "file", size: 3, overwrite: false, executable: false }, grant);
+    await copyFile({ op: "close", copy: given }, grant);
+    mkdirSync(join(dir, "folder"));
+    await get(join(dir, "folder"));
+    expect(await leftoversIn(2)).toEqual([]);
+});
+
+test("the part and the packed folder of copies nobody finished are found a day later, and only they are deleted", async () => {
+    const dir = fresh();
+    const onto = id();
+    await copyFile({ op: "put-open", copy: onto, path: join(dir, "big.bin"), name: "x", kind: "file", size: 9, overwrite: false, executable: false }, grant);
+    await copyFile({ op: "put-chunk", copy: onto, offset: 0, data: Buffer.from("abc").toString("base64") }, grant);
+    mkdirSync(join(dir, "folder"));
+    const off = id();
+    await copyFile({ op: "get-open", copy: off, path: join(dir, "folder") }, grant);
+    // The person's own files, one of them named much like ours.
+    writeFileSync(join(dir, "big.bin"), "mine");
+    writeFileSync(join(dir, ".big.bin.00000000.intentic-part"), "mine");
+    const part = join(dir, `.big.bin.${onto.slice(0, 8)}.intentic-part`);
+    const packed = join(machine, "outgoing", `${off}.tar`);
+
+    expect(await leftoversIn(0)).toEqual([]);
+    expect((await leftoversIn(2)).toSorted()).toEqual([packed, part].toSorted());
+    for (const { remove } of await copyLeftovers(machine, Date.now() + 2 * LEFTOVER_KEEP_MS)) {
+        await remove();
+    }
+    expect(readdirSync(dir).toSorted()).toEqual([".big.bin.00000000.intentic-part", "big.bin", "folder"]);
+    expect(existsSync(packed)).toBe(false);
+    expect(await leftoversIn(2)).toEqual([]);
+    await copyFile({ op: "close", copy: onto }, grant);
+    await copyFile({ op: "close", copy: off }, grant);
 });

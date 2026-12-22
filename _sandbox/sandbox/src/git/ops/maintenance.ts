@@ -59,7 +59,9 @@ const foldersUnder = async (dir: string): Promise<string[]> => {
  * What a pass works on, read off the disk without a spawn: HEAD, packed-refs, every folder of the loose refs (a ref
  * written, moved or deleted is renamed into place there) and the object store's folders (a loose object lands in its
  * fan-out folder, a pack in pack/), each by its mtime and size, hashed. It changes with every write git makes to them,
- * and with nothing else; a pass's own writes are in the stamp it leaves, which is read after them.
+ * and with nothing else; a pass's own writes are in the stamp it leaves, which is read after them. The store's own folder
+ * is not among them: a fan-out folder made in it is a line of its own here, and what else moves its mtime is a lock
+ * (maintenance.lock, taken after every fetch and commit that had nothing to maintain).
  */
 const repoFingerprint = async (gitDir: string): Promise<string> => {
     const commonDir = await commonDirOf(gitDir);
@@ -68,8 +70,7 @@ const repoFingerprint = async (gitDir: string): Promise<string> => {
         join(gitDir, "HEAD"),
         join(commonDir, "packed-refs"),
         ...(await foldersUnder(join(commonDir, "refs"))),
-        objects,
-        ...(await foldersIn(objects)),
+        ...(await foldersIn(objects)).toSorted(),
     ];
     const lines = await Promise.all(
         paths.map(async (path) => {

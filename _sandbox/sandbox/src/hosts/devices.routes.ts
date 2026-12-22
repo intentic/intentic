@@ -95,7 +95,7 @@ export const createDeviceSystemRoutes = (services: Services) => {
         // The merged fleet view. No maintainer floor: this is what every devices-aware card reads to draw itself, and
         // the doors it leads to carry their own. Beside it, the device keys no card holds, which no row can show and
         // the Devices screen lists for the owner to withdraw (DELETE /system/hosts/{id}, maintainer-gated).
-        devices: i.devices.handler(async () => {
+        devices: i.devices.handler(async ({ input }) => {
             // The cards and enrollments all three reads below start from, read once for them.
             const files = await readHostFiles(services);
             // The keys are an aside: one that cannot be read never costs the fleet view it rides beside.
@@ -108,7 +108,7 @@ export const createDeviceSystemRoutes = (services: Services) => {
                 services.logger.warn({ err: error }, "devices: could not read which connected devices share an identity");
                 return [];
             });
-            const [listed, cardless, shared] = await Promise.all([devices(services, files), keys, clashes]);
+            const [listed, cardless, shared] = await Promise.all([devices(services, { files, held: input?.held }), keys, clashes]);
             return {
                 devices: listed,
                 ...opt("cardlessHosts", cardless.length === 0 ? undefined : cardless),

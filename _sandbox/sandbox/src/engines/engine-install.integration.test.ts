@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdtemp, readFile, readdir, rm, stat } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -135,6 +135,16 @@ describe("installing a release engine against the blessed list", () => {
         expect(await installedVersions("translator")).toEqual([]);
         expect(await readdir(join(engineDir("translator"), ".staging"))).toEqual([]);
         expect(await readEngineState("translator")).toEqual({ quarantined: [] });
+    });
+
+    // The staged copy is removed by the install that made it, so a daemon stopped mid-download left it on the volume for good.
+    test("an install clears what one a stopped daemon never finished left behind", async () => {
+        const left = join(engineDir("translator"), ".staging", "8.1.2-a1B2c3");
+        await mkdir(left, { recursive: true });
+        await writeFile(join(left, "asset.tar.gz"), "half a download");
+        serve({ [releaseArch()]: OTHER });
+        await installEngine("translator", "8.1.3");
+        expect(await readdir(join(engineDir("translator"), ".staging"))).toEqual([]);
     });
 
     test("a blessed version is checked against this machine's build's hash, not another architecture's", async () => {

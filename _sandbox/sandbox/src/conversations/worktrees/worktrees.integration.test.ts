@@ -90,7 +90,7 @@ test("a scoped checkout never writes excluded trees, is priced by its cone and l
     let absentImmediatelyAfterAdd = false;
     const observingGit: GitRunner = async (cwd, args, env) => {
         const result = await defaultGit(cwd, args, env);
-        if (args[0] === "worktree" && args[1] === "add" && cwd === work) {
+        if (args.includes("worktree") && args.includes("add") && cwd === work) {
             absentImmediatelyAfterAdd = !existsSync(target);
         }
         return result;
@@ -1193,7 +1193,7 @@ test("a repo the conversation cloned for itself joins over that clone, its files
 test("a checkout git refuses over the conversation's own clone leaves that clone exactly as it was", async () => {
     let refuse = true;
     const git: GitRunner = async (dir, args) => {
-        if (refuse && args[0] === "worktree" && args[1] === "add" && dir.endsWith("/later")) {
+        if (refuse && args.includes("worktree") && args.includes("add") && dir.endsWith("/later")) {
             throw Object.assign(new Error("refused"), { code: 128 });
         }
         return defaultGit(dir, args);

@@ -2,7 +2,9 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runInNewContext } from "node:vm";
+import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
 import { z } from "zod";
+import { processAlive } from "../../runtimes/opencode/opencode-serve.js";
 import type { RpcMessage } from "../../agent/tools/turn-mounts.js";
 import { opt } from "../../opt.js";
 import type { AgentBrowser } from "../sessions/sharing/running-browsers.js";
@@ -64,7 +66,7 @@ const NETWORK = ${JSON.stringify(NETWORK_ANSWERS)};
 const fs = require("fs");
 const marker = process.argv[2];
 fs.writeFileSync(marker, String(process.pid));
-process.on("SIGTERM", () => { fs.unlinkSync(marker); process.exit(0); });
+process.on("SIGTERM", () => { if (process.env.CANARY_DEAF) return; fs.unlinkSync(marker); process.exit(0); });
 let buffer = "";
 let waits = 0;
 process.stdin.on("data", (chunk) => {
@@ -344,6 +346,34 @@ test("the turn ending, the router closing: kills the backends, and a later call 
     });
     expect((after["result"] as ToolResult).isError).toBe(true);
     expect(harness.prepares).toEqual(["identity-1"]);
+});
+
+test("a backend that does not go when its turn ends is killed once its time to close is up", async () => {
+    process.env["CANARY_DEAF"] = "1";
+    const harness = await startRouter();
+    try {
+        await handshake(harness);
+        await rpc(harness.router, {
+            jsonrpc: "2.0",
+            id: 8,
+            method: "tools/call",
+            params: { name: "browser_probe", arguments: { account: "identity-1" } },
+        });
+        const pid = Number(await readFile(harness.markers["identity-1"] as string, "utf8"));
+        jest.useFakeTimers();
+        harness.router.close();
+        await advanceTimersByTimeAsync(9_000);
+        expect(processAlive(pid)).toBe(true);
+        await advanceTimersByTimeAsync(1_000);
+        jest.useRealTimers();
+        for (let waited = 0; processAlive(pid) && waited < 5_000; waited += 50) {
+            await new Promise((resolve) => setTimeout(resolve, 50));
+        }
+        expect(processAlive(pid)).toBe(false);
+    } finally {
+        jest.useRealTimers();
+        delete process.env["CANARY_DEAF"];
+    }
 });
 
 test("a second turn's router answers tools/list straight from the cache: no probe, no backend", async () => {

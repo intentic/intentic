@@ -449,6 +449,11 @@ export const createDesktopViewRoute = (services: Services) =>
                 }
                 const at = desk;
                 ({ media, input } = await desktopPicture(at.display, only, params.get("media") === "1", () => startRegion(at, only), (text) => ws.send(text), () => closed));
+                // Left while the picture was starting, when cleanup had nothing to end yet: a watcher or a follower begun
+                // now would go on, and its xev with it, for the daemon's life.
+                if (closed) {
+                    return;
+                }
                 unwatch = desktopWatched();
                 announceHold(ws);
                 if (only === undefined) {

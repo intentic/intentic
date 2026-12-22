@@ -8,6 +8,7 @@ import type { DeviceScopes } from "@intentic/sandbox-contract/schemas/capabiliti
 import type { StageArtifact, StageArtifactResult } from "@intentic/sandbox-contract/schemas/device-artifacts";
 import { baseDir } from "../../../config.js";
 import { assertScope } from "../../policy.js";
+import { idleCloser } from "../copy/idle-closer.js";
 import { COMPLETE, pruneAfterFiling } from "./builds.js";
 
 // PROGRAMS A SANDBOX SENT, FILED ON THIS MACHINE (schemas/device-artifacts.ts). Each sandbox has its own folder under
@@ -78,14 +79,7 @@ const dropUpload = async (id: string): Promise<void> => {
     await rm(upload.path, { force: true });
 };
 
-// Uploads left open past their hour, and their bytes.
-const sweep = async (now: number): Promise<void> => {
-    for (const [id, upload] of uploads) {
-        if (now - upload.touched > STALE_UPLOAD_MS) {
-            await dropUpload(id);
-        }
-    }
-};
+const closeIdle = idleCloser(uploads, STALE_UPLOAD_MS, dropUpload);
 
 const uploadFor = async (sandboxUrl: string, id: string, offset: number): Promise<Upload> => {
     const known = uploads.get(id);
@@ -100,6 +94,7 @@ const uploadFor = async (sandboxUrl: string, id: string, offset: number): Promis
     const path = join(dir, `${id}.part`);
     const created: Upload = { handle: await open(path, "w"), hash: createHash("sha256"), path, received: 0, touched: Date.now() };
     uploads.set(id, created);
+    closeIdle();
     return created;
 };
 
@@ -140,7 +135,6 @@ const file = async (upload: Upload, op: Extract<StageArtifact, { op: "commit" }>
 export const stageArtifact = async (op: StageArtifact, scopes: DeviceScopes, sandboxUrl: string): Promise<StageArtifactResult> => {
     assertScope(scopes, "programs");
     const now = Date.now();
-    await sweep(now);
     switch (op.op) {
         case "have": {
             const dir = finalDir(sandboxUrl, op.name, op.sha256);

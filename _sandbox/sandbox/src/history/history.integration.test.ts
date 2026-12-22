@@ -4,11 +4,13 @@ import { chmod, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "n
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
+import { observeGitCommands } from "@intentic/base/git";
 import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
 import { createLogger } from "../logger.js";
 import { workspacePaths } from "../workspace/workspace.js";
 import { useCheckoutFeed } from "../git/feed/checkout-feed.js";
 import { createWorkspaceHistory, type HistoryGitRunner } from "./history.js";
+import { historySlice } from "./history-slice.js";
 import { repoGitDir } from "../workspace/layout/git-layout.js";
 
 const exec = promisify(execFile);
@@ -455,4 +457,136 @@ test("integration: heal rewrites an accidentally deleted pointer; deletions reap
     expect(trash.some((entry) => entry.startsWith("emptied-"))).toBe(true);
     expect(trash.some((entry) => entry.startsWith("lingering-"))).toBe(true);
     expect(trash.some((entry) => entry.startsWith(".turbo-"))).toBe(false);
+});
+
+// What one call asked git for, the subcommands in order.
+const askedBy = async (run: () => Promise<unknown>): Promise<string[]> => {
+    const asked: string[] = [];
+    observeGitCommands(({ args }) => void asked.push(subcommand(args)));
+    try {
+        await run();
+    } finally {
+        observeGitCommands(() => undefined);
+    }
+    return asked;
+};
+
+test("integration: a checkout with nothing to stage costs one git process, and every kind of change is still taken", async () => {
+    const base = await tempBase();
+    const work = join(base, "work");
+    const historyRoot = join(base, "history");
+    await mkdir(join(work, "bin"), { recursive: true });
+    await writeFile(join(work, "hello.txt"), "one\n");
+    await writeFile(join(work, "gone.txt"), "here\n");
+    await writeFile(join(work, "bin", "run.sh"), "#!/bin/sh\n", { mode: 0o644 });
+    const history = createWorkspaceHistory({ workspace: workspacePaths(work), historyRoot, logger });
+    const first = await history.snapshot("user");
+
+    const nothing = ["ls-files"];
+    expect(await askedBy(() => history.snapshot("interval"))).toEqual(nothing);
+    expect(await history.snapshot("turn")).toBeUndefined();
+    // Written again as it was: nothing for a snapshot to hold.
+    await writeFile(join(work, "hello.txt"), "one\n");
+    expect(await history.snapshot("interval")).toBeUndefined();
+
+    const changes: readonly (readonly [string, () => Promise<unknown>, object])[] = [
+        ["an edit", () => writeFile(join(work, "hello.txt"), "two\n"), { path: "hello.txt", status: "modified" }],
+        ["a new file", () => writeFile(join(work, "new.txt"), "new\n"), { path: "new.txt", status: "added" }],
+        ["a deletion", () => rm(join(work, "gone.txt")), { path: "gone.txt", status: "deleted" }],
+        ["an executable bit", () => chmod(join(work, "bin", "run.sh"), 0o755), { path: "bin/run.sh", status: "modified" }],
+    ];
+    for (const [, change, expected] of changes) {
+        await change();
+        const id = await history.snapshot("turn");
+        expect(await history.diff(id ?? "")).toEqual([expect.objectContaining(expected)]);
+        expect(await askedBy(() => history.snapshot("interval"))).toEqual(nothing);
+    }
+
+    // A restore writes the index itself; what it left is taken, and the sweep after it finds nothing.
+    expect(await history.restore(first ?? "")).toBe(true);
+    expect(await readFile(join(work, "hello.txt"), "utf8")).toBe("one\n");
+    expect((await history.list())[0]?.trigger).toBe("restore");
+    expect(await askedBy(() => history.snapshot("interval"))).toEqual(nothing);
+});
+
+test("integration: an index or a head moved by another process is not taken for the last snapshot's", async () => {
+    const base = await tempBase();
+    const work = join(base, "work");
+    const historyRoot = join(base, "history");
+    await mkdir(work, { recursive: true });
+    await writeFile(join(work, "hello.txt"), "one\n");
+    const history = createWorkspaceHistory({ workspace: workspacePaths(work), historyRoot, logger });
+    await history.snapshot("turn");
+    await writeFile(join(work, "hello.txt"), "two\n");
+    await history.snapshot("turn");
+    const scope = join(historyRoot, "scopes", "root.git");
+    const sh = async (...args: string[]) =>
+        (await exec("git", args, { cwd: work, env: { ...process.env, GIT_DIR: scope, GIT_WORK_TREE: work, GIT_INDEX_FILE: join(scope, "snapshot.index") } })).stdout.trim();
+    const recorded = () => sh("show", "refs/snapshots/head:hello.txt");
+
+    // The head put back to the first snapshot: nothing to stage, and yet the newest snapshot no longer holds the file.
+    await sh("update-ref", "refs/snapshots/head", "refs/snapshots/head~1");
+    expect(await recorded()).toBe("one");
+    expect(await history.snapshot("interval")).toEqual(expect.any(String));
+    expect(await recorded()).toBe("two");
+
+    // The index staged with a change by someone else: again nothing left to stage, and a tree no snapshot has.
+    await writeFile(join(work, "hello.txt"), "three\n");
+    await sh("add", "-A");
+    expect(await history.snapshot("interval")).toEqual(expect.any(String));
+    expect(await recorded()).toBe("three");
+});
+
+// netd counts what git would see change, and git ignores what the project's own exclude file names; a snapshot does not.
+test("integration: a file only the project's own exclude file hides is still taken, within ten minutes of the count standing still", async () => {
+    const base = await tempBase();
+    const work = join(base, "work");
+    const project = join(work, "app");
+    await mkdir(project, { recursive: true });
+    await exec("git", ["-C", project, "init", "-q"]);
+    await writeFile(join(project, "a.txt"), "a\n");
+    const history = createWorkspaceHistory({ workspace: workspacePaths(work), historyRoot: join(base, "history"), logger });
+    useCheckoutFeed({ generation: async () => 1 });
+    const start = Date.now();
+    const clock = jest.spyOn(Date, "now").mockReturnValue(start);
+    const sweepAt = async (minutes: number): Promise<string[]> => {
+        clock.mockReturnValue(start + minutes * 60_000);
+        return askedBy(() => history.snapshot("interval"));
+    };
+    try {
+        await history.snapshot("interval");
+        // The dependency dirs the daemon writes there itself are left out of the scope as well: the count stands for good.
+        await writeFile(join(project, ".git", "info", "exclude"), "# a note\nnode_modules/\n/.venv\n");
+        expect(await sweepAt(60)).toEqual([]);
+
+        await writeFile(join(project, ".git", "info", "exclude"), "node_modules/\nnotes/\n");
+        await mkdir(join(project, "notes"));
+        await writeFile(join(project, "notes", "mine.md"), "kept out of git\n");
+        expect(await sweepAt(61)).toContain("commit-tree");
+        const [group] = await exec("git", ["--git-dir", join(base, "history", "scopes", "app.git"), "ls-tree", "-r", "--name-only", "refs/snapshots/head"]).then(
+            ({ stdout }) => [stdout.trim().split("\n")],
+        );
+        expect(group).toContain("notes/mine.md");
+        await writeFile(join(project, "notes", "mine.md"), "again\n");
+        expect(await sweepAt(65)).toEqual([]);
+        expect(await sweepAt(72)).toContain("commit-tree");
+    } finally {
+        clock.mockRestore();
+        useCheckoutFeed(undefined);
+    }
+});
+
+test("integration: checkpoints of one conversation checkout asked for together queue, and a later one follows them", async () => {
+    const base = await tempBase();
+    const [work, checkout, historyRoot] = [join(base, "work"), join(base, "checkout"), join(base, "history")];
+    await mkdir(work, { recursive: true });
+    await mkdir(checkout, { recursive: true });
+    await writeFile(join(checkout, "a.txt"), "one\n");
+    // SAFETY: the slice reads these three of the core it is handed, and the history root alone of the config.
+    const { history } = historySlice.build({ config: { historyRoot }, workspace: workspacePaths(work), logger } as never);
+    await Promise.all([history.checkpointIn(checkout, "conv", "first"), history.checkpointIn(checkout, "conv", "beside it")]);
+    await writeFile(join(checkout, "a.txt"), "two\n");
+    await history.checkpointIn(checkout, "conv", "second");
+    const scope = join(historyRoot, "checkout-history", "conv", encodeURIComponent(checkout), "scopes", "root.git");
+    expect((await exec("git", ["--git-dir", scope, "log", "--format=%b", "refs/snapshots/head"])).stdout.split("\n").filter((line) => line !== "")).toEqual(["second", "first"]);
 });

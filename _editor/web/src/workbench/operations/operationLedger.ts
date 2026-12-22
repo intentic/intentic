@@ -1,5 +1,5 @@
 import { noticeFrom } from "@intentic/ui/async";
-import { shallowReactive } from "vue";
+import { shallowReactive, toRaw } from "vue";
 import { activeSandboxId } from "../../app/storage/activeSandbox";
 import { beginHubWork } from "../hub/hubWork";
 import { type OperationKey, type ReattachLook, reattachLooks } from "./operationKeys";
@@ -216,7 +216,9 @@ export class OperationLedger {
         }
         this.watching.delete(address);
         this.talk?.watching([...this.watching.keys()]);
-        for (const [at, entry] of this.entries) {
+        // Read without following: a view leaves inside its parent's render, which would otherwise draw again on every run
+        // anywhere from here on.
+        for (const [at, entry] of toRaw(this.entries)) {
             if (within(address, at) && entry.state !== `running` && entry.seen && !entry.kept && !this.watchedHere(at)) {
                 this.drop(at);
             }

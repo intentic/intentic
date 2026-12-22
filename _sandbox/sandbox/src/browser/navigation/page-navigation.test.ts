@@ -1,3 +1,6 @@
+import { EventEmitter } from "node:events";
+import { unstubbed } from "@intentic/testing";
+import type { CDPSession, Page, Request } from "playwright";
 import {
     freshNavigation,
     loadingChanged,
@@ -6,6 +9,8 @@ import {
     navigationFields,
     navigationStarted,
     type NavigationState,
+    watchLoading,
+    watchNavigation,
 } from "./page-navigation.js";
 
 // A request is only ever compared by identity, so a labelled object stands for one.
@@ -105,5 +110,57 @@ describe("a tab between two addresses", () => {
         navigationCommitted(state, ERROR_PAGE);
         navigationCommitted(state, "http://back/");
         expect(navigationFields(state, ERROR_PAGE)).toEqual({ url: ERROR_PAGE });
+    });
+});
+
+// Playwright hands every request of a page to a listener for one, and keeps it: a page's modules and images are not to
+// be handed over once its navigation has committed.
+describe("the requests of a page", () => {
+    const MAIN = "F0";
+    const watched = async (navigating: boolean) => {
+        const [page, session] = [new EventEmitter(), new EventEmitter()];
+        const state = freshNavigation();
+        // SAFETY: watchNavigation listens and stops listening, which is all of a page it touches.
+        const hear = watchNavigation(page as unknown as Page, state, () => undefined);
+        const heard = (): boolean => page.listenerCount("request") + page.listenerCount("requestfailed") === 2;
+        const atFirst = heard();
+        if (navigating) {
+            navigationStarted(state, unstubbed<Request>("request", {}), "http://slow/", null, 1_000);
+        }
+        const send = async () => ({ frameTree: { frame: { id: MAIN } } });
+        // SAFETY: watchLoading listens on the session and sends it getFrameTree alone.
+        await watchLoading(Object.assign(session, { send }) as unknown as CDPSession, state, () => undefined, hear);
+        return { session, heard, atFirst };
+    };
+
+    test("are heard until Chromium is asked, and then while a navigation is under way", async () => {
+        const { session, heard, atFirst } = await watched(false);
+        expect([atFirst, heard()]).toEqual([true, false]);
+        session.emit("Page.frameStartedNavigating", { frameId: MAIN, navigationType: "differentDocument" });
+        expect(heard()).toBe(true);
+        session.emit("Page.frameStartedLoading", { frameId: MAIN });
+        session.emit("Page.frameNavigated", { frame: { id: MAIN } });
+        expect(heard()).toBe(false);
+        // One that comes to nothing: a download, or the stop button.
+        session.emit("Page.frameStartedLoading", { frameId: MAIN });
+        expect(heard()).toBe(true);
+        session.emit("Page.frameStoppedLoading", { frameId: MAIN });
+        expect(heard()).toBe(false);
+    });
+
+    test("are not heard for a frame's navigation or one within the page", async () => {
+        const { session, heard } = await watched(false);
+        session.emit("Page.frameStartedNavigating", { frameId: "F1", navigationType: "differentDocument" });
+        session.emit("Page.frameStartedLoading", { frameId: "F1" });
+        session.emit("Page.frameStartedNavigating", { frameId: MAIN, navigationType: "sameDocument" });
+        session.emit("Page.frameStartedNavigating", { frameId: MAIN, navigationType: "historySameDocument" });
+        expect(heard()).toBe(false);
+    });
+
+    test("stay heard past the asking where a navigation is already under way", async () => {
+        const { session, heard } = await watched(true);
+        expect(heard()).toBe(true);
+        session.emit("Page.frameNavigated", { frame: { id: MAIN } });
+        expect(heard()).toBe(false);
     });
 });

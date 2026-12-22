@@ -554,6 +554,7 @@ dependencies = [
  "hyper-util",
  "rcgen",
  "rustls",
+ "socket2",
  "tokio",
  "tokio-rustls",
 ]

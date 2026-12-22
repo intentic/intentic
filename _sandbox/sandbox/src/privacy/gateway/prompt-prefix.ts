@@ -1,6 +1,7 @@
 import { createHash, type Hash } from "node:crypto";
 import { opt } from "../../opt.js";
-import { isList, isRecord, isText, type Json, type JsonObject } from "./protocols/walk.js";
+import { asBuffer, type ByteRange, eachItem, eachMember, isListAt, isRecordAt, isTextStarting, pieces, rootOf, valueEnd } from "./protocols/json-bytes.js";
+import { isList, isRecord, isText, type Json, toJson } from "./protocols/walk.js";
 
 /* A MESSAGES REQUEST AS THE PROMPT CACHE SEES IT: the order of blocks the provider caches a prefix of, and a short hash
    of every prefix boundary, never the content (this is the privacy layer).
@@ -10,7 +11,10 @@ import { isList, isRecord, isText, type Json, type JsonObject } from "./protocol
    boundary two requests disagree on is the first block that changed. What the provider leaves out of its match is left
    out here: `cache_control` itself (the harness moves its breakpoints to the newest message every turn, and a moved
    breakpoint is no change to the prefix), and Claude Code's attribution line in the system prompt
-   (`x-anthropic-billing-header: …`, which carries per-request fields and is read off by the API before caching). */
+   (`x-anthropic-billing-header: …`, which carries per-request fields and is read off by the API before caching).
+
+   Blocks are hashed as the bytes they were sent as, found by a walk over the request (json-bytes.ts), never parsed: one
+   harness writes one conversation's blocks the same way every time, and the request is the whole history each time. */
 
 // Bytes kept of each boundary's hash: 64 bits tell two prefixes of one conversation apart with room to spare.
 const BOUNDARY_BYTES = 8;
@@ -36,6 +40,8 @@ export interface BlockSite {
 
 export interface PromptPrefix {
     readonly model: string;
+    // `metadata.user_id`, in which a harness may name its session (cache-breaks.ts).
+    readonly userId: string | undefined;
     // BOUNDARY_BYTES per block, block i's boundary at i * BOUNDARY_BYTES: the hash of every block up to and including it.
     readonly boundaries: Uint8Array;
     readonly blocks: number;
@@ -50,50 +56,123 @@ export interface PromptPrefix {
     readonly siteOf: (index: number) => BlockSite;
 }
 
-// What a pass over the blocks learns besides their bytes.
-interface Scan {
+// One block: where it lies in the request, and the breakpoints inside it that are no part of what is matched.
+interface Block {
+    readonly range: ByteRange;
+    readonly cuts: readonly ByteRange[];
+}
+
+// A request as one walk over its bytes finds it: where its blocks lie, in the order they were sent.
+interface Found {
+    model?: ByteRange;
+    metadata?: ByteRange;
+    toolChoice?: ByteRange;
+    thinking?: ByteRange;
+    tools?: Block & { readonly count: number };
+    system: readonly Block[];
+    messages?: readonly Block[];
     oneHour: boolean;
 }
 
-const noteTtl = (cacheControl: Json | undefined, scan: Scan): void => {
-    if (isRecord(cacheControl) && cacheControl["ttl"] === "1h") {
-        scan.oneHour = true;
+const BREAKPOINT = "cache_control";
+
+const parsedAt = (bytes: Buffer, { from, to }: ByteRange): Json => toJson(JSON.parse(bytes.toString("utf8", from, to)));
+
+const found = (bytes: Buffer): Found | undefined => {
+    const root = rootOf(bytes);
+    if (!isRecordAt(bytes, root)) {
+        return undefined;
     }
+    const request: Found = { system: [], oneHour: false };
+
+    // A record that may carry a breakpoint, which is cut out of it and its lifetime noted; `inner` reads its content.
+    const marked = (at: number, cuts: ByteRange[], inner?: (value: number) => number): number => {
+        if (!isRecordAt(bytes, at)) {
+            return valueEnd(bytes, at);
+        }
+        const member = (name: string, value: number): number => {
+            if (name === "content" && inner !== undefined && isListAt(bytes, value)) {
+                return eachItem(bytes, value, inner);
+            }
+            const to = valueEnd(bytes, value);
+            if (name === BREAKPOINT) {
+                const asked = parsedAt(bytes, { from: value, to });
+                request.oneHour ||= isRecord(asked) && asked["ttl"] === "1h";
+            }
+            return to;
+        };
+        return eachMember(bytes, at, member, { name: BREAKPOINT, cuts });
+    };
+
+    // A message holds no breakpoint of its own: its content blocks do, and the blocks inside a tool result.
+    const message = (at: number, cuts: ByteRange[]): number => {
+        if (!isRecordAt(bytes, at)) {
+            return valueEnd(bytes, at);
+        }
+        const content = (block: number): number => marked(block, cuts, (inside) => marked(inside, cuts));
+        return eachMember(bytes, at, (name, value) => (name === "content" && isListAt(bytes, value) ? eachItem(bytes, value, content) : valueEnd(bytes, value)));
+    };
+
+    const blocksOf = (at: number, read: (item: number, cuts: ByteRange[]) => number): { readonly blocks: readonly Block[]; readonly to: number } => {
+        const blocks: Block[] = [];
+        const item = (from: number): number => {
+            const cuts: ByteRange[] = [];
+            const to = read(from, cuts);
+            blocks.push({ range: { from, to }, cuts });
+            return to;
+        };
+        return { to: eachItem(bytes, at, item), blocks };
+    };
+
+    const member = (name: string, value: number): number => {
+        if (name === "messages" && isListAt(bytes, value)) {
+            const { blocks, to } = blocksOf(value, message);
+            request.messages = blocks;
+            return to;
+        }
+        if (name === "tools" && isListAt(bytes, value)) {
+            const cuts: ByteRange[] = [];
+            let count = 0;
+            const to = eachItem(bytes, value, (tool) => {
+                count += 1;
+                return marked(tool, cuts);
+            });
+            request.tools = { range: { from: value, to }, cuts, count };
+            return to;
+        }
+        if (name === "system" && isListAt(bytes, value)) {
+            const { blocks, to } = blocksOf(value, marked);
+            request.system = blocks;
+            return to;
+        }
+        const range = { from: value, to: valueEnd(bytes, value) };
+        if (name === "model") {
+            request.model = range;
+        } else if (name === "metadata") {
+            request.metadata = range;
+        } else if (name === "tool_choice") {
+            request.toolChoice = range;
+        } else if (name === "thinking") {
+            request.thinking = range;
+        } else if (name === "system" && isTextStarting(bytes, value, "")) {
+            request.system = [{ range, cuts: [] }];
+        }
+        return range.to;
+    };
+    eachMember(bytes, root, member);
+    return request;
 };
 
-// A block less its breakpoint, the TTL it asked for noted.
-const unmarked = (block: Json, scan: Scan): Json => {
-    if (!isRecord(block) || !("cache_control" in block)) {
-        return block;
+// Whether a system block is the harness's attribution line.
+const isBillingLine = (bytes: Buffer, { range }: Block): boolean => {
+    let billing = false;
+    if (isRecordAt(bytes, range.from)) {
+        eachMember(bytes, range.from, (name, value) => {
+            billing ||= name === "text" && isTextStarting(bytes, value, BILLING_LINE);
+            return valueEnd(bytes, value);
+        });
     }
-    const { cache_control: cacheControl, ...rest } = block;
-    noteTtl(cacheControl, scan);
-    return rest;
-};
-
-// A content block less its breakpoint, and a tool result's own blocks less theirs.
-const unmarkedContent = (block: Json, scan: Scan): Json => {
-    const bare = unmarked(block, scan);
-    if (!isRecord(bare) || !isList(bare["content"])) {
-        return bare;
-    }
-    return { ...bare, content: bare["content"].map((inner) => unmarked(inner, scan)) };
-};
-
-const unmarkedMessage = (message: Json, scan: Scan): Json => {
-    if (!isRecord(message) || !isList(message["content"])) {
-        return message;
-    }
-    return { ...message, content: message["content"].map((block) => unmarkedContent(block, scan)) };
-};
-
-const isBillingLine = (block: Json): boolean => isRecord(block) && isText(block["text"]) && block["text"].startsWith(BILLING_LINE);
-
-const systemBlocksOf = (system: Json | undefined): readonly Json[] => {
-    if (isText(system)) {
-        return [system];
-    }
-    return isList(system) ? system : [];
+    return billing;
 };
 
 const messageSite = (message: Json | undefined, index: number): BlockSite => {
@@ -108,49 +187,68 @@ const messageSite = (message: Json | undefined, index: number): BlockSite => {
     return { kind: "message", index, ...opt("role", role), types };
 };
 
-// Folds one block into the running hash and writes the boundary it ends at.
-const boundary = (hash: Hash, out: Uint8Array, index: number, bytes: string): void => {
-    hash.update(bytes);
-    out.set(hash.copy().digest().subarray(0, BOUNDARY_BYTES), index * BOUNDARY_BYTES);
+const fold = (hash: Hash, bytes: Buffer, block: Block): Hash => {
+    for (const piece of pieces(bytes, block.range, block.cuts)) {
+        hash.update(piece);
+    }
+    return hash;
 };
 
-const ownHash = (bytes: string): Uint8Array => createHash("sha256").update(bytes).digest().subarray(0, BOUNDARY_BYTES);
+const textOf = (bytes: Buffer, range: ByteRange | undefined): Json | undefined => (range === undefined ? undefined : parsedAt(bytes, range));
 
-/** A Messages request's blocks as the cache matches them; undefined for a body that is not one (no `messages` list). */
-export const promptPrefixOf = (body: Json): PromptPrefix | undefined => {
-    if (!isRecord(body) || !isList(body["messages"])) {
+/** A Messages request's blocks as the cache matches them; undefined for a body that is not one (no `messages` list).
+ *  Throws on bytes that are not JSON. */
+export const promptPrefixOf = (body: Uint8Array): PromptPrefix | undefined => {
+    const bytes = asBuffer(body);
+    const request = found(bytes);
+    if (request?.messages === undefined) {
         return undefined;
     }
-    const scan: Scan = { oneHour: false };
-    const toolList = isList(body["tools"]) ? body["tools"] : [];
-    const system = systemBlocksOf(body["system"]);
-    const messages = body["messages"];
+    const { system, messages, tools } = request;
     const blocks = 1 + system.length + 1 + messages.length;
     const boundaries = new Uint8Array(blocks * BOUNDARY_BYTES);
     const hash = createHash("sha256");
-    boundary(hash, boundaries, 0, JSON.stringify(toolList.map((tool) => unmarked(tool, scan))));
-    system.forEach((block, index) => {
-        boundary(hash, boundaries, 1 + index, isBillingLine(block) ? BILLING_LINE : JSON.stringify(unmarked(block, scan)));
-    });
-    const settings: JsonObject = { tool_choice: body["tool_choice"] ?? null, thinking: body["thinking"] ?? null };
-    boundary(hash, boundaries, 1 + system.length, JSON.stringify(settings));
-    let opening: Uint8Array | undefined;
-    messages.forEach((message, index) => {
-        const bytes = JSON.stringify(unmarkedMessage(message, scan));
-        boundary(hash, boundaries, 2 + system.length + index, bytes);
-        if (index === 0) {
-            opening = ownHash(bytes);
+    let at = 0;
+    // The hash so far, as the boundary of the block just folded into it.
+    const bound = (): void => {
+        boundaries.set(hash.copy().digest().subarray(0, BOUNDARY_BYTES), at * BOUNDARY_BYTES);
+        at += 1;
+    };
+    if (tools !== undefined && tools.count > 0) {
+        fold(hash, bytes, tools);
+    }
+    bound();
+    for (const block of system) {
+        if (isBillingLine(bytes, block)) {
+            hash.update(BILLING_LINE);
+        } else {
+            fold(hash, bytes, block);
         }
-    });
+        bound();
+    }
+    for (const setting of [request.toolChoice, request.thinking]) {
+        hash.update(setting === undefined ? "null" : bytes.subarray(setting.from, setting.to)).update("\n");
+    }
+    bound();
+    for (const message of messages) {
+        fold(hash, bytes, message);
+        bound();
+    }
+    const first = messages[0];
+    const model = textOf(bytes, request.model);
+    const metadata = textOf(bytes, request.metadata);
+    const userId = isRecord(metadata) ? metadata["user_id"] : undefined;
+    const siteOfMessage = (index: number): BlockSite => messageSite(textOf(bytes, messages[index]?.range), index);
     return {
-        model: isText(body["model"]) ? body["model"] : "",
+        model: isText(model) ? model : "",
+        userId: isText(userId) ? userId : undefined,
         boundaries,
         blocks,
-        tools: toolList.length,
+        tools: tools?.count ?? 0,
         systemBlocks: system.length,
-        opening,
-        ttlMs: scan.oneHour ? CACHE_1H_MS : CACHE_5M_MS,
-        siteOf: (index) => siteIn(system.length, index, (at) => messageSite(messages[at], at)),
+        opening: first === undefined ? undefined : new Uint8Array(fold(createHash("sha256"), bytes, first).digest().subarray(0, BOUNDARY_BYTES)),
+        ttlMs: request.oneHour ? CACHE_1H_MS : CACHE_5M_MS,
+        siteOf: (index) => siteIn(system.length, index, siteOfMessage),
     };
 };
 

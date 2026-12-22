@@ -1,6 +1,7 @@
 import { gitCommandLabel, observeGitCommands, observeStaleLocks } from "@intentic/base/git";
 import { liveTurnConversations, turnRunMetrics } from "../conversations/actor/conversation-holdings.js";
 import { browserSessionMetrics } from "../browser/sessions/browser-sessions.js";
+import { archiveLines } from "../logs/log-files.js";
 import { createAgentEnvelope, fileAgentEnvelope } from "../system/resources/agent-envelope.js";
 import { startResourceMetrics } from "../system/resources/resource-metrics.js";
 import type { BootPhase } from "./boot-phase.js";
@@ -20,6 +21,7 @@ export const startDaemonMetrics = ({ config, logger, services, shutdown }: BootP
         logger,
         onProcesses: (processes) => envelope.observe(processes, liveHere(), Date.now()),
         room: () => services.resources.snapshot(),
+        archive: archiveLines,
         owners: () => ({
             ...services.resourceOwners(),
             turnRuns: turnRunMetrics(services.conversations),

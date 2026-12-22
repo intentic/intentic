@@ -24,6 +24,7 @@ import { workloadStamp } from "../../seams/workload-stamp.js";
 import type { CommandGuard } from "../../guard/command-guard.js";
 import { planPhaseOf, toolCard, type TurnCapture } from "../decorators/vendor-events.js";
 import { vendorTurnGate } from "../decorators/vendor-gate.js";
+import { type RunningOutputs, runningOutputs } from "../decorators/running-output.js";
 import { codexUsageFromRateLimits } from "../../usage/translator-usage.js";
 import {
     type CodexEvent,
@@ -457,8 +458,8 @@ interface StreamState {
     readonly streamed: Map<string, string>;
     // The summary part each reasoning item streamed last, so a new part starts a new paragraph.
     readonly parts: Map<string, number>;
-    // Each running command's output so far, and when it last went out.
-    readonly output: Map<string, { text: string; at: number }>;
+    // Each running command's output so far, and when it next goes out.
+    readonly output: RunningOutputs;
     // Each patch Codex opened, by item id: the files it touches, for its approval card.
     readonly patches: Map<string, readonly CodexFileChange[]>;
     // Retries Codex has reported in this turn, for a notice that carries no counters of its own.
@@ -467,7 +468,7 @@ interface StreamState {
     planned: boolean;
 }
 
-const streamState = (): StreamState => ({ browserHolds: new Map(), streamed: new Map(), parts: new Map(), output: new Map(), patches: new Map(), retries: { count: 0 }, planned: false });
+const streamState = (): StreamState => ({ browserHolds: new Map(), streamed: new Map(), parts: new Map(), output: runningOutputs(), patches: new Map(), retries: { count: 0 }, planned: false });
 
 // What an item's whole text adds to what its deltas already showed. Should the two disagree, the deltas stand, since
 // the reader has them already and a second copy would read as the agent repeating itself.
@@ -481,21 +482,13 @@ const unsaid = (state: StreamState, id: string, whole: string): string => {
     return whole.startsWith(said) ? whole.slice(said.length) : "";
 };
 
-// How often a running command's output goes out, in ms: each frame carries the whole output so far (the update frame
-// replaces), so one per delta would send a long log once per line.
-const OUTPUT_EVERY_MS = 250;
-
 // Live text of a running item: a message's prose, a reasoning summary, a command's output. A planning phase holds its
 // prose back (it may be the plan), so only its reasoning and output stream.
 function* deltaFrames(event: Extract<CodexEvent, { type: "item.delta" }>, context: CodexStreamContext, state: StreamState): Generator<AgentEvent> {
     if (event.channel === "output") {
-        const running = state.output.get(event.item_id) ?? { text: "", at: 0 };
-        running.text += event.text;
-        state.output.set(event.item_id, running);
-        const now = Date.now();
-        if (now - running.at >= OUTPUT_EVERY_MS) {
-            running.at = now;
-            yield { kind: "tool_call_update", id: event.item_id, content: [{ type: "text", text: running.text }] };
+        const shown = state.output.add(event.item_id, event.text);
+        if (shown !== undefined) {
+            yield { kind: "tool_call_update", id: event.item_id, content: [{ type: "text", text: shown }] };
         }
         return;
     }
@@ -566,7 +559,7 @@ function* commandFrames(event: CodexItemEvent, item: ItemOf<"command_execution">
     if (event.type !== "item.completed") {
         return;
     }
-    state.output.delete(item.id);
+    state.output.end(item.id);
     const failed = item.status === "failed" || (item.exit_code !== undefined && item.exit_code !== 0);
     yield { kind: "tool_call_update", id: item.id, status: failed ? "failed" : "completed", content: [{ type: "text", text: item.aggregated_output }] };
 }

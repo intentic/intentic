@@ -51,9 +51,12 @@ interface ComponentNow {
     readonly checkedAt: number;
 }
 
-interface Snapshot {
+interface Standing {
     readonly updatedAt: number | null;
     readonly components: readonly ComponentNow[];
+}
+
+interface Snapshot extends Standing {
     readonly history: readonly Sample[];
 }
 
@@ -178,6 +181,10 @@ const worst = (states: readonly State[]): State => states.reduce<State>((acc, st
 // THE LOG: samples and confirmed states, in this Durable Object's own SQLite (no KV on this account's token, and a
 // day of three probes a minute is a few thousand rows).
 export class StatusLog extends DurableObject<Env> {
+    // The day's samples once the page asked for them, kept in step by `record`. Each is a row read, over four thousand
+    // a view, and one page left open refreshes every minute: more in a day than the free tier's five million.
+    private day: readonly Sample[] | undefined;
+
     constructor(ctx: DurableObjectState, env: Env) {
         super(ctx, env);
         const { sql } = ctx.storage;
@@ -215,29 +222,40 @@ export class StatusLog extends DurableObject<Env> {
                 transitions.push({ id: sample.id, from: confirmed.state, to: sample.state, since: previous.at, previousSince: confirmed.since, detail: sample.detail });
             }
         }
-        sql.exec(`DELETE FROM samples WHERE at < ?`, Date.now() - DAY_MS);
+        const cutoff = Date.now() - DAY_MS;
+        sql.exec(`DELETE FROM samples WHERE at < ?`, cutoff);
+        // A round repeated at one time replaces its samples, here as in the table.
+        this.day = this.day
+            ?.filter((held) => held.at >= cutoff && !samples.some((sample) => sample.id === held.id && sample.at === held.at))
+            .concat(samples)
+            .sort((left, right) => left.at - right.at);
         return transitions;
     }
 
-    // Each component's confirmed state with its latest sample, and the day's samples oldest first.
-    snapshot(): Snapshot {
-        const { sql } = this.ctx.storage;
-        const components = sql
+    // Each component's confirmed state with its latest sample.
+    standing(): Standing {
+        const components = this.ctx.storage.sql
             .exec<{ component: ComponentId; state: State; since: number; latency_ms: number | null; detail: string; at: number }>(
                 `SELECT c.component, c.state, c.since, s.latency_ms, s.detail, s.at FROM components c
                  JOIN samples s ON s.component = c.component AND s.at = (SELECT MAX(at) FROM samples WHERE component = c.component)`,
             )
             .toArray()
             .map((row) => ({ id: row.component, state: row.state, since: row.since, latencyMs: row.latency_ms, detail: row.detail, checkedAt: row.at }));
-        const history = sql
+        const updatedAt = components.length === 0 ? null : Math.max(...components.map((component) => component.checkedAt));
+        return { updatedAt, components };
+    }
+
+    // The standing, and the day's samples oldest first.
+    snapshot(): Snapshot {
+        const cutoff = Date.now() - DAY_MS;
+        this.day ??= this.ctx.storage.sql
             .exec<{ component: ComponentId; at: number; state: State; latency_ms: number | null; detail: string }>(
                 `SELECT component, at, state, latency_ms, detail FROM samples WHERE at >= ? ORDER BY at`,
-                Date.now() - DAY_MS,
+                cutoff,
             )
             .toArray()
             .map((row) => ({ id: row.component, at: row.at, state: row.state, latencyMs: row.latency_ms, detail: row.detail }));
-        const updatedAt = components.length === 0 ? null : Math.max(...components.map((component) => component.checkedAt));
-        return { updatedAt, components, history };
+        return { ...this.standing(), history: this.day.filter((sample) => sample.at >= cutoff) };
     }
 }
 
@@ -282,23 +300,24 @@ const check = async (env: Env, at: number): Promise<void> => {
     await alert(env, transitions);
 };
 
-// The snapshot, probing live first when there is nothing recorded yet (a fresh deploy before its first cron).
-const current = async (env: Env): Promise<Snapshot> => {
+// What `read` takes from the log, probing live first when there is nothing recorded yet (a fresh deploy before its
+// first cron).
+const current = async <T extends Standing>(env: Env, read: (log: StatusLog) => T | Promise<T>): Promise<T> => {
     const log = logOf(env);
-    const snapshot = await log.snapshot();
-    if (snapshot.components.length > 0) {
-        return snapshot;
+    const found = await read(log);
+    if (found.components.length > 0) {
+        return found;
     }
     await log.record(await probeAll(Date.now()));
-    return log.snapshot();
+    return read(log);
 };
 
 const iso = (ms: number): string => new Date(ms).toISOString();
 
-const statusJson = (snapshot: Snapshot) => ({
-    updatedAt: snapshot.updatedAt === null ? null : iso(snapshot.updatedAt),
-    overall: worst(snapshot.components.map((component) => component.state)),
-    components: snapshot.components.map((component) => ({
+const statusJson = (standing: Standing) => ({
+    updatedAt: standing.updatedAt === null ? null : iso(standing.updatedAt),
+    overall: worst(standing.components.map((component) => component.state)),
+    components: standing.components.map((component) => ({
         id: component.id,
         name: COMPONENT_BY_ID.get(component.id)?.name ?? component.id,
         state: component.state,
@@ -448,10 +467,10 @@ export default {
             return new Response(`Method not allowed\n`, { status: 405, headers: { allow: `GET, HEAD, OPTIONS` } });
         }
         if (pathname === `/api/status`) {
-            return Response.json(statusJson(await current(env)), { headers: API_HEADERS });
+            return Response.json(statusJson(await current(env, (log) => log.standing())), { headers: API_HEADERS });
         }
         if (pathname === `/`) {
-            const html = pageHtml(await current(env), Date.now());
+            const html = pageHtml(await current(env, (log) => log.snapshot()), Date.now());
             return new Response(html, {
                 headers: {
                     "content-type": `text/html; charset=utf-8`,

@@ -15,6 +15,7 @@ mod proxy;
 mod quic;
 mod records;
 mod remember;
+mod resident;
 mod route;
 mod standing;
 mod supervise;
@@ -130,6 +131,18 @@ async fn run(run_dir: PathBuf, program: OsString, args: Vec<OsString>) -> i32 {
     // holds the daemon's restarts while the sandbox stalls on memory, and, from the daemon leaf, runs the memory guard,
     // which may kill: another netd (a test's, a developer's) writes beside its run directory and kills nothing.
     let own = run_dir == Path::new(RUN_DIR);
+    if own {
+        match resident::hold_binary() {
+            Ok(held) => tracing::info!(
+                locked_bytes = held.locked,
+                paged_bytes = held.paged,
+                "netd's own pages stay in memory once used"
+            ),
+            Err(error) => {
+                tracing::warn!(%error, "netd's own pages may be dropped while memory is short")
+            }
+        }
+    }
     let leaves = cgroup::leaves();
     let records = Arc::new(Records::in_dir(if own {
         records::history_logs()

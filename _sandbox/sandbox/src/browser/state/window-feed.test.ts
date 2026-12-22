@@ -1,4 +1,4 @@
-import { nextSeq, onWindowWatchers, streamWindow, watchWindow, windowChanged, windowWatched } from "./window-feed.js";
+import { hearWindow, nextSeq, onWindowWatchers, streamWindow, watchWindow, windowChanged, windowWatched } from "./window-feed.js";
 
 describe("a browser window's changes, told to whoever watches it", () => {
     test("seq only rises, and starts at the clock so a restarted daemon's is still the higher", () => {
@@ -34,6 +34,24 @@ describe("a browser window's changes, told to whoever watches it", () => {
         unhook();
         watchWindow(name, () => undefined)();
         expect(heard).toEqual([true, false]);
+    });
+
+    test("the daemon's own listener hears every change and is nobody watching", () => {
+        const window = { name: "browser-feed-heard", seq: 0 };
+        const hooked: boolean[] = [];
+        const unhook = onWindowWatchers(window.name, () => hooked.push(windowWatched(window.name)));
+        let heard = 0;
+        const stop = hearWindow(window.name, () => {
+            heard += 1;
+        });
+        windowChanged(window);
+        expect(heard).toBe(1);
+        expect(windowWatched(window.name)).toBe(false);
+        expect(hooked).toEqual([]);
+        stop();
+        unhook();
+        windowChanged(window);
+        expect(heard).toBe(1);
     });
 
     test("a socket gets the window at once, then a burst of changes as one send, never the same seq twice", async () => {

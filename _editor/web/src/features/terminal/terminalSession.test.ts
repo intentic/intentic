@@ -1,8 +1,12 @@
+import { readFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
+import { WebglAddon } from "@xterm/addon-webgl";
+
 // A session whose socket couldn't be authorized must stay on its retry ladder: nothing else ever reconnects it.
 const socketAddress = jest.fn<() => Promise<{ base: string; query: string } | undefined>>();
 jest.doMock("../../client/sandbox/streams/wsTicket", () => ({ socketAddress }));
 
-const { createTerminalSession, disposeTerminalSession } = await import("./terminalSession");
+const { createTerminalSession, disposeTerminalSession, parkTerminalSession } = await import("./terminalSession");
 const { signalConnection } = await import("../../client/sandbox/useSandbox");
 
 const settled = async (): Promise<void> => {
@@ -39,4 +43,27 @@ it(`reconnects at once when the sandbox becomes reachable again, rather than wai
     expect(socketAddress.mock.calls.length).toBe(asked + 1);
     disposeTerminalSession(session);
     warn.mockRestore();
+});
+
+it(`stops the cursor's blinking with the renderer that draws it, which the addon's own dispose leaves running`, () => {
+    socketAddress.mockResolvedValue(undefined);
+    const session = createTerminalSession(`web-3`, () => undefined);
+    const ended: string[] = [];
+    const addon = new WebglAddon();
+    Object.assign(addon, { _renderer: { _cursorBlinkStateManager: { clear: () => ended.push(`blinking`) } } });
+    jest.spyOn(addon, `dispose`).mockImplementation(() => void ended.push(`renderer`));
+    session.webgl = addon;
+
+    parkTerminalSession(session);
+    expect(ended).toEqual([`blinking`, `renderer`]);
+    expect(session.webgl).toBeUndefined();
+    disposeTerminalSession(session);
+});
+
+// The clock is reached by the addon's private names, so an upgrade that renames them is seen here, not as one more timer
+// for every terminal shown.
+it(`finds the blinking clock where the installed addon keeps it`, async () => {
+    const shipped = await readFile(fileURLToPath(import.meta.resolve(`@xterm/addon-webgl`)), `utf8`);
+    expect(shipped).toContain(`_cursorBlinkStateManager.clear()`);
+    expect(shipped).toMatch(/this\._renderer=this\._register\(/);
 });

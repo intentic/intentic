@@ -2,7 +2,7 @@ import { join } from "node:path";
 import { type GitChange, isScratch, type ScratchPath } from "@intentic/sandbox-contract/schemas/git/git";
 import { defaultGit, type GitRunner, politeGit } from "@intentic/base/git";
 import { EMPTY_TREE } from "../../workspace/layout/git-layout.js";
-import { readOnFeed } from "../feed/checkout-feed.js";
+import { readOnFeed, STATUS_AGE_MS } from "../feed/checkout-feed.js";
 import { headShaFromFiles } from "../../store/git/head-files.js";
 import { readWorkspaceFile, statWorkspaceFileSize } from "../../workspace/files/workspace-files.js";
 import { parseNameStatusZ, parseNumstatZ, parseStatusV2 } from "./changes-porcelain.js";
@@ -124,7 +124,7 @@ export interface ChangedFiles {
 
 // Read once per change netd counted in the checkout (git/feed): an untouched one answers from memory.
 export const changedFiles = (dir: string, git: GitRunner = defaultGit): Promise<ChangedFiles> =>
-    readOnFeed("changed-files", dir, git, () => readChangedFiles(dir, git));
+    readOnFeed("changed-files", dir, git, () => readChangedFiles(dir, git), STATUS_AGE_MS);
 
 const readChangedFiles = async (dir: string, git: GitRunner): Promise<ChangedFiles> => {
     const { stdout } = await git(dir, ["--no-optional-locks", "status", "--porcelain=v2", "-z", "--branch", "-uall", "--find-renames"]);
@@ -190,9 +190,10 @@ export const changesBetweenRefs = async (dir: string, base: string, tip: string,
 };
 
 // Every path one repo's status names, both names of a rename: the dirty set alone, one spawn, without the two numstat
-// passes `changedFiles` spends on line counts. What the shell-edit tracker reads around every command a turn runs.
+// passes `changedFiles` spends on line counts. What the shell-edit tracker reads around every command a turn runs, over
+// every repository of the workspace.
 export const statusPaths = (dir: string, git: GitRunner = defaultGit): Promise<string[]> =>
-    readOnFeed("status-paths", dir, git, () => readStatusPaths(dir, git));
+    readOnFeed("status-paths", dir, git, () => readStatusPaths(dir, git), STATUS_AGE_MS);
 
 const readStatusPaths = async (dir: string, git: GitRunner): Promise<string[]> => {
     const { stdout } = await git(dir, ["--no-optional-locks", "status", "--porcelain=v2", "-z", "-uall", "--find-renames"]);

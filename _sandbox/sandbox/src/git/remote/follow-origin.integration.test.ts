@@ -1,10 +1,11 @@
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import type { Logger } from "pino";
+import { observeGitCommands } from "@intentic/base/git";
 import { advanceTimersByTimeAsync, SETTLES, waitFor } from "@intentic/testing/bun";
 import { createOriginFollow, type OriginFollowDeps, type RepoFollow } from "./follow-origin.js";
 import { fetchTracked, followTracked } from "./follow-upstream.js";
@@ -247,6 +248,66 @@ test("a merge the owner has open is left alone", async () => {
     const results = await createOriginFollow(deps).round();
 
     expect(results).toEqual([{ repo: "app", outcome: { status: "deferred", why: "operation" } }]);
+});
+
+describe("a remote that brings nothing", () => {
+    // Rounds in a row, and which of them asked the remote (F) or left it alone (-).
+    const roundsOf = async (follower: ReturnType<typeof createOriginFollow>, count: number): Promise<string> => {
+        let line = "";
+        for (let index = 0; index < count; index += 1) {
+            const [{ outcome } = { outcome: undefined }] = await follower.round();
+            line += outcome?.status === "deferred" && outcome.why === "quiet" ? "-" : "F";
+        }
+        return line;
+    };
+
+    test("is asked less often, to once in five rounds, and every round again once something arrives", async () => {
+        const { root, main, other } = await workspace();
+        const { deps } = depsFor(root);
+        const follower = createOriginFollow(deps);
+
+        expect(await roundsOf(follower, 17)).toBe("FF-F---F----F----");
+        await pushFrom(other, "a.txt", "theirs");
+        expect(await roundsOf(follower, 1)).toBe("F");
+        expect(await readFile(join(main, "a.txt"), "utf8")).toBe("theirs\n");
+        expect(await roundsOf(follower, 4)).toBe("FF-F");
+    });
+
+    test("is asked at the next round once the branch moved here, by a commit or a switch to another", async () => {
+        const { root, main } = await workspace();
+        const follower = createOriginFollow(depsFor(root).deps);
+        expect(await roundsOf(follower, 5)).toBe("FF-F-");
+        await commit(main, "c.txt", "mine");
+        expect(await roundsOf(follower, 3)).toBe("FF-");
+    });
+
+    test("does not hold back what someone else already fetched here", async () => {
+        const { root, main, other } = await workspace();
+        const follower = createOriginFollow(depsFor(root).deps);
+        expect(await roundsOf(follower, 5)).toBe("FF-F-");
+        await pushFrom(other, "a.txt", "theirs");
+        await sh(main, "fetch", "-q");
+        const [first] = await follower.round();
+        expect(first?.outcome).toMatchObject({ status: "fast-forwarded", commits: 1 });
+    });
+
+    test("costs no counted git process a round, and no maintenance run after its fetch", async () => {
+        const { root, main } = await workspace();
+        const follower = createOriginFollow(depsFor(root).deps);
+        // The first two rounds learn which ref the branch follows and count against it.
+        await roundsOf(follower, 2);
+        const asked: string[] = [];
+        observeGitCommands(({ args }) => void asked.push(args.join(" ")));
+        const store = await stat(join(main, ".git", "objects"), { bigint: true });
+        try {
+            expect(await roundsOf(follower, 6)).toBe("-F---F");
+        } finally {
+            observeGitCommands(() => undefined);
+        }
+        expect(asked).toEqual([]);
+        // A maintenance run takes its lock in the object store, which moves the folder.
+        expect((await stat(join(main, ".git", "objects"), { bigint: true })).mtimeNs).toBe(store.mtimeNs);
+    });
 });
 
 test("the same conflict is said once, not every round", async () => {

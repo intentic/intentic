@@ -18,12 +18,13 @@ import { createStreamingMarkdown, type ParsedMarkdown, parseMarkdownParts, type 
 // every surface showing the same words can share one.
 //
 // A picture the words name by file (`![shot](/work/shots/a.png)`) is drawn from the picture cache `picture` reads, so a
-// parse made while one was still on its way holds its placeholder: it is kept only until one of those lands. Asking
-// again on each hit is what wakes the surface's computed when one does.
+// parse holds whatever each was drawn as: a placeholder while it was on its way, an address the cache may since have let
+// go. It stands only while every one of them would be drawn the same now; asking again on each hit is also what wakes the
+// surface's computed when one lands.
 const CACHED_PARSES = 400;
 const parses = new Map<
     string,
-    { readonly tree: unknown; readonly named: unknown; readonly waiting: readonly string[]; readonly parsed: ParsedMarkdown }
+    { readonly tree: unknown; readonly named: unknown; readonly drawn: ReadonlyMap<string, string | null | undefined>; readonly parsed: ParsedMarkdown }
 >();
 
 export const cachedParse = (source: string, agent: string | undefined, picture?: ScopedPicture): ParsedMarkdown => {
@@ -34,26 +35,23 @@ export const cachedParse = (source: string, agent: string | undefined, picture?:
     // And the pictures its tools showed, which a bare file name in it links to (namedPictures.ts).
     const named = namedPicturesOf(agent);
     const hit = parses.get(key);
-    const landed = (path: string): boolean => picture?.(scope, path) !== undefined;
-    if (hit !== undefined && hit.tree === tree && hit.named === named && !hit.waiting.some(landed)) {
+    if (hit !== undefined && hit.tree === tree && hit.named === named && [...hit.drawn].every(([path, was]) => picture?.(scope, path) === was)) {
         // Least recently used goes first: a hit moves to the back.
         parses.delete(key);
         parses.set(key, hit);
         return hit.parsed;
     }
-    const waiting: string[] = [];
+    const drawn = new Map<string, string | null | undefined>();
     const draw =
         picture === undefined
             ? undefined
             : (path: string): string | null | undefined => {
-                  const drawn = picture(scope, path);
-                  if (drawn === undefined) {
-                      waiting.push(path);
-                  }
-                  return drawn;
+                  const answer = picture(scope, path);
+                  drawn.set(path, answer);
+                  return answer;
               };
     const parsed = parseMarkdownParts(source, agent, draw);
-    parses.set(key, { tree, named, waiting, parsed });
+    parses.set(key, { tree, named, drawn, parsed });
     if (parses.size > CACHED_PARSES) {
         const oldest = parses.keys().next().value;
         if (oldest !== undefined) {

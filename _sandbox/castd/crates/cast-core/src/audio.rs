@@ -305,7 +305,7 @@ mod opus {
                     payload: Bytes::copy_from_slice(&out[..n]),
                 });
                 for c in hub.clients.lock().iter() {
-                    if c.audio.load(Ordering::Relaxed) && c.video.load(Ordering::Relaxed) {
+                    if c.takes_sound() {
                         c.send(Out::Media(packet.clone()));
                     }
                 }

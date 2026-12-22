@@ -23,9 +23,7 @@ export interface MaskTarget {
     readonly contextual?: boolean;
 }
 
-// Masks to the reference in every surface form (escaped, encoded), not just raw. A multi-line credential's lines are
-// also registered, but to the anonymous mask, since the reference would otherwise resolve to N copies. Longest first.
-export const maskTargets = (secrets: readonly NamedSecret[]): readonly MaskTarget[] => {
+const buildTargets = (secrets: readonly NamedSecret[]): readonly MaskTarget[] => {
     const byTarget = new Map<string, MaskTarget>();
     const add = (target: string, replacement: string): void => {
         const trimmed = target.trim();
@@ -44,6 +42,24 @@ export const maskTargets = (secrets: readonly NamedSecret[]): readonly MaskTarge
     }
     const short = contextualEntries(secrets, MIN_LENGTH, secretReference);
     return [...byTarget.values(), ...short].toSorted((a, b) => b.target.length - a.target.length);
+};
+
+let built: { readonly secrets: readonly Pick<NamedSecret, "name" | "value">[]; readonly targets: readonly MaskTarget[] } | undefined;
+
+// Masks to the reference in every surface form (escaped, encoded), not just raw. A multi-line credential's lines are
+// also registered, but to the anonymous mask, since the reference would otherwise resolve to N copies. Longest first.
+// Every tool result asks, and the stores change a few times a day: the same secrets are answered with the same list,
+// which maskValues keeps its search by.
+export const maskTargets = (secrets: readonly NamedSecret[]): readonly MaskTarget[] => {
+    const last = built;
+    const same =
+        last !== undefined &&
+        last.secrets.length === secrets.length &&
+        secrets.every(({ name, value }, at) => name === last.secrets[at]?.name && value === last.secrets[at]?.value);
+    // Its own copy of what it was built from: held by reference, a list its owner added a secret to would be compared with
+    // itself, and the new secret would reach the model.
+    built = same ? last : { secrets: secrets.map(({ name, value }) => ({ name, value })), targets: buildTargets(secrets) };
+    return built.targets;
 };
 
 // Names which stored secrets fall under the length floor, so they mask only in a secret-like context and reach the model

@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import type { GitlinkKind } from "@intentic/sandbox-contract/schemas/git/git";
 import { pathExists } from "@intentic/base/fs";
-import { defaultGit, type GitRunner } from "@intentic/base/git";
+import { defaultGit, type GitRunner, politeGit } from "@intentic/base/git";
 
 // A repository recording another one: a gitlink (mode 160000), a pointer to one of the inner repository's commits and
 // none of its files. Only a submodule its `.gitmodules` declares is meant to be one; `git add -A` makes one of any
@@ -96,13 +96,37 @@ export const stopTracking = async (dir: string, paths: readonly string[], git: G
     await git(dir, ["update-index", "--force-remove", "--", ...paths]);
 };
 
-// The gitlinks commit `head` records, anywhere in its tree. `ls-tree -r -d` prints directories and gitlinks, never a file,
-// so this stays small however many files the repository holds, where listing the whole index would not.
-export const committedGitlinks = async (dir: string, head: string, git: GitRunner = defaultGit): Promise<readonly string[]> =>
+const readCommittedGitlinks = async (dir: string, head: string, git: GitRunner): Promise<readonly string[]> =>
     (await git(dir, ["ls-tree", "-r", "-d", "-z", head])).stdout
         .split("\0")
         .filter((entry) => entry.startsWith("160000 "))
         .map((entry) => entry.slice(entry.indexOf("\t") + 1));
+
+// Commits whose gitlinks are kept, least recently asked first: one per repository a sandbox works in, with room for the
+// conversations standing on commits of their own.
+const GITLINKS_KEPT = 512;
+const COMMIT_NAME = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
+const gitlinksOf = new Map<string, readonly string[]>();
+
+// The gitlinks commit `head` records, anywhere in its tree. `ls-tree -r -d` prints directories and gitlinks, never a file,
+// so this stays small however many files the repository holds, where listing the whole index would not. Kept per commit
+// (2026-12-22): every capture asks it, and a commit named by its full sha holds the same tree for good, in every
+// repository that has it. Only for the daemon's own runners, so a caller with one of its own is answered by it.
+export const committedGitlinks = async (dir: string, head: string, git: GitRunner = defaultGit): Promise<readonly string[]> => {
+    if (!COMMIT_NAME.test(head) || (git !== defaultGit && git !== politeGit)) {
+        return readCommittedGitlinks(dir, head, git);
+    }
+    const kept = gitlinksOf.get(head) ?? (await readCommittedGitlinks(dir, head, git));
+    gitlinksOf.delete(head);
+    gitlinksOf.set(head, kept);
+    for (const oldest of gitlinksOf.keys()) {
+        if (gitlinksOf.size <= GITLINKS_KEPT) {
+            break;
+        }
+        gitlinksOf.delete(oldest);
+    }
+    return kept;
+};
 
 // What a stage does to an embedded repository's gitlink among `paths`: stops tracking it, as the Stop tracking button
 // does, instead of recording again a pointer no commit can clear. An older save recorded it before the scratch rule kept

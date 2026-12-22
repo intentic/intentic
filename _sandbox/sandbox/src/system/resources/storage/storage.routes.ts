@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import { politeGit } from "@intentic/base/git";
+import { headSha } from "../../../git/changes/changes.js";
 import { discoverRepos } from "../../../workspace/layout/repo-discovery.js";
 import { checkoutCost } from "./checkout-cost.js";
 import { readHistorySpace } from "./checkout-admission.js";
@@ -51,8 +52,8 @@ export const createStorageRoutes = (
             repos.map(async (repo) => {
                 const dir = repo === "root" ? services.workspace.root : join(services.workspace.root, repo);
                 try {
-                    const head = (await politeGit(dir, ["rev-parse", "--verify", "HEAD"])).stdout.trim();
-                    return { repo, head, bytes: await checkoutCost(dir, head, politeGit) };
+                    const head = await headSha(dir, politeGit);
+                    return head === undefined ? undefined : { repo, head, bytes: await checkoutCost(dir, head, politeGit) };
                 } catch (error) {
                     services.logger.debug({ err: error, repo }, "storage: repository has no readable checkout cost");
                     return undefined;

@@ -208,7 +208,7 @@ export const runLedger = async (options) => {
     const ownPeaks = commandPeaks(peakFile, (key) => key.startsWith("lsp-diag ") && !key.includes(": nsenter "), window);
     // Before the turn-end check, the per-edit compiler was started by the daemon unqueued and unstamped: a compiler with
     // no owning conversation in the per-minute process list is the nearest record of it (est.).
-    const unstamped = await processPeaks(join(logs, "resource-metrics.jsonl"), (process) => (process.program === "tsc" || process.program === "tsgo") && process.owner === undefined, window);
+    const unstamped = await processPeaks(filesUnder(logs, (name) => name.startsWith("resource-metrics.jsonl"), options.since), (process) => (process.program === "tsc" || process.program === "tsgo") && process.owner === undefined, window);
     const mentions = promptMentions(transcripts.guidance?.text ?? "", transcripts.noteTexts, options.isProgram ?? programsOnPath(), ownWordsTitles(read));
     const loops = Object.fromEntries([...transcripts.loopTurns].map(([loop, list]) => [loop, list.length]));
     return ledgerOf({

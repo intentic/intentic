@@ -16,6 +16,7 @@ import { commandListOf, recordCommands } from "../../providers/agent-commands.js
 import { Mailbox } from "../../../seams/frame-backlog.js";
 import { turnPulseOf } from "./turn-pulse.js";
 import { settledOf } from "./turn-closing.js";
+import { StandingFacts } from "./attach/standing-facts.js";
 import { planAnswerRows } from "./plan-answer.js";
 import type { RunLog, RunLogHead } from "../../../sessions/run-log.js";
 import { RunRowIds } from "@intentic/sandbox-contract/ids/run-row-ids";
@@ -46,8 +47,8 @@ export class TurnRun implements LiveRun {
     private readonly fold: TranscriptFold;
     // Each row's own id, kept in step with the fold's rows (the contract's ids/run-row-ids.ts).
     private readonly rowIds: RunRowIds;
-    // Facts so far, replayed to every attach so a late window learns which session and branch the turn is on.
-    private readonly facts: AttachEntry[] = [];
+    // Facts as they stand, replayed to every attach so a late window learns which session and branch the turn is on.
+    private readonly facts = new StandingFacts();
     private seq = 0;
     private readonly followers = new Set<Mailbox<AttachEntry>>();
     private readonly listeners = new Set<Mailbox<AgentEvent>>();
@@ -178,7 +179,7 @@ export class TurnRun implements LiveRun {
     // are taken in one synchronous step, so nothing lands between the snapshot and the first live entry. A follower whose
     // connection aborts is let go at once; one that falls behind ends with `fellBehind`'s error, and `cut` with the caller's.
     attach(fellBehind: () => Error, signal?: AbortSignal): AttachedRun {
-        const mailbox: Mailbox<AttachEntry> = new Mailbox<AttachEntry>(this.facts, { failure: fellBehind, onCut: () => this.followers.delete(mailbox) });
+        const mailbox: Mailbox<AttachEntry> = new Mailbox<AttachEntry>(this.facts.replay(), { failure: fellBehind, onCut: () => this.followers.delete(mailbox) });
         const abandon = (): void => {
             this.followers.delete(mailbox);
             mailbox.close();
@@ -231,8 +232,8 @@ export class TurnRun implements LiveRun {
             this.tap?.(stamped);
         }
         if (fact !== undefined) {
-            const entry: AttachEntry = { kind: "fact", seq: ++this.seq, fact };
-            this.facts.push(entry);
+            const entry = { kind: "fact", seq: ++this.seq, fact } as const;
+            this.facts.add(entry);
             this.deliver(entry);
         }
     }

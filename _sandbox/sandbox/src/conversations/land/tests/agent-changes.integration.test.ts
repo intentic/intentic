@@ -49,19 +49,27 @@ test("cached reviews refresh ignored deliverables without a checkout event and t
     const { work, worktrees, conversation } = await setup({ ".gitignore": "out/\n" });
     const deps = { agentWorktrees: worktrees, branchCheckouts: unstubbed<Services["branchCheckouts"]>("branchCheckouts", {}), agents: unstubbed<Services["agents"]>("agents", {}), logger, config: NO_APPROVALS };
     await writeFile(join(conversation.cwd, "app.ts"), edited(1));
+    await writeTree(conversation.cwd, { "out/draft.mp4": "draft" });
+    await writeTree(work, { "out/draft.mp4": "draft" });
     let generation = 1;
     useCheckoutFeed({ generation: async () => generation });
     const read = createReviewReader(deps);
     const entry = isolatedAgent(conversation.repos);
     const paths = (shown: Awaited<ReturnType<typeof read>>): string[] => shown.repos.flatMap((repo) => repo.changes.map((change) => change.path));
     expect(paths(await read(entry))).toEqual(["app.ts"]);
+    // Inside a folder an ignore rule names, which the feed does not watch: no count moves, and the walk still finds it.
     await writeTree(conversation.cwd, { "out/film.mp4": "render" });
     expect((await read(entry)).ignored).toEqual([{ repo: "root", paths: [{ path: "out/film.mp4", kind: "new", bytes: 6 }] }]);
     await writeTree(work, { "out/film.mp4": "render" });
     expect(await read(entry)).not.toHaveProperty("ignored");
+    // An ignored entry new to a watched folder moves the count (checkout-feed-netd.integration.test.ts).
+    await writeFile(join(conversation.cwd, ".gitignore"), "out/\nreport.pdf\n");
+    await writeFile(join(conversation.cwd, "report.pdf"), "report");
+    generation += 1;
+    expect((await read(entry)).ignored).toEqual([{ repo: "root", paths: [{ path: "report.pdf", kind: "new", bytes: 6 }] }]);
     await writeFile(join(conversation.cwd, "feature.ts"), "export {};\n");
     generation += 1;
-    expect(paths(await read(entry)).toSorted()).toEqual(["app.ts", "feature.ts"]);
+    expect(paths(await read(entry)).toSorted()).toEqual([".gitignore", "app.ts", "feature.ts"]);
 });
 
 // Writes each file under `root`, making the directories it needs.

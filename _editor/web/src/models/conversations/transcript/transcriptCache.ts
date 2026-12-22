@@ -19,11 +19,23 @@ export const mirrorKey = (sandboxId: string | undefined, conversationId: string)
 export const mirrorKeyOf = (conversation: { readonly conversationId: string; readonly box: Readonly<Ref<string | undefined>> }): string =>
     mirrorKey(conversation.box.value ?? activeSandboxId.value, conversation.conversationId);
 
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const STORE = `transcripts`;
+// Orders the entries by when each was last written.
+const WRITTEN = `written`;
+
+interface Mirror {
+    readonly at: number;
+    readonly rows: readonly ChatMessage[];
+}
 
 // Only the tail is kept: a repaint only needs recent history, and the daemon still holds the rest.
 const KEPT_MESSAGES = 300;
+
+// How many conversations are mirrored: past it the one written longest ago goes. A closed tab drops its own entry, but a
+// chat only looked at is swept from the strip with its entry kept, for a reader who comes straight back to it, and one
+// entry stayed for every chat ever looked at.
+export const KEPT_CONVERSATIONS = 100;
 
 let connection: Promise<IDBDatabase | undefined> | undefined;
 
@@ -39,9 +51,11 @@ const openDb = (): Promise<IDBDatabase | undefined> => {
         try {
             const request = indexedDB.open(accountDatabase(TRANSCRIPT_DATABASE), DB_VERSION);
             request.onupgradeneeded = () => {
-                if (!request.result.objectStoreNames.contains(STORE)) {
-                    request.result.createObjectStore(STORE);
+                // An older shape's entries are not read again: they say nothing of when they were written.
+                if (request.result.objectStoreNames.contains(STORE)) {
+                    request.result.deleteObjectStore(STORE);
                 }
+                request.result.createObjectStore(STORE).createIndex(WRITTEN, `at`);
             };
             request.onsuccess = () => {
                 // Closes on a version-change instead of blocking it, so another window's drop doesn't hang forever.
@@ -112,6 +126,28 @@ export const settledMirror = (
     return heldSettled !== undefined && heldSettled.length > kept.length ? heldSettled : kept;
 };
 
+// Lets go of the entries written longest ago, past what is kept. Only keys are read, so no transcript is loaded to be
+// thrown away.
+const prune = async (): Promise<void> => {
+    const over = ((await run(`readonly`, (store) => store.count())) ?? 0) - KEPT_CONVERSATIONS;
+    if (over <= 0) {
+        return;
+    }
+    const oldest = (await run(`readonly`, (store) => store.index(WRITTEN).getAllKeys(undefined, over))) ?? [];
+    await Promise.all(oldest.map((key) => dropTranscript(String(key))));
+};
+
+const write = async (key: string, rows: readonly ChatMessage[]): Promise<void> => {
+    // An entry this window has written or read before is there already; only one it has not may be one more.
+    const known = (mirroredRows.get(key) ?? 0) > 0;
+    mirroredRows.set(key, rows.length);
+    const entry: Mirror = { at: Date.now(), rows };
+    await run(`readwrite`, (store) => store.put(entry, key));
+    if (!known) {
+        await prune();
+    }
+};
+
 // `open` names a run still going, whose rows are left out (settledMirror); nothing settled left means no entry at all.
 const saveSettled = async (key: string, messages: readonly ChatMessage[], authoritative: boolean, open: string): Promise<void> => {
     const kept = settledMirror(messages, authoritative ? undefined : await readTranscript(key), authoritative, open);
@@ -119,8 +155,7 @@ const saveSettled = async (key: string, messages: readonly ChatMessage[], author
         await dropTranscript(key);
         return;
     }
-    mirroredRows.set(key, kept.length);
-    await run(`readwrite`, (store) => store.put(kept, key));
+    await write(key, kept);
 };
 
 // `authoritative` (daemon-confirmed) may shrink the mirror. Any other write only reports what a window happens to show,
@@ -141,19 +176,17 @@ export const saveTranscript = async (key: string, messages: readonly ChatMessage
             return;
         }
     }
-    mirroredRows.set(key, kept.length);
-    await run(`readwrite`, (store) => store.put(kept, key));
+    await write(key, kept);
 };
 
 export const readTranscript = async (key: string): Promise<ChatMessage[] | undefined> => {
-    const cached = await run<ChatMessage[]>(`readonly`, (store) => store.get(key));
-    const found = Array.isArray(cached) && cached.length > 0 ? cached : undefined;
+    const held = await run<Mirror | undefined>(`readonly`, (store) => store.get(key));
+    const found = held === undefined || held.rows.length === 0 ? undefined : [...held.rows];
     mirroredRows.set(key, found?.length ?? 0);
     return found;
 };
 
-// Closing a tab is the clear signal to drop this entry; without it the store would grow for the life of the profile.
-// Reopening later just re-fetches and re-warms it.
+// Closing a tab is the clear signal to drop this entry. Reopening later just re-fetches and re-warms it.
 export const dropTranscript = async (key: string): Promise<void> => {
     mirroredRows.delete(key);
     await run(`readwrite`, (store) => store.delete(key));

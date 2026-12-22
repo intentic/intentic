@@ -12,7 +12,7 @@ import { refAgainstRef, type Sides, withCodeCounts, worktreeAgainstRef } from ".
 import { revisionsOf } from "./review/review-revisions.js";
 import { readModules } from "../../workspace/deps/modules.js";
 import type { IsolatedAgent, RepoRecord } from "../registry/agents-store.js";
-import { isAncestor } from "../../git/agent-refs.js";
+import { branchSha, isAncestor } from "../../git/agent-refs.js";
 import { addedNames, declaredDependencies, isManifest } from "./manifest-dependencies.js";
 import type { AgentWorktrees } from "../worktrees/worktrees.js";
 import { UNDERIVED } from "./rederive.js";
@@ -159,12 +159,18 @@ export const agentRepoChanges = async (
         : changesBetweenRefs(worktrees.mainDir(composed.repo), from, entry.placement.branch, git);
 };
 
+// Where a conversation's branch stands, by sha. Read before the anchor (2026-12-22): asked by the branch's name, an
+// anchor could not see that a repo the conversation never wrote in stands on the main line's own tip, and spent a
+// `merge-base` to hear it, for every such repo of every review. A branch nothing holds keeps its name, for git to refuse.
+const branchTip = async (main: string, entry: IsolatedAgent, git: GitRunner): Promise<string> =>
+    (await branchSha(main, entry.placement.branch, git)) ?? entry.placement.branch;
+
 /** The commit a repo's outstanding change is measured from, as the land and the review measure it: for a subagent, the
  *  parent's work it was cut from (or its last land), so a check of its change is not charged with its siblings'. */
 export const agentRepoAnchor = async (worktrees: AgentWorktrees, entry: IsolatedAgent, composed: RepoRecord, git: GitRunner = defaultGit): Promise<string> => {
     const main = worktrees.mainDir(composed.repo);
     const dir = (await worktrees.attached(entry.id, composed.repo)) ? worktrees.worktreeDir(entry.id, composed.repo) : main;
-    return anchorOf(entry.placement, dir, main, entry.placement.branch, composed.landedTip, composed.base, git);
+    return anchorOf(entry.placement, dir, main, await branchTip(main, entry, git), composed.landedTip, composed.base, git);
 };
 
 /** Where a repo's whole output starts, as the review lists it (`cumulative`): the main line under the branch, or for a
@@ -172,7 +178,7 @@ export const agentRepoAnchor = async (worktrees: AgentWorktrees, entry: Isolated
 export const agentRepoWholeAnchor = async (worktrees: AgentWorktrees, entry: IsolatedAgent, composed: RepoRecord, git: GitRunner = defaultGit): Promise<string> => {
     const main = worktrees.mainDir(composed.repo);
     const dir = (await worktrees.attached(entry.id, composed.repo)) ? worktrees.worktreeDir(entry.id, composed.repo) : main;
-    return anchorOf(entry.placement, dir, main, entry.placement.branch, undefined, composed.base, git);
+    return anchorOf(entry.placement, dir, main, await branchTip(main, entry, git), undefined, composed.base, git);
 };
 
 // Resolves the checkout/main repo, delta anchor and scratch together, so the answers cannot diverge. Only a live copy
@@ -194,7 +200,7 @@ const agentRepoScope = async (
             entry.placement,
             dir,
             main,
-            entry.placement.branch,
+            await branchTip(main, entry, git),
             span === "outstanding" ? composed.landedTip : undefined,
             composed.base,
             git,

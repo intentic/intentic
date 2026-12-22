@@ -21,7 +21,8 @@ export interface PageRecord {
     readonly page: Page;
     url: string;
     title: string | undefined;
-    // Marked, not deleted: close/disconnect order isn't guaranteed; deletion could empty a finished session's strip.
+    // Marked, not deleted: close/disconnect order isn't guaranteed; deletion could empty a finished session's strip. Only the
+    // newest few closed ones are kept (page-records.ts, CLOSED_KEPT).
     closed: boolean;
     // The JavaScript dialog the page has open, held for whoever answers first; see watchPage.
     dialog: Dialog | undefined;

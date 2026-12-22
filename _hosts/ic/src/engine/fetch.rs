@@ -266,6 +266,40 @@ pub fn fetch_all(progress: &mut dyn FnMut(u64, u64)) -> Result<FetchOutcome, Str
     Ok(FetchOutcome::Complete)
 }
 
+/// How long a download this build does not pin is kept: one a newer ic on this computer fetched for the install it is
+/// about to do is not taken from it.
+const SUPERSEDED_KEPT: std::time::Duration = std::time::Duration::from_secs(14 * 24 * 60 * 60);
+
+/// Remove what engine updates left in the cache: each brings its own versions of the CLI, the daemon and buildx, about
+/// 200 MB, under names of their own. Not while a fetch holds the cache. Answers the bytes given back, or in a dry run
+/// about to be.
+pub fn sweep(dry_run: bool) -> u64 {
+    let Some(dir) = paths::cache_dir().filter(|dir| dir.is_dir()) else {
+        return 0;
+    };
+    match try_lock(&dir) {
+        Ok(Some(_lock)) => sweep_superseded(&dir, dry_run),
+        _ => 0,
+    }
+}
+
+fn sweep_superseded(dir: &Path, dry_run: bool) -> u64 {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return 0;
+    };
+    entries
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| {
+            let whole = http_fetch::whole_of(path);
+            let name = whole.file_name().unwrap_or_default().to_string_lossy();
+            name == pins::CLI_EXTRACT || pins::superseded(&name)
+        })
+        .filter(|path| crate::util::untouched_for(path).is_some_and(|age| age > SUPERSEDED_KEPT))
+        .map(|path| crate::util::reclaim(&path, dry_run))
+        .sum()
+}
+
 pub fn tarball_url() -> String {
     if let Ok(url) = std::env::var("INTENTIC_ENGINE_URL") {
         return url;
@@ -303,6 +337,59 @@ mod tests {
         );
         assert_eq!(http_fetch::resume_from(100, None, true), (100, None));
         assert_eq!(http_fetch::resume_from(100, None, false), (0, None));
+    }
+
+    /// `path` as if last written `days` ago.
+    fn aged(path: &Path, days: u64) {
+        let at = std::time::SystemTime::now() - std::time::Duration::from_secs(days * 86_400);
+        File::open(path).unwrap().set_modified(at).unwrap();
+    }
+
+    #[test]
+    fn the_downloads_of_earlier_engines_go_and_the_pinned_ones_stay() {
+        let dir = tempfile::tempdir().unwrap();
+        let put = |name: &str, days: u64| {
+            std::fs::write(dir.path().join(name), vec![0u8; 1000]).unwrap();
+            aged(&dir.path().join(name), days);
+        };
+        let gone = [
+            "docker-cli-29.5.0.zip",
+            "docker-linux-29.5.0.tgz.part",
+            "docker-linux-29.5.0.tgz.part.validator",
+            "intentic-engine-1.1.0-x86_64.tar.gz",
+        ];
+        for name in gone {
+            put(name, 15);
+        }
+        let kept = [
+            pins::TARBALL_NAME.to_string(),
+            pins::cli_zip_name(),
+            "lock".to_string(),
+            "something-else.zip".to_string(),
+        ];
+        for name in &kept {
+            put(name, 400);
+        }
+        // A newer ic beside this one fetched it for the install it is on.
+        put("docker-cli-99.0.0.zip", 1);
+        let unpacked = dir.path().join(pins::CLI_EXTRACT);
+        std::fs::create_dir_all(unpacked.join("docker")).unwrap();
+        std::fs::write(unpacked.join("docker/docker.exe"), vec![0u8; 500]).unwrap();
+        aged(&unpacked.join("docker"), 15);
+        aged(&unpacked, 15);
+
+        assert_eq!(sweep_superseded(dir.path(), true), 4500);
+        assert!(dir.path().join(gone[0]).exists(), "a dry run only counts");
+        assert_eq!(sweep_superseded(dir.path(), false), 4500);
+        let mut left: Vec<String> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().to_string())
+            .collect();
+        left.sort();
+        let mut want = kept.to_vec();
+        want.push("docker-cli-99.0.0.zip".to_string());
+        want.sort();
+        assert_eq!(left, want);
     }
 
     /// A server that honours Range for `body`, and the URL it serves it at.

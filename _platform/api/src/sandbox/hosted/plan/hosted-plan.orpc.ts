@@ -71,6 +71,7 @@ const hostedFor = async (context: OrpcContext, userId: string): Promise<HostedPl
         prisma.hostedMachine.findMany({
             where: { sandbox: { ownerId: userId } },
             select: {
+                id: true,
                 region: true,
                 wokeAt: true,
                 tier: true,
@@ -94,7 +95,7 @@ const hostedFor = async (context: OrpcContext, userId: string): Promise<HostedPl
     const weekAgo = new Date(now.getTime() - 7 * DAY_MS);
     const [ooms, resizes] = await Promise.all([
         Promise.all(machines.map((machine) => hostedOomsSince(prisma, machine.sandbox.id, weekAgo))),
-        Promise.all(machines.map((machine) => latestResizeOf(context, machine.sandbox.id, now))),
+        Promise.all(machines.map((machine) => latestResizeOf(context, machine.id, now))),
     ]);
     const live = isLiveSubscription(plan);
     return {
@@ -131,8 +132,9 @@ const hostedFor = async (context: OrpcContext, userId: string): Promise<HostedPl
 
 // A resize the sandbox's page should know of: one still running, or one that ended unfinished in the last day.
 const RESIZE_SHOWN_MS = DAY_MS;
-const latestResizeOf = async (context: OrpcContext, sandboxId: string, now: Date): Promise<NonNullable<HostedPlanMachine[`migration`]> | undefined> => {
-    const row = await context.prisma.hostedMigration.findFirst({ where: { sandboxId }, orderBy: { startedAt: `desc` } });
+const latestResizeOf = async (context: OrpcContext, hostedMachineId: string, now: Date): Promise<NonNullable<HostedPlanMachine[`migration`]> | undefined> => {
+    // By the machine, whose history is indexed newest first; its rows go with it, so they are the sandbox's too.
+    const row = await context.prisma.hostedMigration.findFirst({ where: { hostedMachineId }, orderBy: { startedAt: `desc` } });
     if (row === null) {
         return undefined;
     }

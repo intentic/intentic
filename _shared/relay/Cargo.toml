@@ -19,6 +19,8 @@ hyper-util = { version = "0.1", features = ["tokio"] }
 # sealed against a future quantum computer. Every crate that builds this one by path selects the same provider, so one
 # binary never carries both it and ring.
 rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs", "prefer-post-quantum", "std", "tls12", "logging"] }
+# TCP keepalive (keepalive.rs), which tokio sets no times for; already in the tree through tokio.
+socket2 = { version = "0.6", features = ["all"] }
 tokio = { version = "1", features = ["io-util", "macros", "rt", "time"] }
 tokio-rustls = { version = "0.26", default-features = false, features = ["aws-lc-rs", "tls12", "logging"] }
 

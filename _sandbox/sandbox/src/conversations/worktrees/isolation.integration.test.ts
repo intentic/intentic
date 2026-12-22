@@ -469,6 +469,12 @@ const overlayScratch = (): string | undefined => {
 };
 
 const OVERLAY_SCRATCH = overlayScratch();
+// Made as the file loads, so removed as it ends: the one test that claims it may not be among those this run was asked for.
+afterAll(() => {
+    if (OVERLAY_SCRATCH !== undefined) {
+        rmSync(OVERLAY_SCRATCH, { recursive: true, force: true });
+    }
+});
 // CI's verify-machine job runs it, in a privileged container with a tmpfs at /history (ci.yml).
 const overlay = requires(OVERLAY_SCRATCH !== undefined, `CAP_SYS_ADMIN (an overlay mount) and the history volume at ${HISTORY_ROOT}`, {
     lane: "machine",

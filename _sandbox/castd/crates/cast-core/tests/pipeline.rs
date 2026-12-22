@@ -963,3 +963,80 @@ fn a_viewer_on_a_video_track_gets_exact_tiles_to_lay_over_it() {
     canvas.until(&mut rx, &c, &hub, |v| v.wrong(&shared, whole) == 0);
     video.stop();
 }
+
+/// What waits in `rx` for a viewer whose socket takes nothing, as keyframe or not, one per video message.
+fn waiting(rx: &mut tokio::sync::mpsc::UnboundedReceiver<Out>) -> Vec<bool> {
+    std::iter::from_fn(|| rx.try_recv().ok())
+        .filter_map(|m| match m {
+            Out::Media(m) if m.header.kind == KIND_VIDEO => Some(m.header.flags & FLAG_KEY != 0),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_viewer_whose_socket_stopped_taking_is_sent_nothing_more_until_it_has_taken_what_waits() {
+    let shared = blank(64, 48, false);
+    let encoders = Encoders {
+        primary: StandKind::new(&[FrameFormat::I420]),
+        fallback: StandKind::new(&[FrameFormat::I420]),
+    };
+    let hub = Hub::new(1.0, None);
+    video::spawn(
+        config(encoders),
+        hub.clone(),
+        Box::new(Source(shared.clone())),
+    )
+    .unwrap();
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let c = hub.add_client(tx, Joining::default());
+    c.video.store(true, Ordering::Relaxed);
+    c.audio.store(true, Ordering::Relaxed);
+    hub.wake();
+    // The screen keeps changing under a viewer that acknowledges nothing and takes nothing, until well past the four
+    // seconds its silence is waited out.
+    let mut grey = 0;
+    let mut paint = |until: Instant| {
+        while Instant::now() < until {
+            grey = if grey == 0x80 { 0x90 } else { 0x80 };
+            shared.screen.lock().unwrap().paint(0, 48, grey);
+            shared.wake.signal();
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    };
+    paint(Instant::now() + Duration::from_millis(5500));
+    assert!(c.is_stuck());
+    assert!(hub.video_clients().is_empty());
+    let sent = waiting(&mut rx);
+    assert_eq!(c.queued(), sent.len());
+    // The keyframe it began with, what followed until it was seen to be behind, and no second one behind those.
+    assert!(sent[0] && sent[1..].iter().all(|key| !key), "{sent:?}");
+    // Its socket takes them: only the last one starts it over, from a keyframe, and the stream goes on.
+    for left in (0..sent.len()).rev() {
+        assert_eq!(c.taken(), left == 0);
+    }
+    hub.wake();
+    paint(Instant::now() + Duration::from_millis(100));
+    let after = waiting(&mut rx);
+    assert!(after.first().is_some_and(|key| *key), "{after:?}");
+    // Sound skips it while a second of it waits.
+    assert!(c.takes_sound());
+    for _ in after.len()..100 {
+        let sound = cast_core::hub::Media {
+            header: cast_core::header::Header::default(),
+            captured: Instant::now(),
+            payload: bytes::Bytes::new(),
+        };
+        c.send(Out::Media(Arc::new(sound)));
+    }
+    assert!(!c.takes_sound());
+    // So does an exact copy packed for a network, which castd holds as long.
+    let waits = c.queued();
+    let copy = cast_core::hub::Packed {
+        captured: Instant::now(),
+        tiles: Vec::new(),
+    };
+    c.send(Out::Packed(copy, 0));
+    assert_eq!(c.queued(), waits + 1);
+    hub.stop();
+}

@@ -35,8 +35,19 @@ export const hostedFleet = async (prisma: PrismaClient, config: Config): Promise
     const prefix = `${config.hosted.appPrefix}-`;
     const [apps, machines, pooled] = await Promise.all([
         listAppNames(config.hosted.flyApiToken, config.hosted.flyOrg),
-        prisma.hostedMachine.findMany({ include: { sandbox: { include: { owner: { select: { email: true } } } } } }),
-        prisma.hostedPoolMachine.findMany(),
+        // Named columns only: this reads the whole fleet on every health tick, and a sandbox's row carries its logo, its
+        // boot and host reports and its setup payload.
+        prisma.hostedMachine.findMany({
+            select: {
+                appName: true,
+                region: true,
+                sandboxId: true,
+                machineId: true,
+                wokeAt: true,
+                sandbox: { select: { owner: { select: { email: true } } } },
+            },
+        }),
+        prisma.hostedPoolMachine.findMany({ select: { appName: true, region: true, state: true } }),
     ]);
     const onFly = new Set(apps.filter((name) => name.startsWith(prefix)));
     const entries: HostedFleetEntry[] = [

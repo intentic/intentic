@@ -34,8 +34,8 @@ const ATTACHMENT_DIR = /\.intentic\/records\/artifacts\/attachments\/([a-zA-Z0-9
 // A record's lines as stored: an upload is named where it was attached, never only deep inside a long tool output.
 type Stored = FileTranscriptRecord["stored"];
 
-// Each name copied out of its line, which is a V8 slice of the whole decoded frame (record-log.ts readFrame): a name
-// kept as a slice would hold that frame alive as long as the name is held.
+// Each name copied out of its line: a capture is a V8 slice of it, and a name kept as a slice would hold the whole line,
+// a long tool output's included, alive as long as the name is held.
 const attachmentDirs = (lines: readonly string[]): Set<string> =>
     new Set(
         lines.flatMap((line) =>

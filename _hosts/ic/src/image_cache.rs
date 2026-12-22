@@ -331,6 +331,18 @@ impl Registry {
         Err(format!("{url} refused the pull token it issued"))
     }
 
+    /// Whether the repository holds a manifest or a config of the digest `id`, believed only when its bytes match it.
+    fn serves(&self, id: &str) -> Result<bool, String> {
+        for kind in ["manifests", "blobs"] {
+            match self.document(&self.url(kind, id)) {
+                Ok(document) => return Ok(format!("sha256:{}", sha256_hex(&document.bytes)) == id),
+                Err(error) if error.ends_with("answered 404") => {}
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(false)
+    }
+
     /// The manifest of this machine's platform under the reference's tag.
     fn resolve(&self) -> Result<Plan, String> {
         let Document {
@@ -417,6 +429,25 @@ impl Registry {
         }
         Ok(())
     }
+}
+
+/// How long the registry's word on one id may take: a manifest or a config, a few kilobytes.
+const WORD_LIMIT: Duration = Duration::from_secs(20);
+
+/// Whether the registry serves the image docker knows as `id` (`sha256:…`) in the sandbox's repository, whatever its
+/// tags name now: it is then a release, and a pull brings it back. Docker's id is the manifest's digest in the containerd
+/// store and the config's in the classic one, so both are asked for. An `Err` is no answer.
+pub fn published(id: &str) -> Result<bool, String> {
+    let reference = Reference::parse(DEFAULT_IMAGE).ok_or("the default image names no registry")?;
+    let agent = ureq::Agent::config_builder()
+        .timeout_global(Some(WORD_LIMIT))
+        .build()
+        .new_agent();
+    Registry {
+        agent,
+        ..Registry::new(&reference)
+    }
+    .serves(id)
 }
 
 /// A manifest's own bytes, read for what it lists.
@@ -589,6 +620,25 @@ fn cached_plan(dir: &Path) -> Option<Plan> {
     plan_from(&bytes, "", &state.manifest_digest).ok()
 }
 
+/// Remove every blob, whole or part way, that `plan` does not list: the tag moved after they were fetched, `state.json`
+/// names the new manifest by now, and nothing reads them again. A layer both releases share stays. The caller holds the
+/// lock.
+fn drop_unlisted(dir: &Path, plan: &Plan) {
+    let listed: Vec<PathBuf> = [&plan.manifest, &plan.config]
+        .into_iter()
+        .chain(plan.layers.iter())
+        .map(|blob| blob_path(dir, &blob.digest))
+        .collect();
+    let Ok(entries) = std::fs::read_dir(dir.join("blobs").join("sha256")) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        if !listed.contains(&fetch::whole_of(&entry.path())) {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+}
+
 /// Resolve and fetch, with the lock held, keeping `state.json` current.
 fn fetch_locked(
     reference: &Reference,
@@ -611,6 +661,7 @@ fn fetch_locked(
         state: "fetching".to_string(),
     };
     write_state(dir, &state);
+    drop_unlisted(dir, &plan);
     let mut last_written = Instant::now() - Duration::from_secs(10);
     fetch_all(&registry, dir, &plan, &mut |done, total| {
         progress(done, total);
@@ -654,18 +705,23 @@ fn docker_installed() -> bool {
     }
 }
 
-/// Every cache under the root that nobody has written for [`STALE`] and nobody holds: a setup that stopped, was moved
-/// elsewhere, or pulled instead. Best effort, and never one that is locked.
-fn sweep_stale(except: &Path) {
-    let Some(root) = except.parent() else {
-        return;
-    };
+/// [`sweep_stale`] over the whole cache, for the daily tidy: a computer whose setup never came is not asked for an image
+/// again, and no other command looks here.
+pub fn sweep(dry_run: bool) -> u64 {
+    cache_root().map_or(0, |root| sweep_stale(&root, None, dry_run))
+}
+
+/// Remove every cache under `root` that nobody has written for [`STALE`] and nobody holds: a setup that stopped, was
+/// moved elsewhere, or pulled instead. Best effort, and never one that is locked. Answers the bytes given back, or in a
+/// dry run about to be.
+fn sweep_stale(root: &Path, except: Option<&Path>, dry_run: bool) -> u64 {
     let Ok(entries) = std::fs::read_dir(root) else {
-        return;
+        return 0;
     };
+    let mut freed = 0;
     for entry in entries.flatten() {
         let dir = entry.path();
-        if dir == except || !dir.is_dir() {
+        if Some(dir.as_path()) == except || !dir.is_dir() {
             continue;
         }
         let touched = std::fs::metadata(dir.join("state.json"))
@@ -676,9 +732,17 @@ fn sweep_stale(except: &Path) {
         if touched.is_some_and(|age| age > STALE) {
             if let Ok(Some(lock)) = try_lock(&dir) {
                 drop(lock);
-                let _ = std::fs::remove_dir_all(&dir);
+                freed += crate::util::reclaim(&dir, dry_run);
             }
         }
+    }
+    freed
+}
+
+/// [`sweep_stale`] for the caches beside `dir`, the one in use.
+fn sweep_around(dir: &Path) {
+    if let Some(root) = dir.parent() {
+        sweep_stale(root, Some(dir), false);
     }
 }
 
@@ -716,7 +780,7 @@ pub fn prefetch(image: &str) -> crate::util::Result<()> {
     let Some(dir) = dir_for(&reference) else {
         crate::util::bail!("could not find this account's home folder to keep the image in.");
     };
-    sweep_stale(&dir);
+    sweep_around(&dir);
     // The cache is worth it only where Docker is still to come. A device whose engine answers gets the image by Docker's
     // own pull, now rather than in front of the first setup; one with Docker installed but its engine down is left to
     // pull when it is up. A fetch an earlier run started (before the restart that installed Docker) is still carried on.
@@ -877,6 +941,9 @@ fn pull_ahead(
     if let Ok(mut slot) = PULLING.lock() {
         *slot = None;
     }
+    if pulled.is_ok() {
+        discard(image);
+    }
     match pulled {
         Ok(_) if refreshed_nothing(held, crate::docker::image_id(image).as_deref()) => {
             say("ready", 0, 0);
@@ -950,7 +1017,7 @@ pub fn load_if_cached(image: &str, log: &crate::logfile::Log) -> Cached {
     let Some(dir) = dir_for(&reference) else {
         return Cached::Nothing;
     };
-    sweep_stale(&dir);
+    sweep_around(&dir);
     if read_state(&dir).is_none() {
         return Cached::Nothing;
     }
@@ -1448,6 +1515,123 @@ mod tests {
         assert_eq!(value["total"], 20);
     }
 
+    /// What a registry answers at each `manifests/…` and `blobs/…`.
+    type Served = Arc<Mutex<std::collections::HashMap<String, Vec<u8>>>>;
+
+    /// A registry of one repository on this computer, and its `stable`: 404 for whatever `served` does not hold.
+    fn registry(served: &Served) -> Reference {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let served = served.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { continue };
+                let mut head = Vec::new();
+                let mut byte = [0u8; 1];
+                while !head.ends_with(b"\r\n\r\n") && matches!(stream.read(&mut byte), Ok(1)) {
+                    head.push(byte[0]);
+                }
+                let head = String::from_utf8_lossy(&head).into_owned();
+                let path = head.split_whitespace().nth(1).unwrap_or_default();
+                let body = path
+                    .strip_prefix("/v2/intentic/sandbox/")
+                    .and_then(|name| served.lock().unwrap().get(name).cloned());
+                let status = if body.is_some() {
+                    "200 OK"
+                } else {
+                    "404 Not Found"
+                };
+                let body = body.unwrap_or_default();
+                let _ = stream.write_all(
+                    format!(
+                        "HTTP/1.1 {status}\r\nContent-Type: application/vnd.oci.image.manifest.v1+json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        body.len()
+                    )
+                    .as_bytes(),
+                );
+                let _ = stream.write_all(&body);
+            }
+        });
+        Reference::parse(&format!("localhost:{port}/intentic/sandbox:stable")).unwrap()
+    }
+
+    /// `stable` moved onto a release of these layers, its blobs served beside those of the ones before.
+    fn release(served: &Served, config: &[u8], layers: &[&[u8]]) -> String {
+        let mut served = served.lock().unwrap();
+        let mut blob = |bytes: &[u8]| {
+            let digest = format!("sha256:{}", sha256_hex(bytes));
+            served.insert(format!("blobs/{digest}"), bytes.to_vec());
+            serde_json::json!({ "mediaType": "x", "digest": digest, "size": bytes.len() })
+        };
+        let manifest = serde_json::json!({
+            "schemaVersion": 2,
+            "mediaType": "application/vnd.oci.image.manifest.v1+json",
+            "config": blob(config),
+            "layers": layers.iter().map(|layer| blob(layer)).collect::<Vec<_>>(),
+        })
+        .to_string()
+        .into_bytes();
+        let digest = format!("sha256:{}", sha256_hex(&manifest));
+        served.insert(format!("manifests/{digest}"), manifest.clone());
+        served.insert("manifests/stable".to_string(), manifest);
+        digest
+    }
+
+    /// A computer whose setup waits for weeks is asked for the image again at each new release: what the cache holds
+    /// stays one release, not one per fetch.
+    #[test]
+    fn a_tag_that_moved_leaves_nothing_of_the_release_before_in_the_cache() {
+        let served = Served::default();
+        let reference = registry(&served);
+        let dir = tempfile::tempdir().unwrap();
+        let blobs = dir.path().join("blobs/sha256");
+        let bytes = || -> u64 { crate::engine::leave::folder_bytes(&blobs).unwrap() };
+        let system = vec![1u8; 50_000];
+        let mut sizes = Vec::new();
+        for week in 0..5u8 {
+            let daemon = vec![10 + week; 200_000];
+            release(&served, &[b'{', week], &[&system, &daemon]);
+            let plan = fetch_locked(&reference, dir.path(), &mut |_, _| {}).unwrap();
+            assert!(complete(dir.path(), &plan));
+            sizes.push(bytes());
+            // A fetch of this release cut short, as the next one finds it.
+            let cut = blob_path(dir.path(), &plan.layers[1].digest);
+            std::fs::rename(&cut, fetch::part_of(&cut)).unwrap();
+            std::fs::write(
+                blobs.join(format!("{}.part.validator", "e".repeat(64))),
+                "x",
+            )
+            .unwrap();
+        }
+        assert!(sizes.iter().all(|size| *size < 251_000), "{sizes:?}");
+        assert!(blob_path(dir.path(), &format!("sha256:{}", sha256_hex(&system))).exists());
+    }
+
+    /// Docker names an image by its manifest in one store and by its config in the other; both prove a release, and
+    /// neither a 404 nor bytes of another digest does.
+    #[test]
+    fn a_release_is_known_by_its_manifest_or_its_config_whatever_the_tag_names_now() {
+        let served = Served::default();
+        let reference = registry(&served);
+        let before = release(&served, b"{\"before\":1}", &[b"layer"]);
+        let config = format!("sha256:{}", sha256_hex(b"{\"before\":1}"));
+        release(&served, b"{\"now\":1}", &[b"layer"]);
+        let registry = Registry::new(&reference);
+        assert_eq!(registry.serves(&before), Ok(true));
+        assert_eq!(registry.serves(&config), Ok(true));
+        let own = format!("sha256:{}", "d".repeat(64));
+        assert_eq!(registry.serves(&own), Ok(false));
+        served
+            .lock()
+            .unwrap()
+            .insert(format!("blobs/{own}"), b"something else".to_vec());
+        assert_eq!(registry.serves(&own), Ok(false));
+        let nobody =
+            Registry::new(&Reference::parse("localhost:1/intentic/sandbox:stable").unwrap());
+        assert!(nobody.serves(&before).is_err(), "no answer is no proof");
+    }
+
     /// What was fetched ahead goes once Docker has the image another way, and abandoned caches go after two weeks;
     /// one a fetcher holds is never pulled from under it.
     #[test]
@@ -1470,7 +1654,11 @@ mod tests {
                 .unwrap();
         }
         let holding = try_lock(&held).unwrap().expect("lock");
-        sweep_stale(&fresh);
+        assert!(
+            sweep_stale(root.path(), Some(&fresh), true) > 0 && old.exists(),
+            "a dry run only counts"
+        );
+        sweep_around(&fresh);
         assert!(fresh.exists(), "the cache in use is not swept");
         assert!(!old.exists(), "an abandoned one is");
         assert!(held.exists(), "one a fetcher holds is not, however old");

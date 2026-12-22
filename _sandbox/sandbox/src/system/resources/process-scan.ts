@@ -6,7 +6,8 @@ import type { ProcessRole } from "@intentic/sandbox-contract/schemas/metrics";
 import { DAEMON_GEN_ENV, DEADLINE_ENV, DETACHED_ENV, DETACHED_KINDS, type DetachedKind, envValue, ownerOf } from "../../seams/workload-stamp.js";
 import { opt } from "../../opt.js";
 import { type ReadText, readText } from "./cgroup.js";
-import { type ParsedProcStat, parseProcStat } from "./proc-stat.js";
+import type { ParsedProcStat } from "./proc-stat.js";
+import { type ReadStats, readStats, statsThrough } from "./proc/proc-table.js";
 
 // Every process and what it is: stamp, argv and cgroup are fixed at exec, so each is read once in a process's life.
 
@@ -363,6 +364,8 @@ const ancestorOf = (entry: ScannedProcess, byPid: ReadonlyMap<number, ScannedPro
 export interface ProcSource {
     readonly listPids: () => Promise<readonly number[]>;
     readonly readText: ReadText;
+    // Every stat in one go; read through `readText` where absent.
+    readonly readStats?: ReadStats;
 }
 
 // `key` is start time and comm, so a reused pid or a renaming exec is read again. `runner` is the capture dir of a
@@ -376,7 +379,7 @@ const queuedOf = (environ: string): boolean => QUEUED_ENV.some((name) => envValu
 // Scans every process but `except`, keeping what each was found to be for the next scan. `remember` is the shared scan's
 // alone: it keeps the runners it saw for recentJobRunner.
 export const createProcessScanner = (
-    source: ProcSource = { listPids, readText },
+    source: ProcSource = { listPids, readText, readStats },
     options: { readonly remember?: boolean } = {},
 ): ((except?: number) => Promise<ScannedProcess[]>) => {
     const identities = new Map<number, Identity>();
@@ -410,13 +413,8 @@ export const createProcessScanner = (
         const pids = (await source.listPids()).filter((pid) => pid !== except);
         const scanned: ScannedProcess[] = [];
         const runnerDirs = new Map<number, string>();
-        await mapPool(pids, READ_CONCURRENCY, async (pid) => {
-            const text = await source.readText(`/proc/${pid}/stat`);
-            const stat = text === undefined ? undefined : parseProcStat(text);
-            // Exited between the listing and the read, the ordinary case during a scan.
-            if (stat === undefined) {
-                return;
-            }
+        // One that exited between the listing and the read, the ordinary case during a scan, has no stat.
+        await mapPool([...(await (source.readStats ?? statsThrough(source.readText))(pids))], READ_CONCURRENCY, async ([pid, stat]) => {
             const { owner, stamps, role, program, argv, runner, queued } = await identify(pid, stat);
             if (runner !== undefined) {
                 runnerDirs.set(pid, runner);

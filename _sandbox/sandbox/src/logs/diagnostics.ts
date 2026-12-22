@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import { isJsonObject, type JsonObject } from "../store/evolution/conversions.js";
+import { RESOURCE_METRICS_FILE } from "../system/resources/resource-metrics.js";
 import { gitSubcommand, routeTemplate } from "../system/resources/rollups/perf-rollup.js";
 import { quantile, templateOf } from "./diagnostics-shape.js";
 import { archivedSegments, logsRoot, rotatedSegment } from "./log-files.js";
@@ -12,8 +13,9 @@ import { parseRecord, type ScanCoverage, scanNewestFirst } from "./log-read.js";
 // Bytes read per log query: more than a rotated log and its older segment hold together (log-files.ts), so a whole
 // daemon.log is always reachable.
 export const LOG_BUDGET_BYTES = 16_000_000;
-// The resource series' own cap is 40 MB; its whole file stays reachable.
-const SERIES_BUDGET_BYTES = 48_000_000;
+// The week of resource samples the series and its archives hold (log-files.ts ARCHIVED), 9 to 12 KB each: all of it stays
+// reachable, one archive of some 5 MB decompressed at a time.
+export const SERIES_BUDGET_BYTES = 130_000_000;
 // Slow spans keep a week of compressed archives (log-files.ts ARCHIVED), 40 to 160 MB of lines; a read stops here and
 // says so, which is about two days on a busy week. The rollups answer for the rest.
 const SLOW_BUDGET_BYTES = 48_000_000;
@@ -293,7 +295,7 @@ export const readMetricSeries = async (
     let missing = 0;
     let newest: { readonly at: string; readonly sample: JsonObject } | undefined;
     const coverage = await scanNewestFirst(
-        [join(logsRoot(historyRoot), "resource-metrics.jsonl")],
+        await logPaths(historyRoot, RESOURCE_METRICS_FILE),
         { sinceMs: query.sinceMs, budgetBytes: query.budgetBytes ?? SERIES_BUDGET_BYTES },
         (raw) => {
             const sample = parseRecord(raw);

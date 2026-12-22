@@ -51,29 +51,78 @@ export const nextPassAt = (left: PassLeft, now: number, everyMs: number): number
 export interface PassClock {
     /** The next pass at `at`, replacing any armed; none when undefined. */
     readonly set: (at: number | undefined) => void;
+    /** The next pass no later than `at`: an armed one due by then stands. */
+    readonly sooner: (at: number) => void;
     readonly stop: () => void;
 }
 
 export const createPassClock = (run: () => void): PassClock => {
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let armedFor: number | undefined;
     const clear = (): void => {
         clearTimeout(timer);
         timer = undefined;
+        armedFor = undefined;
+    };
+    const set = (at: number | undefined): void => {
+        clear();
+        if (at === undefined) {
+            return;
+        }
+        armedFor = at;
+        // allow(product-polling): armed only for what a pass left on a clock of its own (work in flight, an agent's session, a browser, a leftover in its grace, a deadline), none of which announces coming due; on a sandbox holding none it is not armed.
+        timer = setTimeout(() => {
+            clear();
+            run();
+        }, Math.max(0, at - Date.now()));
+        // The reaper must never be what keeps the daemon alive.
+        timer.unref();
     };
     return {
-        set: (at) => {
-            clear();
-            if (at === undefined) {
-                return;
+        set,
+        sooner: (at) => {
+            if (armedFor === undefined || at < armedFor) {
+                set(at);
             }
-            // allow(product-polling): armed only for what a pass left on a clock of its own (work in flight, an agent's session, a browser, a leftover in its grace, a deadline), none of which announces coming due; on a sandbox holding none it is not armed.
-            timer = setTimeout(() => {
-                timer = undefined;
-                run();
-            }, Math.max(0, at - Date.now()));
-            // The reaper must never be what keeps the daemon alive.
-            timer.unref();
         },
         stop: clear,
+    };
+};
+
+/** The passes that changes ask for, at most one every `spacingMs`. */
+export interface SpacedPasses {
+    /** A pass is beginning: what changed until now, it sees. */
+    readonly began: () => void;
+    /** Something changed: a pass now, or once the last one is `spacingMs` old. */
+    readonly changed: () => void;
+    readonly ended: () => void;
+    /** When the next pass is due, given the instant the last one left: sooner if something changed while it ran. */
+    readonly nextAt: (at: number | undefined) => number | undefined;
+}
+
+// The first change after a quiet spell is looked at at once, and the last of a burst when the spacing is up: none goes unseen.
+export const spacedPasses = (clock: PassClock, spacingMs: number, run: () => void): SpacedPasses => {
+    let beganAt = Number.NEGATIVE_INFINITY;
+    let running = false;
+    let missed = false;
+    return {
+        began: () => {
+            beganAt = Date.now();
+            running = true;
+            missed = false;
+        },
+        changed: () => {
+            if (running) {
+                missed = true;
+            } else if (Date.now() - beganAt >= spacingMs) {
+                run();
+            } else {
+                clock.sooner(beganAt + spacingMs);
+            }
+        },
+        ended: () => {
+            running = false;
+        },
+        nextAt: (at) => (missed ? soonest(at, beganAt + spacingMs) : at),
     };
 };

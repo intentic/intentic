@@ -6,6 +6,8 @@ import type { HistoryGitRunner } from "./history.js";
 import { undefinedIfMissing } from "@intentic/base/errors";
 import { readTextIfExists } from "@intentic/base/fs";
 import { commonExcludeOf, literalPattern, mirrorKeptHidden } from "../store/git/kept-hidden-excludes.js";
+import { skillLinkExcludeBlock } from "../store/git/skill-link-excludes.js";
+import { textFile } from "../store/plain-files/text-file.js";
 
 // Files past this size stay out of history snapshots. A snapshot stores a full copy of every file it records, so a
 // folder of films dropped into /work (30 GB of them, once) was hashed and written a second time onto the history
@@ -33,6 +35,9 @@ const sizeOf = async (worktree: string, path: string): Promise<number> => {
 
 const nulList = (stdout: string): string[] => stdout.split("\0").filter((path) => path !== "");
 
+// Whether a snapshot's `add -A` has anything to stage; one that could not be told is something.
+export type ToStage = "nothing" | "something";
+
 /**
  * Brings the scope's left-out list up to date before a snapshot's `add -A`: every file `add -A` is about to stage that
  * is past MAX_SNAPSHOT_FILE_BYTES goes on it, and every listed file that is gone or has shrunk back under comes off,
@@ -45,14 +50,16 @@ const leaveOutLargeFiles = async (
     scope: { readonly name: string; readonly gitDir: string; readonly worktree: string },
     run: { readonly cwd: string; readonly env: Readonly<Record<string, string>> },
     logger: Logger,
-): Promise<void> => {
+): Promise<ToStage> => {
     const listPath = largeFilesList(scope.gitDir);
     try {
         // A scope that never had a large file has no list yet.
         const listed = new Set(((await readTextIfExists(listPath)) ?? "").split("\n").filter((line) => line.startsWith("/")).map(unescapePattern));
         // What `add -A` would stage: files nothing ignores (this list included), and recorded files changed since.
-        const untracked = nulList((await git([...largeFilesConfig(scope.gitDir), "ls-files", "-z", "-o", "--exclude-standard"], run)).stdout);
-        const changed = new Set(nulList((await git(["ls-files", "-z", "-m"], run)).stdout));
+        // One walk names both, each path behind its tag: `? ` for the first, `C ` for the second.
+        const staging = nulList((await git([...largeFilesConfig(scope.gitDir), "ls-files", "-z", "-t", "-o", "-m", "--exclude-standard"], run)).stdout);
+        const untracked = staging.filter((row) => row.startsWith("? ")).map((row) => row.slice(2));
+        const changed = new Set(staging.filter((row) => !row.startsWith("? ")).map((row) => row.slice(2)));
         const candidates = [...new Set([...listed, ...untracked, ...changed])];
         const large = new Map<string, number>();
         await mapPool(candidates, STAT_CONCURRENCY, async (path) => {
@@ -84,8 +91,10 @@ const leaveOutLargeFiles = async (
             const bytes = added.reduce((sum, path) => sum + (large.get(path) ?? 0), 0);
             logger.info({ scope: scope.name, files: added.length, bytes }, "history: leaving large files out of snapshots");
         }
+        return unchanged && staging.length === 0 ? "nothing" : "something";
     } catch (error) {
         logger.warn({ err: error, scope: scope.name }, "history: could not size up large files; snapshotting without leaving them out");
+        return "something";
     }
 };
 
@@ -99,7 +108,7 @@ export const leaveOutOfSnapshot = async (
     scope: { readonly name: string; readonly gitDir: string; readonly worktree: string },
     run: { readonly cwd: string; readonly env: Readonly<Record<string, string>> },
     logger: Logger,
-): Promise<void> => {
+): Promise<ToStage> => {
     try {
         const exclude = scope.name === "root" ? undefined : await commonExcludeOf(scope.worktree);
         if (exclude !== undefined) {
@@ -108,5 +117,26 @@ export const leaveOutOfSnapshot = async (
     } catch (error) {
         logger.warn({ err: error, scope: scope.name }, "history: could not carry the files kept hidden onto the scope");
     }
-    await leaveOutLargeFiles(git, scope, run, logger);
+    return leaveOutLargeFiles(git, scope, run, logger);
+};
+
+const patternsOf = (content: string): string[] =>
+    content
+        .split("\n")
+        .map((row) => row.trim())
+        .filter((row) => row !== "" && !row.startsWith("#") && !row.startsWith("!"));
+
+/**
+ * Whether the project's own info/exclude hides files its scope still records. The checkout's change count leaves out what
+ * git ignores (netd's feed), so a write to one of those moves nothing a sweep can see. The rows the daemon keeps there say
+ * no more than the scope's own do: the dependency dirs, the files kept hidden, and the links it generates.
+ */
+export const hidesFromTheFeed = async (scope: { readonly name: string; readonly gitDir: string; readonly worktree: string }): Promise<boolean> => {
+    const exclude = scope.name === "root" ? undefined : await commonExcludeOf(scope.worktree);
+    if (exclude === undefined) {
+        return false;
+    }
+    const theirs = await textFile(exclude).read();
+    const ours = new Set(patternsOf(await textFile(join(scope.gitDir, "info", "exclude")).read()));
+    return patternsOf(theirs.replace(skillLinkExcludeBlock(theirs), "")).some((row) => !ours.has(row) && !ours.has(row.replace(/^\//u, "").replace(/\/$/u, "")));
 };

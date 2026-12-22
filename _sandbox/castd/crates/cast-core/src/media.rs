@@ -194,12 +194,20 @@ pub async fn serve_guarded(
                     let _ = sink.send(Message::Close(Some(frame))).await;
                     break;
                 }
+                let media = m.is_media();
+                // The carrier took it: a viewer stuck behind the last of what it was sent starts over.
+                let taken = || {
+                    if media && client.taken() {
+                        hub.wake();
+                    }
+                };
                 // A peer that has ended drops what it is handed until its reader moves the stream back.
                 if let Carrier::Peer(peer) = &carrier {
                     let track = client.on_track().is_some();
                     if !for_peer(m, epoch, peer, track, &mut sink).await {
                         break;
                     }
+                    taken();
                     continue;
                 }
                 let msg = match m {
@@ -223,6 +231,7 @@ pub async fn serve_guarded(
                 if sink.send(msg).await.is_err() {
                     break;
                 }
+                taken();
             }
         })
     };

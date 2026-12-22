@@ -16,6 +16,14 @@ const TMP_SWEEPS: readonly { readonly prefix: string; readonly maxAgeMs: number 
     // and a runner's own offload-* (runners/runner-command.ts). A day, like a run's capture: past any run's timeout (six
     // hours at most), and a patch that would not apply is left there on purpose, for someone to apply by hand.
     { prefix: "offload-", maxAgeMs: 24 * 3_600_000 },
+    // What a turn's own directory leaves when the daemon dies before the turn's end removes it: Pi's launch files (with an
+    // endpoint's key in them), Cursor's copied skills, the masking wrapper's command files; and the sessions of a jailed
+    // turn with no conversation (placement/jail-placement.ts), which nobody resumes. Written as the turn starts and read
+    // for as long as it runs, so their age says when it started: a week is past any turn.
+    ...["intentic-pi-", "intentic-cursor-skills-", "intentic-mask-", "intentic-jail-sessions-"].map((prefix) => ({ prefix, maxAgeMs: 7 * 24 * 3_600_000 })),
+    // A Devin sign-in's home (runtimes/devin/accounts/devin-login.ts), which holds the key once a code is redeemed: removed
+    // as the sign-in ends, fifteen minutes at most, unless the daemon stopped first.
+    { prefix: "intentic-devin-login-", maxAgeMs: 24 * 3_600_000 },
     // bin/devices' scratch: the tar a folder travels as (push, copy, a run's gathered artifacts) and exec's stage and
     // delta. Each removes its own as it exits; a refused push (before it did) and a killed exec left theirs (2026-11-24,
     // rog: 7.4 GB of push tars and an exec's 0.5 GB delta in one sandbox's /tmp). A day is past any still packing or sending.

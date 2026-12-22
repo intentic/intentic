@@ -16,6 +16,8 @@ import {
     FILE_COPY_TAR_TIMEOUT_MS,
 } from "@intentic/sandbox-contract/schemas/device-files";
 import { assertHoldsNoProtected, assertPath, assertScope } from "../../policy.js";
+import { idleCloser } from "./idle-closer.js";
+import { forgetCopy, noteCopy, outgoingDir, partBeside, unpackBeside } from "./copy-leftovers.js";
 
 // A FILE OR A FOLDER COPIED TO OR FROM A PATH THE SANDBOX NAMES (schemas/device-files.ts, `devices copy`). 2026-11-17, the
 // shinobi-society audit: agents moved tarballs and binaries with `docker cp` through run_command, which only worked where
@@ -55,6 +57,8 @@ interface Get {
 
 const copies = new Map<string, Put | Get>();
 
+const machineDir = (): string => agentHome("machine").dir;
+
 const statOf = async (path: string): Promise<Stats | undefined> => await stat(path).catch(undefinedIfMissing);
 
 const megabytes = (bytes: number): string => `${(bytes / 1_000_000).toFixed(1)} MB`;
@@ -74,21 +78,20 @@ const drop = async (id: string): Promise<void> => {
     if (leftover !== undefined) {
         await rm(leftover, { force: true });
     }
-};
-
-const sweep = async (now: number): Promise<void> => {
-    for (const [id, copy] of copies) {
-        if (now - copy.touched > STALE_COPY_MS) {
-            await drop(id);
-        }
+    if (copy.way === "put") {
+        await forgetCopy(machineDir(), id);
     }
 };
 
+const closeIdle = idleCloser(copies, STALE_COPY_MS, drop);
+
+// The open copy an op is about, touched by being asked for.
 const held = <W extends "put" | "get">(id: string, way: W): Extract<Put | Get, { way: W }> => {
     const copy = copies.get(id);
     if (copy?.way !== way) {
         throw new Error(`copy ${id} is not open here (the agent restarted mid-copy, or it sat idle too long): copy again`);
     }
+    copy.touched = Date.now();
     // SAFETY: `way` is the discriminant just compared.
     return copy as Extract<Put | Get, { way: W }>;
 };
@@ -128,7 +131,7 @@ const refuseTaken = (op: Extract<CopyFile, { op: "put-open" }>, target: string, 
     }
 };
 
-const putOpen = async (op: Extract<CopyFile, { op: "put-open" }>, scopes: DeviceScopes, now: number): Promise<CopyFileResult> => {
+const putOpen = async (op: Extract<CopyFile, { op: "put-open" }>, scopes: DeviceScopes): Promise<CopyFileResult> => {
     assertScope(scopes, "write");
     if (copies.has(op.copy)) {
         throw new Error(`copy ${op.copy} is already open here`);
@@ -146,15 +149,23 @@ const putOpen = async (op: Extract<CopyFile, { op: "put-open" }>, scopes: Device
         return { path: target };
     }
     await mkdir(dirname(target), { recursive: true });
-    // Beside the target, so the rename into place stays on one drive; named so an owner who finds one knows whose it is.
-    const part = join(dirname(target), `.${basename(target)}.${op.copy.slice(0, 8)}.intentic-part`);
-    const handle = await open(part, "wx");
+    // Beside the target, so the rename into place stays on one drive.
+    const part = partBeside(target, op.copy);
+    await noteCopy(machineDir(), op.copy, target);
+    let handle: FileHandle;
+    try {
+        handle = await open(part, "wx");
+    } catch (error) {
+        await forgetCopy(machineDir(), op.copy);
+        throw error;
+    }
     const { kind, size, overwrite, executable } = op;
-    copies.set(op.copy, { way: "put", path: target, part, handle, hash: createHash("sha256"), kind, size, overwrite, executable, received: 0, touched: now });
+    copies.set(op.copy, { way: "put", path: target, part, handle, hash: createHash("sha256"), kind, size, overwrite, executable, received: 0, touched: Date.now() });
+    closeIdle();
     return { path: target };
 };
 
-const putChunk = async (op: Extract<CopyFile, { op: "put-chunk" }>, scopes: DeviceScopes, now: number): Promise<CopyFileResult> => {
+const putChunk = async (op: Extract<CopyFile, { op: "put-chunk" }>, scopes: DeviceScopes): Promise<CopyFileResult> => {
     const put = held(op.copy, "put");
     await stillAllowed(op.copy, put, scopes);
     const bytes = Buffer.from(op.data, "base64");
@@ -165,7 +176,6 @@ const putChunk = async (op: Extract<CopyFile, { op: "put-chunk" }>, scopes: Devi
     await put.handle.write(bytes);
     put.hash.update(bytes);
     put.received += bytes.byteLength;
-    put.touched = now;
     return { received: put.received };
 };
 
@@ -184,7 +194,7 @@ const placeFolder = async (put: Put, copy: string): Promise<void> => {
         await untar(put.part, put.path);
         return;
     }
-    const staging = join(dirname(put.path), `.${basename(put.path)}.${copy.slice(0, 8)}.intentic-unpack`);
+    const staging = unpackBeside(put.path, copy);
     await mkdir(staging);
     try {
         await untar(put.part, staging);
@@ -222,6 +232,7 @@ const putCommit = async (op: Extract<CopyFile, { op: "put-commit" }>, scopes: De
         return { path: put.path };
     } finally {
         await rm(put.part, { force: true });
+        await forgetCopy(machineDir(), op.copy);
     }
 };
 
@@ -240,7 +251,7 @@ const folderBytes = async (dir: string, path: string, total = 0): Promise<number
 
 const pack = async (target: string, path: string, copy: string): Promise<string> => {
     await folderBytes(target, path);
-    const outgoing = join(agentHome("machine").dir, "outgoing");
+    const outgoing = outgoingDir(machineDir());
     await mkdir(outgoing, { recursive: true });
     const archive = join(outgoing, `${copy}.tar`);
     try {
@@ -252,7 +263,7 @@ const pack = async (target: string, path: string, copy: string): Promise<string>
     return archive;
 };
 
-const getOpen = async (op: Extract<CopyFile, { op: "get-open" }>, scopes: DeviceScopes, now: number): Promise<CopyFileResult> => {
+const getOpen = async (op: Extract<CopyFile, { op: "get-open" }>, scopes: DeviceScopes): Promise<CopyFileResult> => {
     if (copies.has(op.copy)) {
         throw new Error(`copy ${op.copy} is already open here`);
     }
@@ -278,14 +289,15 @@ const getOpen = async (op: Extract<CopyFile, { op: "get-open" }>, scopes: Device
         throw tooBig(op.path, size);
     }
     const handle = await open(packed ?? target, "r");
-    copies.set(op.copy, { way: "get", path: target, handle, packed, hash: createHash("sha256"), size, served: 0, touched: now });
+    copies.set(op.copy, { way: "get", path: target, handle, packed, hash: createHash("sha256"), size, served: 0, touched: Date.now() });
+    closeIdle();
     const kind: CopyKind = packed === undefined ? "file" : "tar";
     const executable = kind === "file" && platform() !== "win32" && (info.mode & 0o111) !== 0;
     return { path: target, kind, size, name: basename(target), executable };
 };
 
 // The next piece, in order; the last one carries the hash of everything served. An empty file is one empty piece.
-const getChunk = async (op: Extract<CopyFile, { op: "get-chunk" }>, scopes: DeviceScopes, now: number): Promise<CopyFileResult> => {
+const getChunk = async (op: Extract<CopyFile, { op: "get-chunk" }>, scopes: DeviceScopes): Promise<CopyFileResult> => {
     const get = held(op.copy, "get");
     await stillAllowed(op.copy, get, scopes);
     if (op.offset !== get.served) {
@@ -301,25 +313,22 @@ const getChunk = async (op: Extract<CopyFile, { op: "get-chunk" }>, scopes: Devi
     }
     get.hash.update(bytes);
     get.served += want;
-    get.touched = now;
     const data = bytes.toString("base64");
     return get.served === get.size ? { data, sha256: get.hash.digest("hex") } : { data };
 };
 
 export const copyFile = async (op: CopyFile, scopes: DeviceScopes): Promise<CopyFileResult> => {
-    const now = Date.now();
-    await sweep(now);
     switch (op.op) {
         case "put-open":
-            return await putOpen(op, scopes, now);
+            return await putOpen(op, scopes);
         case "put-chunk":
-            return await putChunk(op, scopes, now);
+            return await putChunk(op, scopes);
         case "put-commit":
             return await putCommit(op, scopes);
         case "get-open":
-            return await getOpen(op, scopes, now);
+            return await getOpen(op, scopes);
         case "get-chunk":
-            return await getChunk(op, scopes, now);
+            return await getChunk(op, scopes);
         case "close":
             await drop(op.copy);
             return {};

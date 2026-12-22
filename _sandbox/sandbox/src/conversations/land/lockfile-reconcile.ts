@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { errorMessage } from "@intentic/base/errors";
 import { defaultGit, type GitRunner } from "@intentic/base/git";
+import { headSha } from "../../git/changes/changes.js";
 import { ownerStamp } from "../../seams/workload-stamp.js";
 
 // A manifest edit and its lockfile must leave the worktree in the same patch: reconciled here, before the land commits
@@ -45,8 +46,9 @@ const changedPaths = async (dir: string, from: string | undefined, git: GitRunne
         .split("\n")
         .filter(Boolean)
         .map((line) => line.slice(3).trim().split(" -> ").at(-1) ?? "");
+    // Most repos of a composition stand on the commit they are measured from: nothing was committed there to list.
     const committed =
-        from === undefined
+        from === undefined || from === (await headSha(dir, git))
             ? []
             : await git(dir, ["diff", "--name-only", from, "HEAD"])
                   .then((result) => result.stdout.split("\n").filter(Boolean))

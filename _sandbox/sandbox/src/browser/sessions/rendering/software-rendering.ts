@@ -22,7 +22,14 @@ export const isGpuSelectingEnv = (key: string): boolean => GPU_ENV_EXACT.has(key
 // falls back to a software WebGL context unless asked (Playwright passes the same switch for the windows it launches).
 // The agents' browsers only: the owner's sign-in window keeps a plain desktop start's flags (owner-browser.ts) and gets
 // the environment alone.
-export const SOFTWARE_GL_ARGS: readonly string[] = ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"];
+//
+// The page itself is composited on the CPU, not through that GL. Naming ANGLE's backend also puts Chromium's compositor
+// and rasterizer on SwiftShader, which draws and copies the whole window for every frame, however little of it moved.
+// Without it Chromium redraws what changed, and WebGL stays on SwiftShader. Measured 2026-12-22, Chromium 1248, CPU a
+// frame before and after: a 32px spinner 83 and 2.3 ms at 1905x2380 (1.2 cores for 15 fps, 0.14 for 60), 23 and 2.2 at
+// 1280x880; 120 turning cards 47 and 15; 36 blurred cards 477 and 54; a WebGL canvas filling the window 34 and 11. Pages
+// draw a 2D canvas pixel for pixel as in the owner's window on the same profile, which was not so before.
+export const SOFTWARE_GL_ARGS: readonly string[] = ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--disable-gpu-compositing"];
 
 // WebGPU on SwiftShader through Dawn: navigator.gpu.requestAdapter() answers a fallback adapter (vendor "google",
 // architecture "swiftshader") instead of null, so a game's WebGPU path can be exercised at all. Measured 2026-11-03 on

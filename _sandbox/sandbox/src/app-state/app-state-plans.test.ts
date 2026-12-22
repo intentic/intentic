@@ -17,13 +17,13 @@ describe("planning a snapshot", () => {
         const plan = planSnapshot(live, undefined);
         expect(plan.changed).toBe(true);
         expect(plan.steps.map((step) => `${step.action} ${step.entry.path}`)).toEqual([
-            "mkdir p",
-            "mkdir p/Default",
+            "note p",
+            "note p/Default",
             "copy p/Local State",
             "copy p/Default/History",
-            "symlink p/current",
+            "note p/current",
         ]);
-        expect(plan).toMatchObject({ copied: 2, linked: 0, copyBytes: 110 });
+        expect(plan).toMatchObject({ copied: 2, reused: 0, copyBytes: 110 });
     });
 
     test("one equal to the previous is not needed", () => {
@@ -31,16 +31,16 @@ describe("planning a snapshot", () => {
         expect(planSnapshot(live, previous).changed).toBe(false);
     });
 
-    test("unchanged files link to the previous copy and changed ones are copied", () => {
+    test("unchanged files reuse the previous copy and changed ones are copied", () => {
         const previous = live.map((entry, index) => stored(entry, entry.kind === "file" ? index + 1 : 0));
         const now = [dir("p"), dir("p/Default"), file("p/Local State"), file("p/Default/History", 120, 2000), link("p/current", "Default")];
         const plan = planSnapshot(now, previous);
         expect(plan.changed).toBe(true);
         expect(plan.steps.filter((step) => step.entry.kind === "file").map((step) => [step.entry.path, step.action, step.from?.ino])).toEqual([
-            ["p/Local State", "link", 3],
+            ["p/Local State", "reuse", 3],
             ["p/Default/History", "copy", undefined],
         ]);
-        expect(plan).toMatchObject({ copied: 1, linked: 1, copyBytes: 120 });
+        expect(plan).toMatchObject({ copied: 1, reused: 1, copyBytes: 120 });
     });
 
     test("a file deleted since the previous one is a change", () => {

@@ -1,4 +1,4 @@
-import { isList, isRecord, type Json, type JsonObject } from "./walk.js";
+import { asBuffer, type ByteRange, eachItem, eachMember, isListAt, isRecordAt, pieces, rootOf, valueEnd } from "./json-bytes.js";
 
 // The tool definitions of an Anthropic Messages request, less the one line in each that only a validator reads. Every
 // MCP tool built from a zod schema declares its JSON-Schema dialect at the root of its `input_schema`
@@ -6,38 +6,39 @@ import { isList, isRecord, type Json, type JsonObject } from "./walk.js";
 // loaded tool's again. The model reads parameters, not dialects, so it goes.
 //
 // Only the root's: a `$schema` deeper in is either a nested schema's own (rare) or a parameter that happens to carry the
-// name, and the second one must stay. A pure function of the body, so two requests of one conversation still send the
-// same bytes and the provider's cache holds; every untouched value is the original object, so nothing else moves.
+// name, and the second one must stay. The line is cut out of the request's own bytes (json-bytes.ts), so everything else
+// goes as it came and two requests of one conversation still send the same bytes: the provider's cache holds.
 
 const DIALECT = "$schema";
+const NAMED = `"${DIALECT}"`;
 
-const withoutDialect = (schema: JsonObject): JsonObject => {
-    if (!(DIALECT in schema)) {
-        return schema;
+// Where each tool's root dialect line sits in the request, in order; none for a body that is not a request.
+const dialectLines = (bytes: Buffer): ByteRange[] => {
+    const cuts: ByteRange[] = [];
+    const root = rootOf(bytes);
+    if (!isRecordAt(bytes, root)) {
+        return cuts;
     }
-    const { [DIALECT]: _dialect, ...rest } = schema;
-    return rest;
+    const schema = (at: number): number =>
+        isRecordAt(bytes, at) ? eachMember(bytes, at, (_name, value) => valueEnd(bytes, value), { name: DIALECT, cuts }) : valueEnd(bytes, at);
+    const tool = (at: number): number =>
+        isRecordAt(bytes, at) ? eachMember(bytes, at, (name, value) => (name === "input_schema" ? schema(value) : valueEnd(bytes, value))) : valueEnd(bytes, at);
+    eachMember(bytes, root, (name, value) => (name === "tools" && isListAt(bytes, value) ? eachItem(bytes, value, tool) : valueEnd(bytes, value)));
+    return cuts;
 };
 
-const compactTool = (tool: Json): Json => {
-    if (!isRecord(tool)) {
-        return tool;
-    }
-    const schema = tool["input_schema"];
-    if (!isRecord(schema)) {
-        return tool;
-    }
-    const compacted = withoutDialect(schema);
-    // Spread keeps the key where it was, so the tool's own bytes move only by what was removed.
-    return compacted === schema ? tool : { ...tool, input_schema: compacted };
-};
-
-// The body with each tool's root dialect line removed; the body itself when no tool carried one.
-export const compactAnthropicTools = (body: Json): Json => {
-    if (!isRecord(body) || !isList(body["tools"])) {
+/** The request with each tool's root dialect line cut out; the very bytes given when no tool carries one, or when they
+ *  are not a request's JSON, which is the provider's to refuse. */
+export const compactAnthropicTools = (body: Uint8Array<ArrayBuffer>): Uint8Array<ArrayBuffer> => {
+    const bytes = asBuffer(body);
+    if (!bytes.includes(NAMED)) {
         return body;
     }
-    const tools = body["tools"];
-    const compacted = tools.map(compactTool);
-    return compacted.every((tool, index) => tool === tools[index]) ? body : { ...body, tools: compacted };
+    try {
+        const cuts = dialectLines(bytes);
+        return cuts.length === 0 ? body : Buffer.concat(pieces(bytes, { from: 0, to: bytes.length }, cuts));
+    } catch {
+        // allow(silent-catch): bytes that are not JSON are not this module's to judge, and go exactly as they came.
+        return body;
+    }
 };

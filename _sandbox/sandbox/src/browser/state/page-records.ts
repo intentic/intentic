@@ -42,3 +42,18 @@ export const recordOfPage = async <P extends WeakKey, E extends { readonly page:
         }
     }
 };
+
+// How many closed tabs a window keeps the records of, for its strip once it has finished: each holds its Playwright page,
+// about 15 KB, and the person's own window stays open for months.
+const CLOSED_KEPT = 50;
+
+/** Lets go of a window's oldest closed tabs past CLOSED_KEPT; the one its label is read off stays. */
+export const forgetOldClosed = (record: {
+    readonly pages: Map<string, { readonly id: string; readonly closed: boolean }>;
+    readonly lastPageId: string | undefined;
+}): void => {
+    const closed = [...record.pages.values()].filter((entry) => entry.closed && entry.id !== record.lastPageId);
+    for (const entry of closed.slice(0, Math.max(0, closed.length - CLOSED_KEPT))) {
+        record.pages.delete(entry.id);
+    }
+};

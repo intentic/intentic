@@ -5,7 +5,7 @@ import { defaultGit, type GitRunner } from "@intentic/base/git";
 import type { OutsideCheckout } from "@intentic/sandbox-contract/schemas/git/git";
 import { headSha } from "../../git/changes/changes.js";
 import { currentRepos } from "../../workspace/watch/repo-watch.js";
-import { isMirrorResidue } from "./checkout-aside.js";
+import { isMirrorResidue } from "./lifecycle/checkout-aside.js";
 import type { AgentWorktrees } from "./worktrees.js";
 
 // WORK WRITTEN WHERE NO CHECKOUT OF THIS CONVERSATION STANDS. Every workspace repo the conversation does not carry is a

@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, statSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { STATE_DIR, WORKSPACE_ROOT } from "@intentic/constants";
@@ -18,7 +18,15 @@ import {
     writeBrowserConfig,
 } from "./browser-tools.js";
 import { SOFTWARE_GL_ARGS, SOFTWARE_WEBGPU_ARGS } from "../sessions/rendering/software-rendering.js";
-import { chromiumWindowArgs, type Display, DISPLAY_HEIGHT, DISPLAY_WIDTH, releaseDisplay } from "../cast/display.js";
+import {
+    CAST_SCREEN_HEIGHT,
+    CAST_SCREEN_WIDTH,
+    chromiumWindowArgs,
+    type Display,
+    DISPLAY_HEIGHT,
+    DISPLAY_WIDTH,
+    releaseDisplay,
+} from "../cast/display.js";
 import { browserOutputDir } from "../cast/browser-artifacts.js";
 import { browserFingerprint } from "../sessions/fingerprint.js";
 import { acquireProfileLock, markConnected, releaseProfileLock } from "../sessions/session-store.js";
@@ -102,6 +110,17 @@ test("a headed config sizes the WINDOW and turns viewport emulation off", async 
     expect(config.browser.contextOptions.viewport).toBeNull();
 });
 
+// Left to itself Chromium opens a window at half of a cast screen, which is as large as any viewer may ask for.
+test("an agent's window on a cast screen opens at the default size, once", async () => {
+    const path = await writeBrowserConfig(`cast-${process.hrtime.bigint()}`, 41_243, await anyDevice(), {
+        name: ":131",
+        width: CAST_SCREEN_WIDTH,
+        height: CAST_SCREEN_HEIGHT,
+    });
+    const config = JSON.parse(readFileSync(path, "utf8")) as { browser: { launchOptions: { args: string[] } } };
+    expect(config.browser.launchOptions.args.filter((arg) => arg.startsWith("--window-size"))).toEqual(["--window-size=1280,880"]);
+});
+
 // Headless has no window to size: --window-size would be meaningless, and viewport: null just leaves Chromium's
 // default.
 test("a headless config sizes no window and leaves the viewport alone", async () => {
@@ -143,6 +162,8 @@ test("every config renders in software and waits long enough for a software-rend
     };
     expect(config.browser.launchOptions.args).toEqual(expect.arrayContaining([...SOFTWARE_GL_ARGS]));
     expect(config.browser.launchOptions.args).toContain("--use-angle=swiftshader");
+    // WebGL alone is SwiftShader's: composited there too, each frame of any page would cost the whole window.
+    expect(config.browser.launchOptions.args).toContain("--disable-gpu-compositing");
     expect(config.timeouts).toEqual({ settle: 350, action: ACTION_TIMEOUT_MS, navigation: NAVIGATION_TIMEOUT_MS });
     expect(ACTION_TIMEOUT_MS).toBeGreaterThanOrEqual(30_000);
 });
@@ -159,20 +180,19 @@ test("a recycled port writes its own config instead of colliding with the old on
     expect(statSync(second).mode & 0o777).toBe(0o600);
 });
 
-// Stale config directories from dead daemons are swept; the live one being written now is left alone.
-test("config directories left by dead daemons are swept, and the live one is kept", async () => {
+// What dead daemons left is browser-scratch's own test; here only that a turn clears this daemon's expired configs.
+test("a turn clears the configs whose browsers are long gone, and writes none of its own", async () => {
     if (!(await chromiumInstalled())) {
         return;
     }
-    const dead = mkdtempSync(join(tmpdir(), "intentic-browser-mcp-"));
+    const device = await anyDevice();
+    const [expired, inUse] = [await writeBrowserConfig("expired", 41_238, device), await writeBrowserConfig("in-use", 41_239, device)];
     const stale = new Date(Date.now() - 7 * 3_600_000);
-    writeFileSync(join(dead, "web-40000-abcdef01.json"), "{}");
-    utimesSync(join(dead, "web-40000-abcdef01.json"), stale, stale);
-    utimesSync(dead, stale, stale);
+    utimesSync(expired, stale, stale);
 
     const { servers } = await browserServersOf([], tempRoot(), BRIDGE());
 
-    expect(existsSync(dead)).toBe(false);
+    expect([expired, inUse].map(existsSync)).toEqual([false, true]);
     // A turn writes no file at all now: its router lives in the daemon, and the browser config is written when a call
     // arrives, by prepareBrowserOwner.
     expect(serverNamed(servers, "browser")).toMatchObject({ name: "browser", url: "http://127.0.0.1:1/mcp/browser" });
@@ -284,6 +304,16 @@ test("every browser server runs with the vision capability", () => {
         expect(args.slice(args.indexOf("--caps"), args.indexOf("--caps") + 2)).toEqual(["--caps", BROWSER_CAPS.join(",")]);
     }
     expect(BROWSER_CAPS).toContain("vision");
+});
+
+// Node reads its own options before the script and hands @playwright/mcp what follows it.
+test("every browser server's Node collects before it holds much more than it keeps", () => {
+    for (const spec of [
+        browserServerSpec("cli.js", "/ms/chrome", "/profile", "/stealth.js", DISPLAY, "/tmp/cfg.json", "/out"),
+        isolatedBrowserSpec("cli.js", "/ms/chrome", "/out", DISPLAY, "/tmp/cfg.json"),
+    ] as { args: string[] }[]) {
+        expect(spec.args.slice(0, 2)).toEqual(["--heap-growing-percent=50", "cli.js"]);
+    }
 });
 
 // A `--gpus` sandbox's environment points loaders at the host's GPU; no browser here may inherit it.

@@ -167,11 +167,31 @@ export const reconcileHostedCleanup = async (prisma: PrismaClient, config: Confi
     );
 };
 
+// One pass at a time in this process. With Fly slow a pass outlasts its minute, and the ticks behind it each went
+// through the queue as well: a database connection per app (hosted-app-lock.ts) and a second teardown beside the first.
+let cleaning = false;
+let askedAgain = false;
+
+// A pass now, or one more once the running one ends, since what was just queued is not in the list it read.
 export const kickHostedCleanup = (prisma: PrismaClient, config: Config, logger: Logger): void => {
     if (config.hosted.flyApiToken === ``) {
         return;
     }
-    void reconcileHostedCleanup(prisma, config, logger).catch((error: unknown) => logger.error({ err: error }, `hosted cleanup sweep failed`));
+    askedAgain = true;
+    if (cleaning) {
+        return;
+    }
+    const drain = async (): Promise<void> => {
+        cleaning = true;
+        while (askedAgain) {
+            askedAgain = false;
+            await reconcileHostedCleanup(prisma, config, logger).catch((error: unknown) =>
+                logger.error({ err: error }, `hosted cleanup sweep failed`),
+            );
+        }
+        cleaning = false;
+    };
+    void drain();
 };
 
 export const startHostedCleanup = (prisma: PrismaClient, config: Config, logger: Logger): void => {

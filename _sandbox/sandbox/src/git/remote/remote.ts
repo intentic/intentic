@@ -1,10 +1,11 @@
 import type { GitRemoteState } from "@intentic/sandbox-contract/schemas/git/git";
 import { exitCodeOf, stderrOf } from "@intentic/base/errors";
-import { defaultGit, type GitRunner } from "@intentic/base/git";
+import { defaultGit, type GitRunner, politeGit } from "@intentic/base/git";
 import { readOnFeed } from "../feed/checkout-feed.js";
 import { upstreamOf } from "../ops/branches.js";
 import type { ActionResult } from "../changes/changes-commits.js";
 import { gitFailureReason, identity } from "../git.js";
+import { headBranchFromFiles } from "../../store/git/head-files.js";
 
 type Author = { readonly name: string; readonly email: string };
 
@@ -31,15 +32,20 @@ const configuredRemote = async (dir: string, git: GitRunner): Promise<string | u
 };
 
 // The checked-out branch, or undefined when detached. An unborn branch is named (`branch --show-current` prints it).
-// allow(silent-catch): a repo git cannot read has no branch to name either, and every caller answers that case already.
-const currentBranch = async (dir: string, git: GitRunner): Promise<string | undefined> =>
-    (await git(dir, ["branch", "--show-current"]).catch(() => undefined))?.stdout.trim() || undefined;
+// The daemon's own runners read it off HEAD (head-files.ts): following the remote and the backup status asked it of every
+// repository on every pass, 16,500 processes a day (2026-12-22). A runner of the caller's own is answered by git.
+const currentBranch = async (dir: string, git: GitRunner): Promise<string | undefined> => {
+    // allow(silent-catch): a HEAD this cannot read is git's to read.
+    const read = git === defaultGit || git === politeGit ? await headBranchFromFiles(dir).catch(() => undefined) : undefined;
+    // allow(silent-catch): a repo git cannot read has no branch to name either, and every caller answers that case already.
+    return read === undefined ? (await git(dir, ["branch", "--show-current"]).catch(() => undefined))?.stdout.trim() || undefined : read.branch;
+};
 
 // Every field is optional-or-zero and never thrown; no remote, no upstream, and detached HEAD are normal. `remote`
 // falls back to `origin` only when the branch has no upstream of its own, and only then does this spawn `git remote`.
-// Both reads are kept per change netd counts in the checkout (git/feed), as the scan's own `status --branch` is: a
-// fetch, push or commit moves a ref, which moves the count, and the age bound covers a hand-edited upstream. The
-// changes scan asks this of every repo on every poll (2026-11-05: one `for-each-ref` per repo per scan, ~21k in 13 h).
+// The changes scan asks this of every repo on every poll, so neither read costs a process while nothing moved: where the
+// branch stands is kept while its files are (upstreamOf), the remote's name per change netd counts in the checkout
+// (git/feed), whose age bound covers a hand-edited config.
 export const remoteState = async (
     dir: string,
     known: { readonly branch?: string | undefined } = {},
@@ -59,7 +65,8 @@ export const remoteState = async (
     if (branch === undefined || branch === "") {
         return branchless();
     }
-    const tracking = await readOnFeed(`upstream\u0000${branch}`, dir, git, () => upstreamOf(dir, branch, git)).catch(() => undefined);
+    // allow(silent-catch): a repository git cannot read reads as one with no upstream.
+    const tracking = await upstreamOf(dir, branch, git).catch(() => undefined);
     // Unborn (a clone of an empty repository) reads as branchless: read as "remote, no upstream" it would offer a
     // Publish whose push git refuses (`src refspec … does not match any`).
     if (tracking?.unborn === true) {

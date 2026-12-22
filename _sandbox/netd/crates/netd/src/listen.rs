@@ -77,6 +77,9 @@ impl Listeners {
             match TcpListener::bind((endpoint.host.as_str(), endpoint.port)).await {
                 Ok(listener) => {
                     tracing::info!(listener = ?port, host = %endpoint.host, port = endpoint.port, "listening");
+                    if let Err(error) = relay::end_when_gone(&listener) {
+                        tracing::warn!(%error, listener = ?port, "a connection whose client vanished will not be noticed");
+                    }
                     let accepting = tokio::spawn(self.accept(port, listener));
                     self.bound.insert(port, (endpoint.clone(), accepting));
                 }

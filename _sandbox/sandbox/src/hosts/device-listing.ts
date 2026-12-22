@@ -1,6 +1,8 @@
+import { isDeepStrictEqual } from "node:util";
 import { within } from "@intentic/base/async";
 import { errorMessage } from "@intentic/base/errors";
 import {
+    agentStalled,
     type DeviceGap,
     type DeviceReport,
     type DeviceSandbox,
@@ -129,17 +131,39 @@ const containersOf = (result: PullResult): string | undefined =>
         .toSorted()
         .join(",");
 
+// Everything a reading says except its clocks and, unless `figures`, what each sandbox was measured using: those move on
+// every reading of a machine where nothing happened. Whether the sync loop had stalled by the reading is kept, the one
+// thing the clocks say.
+const wordsOf = (result: PullResult, figures: boolean) => {
+    const said = "report" in result ? { ...result, report: { ...result.report, capturedAt: 0, agent: { ...result.report.agent, lastTickAt: 0 } } } : result;
+    return {
+        ...said,
+        silentFor: 0,
+        stalled: "report" in result && agentStalled(result.report.agent, result.report.capturedAt),
+        sandboxes: figures ? result.sandboxes : result.sandboxes?.map((box) => ({ ...box, usage: undefined })),
+    };
+};
+
 // A landing worth waking watchers for: the machine's first reading, a change in whether it answers at all or in the
-// containers it holds, or a fresh reading replacing one already old enough to read as quiet. Containers count because
+// containers it holds, the first reading since the machine changed (`before.at` zero, stalePull), or anything else said
+// differently by a reading that replaces one old enough to read as quiet. Containers count because
 // a reader that does not poll (the switcher's remove dialog, a row's placement) decides "is there a button for this" on
 // them, and a sandbox created or removed out there would otherwise stay unknown to it until the page reloads. A
 // routine refresh of a healthy device announces nothing, so an open Devices tab is not refetched every TTL for news it
-// already has.
-export const worthAnnouncing = (before: { at: number; result: PullResult | undefined }, after: PullResult, at: number): boolean =>
+// already has. (2026-12-22) Nor does one that is only old: whoever looked every minute or more (the Deployments badge)
+// had every computer's landing announced each time, and every window read the whole list again for the same words. Where
+// a reader was served the old copy because the machine was slow (`handedOld`), moved figures are news too: it shows the
+// old ones. The silence a view does show is counted and announced on its own (`heard`).
+export const worthAnnouncing = (
+    before: { at: number; result: PullResult | undefined; handedOld?: boolean | undefined },
+    after: PullResult,
+    at: number,
+): boolean =>
     before.result === undefined ||
+    before.at === 0 ||
     gapOf(before.result) !== gapOf(after) ||
     containersOf(before.result) !== containersOf(after) ||
-    at - before.at > REPORT_QUIET_AFTER_MS;
+    (at - before.at > REPORT_QUIET_AFTER_MS && !isDeepStrictEqual(wordsOf(before.result, before.handedOld === true), wordsOf(after, before.handedOld === true)));
 
 // SILENCE, as distinct from an old reading. A held reading is renewed only when a reader asks and it is past the TTL, so a
 // healthy machine's report routinely reaches REPORT_QUIET_AFTER_MS before anyone asks again, and the web called that

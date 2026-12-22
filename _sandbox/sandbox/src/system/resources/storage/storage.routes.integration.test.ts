@@ -1,5 +1,5 @@
 import { checkoutSpace } from "./checkout-space.js";
-import { defaultGit } from "@intentic/base/git";
+import { defaultGit, observeGitCommands } from "@intentic/base/git";
 import { lstat, mkdir, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { unstubbed } from "@intentic/testing";
@@ -66,6 +66,32 @@ test("before any scan the report holds none, and nothing is running", async () =
     });
     const disk = report.historyDisk!;
     expect({ floorBytes: disk.floorBytes, allowed: !disk.low }).toEqual(checkoutSpace(disk, 0));
+});
+
+test("what a checkout costs is asked of git once a commit, and a repository with none has no cost", async () => {
+    const { roots } = await storageTree();
+    const work = roots.workspace;
+    await defaultGit(work, ["init", "-q"]);
+    const costs = async () => (await call(routesOver(roots).storage, undefined, { context })).repositoryCheckouts;
+    expect(await costs()).toEqual([]);
+    const commit = async (body: string): Promise<string> => {
+        await writeFile(join(work, "a.txt"), body);
+        await defaultGit(work, ["add", "a.txt"]);
+        await defaultGit(work, ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", body]);
+        return (await defaultGit(work, ["rev-parse", "HEAD"])).stdout.trim();
+    };
+    const first = await commit("one");
+    expect(await costs()).toEqual([{ repo: "root", head: first, bytes: 3 }]);
+    const asked: string[] = [];
+    observeGitCommands(({ args }) => void asked.push(args.join(" ")));
+    try {
+        expect(await costs()).toEqual([{ repo: "root", head: first, bytes: 3 }]);
+        expect(asked).toEqual([]);
+    } finally {
+        observeGitCommands(() => undefined);
+    }
+    const second = await commit("three");
+    expect(await costs()).toEqual([{ repo: "root", head: second, bytes: 5 }]);
 });
 
 test("a scan sizes every category, names its biggest parts, and says what a clean would free now", async () => {

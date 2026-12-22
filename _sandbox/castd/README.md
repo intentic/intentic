@@ -357,12 +357,14 @@ CPU:
 | 2560×1600 | scroll, GPU-rendered | 0.39 cores | 0.14 cores |
 | 2560×1600 | animation, GPU-rendered | 0.34 cores | not run |
 
-Chromium's own rendering is the larger cost for the agents' browsers. On SwiftShader (their `--use-angle=swiftshader`)
-it took about 2.1 cores to hold 60 fps at 1280×880 and fell to 23–25 fps at 2560×1600 (2.4 cores); a page of 60
-blurred, shadowed cards ran at 2 fps on 8.7–10 cores, and a full-screen WebGL shader at 42 fps (1280×880) and 12 fps
-(2560×1600). With `--use-gl=angle --use-angle=gl --enable-gpu-rasterization` on Mesa's d3d12 driver
-(`LD_LIBRARY_PATH=/usr/lib/wsl/lib GALLIUM_DRIVER=d3d12`), scroll and animation held 60 fps on 0.21 cores (0.31 at
-2560×1600), WebGL held 60 fps at both sizes on 0.23–0.34 cores, and the card page reached 24–25 fps on 1.0–1.2 cores.
+Chromium's own rendering was the larger cost for the agents' browsers. Composited on SwiftShader (their
+`--use-angle=swiftshader` alone, until 2026-12-22, when `--disable-gpu-compositing` left only WebGL there:
+`browser/sessions/rendering/software-rendering.ts` has what that saves) it took about 2.1 cores to hold 60 fps at
+1280×880 and fell to 23–25 fps at 2560×1600 (2.4 cores); a page of 60 blurred, shadowed cards ran at 2 fps on 8.7–10
+cores, and a full-screen WebGL shader at 42 fps (1280×880) and 12 fps (2560×1600). With `--use-gl=angle --use-angle=gl
+--enable-gpu-rasterization` on Mesa's d3d12 driver (`LD_LIBRARY_PATH=/usr/lib/wsl/lib GALLIUM_DRIVER=d3d12`), scroll
+and animation held 60 fps on 0.21 cores (0.31 at 2560×1600), WebGL held 60 fps at both sizes on 0.23–0.34 cores, and
+the card page reached 24–25 fps on 1.0–1.2 cores.
 The Intel iGPU (`MESA_D3D12_DEFAULT_ADAPTER_NAME=Intel`) did as well, except that its WebGL frames never reached the X
 screen (the page counted 60 fps, castd saw no damage). Debian's Mesa has no Dozen Vulkan driver, so Vulkan on WSL2 was
 not measured. software-rendering.ts keeps the agents' browsers off the GPU on purpose.

@@ -879,7 +879,7 @@ fn install_cli() -> Result<(), String> {
     if !zip_path.exists() {
         return Err("docker CLI zip missing from the engine cache.".to_string());
     }
-    let extract = cache.join("docker-cli-extract");
+    let extract = cache.join(pins::CLI_EXTRACT);
     let _ = std::fs::remove_dir_all(&extract);
     paths::ensure_dir(&extract)?;
     let zip_ps = zip_path.to_string_lossy().replace('\'', "''");
@@ -901,8 +901,9 @@ fn install_cli() -> Result<(), String> {
         return Err(stderr);
     }
     let src = extract.join("docker").join("docker.exe");
-    std::fs::copy(&src, bin.join("docker.exe"))
-        .map_err(|error| format!("could not install docker.exe: {error}"))?;
+    let copied = std::fs::copy(&src, bin.join("docker.exe"));
+    let _ = std::fs::remove_dir_all(&extract);
+    copied.map_err(|error| format!("could not install docker.exe: {error}"))?;
     Ok(())
 }
 

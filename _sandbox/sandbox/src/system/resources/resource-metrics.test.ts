@@ -1,7 +1,7 @@
 import { WORKSPACE_ROOT } from "@intentic/constants";
 import { attributionOf, ownerSums, topProcesses, unstampedNews } from "./process-summaries.js";
 import { parseProcStatus } from "./proc-stat.js";
-import { longHeldPools, type ProcessRow, type ResourceSnapshot } from "./resource-metrics.js";
+import { countsSince, longHeldPools, type ProcessRow, type ResourceSnapshot } from "./resource-metrics.js";
 
 describe("resource metric process attribution", () => {
     test("parses the memory fields from proc status", () => {
@@ -114,6 +114,12 @@ Threads:\t7
         // The next minute's sighting of the same programs is not news; a new one is.
         expect(unstampedNews([...rows, { name: "rg", rssBytes: 10, swapBytes: 0 }], said)).toEqual([{ program: "rg", processes: 1, heldBytes: 10 }]);
     });
+});
+
+test("a sample names the git callers of its own window, not every one since boot", () => {
+    const before = { "bg fetch": 40, "http GET /agents": 7, unlabelled: 1 };
+    expect(countsSince({ ...before, "http GET /agents": 9, "bg sweep": 2 }, before)).toEqual({ "http GET /agents": 2, "bg sweep": 2 });
+    expect(countsSince(before, {})).toEqual(before);
 });
 
 describe("queue slot alarm", () => {

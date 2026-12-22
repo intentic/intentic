@@ -23,6 +23,12 @@ const LOOK_MS = 2_000;
 // until INPUT_WAIT_MS of stillness anyway.
 const SETTLE_MS = 3_000;
 
+// A run past LONG_RUN_MS is a job nobody is held by, so it is looked at every LONG_LOOK_MS: a look reads every process on
+// the machine, 25 ms of CPU among 380 of them (2026-12-22), and one dev server or watch had it taken every two seconds
+// for as long as it ran. One found waiting is looked at every time again, so an answer clears its marker at once.
+const LONG_RUN_MS = 60_000;
+const LONG_LOOK_MS = 10_000;
+
 type Listener = (wait: InputWait | undefined) => void;
 
 interface Followed {
@@ -32,9 +38,19 @@ interface Followed {
     // clock that finds it runs on behalf of nobody (arm).
     owner: string | undefined;
     leader: number | undefined;
+    lookedAt: number | undefined;
     stillness: RunStillness | undefined;
     wait: InputWait | undefined;
 }
+
+/** Whether a followed run is to be looked at now. */
+export const lookDue = ({ since, lookedAt, wait }: Pick<Followed, "since" | "lookedAt" | "wait">, now: number): boolean => {
+    if (now - since < SETTLE_MS) {
+        return false;
+    }
+    // Half a tick of slack, or a clock a millisecond early would put a long run's look off by a whole one.
+    return wait !== undefined || lookedAt === undefined || now - since < LONG_RUN_MS || now - lookedAt >= LONG_LOOK_MS - LOOK_MS / 2;
+};
 
 const followed = new Map<string, Followed>();
 let clock: NodeJS.Timeout | undefined;
@@ -104,7 +120,7 @@ const arm = (): void => {
 export const followRun = (dir: string, listener?: Listener, options: { readonly now?: number; readonly owner?: string | undefined } = {}): (() => void) => {
     let entry = followed.get(dir);
     if (entry === undefined) {
-        entry = { since: options.now ?? Date.now(), listeners: new Set(), owner: undefined, leader: undefined, stillness: undefined, wait: undefined };
+        entry = { since: options.now ?? Date.now(), listeners: new Set(), owner: undefined, leader: undefined, lookedAt: undefined, stillness: undefined, wait: undefined };
         followed.set(dir, entry);
     }
     entry.owner ??= options.owner;
@@ -135,7 +151,7 @@ export const lookAtRuns = async (procRoot = "/proc", now: number = Date.now()): 
     }
     looking = true;
     try {
-        const due = [...followed].filter(([, entry]) => now - entry.since >= SETTLE_MS);
+        const due = [...followed].filter(([, entry]) => lookDue(entry, now));
         // A run that has finished or whose dir was swept waits on nobody; its followers let go in their own time.
         const live = due.filter(([dir, entry]) => {
             const over = existsSync(join(dir, "status")) || !existsSync(dir);
@@ -166,6 +182,7 @@ export const lookAtRuns = async (procRoot = "/proc", now: number = Date.now()): 
             if (entry === undefined) {
                 continue;
             }
+            entry.lookedAt = now;
             const sample = samples.get(dir);
             if (sample === undefined) {
                 // Its runner is gone: the status is on its way, and nothing is reading a terminal.

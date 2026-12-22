@@ -2,14 +2,15 @@ import { sharedTitleOf } from "../seal/seal-family.js";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { mapPool } from "@intentic/base/async";
 import { pathExists } from "@intentic/base/fs";
 import type { AgentSpan, LandConflict, LandMode, LandResult } from "@intentic/sandbox-contract/schemas/agents";
 import { defaultGit, type GitRunner } from "@intentic/base/git";
 import { headSha } from "../../git/changes/changes.js";
 import { pruneEmptiedDirs } from "../../git/changes/changes-index.js";
 import { classifyDelta, type DeltaReport, refusalInto } from "./patch/classify-delta.js";
-import { commitWorktreeRemainder } from "../../git/remote/root-repo.js";
-import { agentRepoChanges, agentRepoModules, anchorOf } from "./agent-changes.js";
+import { captureWorktreeRemainder } from "../../git/remote/root-repo.js";
+import { agentRepoChanges, agentRepoModules, agentRepoWholeAnchor, anchorOf } from "./agent-changes.js";
 import { type DiffStat, diffStatOf, sumDiffStats } from "./change-modules.js";
 import { branchSha, mainBranchOf } from "../../git/agent-refs.js";
 import { withConversationTrailer } from "../../git-identity.js";
@@ -81,7 +82,7 @@ const applyChanges = async (
     if (changes.length === 0) {
         return undefined;
     }
-    const patchPath = join(patchDir, `${repo.replaceAll("/", "_")}.remainder.patch`);
+    const patchPath = join(patchDir, `${encodeURIComponent(repo)}.remainder.patch`);
     if ((await writeChangesPatch(main, patchPath, from, tip, changes, git)) === 0) {
         return undefined;
     }
@@ -150,7 +151,7 @@ const applyRepoWrite = async (write: RepoLandWrite, patchDir: string, git: GitRu
         case "subset":
             return applyChanges(write.main, write.from, write.tip, write.changes, patchDir, write.repo, git);
         case "merge":
-            await writeThreeWay(write.main, write.merge, join(patchDir, `${write.repo.replaceAll("/", "_")}.merge.patch`), git);
+            await writeThreeWay(write.main, write.merge, join(patchDir, `${encodeURIComponent(write.repo)}.merge.patch`), git);
             return undefined;
     }
 };
@@ -159,7 +160,7 @@ const applyRepoWrite = async (write: RepoLandWrite, patchDir: string, git: GitRu
 // patch is there exactly when it un-applies, and a merge exactly when the tree reads as its result.
 const unwrittenPaths = async (write: RepoLandWrite, applied: string | undefined, patchDir: string, git: GitRunner): Promise<string[]> => {
     if (write.kind === "merge") {
-        return unwrittenThreeWay(write.main, write.merge, patchDir, write.repo.replaceAll("/", "_"), git);
+        return unwrittenThreeWay(write.main, write.merge, patchDir, encodeURIComponent(write.repo), git);
     }
     const changes = write.kind === "subset" ? write.changes : await deltaChanges(write.main, write.from, write.tip, git);
     const gone = (
@@ -252,23 +253,44 @@ const reconcileLockfiles = async ({ worktrees, entry, git }: LandRun): Promise<L
     return failures;
 };
 
+interface FoundTip {
+    readonly tip: string;
+    readonly refDir: string;
+    // The checkout held nothing past `tip` when it was captured, so the tip alone is the conversation's work here.
+    readonly clean: boolean;
+}
+
 // The branch tip to land, and where ref-only reads run: the worktree while attached, the main repo after. A retired
 // checkout still holds the branch's work via the shared store: not 'nothing to land'. Undefined: no branch at all.
-const tipOf = async ({ worktrees, entry, git }: LandRun, repo: string, main: string): Promise<{ tip: string; refDir: string } | undefined> => {
+const tipOf = async ({ worktrees, entry, git }: LandRun, repo: string, main: string): Promise<FoundTip | undefined> => {
     const attached = await worktrees.attached(entry.id, repo);
     const worktree = worktrees.worktreeDir(entry.id, repo);
     if (!attached) {
         const tip = await branchSha(main, entry.placement.branch, git);
-        return tip === undefined ? undefined : { tip, refDir: main };
+        return tip === undefined ? undefined : { tip, refDir: main, clean: true };
     }
     // Stages staged/unstaged/untracked alike; a no-op when the only change is a nested repo's gitlink.
-    await commitWorktreeRemainder(repo, worktree, withConversationTrailer(`Agent: ${sharedTitleOf(entry) ?? entry.id}`, entry.id), worktrees.mainDir("root"), git);
-    return { tip: (await git(worktree, ["rev-parse", "HEAD"])).stdout.trim(), refDir: worktree };
+    const captured = await captureWorktreeRemainder(
+        repo,
+        worktree,
+        withConversationTrailer(`Agent: ${sharedTitleOf(entry) ?? entry.id}`, entry.id),
+        worktrees.mainDir("root"),
+        git,
+    );
+    const tip = await headSha(worktree, git);
+    if (tip === undefined) {
+        throw new Error(`${worktree} stands on no commit to land`);
+    }
+    return { tip, refDir: worktree, clean: captured === "clean" };
 };
 
 // Totalled by the review's own reader, so the card's count can't disagree with the review; its packages are bucketed
-// by the review's own rule, off the tree the review reads them from.
-const cumulativeDiff = async ({ worktrees, entry, git }: LandRun, composed: RepoRecord): Promise<DiffStat> => {
+// by the review's own rule, off the tree the review reads them from. A repo the conversation wrote nothing in, most of
+// every composition, stands on the commit the review measures from and holds nothing past it: no diff is asked of it.
+const cumulativeDiff = async ({ worktrees, entry, git }: LandRun, composed: RepoRecord, { tip, clean }: FoundTip): Promise<DiffStat> => {
+    if (clean && (await agentRepoWholeAnchor(worktrees, entry, composed, git)) === tip) {
+        return diffStatOf([], [], composed.repo);
+    }
     const changes = await agentRepoChanges(worktrees, entry, composed, "cumulative", git);
     return diffStatOf(changes, changes.length === 0 ? [] : await agentRepoModules(worktrees, entry, composed.repo), composed.repo);
 };
@@ -329,7 +351,7 @@ const judgeRepo = async (
     }
     // A merge through the tree as it stands, uncommitted edits and renames included (patch/three-way.ts). What it cannot hand a
     // person as markers holds the repo off whole, named where the merge put it.
-    const merged = await planThreeWay(main, from, tip, patchDir, repo.replaceAll("/", "_"), git);
+    const merged = await planThreeWay(main, from, tip, patchDir, encodeURIComponent(repo), git);
     if (merged.kind === "held") {
         const reasons = new Map(report.blocked.map((conflict) => [conflict.path, conflict.reason]));
         const blocked = merged.paths.map((path) => ({ path, reason: reasons.get(path) ?? ("diverged" as const) }));
@@ -359,10 +381,35 @@ const planRepo = async (run: LandRun, composed: RepoRecord): Promise<RepoPlannin
     // The card's count reads only the conversation's side, which tipOf has just committed, so it runs beside the main
     // line's reads and the gate rather than ahead of them with every repo lock held.
     const [diff, planned] = await Promise.all([
-        run.time("plan", "diff", () => cumulativeDiff(run, composed), repo),
+        run.time("plan", "diff", () => cumulativeDiff(run, composed, found), repo),
         planAgainstMain(run, composed, main, mainLine, found),
     ]);
     return { ...planned, diff };
+};
+
+// Repos planned at once: each is read-only in a repository of its own, and every repo's lock is held until the last is
+// planned, so the lands and catch-ups queued behind them wait on the sum of a one-by-one pass.
+const PLANNED_AT_ONCE = 4;
+
+// Phase one over the composition, in its order. A repo that cannot be planned fails the land as before, once the repos
+// being planned beside it are done with their checkouts.
+const planRepos = async (run: LandRun): Promise<RepoPlanning[]> => {
+    const planned = new Map<string, RepoPlanning>();
+    const failures: unknown[] = [];
+    await mapPool(run.entry.placement.repos, PLANNED_AT_ONCE, async (composed) => {
+        if (failures.length > 0) {
+            return;
+        }
+        try {
+            planned.set(composed.repo, await run.time("plan", "repo", () => planRepo(run, composed), composed.repo));
+        } catch (error) {
+            failures.push(error);
+        }
+    });
+    if (failures.length > 0) {
+        throw failures[0];
+    }
+    return run.entry.placement.repos.flatMap(({ repo }) => planned.get(repo) ?? []);
 };
 
 // What main makes of the conversation's delta past its tip: nothing to land, an advance of the books, or the gate's verdict.
@@ -371,7 +418,7 @@ const planAgainstMain = async (
     composed: RepoRecord,
     main: string,
     mainLine: string,
-    { tip, refDir }: { readonly tip: string; readonly refDir: string },
+    { tip, refDir }: FoundTip,
 ): Promise<Omit<RepoPlanning, "diff">> => {
     const { git } = run;
     const { repo, base } = composed;
@@ -384,7 +431,7 @@ const planAgainstMain = async (
         return moved ? { plan: { next: { repo, base, landedTip: tip } }, changed: false, advanced: true } : { plan: { next: composed }, changed: false };
     }
     const target = { main, repo, base, tip, from, onto: branchOnto(run.lines.get(repo)) } satisfies RepoLandTarget;
-    const patchPath = join(run.patchDir, `${repo.replaceAll("/", "_")}.patch`);
+    const patchPath = join(run.patchDir, `${encodeURIComponent(repo)}.patch`);
     if ((await run.time("plan", "patch", () => writePatch(main, patchPath, [from, tip, ...UNDERIVED], git), repo)) === 0) {
         // Net-zero delta: nothing to apply, but the tip must advance or a future land re-reports it.
         return { plan: { next: { repo, base, landedTip: tip } }, changed: false, advanced: true };
@@ -422,7 +469,7 @@ const wholeBranchPlan = async (
     if (from === undefined) {
         return undefined;
     }
-    const patchPath = join(run.patchDir, `${target.repo.replaceAll("/", "_")}.whole.patch`);
+    const patchPath = join(run.patchDir, `${encodeURIComponent(target.repo)}.whole.patch`);
     if ((await writePatch(target.main, patchPath, [from, target.tip, ...UNDERIVED], git)) === 0) {
         return undefined;
     }
@@ -516,10 +563,7 @@ export const landAgent = async (
             run,
             async () => {
                 // Phase one: read-only, computes every repo's plan; nothing is written if any repo conflicts.
-                const plannings: RepoPlanning[] = [];
-                for (const composed of entry.placement.repos) {
-                    plannings.push(await time("plan", "repo", () => planRepo(run, composed), composed.repo));
-                }
+                const plannings = await planRepos(run);
                 const diff = sumDiffStats(plannings.map((planning) => planning.diff));
                 const changed = plannings.some((planning) => planning.changed);
                 // Only where nothing else moved: a land that also wrote is plainly `changed`, and records its tips anyway.

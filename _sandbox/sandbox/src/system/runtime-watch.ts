@@ -1,10 +1,9 @@
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
 import type { RuntimeDomain } from "@intentic/sandbox-contract/state/runtime-state";
 import type { Logger } from "pino";
 import { onRuntimeChange, publishRuntimeChange, publishRuntimeMilestone, type RuntimeAudiences } from "../seams/runtime-feed.js";
 import { recentPanes, SHARED_LISTING_MS } from "../terminal/pane-listing.js";
 import { foreground, paneStates } from "../terminal/pane-state.js";
+import { listenerTables } from "./resources/proc/listener-tables.js";
 import { watchPromptSignals } from "../terminal/prompt-signal.js";
 import { isNoTmuxServer } from "../terminal/tmux-server.js";
 
@@ -66,9 +65,8 @@ const tmuxFingerprint = async (): Promise<string> => {
 // Listening TCP ports from procfs (st 0A is LISTEN; port is the local address's hex second half). Blind to who holds a
 // port, since no view here draws that differently.
 const listeningPortsFingerprint = async (procRoot = "/proc"): Promise<string> => {
-    const tables = await Promise.all(["tcp", "tcp6"].map((table) => readFile(join(procRoot, "net", table), "utf8").catch(() => "")));
     const ports = new Set<string>();
-    for (const table of tables) {
+    for (const table of await listenerTables(procRoot)) {
         for (const line of table.split("\n").slice(1)) {
             const fields = line.trim().split(/\s+/);
             const port = fields[1]?.split(":")[1];

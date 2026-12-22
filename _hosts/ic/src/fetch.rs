@@ -155,6 +155,16 @@ pub fn part_of(into: &Path) -> PathBuf {
     into.with_file_name(name)
 }
 
+/// The file `path` is a download of: itself, or the one its `.part` or `.part.validator` is on the way to.
+pub fn whole_of(path: &Path) -> PathBuf {
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let whole = name.strip_suffix(".validator").unwrap_or(&name);
+    match whole.strip_suffix(".part") {
+        Some(whole) => path.with_file_name(whole),
+        None => path.to_path_buf(),
+    }
+}
+
 /// Where the validator (ETag or Last-Modified) of the file a `.part` holds is kept.
 fn validator_of(into: &Path) -> PathBuf {
     let mut name = into.file_name().unwrap_or_default().to_os_string();

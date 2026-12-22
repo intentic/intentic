@@ -467,8 +467,14 @@ export const createPeerHub = <Client extends PeerClient<Facts, Scopes>, Announce
             if (peer !== undefined) {
                 clearInterval(peer.heartbeat);
                 peer.close(1000, reason);
-                seen.delete(id);
                 live.delete(id);
+            }
+            // Forgotten whether or not it held a socket: a runner's container is gone before its enrollment is, so its
+            // drop had already filed it under `seen`, where every runner ever removed stayed. After the close, which may
+            // file it there itself.
+            seen.delete(id);
+            attachedAt.delete(id);
+            if (peer !== undefined) {
                 said();
             }
             // Told whether or not it held a socket: a computer revoked while away is as gone as one cut off mid-call.

@@ -54,7 +54,11 @@ const sound = async () => {
 self.intentic = {
     audio: async (since, waitMs) => {
         if (version <= since) {
-            await new Promise((resolve) => { waiters.add(resolve); setTimeout(resolve, waitMs); });
+            await new Promise((resolve) => {
+                const wake = () => { clearTimeout(timer); waiters.delete(wake); resolve(); };
+                const timer = setTimeout(wake, waitMs);
+                waiters.add(wake);
+            });
         }
         return { version, tabs: await sound() };
     },

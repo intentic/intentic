@@ -2,7 +2,7 @@ import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events"
 import type { Fence } from "@intentic/sandbox-contract/policy/fence-paths";
 import type { RepoBase } from "@intentic/sandbox-contract/schemas/agent";
 import type { SnapshotTurn } from "@intentic/sandbox-contract/schemas/history";
-import { defaultGit, inGitCallerPart, settleIndex, withGitCallerPart } from "@intentic/base/git";
+import { defaultGit, inGitCallerPart, withGitCallerPart } from "@intentic/base/git";
 import { type RepoSync, type SyncGate, syncConversation, syncMoved } from "../../../conversations/land/sync.js";
 import { mainLineSha } from "../../../git/main-line-tip.js";
 import type { MainCatchUp } from "../main-catch-up.js";
@@ -20,6 +20,7 @@ import { forkWorktreeBase } from "../../checkpoints/checkpoint-worktree.js";
 import type { TurnInput } from "../../../seams/turn-starter.js";
 import { type LandBooks, type LandingDeps, type LandingHooks, landTurn, settleLandBooks } from "../../../conversations/land/turn-landing.js";
 import { anchorIsolatedTurn, type Placement, worktreeFrame } from "./turn-placement.js";
+import { settleCheckout } from "./settle-checkouts.js";
 import type { ReachWatch } from "./turn-reach.js";
 import { composeWithChildDiskRoom } from "./child-disk-room.js";
 
@@ -355,7 +356,7 @@ export const worktreePlacement = (
             yield* inGitCallerPart("turn.checkpoint", anchorIsolatedTurn(deps, conversationId, worktree.repos, turn.snapshot));
             // A fresh checkout, the rebase and the anchor leave racy entries; settled, statuses stop re-reading them.
             for (const { repo } of worktree.repos) {
-                settleIndex(deps.agentWorktrees.worktreeDir(conversationId, repo)).catch((error: unknown) =>
+                settleCheckout(deps.agentWorktrees.worktreeDir(conversationId, repo)).catch((error: unknown) =>
                     deps.logger.debug({ err: error, id: conversationId, repo }, "agents: settling a checkout's index failed"),
                 );
             }

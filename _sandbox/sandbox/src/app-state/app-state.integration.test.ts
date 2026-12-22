@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { lstat, mkdir, mkdtemp, readdir, readFile, readlink, rm, symlink, utimes, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { copyFile, lstat, mkdir, mkdtemp, readdir, readFile, readlink, rm, symlink, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { waitFor } from "@intentic/testing/bun";
@@ -8,6 +9,7 @@ import { createLogger } from "../logger.js";
 import type { AppStateRootSpec } from "./app-state-roots.js";
 import { type AppState, createAppState } from "./app-state.js";
 import { holdersOf, type ProcessFiles, readOpenFiles } from "./open-files.js";
+import type { SnapshotManifest } from "./snapshot-store.js";
 
 // A browser root with one profile and an app-settings root, snapshotted, damaged and restored on the real filesystem.
 
@@ -30,7 +32,11 @@ const write = async (path: string, content: string | Buffer, mtime?: number): Pr
     }
 };
 
-const tree = (id: string, root: string, path: string): string => join(store, "snapshots", id, "tree", root, path);
+// What a snapshot's manifest lists: every path of it, and the copy in `objects/` each file is.
+const manifestOf = async (id: string): Promise<SnapshotManifest> => JSON.parse(await readFile(join(store, "snapshots", id, "manifest.json"), "utf8"));
+const listed = async (id: string): Promise<Map<string, string | undefined>> =>
+    new Map((await manifestOf(id)).entries.map((entry) => [`${entry.root}/${entry.path}`, entry.object]));
+const objects = async (): Promise<string[]> => (await readdir(join(store, "objects"))).toSorted();
 
 beforeEach(async () => {
     dir = await mkdtemp(join(tmpdir(), "intentic-app-state-"));
@@ -69,9 +75,17 @@ describe("app-state snapshots on disk", () => {
             { id: "config", files: 1, bytes: 11 },
         ]);
         // Caches, locks, the daemon's stores and a tool's folder stay out.
-        expect(await readdir(tree(first.snapshot.id, "browser", "_own"))).toEqual(expect.not.arrayContaining(["GPUCache", "SingletonLock"]));
-        expect(await readdir(tree(first.snapshot.id, "browser", ""))).toEqual(["_own"]);
-        expect(await readdir(tree(first.snapshot.id, "config", ""))).toEqual(["app"]);
+        const taken = await listed(first.snapshot.id);
+        expect([...taken.keys()].toSorted()).toEqual([
+            "browser/_own",
+            "browser/_own/Default",
+            "browser/_own/Default/History",
+            "browser/_own/Default/Preferences",
+            "browser/_own/Local State",
+            "config/app",
+            "config/app/current",
+            "config/app/settings.ini",
+        ]);
 
         // Nothing changed: no second copy.
         expect(await appState.take("manual")).toMatchObject({ fresh: false, snapshot: { id: first.snapshot.id } });
@@ -79,10 +93,10 @@ describe("app-state snapshots on disk", () => {
         await write(join(browser, "_own", "Default", "Preferences"), '{"homepage":"b"}', 2_000_000);
         const second = (await appState.take("turn", { conversationId: "c1" })).snapshot;
         expect(second).toMatchObject({ trigger: "turn", conversationId: "c1", wrote: 16 });
-        // The unchanged History is the first snapshot's copy, linked; the changed Preferences a copy of its own.
-        const ino = async (id: string, path: string) => (await lstat(tree(id, "browser", path))).ino;
-        expect(await ino(second.id, "_own/Default/History")).toBe(await ino(first.snapshot.id, "_own/Default/History"));
-        expect(await ino(second.id, "_own/Default/Preferences")).not.toBe(await ino(first.snapshot.id, "_own/Default/Preferences"));
+        // The unchanged files are the first snapshot's copies, and the changed Preferences the one file written.
+        const now = await listed(second.id);
+        expect([...now].filter(([path, object]) => taken.get(path) !== object).map(([path]) => path)).toEqual(["browser/_own/Default/Preferences"]);
+        expect(await objects()).toHaveLength(5);
 
         // The damage a turn could do: a profile folder gone, settings overwritten, a file added, a link turned around.
         await rm(join(browser, "_own", "Default"), { recursive: true });
@@ -143,9 +157,134 @@ describe("app-state snapshots on disk", () => {
             await write(join(browser, "_own", "Default", "Preferences"), homepage, clock / 1000);
             ids.push((await kept.take("turn")).snapshot.id);
         }
+        // Old snapshots go after the capture that outdated them has answered; a list waits for that.
+        await kept.list();
         expect((await readdir(join(store, "snapshots"))).toSorted()).toEqual(ids.slice(1));
         const reread = createAppState({ store, specs, logger, openFiles: async () => [], policy, now: () => clock });
         expect((await reread.list()).snapshots.map((snapshot) => snapshot.id)).toEqual(ids.slice(1).toReversed());
+        // The dropped snapshot's own Preferences went with it, and every copy the kept ones name stayed.
+        const named = await Promise.all(ids.slice(1).map(async (id) => [...(await listed(id)).values()].filter((object) => object !== undefined)));
+        expect(await objects()).toEqual([...new Set(named.flat())].toSorted());
+        expect(await objects()).toHaveLength(5);
+        await write(join(browser, "_own", "Default", "Preferences"), "garbage", 9_000_000);
+        await rm(join(browser, "_own", "Default", "History"));
+        expect(await reread.restore({ id: ids[1] ?? "" })).toMatchObject({ outcome: "restored" });
+        expect(await readFile(join(browser, "_own", "Default", "Preferences"), "utf8")).toBe("b");
+        expect(await readFile(join(browser, "_own", "Default", "History"))).toEqual(HISTORY);
+    });
+
+    test("restoring the oldest snapshot works though its own safety snapshot pushes it past retention", async () => {
+        let clock = Date.parse("2026-12-07T12:00:00Z");
+        const kept = createAppState({
+            store,
+            specs,
+            logger,
+            openFiles: async () => [],
+            policy: { recent: 1, hourlyHours: 0, dailyDays: 0, maxBytes: 1024 ** 3 },
+            now: () => (clock += 1_000),
+        });
+        const { snapshot } = await kept.take("turn");
+        await write(join(config, "app", "settings.ini"), "garbage");
+        expect(await kept.restore({ id: snapshot.id })).toMatchObject({ outcome: "restored" });
+        expect(await readFile(join(config, "app", "settings.ini"), "utf8")).toBe("theme=dark\n");
+        expect((await kept.list()).snapshots.map((left) => left.trigger)).toEqual(["restore"]);
+    });
+
+    test("a copy somebody removed from the store is made again by the next snapshot", async () => {
+        const first = (await appState.take("manual")).snapshot;
+        const gone = (await listed(first.id)).get("browser/_own/Default/History") ?? "";
+        await rm(join(store, "objects", gone));
+        await write(join(config, "app", "settings.ini"), "changed");
+        const second = (await appState.take("manual")).snapshot;
+        expect((await listed(second.id)).get("browser/_own/Default/History")).not.toBe(gone);
+        await rm(join(browser, "_own", "Default", "History"));
+        expect(await appState.restore({ id: second.id })).toMatchObject({ outcome: "restored" });
+        expect(await readFile(join(browser, "_own", "Default", "History"))).toEqual(HISTORY);
+    });
+
+    test("a restart clears the copies a crash left, unless a snapshot could not be read", async () => {
+        const { snapshot } = await appState.take("manual");
+        const before = await objects();
+        await write(join(store, "objects", "a-capture-cut-short"), "half");
+        // A manifest that reads as torn may name any of them.
+        await write(join(store, "snapshots", "torn", "manifest.json"), "{");
+        const restart = () => createAppState({ store, specs, logger, openFiles: async () => [] });
+        expect((await restart().list()).snapshots.map((left) => left.id)).toEqual([snapshot.id]);
+        expect(await objects()).toHaveLength(before.length + 1);
+        await rm(join(store, "snapshots", "torn"), { recursive: true });
+        await restart().list();
+        expect(await objects()).toEqual(before);
+    });
+
+    test("a snapshot taken as a tree of its own is listed, carried on from and restored", async () => {
+        // As a daemon before 2026-12-22 wrote it: the files under `tree/`, no `object` in the manifest.
+        const id = "20261207T120000Z-old1";
+        const at = (root: string, path: string) => join(store, "snapshots", id, "tree", root, path);
+        await mkdir(join(at("browser", "_own"), "Default"), { recursive: true });
+        await mkdir(at("config", "app"), { recursive: true });
+        const paths = [
+            ["browser", "_own/Local State"],
+            ["browser", "_own/Default/Preferences"],
+            ["browser", "_own/Default/History"],
+            ["config", "app/settings.ini"],
+        ] as const;
+        const { entries } = await appState.take("manual").then(({ snapshot }) => manifestOf(snapshot.id));
+        for (const [root, path] of paths) {
+            await copyFile(join(root === "browser" ? browser : config, path), at(root, path));
+        }
+        const old = await Promise.all(
+            entries.map(async ({ object: _none, ...entry }) => ({
+                ...entry,
+                ino: entry.kind === "file" ? (await lstat(at(entry.root, entry.path))).ino : 0,
+            })),
+        );
+        for (const other of await readdir(join(store, "snapshots"))) {
+            if (other !== id) {
+                await rm(join(store, "snapshots", other), { recursive: true });
+            }
+        }
+        const takenAt = Date.parse("2026-12-07T12:00:00Z");
+        await write(
+            join(store, "snapshots", id, "manifest.json"),
+            JSON.stringify({
+                version: 1,
+                id,
+                takenAt,
+                trigger: "turn",
+                roots: specs.map((spec) => ({ id: spec.id, path: spec.path })),
+                entries: old,
+                wrote: 1,
+                unsettled: [],
+            }),
+        );
+
+        let clock = takenAt;
+        const upgraded = createAppState({
+            store,
+            specs,
+            logger,
+            openFiles: async () => [],
+            policy: { recent: 2, hourlyHours: 0, dailyDays: 0, maxBytes: 1024 ** 3 },
+            now: () => (clock += 1_000),
+        });
+        // Nothing changed since: the old snapshot is still the newest.
+        expect(await upgraded.take("turn")).toMatchObject({ fresh: false, snapshot: { id } });
+        await write(join(config, "app", "settings.ini"), "changed");
+        const next = (await upgraded.take("turn")).snapshot;
+        // Only the changed file was read; the rest are the old snapshot's copies under a name that outlives it.
+        expect(next.wrote).toBe(7);
+        expect((await lstat(join(store, "objects", (await listed(next.id)).get("browser/_own/Default/History") ?? ""))).ino).toBe(
+            (await lstat(at("browser", "_own/Default/History"))).ino,
+        );
+        await rm(join(browser, "_own", "Default"), { recursive: true });
+        expect(await upgraded.restore({ id })).toMatchObject({ outcome: "restored" });
+        expect(await readFile(join(config, "app", "settings.ini"), "utf8")).toBe("theme=dark\n");
+        expect(await readFile(join(browser, "_own", "Default", "History"))).toEqual(HISTORY);
+        // The old tree goes with its snapshot, and what followed it still restores whole.
+        await write(join(config, "app", "settings.ini"), "again");
+        await upgraded.take("turn");
+        expect((await upgraded.list()).snapshots.some((left) => left.id === id)).toBe(false);
+        expect(existsSync(join(store, "snapshots", id))).toBe(false);
     });
 
     test("turns starting together share one capture", async () => {
@@ -159,7 +298,7 @@ describe("app-state snapshots on disk", () => {
         const guest = createAppState({ store, specs, logger, openFiles: async () => [], notOwner: () => "a guest" });
         await write(join(config, "app", "settings.ini"), "changed");
         await guest.beforeTurn("g");
-        expect((await guest.list()).snapshots.map((listed) => listed.id)).toEqual([snapshot.id]);
+        expect((await guest.list()).snapshots.map(({ id }) => id)).toEqual([snapshot.id]);
         await expect(guest.take("manual")).rejects.toThrow(/a guest/u);
         await expect(guest.restore({ id: snapshot.id })).rejects.toThrow(/a guest/u);
         // The owner's capture in progress is left where it is, and the live state as the guest found it.

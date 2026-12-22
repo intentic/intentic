@@ -38,5 +38,11 @@ export const browserSessionFixture = () => {
         on: () => browser,
         close: async () => undefined,
     });
-    return { browser, first, second };
+    // Another tab opening in the window, as the context's own `page` event says it.
+    const open = () => {
+        const opened = page();
+        contextEvents.emit("page", opened.value);
+        return opened;
+    };
+    return { browser, first, second, open };
 };

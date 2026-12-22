@@ -1,6 +1,5 @@
 import { opt } from "../../opt.js";
 import type { CacheBreakTracker, PrefixReading, StreamHints } from "./cache-breaks.js";
-import { toJson } from "./protocols/walk.js";
 import { type CacheUsage, usageTap } from "./response-usage.js";
 
 /* THE GATEWAY'S SIDE OF THE PROMPT-CACHE WATCH (cache-breaks.ts reads the requests): which requests are watched, the
@@ -15,13 +14,13 @@ const streamHintsOf = (headers: Headers, conversationId: string | undefined): St
     ...opt("requestClass", headers.get("x-claude-code-request-class") ?? undefined),
 });
 
-/** The request read once the event loop is free: its bytes parsed and compared after it has been sent, so the comparison
+/** The request read once the event loop is free: its bytes walked and compared after it has been sent, so the comparison
  *  never holds the request up. Undefined for bytes that are not a Messages request's JSON. */
 const observeLater = (tracker: CacheBreakTracker, bytes: Uint8Array, hints: StreamHints, at: number): Promise<PrefixReading | undefined> =>
     new Promise((resolve) => {
         setImmediate(() => {
             try {
-                resolve(tracker.observe(toJson(JSON.parse(new TextDecoder().decode(bytes))), hints, at));
+                resolve(tracker.observe(bytes, hints, at));
             } catch {
                 // allow(silent-catch): bytes that are not JSON are the provider's to refuse; there is no prefix to read.
                 resolve(undefined);

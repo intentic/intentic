@@ -26,6 +26,7 @@ How the tunnel's two Rust ends relay HTTP: one body type, one list of what never
   again by a long life or (2026-10-05) by one answered ping or probe, and `between`, the drawn wait for standing back
   from a sandbox another party holds.
 - [src/body.rs](src/body.rs) — the one body type every relayed request and answer is carried in.
+- [src/keepalive.rs](src/keepalive.rs) — ends a TCP connection whose peer went away without closing it.
 
 ## Commands
 

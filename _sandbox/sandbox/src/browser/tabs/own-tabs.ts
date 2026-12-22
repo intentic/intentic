@@ -5,7 +5,7 @@ import { statePath, stateRelPath } from "../../state-paths.js";
 import { defineDocument } from "../../store/evolution/documents.js";
 import { openDocument } from "../../store/open-document.js";
 import { worthReopening } from "../state/closed-tabs.js";
-import { watchWindow } from "../state/window-feed.js";
+import { hearWindow } from "../state/window-feed.js";
 import { openWindow } from "../state/window-registry.js";
 import { browserSessionState } from "../sessions/browser-sessions.js";
 import { attachTabHelper, restoreTabs } from "./browser-tabs.js";
@@ -129,7 +129,7 @@ const recordOwnTabs = (deps: OwnTabsDeps, name: string): (() => void) => {
     };
     // At most once a beat, never starved: a change while a write is pending joins it, so a page that keeps changing
     // (a title ticking, an icon arriving) is still written within the beat.
-    const unwatch = watchWindow(name, () => {
+    const unwatch = hearWindow(name, () => {
         if (timer !== undefined) {
             return;
         }

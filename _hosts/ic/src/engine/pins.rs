@@ -69,6 +69,32 @@ pub fn cached_name(url: &str) -> String {
     url.rsplit('/').next().unwrap_or("download").to_string()
 }
 
+/// The folder in the engine cache an install unpacks the Windows CLI's zip into.
+pub const CLI_EXTRACT: &str = "docker-cli-extract";
+
+/// Whether `name` is a download the engine cache keeps under its version, of a version this build does not pin: nothing
+/// asks for it by that name any more. A file the cache never named is not. Pure.
+pub fn superseded(name: &str) -> bool {
+    const VERSIONED: [(&str, &str); 5] = [
+        ("intentic-engine-", "-x86_64.tar.gz"),
+        ("docker-cli-", ".zip"),
+        ("docker-linux-", ".tgz"),
+        ("buildx-v", ".windows-amd64.exe"),
+        ("buildx-v", ".linux-amd64"),
+    ];
+    let pinned = [
+        TARBALL_NAME.to_string(),
+        cli_zip_name(),
+        linux_tgz_name(),
+        cached_name(DOCKER_BUILDX_WINDOWS_URL),
+        cached_name(DOCKER_BUILDX_URL),
+    ];
+    VERSIONED
+        .iter()
+        .any(|(head, tail)| name.starts_with(head) && name.ends_with(tail))
+        && !pinned.iter().any(|pin| pin == name)
+}
+
 pub fn prefetch_total_bytes() -> u64 {
     DISTRO_TARBALL_BYTES + DOCKER_CLI_ZIP_BYTES + DOCKER_BUILDX_WINDOWS_BYTES
 }
@@ -103,6 +129,33 @@ mod tests {
             cached_name(DOCKER_BUILDX_WINDOWS_URL),
             "buildx-v0.38.0.windows-amd64.exe"
         );
+    }
+
+    #[test]
+    fn only_a_download_of_another_version_is_superseded() {
+        for pinned in [
+            TARBALL_NAME.to_string(),
+            cli_zip_name(),
+            linux_tgz_name(),
+            cached_name(DOCKER_BUILDX_WINDOWS_URL),
+            cached_name(DOCKER_BUILDX_URL),
+            // Named without its version, so the one copy is replaced in place.
+            cached_name(DOCKER_COMPOSE_URL),
+        ] {
+            assert!(!superseded(&pinned), "{pinned}");
+        }
+        for old in [
+            "intentic-engine-1.1.0-x86_64.tar.gz",
+            "docker-cli-29.5.0.zip",
+            "docker-linux-29.5.0.tgz",
+            "buildx-v0.30.0.windows-amd64.exe",
+            "buildx-v0.30.0.linux-amd64",
+        ] {
+            assert!(superseded(old), "{old}");
+        }
+        for not_ours in ["lock", "notes.txt", "docker-cli-extract", "backup.zip"] {
+            assert!(!superseded(not_ours), "{not_ours}");
+        }
     }
 
     fn pin_value(toml: &str, key: &str) -> String {

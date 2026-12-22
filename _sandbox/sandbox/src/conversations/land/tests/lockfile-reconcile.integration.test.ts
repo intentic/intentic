@@ -19,6 +19,10 @@ const tree = async (options: { readonly lockfile: boolean; readonly dirty?: stri
         if (args[0] === "diff") {
             return { stdout: (options.committed ?? []).join("\n"), stderr: "" };
         }
+        // Where the tree stands: past the commit the last land left it on when something was committed since.
+        if (args[0] === "rev-parse") {
+            return { stdout: options.committed === undefined ? "abc123" : "def456", stderr: "" };
+        }
         throw new Error(`unexpected git ${args.join(" ")}`);
     };
     return { dir, git };

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { requires } from "@intentic/testing/requires";
 import { createListener, type ListenedSegment, type ListenerError } from "./listen.js";
@@ -18,7 +18,7 @@ import { resampleTo16k, wavSamples } from "./wav.js";
    at the pinned revision and digest. */
 
 const modelsDir = process.env["SPEECH_MODELS_DIR"] ?? BAKED_SPEECH_MODELS_DIR;
-const cacheDir = process.env["SPEECH_CACHE_DIR"] ?? join(tmpdir(), "intentic-speech-test-cache");
+const cacheDir = process.env["SPEECH_CACHE_DIR"] ?? join(homedir(), ".cache", "intentic-speech-test");
 const voicesDir = process.env["VOICE_MODELS_DIR"] ?? "";
 const parakeet = requires(
     SPEECH_MODELS.parakeet.files.every((file) => existsSync(join(modelsDir, "parakeet", file.path))),

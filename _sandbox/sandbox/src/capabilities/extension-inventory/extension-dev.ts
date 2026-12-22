@@ -11,6 +11,7 @@ import type { ExtensionDev } from "@intentic/sandbox-contract/schemas/extension-
 import { isPublicPath, isReferencePath } from "@intentic/workspace-ignore";
 import { z } from "zod";
 import { extensionRootOf, parseExtensionManifest } from "../extension-dirs.js";
+import { readOnFeed, STATUS_AGE_MS } from "../../git/feed/checkout-feed.js";
 import { opt } from "../../opt.js";
 import { stateRelPath } from "../../state-paths.js";
 import { defineDocument } from "../../store/evolution/documents.js";
@@ -231,10 +232,19 @@ export const bundleRevisionOf = async (dir: string, entry: string | undefined): 
 };
 
 // The runner passes --no-optional-locks itself, so counting never takes the checkout's index.lock.
+// Read once per change counted in the checkout (git/feed), since every read of the extensions list asks.
 const uncommittedIn = async (checkout: string, git: GitRunner): Promise<number | undefined> => {
     try {
-        const { stdout } = await git(checkout, ["status", "--porcelain", "-uall"]);
-        return stdout.split("\n").filter((line) => line.trim() !== "").length;
+        return await readOnFeed(
+            "uncommitted",
+            checkout,
+            git,
+            async () => {
+                const { stdout } = await git(checkout, ["status", "--porcelain", "-uall"]);
+                return stdout.split("\n").filter((line) => line.trim() !== "").length;
+            },
+            STATUS_AGE_MS,
+        );
     } catch {
         // allow(silent-catch): not a repository, or git could not read it; the row simply carries no count
         return undefined;

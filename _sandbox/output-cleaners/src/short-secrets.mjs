@@ -84,16 +84,87 @@ export const maskShortSecrets = (text, targets, replacement) => {
 export const contextualEntries = (named, floor, reference) =>
     shortSecretTargets(named, floor).map(({ name, value }) => ({ target: value, replacement: reference(name), name, contextual: true }));
 
+// WHICH OF MANY VALUES A TEXT HOLDS, in one pass over it. A sandbox's secrets come to hundreds of values with their
+// escaped and encoded forms, and nearly every text holds none of them; asked of each value in turn, a screenshot's
+// megabyte of base64 was read once per value (440 of them: 117 ms on the daemon's one thread, for every screenshot).
+// This is Wu and Manber's search: every value is at least `reach` characters long, so a window of that length slides over
+// the text, and the three characters it ends with say how far it may jump before any value could end there: all of
+// `reach` when no value holds those three together. Most of the text is never looked at.
+const BLOCK = 3;
+const SLOTS = 1 << 15;
+const slotOf = (text, end) => ((text.charCodeAt(end - 2) << 10) ^ (text.charCodeAt(end - 1) << 5) ^ text.charCodeAt(end)) & (SLOTS - 1);
+
+const valueSearch = (values) => {
+    const reach = Math.min(...values.map((value) => value.length));
+    if (values.length === 0 || reach < BLOCK) {
+        return (text) => new Set(values.filter((value) => text.includes(value)));
+    }
+    const farthest = Math.min(reach - BLOCK + 1, 255);
+    const jumps = new Uint8Array(SLOTS).fill(farthest);
+    // The values whose first `reach` characters end in a slot's three, looked at whole only where a window stops on it.
+    const ending = new Map();
+    for (const value of values) {
+        for (let end = BLOCK - 1; end < reach; end += 1) {
+            const slot = slotOf(value, end);
+            jumps[slot] = Math.min(jumps[slot], reach - 1 - end);
+        }
+        const slot = slotOf(value, reach - 1);
+        ending.set(slot, [...(ending.get(slot) ?? []), value]);
+    }
+    return (text) => {
+        const held = new Set();
+        for (let end = reach - 1; end < text.length; ) {
+            const slot = slotOf(text, end);
+            const jump = jumps[slot];
+            if (jump > 0) {
+                end += jump;
+                continue;
+            }
+            for (const value of ending.get(slot)) {
+                if (text.startsWith(value, end - reach + 1)) {
+                    held.add(value);
+                }
+            }
+            end += 1;
+        }
+        return held;
+    };
+};
+
+// One list of entries, sorted into its exact and its contextual ones, the search over the exact ones built with it. Held
+// by the list itself, which its callers keep for as long as the stores stand.
+const searches = new WeakMap();
+const searchOf = (entries) => {
+    let search = searches.get(entries);
+    if (search === undefined) {
+        const exact = entries.filter(({ contextual }) => contextual !== true);
+        search = {
+            exact,
+            contextual: entries.filter(({ contextual }) => contextual === true).map(({ name, target }) => ({ name, value: target })),
+            heldIn: valueSearch(exact.map(({ target }) => target)),
+        };
+        searches.set(entries, search);
+    }
+    return search;
+};
+
+// The entries whose value stands somewhere in the text, in the list's order.
+const entriesIn = (text, entries) => {
+    const held = searchOf(entries).heldIn(text);
+    return entries.filter(({ target, contextual }) => (contextual === true ? text.includes(target) : held.has(target)));
+};
+
 // Masks a text against a list of mask entries: each exact target wherever it stands, longest first as the list comes,
 // then the `contextual` ones only where their context names a secret.
 export const maskValues = (text, entries, reference) => {
+    const { exact, contextual, heldIn } = searchOf(entries);
     let out = text;
-    const contextual = [];
-    for (const { target, replacement, name, contextual: short } of entries) {
-        if (short === true) {
-            contextual.push({ name, value: target });
-        } else if (out.includes(target)) {
-            out = out.split(target).join(replacement);
+    if (heldIn(text).size > 0) {
+        // Every one of them again, in order: what one mask leaves is the next one's text.
+        for (const { target, replacement } of exact) {
+            if (out.includes(target)) {
+                out = out.split(target).join(replacement);
+            }
         }
     }
     return contextual.length === 0 ? out : maskShortSecrets(out, contextual, reference);
@@ -239,7 +310,7 @@ export const redactLines = (lines, values = []) => {
     const joined = lines.join("\n");
     const keyed = maskKeyBlocks(joined);
     // maskValues replaces only what it finds, so a line holding none of the values present in the body skips it.
-    const present = values.filter(({ target }) => keyed.includes(target));
+    const present = entriesIn(keyed, values);
     return (keyed === joined ? lines : keyed.split("\n")).map((line) => redactLine(line, values, present));
 };
 

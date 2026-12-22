@@ -2,7 +2,7 @@ import { mapPool, serialLock } from "@intentic/base/async";
 import { exitCodeOf, stdoutOf } from "@intentic/base/errors";
 import { defaultGit, type GitRunner } from "@intentic/base/git";
 import { CONVERSATION_TRAILER } from "../../git-identity.js";
-import { agentBranchTips, branchSha } from "../../git/agent-refs.js";
+import { agentBranchTips, type AgentTips, branchSha } from "../../git/agent-refs.js";
 import { mainLineSha } from "../../git/main-line-tip.js";
 import { opt } from "../../opt.js";
 import { awaitingWake, type ConversationState } from "../actor/conversation-state.js";
@@ -122,7 +122,7 @@ const memoOf = <T>(): ((key: string, read: () => Promise<T>) => Promise<T>) => {
 // A pass's shared reads, each spawned once: the tip of each line, and the files a line's move touched.
 const passReads = (deps: Pick<DriftDeps, "agents" | "agentWorktrees">, git: GitRunner) => {
     const tips = memoOf<string | undefined>();
-    const branches = memoOf<ReadonlyMap<string, string>>();
+    const branches = memoOf<AgentTips>();
     const moves = memoOf<ReadonlySet<string> | undefined>();
     return {
         // A branch's tip, off one sweep of the repo's agent branches.

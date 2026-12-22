@@ -79,6 +79,7 @@ import { startHostReclaim } from "../hosts/reclaim/host-reclaim.js";
 import { whileHostsConnected } from "../hosts/connected/while-hosts.js";
 import { readCgroup } from "../system/resources/cgroup.js";
 import { startGpuWatch } from "../hosts/gpu/gpu-watch.js";
+import { batchMatters, gitMatters } from "../workspace/watch/batch-relevance.js";
 import { subscribeRepoChanges } from "../workspace/watch/repo-watch.js";
 import { announceUnwatchedWrite, subscribeUnwatchedWrites, subscribeWorkspaceChanges } from "../workspace/watch/workspace-watch.js";
 import { onRuntimeChange } from "../seams/runtime-feed.js";
@@ -428,6 +429,23 @@ const startComputers = (services: BootPhase["services"], shutdown: BootPhase["sh
     shutdown.push(() => void stopAway.then((stop) => stop()));
 };
 
+// What owes the workspace history a sweep: a write git could see, a repo appearing or going, or a write the daemon made
+// where no watcher looks. The daemon's own state is written every few seconds and no snapshot holds it: heard here, it owed
+// a sweep every minute of the day (2026-12-22: 3,000 checkouts swept for 97 snapshots taken).
+const historyChanges = (changed: () => void): (() => void) => {
+    const files = (paths: readonly string[]): void => {
+        if (batchMatters(paths, gitMatters)) {
+            changed();
+        }
+    };
+    const stops = [subscribeWorkspaceChanges(files), subscribeRepoChanges(changed), subscribeUnwatchedWrites(changed)];
+    return () => {
+        for (const stop of stops) {
+            stop();
+        }
+    };
+};
+
 // Each scheduler registers its stop whether or not this role starts it, so every role unwinds cleanly.
 export const startBootSchedulers = ({ role, services, logger, shutdown }: BootPhase): void => {
     startAutomations({ role, services, shutdown });
@@ -518,14 +536,5 @@ export const startBootSchedulers = ({ role, services, logger, shutdown }: BootPh
     shutdown.push(inBackground("burn-rates", () => learnBurnRates(services)));
     // A reading showing an allowance grew within its window (a plan upgraded) takes back the spent allowances it answers.
     shutdown.push(inBackground("allowance-grew", () => answerGrownAllowances(services)));
-    // Anything the watchers see, a repo appearing or going, or a write the daemon made where no watcher looks. Its
-    // minute sweep is twenty-odd git processes whenever anything moved, counted as `bg history`.
-    inBackground("history", () => services.history.start((changed) => {
-        const stops = [subscribeWorkspaceChanges(changed), subscribeRepoChanges(changed), subscribeUnwatchedWrites(changed)];
-        return () => {
-            for (const stop of stops) {
-                stop();
-            }
-        };
-    }));
+    inBackground("history", () => services.history.start(historyChanges));
 };

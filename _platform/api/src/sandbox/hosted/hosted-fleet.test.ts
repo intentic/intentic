@@ -112,6 +112,18 @@ describe(`hostedFleet`, () => {
         ]);
     });
 
+    // It reads every machine there is on each health tick, and a sandbox's row carries a logo, reports and a payload.
+    it(`asks the database for the columns it names and no whole row`, async () => {
+        stubApps([]);
+        const machines = jest.fn(async (_args: { select?: { sandbox?: unknown }; include?: unknown }) => []);
+        const pooled = jest.fn(async (_args: { select?: unknown }) => []);
+        const prisma = { hostedMachine: { findMany: machines }, hostedPoolMachine: { findMany: pooled } } as never;
+        await hostedFleet(prisma, config());
+        expect(machines.mock.calls[0]?.[0]?.include).toBeUndefined();
+        expect(machines.mock.calls[0]?.[0]?.select?.sandbox).toEqual({ select: { owner: { select: { email: true } } } });
+        expect(pooled.mock.calls[0]?.[0]?.select).toEqual({ appName: true, region: true, state: true });
+    });
+
     it(`separates a hand-off in flight from standing stock: a claiming row is nobody's to destroy`, async () => {
         stubApps([`intentic-sbx-pool-mid`]);
         const fleet = await hostedFleet(fakePrisma([], [{ appName: `intentic-sbx-pool-mid`, region: `iad`, state: `claimed` }]), config());

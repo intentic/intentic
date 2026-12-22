@@ -2,10 +2,12 @@
 // failed verify-platform on 2026-09-26), a directory only the package's .gitignore names, and one only its bunfig
 // names. Every stale file throws when loaded, so a run that picks one up fails, and each file that runs records its
 // name, so the run is judged by exactly what it ran.
-import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { waitFor } from "./bun.js";
 
 const SUITES = join(import.meta.dir, "../bin/suites.mjs");
 
@@ -101,4 +103,43 @@ test("reports both kinds in a new directory and keeps a failing test's exit stat
     expect(unit).toContain('name="fails"');
     expect(unit).toContain("<failure");
     expect(readFileSync(join(reports, "_example_pkg.integration.xml"), "utf8")).toContain('name="kept.integration"');
+});
+
+// Says where it is and leaves a fixture behind, as a suite that never cleans up does; `then` is how its test goes on.
+const LEAVES = (then: string): string =>
+    `import { appendFileSync, mkdtempSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { join } from "node:path";
+test("leaves", async () => {
+    appendFileSync(process.env.SUITES_TEST_TRACE!, [mkdtempSync(join(tmpdir(), "left-")), homedir(), ""].join("\\n"));
+    ${then}
+});
+`;
+
+const left = (): string[] => readFileSync(trace, "utf8").split("\n").filter((line) => line !== "");
+
+for (const [ending, then, status] of [
+    ["passes", "", 0],
+    ["fails", `throw new Error("on purpose");`, 1],
+] as const) {
+    test(`a run that ${ending} takes what its tests left in the temp directory, and its home, with it`, () => {
+        writeFileSync(join(root, "src/leaves.test.ts"), LEAVES(then));
+
+        expect(suites("leaves")).toMatchObject({ status, ran: [expect.stringContaining("/left-"), expect.stringContaining("/suites-home-")].toSorted() });
+
+        expect(left()).toHaveLength(2);
+        expect(left().filter((path) => existsSync(path))).toEqual([]);
+    });
+}
+
+test("a run told to stop takes them too", async () => {
+    writeFileSync(join(root, "src/leaves.test.ts"), LEAVES("await new Promise(() => setInterval(() => {}, 1000));"));
+    const run = spawn("node", [SUITES, "leaves"], { cwd: root, stdio: "ignore", env: { ...process.env, SUITES_TEST_TRACE: trace, TEST_WORKERS: "1" } });
+    await waitFor(() => expect(left()).toHaveLength(2));
+    expect(left().filter((path) => existsSync(path))).toHaveLength(2);
+
+    run.kill("SIGTERM");
+
+    expect((await once(run, "exit"))[0]).toBe(143);
+    expect(left().filter((path) => existsSync(path))).toEqual([]);
 });

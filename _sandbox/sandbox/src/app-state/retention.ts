@@ -1,7 +1,7 @@
 /* WHICH SNAPSHOTS STAY. A handful of the newest, so the last few turns can each be undone; the newest of each hour for
  * a day and of each day for a week, so a mistake noticed late still has a point before it; and all of them under a size
  * cap, past which the oldest go first. The newest is never dropped, whatever its size: it is the one a turn in flight
- * may need. Size is counted the way the disk counts it: a file shared by hard links across snapshots once. */
+ * may need. Size is counted the way the disk counts it: a file several snapshots share once, by its inode. */
 
 export interface RetentionPolicy {
     readonly recent: number;
@@ -18,7 +18,7 @@ export const DEFAULT_RETENTION: RetentionPolicy = { recent: 10, hourlyHours: 24,
 export interface RetainedSnapshot {
     readonly id: string;
     readonly takenAt: number;
-    // Each stored file's inode and size.
+    // Each stored file's inode and size; a folder or link among them is 0 of both.
     readonly files: readonly { readonly ino: number; readonly size: number }[];
 }
 

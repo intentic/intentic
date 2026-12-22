@@ -111,22 +111,44 @@ const isMainNavigation = (page: Page, request: Request): boolean => {
     }
 };
 
+/** Whether a page's requests are heard. Turned on and off by `watchLoading`, which knows when a navigation is under way. */
+export type HearRequests = (on: boolean) => void;
+
 /**
  * Follows a page's main-frame navigations through Playwright's network events: each hop as it goes out, and a failure
  * with Chromium's reason. The commit is the caller's (it already listens for `framenavigated`).
+ *
+ * Heard from the start, then only while a navigation is under way (the returned `HearRequests`): Playwright hands every
+ * request of a page to whoever listens for one and keeps the last ten thousand of them, 147 MB in this daemon, for pages
+ * whose modules and images nobody here asks about (2026-12-22, a dev server's page of 1,000 modules loaded ten times).
  */
-export const watchNavigation = (page: Page, state: NavigationState, changed: () => void): void => {
-    page.on("request", (request) => {
+export const watchNavigation = (page: Page, state: NavigationState, changed: () => void): HearRequests => {
+    const wentOut = (request: Request): void => {
         if (isMainNavigation(page, request)) {
             navigationStarted(state, request, request.url(), request.redirectedFrom(), Date.now());
             changed();
         }
-    });
-    page.on("requestfailed", (request) => {
+    };
+    const failed = (request: Request): void => {
         if (navigationFailed(state, request, request.url(), request.failure()?.errorText)) {
             changed();
         }
-    });
+    };
+    let heard = false;
+    const hear: HearRequests = (on) => {
+        if (on === heard) {
+            return;
+        }
+        heard = on;
+        if (on) {
+            page.on("request", wentOut);
+            page.on("requestfailed", failed);
+        } else {
+            page.off("request", wentOut);
+            page.off("requestfailed", failed);
+        }
+    };
+    hear(true);
     // Belt and braces for the DevTools session's stop event, which a session that failed to attach never sends.
     page.on("load", () => {
         if (loadingChanged(state, false)) {
@@ -138,18 +160,23 @@ export const watchNavigation = (page: Page, state: NavigationState, changed: () 
             changed();
         }
     });
+    return hear;
 };
 
 interface FrameEvent {
     readonly frameId: string;
 }
 
+// Navigations that load no page: no request goes out for one, and none of the events that end the hearing follow it.
+const WITHIN_THE_PAGE: ReadonlySet<string> = new Set(["sameDocument", "historySameDocument"]);
+
 /**
  * Follows Chromium's own loading flag for the page's main frame over the page's DevTools session, which the caller has
- * opened and enables the Page domain on. Subframes are left out: an embed that never finishes would keep the tab
- * turning.
+ * opened and enables the Page domain on, and has the page's requests heard (`hear`) from when a navigation sets off,
+ * which Chromium says before its first request, until it commits or comes to nothing. Subframes are left out: an embed
+ * that never finishes would keep the tab turning.
  */
-export const watchLoading = async (session: CDPSession, state: NavigationState, changed: () => void): Promise<void> => {
+export const watchLoading = async (session: CDPSession, state: NavigationState, changed: () => void, hear: HearRequests): Promise<void> => {
     // A page target's main frame keeps its id across every navigation, cross-process ones included.
     // allow(silent-catch): a page closed before its frame tree was read has no loading left to follow; the page's own
     // load and crash events (watchNavigation) still bring its tab to rest.
@@ -159,12 +186,30 @@ export const watchLoading = async (session: CDPSession, state: NavigationState, 
         return;
     }
     const on = (loading: boolean) => (event: FrameEvent) => {
-        if (event.frameId === main && loadingChanged(state, loading)) {
+        if (event.frameId !== main) {
+            return;
+        }
+        hear(loading);
+        if (loadingChanged(state, loading)) {
             changed();
         }
     };
     session.on("Page.frameStartedLoading", on(true));
     session.on("Page.frameStoppedLoading", on(false));
+    // A navigation away from a page that is still loading starts no loading of its own.
+    session.on("Page.frameStartedNavigating", ({ frameId, navigationType }) => {
+        if (frameId === main && !WITHIN_THE_PAGE.has(navigationType)) {
+            hear(true);
+        }
+    });
+    session.on("Page.frameNavigated", ({ frame }) => {
+        if (frame.id === main) {
+            hear(false);
+        }
+    });
+    if (state.pending === undefined) {
+        hear(false);
+    }
 };
 
 /**

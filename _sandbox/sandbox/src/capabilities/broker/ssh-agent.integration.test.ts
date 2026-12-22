@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
-import { mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { connect } from "node:net";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { promisify } from "node:util";
 import { WORKSPACE_ROOT } from "@intentic/constants";
 import { repoRoot } from "@intentic/constants/node";
@@ -20,8 +20,18 @@ import { createSshAgentSockets, type SshAgentSockets } from "./ssh-agent-sockets
 
 const run = promisify(execFile);
 
-// Short on purpose: a Unix socket path must fit in 107 bytes.
-const shortDir = (prefix: string): string => mkdtempSync(join("/tmp", prefix));
+// Short on purpose: a Unix socket path must fit in 107 bytes. Outside the run's own temp directory, so removed here.
+const shortDirs: string[] = [];
+const shortDir = (prefix: string): string => {
+    const dir = mkdtempSync(join("/tmp", prefix));
+    shortDirs.push(dir);
+    return dir;
+};
+afterAll(() => {
+    for (const dir of shortDirs) {
+        rmSync(dir, { recursive: true, force: true });
+    }
+});
 
 // ssh-keygen writes a key of each type the agent signs with; ed25519 is what the sandbox itself generates.
 const keygen = async (dir: string, name: string, type: "rsa" | "ecdsa"): Promise<string> => {
@@ -303,6 +313,28 @@ test("a conversation's socket is listening again after a restart, at the same pa
         await expect(listed(socket)).rejects.toThrow();
     } finally {
         await third.sockets.stop();
+    }
+});
+
+// Only a purge ever closed one: on 2026-12-22 a day-old daemon listened on 144 of them, three in five of the sockets it
+// held, and gained one with every conversation that ran a turn.
+test("what is listened on is the owner's socket and the conversations not forgotten, and a forgotten one that runs again has its path back", async () => {
+    const { dir, sockets } = harness([ed25519]);
+    await sockets.start();
+    const open = (): string[] => readdirSync(dir).filter((name) => name.endsWith(".sock"));
+    const ids = Array.from({ length: 12 }, (_, at) => `conv-many-${at}`);
+    try {
+        const paths = await Promise.all(ids.map((id) => sockets.forConversation(id)));
+        expect(open()).toHaveLength(ids.length + 1);
+
+        await Promise.all(ids.slice(1).map((id) => sockets.forget(id)));
+        expect(open().toSorted()).toEqual([basename(paths[0] ?? ""), "owner.sock"].toSorted());
+        expect(readFileSync(join(dir, ".bound"), "utf8")).toBe(`${basename(paths[0] ?? "")}\n`);
+
+        expect(await sockets.forConversation(ids[3])).toBe(paths[3]);
+        expect(await listed(paths[3] ?? "")).toHaveLength(1);
+    } finally {
+        await sockets.stop();
     }
 });
 

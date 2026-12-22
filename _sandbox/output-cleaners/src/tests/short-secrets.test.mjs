@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { maskShortSecrets, shortSecretTargets } from "../short-secrets.mjs";
+import { contextualEntries, maskShortSecrets, maskValues, redactLines, shortSecretTargets } from "../short-secrets.mjs";
 
 const ref = (name) => `{{secret:${name}}}`;
 const mask = (text, targets) => maskShortSecrets(text, targets, ref);
@@ -72,4 +72,60 @@ test("masks every occurrence and several secrets in one text", () => {
     expect(mask("password=hunter2 password=nd42 again password=hunter2", targets)).toBe(
         "password={{secret:Z440_ROOT_PASSWORD}} password={{secret:netdisk/password}} again password={{secret:Z440_ROOT_PASSWORD}}",
     );
+});
+
+// The rule maskValues keeps, written out value by value: each exact target replaced wherever it stands, in order.
+const valueByValue = (text, entries) =>
+    maskShortSecrets(
+        entries.filter(({ contextual }) => !contextual).reduce((out, { target, replacement }) => out.split(target).join(replacement), text),
+        entries.filter(({ contextual }) => contextual).map(({ name, target }) => ({ name, value: target })),
+        ref,
+    );
+
+// Numbers that are the same on every run (a linear congruential generator).
+const seeded = (seed) => {
+    let state = seed;
+    return (below) => {
+        state = (Math.imul(state, 1_103_515_245) + 12_345) >>> 0;
+        return (state >>> 8) % below;
+    };
+};
+
+test("finds many values in one pass exactly where a search for each would", () => {
+    const next = seeded(7);
+    let masked = 0;
+    for (let round = 0; round < 600; round += 1) {
+        // A two- or three-letter alphabet, so values overlap, repeat, nest in each other and nearly match everywhere;
+        // some rounds go past ASCII, where three characters no longer have a slot of their own.
+        const letters = ["ab", "abc", "aé漢", "a\u8001\u0401"][round % 4];
+        const word = (length) => Array.from({ length }, () => letters[next(letters.length)]).join("");
+        const shortest = 1 + next(7);
+        const entries = Array.from({ length: next(12) }, (_, at) => ({ target: word(shortest + next(5)), replacement: at % 3 === 0 ? word(3) : `{{${at}}}` })).toSorted(
+            (left, right) => right.target.length - left.target.length,
+        );
+        const values = round % 5 === 0 ? [...entries, ...contextualEntries([{ name: "PIN", value: word(4) }], 12, ref)] : entries;
+        const text = `${word(next(40))}password=${word(4)} ${word(next(40))}`;
+        const expected = valueByValue(text, values);
+        expect(maskValues(text, values, ref)).toBe(expected);
+        // The same list again, now with the search it built, over a text that ends in the last of the values.
+        const ending = word(3) + (entries.at(-1)?.target ?? "");
+        expect(maskValues(ending, values, ref)).toBe(valueByValue(ending, values));
+        masked += expected === text ? 0 : 1;
+    }
+    expect(masked).toBeGreaterThan(200);
+});
+
+test("a value is found at the very start, at the very end, and across any gap a jump could step over", () => {
+    const entries = [
+        { target: "sk_live_0123456789abcdef", replacement: "ONE" },
+        { target: "0123456789ab", replacement: "TWO" },
+    ];
+    for (let before = 0; before <= 30; before += 1) {
+        for (const after of [0, 1, 11]) {
+            const around = (value) => `${"x".repeat(before)}${value}${"y".repeat(after)}`;
+            expect(maskValues(around("sk_live_0123456789abcdef"), entries, ref)).toBe(around("ONE"));
+            expect(maskValues(around("0123456789ab"), entries, ref)).toBe(around("TWO"));
+            expect(redactLines(["first", around("0123456789ab")], entries)).toEqual(["first", around("TWO")]);
+        }
+    }
 });

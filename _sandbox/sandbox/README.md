@@ -2566,15 +2566,18 @@ app-state restore <id> --only browser --dry-run  # what a restore would change, 
   none is taken, and `app-state list` shows why as `lastFailure`. Only the daemon holding the container's claim
   (`system/boot/container-owner.ts`) writes the store. A guest, or a daemon an agent started, lists it and refuses the
   rest, so it does not clear the owner's capture in progress or prunes by a clock of its own.
-- How ([snapshot-store.ts](src/app-state/snapshot-store.ts)): each snapshot is a whole tree under
-  `/history/app-state/snapshots/<id>/tree/<root>/` with a manifest beside it, built in `incoming/` and moved into place
-  once finished. A file whose size, mtime, mode and owner match the previous snapshot's is a hard link to that
-  snapshot's copy (rsync's `--link-dest`), so a snapshot costs the files that changed plus a directory entry per file,
-  and a live state equal to the newest snapshot writes nothing. A changed file is copied, never linked to the live
-  file, since apps rewrite their databases in place. The copy asks for a reflink (`COPYFILE_FICLONE`) and falls back
-  to a plain copy, and a file that moved while it was copied is copied again.
+- How ([snapshot-store.ts](src/app-state/snapshot-store.ts)): each snapshot is a manifest,
+  `/history/app-state/snapshots/<id>/manifest.json`, that names a copy in `/history/app-state/objects/` for every file it
+  holds. It is built in `incoming/` and moved into place once finished. A file whose size, mtime, mode and owner match
+  the previous snapshot's is named by the copy that one names, so a snapshot costs the files that changed plus its
+  manifest, and a live state equal to the newest snapshot writes nothing. A snapshot retention lets go takes along the
+  copies no other one names, once the turn that waited for the capture has started. A changed file is copied, never
+  linked to the live file, since apps rewrite their databases in place. The copy asks for a reflink
+  (`COPYFILE_FICLONE`) and falls back to a plain copy, and a file that moved while it was copied is copied again.
+  Snapshots taken before 2026-12-22 hold a whole tree each, hard-linked from one to the next, and stay readable until
+  retention lets them go.
 - Which stay ([retention.ts](src/app-state/retention.ts)): the 10 newest, the newest of each hour for a day and of
-  each day for a week, all under 2 GiB counted once per inode, the oldest going first past it. The newest always stays.
+  each day for a week, all under 2 GiB counted once per copy, the oldest going first past it. The newest always stays.
 - Restore ([restore-plan.ts](src/app-state/restore-plan.ts)): each chosen root is made entry for entry what the
   snapshot holds, by the same rule that calls a file unchanged. What a snapshot leaves out a restore leaves alone, so
   caches stay. It is refused while any process in the container holds a file, or its working directory, under a root it
@@ -2586,13 +2589,14 @@ app-state restore <id> --only browser --dry-run  # what a restore would change, 
   browser profiles it copies do. The home roots live in the container's own layer and are gone after a recreate, but
   their snapshots on `/history` are not, so a restore brings them back.
 
-Why file-level snapshots with hard links, measured on 2026-12-07 on this sandbox (WSL2, Docker volumes on ext4):
+Why file-level snapshots, measured on 2026-12-07 on this sandbox (WSL2, Docker volumes on ext4):
 `/proc/filesystems` lists ext2, ext3, ext4, xfs, vfat, squashfs, iso9660, udf and fuseblk, and no btrfs. `/work`,
 `/history` and `/var/lib/docker` are ext4 bind mounts of Docker volumes on one disk, and home is the container's
 overlay. `cp --reflink=always` fails with "Operation not supported" inside the workspace volume and from it to the
 history volume. A sandbox has no block device and no privilege for a filesystem or LVM snapshot, which leaves
-snapshots made of files. Hard links do not cross the two volumes either, so a snapshot links only to the snapshot
-before it, inside `/history`, and not to the live file. Intentic OS puts the same volumes on XFS, where the copy of a
+snapshots made of files. Until 2026-12-22 each one was a tree of its own, hard-linked to the one before it: a turn that
+changed 1 to 85 files made about 1,100 folders and 6,800 links, and deleted as many for the snapshot retention let go,
+which held turns up for 3 to 8 s. Intentic OS puts the same volumes on XFS, where the copy of a
 changed file can be a reflink ([os.md](../../docs/architecture/os.md#undoing-an-agents-changes-to-apps)), not measured
 yet.
 
@@ -2607,9 +2611,9 @@ yet.
 | Open-file scan of `/proc` (114 processes, 1,153 paths) | n/a | n/a | 4 ms |
 
 After that restore the profile's `History` database passed `pragma integrity_check` with its 11 URLs, and Chromium
-opened the profile and loaded a page on it. A profile in use gains little from the links: after three page loads the
+opened the profile and loaded a page on it. A profile in use gains little from sharing: after three page loads the
 snapshot wrote 2.9 MB, against 1.9 MB for the whole profile before them, because Chromium rewrites most of its
-databases each session. The links pay for the profiles nobody used since the last snapshot and for turns that change
+databases each session. Sharing pays for the profiles nobody used since the last snapshot and for turns that change
 nothing.
 
 ## Tool output

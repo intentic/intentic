@@ -38,6 +38,16 @@ export const chromiumWindowArgs = (display: Display): string[] =>
         ? ["--start-fullscreen", "--hide-crash-restore-bubble"]
         : [`--window-position=${display.width - WINDOW_WIDTH},${display.height - WINDOW_HEIGHT}`, `--window-size=${WINDOW_WIDTH},${WINDOW_HEIGHT}`, `--hide-crash-restore-bubble`];
 
+// The launch flags for an agent's window, which most often nobody watches: on a cast screen it opens at the default size
+// too, not at the half of 3840×2400 Chromium picks by itself (1905×2380), which its page is then drawn at in software
+// for nobody (measured 2026-12-22: a frame took 2 to 3 times the CPU). A window Playwright opens has its toolbar
+// whatever the flags, so --window-size costs it nothing, and a viewer's arrival makes it fullscreen and sizes it as any
+// other (media-view.ts).
+export const agentWindowArgs = (display: Display): string[] => [
+    ...chromiumWindowArgs(display),
+    ...(castdAvailable() ? [`--window-size=${WINDOW_WIDTH},${WINDOW_HEIGHT}`] : []),
+];
+
 // Display numbers climb from FIRST (:99, unchanged from before); LAST only backstops a runaway.
 const FIRST = 99;
 const LAST = 160;

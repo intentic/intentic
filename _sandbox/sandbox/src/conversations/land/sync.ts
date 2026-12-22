@@ -70,6 +70,16 @@ const mergeBaseOf = async (dir: string, a: string, b: string, git: GitRunner): P
     }
 };
 
+// The commit a composed checkout stands on, off its files where they say it (changes.ts headSha). One with no commit of
+// its own to move is a checkout something went wrong in, so it stops this repo's sync as git's own refusal did.
+const standingAt = async (dir: string, git: GitRunner): Promise<string> => {
+    const head = await headSha(dir, git);
+    if (head === undefined) {
+        throw new Error(`${dir} stands on no commit to sync`);
+    }
+    return head;
+};
+
 // Whether `tip` already contains `head`, via one `merge-base` spawn.
 const contains = async (dir: string, tip: string, head: string, git: GitRunner): Promise<boolean> => {
     try {
@@ -135,7 +145,7 @@ const replaySinceLanded = async (
     if (!(await upstreamAccountsForPrefix(worktree, upstream, onto, landedTip, moved, git))) {
         return undefined;
     }
-    const tip = (await git(worktree, ["rev-parse", "HEAD"])).stdout.trim();
+    const tip = await standingAt(worktree, git);
     await git(worktree, ["update-ref", droppedRef(id), tip]);
     return (await rebaseSince(worktree, onto, landedTip, AGENT_GIT_AUTHOR, git)).ok;
 };
@@ -147,7 +157,7 @@ const settleAfterSync = async (repo: string, worktree: string, rows: readonly st
         return;
     }
     try {
-        await settleWorktreeUnhidden(repo, worktree, rows, beforeTip, (await git(worktree, ["rev-parse", "HEAD"])).stdout.trim(), git);
+        await settleWorktreeUnhidden(repo, worktree, rows, beforeTip, await standingAt(worktree, git), git);
         // allow(silent-catch): the rebase stands either way; a file left on show is what every sync did before this.
     } catch {}
 };
@@ -177,7 +187,7 @@ const syncOne = async (
     if (head === undefined) {
         return undefined; // Unborn HEAD, or the main checkout is gone: no main line to sit on.
     }
-    const tip = (await git(worktree, ["rev-parse", "HEAD"])).stdout.trim();
+    const tip = await standingAt(worktree, git);
     if (tip === head || (await contains(worktree, tip, head, git))) {
         return undefined;
     }
@@ -203,7 +213,7 @@ const syncOne = async (
     }
     // Commits the dirty remainder first; `git rebase` refuses to start on a dirty tree.
     await commitWorktreeRemainder(repo, worktree, withConversationTrailer(`Agent: ${title ?? id}`, id), worktrees.mainDir("root"), git);
-    const beforeTip = (await git(worktree, ["rev-parse", "HEAD"])).stdout.trim();
+    const beforeTip = await standingAt(worktree, git);
     // allow(silent-catch): an unread listing only skips the settling after the rebase, which then changes nothing.
     const beforeIgnored = await ignoredUnderFolders(worktree, [...moved, ...mine].filter(isIgnoreFile), git).catch((): readonly string[] => []);
     const rebased = since === undefined ? await rebaseOnto(worktree, head, AGENT_GIT_AUTHOR, git) : await rebaseSince(worktree, head, since, AGENT_GIT_AUTHOR, git);
@@ -238,7 +248,7 @@ const syncOntoCheckout = async (
     if (head === undefined) {
         return undefined;
     }
-    const tip = (await git(worktree, ["rev-parse", "HEAD"])).stdout.trim();
+    const tip = await standingAt(worktree, git);
     if (tip === head || (await contains(worktree, tip, head, git))) {
         return undefined;
     }
@@ -248,7 +258,7 @@ const syncOntoCheckout = async (
     const commits = Number((await git(worktree, ["rev-list", "--count", `${tip}..${head}`])).stdout.trim());
     const behind = { repo, onto: head, commits, moved, overlap: moved.filter((path) => mine.has(path)) };
     await commitWorktreeRemainder(repo, worktree, withConversationTrailer(`Agent: ${title ?? id}`, id), worktrees.mainDir("root"), git);
-    const beforeTip = (await git(worktree, ["rev-parse", "HEAD"])).stdout.trim();
+    const beforeTip = await standingAt(worktree, git);
     // allow(silent-catch): an unread listing only skips the settling after the rebase, which then changes nothing.
     const beforeIgnored = await ignoredUnderFolders(worktree, [...moved, ...mine, ...dirty].filter(isIgnoreFile), git).catch((): readonly string[] => []);
     const sinceLanded = await replaySinceLanded(worktree, upstream, head, landedTip, moved, id, git);

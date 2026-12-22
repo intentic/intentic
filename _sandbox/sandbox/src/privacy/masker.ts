@@ -7,6 +7,7 @@ import {
     type PrivacyShieldPolicy,
 } from "@intentic/sandbox-contract/schemas/privacy";
 import type { Gate, PersonalDataSpan } from "@intentic/privacy-detect";
+import { byteBudgeted, stringBytes } from "./byte-budget.js";
 import { detectorFor, type PolicyDetector, type PolicySpan } from "./policy-detector.js";
 import { opt } from "../opt.js";
 import type { PrivacyVault, VaultHit } from "./privacy-vault.js";
@@ -82,7 +83,8 @@ export interface Masker {
 }
 
 interface Remembered {
-    readonly text: string;
+    // What the string was masked to; absent where masking left it as it was, which most are and the asker is holding.
+    readonly text?: string;
     readonly generation: number;
 }
 
@@ -92,40 +94,11 @@ export interface MaskMemo {
     readonly set: (key: string, value: Remembered) => void;
 }
 
-// Enough for the transcripts of a few busy conversations; a miss only costs a detector pass.
-const MEMO_BUDGET_CHARS = 48_000_000;
+// Enough for the transcripts of many busy conversations; a miss only costs a detector pass.
+const MEMO_BUDGET_BYTES = 48_000_000;
 
-export const createMaskMemo = (budget = MEMO_BUDGET_CHARS): MaskMemo => {
-    const entries = new Map<string, Remembered>();
-    let size = 0;
-    return {
-        get: (key) => {
-            const hit = entries.get(key);
-            if (hit !== undefined) {
-                // Re-inserted, so the order of the map is the order of last use.
-                entries.delete(key);
-                entries.set(key, hit);
-            }
-            return hit;
-        },
-        set: (key, value) => {
-            const previous = entries.get(key);
-            if (previous !== undefined) {
-                size -= previous.text.length;
-                entries.delete(key);
-            }
-            entries.set(key, value);
-            size += value.text.length;
-            for (const [oldest, entry] of entries) {
-                if (size <= budget) {
-                    break;
-                }
-                entries.delete(oldest);
-                size -= entry.text.length;
-            }
-        },
-    };
-};
+export const createMaskMemo = (budget = MEMO_BUDGET_BYTES): MaskMemo =>
+    byteBudgeted<Remembered>(budget, ({ text }) => (text === undefined ? 0 : stringBytes(text)));
 
 // One candidate on its way to a token: the vault's carry the one they already have.
 interface Proposed extends PolicySpan {
@@ -393,7 +366,7 @@ export const createMasker = ({ vault, policy, memo, recognizer, warn }: MaskerDe
         const key = createHash("sha1").update(tag).update(policyKey).update("\0").update(text).digest("base64url");
         const remembered = memo.get(key);
         if (remembered !== undefined && remembered.generation === vault.generation()) {
-            return { text: remembered.text, counts: {}, found: [] };
+            return { text: remembered.text ?? text, counts: {}, found: [] };
         }
         const counts: Record<string, number> = {};
         const placed: Placed[] = [];
@@ -403,10 +376,10 @@ export const createMasker = ({ vault, policy, memo, recognizer, warn }: MaskerDe
                 masked += part.token ? escapedLiteral(part.text) : apply(part.text, await spansFor(part.text), counts, placed, masked.length);
             }
         } else {
-            masked = remaskKnown(remembered.text, counts, placed);
+            masked = remaskKnown(remembered.text ?? text, counts, placed);
         }
         // The generation after this masking's own additions: they are in `masked` already.
-        memo.set(key, { text: masked, generation: vault.generation() });
+        memo.set(key, { ...(masked === text ? {} : { text: masked }), generation: vault.generation() });
         return { text: masked, counts, found: replacementsIn(masked, placed) };
     };
 
@@ -423,7 +396,7 @@ export const createMasker = ({ vault, policy, memo, recognizer, warn }: MaskerDe
             // `keep` asked again on the way out.
             const key = createHash("sha1").update("find\0").update(policyKey).update("\0").update(text).digest("base64url");
             const remembered = memo.get(key);
-            if (remembered !== undefined && remembered.generation === vault.generation()) {
+            if (remembered?.text !== undefined && remembered.generation === vault.generation()) {
                 return { spans: keep(parseSpans(remembered.text)), counts: {}, found: [] };
             }
             const all: FoundSpan[] = (await spansAround(sources, text, true)).map(({ span, offset }) => ({

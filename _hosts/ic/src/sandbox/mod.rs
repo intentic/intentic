@@ -56,6 +56,7 @@ pub mod side;
 pub mod sleep;
 pub mod staged;
 pub mod storage;
+pub mod superseded;
 pub mod swaps;
 pub mod takeover;
 pub mod target_probe;

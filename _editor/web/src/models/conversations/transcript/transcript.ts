@@ -474,19 +474,26 @@ export const cutsAboveOf = (turns: readonly ChatTurn[]): Map<number, number> => 
     return cuts;
 };
 
+// The viewer's own calendar day of an instant, as one number: equal exactly when `formatDate` would print the same words.
+const calendarDay = (at: number): number => {
+    const date = new Date(at);
+    return date.getFullYear() * 10_000 + date.getMonth() * 100 + date.getDate();
+};
+
 // Day a turn was sent on, only where it differs from the last day already shown; taken from the turn's first stamped
-// message. Compared as the formatted string in the viewer's zone, not by date arithmetic.
+// message. Read on every frame of a streaming reply over every turn there is, so days are told apart by number and only
+// a day that is shown is put into words.
 export const dayMarksOf = (turns: readonly ChatTurn[]): Map<number, string> => {
     const marks = new Map<number, string>();
-    let marked: string | undefined;
+    let marked: number | undefined;
     for (const turn of turns) {
         const sentAt = turn.messages.find((message) => message.sentAt !== undefined)?.sentAt;
         if (sentAt === undefined) {
             continue;
         }
-        const day = formatDate(sentAt);
+        const day = calendarDay(sentAt);
         if (day !== marked) {
-            marks.set(turn.id, day);
+            marks.set(turn.id, formatDate(sentAt));
             marked = day;
         }
     }

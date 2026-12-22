@@ -1,8 +1,6 @@
-import { parseJsonWith } from "@intentic/base/json";
 import { type DeviceCommandResult, readDevRebuildLog } from "@intentic/sandbox-contract/schemas/devices";
-import { computed, type ComputedRef, reactive } from "vue";
-import { z } from "zod";
-import { compileFraction, type DevRebuildStage, rebuildFraction, readRebuildProgress, stageStart } from "./devRebuildStages";
+import { computed, type ComputedRef, reactive, watch } from "vue";
+import { compileFraction, rebuildFraction, readRebuildProgress, stageStart } from "./devRebuildStages";
 import {
     type DevRebuildPhase,
     type DevRebuildRun,
@@ -20,12 +18,14 @@ import { cancelRebuild, setSwapPolicy } from "./devRebuildLevers";
 import { gateLetThrough, type PressedRestart, pressClaimed, pressStands, releaseGate, unpress } from "./devRebuildPress";
 import { keepRebuild, pastRebuild } from "./rebuildHistory";
 import { forgetRetirement, retireLater } from "./rebuildRetirement";
+import { forgetRestart, keepRestart, restartOf } from "./restartRecord";
 import { runDeviceCommand } from "../../../../models/sandbox/devices/useDevices";
 import { SandboxHttpError } from "../../../../client/sandbox/sandboxHttpError";
 import { useSandbox } from "../../../../client/sandbox/useSandbox";
 import { expectRestart, RESTART_PATIENCE_MS, type RestartQuiet } from "../../../../models/sandbox/live/sandboxRestart";
 import { removeStoredValue, storedValue, storeValue } from "../../../../app/storage/browserStorage";
 import { beginHubWork, hubWorkKey } from "../../../../workbench/hub/hubWork";
+import { onScreen } from "../../../../workbench/window/onScreen";
 import { t } from "@intentic/ui/i18n";
 import { useNow } from "@intentic/ui/async";
 
@@ -66,6 +66,11 @@ export const rebuildSeconds = (run: DevRebuildRun): number | undefined =>
 
 // Slow enough not to tax a laptop over its own tunnel, fast enough that the pane moves while you watch it.
 const POLL_MS = 4_000;
+// The pace at a held gate out of sight: its log says nothing new until the gate opens, nobody is reading the card, and
+// each read runs a command on the owner's computer. (2026-12-22) One rebuild left at its gate for an evening was read
+// 5,800 times, more than half of them by windows in the tray. Short against the restart that ends the wait (about half a
+// minute), which is still read as it happens; a window coming back reads at once.
+const UNSEEN_GATE_POLL_MS = 20_000;
 // A clock of its own, so elapsed time keeps counting between polls.
 const TICK_MS = 1_000;
 // The ceiling on silence, in both of the ways a rebuild can go silent: a log nobody has written to for this long with
@@ -80,55 +85,9 @@ const PROBE_AGAIN_MS = 30_000;
 
 const markerKey = (slug: string): string => `intentic.devRebuild.${slug}`;
 
-// THE RESTART STEP'S SILENCE, KEPT ACROSS A RELOAD. Anywhere else a reload re-dates contact from the moment this browser
-// starts asking again, since a tab closed mid-build says nothing about the build. The restart is the exception: there
-// the silence IS the sandbox, the daemon these reads ride being the thing replaced, so a reload twenty minutes into a
-// swap that never came back must not paint a fresh "Restarting onto it" and hand it another fifteen. A key beside the
-// marker rather than a new shape for it, so a page from either side of the swap still reads the marker as a number.
-const restartKey = (slug: string): string => `${markerKey(slug)}.restart`;
-
-interface RestartRecord {
-    readonly heardAt: number;
-    readonly stageAt: Partial<Record<DevRebuildStage, number>>;
-    /** Only assumed (DevRebuildRun.swapAssumed), so the first log a reloaded page reads can still undo it. */
-    readonly assumed: boolean;
-}
-
-// What a stored record must hold to be read at all: storage outlives every version of this page, so it is parsed
-// rather than trusted. `image` is absent for a swap the log reached without docker ever printing in its tail.
-const RestartRecordSchema = z.object({
-    heardAt: z.number(),
-    stageAt: z.object({ image: z.number().optional(), swap: z.number() }),
-    assumed: z.boolean().optional(),
-});
-
-const keepRestart = (run: DevRebuildRun, slug: string): void => {
-    if (run.stage !== `swap` || run.heardAt === undefined || !rebuildRunning(run.phase)) {
-        return;
-    }
-    const record: RestartRecord = { heardAt: run.heardAt, stageAt: run.stageAt, assumed: run.swapAssumed };
-    storeValue(restartKey(slug), JSON.stringify(record));
-};
-
-// A record older than the run it sits beside belongs to a rebuild before it, and is no record of this one.
-const restartOf = (slug: string, startedAt: number): RestartRecord | undefined => {
-    const text = storedValue(restartKey(slug));
-    if (text === undefined) {
-        return undefined;
-    }
-    // A half-written or hand-edited record is no record at all; the reload dates contact afresh.
-    const record = parseJsonWith(text, RestartRecordSchema);
-    if (record === undefined || record.heardAt < startedAt || record.stageAt.swap < startedAt) {
-        return undefined;
-    }
-    const { image, swap } = record.stageAt;
-    // An image step dated before the run began is the same stale record's, and draws no number rather than a wrong one.
-    const stageAt = image !== undefined && image >= startedAt ? { compile: startedAt, image, swap } : { compile: startedAt, swap };
-    return { heardAt: record.heardAt, stageAt, assumed: record.assumed ?? false };
-};
-
 const runs = new Map<string, DevRebuildRun>();
-const timers = new Map<string, ReturnType<typeof setTimeout>>();
+// The next read of each followed rebuild: its timer, and the device it asks.
+const timers = new Map<string, { readonly timer: ReturnType<typeof setTimeout>; readonly hostId: string }>();
 // Which follow owns a slug's polls. `stop` can clear a pending timer but not a read already awaiting its answer; the
 // generation is how that read learns it was superseded, rather than scheduling a second chain beside the new one.
 const generations = new Map<string, number>();
@@ -198,11 +157,8 @@ const runFor = (slug: string): DevRebuildRun => {
 const stop = (slug: string): void => {
     forgetRetirement(slug);
     generations.set(slug, (generations.get(slug) ?? 0) + 1);
-    const timer = timers.get(slug);
-    if (timer !== undefined) {
-        clearTimeout(timer);
-        timers.delete(slug);
-    }
+    clearTimeout(timers.get(slug)?.timer);
+    timers.delete(slug);
 };
 
 // One read's worth of stage movement, applied only where it is forward.
@@ -239,7 +195,7 @@ const settle = (run: DevRebuildRun, slug: string, phase: DevRebuildPhase, troubl
         keepRebuild(slug, { ...run, tasks: run.tasks?.total ?? run.tasks?.started });
     }
     removeStoredValue(markerKey(slug));
-    removeStoredValue(restartKey(slug));
+    forgetRestart(slug);
     stop(slug);
     unmark(slug);
     if (phase === `done` || phase === `cancelled`) {
@@ -274,7 +230,7 @@ const settleAssumption = (run: DevRebuildRun, slug: string, lines: readonly stri
         layers: onIt?.layers,
         fraction: onIt === undefined ? stageStart(stage) : rebuildFraction(onIt),
     });
-    removeStoredValue(restartKey(slug));
+    forgetRestart(slug);
 };
 
 // What one read of the machine's log means for a run believed to be in flight. The exit mark is the only thing that
@@ -391,17 +347,22 @@ const poll = async (slug: string, hostId: string): Promise<void> => {
     // No wall-clock ceiling on the follow: a log still growing after two hours is a slow build, not a lost one, and
     // this repo's own rebuild has taken that long on a laptop. What ends a follow is the exit mark arriving, or one of
     // the two silences above — never how long a reader has been waiting.
-    timers.set(
-        slug,
-        // allow(product-polling): a rebuild running on the owner's device, whose log is read only when asked; it goes on out of sight, since its silence deadline (ABANDON_S) counts from the last read
-        setTimeout(() => void poll(slug, hostId), POLL_MS),
-    );
+    // allow(product-polling): a rebuild running on the owner's device, whose log is read only when asked; it goes on out of sight, since its silence deadline (ABANDON_S) counts from the last read
+    const timer = setTimeout(() => void poll(slug, hostId), run.waiting && !onScreen.value ? UNSEEN_GATE_POLL_MS : POLL_MS);
+    timers.set(slug, { timer, hostId });
 };
 
 const follow = (slug: string, hostId: string): void => {
     stop(slug);
     void poll(slug, hostId);
 };
+
+// Back in sight, every followed rebuild is read now rather than at whatever is left of its wait.
+watch(onScreen, (seen) => {
+    for (const [slug, { hostId }] of seen ? [...timers] : []) {
+        follow(slug, hostId);
+    }
+});
 
 // One read, no follow: only a log that grew in the last couple of minutes is a rebuild worth putting on screen
 // unasked. An unreachable device says nothing here — this browser asked unprompted, and there is no run for it to
@@ -508,7 +469,7 @@ export function useDevRebuild(slug: string): DevRebuildFollower {
         Object.assign(run, idleRun(), { phase: "starting", startedAt: Date.now(), heardAt: Date.now(), stageAt: { compile: Date.now() } });
         mark(run, slug);
         storeValue(markerKey(slug), String(run.startedAt));
-        removeStoredValue(restartKey(slug));
+        forgetRestart(slug);
         try {
             const result = await runDeviceCommand(hostId, `dev-rebuild`);
             if (!result.ok) {

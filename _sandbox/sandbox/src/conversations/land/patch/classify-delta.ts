@@ -81,7 +81,7 @@ export const classifyDelta = async (
         return probeEach(main, from, tip, patchDir, repo, refusedChanges, reasonOf, git);
     }
     const refusedSet = new Set(refusedChanges);
-    const probePath = join(patchDir, `${repo.replaceAll("/", "_")}.refused.patch`);
+    const probePath = join(patchDir, `${encodeURIComponent(repo)}.refused.patch`);
     const still =
         (await writeChangesPatch(main, probePath, from, tip, refusedChanges, git)) === 0
             ? new Set<DeltaChange>()
@@ -117,7 +117,7 @@ const probeEach = async (
     const blocked: { path: string; reason: LandConflictReason }[] = [];
     const clean: DeltaChange[] = [];
     for (const [index, change] of changes.entries()) {
-        const probePath = join(patchDir, `${repo.replaceAll("/", "_")}.probe.${index}.patch`);
+        const probePath = join(patchDir, `${encodeURIComponent(repo)}.probe.${index}.patch`);
         if ((await writeChangesPatch(main, probePath, from, tip, [change], git)) === 0 || (await applies(main, probePath, "forward", git))) {
             clean.push(change);
             continue;

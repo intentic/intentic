@@ -4,12 +4,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { pathExists } from "@intentic/base/fs";
-import { gitInit } from "@intentic/base/git";
+import { defaultGit, type GitRunner, gitInit } from "@intentic/base/git";
 import { createLogger } from "../../logger.js";
 import { repoGitDir, rootExcludes } from "../../workspace/layout/git-layout.js";
 import { discoverRepos } from "../../workspace/layout/repo-discovery.js";
 import { workspacePaths } from "../../workspace/workspace.js";
-import { ensureProjectRepo } from "./project-repo.js";
+import { ensureProjectRepo, isProjectFolderRepo, PROJECT_FOLDER_CONFIG } from "./project-repo.js";
 import { ensureRepoGitDirs } from "./repo-git-dirs.js";
 import { commitRootBaseline, ensureRootRepo } from "./root-repo.js";
 
@@ -171,4 +171,32 @@ test("the git-dir convergence that follows reads the folder's mode bits as the d
     await ensureRepoGitDirs(workspacePaths(root), historyRoot, logger);
 
     expect(await git(project, "config", "--local", "--get", "core.fileMode")).toBe("false");
+});
+
+test("whether a repo is a project folder is read once per config, and a mark written or taken away since is seen", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "project-mark-"));
+    let reads = 0;
+    const counting: GitRunner = async (at, args, env) => {
+        reads += 1;
+        return await defaultGit(at, args, env);
+    };
+    try {
+        await expect(isProjectFolderRepo(dir, counting)).rejects.toThrow();
+        await gitInit(dir);
+        expect(await isProjectFolderRepo(dir, counting)).toBe(false);
+        reads = 0;
+        expect(await isProjectFolderRepo(dir, counting)).toBe(false);
+        expect(reads).toBe(0);
+        await defaultGit(dir, ["config", PROJECT_FOLDER_CONFIG, "true"]);
+        expect(await isProjectFolderRepo(dir, counting)).toBe(true);
+        await defaultGit(dir, ["config", "--unset", PROJECT_FOLDER_CONFIG]);
+        expect(await isProjectFolderRepo(dir, counting)).toBe(false);
+        // Another repo at the same path answers for itself.
+        await rm(join(dir, ".git"), { recursive: true });
+        await gitInit(dir);
+        await defaultGit(dir, ["config", PROJECT_FOLDER_CONFIG, "true"]);
+        expect(await isProjectFolderRepo(dir, counting)).toBe(true);
+    } finally {
+        await rm(dir, { recursive: true, force: true });
+    }
 });

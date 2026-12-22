@@ -204,8 +204,11 @@ type BackendLine = { readonly send: (params: CallParams, signal?: AbortSignal) =
 const attachRouterOf = (backends: Map<string, Backend>, line: AttachRouter["line"], closed: () => boolean): AttachRouter => ({
     line,
     end: (owner) => {
-        backends.get(owner)?.child.kill("SIGTERM");
+        const ended = backends.get(owner);
         backends.delete(owner);
+        if (ended !== undefined) {
+            void endProcess(ended.child);
+        }
     },
     closed,
 });
@@ -443,7 +446,9 @@ export const createBrowserRouter = (manifest: RouterManifest, deps: RouterDeps):
             app.close();
             deps.castd?.closed(manifest.conversationId);
             for (const backend of backends.values()) {
-                backend.child.kill("SIGTERM");
+                // Killed if it has not gone in time: one that hangs on its way out would keep running for as long as its
+                // conversation goes on, since the reaper leaves a working conversation's processes.
+                void endProcess(backend.child);
             }
             backends.clear();
         },

@@ -10,7 +10,7 @@ import { conversationsRoot, conversationUnit, quarantinedUnits } from "../store/
 import { recordBlobNames } from "./record/record-blob-names.js";
 import { getBlob, hashOf, putBlob, sweepBlobs } from "./record/record-blobs.js";
 import { type Converted, convertLegacy, framesByTurn, keptLines, type PutBlob } from "./record/record-convert.js";
-import { appendLog, current, frameOfRow, type LogIndex, openLog, readFrame, repairLog, writeLog } from "./record/record-log.js";
+import { appendLog, current, type FrameLines, frameOfRow, type LogIndex, openLog, readFrame, repairLog, writeLog } from "./record/record-log.js";
 import { blobNamesIn, callsOf, keptLine, previewOf, wholeOf } from "./record/record-rows.js";
 import {
     forwardIn,
@@ -112,8 +112,10 @@ const recordSize =
         return info?.size;
     };
 
-// Decoded frames kept across reads, least recently used dropped first past this many characters of JSONL.
-const FRAMES_KEPT_CHARS = 32_000_000;
+// Decoded frames kept across reads, least recently used dropped first past this many bytes of JSONL: the frames of some
+// thirty conversations, where one dropped costs its next reader about a millisecond (1 at the median, 6 at the 95th
+// percentile, over 182 frames of recent records).
+const FRAMES_KEPT_BYTES = 16_000_000;
 // Records whose index is kept, least recently read dropped first; one dropped costs a walk of its frame prefixes.
 const INDEXES_KEPT = 256;
 // How long a blob nothing names outlives its last naming: far above the time another process's append takes to land,
@@ -144,13 +146,13 @@ export const fileTranscriptRecord = (historyRoot: string): FileTranscriptRecord 
     // What each record named at the last sweep, so a record at rest is not decoded again (record/record-blob-names.ts).
     const recordNames = recordBlobNames();
     const indexes = new Map<string, LogIndex>();
-    const frames = new Map<string, readonly string[]>();
-    let framesChars = 0;
+    const frames = new Map<string, FrameLines>();
+    let framesBytes = 0;
 
     const forget = (path: string): void => {
         indexes.delete(path);
         for (const held of [...frames.keys()].filter((key) => key.startsWith(`${path}\u0000`))) {
-            framesChars -= (frames.get(held) ?? []).reduce((total, line) => total + line.length, 0);
+            framesBytes -= frames.get(held)?.bytes ?? 0;
             frames.delete(held);
         }
     };
@@ -176,10 +178,10 @@ export const fileTranscriptRecord = (historyRoot: string): FileTranscriptRecord 
         return opened === undefined ? undefined : remember(path, opened);
     };
 
-    const linesOf = async (path: string, index: LogIndex, frame: number): Promise<readonly string[]> => {
+    const frameAt = async (path: string, index: LogIndex, frame: number): Promise<FrameLines | undefined> => {
         const at = index.frames[frame];
         if (at === undefined) {
-            return [];
+            return undefined;
         }
         const key = `${path}\u0000${String(at.offset)}`;
         const held = frames.get(key);
@@ -189,21 +191,24 @@ export const fileTranscriptRecord = (historyRoot: string): FileTranscriptRecord 
             return held;
         }
         const read = await readFrame(path, at);
+        // Another reader may have decoded it meanwhile: its bytes are counted once.
+        framesBytes += read.bytes - (frames.get(key)?.bytes ?? 0);
         frames.set(key, read);
-        framesChars += read.reduce((total, line) => total + line.length, 0);
         for (const [oldest, lines] of frames) {
-            if (framesChars <= FRAMES_KEPT_CHARS || oldest === key) {
+            if (framesBytes <= FRAMES_KEPT_BYTES || oldest === key) {
                 break;
             }
-            framesChars -= lines.reduce((total, line) => total + line.length, 0);
+            framesBytes -= lines.bytes;
             frames.delete(oldest);
         }
         return read;
     };
 
+    const linesOf = async (path: string, index: LogIndex, frame: number): Promise<string[]> => (await frameAt(path, index, frame))?.all() ?? [];
+
     const lineAt = async (path: string, index: LogIndex, row: number): Promise<string> => {
         const { frame, line } = frameOfRow(index, row);
-        return (await linesOf(path, index, frame))[line] ?? "";
+        return (await frameAt(path, index, frame))?.line(line) ?? "";
     };
 
     const allLines = async (path: string, index: LogIndex): Promise<string[]> => {
@@ -291,7 +296,7 @@ export const fileTranscriptRecord = (historyRoot: string): FileTranscriptRecord 
         const lines: string[] = [];
         for (const frame of index?.frames ?? []) {
             // frames in order.
-            lines.push(...(await readFrame(path, frame)));
+            lines.push(...(await readFrame(path, frame)).all());
         }
         return lines;
     };
@@ -447,7 +452,7 @@ export const fileTranscriptRecord = (historyRoot: string): FileTranscriptRecord 
                 const kept: string[][] = [];
                 for (let at = 0; at < frame; at += 1) {
                     // frames in order.
-                    kept.push([...(await linesOf(path, index, at))]);
+                    kept.push(await linesOf(path, index, at));
                 }
                 kept.push((await linesOf(path, index, frame)).slice(0, line));
                 await writeLog(path, kept);

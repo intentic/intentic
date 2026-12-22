@@ -93,10 +93,29 @@ const send = (s: TerminalSession, message: TerminalClientMessage): void => {
     s.live.send(message);
 };
 
-// Releases the GPU context; xterm's DOM renderer takes back over, so a detached session keeps painting.
+// The part of the WebGL addon its own dispose leaves running (0.19.0): the blinking cursor's clock, which the renderer
+// holds without registering it. A focused terminal's went on ticking every 600 ms for good, once per time it was shown,
+// each holding its dead renderer. Read through a cast, since the addon keeps it private; absent, nothing is stopped.
+interface BlinkingRenderer {
+    readonly _renderer?: { readonly _cursorBlinkStateManager?: { readonly clear: () => void } };
+}
+const stopBlinking = (webgl: WebglAddon): void => (webgl as unknown as BlinkingRenderer)._renderer?._cursorBlinkStateManager?.clear();
+
+// Releases the GPU context; xterm's DOM renderer takes back over, so a detached session keeps painting. The addon only
+// drops its canvas, whose context then lives on until a garbage collection the GPU's memory does nothing to hurry: every
+// tab switch left one more, up to the page's limit, where the browser takes one away by itself. So it is given up here.
 const detachRenderer = (s: TerminalSession): void => {
-    s.webgl?.dispose();
+    if (s.webgl === undefined) {
+        return;
+    }
+    const drawn = [...(s.term.element?.querySelectorAll(`canvas`) ?? [])];
+    stopBlinking(s.webgl);
+    s.webgl.dispose();
     s.webgl = undefined;
+    for (const canvas of drawn) {
+        // Null for the addon's other canvases, which draw in 2D.
+        canvas.getContext(`webgl2`)?.getExtension(`WEBGL_lose_context`)?.loseContext();
+    }
 };
 
 // Swaps xterm's DOM renderer for WebGL so heavy output doesn't peg the main thread. Held only while on screen, since a

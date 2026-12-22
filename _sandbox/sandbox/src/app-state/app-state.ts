@@ -18,9 +18,10 @@ import {
     applyRestore,
     captureSnapshot,
     clearIncoming,
+    clearOrphans,
     planRootRestores,
     readManifests,
-    removeSnapshot,
+    removeSnapshots,
     type RootRestore,
     type SnapshotManifest,
     snapshotId,
@@ -29,8 +30,9 @@ import {
 /* APP-STATE SNAPSHOTS (2026-12-07). Before every agent turn the sandbox snapshots its app state (app-state-roots.ts),
  * so whatever a turn does to a browser profile or an app's settings can be put back like an undo. Every turn, not only
  * those given the browser or the desktop: any turn with a shell can delete ~/.config, and a turn that changed nothing
- * costs a walk of the roots, since a snapshot equal to the newest is not written again. Turns that start together share
- * one capture. One capture or restore runs at a time, so a restore never interleaves with a snapshot of half of it.
+ * costs a walk of the roots, since a snapshot equal to the newest is not written again, and one that changed a few
+ * files costs those files and a list. Turns that start together share one capture. One capture or restore runs at a
+ * time, so a restore never interleaves with a snapshot of half of it.
  * Only the daemon holding the container's claim writes the store: the roots are the container's, and a second daemon
  * (a guest on the same volumes, or one an agent started to run the code) would clear the owner's half-built capture
  * and prune its snapshots by a clock of its own. Such a daemon takes nothing before its turns and refuses take and
@@ -67,11 +69,7 @@ export class AppStateSnapshotMissing extends Error {}
 export class AppStateRootUnknown extends Error {}
 export class AppStateNotOwner extends Error {}
 
-const retained = (manifest: SnapshotManifest): RetainedSnapshot => ({
-    id: manifest.id,
-    takenAt: manifest.takenAt,
-    files: manifest.entries.flatMap((entry) => (entry.kind === "file" ? [{ ino: entry.ino, size: entry.size }] : [])),
-});
+const retained = (manifest: SnapshotManifest): RetainedSnapshot => ({ id: manifest.id, takenAt: manifest.takenAt, files: manifest.entries });
 
 const summaryOf = (manifest: SnapshotManifest): AppStateSnapshot => ({
     id: manifest.id,
@@ -194,15 +192,31 @@ const ownedBy = (notOwner: () => string | undefined): void => {
     }
 };
 
-// Deletes what retention lets go of and answers what stays, newest first.
-const pruneStore = async (store: string, held: readonly SnapshotManifest[], now: number, policy: RetentionPolicy): Promise<SnapshotManifest[]> => {
-    const plan = planRetention(held.map(retained), now, policy);
-    for (const id of plan.drop) {
-        await removeSnapshot(store, id);
+// Deletes what retention lets go of and answers what stays, newest first; all of it where the deleting failed.
+const pruneStore = async (
+    { store, logger }: Pick<AppStateDeps, "store" | "logger">,
+    held: readonly SnapshotManifest[],
+    now: number,
+    policy: RetentionPolicy,
+): Promise<SnapshotManifest[]> => {
+    const kept = new Set(planRetention(held.map(retained), now, policy).keep);
+    const keep = held.filter((manifest) => kept.has(manifest.id));
+    const drop = held.filter((manifest) => !kept.has(manifest.id));
+    try {
+        await removeSnapshots(store, drop, keep);
+        return keep;
+    } catch (error) {
+        logger.warn({ err: error }, "app-state: old snapshots could not be removed, the next one tries again");
+        return [...held];
     }
-    const keep = new Set(plan.keep);
-    return held.filter((manifest) => keep.has(manifest.id));
 };
+
+// What the capture that wrote `taken` cost, in the log.
+const logTaken = (logger: Logger, taken: SnapshotManifest, ms: number, { walkedMs, reused, copied }: Awaited<ReturnType<typeof captureSnapshot>>): void =>
+    logger.info(
+        { id: taken.id, trigger: taken.trigger, ms: Math.round(ms), walkedMs: Math.round(walkedMs), reused, copied, wrote: taken.wrote },
+        "app-state: snapshot taken",
+    );
 
 export const createAppState = (deps: AppStateDeps): AppState => {
     const { store, specs, logger } = deps;
@@ -225,6 +239,7 @@ export const createAppState = (deps: AppStateDeps): AppState => {
         if (manifests === undefined) {
             await clearIncoming(store);
             manifests = await readManifests(store);
+            await clearOrphans(store, manifests);
         }
         return manifests;
     };
@@ -249,11 +264,14 @@ export const createAppState = (deps: AppStateDeps): AppState => {
             }
             return { snapshot: summaryOf(newest), fresh: false };
         }
-        logger.info(
-            { id: taken.id, trigger, ms: Math.round(performance.now() - started), walkedMs: Math.round(result.walkedMs), linked: result.linked, copied: result.copied, wrote: taken.wrote },
-            "app-state: snapshot taken",
-        );
-        manifests = await pruneStore(store, [taken, ...held], now(), policy);
+        logTaken(logger, taken, performance.now() - started, result);
+        const standing = [taken, ...held];
+        manifests = standing;
+        // Queued behind this capture rather than part of it: a turn waits for its snapshot, not for old ones to go, and a
+        // restore's own snapshot cannot let go of the one being restored.
+        void exclusive(async () => {
+            manifests = await pruneStore(deps, manifests ?? standing, now(), policy);
+        });
         return { snapshot: summaryOf(taken), fresh: true };
     };
 

@@ -4,9 +4,9 @@
 // machine's time. Both read the package's own bunfig.toml (preload, ignore patterns) from the working directory.
 // `*.eval.test.*` files spend real model allowance: neither run sees them, and only `suites --manual <filter>` runs them.
 import { execFileSync, spawn } from "node:child_process";
-import { accessSync, constants, existsSync, globSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { accessSync, constants, existsSync, globSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { makeRunTmp, removeRunTmp, tmpEnv } from "../src/suites/run-tmp.ts";
 import { makeThrowawayHome, removeThrowawayHome } from "../src/throwaway-home.ts";
 import { timingArgs } from "../src/timings.ts";
 import { INTEGRATION_MARKERS, INTEGRATION_NAME, MANUAL_MARKERS, MANUAL_NAME, STOOD_DOWN_FILE, SUITE_TIMEOUTS } from "../../constants/src/test-suites.mjs";
@@ -187,17 +187,20 @@ const report = (kind) =>
         ? []
         : ["--reporter=junit", `--reporter-outfile=${junitFile(junitDir, packageName, kind)}`];
 
+// Every temp file the tests make lands in here and goes when this process ends, however it does (run-tmp.ts): each way
+// out below is a `process.exit`, a stopping signal's included (`forward`), and a SIGKILL's is swept by a later run.
+const runTmp = makeRunTmp();
+process.on("exit", () => removeRunTmp(runTmp));
+
 // Where requires() (@intentic/testing/requires) records each test that stood down for a missing machine condition; read
 // once both runs end, so a skip that no title scrolled past is still counted.
-const stoodDownDir = mkdtempSync(join(tmpdir(), "suites-stood-down-"));
-const stoodDown = join(stoodDownDir, "stood-down");
+const stoodDown = join(runTmp, "stood-down");
 writeFileSync(stoodDown, "");
 
 const reportStoodDown = () => {
     const lines = readFileSync(stoodDown, "utf8")
         .split("\n")
         .filter((line) => line !== "");
-    rmSync(stoodDownDir, { recursive: true, force: true });
     if (lines.length === 0) {
         return;
     }
@@ -236,7 +239,7 @@ const readOutput = watchStalls || (!watch && !process.stdout.isTTY);
 // `timeoutMs` is the run's per-test timeout, which tells the stall watch how long a silent test may still be running.
 const run = async (extra, selection, files, timeoutMs, kind) => {
     // A throwaway home per run, sharing only ~/.cache (throwaway-home.ts says why, and why a junction on Windows).
-    const home = makeThrowawayHome(undefined, (line) => process.stderr.write(`suites: ${line}\n`));
+    const home = makeThrowawayHome(undefined, (line) => process.stderr.write(`suites: ${line}\n`), runTmp);
     const { workers, release } = files === undefined ? { workers: undefined, release: () => {} } : await sized(files.length);
     const parallel = workers === undefined ? [] : [`--parallel=${workers}`];
     const timings = kind === "watch" ? [] : timingArgs(process.env.TEST_TIMINGS_DIR, packageName, kind);
@@ -246,7 +249,7 @@ const run = async (extra, selection, files, timeoutMs, kind) => {
             ["test", `--conditions=${SOURCE_CONDITION}`, "--isolate", "--pass-with-no-tests", ...timings, ...flags, ...parallel, ...extra, ...selection],
             {
                 stdio: readOutput ? ["inherit", "pipe", "pipe"] : "inherit",
-                env: { ...process.env, HOME: home, USERPROFILE: home, [STOOD_DOWN_FILE]: stoodDown },
+                env: { ...process.env, ...tmpEnv(runTmp), HOME: home, USERPROFILE: home, [STOOD_DOWN_FILE]: stoodDown },
             },
         );
         const stalls = readOutput ? watchProgress(child, { expected: files ?? [], timeoutMs, judge: watchStalls && files !== undefined }) : undefined;

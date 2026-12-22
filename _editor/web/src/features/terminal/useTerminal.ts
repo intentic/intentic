@@ -67,6 +67,17 @@ const cache = sandboxValue(
     (previous) => previous.forEach((session) => disposeTerminalSession(session)),
 );
 
+// The strips on screen now, each its instance's tabs. A cached session none of them tabs has nobody to show it.
+const strips = new Set<Ref<TerminalTab[]>>();
+
+const dropSession = (name: string): void => {
+    const session = cache.value.get(name);
+    if (session !== undefined) {
+        disposeTerminalSession(session);
+        cache.value.delete(name);
+    }
+};
+
 // Live session behind a tab name, for surfaces acting on the terminal itself (copy/paste/scrollback).
 export const terminalSessionOf = (name: string): TerminalSession | undefined => cache.value.get(name);
 
@@ -253,6 +264,17 @@ export const createTerminalTabs = (source: TerminalTabsSource, storageKey: strin
         persistGroups();
     };
 
+    // A log view or a finished run that has left the strip keeps nothing here: its xterm held up to its whole scrollback
+    // and its socket went on streaming into it, for as long as the page lived. Its next open replays it from the far end.
+    const letHiddenGo = (listed: readonly TerminalTab[]): void => {
+        const shown = new Set([...strips].flatMap((strip) => strip.value.map((tab) => tab.name)));
+        for (const { name } of listed) {
+            if (!shown.has(name) && name !== pending.value) {
+                dropSession(name);
+            }
+        }
+    };
+
     // Re-lists the surface's sessions; every tabbed one connects immediately, even hidden, so switching to it is
     // instant. `container` is checked on both sides of the await so a torn-down instance can't write stale state.
     const relist = async (): Promise<void> => {
@@ -283,6 +305,7 @@ export const createTerminalTabs = (source: TerminalTabsSource, storageKey: strin
         for (const tab of tabs) {
             sessionOf(tab);
         }
+        letHiddenGo(kept);
         const tabbed = new Set(tabs.map((tab) => tab.name));
         // Standing wait's other end: opens whatever was pending, via its log view if it turned out to be a process.
         if (pending.value !== undefined && kept.some((tab) => tab.name === pending.value)) {
@@ -378,6 +401,7 @@ export const createTerminalTabs = (source: TerminalTabsSource, storageKey: strin
     // `pending` is the same fact arriving after mount, so the create decision waits on it too.
     const attach = async (el: HTMLElement, awaited?: string, cwd?: string): Promise<boolean> => {
         container = el;
+        strips.add(order);
         // A refused first list isn't this call's to throw; it's already `answer`/`retryLater`'s to report.
         let listed = true;
         await refresh().catch(() => {
@@ -405,6 +429,7 @@ export const createTerminalTabs = (source: TerminalTabsSource, storageKey: strin
         }
         mountedNames = [];
         container = undefined;
+        strips.delete(order);
         // Nobody is left to show the answer to.
         stopRetrying();
     };
@@ -423,11 +448,7 @@ export const createTerminalTabs = (source: TerminalTabsSource, storageKey: strin
         if (!closing) {
             source.ended?.(name);
         }
-        const session = cache.value.get(name);
-        if (session !== undefined) {
-            disposeTerminalSession(session);
-            cache.value.delete(name);
-        }
+        dropSession(name);
         const group = arrangement.value.find((members) => members.includes(name));
         arrangement.value = arrangement.value.map((members) => members.filter((member) => member !== name)).filter((members) => members.length > 0);
         persistGroups();
@@ -607,11 +628,7 @@ export const createTerminalTabs = (source: TerminalTabsSource, storageKey: strin
             return;
         }
         void kill(name);
-        const session = cache.value.get(name);
-        if (session !== undefined) {
-            disposeTerminalSession(session);
-            cache.value.delete(name);
-        }
+        dropSession(name);
         const tab = claim(create());
         order.value = [...order.value.filter((entry) => entry.name !== name), tab];
         arrangement.value = arrangement.value.map((group) => group.map((member) => (member === name ? tab.name : member)));

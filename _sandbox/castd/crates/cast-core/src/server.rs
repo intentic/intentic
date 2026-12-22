@@ -315,6 +315,7 @@ async fn stats(State(app): State<App>) -> Response {
                 "video": c.video.load(Ordering::Relaxed),
                 "skipping": c.skipping.load(Ordering::Relaxed),
                 "inflight": n,
+                "queued": c.queued(),
                 "oldestMs": age,
                 "rttMs": c.min_rtt_ms.load(Ordering::Relaxed),
                 "queueMs": c.delay.lock().queue_ms as u64,

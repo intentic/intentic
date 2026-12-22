@@ -35,6 +35,28 @@ export interface DesktopMedia {
 const keyOf = (displayKey: string, only: string | undefined): string => (only === undefined ? displayKey : `${displayKey}-window-${only}`);
 const viewers = new Map<string, number>();
 
+// Counts one view of the picture `key`; the release ends a window's castd with its last view. The whole desktop's castd
+// lives with the desktop's display (cast-window.ts ends it).
+const holdPicture = (key: string, only: string | undefined): (() => void) => {
+    viewers.set(key, (viewers.get(key) ?? 0) + 1);
+    let held = true;
+    return () => {
+        if (!held) {
+            return;
+        }
+        held = false;
+        const left = (viewers.get(key) ?? 1) - 1;
+        if (left > 0) {
+            viewers.set(key, left);
+            return;
+        }
+        viewers.delete(key);
+        if (only !== undefined) {
+            stopCastd(key);
+        }
+    };
+};
+
 // The media path for the desktop's picture, or undefined without castd (or one that will not answer), which leaves the
 // view on its video.
 const startDesktopMedia = async (
@@ -53,10 +75,16 @@ const startDesktopMedia = async (
         display: display.name,
         framing: { kind: "crop", rect: { x: region.x, y: region.y, width: region.width, height: region.height } },
     });
-    if (castd === undefined || !(await castd.ready())) {
+    if (castd === undefined) {
         return undefined;
     }
-    viewers.set(key, (viewers.get(key) ?? 0) + 1);
+    // Held before the wait: another view closing meanwhile must not end the castd this one is about to show, and one that
+    // never answers is let go of rather than started again and again for a view that went to video.
+    const release = holdPicture(key, only);
+    if (!(await castd.ready())) {
+        release();
+        return undefined;
+    }
     const path = `${BROWSER_MEDIA_PATH}/${castd.session}`;
     const secret = castdMediaKey();
     let driving = false;
@@ -96,16 +124,7 @@ const startDesktopMedia = async (
             holding?.();
             holding = undefined;
             unlisten();
-            const left = (viewers.get(key) ?? 1) - 1;
-            if (left > 0) {
-                viewers.set(key, left);
-                return;
-            }
-            viewers.delete(key);
-            // The whole desktop's castd lives with the desktop's display (cast-window.ts ends it); a window's goes now.
-            if (only !== undefined) {
-                stopCastd(key);
-            }
+            release();
         },
     };
 };

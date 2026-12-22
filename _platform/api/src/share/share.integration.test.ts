@@ -23,7 +23,7 @@ import type { GoogleIdentity, ShareDeps } from "./share-context.js";
 import { serveBlob } from "./share-blob.js";
 import { blobGate } from "./share-viewer.js";
 import { SHARE_FRAME_CSP, SHARE_PAGE_CSP } from "./share-host.js";
-import { endShare, sweepShares } from "./share-lifecycle.js";
+import { endShare, runSharePurges, sweepShares } from "./share-lifecycle.js";
 import { mountShares } from "./share-mount.js";
 import { shareOriginRefusal } from "./share-rules.js";
 import { changeSettings } from "./share-sandbox.js";
@@ -839,6 +839,59 @@ describe(`shared links: expiry`, () => {
         await sweepShares(deps.prisma, deps.store, deps.logger, now());
         expect(held(id)).toEqual([`shares/${id}/f1-0`, `shares/${id}/manifest-1`]);
         expect((await side.upload(id, `f3-0`, bytesOf(900))).status).toBe(200);
+    });
+
+    it(`empties the store of an abandoned update of many files before its retry, so no purge left over takes a new blob`, async () => {
+        const { db, deps, objects, publish, sandbox, held, advance, now } = harness({ share: { maxBytes: 10_000, accountMaxBytes: 50_000 } });
+        const id = idOf(`many`);
+        await publish(LAPTOP, id);
+        // Seeded rather than uploaded: more than two batches of purges, for the very keys the retry writes.
+        const names = Array.from({ length: 1201 }, (_, index) => `f2-${index}`);
+        for (const blobId of names) {
+            const storageKey = `shares/${id}/${blobId}`;
+            objects.set(storageKey, bytesOf(1));
+            db.blobs.push({ shareId: id, blobId, storageKey, version: 2, size: 1n, complete: true, live: false, createdAt: now() });
+        }
+        advance(DAY + HOUR);
+        expect(await sweepShares(deps.prisma, deps.store, deps.logger, now())).toMatchObject({ purged: names.length });
+        expect(db.purges).toEqual([]);
+        const side = sandbox(LAPTOP);
+        const last = names.at(-1) ?? ``;
+        expect((await side.upload(id, last, bytesOf(20))).status).toBe(200);
+        expect((await side.upload(id, `manifest-2`, bytesOf(10))).status).toBe(200);
+        expect(held(id)).toEqual([`shares/${id}/f1-0`, `shares/${id}/${last}`, `shares/${id}/manifest-1`, `shares/${id}/manifest-2`]);
+    });
+
+    it(`passes over objects it cannot delete to the purges behind them, and stops at a store that is down`, async () => {
+        const { db, store, now } = harness();
+        const queue = (count: number) => {
+            db.purges.splice(0);
+            for (let index = 0; index < count; index += 1) {
+                db.purges.push({ id: `purge-${String(index).padStart(5, `0`)}`, shareId: idOf(`queue`), key: `shares/queue/f1-${index}`, at: now() });
+            }
+        };
+        const silent = pino({ level: `silent` });
+        // Every object of the first batch but one is stuck.
+        const stuck = new Set(Array.from({ length: 499 }, (_, index) => `shares/queue/f1-${index}`));
+        const partly: ShareStore = {
+            ...store,
+            remove: async (key) => {
+                if (stuck.has(key)) {
+                    throw new Error(`stuck`);
+                }
+            },
+        };
+        queue(1300);
+        expect(await runSharePurges(db.prisma, partly, silent)).toBe(801);
+        expect(db.purges).toHaveLength(499);
+
+        const down = jest.fn(async () => {
+            throw new Error(`down`);
+        });
+        queue(1300);
+        expect(await runSharePurges(db.prisma, { ...store, remove: down }, silent)).toBe(0);
+        expect(down).toHaveBeenCalledTimes(500);
+        expect(db.purges).toHaveLength(1300);
     });
 
     it(`does not expire a link extended after the sweep found it`, async () => {

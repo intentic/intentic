@@ -10,9 +10,10 @@ import { discoverRepos } from "../../workspace/layout/repo-discovery.js";
 import { detachFromSharedLine } from "../../workspace/layout/worktree-links.js";
 import { latchedMainBranch } from "../main-line-lock.js";
 import type { WorkspacePaths } from "../../workspace/workspace.js";
+import { headSha } from "../changes/changes.js";
 import { commitIndex, stageAll, unstagePaths } from "../changes/changes-index.js";
 import { scratchOf, scratchScopeOf } from "../changes/scratch.js";
-import { absentSubmodules, submodulePaths } from "../gitlinks/gitlinks.js";
+import { absentSubmodules, committedGitlinks, submodulePaths } from "../gitlinks/gitlinks.js";
 import { AGENT_GIT_AUTHOR } from "../../git-identity.js";
 import { ignoreFileMode, keepWorktreeRecords } from "./repo-git-dirs.js";
 import { ensureLines } from "../../store/plain-files/text-file.js";
@@ -210,6 +211,32 @@ const stagedGeneratedSkills = async (dir: string, git: GitRunner): Promise<strin
     return staged.filter((path) => !head.has(path));
 };
 
+// Whether a capture of this checkout would commit nothing, by one `git status` (2026-12-22). A capture is asked of every
+// repository of a conversation, and 93% of the 2,681 a day of lands asked had nothing to land: each still staged the
+// whole tree and read the index and HEAD back, five or six processes with every repository's lock held. Asked of git
+// itself, never of a kept reading: what this misses is work a land would leave behind.
+// The status sees what the capture would: staged, unstaged and untracked paths, and under core.fileMode=true the
+// executable bits it records (changes-index.ts recordGainedExecutableBits). Two things it cannot see go the long way:
+// a gitlink HEAD already records, which the capture may take out (untrackEmbedded), and an unborn HEAD. So does a
+// status git could not answer. `--ignore-submodules=dirty`: edits inside a submodule are never this repository's to commit.
+const nothingToCapture = async (dir: string, git: GitRunner): Promise<boolean> => {
+    try {
+        const status = ["-c", "core.fileMode=true", "status", "--porcelain", "-z", "--untracked-files=normal", "--ignore-submodules=dirty"];
+        if ((await git(dir, status)).stdout !== "") {
+            return false;
+        }
+        const head = await headSha(dir, git);
+        return head !== undefined && (await committedGitlinks(dir, head, git)).length === 0;
+        // allow(silent-catch): a checkout git could not answer for is captured the long way, which fails with git's own reason.
+    } catch {
+        return false;
+    }
+};
+
+// What a capture found: `clean` when the checkout held nothing HEAD does not, `committed` when it became a commit, and
+// `kept` when what it holds is none a commit takes (scratch, a mirror, a gone submodule) and stays in the tree.
+export type RemainderCapture = "clean" | "committed" | "kept";
+
 // Every capture of a checkout's remainder, the main tree's included: all but its scratch (scratch.ts), the root's stray
 // gitlinks and newly staged generated skills dropped between staging and commit, no commit hook consulted. `workspaceRoot` is the main tree's root.
 // `leave` names paths that stay out of the commit as they are in the tree: a land's, whose own commit is still to come
@@ -219,19 +246,22 @@ const stagedGeneratedSkills = async (dir: string, git: GitRunner): Promise<strin
 // first, the capture of the root checkout around it committed the submodule as deleted, and the child's branch carried
 // that commit past its landed tip. Its card read ready again, and the land pressed on it refused on `integra`, a
 // repository the child never changed. In the main tree a folder is the owner's to remove, so its capture records it.
-export const commitWorktreeRemainder = async (
+export const captureWorktreeRemainder = async (
     repo: string,
     dir: string,
     message: string,
     workspaceRoot: string,
     git: GitRunner = defaultGit,
     leave: readonly string[] = [],
-): Promise<boolean> => {
+): Promise<RemainderCapture> => {
     // Never onto a line someone else stands on: a conversation's checkout found on the main line or on a branch another
     // checkout holds is detached in place first (worktree-links.ts). The shared checkout itself is never detached.
     const main = repo === "root" ? workspaceRoot : join(workspaceRoot, repo);
     // allow(silent-catch): a repo whose main line cannot be read locks nothing; a branch another checkout holds still counts.
     await detachFromSharedLine(dir, await latchedMainBranch(main, git).catch(() => undefined), git);
+    if (await nothingToCapture(dir, git)) {
+        return "clean";
+    }
     const scratch = await scratchOf(dir, await scratchScopeOf(repo, workspaceRoot, dir), git);
     await stageAll(dir, scratch, git).catch(skippedPaths);
     const kept = resolve(dir) === resolve(main) ? [] : await absentSubmodules(dir, git);
@@ -244,8 +274,12 @@ export const commitWorktreeRemainder = async (
         }
     }
     // commitIndex: the index already holds the removal staging alone wouldn't commit.
-    return commitIndex(dir, message, AGENT_GIT_AUTHOR, git, "skip");
+    return (await commitIndex(dir, message, AGENT_GIT_AUTHOR, git, "skip")) ? "committed" : "kept";
 };
+
+/** captureWorktreeRemainder, for a caller that asks only whether it committed anything. */
+export const commitWorktreeRemainder = async (...capture: Parameters<typeof captureWorktreeRemainder>): Promise<boolean> =>
+    (await captureWorktreeRemainder(...capture)) === "committed";
 
 // Returns true only when this boot freshly `gitInit`ed the repo; the caller then takes the baseline commit only after
 // converging its own /work-owned files, so they land inside it.

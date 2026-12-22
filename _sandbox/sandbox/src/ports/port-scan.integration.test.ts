@@ -22,8 +22,8 @@ const fixture = (): string => {
             HEADER,
             row("0100007F:B26E", "0A", "1001"), // 127.0.0.1:45678 LISTEN — owned by pid 123
             row("00000000:0BB8", "0A", "1002"), // 0.0.0.0:3000 LISTEN — no owning fd anywhere
-            row("0100007F:1F40", "01", "1009"), // ESTABLISHED, not a listener
             row("010011AC:1538", "0A", "1010"), // 172.17.0.1:5432 LISTEN, not reachable at 127.0.0.1
+            row("0100007F:1F40", "01", "1009"), // ESTABLISHED, not a listener: the kernel writes these after every listener
         ].join("\n"),
     );
     writeFileSync(
@@ -163,6 +163,19 @@ test("parentPid reads the ppid past a comm containing spaces and parentheses", (
 describe("the scan, asked less", () => {
     test("the fingerprint names every listener by port and inode, and nothing that is not listening", async () => {
         expect(await listenerFingerprint(fixture())).toBe("3000:1002,3000:1003,45678:1001,9999:1004");
+    });
+
+    // The kernel walks its whole hash of connections to write them, so a reader that wants the listeners leaves there.
+    test("every listener is read however many there are, and no page past the first connection", async () => {
+        const root = fixture();
+        const hex = (port: number): string => port.toString(16).toUpperCase().padStart(4, "0");
+        const listening = Array.from({ length: 100 }, (_, at) => row(`0100007F:${hex(4000 + at)}`, "0A", String(2000 + at)));
+        const connections = Array.from({ length: 200 }, (_, at) => row(`0100007F:${hex(9000 + at)}`, "01", String(5000 + at)));
+        // No kernel writes a listener down here: it is only how a reader that went on would be told apart.
+        writeFileSync(join(root, "net", "tcp"), [HEADER, ...listening, ...connections, row("0100007F:FFFF", "0A", "9999")].join("\n"));
+        writeFileSync(join(root, "net", "tcp6"), HEADER);
+        const ports = (await scanListeningPorts(root)).map((listener) => listener.port);
+        expect(ports).toEqual(Array.from({ length: 100 }, (_, at) => 4000 + at));
     });
 
     test("an unchanged fingerprint answers from the last scan until it is too old; a changed one scans at once", async () => {

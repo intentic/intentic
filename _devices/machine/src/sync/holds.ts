@@ -13,7 +13,7 @@ import { operationRunning } from "./project/project-transfer.js";
    of the sandbox on this machine, an hour of it not answering, the drive under the folder filling up, and a bring-back,
    restore or delivery writing into the folder (project-transfer.ts, 2026-10-21). Each is a fact
    the one rule that observes it keeps on the pairing (config.ts), and the holds are read off those facts here; nothing
-   records a pause of its own. Every pass `holdSessions` then makes Mutagen agree: what runs while anything holds is
+   records a pause of its own. `holdSessions` then makes Mutagen agree: what runs while anything holds is
    paused, and what is paused once nothing does is resumed, tried again every pass until Mutagen took it.
 
    Before this, each reason paused and resumed Mutagen itself behind a marker of its own, set only when it found the
@@ -102,6 +102,37 @@ export const holdSessions = async (
         }
     }
     return behind;
+};
+
+/* MUTAGEN IS ASKED WHEN ITS ANSWER CAN HAVE MOVED (2026-12-22). A pass runs every five seconds, and each one started
+   Mutagen to list its sessions, waiting on it, to find them as the last pass left them. What a pass acts on is the
+   pairings' holds, which are facts on disk: while those stand as they did when Mutagen last agreed, only a session
+   somebody paused or resumed in Mutagen itself is missed, and a pass that is `due` lists whatever the holds say. */
+export interface HoldMemory {
+    // Every synced pairing and whether it was held, when Mutagen last agreed; undefined while it has not.
+    agreed: string | undefined;
+}
+
+const holdsStanding = (pairings: readonly Pairing[], now: number): string =>
+    JSON.stringify(pairings.filter(({ mode }) => mode === "sync").map((pairing) => [pairingKey(pairing), syncHeld(pairing, now)]));
+
+export const holdWhenMoved = async (
+    mutagen: string,
+    pairings: readonly Pairing[],
+    say: Log,
+    memory: HoldMemory,
+    { due, listing, now = Date.now() }: { readonly due: boolean; readonly listing: PassListing; readonly now?: number },
+): Promise<void> => {
+    const standing = holdsStanding(pairings, now);
+    if (!due && memory.agreed === standing) {
+        return;
+    }
+    // Not agreed until this pass says so: a listing that did not answer, a session that did not take, or a throw is asked
+    // about again by the next one.
+    memory.agreed = undefined;
+    if (listing.read() !== undefined && (await holdSessions(mutagen, pairings, say, now, listing)).size === 0) {
+        memory.agreed = standing;
+    }
 };
 
 // A transfer's hold whose operation is gone, killed between its pause and its resume, is lifted here rather than left

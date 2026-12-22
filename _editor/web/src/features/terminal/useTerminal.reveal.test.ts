@@ -23,23 +23,26 @@ jest.doMock("../../app/storage/activeSandbox", () => ({
 jest.doMock("../../client/sandbox/useSandbox", () => ({
     useSandbox: () => ({ reachable: ref(true), activeSandboxId: ref(`sbx-1`) }),
 }));
+const dispose = jest.fn<(session: { readonly name: string }) => void>();
 jest.doMock("./terminalSession", () => ({
     createTerminalSession: (name: string) => ({ kind: `terminal`, name }),
     mountTerminalSession: jest.fn(),
     parkTerminalSession: jest.fn(),
-    disposeTerminalSession: jest.fn(),
+    disposeTerminalSession: dispose,
     retypeTerminalSession: jest.fn(),
     retintTerminalSession: jest.fn(),
     tellTerminalPresence: jest.fn(),
 }));
 
-const { createTerminalTabs } = await import("./useTerminal");
+const { createTerminalTabs, terminalSessionOf } = await import("./useTerminal");
 
 // activityAt is just 'said something recently'; the sweep itself is tested in terminalSweep.test.ts.
-type Listed = { name: string; label?: string; kind: "shell" | "panel" | "agent" | "job"; running: boolean; activityAt: number };
+type Listed = { name: string; label?: string; kind: "shell" | "panel" | "agent" | "job" | "process"; running: boolean; activityAt: number };
 const shell = (name: string, running = true): Listed => ({ name, kind: `shell`, running, activityAt: Date.now() });
 const job = (key: string, running: boolean): Listed => ({ name: `job-${key}`, label: key, kind: `job`, running, activityAt: Date.now() });
 const agent = (id: string, running: boolean): Listed => ({ name: `agent-${id}`, label: id, kind: `agent`, running, activityAt: Date.now() });
+
+const process = (name: string): Listed => ({ name, kind: `process`, running: true, activityAt: Date.now() });
 
 // One panel instance over a mutable session list, standing in for the daemon.
 const panel = (initial: Listed[]) => {
@@ -92,6 +95,7 @@ const panel = (initial: Listed[]) => {
 beforeEach(() => {
     store.clear();
     resetSandboxScope();
+    dispose.mockClear();
 });
 
 test("a panel opened after a night of finished work shows the user's shells and nothing else", async () => {
@@ -122,6 +126,49 @@ test("a job tabs while it is being watched and lets go once it has finished and 
 
     tabs.switchTab(`web-1`);
     await waitFor(() => expect(names()).toEqual([`web-1`]));
+});
+
+// A cached session holds its whole scrollback and a socket still streaming into it.
+test("a finished job's terminal is let go once it has left the strip", async () => {
+    const { tabs, daemonLists, attach } = panel([shell(`web-1`), job(`capability-demo`, true)]);
+    await attach();
+    await tabs.focus(`job-capability-demo`);
+    daemonLists([shell(`web-1`), job(`capability-demo`, false)]);
+    await tabs.refresh();
+    // Still being looked at.
+    expect(dispose).not.toHaveBeenCalled();
+
+    tabs.switchTab(`web-1`);
+    await waitFor(() => expect(dispose.mock.calls.map(([session]) => session.name)).toEqual([`job-capability-demo`]));
+    expect(terminalSessionOf(`job-capability-demo`)).toBeUndefined();
+    expect(terminalSessionOf(`web-1`)).toMatchObject({ name: `web-1` });
+});
+
+test("a process's log view is let go when the panel that opened it is closed and another opens", async () => {
+    const first = panel([shell(`web-1`), process(`dev-server`)]);
+    await first.attach();
+    await first.tabs.viewProcess(`dev-server`);
+    first.tabs.detach();
+    expect(terminalSessionOf(`dev-server`)).toMatchObject({ name: `dev-server` });
+
+    const reopened = panel([shell(`web-1`), process(`dev-server`)]);
+    await reopened.attach();
+
+    expect(dispose.mock.calls.map(([session]) => session.name)).toEqual([`dev-server`]);
+    expect(terminalSessionOf(`web-1`)).toMatchObject({ name: `web-1` });
+});
+
+test("a log view another panel on screen still tabs is kept", async () => {
+    const watching = panel([shell(`web-1`), process(`dev-server`)]);
+    await watching.attach();
+    await watching.tabs.viewProcess(`dev-server`);
+
+    const beside = panel([shell(`web-1`), process(`dev-server`)]);
+    await beside.attach();
+
+    expect(dispose).not.toHaveBeenCalled();
+    watching.tabs.detach();
+    beside.tabs.detach();
 });
 
 // Minimizing tears the panel down (a v-if), and a run followed on another computer must not drop off the strip for it.

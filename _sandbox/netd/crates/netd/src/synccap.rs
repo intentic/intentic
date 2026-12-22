@@ -15,11 +15,12 @@
 //! near the bound. The leaf's settings are written again every minute, as the daemon's are (daemon-cgroup.ts), so a
 //! write refused at boot is tried again, and said once per file.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use crate::cgroup::{Leaves, cgroup_of, lower_to};
+use crate::memguard::PROC;
 
 /// The leaf's name, beside the entrypoint's `daemon` and `workload`.
 pub const SYNC_LEAF: &str = "sync";
@@ -111,6 +112,7 @@ struct Cap {
     capped: HashSet<u32>,
     // Agents whose move was refused, said once each.
     unmoved: HashSet<u32>,
+    census: Census,
 }
 
 impl Cap {
@@ -162,7 +164,7 @@ impl Cap {
 
     // Every running agent into the leaf and down to SYNC_NICE. A process that exits mid-move (ESRCH) is no loss.
     fn take_agents(&mut self) {
-        let agents = running_agents();
+        let agents = self.census.agents(Path::new(PROC));
         self.capped.retain(|pid| agents.contains(pid));
         self.unmoved.retain(|pid| agents.contains(pid));
         let procs = self.dir.join("cgroup.procs");
@@ -188,18 +190,51 @@ impl Cap {
     }
 }
 
-fn running_agents() -> Vec<u32> {
-    let Ok(entries) = std::fs::read_dir("/proc") else {
-        return Vec::new();
-    };
-    entries
-        .flatten()
-        .filter_map(|entry| entry.file_name().to_str()?.parse::<u32>().ok())
-        .filter(|pid| {
-            std::fs::read_to_string(format!("/proc/{pid}/comm"))
-                .is_ok_and(|comm| comm.trim_end() == AGENT_COMM)
-        })
-        .collect()
+/// The running processes, asked what they are. An agent is started by a shell that becomes it within moments, so a process
+/// that was something else in `ASKED_TWICE` looks is not asked again until the next `ask_again`: every process in the
+/// sandbox, hundreds of them, was asked in every look, all day, for an agent started a few times in it.
+#[derive(Default)]
+struct Census {
+    // Each running process that was no agent, and in how many looks it was asked.
+    others: HashMap<u32, u8>,
+}
+
+const ASKED_TWICE: u8 = 2;
+
+impl Census {
+    // Every running agent under `proc`, a procfs.
+    fn agents(&mut self, proc: &Path) -> Vec<u32> {
+        let Ok(entries) = std::fs::read_dir(proc) else {
+            return Vec::new();
+        };
+        let mut agents = Vec::new();
+        let mut others = HashMap::with_capacity(self.others.len());
+        for pid in entries
+            .flatten()
+            .filter_map(|entry| entry.file_name().to_str()?.parse::<u32>().ok())
+        {
+            let asked = self.others.get(&pid).copied().unwrap_or(0);
+            if asked >= ASKED_TWICE {
+                others.insert(pid, asked);
+                continue;
+            }
+            match std::fs::read_to_string(proc.join(pid.to_string()).join("comm")) {
+                Ok(comm) if comm.trim_end() == AGENT_COMM => agents.push(pid),
+                Ok(_) => {
+                    others.insert(pid, asked + 1);
+                }
+                // Gone since it was listed.
+                Err(_) => {}
+            }
+        }
+        self.others = others;
+        agents
+    }
+
+    // Asks every process afresh in the next look: a long-lived one may have become an agent, or its pid another's.
+    fn ask_again(&mut self) {
+        self.others.clear();
+    }
 }
 
 /// Keeps the sync leaf bounded and every Mutagen agent in it, for as long as netd runs. Only the container's own netd,
@@ -214,6 +249,7 @@ pub async fn govern(leaves: Leaves) {
         refused: HashSet::new(),
         capped: HashSet::new(),
         unmoved: HashSet::new(),
+        census: Census::default(),
     };
     let mut looks: u32 = 0;
     // allow(product-polling): Mutagen's agent is started by sshd or `docker exec`, outside anything netd runs, and no
@@ -224,6 +260,7 @@ pub async fn govern(leaves: Leaves) {
         tick.tick().await;
         if looks.is_multiple_of(SETTLE_EVERY) {
             cap.settle();
+            cap.census.ask_again();
         }
         looks = looks.wrapping_add(1);
         if cap.dir.join("cgroup.procs").exists() {
@@ -334,6 +371,47 @@ mod tests {
 
     #[test]
     fn this_process_is_no_agent() {
-        assert!(!running_agents().contains(&std::process::id()));
+        assert!(
+            !Census::default()
+                .agents(Path::new(PROC))
+                .contains(&std::process::id())
+        );
+    }
+
+    // A procfs of its own, so what a look read is told by what it answers.
+    #[test]
+    fn a_process_that_was_something_else_twice_is_asked_again_only_with_everyone() {
+        let proc = std::env::temp_dir().join(format!("netd-census-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&proc);
+        let becomes = |pid: u32, comm: &str| {
+            let dir = proc.join(pid.to_string());
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join("comm"), format!("{comm}\n")).unwrap();
+        };
+        becomes(7, "node");
+        becomes(8, "sh");
+        let mut census = Census::default();
+        assert!(census.agents(&proc).is_empty());
+        // The shell that starts an agent becomes it by the next look.
+        becomes(8, AGENT_COMM);
+        assert_eq!(census.agents(&proc), vec![8]);
+        becomes(7, AGENT_COMM);
+        assert_eq!(census.agents(&proc), vec![8], "7 was asked twice already");
+        // A pid that goes and comes back is another process.
+        std::fs::remove_dir_all(proc.join("7")).unwrap();
+        assert_eq!(census.agents(&proc), vec![8]);
+        becomes(7, AGENT_COMM);
+        let mut found = census.agents(&proc);
+        found.sort_unstable();
+        assert_eq!(found, vec![7, 8]);
+        becomes(9, "node");
+        for _ in 0..3 {
+            census.agents(&proc);
+        }
+        becomes(9, AGENT_COMM);
+        assert!(!census.agents(&proc).contains(&9));
+        census.ask_again();
+        assert!(census.agents(&proc).contains(&9));
+        let _ = std::fs::remove_dir_all(&proc);
     }
 }

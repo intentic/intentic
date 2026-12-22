@@ -7,7 +7,7 @@ import type { wakeHostedSandbox } from "../wake/hosted-wake.js";
 import { fakeWakeAlarms, hostedWakeConfig, wakeAlarmRow } from "../wake/hosted-wake.testing.js";
 import type { DiscordWatch, DiscordWatchHooks } from "./discord-watch.js";
 import { holdSleepWatches, SLEEP_WATCH_SETTLE_MS } from "./sleep-watch.js";
-import { createSleepWatcher, requestStart, type WatchStart } from "./sleep-watch-worker.js";
+import { createSleepWatcher, pause, requestStart, type WatchStart } from "./sleep-watch-worker.js";
 import { type FakeSandbox, fakeSleepWatchDb } from "./sleep-watch.testing.js";
 
 // The watcher holds a connection per due hold, starts the sandbox once for what its bot heard (through the request
@@ -157,4 +157,31 @@ test("the production start is the request wake's: as a request, never a person, 
     expect(row.personSeenAt).toBeNull();
     expect((await start("s1", new Date(HELD_AT.getTime() + 1_000))).kind).toBe("booting");
     expect((await start("nobody", HELD_AT)).kind).toBe("gone");
+});
+
+test("a wait between passes leaves no listener on the signal it shares with every other pass, and ends with it", async () => {
+    const stopping = new AbortController();
+    const listening = new Set<unknown>();
+    const { signal } = stopping;
+    const add = signal.addEventListener.bind(signal);
+    const remove = signal.removeEventListener.bind(signal);
+    signal.addEventListener = (type: string, listener: EventListener, options?: AddEventListenerOptions) => {
+        listening.add(listener);
+        add(type, listener, options);
+    };
+    signal.removeEventListener = (type: string, listener: EventListener) => {
+        listening.delete(listener);
+        remove(type, listener);
+    };
+    for (let pass = 0; pass < 50; pass += 1) {
+        await pause(0, signal);
+    }
+    expect(listening.size).toBe(0);
+    const waiting = pause(3_600_000, signal);
+    expect(listening.size).toBe(1);
+    stopping.abort();
+    await waiting;
+    expect(listening.size).toBe(0);
+    // Aborted before the wait began, as a stop during a pass is.
+    await pause(3_600_000, signal);
 });

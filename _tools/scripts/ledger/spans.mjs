@@ -3,7 +3,7 @@
 // memory peaks of the commands it queued (`<history>/command-peaks.json`). Neither names the conversation's check by its
 // label, so a repository rule's id (`repo-check-<repo>-<n>`, its place in that repository's .intentic/checks.json) is
 // read back to its label from that file's history at the time of the span.
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { missingAs, rowsOf } from "./read.mjs";
 
 // perf-histogram.ts: quarter-octave buckets from 10 µs; a bucket reads as its geometric middle.
@@ -151,23 +151,22 @@ const peakOf = (values, extra = {}) => {
 };
 
 /**
- * Memory of the processes in the daemon's per-minute top list (`<history>/logs/resource-metrics.jsonl`) that `match`
+ * Memory of the processes in the daemon's per-minute top list (`<history>/logs/resource-metrics.jsonl` and its archives, `files`) that `match`
  * (`{ program, name, owner, rssBytes }`), split by era: per minute the largest one's resident set, in MiB. Only the
  * top few processes of each minute are listed, so a short or small run is missed.
  */
-export const processPeaks = async (path, match, { since, until, cutover }) => {
+export const processPeaks = async (files, match, { since, until, cutover }) => {
     const eras = { before: [], after: [] };
-    if (!existsSync(path)) {
-        return {};
-    }
-    for await (const row of rowsOf(path, (line) => line.includes('"top"'))) {
-        const at = Date.parse(row.at ?? "");
-        if (!(at >= since && at <= until)) {
-            continue;
-        }
-        const matched = (row.processes?.top ?? []).filter(match).map((process) => process.rssBytes / 1_048_576);
-        if (matched.length > 0) {
-            eras[at < cutover ? "before" : "after"].push(Math.round(Math.max(...matched)));
+    for (const file of files) {
+        for await (const row of rowsOf(file, (line) => line.includes('"top"'))) {
+            const at = Date.parse(row.at ?? "");
+            if (!(at >= since && at <= until)) {
+                continue;
+            }
+            const matched = (row.processes?.top ?? []).filter(match).map((process) => process.rssBytes / 1_048_576);
+            if (matched.length > 0) {
+                eras[at < cutover ? "before" : "after"].push(Math.round(Math.max(...matched)));
+            }
         }
     }
     return { before: peakOf(eras.before, { source: "per-minute top processes" }), after: peakOf(eras.after, { source: "per-minute top processes" }) };

@@ -6,6 +6,7 @@ import { undefinedIfMissing } from "@intentic/base/errors";
 import { livePidRecord } from "@intentic/local-agent";
 import { z } from "zod";
 import { AUDIT_ROLL_BYTES, rollAudit } from "../device/audit.js";
+import { copyLeftovers, LEFTOVER_KEEP_MS } from "../device/tools/copy/copy-leftovers.js";
 import { BUILD_KEEP_MS, BUILDS_KEPT, buildsToPrune } from "../device/tools/programs/builds.js";
 import type { Finding, UpkeepEntry } from "./entry.js";
 import { trashDirOf, trashedAt } from "./trash.js";
@@ -218,4 +219,13 @@ const incomingParts: UpkeepEntry = {
     },
 };
 
-export const RETENTION_ENTRIES: readonly UpkeepEntry[] = [trashPrune, auditRotate, shimParts, runLogs, pushedBuilds, incomingParts];
+// A copy left idle is dropped within the hour (file-copy.ts), again only while the agent that opened it lives.
+const copyParts: UpkeepEntry = {
+    id: "file-copy-parts",
+    kind: "download",
+    action: "prune",
+    reason: `file copies this agent ended in the middle of, untouched for more than ${LEFTOVER_KEEP_MS / 3_600_000} hours`,
+    find: async ({ base, now }) => (await copyLeftovers(base, now)).map(({ what, remove }) => ({ what, act: remove })),
+};
+
+export const RETENTION_ENTRIES: readonly UpkeepEntry[] = [trashPrune, auditRotate, shimParts, runLogs, pushedBuilds, incomingParts, copyParts];

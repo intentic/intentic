@@ -1,5 +1,5 @@
 import { EventEmitter } from "node:events";
-import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, rm, utimes } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
@@ -78,6 +78,20 @@ describe("the sign-in page", () => {
             expect.objectContaining({ url: "https://www.kimi.com/code/authorize_device?user_code=YZOJ-J7NR", code: "YZOJ-J7NR" }),
         );
         await releaseCliLogin((await started).handshake);
+    });
+
+    // An attempt's home holds tokens once the CLI has signed in, and only the daemon that started it ever removed it.
+    test("starting one clears an attempt a stopped daemon left past its window, and none still inside it", async () => {
+        await mkdir(join(root, ".signing-in", "left", "home"), { recursive: true });
+        await mkdir(join(root, ".signing-in", "open"), { recursive: true });
+        const longAgo = new Date(Date.now() - 31 * 60_000);
+        await utimes(join(root, ".signing-in", "left"), longAgo, longAgo);
+        const running = nextCli();
+        const started = startCliLogin(CLI, "fake-cli", root);
+        (await running).stderr.write(KIMI);
+        const { handshake } = await started;
+        expect((await attempts()).toSorted()).toEqual([handshake, "open"].toSorted());
+        await releaseCliLogin(handshake);
     });
 
     test("printed by a CLI that then exits still counts, though the exit is heard before the output", async () => {

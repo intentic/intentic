@@ -2,7 +2,7 @@
 // stops. What is pinned is the promise the ledger makes to a reader who leaves mid-run: the run, its log and its end
 // are still there when they come back, and only once they have read the end does it go.
 import { resetSandboxScope } from "@intentic/extension-api";
-import { createApp, type EffectScope, effectScope, nextTick, onScopeDispose, ref } from "vue";
+import { createApp, type EffectScope, effect, effectScope, nextTick, onScopeDispose, ref, stop } from "vue";
 import { activeSandboxId } from "../../app/storage/activeSandbox";
 import { sandboxWithHello, setDaemonRoutesFor } from "../../client/sandbox/useDaemonRoutes";
 import { forgetHubWork, hubWorkRunning } from "../hub/hubWork";
@@ -59,6 +59,28 @@ afterEach(() => {
     forgetHubWork();
     useNotifications().dismissReceipt();
     activeSandboxId.value = sandboxBefore;
+});
+
+// Vue ends a view's scope inside the render that dropped it, with nothing pausing what that render follows.
+it(`leaves the render a view went away in following nothing of that view's`, async () => {
+    const subject = ref(`devices/omen/runner`);
+    const shown = ref(true);
+    let view: EffectScope | undefined;
+    let draws = 0;
+    const parent = effect(() => {
+        draws += 1;
+        if (!shown.value) {
+            view?.stop();
+        }
+    });
+    view = mount(() => useOperation(() => subject.value)).scope;
+    shown.value = false;
+    expect(draws).toBe(2);
+
+    subject.value = `devices/rog/runner`;
+    await startOperation(`devices/jurek/runner`, { what: `Adding`, failed: `Couldn't add`, task: async () => undefined });
+    expect(draws).toBe(2);
+    stop(parent);
 });
 
 it(`keeps a run, its lines and its end through the view that started it leaving and another coming back`, async () => {

@@ -1,7 +1,7 @@
 import { BoundedMap } from "@intentic/base/held";
 import { opt } from "../../opt.js";
 import { type BlockSite, type PromptPrefix, promptPrefixOf, sameBytes, sharedBlocks } from "./prompt-prefix.js";
-import { isRecord, isText, type Json, toJson } from "./protocols/walk.js";
+import { isRecord, isText, toJson } from "./protocols/walk.js";
 
 /* WHERE AND WHY A CONVERSATION'S PROMPT CACHE BROKE, read off the requests the gateway forwards.
 
@@ -46,14 +46,14 @@ export interface PrefixReading {
 }
 
 export interface CacheBreakTracker {
-    // A request as it goes; undefined for a body that is not a Messages request.
-    readonly observe: (body: Json, hints: StreamHints, at: number) => PrefixReading | undefined;
+    // A request's bytes as they go; undefined for a body that is not a Messages request. Throws on one that is not JSON.
+    readonly observe: (body: Uint8Array, hints: StreamHints, at: number) => PrefixReading | undefined;
     readonly streams: () => number;
 }
 
 interface Entry {
     readonly at: number;
-    readonly prefix: Omit<PromptPrefix, "siteOf" | "model">;
+    readonly prefix: Omit<PromptPrefix, "siteOf" | "model" | "userId">;
 }
 
 interface Stream {
@@ -97,12 +97,7 @@ const LEGACY_SESSION = /_session_([\w-]{8,})$/u;
 
 // Claude Code's `metadata.user_id`: a JSON object naming `session_id` (2.1 on), or `user_<…>_account_<…>_session_<id>`
 // before it.
-export const sessionOfMetadata = (body: Json): string | undefined => {
-    const metadata = isRecord(body) ? body["metadata"] : undefined;
-    const userId = isRecord(metadata) ? metadata["user_id"] : undefined;
-    if (!isText(userId)) {
-        return undefined;
-    }
+export const sessionOfUserId = (userId: string): string | undefined => {
     if (userId.startsWith("{")) {
         try {
             const parsed = toJson(JSON.parse(userId));
@@ -186,11 +181,12 @@ export const createCacheBreakTracker = (limits: TrackerLimits = {}): CacheBreakT
             }
             sweep(at);
             const { lane, key: laneKey } = laneOf(hints);
-            const session = hints.session ?? sessionOfMetadata(body) ?? "";
+            const session = hints.session ?? (next.userId === undefined ? undefined : sessionOfUserId(next.userId)) ?? "";
             const key = [hints.conversationId ?? "", session, laneKey, next.model].join("\u0000");
             const stream = streams.get(key) ?? { entries: [], lastAt: at };
             const reading = classify(next, stream.entries, at);
-            const { siteOf: _siteOf, model: _model, ...kept } = next;
+            // Never `siteOf`, which holds the request's own bytes.
+            const { siteOf: _siteOf, model: _model, userId: _userId, ...kept } = next;
             stream.entries = [...stream.entries, { at, prefix: kept }].slice(-recent);
             stream.lastAt = at;
             streams.set(key, stream);

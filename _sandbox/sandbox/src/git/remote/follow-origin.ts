@@ -5,13 +5,13 @@ import { type Periodic, startPeriodic } from "@intentic/base/async";
 import { defaultGit, type GitRunner } from "@intentic/base/git";
 import type { Services } from "../../composition.js";
 import type { ActionResult } from "../changes/changes-commits.js";
+import { headSha } from "../changes/changes.js";
 import { upstreamOf } from "../ops/branches.js";
 import { operationInProgress } from "../ops/operation.js";
 import { fetchTracked, type FollowOutcome, followTracked } from "./follow-upstream.js";
 import { trackedBranch } from "./remote.js";
 import { gitFailureReason } from "../git.js";
 import { AGENT_GIT_AUTHOR } from "../../git-identity.js";
-import { discoverRepos } from "../../workspace/layout/repo-discovery.js";
 import { currentRepos } from "../../workspace/watch/repo-watch.js";
 import { createFailureTracker } from "../../retry/failure-backoff.js";
 import { commonDirOf, gitDirOf } from "../../store/git/git-dir.js";
@@ -27,6 +27,8 @@ import { whileHolds, type WhileHolds } from "../../seams/gates/while-holds.js";
    progress skips the repo until the next round, and says so once. It never runs under a turn working in the main tree
    (whose files would move beneath it), and takes the repo's lock, so it queues with lands and commits rather than
    racing them. `followOrigin` off, nothing is fetched; a hands-off sandbox reads it as on (sandbox-mode.ts followsOrigin).
+   A repo whose remote brings nothing is asked less often the longer it brings nothing, up to every ten minutes
+   (QUIET_ROUNDS), and every round again once its branch moves here or something arrives.
    What each round met goes to the backup engine (`onRound`), which shows a clash as a problem and sends what a merge
    left ahead of the remote.
 
@@ -37,6 +39,10 @@ import { whileHolds, type WhileHolds } from "../../seams/gates/while-holds.js";
 const TICK_MS = 2 * 60_000;
 // Behind boot's own restores and resumes.
 const WARMUP_MS = 60_000;
+// How many rounds a repo is left before its next fetch, by how many fetches in a row brought nothing: every 2 minutes, then
+// 4, 8 and 10. Over four days here two repos of eleven ever received anything, 41 times, for some 30,000 fetches, each a
+// connection and three processes (2026-12-22).
+const QUIET_ROUNDS = [1, 2, 4, 5] as const;
 // A remote that cannot be reached is asked again after a wait that doubles from one round to this; a success resets it.
 const FETCH_BACKOFF_MAX_MS = 60 * 60_000;
 
@@ -47,8 +53,9 @@ export type RepoFollowOutcome =
     // Git itself failed somewhere a refusal was not expected (a missing object, a locked ref).
     | { readonly status: "error"; readonly reason: string }
     // Left for the next round: a turn working in the main tree, a land or commit holding the repo, a merge, rebase
-    // or cherry-pick the owner has open, or a remote that failed to fetch and is waiting out its backoff.
-    | { readonly status: "deferred"; readonly why: "main-tree-turn" | "repo-busy" | "operation" | "backoff" };
+    // or cherry-pick the owner has open, a remote that failed to fetch and is waiting out its backoff, or one that has
+    // brought nothing for a while.
+    | { readonly status: "deferred"; readonly why: "main-tree-turn" | "repo-busy" | "operation" | "backoff" | "quiet" };
 
 export interface RepoFollow {
     readonly repo: string;
@@ -79,7 +86,7 @@ export interface OriginFollowDeps {
 export interface OriginFollow {
     readonly start: () => void;
     readonly stop: () => void;
-    // One pass over every repo now; a pass already running is joined, not doubled.
+    // One pass over every repo due a look; a pass already running is joined, not doubled.
     readonly round: () => Promise<readonly RepoFollow[]>;
 }
 
@@ -160,6 +167,39 @@ const createFollowReport = (logger: Logger) => {
     };
 };
 
+// Which repos a round leaves alone because their remotes have brought nothing (QUIET_ROUNDS). A branch that moved here
+// since is followed closely again: someone works in it, and what they save meets the remote's work the sooner.
+const createQuietRemotes = () => {
+    const quiet = new Map<string, { readonly head: string | undefined; readonly fetches: number; rounds: number }>();
+    return {
+        /** Whether this round fetches `repo`, whose branch is at `head`; counts the round when it does not. */
+        due: (repo: string, head: string | undefined): boolean => {
+            const held = quiet.get(repo);
+            if (held === undefined || held.head !== head) {
+                quiet.delete(repo);
+                return true;
+            }
+            held.rounds -= 1;
+            return held.rounds <= 0;
+        },
+        /** A fetch that brought nothing. */
+        nothing: (repo: string, head: string | undefined): void => {
+            const fetches = (quiet.get(repo)?.fetches ?? 0) + 1;
+            quiet.set(repo, { head, fetches, rounds: QUIET_ROUNDS[Math.min(fetches, QUIET_ROUNDS.length) - 1] ?? 1 });
+        },
+        /** Something arrived, or the remote could not be asked. */
+        moved: (repo: string): void => void quiet.delete(repo),
+        /** The repos there are now: one that is gone is forgotten. */
+        only: (repos: readonly string[]): void => {
+            for (const repo of quiet.keys()) {
+                if (!repos.includes(repo)) {
+                    quiet.delete(repo);
+                }
+            }
+        },
+    };
+};
+
 // The rounds on their clock, behind boot's own work; answers the stop.
 const startClock = (round: () => Promise<readonly RepoFollow[]>): (() => void) => {
     // allow(product-polling): a remote announces no push to this sandbox; fetched on a clock, backing off a remote that fails, only while the setting is on and a repo has a remote
@@ -173,10 +213,38 @@ const startClock = (round: () => Promise<readonly RepoFollow[]>): (() => void) =
     return () => loop.dispose();
 };
 
+// Brings in what was fetched, under the repo's lock.
+const bringIn = async (deps: OriginFollowDeps, git: GitRunner, repo: string, dir: string): Promise<RepoFollowOutcome> => {
+    // Asked again under the lock: a turn may have started in the main tree while this one waited.
+    if (deps.mainTreeBusy()) {
+        return { status: "deferred", why: "main-tree-turn" };
+    }
+    if ((await operationInProgress(dir)) !== undefined) {
+        return { status: "deferred", why: "operation" };
+    }
+    // Re-read: the branch checked out, or what it tracks, may have changed since the fetch.
+    const current = await trackedBranch(dir, git);
+    if (current === undefined) {
+        return { status: "untracked" };
+    }
+    return followTracked(
+        dir,
+        current,
+        {
+            author: AGENT_GIT_AUTHOR,
+            beforeMove: async () => {
+                await deps.history.snapshot("user", `before following ${current.upstream} in ${repo}`);
+            },
+        },
+        git,
+    );
+};
+
 export const createOriginFollow = (deps: OriginFollowDeps): OriginFollow => {
     const git = deps.git ?? defaultGit;
     const fetch = deps.fetch ?? fetchTracked;
     const told = createFollowReport(deps.logger);
+    const quiet = createQuietRemotes();
 
     const followOne = async (repo: string, gitEnv: Readonly<Record<string, string>>): Promise<RepoFollowOutcome> => {
         const dir = join(deps.workspace.root, repo);
@@ -187,54 +255,39 @@ export const createOriginFollow = (deps: OriginFollowDeps): OriginFollow => {
         if (!told.fetchDue(repo)) {
             return { status: "deferred", why: "backoff" };
         }
+        const head = await headSha(dir, git);
+        // What someone else fetched here is brought in all the same.
+        if (!quiet.due(repo, head) && (await upstreamOf(dir, tracked.branch, git)).behind === 0) {
+            return { status: "deferred", why: "quiet" };
+        }
         const fetched = await fetch(dir, tracked.remote, gitEnv);
         if (!fetched.ok) {
+            quiet.moved(repo);
             return { status: "fetch-failed", reason: fetched.reason };
         }
         told.fetched(repo);
         // Read before queueing on the lock, so a repo with nothing new never waits behind a land.
         const { ahead, behind } = await upstreamOf(dir, tracked.branch, git);
         if (behind === 0) {
+            quiet.nothing(repo, head);
             return { status: "current", ahead };
         }
+        quiet.moved(repo);
         if (deps.mainTreeBusy()) {
             return { status: "deferred", why: "main-tree-turn" };
         }
         if (deps.agentWorktrees.repoBusy(repo)) {
             return { status: "deferred", why: "repo-busy" };
         }
-        return deps.agentWorktrees.withRepoLock(repo, async (): Promise<RepoFollowOutcome> => {
-            // Asked again under the lock: a turn may have started in the main tree while this one waited.
-            if (deps.mainTreeBusy()) {
-                return { status: "deferred", why: "main-tree-turn" };
-            }
-            if ((await operationInProgress(dir)) !== undefined) {
-                return { status: "deferred", why: "operation" };
-            }
-            // Re-read: the branch checked out, or what it tracks, may have changed since the fetch.
-            const current = await trackedBranch(dir, git);
-            if (current === undefined) {
-                return { status: "untracked" };
-            }
-            return followTracked(
-                dir,
-                current,
-                {
-                    author: AGENT_GIT_AUTHOR,
-                    beforeMove: async () => {
-                        await deps.history.snapshot("user", `before following ${current.upstream} in ${repo}`);
-                    },
-                },
-                git,
-            );
-        });
+        return deps.agentWorktrees.withRepoLock(repo, () => bringIn(deps, git, repo, dir));
     };
 
     const pass = async (): Promise<readonly RepoFollow[]> => {
         if (!(await deps.enabled())) {
             return [];
         }
-        const repos = await discoverRepos(deps.workspace.root);
+        const repos = await currentRepos(deps.workspace.root);
+        quiet.only(repos);
         const gitEnv = (await deps.gitEnv?.()) ?? {};
         const results = await Promise.all(
             repos.map(async (repo): Promise<RepoFollow> => {

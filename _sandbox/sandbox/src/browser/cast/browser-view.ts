@@ -141,13 +141,14 @@ export const createBrowserViewRoute = (services: Services) =>
             stopState = undefined;
             releaseBrowser?.();
             releaseBrowser = undefined;
-            await pointer?.stop();
+            const [pointing, open] = [pointer, view];
             pointer = undefined;
-            await view?.stop();
-            if (view !== undefined) {
+            view = undefined;
+            await pointing?.stop();
+            await open?.stop();
+            if (open !== undefined) {
                 debug({ openMs: Date.now() - openedAt }, "browser-view: closed");
             }
-            view = undefined;
         };
 
         // A tab the person picked, brought in front for every viewer of the window; an unknown page id means the tab
@@ -227,7 +228,7 @@ export const createBrowserViewRoute = (services: Services) =>
                 // Display key decides the picture: castd's media socket where castd serves the display (this socket then
                 // sends `media` and no picture), video off the display otherwise, and frames for a headless session.
                 const display = browserSessionDisplayKey(session);
-                view = await startLiveView(
+                const opened = await startLiveView(
                     context,
                     display ?? "",
                     sinkOf(ws),
@@ -240,6 +241,13 @@ export const createBrowserViewRoute = (services: Services) =>
                         media: url.searchParams.get("media") === "1",
                     },
                 );
+                // Left while it was still opening, when cleanup had no view to stop yet: left running, its timers and the
+                // window's watchers would go on for the daemon's life.
+                if (closed) {
+                    await opened.stop();
+                    return;
+                }
+                view = opened;
                 debug({ display }, "browser-view: opened");
             } catch (err) {
                 services.logger.warn({ err }, "browser-view attach failed");

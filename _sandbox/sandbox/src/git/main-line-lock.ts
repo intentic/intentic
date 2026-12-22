@@ -82,7 +82,8 @@ export const lockedBranchOf = async (dir: string, git: GitRunner = defaultGit): 
 const UNLATCHED_TTL_MS = 30_000;
 const latchedReads = new Map<string, { readonly config: string; readonly locked: string | undefined; readonly latched: boolean; readonly at: number }>();
 
-const configIdentity = async (dir: string): Promise<string | undefined> => {
+/** What the repository's config file is now, for an answer kept while it stays that; undefined where it cannot be seen. */
+export const configIdentity = async (dir: string): Promise<string | undefined> => {
     const gitDir = await gitDirOf(dir);
     if (gitDir === undefined) {
         return undefined;

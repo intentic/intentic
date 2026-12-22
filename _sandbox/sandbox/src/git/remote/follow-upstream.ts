@@ -40,9 +40,12 @@ const FETCH_TIMEOUT_MS = 90_000;
 // at a background fetch to answer a password question, so it fails instead. ssh has no terminal here to ask on, and is
 // left to the owner's own configuration (`core.sshCommand`, ~/.ssh/config), which an override would shadow. `gitEnv`
 // carries the credential gateway's rewrites for a remote only the gateway can reach (capabilities/broker/daemon-git-env.ts).
+// Without git's own `maintenance run --auto` after it, which the daemon's hourly pass and daily gc stand in for
+// (ops/maintenance.ts): it cost a process per fetch and wrote its lock into the object store, so every repository read as
+// written to since the last pass, and none was ever skipped.
 export const fetchTracked = async (dir: string, remote: string, gitEnv: Readonly<Record<string, string>> = {}): Promise<ActionResult> => {
     try {
-        await forkedExec("git", ["-C", dir, ...GIT_SAFETY_ARGS, ...GIT_STALL_GUARD, "fetch", "--quiet", "--no-write-fetch-head", remote], {
+        await forkedExec("git", ["-C", dir, ...GIT_SAFETY_ARGS, ...GIT_STALL_GUARD, "fetch", "--quiet", "--no-write-fetch-head", "--no-auto-maintenance", remote], {
             timeout: FETCH_TIMEOUT_MS,
             env: { ...gitEnv, GIT_TERMINAL_PROMPT: "0" },
         });

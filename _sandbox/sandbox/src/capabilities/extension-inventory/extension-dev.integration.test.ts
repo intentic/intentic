@@ -3,10 +3,12 @@ import { mkdtempSync, realpathSync } from "node:fs";
 import { mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { observeGitCommands } from "@intentic/base/git";
 import type { Capability } from "@intentic/sandbox-contract/schemas/capabilities";
 import { unstubbed } from "@intentic/testing";
 import { extensionDir } from "../extension-dirs.js";
 import type { Services } from "../../composition.js";
+import { useCheckoutFeed } from "../../git/feed/checkout-feed.js";
 import { opt } from "../../opt.js";
 import { testConfig } from "../../env.config.testing.js";
 import { readWorkspaceFile } from "../../workspace/files/workspace-files.js";
@@ -106,6 +108,29 @@ test("the row counts what the checkout has not committed, a rebuilt bundle inclu
     const after = await devSummaryOf(await installed());
     expect(after?.uncommitted).toBe(1);
     expect(after?.revision).not.toBe(before);
+});
+
+test("the uncommitted count is asked of git once per change counted in the checkout", async () => {
+    const { root, installed, point } = await setup();
+    const checkout = join(root, "extensions", "maintenance");
+    await writeExtension(checkout, manifest(), "v1");
+    git(checkout, "init", "-q");
+    await point(checkout);
+    let count = 1;
+    let asked = 0;
+    useCheckoutFeed({ generation: async () => count });
+    observeGitCommands(({ args }) => void (asked += args.includes("status") ? 1 : 0));
+    try {
+        expect((await devSummaryOf(await installed()))?.uncommitted).toBe(2);
+        expect((await devSummaryOf(await installed()))?.uncommitted).toBe(2);
+        expect(asked).toBe(1);
+        await writeFile(join(checkout, "notes.md"), "new");
+        count += 1;
+        expect((await devSummaryOf(await installed()))?.uncommitted).toBe(3);
+    } finally {
+        observeGitCommands(() => undefined);
+        useCheckoutFeed(undefined);
+    }
 });
 
 test("a checkout of another extension is held, and the pinned copy keeps running", async () => {

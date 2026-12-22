@@ -1,5 +1,5 @@
 import type { SpeechStatus } from "@intentic/sandbox-contract/schemas/speech";
-import { createApp, defineComponent, h, type Ref, ref, shallowRef } from "vue";
+import { createApp, customRef, defineComponent, h, type Ref, ref, shallowRef } from "vue";
 import type { Heard, VoiceError, VoiceInput, VoiceState } from "../../../../models/voice/useVoiceInput";
 
 // Pins what the composer makes of voice: the words appear in the box while they are spoken and are replaced by what
@@ -12,6 +12,7 @@ jest.doMock(`../../../../client/sandbox/streams/wsTicket`, () => ({ socketUrl: a
 jest.doMock(`../../../../app/analytics`, () => ({ track: jest.fn(), replaySessionId: () => undefined }));
 
 const { useComposerVoice } = await import(`./useComposerVoice`);
+const { dictationFor } = await import(`./dictation`);
 const { voiceSend } = await import(`../../../../models/voice/voiceSend`);
 const { activeSandboxId } = await import(`../../../../app/storage/activeSandbox`);
 const { page, toInside } = await import(`../../../../lib/routes/links`);
@@ -116,6 +117,28 @@ describe(`a page that can never record`, () => {
         voice.toggle();
         expect(calls).toEqual([]);
     });
+});
+
+// A watch holds the component whose setup made it, and this one belongs to the chat, which outlives every pane it is
+// drawn in: made with the pane, it kept each open chat's first pane and all its rows.
+it(`starts following the words as the mic is pressed, not as the pane is set up`, () => {
+    const { input } = fakeInput();
+    let followed = 0;
+    const interim = customRef<string>((track) => ({
+        get: () => {
+            track();
+            followed += 1;
+            return ``;
+        },
+        set: () => undefined,
+    }));
+    const listener = { grew: () => undefined, intercept: () => false, heard: () => undefined };
+    const link = dictationFor(ref(``), { ...input, interim });
+    expect(followed).toBe(0);
+
+    link.start(listener);
+    link.start(listener);
+    expect(followed).toBe(1);
 });
 
 describe(`words that answer a card said out loud`, () => {

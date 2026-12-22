@@ -2,7 +2,8 @@ import { mkdir, mkdtemp, readdir, readFile, rm, stat, truncate, utimes, writeFil
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gunzipSync } from "node:zlib";
-import { archivedSegments, listLogFiles, pruneLogFiles, tailLogFile } from "./log-files.js";
+import { archivedSegments, archiveLines, listLogFiles, pruneLogFiles, tailLogFile } from "./log-files.js";
+import { scanNewestFirst } from "./log-read.js";
 
 const tempDirs: string[] = [];
 const tempRoot = async (): Promise<string> => {
@@ -89,15 +90,34 @@ test("pruneLogFiles truncates oversized files to their tail and drops stale ones
     expect((await readFile(join(root, "fresh.log"), "utf8")).toString()).toBe("new");
 });
 
-/* THE RESOURCE SERIES GETS ITS OWN CAP, because 5MB of it is about 21 hours. */
-test("resource-metrics.jsonl keeps a week where a debug log keeps 5MB", async () => {
+/* THE RESOURCE SERIES KEEPS A WEEK IN ARCHIVES, because the 40MB its live file was given had come down to two days. */
+test("the series' archives are read back with it and kept a week, however the shared count stands", async () => {
     const root = await tempRoot();
-    // Six megabytes: past the shared cap, nowhere near this file's own.
+    const day = 24 * 3_600_000;
+    const now = Date.parse("2026-12-20T00:00:00.000Z");
+    const path = join(root, "resource-metrics.jsonl");
+    await writeFile(path, "live\n");
+    for (const age of [9, 7, 1]) {
+        await archiveLines(path, Buffer.from(`${age} days old\n`), now - age * day);
+        const [written] = await archivedSegments(path);
+        await utimes(written ?? "", new Date(now - age * day), new Date(now - age * day));
+    }
+    await utimes(path, new Date(now), new Date(now));
+    await pruneLogFiles(root, now);
+
+    const lines: string[] = [];
+    await scanNewestFirst([path, ...(await archivedSegments(path))], { budgetBytes: 1_000_000 }, (raw) => lines.push(raw));
+    expect(lines).toEqual(["live", "1 days old", "7 days old"]);
+});
+
+test("the prune leaves resource-metrics.jsonl to its writer's cap where a debug log keeps 5MB", async () => {
+    const root = await tempRoot();
+    // Six megabytes: past the shared cap, about where this file's own cuts it.
     await writeFile(join(root, "resource-metrics.jsonl"), Buffer.alloc(6_000_000, 120));
     await writeFile(join(root, "daemon.log"), Buffer.alloc(6_000_000, 120));
     await pruneLogFiles(root);
 
-    // Untouched: it is well inside the 40MB its writer holds it to.
+    // Untouched: its writer cuts it.
     expect((await stat(join(root, "resource-metrics.jsonl"))).size).toBe(6_000_000);
     // The ordinary log is still held to the shared cap, so the exception is an exception.
     expect((await stat(join(root, "daemon.log"))).size).toBe(1_000_000);

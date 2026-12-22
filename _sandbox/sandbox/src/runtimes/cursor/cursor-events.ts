@@ -5,6 +5,7 @@ import { isRecord } from "@intentic/base/escape";
 import { z } from "zod";
 import { displayNameOf, toolTarget } from "@intentic/agent-context/tool-calls";
 import { diffContent, toolLocations, workspacePath } from "../../sessions/vocabulary/tool-calls.js";
+import { runningOutputs } from "../decorators/running-output.js";
 import { toolCard, type TurnCapture, usageTotals, type VendorEventMapper } from "../decorators/vendor-events.js";
 import { opt } from "../../opt.js";
 import { unshieldedCommand } from "./cursor-hook-script.js";
@@ -192,10 +193,10 @@ const openedCard = (callId: string, call: ToolCall, cwd: string, parent?: string
 };
 
 // A finished call's card: failed on the vendor's own error status, with what it produced and, for a command, how it
-// exited.
-const closedCard = (callId: string, call: ToolCall): AgentEvent => {
+// exited. `held` is output a running command's last frame did not carry, shown where the result brings none.
+const closedCard = (callId: string, call: ToolCall, held: string | undefined): AgentEvent => {
     const result = resultOf(call);
-    const said = result === undefined ? undefined : completedText(call, result);
+    const said = (result === undefined ? undefined : completedText(call, result)) ?? held;
     const exitCode = call.type === "shell" && result !== undefined && Number.isInteger(result.value["exitCode"]) ? (result.value["exitCode"] as number) : undefined;
     return {
         kind: "tool_call_update",
@@ -210,7 +211,7 @@ const closedCard = (callId: string, call: ToolCall): AgentEvent => {
 // call already finished (the completed call carries its arguments too), and the start arriving after it is dropped.
 interface CardLedger {
     readonly opened: (callId: string, call: ToolCall, parent?: string) => AgentEvent[];
-    readonly closed: (callId: string, call: ToolCall, parent?: string) => AgentEvent[];
+    readonly closed: (callId: string, call: ToolCall, parent?: string, held?: string) => AgentEvent[];
     readonly isOpen: (callId: string) => boolean;
 }
 const cardLedger = (cwd: string): CardLedger => {
@@ -224,13 +225,13 @@ const cardLedger = (cwd: string): CardLedger => {
             open.add(callId);
             return [openedCard(callId, call, cwd, parent)];
         },
-        closed: (callId, call, parent) => {
+        closed: (callId, call, parent, held) => {
             if (done.has(callId)) {
                 return [];
             }
             const opening = open.delete(callId) ? [] : [openedCard(callId, call, cwd, parent)];
             done.add(callId);
-            return [...opening, closedCard(callId, call)];
+            return [...opening, closedCard(callId, call, held)];
         },
         isOpen: (callId) => open.has(callId),
     };
@@ -361,12 +362,46 @@ const TODO_STATUS: Record<string, TodoItem["status"]> = {
 const toTodos = (todos: readonly CursorTodo[]): TodoItem[] =>
     todos.map((todo) => ({ content: todo.content, status: TODO_STATUS[todo.status] ?? "pending" }));
 
+// The running shell call's output, as its card shows it so far.
+interface LiveShell {
+    readonly started: (callId: string) => void;
+    readonly said: (event: Record<string, unknown>) => AgentEvent[];
+    // The call is over: answers output its last frame did not carry.
+    readonly ended: (callId: string) => string | undefined;
+}
+const liveShell = (): LiveShell => {
+    // Output updates don't name their call; only one shell runs at a time, so 'last started' is it.
+    let running: string | undefined;
+    const outputs = runningOutputs();
+    return {
+        started: (callId) => {
+            running = callId;
+        },
+        // Untyped passthrough: the SDK's `event` is a bare record, so field names aren't part of the contract.
+        // Tries a few plausible spellings and drops the rest; the card catches up when the call completes.
+        said: (event) => {
+            const chunk = text(event["output"]) ?? text(event["chunk"]) ?? text(event["data"]) ?? text(event["text"]);
+            if (running === undefined || chunk === undefined) {
+                return [];
+            }
+            // Snapshot semantics: content replaces each update, so the accumulated output is sent, not the delta.
+            const shown = outputs.add(running, chunk);
+            return shown === undefined ? [] : [{ kind: "tool_call_update", id: running, content: [{ type: "text", text: shown }] }];
+        },
+        ended: (callId) => {
+            if (running === callId) {
+                running = undefined;
+            }
+            return outputs.end(callId);
+        },
+    };
+};
+
 export const createCursorEventMapper = (
     cwd: string,
     holdText = false,
 ): VendorEventMapper<InteractionUpdate> & { readonly ending: (ranThrough: boolean) => AgentEvent[] } => {
-    // Shell call in flight: output updates don't name their call; only one runs at a time, so 'last started' is it.
-    let liveShell: { id: string; output: string } | undefined;
+    const shell = liveShell();
     const totals = usageTotals();
     const capture: TurnCapture = {};
     const cards = cardLedger(cwd);
@@ -398,7 +433,7 @@ export const createCursorEventMapper = (
                     return [];
                 }
                 if (call.type === "shell") {
-                    liveShell = { id: update.callId, output: "" };
+                    shell.started(update.callId);
                 }
                 return [...opened, ...subagents.started(update.callId, call)];
             }
@@ -408,29 +443,13 @@ export const createCursorEventMapper = (
                     const result = call.result as { todos?: readonly CursorTodo[] } | undefined;
                     return result?.todos === undefined ? [] : [{ kind: "todos", items: toTodos(result.todos) }];
                 }
-                if (liveShell?.id === update.callId) {
-                    liveShell = undefined;
-                }
-                return [...cards.closed(update.callId, call), ...subagents.completed(update.callId, call)];
+                return [...cards.closed(update.callId, call, undefined, shell.ended(update.callId)), ...subagents.completed(update.callId, call)];
             }
             // A subagent's own steps, nested on the task call that started it.
             case "tool-call-delta":
                 return subagents.nested(update.callId, update.taskUpdate);
-            // Untyped passthrough: the SDK's `event` is a bare record, so field names aren't part of the contract.
-            // Tries a few plausible spellings and drops the rest; the card catches up when the call completes.
-            case "shell-output-delta": {
-                if (liveShell === undefined) {
-                    return [];
-                }
-                const event = update.event as Record<string, unknown>;
-                const chunk = text(event["output"]) ?? text(event["chunk"]) ?? text(event["data"]) ?? text(event["text"]);
-                if (chunk === undefined) {
-                    return [];
-                }
-                // Snapshot semantics: content replaces each update, so the accumulated output is sent, not the delta.
-                liveShell.output += chunk;
-                return [{ kind: "tool_call_update", id: liveShell.id, content: [{ type: "text", text: liveShell.output }] }];
-            }
+            case "shell-output-delta":
+                return shell.said(update.event as Record<string, unknown>);
             // Set by the reading, not the event: no usage means no frame, not zeros, since zero tokens is a claim and
             // "not told" is true. Summed, not assigned: one send can end several turns (a plan phase and its
             // execution).

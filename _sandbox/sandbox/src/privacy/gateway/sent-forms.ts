@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { type ByteBudgeted, byteBudgeted, stringBytes } from "../byte-budget.js";
 import type { DocumentVerdict, ImageVerdict } from "./shield-types.js";
 
 // What one conversation's requests already sent one provider, by what each part was made from: a string re-sent in a
@@ -19,57 +20,31 @@ export type SentForm =
 export type SentImage = Extract<SentForm, { readonly kind: "image" }>;
 export type SentPdf = Extract<SentForm, { readonly kind: "pdf" }>;
 
-export interface SentForms {
-    readonly get: (key: string) => SentForm | undefined;
-    readonly set: (key: string, form: SentForm) => void;
-}
+// A form as it is kept: a string that went out as it came is only marked so, since whoever asks for it again holds it.
+// Most strings of a transcript go as they came, and keeping them was the whole of a conversation's text once more.
+type KeptForm = SentForm | { readonly kind: "mask" | "own"; readonly unchanged: true };
 
-// A conversation's text once, as the mask memo holds every conversation's (masker.ts MEMO_BUDGET_CHARS), and room for
-// painted PDFs, which are whole pictures.
-const SENT_BUDGET_CHARS = 64_000_000;
+export type SentForms = ByteBudgeted<KeptForm>;
 
-const sizeOf = (form: SentForm): number => {
+// The masked strings of many conversations, and room for painted PDFs, which are whole pictures.
+const SENT_BUDGET_BYTES = 64_000_000;
+
+const bytesOf = (form: KeptForm): number => {
+    if ("unchanged" in form) {
+        return 0;
+    }
     if ("text" in form) {
-        return form.text.length;
+        return stringBytes(form.text);
     }
     const { verdict } = form;
     if (verdict === "keep") {
         return 0;
     }
-    return "text" in verdict ? verdict.text.length : ("image" in verdict ? verdict.image : verdict.document).data.length;
+    return stringBytes("text" in verdict ? verdict.text : ("image" in verdict ? verdict.image : verdict.document).data);
 };
 
 // Oldest used dropped first once the total passes the budget.
-export const createSentForms = (budget = SENT_BUDGET_CHARS): SentForms => {
-    const entries = new Map<string, SentForm>();
-    let size = 0;
-    return {
-        get: (key) => {
-            const hit = entries.get(key);
-            if (hit !== undefined) {
-                entries.delete(key);
-                entries.set(key, hit);
-            }
-            return hit;
-        },
-        set: (key, form) => {
-            const previous = entries.get(key);
-            if (previous !== undefined) {
-                size -= sizeOf(previous);
-                entries.delete(key);
-            }
-            entries.set(key, form);
-            size += sizeOf(form);
-            for (const [oldest, entry] of entries) {
-                if (size <= budget) {
-                    break;
-                }
-                entries.delete(oldest);
-                size -= sizeOf(entry);
-            }
-        },
-    };
-};
+export const createSentForms = (budget = SENT_BUDGET_BYTES): SentForms => byteBudgeted(budget, bytesOf);
 
 // The forms of one conversation's requests to one provider. `source` is a string as it came, or a binary's content key.
 export interface SentScope {
@@ -89,7 +64,10 @@ export const sentScope = (forms: SentForms, conversationId: string | undefined, 
     return {
         text: (pass, source) => {
             const form = forms.get(keyOf(pass, source));
-            return form !== undefined && form.kind === pass ? form.text : undefined;
+            if (form === undefined || form.kind !== pass) {
+                return undefined;
+            }
+            return "unchanged" in form ? source : form.text;
         },
         image: (source) => {
             const form = forms.get(keyOf("image", source));
@@ -99,6 +77,7 @@ export const sentScope = (forms: SentForms, conversationId: string | undefined, 
             const form = forms.get(keyOf("pdf", source));
             return form?.kind === "pdf" ? form : undefined;
         },
-        keep: (source, form) => forms.set(keyOf(form.kind, source), form),
+        keep: (source, form) =>
+            forms.set(keyOf(form.kind, source), "text" in form && form.text === source ? { kind: form.kind, unchanged: true } : form),
     };
 };

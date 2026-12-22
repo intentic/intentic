@@ -1,11 +1,11 @@
 import { FREE_TIER } from "@intentic/constants";
 import { Prisma, type PrismaClient } from "@intentic/prisma";
 import type { Logger } from "pino";
-import { stubGlobal, unstubAllGlobals } from "@intentic/testing/bun";
+import { stubGlobal, unstubAllGlobals, waitFor } from "@intentic/testing/bun";
 import { configSchema } from "../../config.js";
 import { fakeHostedAppLock, testIngressConfig } from "../../testing.js";
 import { connectTokenIdentity } from "../mint-sandbox.js";
-import { assertHostedIdentity, HostedProvisionCancelled, reconcileHostedCleanup, releaseHosted } from "./hosted-cleanup.js";
+import { assertHostedIdentity, HostedProvisionCancelled, kickHostedCleanup, reconcileHostedCleanup, releaseHosted } from "./hosted-cleanup.js";
 import { provisionHosted } from "./hosted.js";
 import * as hostedImageOriginal from "./build/hosted-image.js";
 
@@ -189,6 +189,29 @@ describe(`hosted cancellation`, () => {
         fly.state.deleting = false;
         await reconcileHostedCleanup(prisma, config, logger);
         expect([...pending]).toEqual([]);
+    });
+
+    it(`runs one pass at a time however often it is kicked, then one more for what was queued meanwhile`, async () => {
+        const { prisma, db, pending } = fixture();
+        pending.add(appName);
+        const fly = provider(pending, `DELETE /v1/apps/${appName}`);
+        fly.state.exists = true;
+        kickHostedCleanup(prisma, config, logger);
+        await fly.entered.promise;
+        // The ticks that come due while Fly keeps the first pass waiting, and an app queued among them.
+        pending.add(`intentic-sbx-later`);
+        for (let tick = 0; tick < 5; tick += 1) {
+            kickHostedCleanup(prisma, config, logger);
+        }
+        await Bun.sleep(5);
+        expect(db.hostedCleanup.findMany).toHaveBeenCalledTimes(1);
+        expect(fly.calls.filter((call) => call.startsWith(`DELETE`))).toHaveLength(1);
+        fly.resume.resolve();
+        await waitFor(() => expect([...pending]).toEqual([]));
+        expect(db.hostedCleanup.findMany).toHaveBeenCalledTimes(2);
+        // Idle again: the next tick is a pass of its own.
+        kickHostedCleanup(prisma, config, logger);
+        await waitFor(() => expect(db.hostedCleanup.findMany).toHaveBeenCalledTimes(3));
     });
 
     it(`collects an allocation left by a crashed provision without a sandbox row`, async () => {

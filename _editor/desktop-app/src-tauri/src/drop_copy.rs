@@ -1612,6 +1612,34 @@ fn stage<'i>(
         .collect())
 }
 
+/// What a copy's staging folder is called, before the copy's id.
+const STAGE_FOLDER: &str = "intentic-drop-copy-";
+
+/// How long a staging folder nothing writes to is left before the launch sweep takes it.
+const STAGE_FOLDER_STALE: Duration = Duration::from_secs(24 * 60 * 60);
+
+/// The staging folders a crash left in `temp`, swept at launch (lib.rs): a copy removes its own when it ends, so an app
+/// that ended under one left the archives it had written, up to [`STAGE`]'s bytes, in a folder nothing empties.
+pub fn sweep_stage_folders(temp: &Path) {
+    for entry in std::fs::read_dir(temp).into_iter().flatten().flatten() {
+        let ours = entry
+            .file_name()
+            .to_string_lossy()
+            .starts_with(STAGE_FOLDER);
+        let stale = || {
+            entry.metadata().is_ok_and(|meta| {
+                meta.is_dir()
+                    && meta
+                        .modified()
+                        .is_ok_and(|at| at.elapsed().is_ok_and(|age| age > STAGE_FOLDER_STALE))
+            })
+        };
+        if ours && stale() {
+            let _ = std::fs::remove_dir_all(entry.path());
+        }
+    }
+}
+
 /// The staged route against Docker: a helper on the sandbox's image and volume, a staging folder of its own under this
 /// computer's temp folder, removed at the end.
 fn stage_into<'i>(
@@ -1624,7 +1652,7 @@ fn stage_into<'i>(
 ) -> Result<Vec<&'i Item>, Stop> {
     // Names the copy's helpers by the request, so a cancel can find them.
     let name = format!("intentic-drop-copy-{}-stage", &id[..id.len().min(12)]);
-    let dir = std::env::temp_dir().join(format!("intentic-drop-copy-{id}"));
+    let dir = std::env::temp_dir().join(format!("{STAGE_FOLDER}{id}"));
     let started = std::fs::create_dir_all(&dir)
         .and_then(|()| StageHelper::start(&name, &sandbox.image, &sandbox.volume, &dir, binds));
     let mut helper = match started {
@@ -2953,6 +2981,26 @@ mod tests {
         assert_eq!(meter.copied.done as usize + left_files, 120);
         assert_eq!(meter.copied.done, 50);
         assert_eq!(fs::read_dir(stage_dir.path()).unwrap().count(), 0);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_staging_folder_a_crash_left_is_swept_and_a_new_one_is_not() {
+        let temp = Scratch::new();
+        let left = temp.path().join("intentic-drop-copy-a1");
+        let running = temp.path().join("intentic-drop-copy-b2");
+        let other = temp.path().join("someone-elses");
+        for dir in [&left, &running, &other] {
+            fs::create_dir(dir).unwrap();
+            fs::write(dir.join("0.tar"), b"an archive").unwrap();
+        }
+        let long_ago = std::time::SystemTime::now() - STAGE_FOLDER_STALE * 2;
+        for dir in [&left, &other] {
+            fs::File::open(dir).unwrap().set_modified(long_ago).unwrap();
+        }
+        sweep_stage_folders(temp.path());
+        assert!(!left.exists());
+        assert!(running.exists() && other.exists());
     }
 
     #[test]

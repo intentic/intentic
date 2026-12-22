@@ -53,7 +53,8 @@ flowchart LR
   ways, and "Create and change files" for a copy onto this machine. A copy lands beside its target as
   `.<name>.<id>.intentic-part` and is renamed into place once its size and sha256 match; a taken path needs
   `overwrite`, and a folder copied onto one that exists merges into it. A folder copied off is packed under
-  `~/.intentic/machine/outgoing` and deleted with the copy; one left idle 30 minutes is dropped.
+  `~/.intentic/machine/outgoing` and deleted with the copy; one left idle 30 minutes is dropped, and what an agent that
+  ended mid-copy left goes a day later (`copy-leftovers.ts`, run by the upkeep).
 - (2026-11-19) **Docker compose stacks** ([`tools/stacks/stacks.ts`](src/device/tools/stacks/stacks.ts), the copy in
   `stack-folder.ts`): the Deployments board deploys to a paired server through this agent, with no second agent (a
   Komodo Periphery) beside it. `list_stacks` reads `docker compose ls --all` and `docker ps` into the contract's
@@ -453,8 +454,9 @@ flowchart LR
   changed last, which no interval bounds. Each scan that finds a change is a cycle here, and a cycle's cost follows
   the size of the tree rather than of the change: the daemon reads the sandbox's whole snapshot again and reconciles
   all of it. This device's side watches for real, but Mutagen's watcher wakes on every write under the folder, ignored
-  paths included, so the backup landing in `.intentic` wakes the workspace session too. Each pass reads every session
-  in one `sync list`, shared by the holds check and the report (`PassListing`, [`sync/mutagen.ts`](src/sync/mutagen.ts)).
+  paths included, so the backup landing in `.intentic` wakes the workspace session too. A pass that reads the sessions
+  does it in one `sync list`, shared by the holds check and the report (`PassListing`,
+  [`sync/mutagen.ts`](src/sync/mutagen.ts)): one with a report due, or whose holds moved.
 
   (2026-11-24) **A sandbox that says when it changed is scanned only as a backstop.** Its daemon already watches
   `/work` (one recursive watcher, batches 250 ms apart), and `GET /system/sync/changes` holds a request open until a
@@ -1166,8 +1168,8 @@ whose it is.
   (`unreachableSince`), a nearly full drive (`lowDisk`), and a bring-back, restore or delivery writing into the folder
   (`transferSince`, 2026-10-21; that operation also pauses its session itself, at once, before it writes). Each is kept
   by the one rule that observes it, and none of
-  them touches Mutagen. Every pass, after the rules have run, `holdSessions` reads every session in one listing and
-  makes Mutagen agree: what runs while anything holds it is paused, and what is paused while nothing does is resumed,
+  them touches Mutagen. After the rules have run, a pass on which a hold moved, and every pass with a report due
+  (`holdWhenMoved`), has `holdSessions` read every session in one listing and make Mutagen agree: what runs while anything holds it is paused, and what is paused while nothing does is resumed,
   one session per call and read back (`resumeSessions`), tried again each pass until Mutagen took it. A session is made
   paused while its pairing is held. `sync resume` lifts the owner's pause alone and says what else still holds it; the
   report carries the holds as `heldBy`, so a page offers Resume only for the owner's pause. Before this, each reason

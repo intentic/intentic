@@ -1,14 +1,16 @@
 import { type ChildProcess, execFile, spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { repoRoot } from "@intentic/constants/node";
 import { observeGitCommands } from "@intentic/base/git";
+import { SETTLES, waitFor } from "@intentic/testing/bun";
 import { requires } from "@intentic/testing/requires";
 import { connectNetd, type NetdLink } from "../../netd/netd-link.js";
 import { statusPaths } from "../changes/changes.js";
+import { ignoredOutputsOf } from "../changes/ignored-outputs.js";
 import { checkoutGeneration, netdCheckoutFeed, useCheckoutFeed } from "./checkout-feed.js";
 
 // The daemon's reads against the real netd's change feed: this test is the Node netd supervises, over the same
@@ -63,6 +65,51 @@ afterAll(async () => {
         await rm(runDir, { recursive: true, force: true });
     }
 });
+
+// What a review keeps the ignored rows of a checkout by (git/changes/ignored-outputs.ts): they are listed again when an
+// ignored entry comes or goes beside watched files, and what a listed folder holds is read off the disk each time.
+test.skipIf(!built.runs)(
+    built.title("an ignored file or folder that comes or goes is listed, and what an ignored folder holds is always read afresh"),
+    async () => {
+        const base = await mkdtemp(join(tmpdir(), "intentic-feed-ignored-"));
+        const [dir, main] = [join(base, "copy"), join(base, "main")];
+        try {
+            for (const repo of [dir, main]) {
+                await exec("git", ["init", "-q", repo]);
+                await mkdir(join(repo, "docs"));
+                await writeFile(join(repo, "docs", "a.txt"), "a\n");
+                await writeFile(join(repo, ".gitignore"), "out/\n*.pdf\n");
+            }
+            let runs = 0;
+            observeGitCommands(({ dir: at }) => {
+                runs += at === dir ? 1 : 0;
+            });
+            const outputs = async (): Promise<string[]> => (await ignoredOutputsOf(dir, main, [])).paths.map(({ path }) => path);
+            expect(await outputs()).toEqual([]);
+            await waitFor(async () => expect(await checkoutGeneration(dir)).toEqual(expect.any(Number)), SETTLES);
+            await writeFile(join(dir, "docs", "report.pdf"), "report");
+            expect(await outputs()).toEqual(["docs/report.pdf"]);
+            await mkdir(join(dir, "out"));
+            await writeFile(join(dir, "out", "one.mp4"), "one");
+            expect(await outputs()).toEqual(["docs/report.pdf", "out/one.mp4"]);
+            // netd walks for folders to watch after one appeared, which moves the count once more when it is done.
+            await new Promise((resolve) => setTimeout(resolve, 200));
+            await outputs();
+            const settled = runs;
+            await writeFile(join(dir, "out", "two.mp4"), "two");
+            expect(await outputs()).toEqual(["docs/report.pdf", "out/one.mp4", "out/two.mp4"]);
+            expect(runs).toBe(settled);
+            await rm(join(dir, "docs", "report.pdf"));
+            await rm(join(dir, "out"), { recursive: true });
+            expect(await outputs()).toEqual([]);
+            await writeFile(join(dir, ".gitignore"), "*.zip\n");
+            await writeFile(join(dir, "docs", "bundle.zip"), "zip");
+            expect(await outputs()).toEqual(["docs/bundle.zip"]);
+        } finally {
+            await rm(base, { recursive: true, force: true });
+        }
+    },
+);
 
 test.skipIf(!built.runs)(built.title("an unchanged checkout's status is read once, and a write makes the next read git again"), async () => {
     const dir = await mkdtemp(join(tmpdir(), "intentic-feed-repo-"));

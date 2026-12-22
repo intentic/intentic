@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { BoundedMap } from "@intentic/base/held";
 import { PRIVACY_REPLACEMENTS_MAX, type PrivacyImages } from "@intentic/sandbox-contract/schemas/privacy";
 import { readCappedBytes } from "@intentic/base/capped-read";
+import { byteBudgeted, stringBytes } from "../byte-budget.js";
 import { distinctFinds, type PaintedImage, paintRegions, readingText, regionsFor } from "../image-mask.js";
 import type { ClassCounts, Masker, Replacement } from "../masker.js";
 import { documentWords, paintedPdf, type PdfReading } from "../pdf-pages.js";
@@ -79,6 +80,22 @@ const createMemo = <T>(limit: number): Memo<T> => {
     };
 };
 
+// The same for whole pictures, bounded by what they weigh: by count, eight PDFs of 32 MB were as good as eight of 32 kB.
+const createPictureMemo = <T>(budget: number, dataOf: (value: T) => string): Memo<T> => {
+    const entries = byteBudgeted<{ readonly made: T | undefined }>(budget, ({ made }) => (made === undefined ? 0 : stringBytes(dataOf(made))));
+    return {
+        get: (key) => {
+            const entry = entries.get(key);
+            return entry === undefined ? null : entry.made;
+        },
+        set: (key, made) => entries.set(key, { made }),
+    };
+};
+
+const PAINTED_IMAGES_BYTES = 32 * 1024 * 1024;
+// Past any PDF a provider takes in one request (32 MB), so the one a turn re-sends is always among them.
+const PAINTED_PDFS_BYTES = 64 * 1024 * 1024;
+
 // What the readers produced, kept across the requests of every conversation: documents' text, images' and PDF pages'
 // lines, and the masked images and PDFs themselves, so a re-sent one goes out as the same bytes and the provider's
 // prompt cache keeps.
@@ -91,13 +108,13 @@ export interface ReadingMemo {
     readonly paintedPdfs: Memo<string>;
 }
 
-// Few and small, except the painted images and PDFs: those are whole pictures, so fewer of them are kept.
+// Few and small, except the painted images and PDFs: those are whole pictures, kept while they fit a budget of bytes.
 export const createReadingMemo = (limit = 256): ReadingMemo => ({
     texts: createMemo(limit),
     images: createMemo(limit),
-    painted: createMemo(Math.max(1, Math.floor(limit / 8))),
+    painted: createPictureMemo(PAINTED_IMAGES_BYTES, (image) => image.data),
     pdfs: createMemo(Math.max(1, Math.floor(limit / 8))),
-    paintedPdfs: createMemo(Math.max(1, Math.floor(limit / 32))),
+    paintedPdfs: createPictureMemo(PAINTED_PDFS_BYTES, (data) => data),
 });
 
 // A PDF by its media type, or by its first bytes ("%PDF-") when it came as anything else.

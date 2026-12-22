@@ -91,11 +91,6 @@ const pictureBlob = async (scope: ViewScope, path: string, size: PictureSize): P
     }
 };
 
-const pictureUrl = async (scope: ViewScope, path: string, size: PictureSize): Promise<string | undefined> => {
-    const blob = await pictureBlob(scope, path, size);
-    return blob === undefined ? undefined : URL.createObjectURL(blob);
-};
-
 // A daemon rendition's bytes, for reading its pixels rather than drawing it (shotLooks.ts). WebP, which every engine
 // decodes; a refusal throws as SandboxHttpError for the caller to judge.
 export const renditionBlob = (scope: ViewScope, path: string, size: Exclude<PictureSize, "original">): Promise<Blob> =>
@@ -104,14 +99,52 @@ export const renditionBlob = (scope: ViewScope, path: string, size: Exclude<Pict
 // One entry per size, scope and path: the same path names a different file in a conversation's own checkout.
 const keyOf = (scope: ViewScope, path: string, size: PictureSize): string => JSON.stringify([size, scopeFields(scopeAt(scope, path)), path]);
 
-const pictures = lazyByPath(async (key: string): Promise<Picture> => {
-    // SAFETY: keyOf above is the only writer of these keys, and scopeFields only ever names a scope's own fields.
-    const [size, scope, path] = JSON.parse(key) as [PictureSize, ViewScope, string];
-    return { url: await pictureUrl(scope, path, size) };
-});
+// What the pictures chats and documents draw may hold between them, as object URLs keep their bytes until revoked: a
+// chat's every screenshot is asked for at two sizes, and a day of chats would otherwise hold all of them.
+const PICTURES_BUDGET_BYTES = 96 * 1024 * 1024;
+
+interface HeldPicture {
+    readonly picture: Picture;
+    readonly bytes: number;
+}
+
+// The object URLs on this page now. An element keeps the picture it has drawn, but one still waiting to load it, or
+// drawn again from the same address, would find nothing there.
+const OBJECT_URL = /blob:[^\s,]+/g;
+const urlsOnScreen = (): ReadonlySet<string> => {
+    const urls = new Set<string>();
+    for (const element of document.querySelectorAll(`img, audio, video, source`)) {
+        for (const [url] of `${element.getAttribute(`src`) ?? ``} ${element.getAttribute(`srcset`) ?? ``}`.matchAll(OBJECT_URL)) {
+            urls.add(url);
+        }
+    }
+    return urls;
+};
+
+const pictures = lazyByPath(
+    async (key: string): Promise<HeldPicture> => {
+        // SAFETY: keyOf above is the only writer of these keys, and scopeFields only ever names a scope's own fields.
+        const [size, scope, path] = JSON.parse(key) as [PictureSize, ViewScope, string];
+        const blob = await pictureBlob(scope, path, size);
+        return blob === undefined ? { picture: { url: undefined }, bytes: 0 } : { picture: { url: URL.createObjectURL(blob) }, bytes: blob.size };
+    },
+    {
+        budget: PICTURES_BUDGET_BYTES,
+        weigh: ({ bytes }) => bytes,
+        shown: () => {
+            const urls = urlsOnScreen();
+            return ({ picture: { url } }) => url !== undefined && urls.has(url);
+        },
+        release: ({ picture: { url } }) => {
+            if (url !== undefined) {
+                URL.revokeObjectURL(url);
+            }
+        },
+    },
+);
 
 // The picture at `size`, starting its fetch on first ask.
-export const picture = (scope: ViewScope, path: string, size: PictureSize): Picture | undefined => pictures.get(keyOf(scope, path, size));
+export const picture = (scope: ViewScope, path: string, size: PictureSize): Picture | undefined => pictures.get(keyOf(scope, path, size))?.picture;
 
 /**
  * A document's picture as markdownImages.ts draws it: its address once its bytes are here, `null` when the file has none
@@ -127,7 +160,7 @@ export const documentPicture = (scope: ViewScope, path: string, size: PictureSiz
 export const prosePicture: ScopedPicture = (scope, path) => documentPicture(scope, path, `view`);
 
 // Bytes this window already holds for a file it is uploading, so the original is never asked of the daemon.
-export const rememberOriginal = (path: string, url: string): void => pictures.put(keyOf(SHARED_SCOPE, path, `original`), { url });
+export const rememberOriginal = (path: string, url: string): void => pictures.put(keyOf(SHARED_SCOPE, path, `original`), { picture: { url }, bytes: 0 });
 
 // Forgets a remembered original whose object URL was just revoked, so nothing hands out a dead URL.
 export const forgetOriginal = (path: string): void => pictures.drop(keyOf(SHARED_SCOPE, path, `original`));
@@ -136,12 +169,7 @@ export const forgetOriginal = (path: string): void => pictures.drop(keyOf(SHARED
 // what is on disk now rather than what was there when it was first drawn.
 export const forgetPicture = (scope: ViewScope, path: string): void => {
     for (const size of [`tile`, `gallery`, `strip`, `view`, `original`, ...PICTURE_EDGES.map((edge) => `e${edge}` as const)] satisfies PictureSize[]) {
-        const key = keyOf(scope, path, size);
-        const url = pictures.cached(key)?.url;
-        if (url !== undefined) {
-            URL.revokeObjectURL(url);
-        }
-        pictures.drop(key);
+        pictures.drop(keyOf(scope, path, size));
     }
 };
 
@@ -150,10 +178,11 @@ const DOWNLOAD_HOLD_MS = 10_000;
 
 // Saves the original under its own name, read now rather than held: a download is one use, not something to cache.
 export const downloadOriginal = async (scope: ViewScope, path: string): Promise<void> => {
-    const url = await pictureUrl(scope, path, `original`);
-    if (url === undefined) {
+    const blob = await pictureBlob(scope, path, `original`);
+    if (blob === undefined) {
         return;
     }
+    const url = URL.createObjectURL(blob);
     const link = document.createElement(`a`);
     link.href = url;
     link.download = path.split(`/`).at(-1) ?? path;

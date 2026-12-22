@@ -30,13 +30,15 @@ const PROVISION_MAX_AGE_MS = 30 * DAY_MS;
 
 const COMPAT_REPORT_MAX_AGE_MS = 365 * DAY_MS;
 
-const runRetention = async (
+// Exported for the suite that runs it on a real Postgres (e2e/platform-queries.e2e.test.ts).
+export const runRetention = async (
     prisma: PrismaClient,
 ): Promise<{
     sessions: number;
     verifications: number;
     handoffs: number;
     invites: number;
+    ooms: number;
     provisions: number;
     directoryListings: number;
     compatReports: number;
@@ -48,12 +50,14 @@ const runRetention = async (
     // TrialUsage (retired with the free trial, 2026-12-21) and RepairUsage count UTC days (`YYYY-MM-DD`), so their
     // cutoff is the ledger cutoff's UTC day.
     const utcDayCutoff = ledgerCutoff.toISOString().slice(0, 10);
-    const [sessions, verifications, handoffs, , , , , provisions, , directoryListings, compatReports] = await Promise.all([
+    const [sessions, verifications, handoffs, , , ooms, , , provisions, , directoryListings, compatReports] = await Promise.all([
         prisma.session.deleteMany({ where: { expiresAt: { lt: now } } }),
         prisma.verification.deleteMany({ where: { expiresAt: { lt: now } } }),
         prisma.desktopHandoff.deleteMany({ where: { expiresAt: { lt: now } } }),
         prisma.hostedUsage.deleteMany({ where: { month: { lt: ledgerCutoff.toISOString().slice(0, 7) } } }),
         prisma.hostedStrike.deleteMany({ where: { createdAt: { lt: ledgerCutoff } } }),
+        // Out-of-memory kills go with the strikes; the plan card counts only the last week's (plan/hosted-plan.orpc.ts).
+        prisma.hostedOom.deleteMany({ where: { at: { lt: ledgerCutoff } } }),
         prisma.trialUsage.deleteMany({ where: { day: { lt: utcDayCutoff } } }),
         prisma.repairUsage.deleteMany({ where: { day: { lt: utcDayCutoff } } }),
         prisma.hostedProvision.deleteMany({ where: { createdAt: { lt: new Date(now.getTime() - PROVISION_MAX_AGE_MS) } } }),
@@ -64,24 +68,20 @@ const runRetention = async (
         // Compat reports older than a year; the summary counts only the last 180 days (compat/compat.routes.ts).
         prisma.compatReport.deleteMany({ where: { createdAt: { lt: new Date(now.getTime() - COMPAT_REPORT_MAX_AGE_MS) } } }),
     ]);
-    const stale = await prisma.sandboxMember.findMany({
-        where: { createdAt: { lt: new Date(now.getTime() - INVITE_MAX_AGE_MS) } },
-        select: { id: true, email: true },
-    });
-    // Grants store lowercased emails (router.ts share); compared against lowercased account emails.
-    const users = await prisma.user.findMany({
-        where: { email: { in: [...new Set(stale.map((invite) => invite.email))] } },
-        select: { email: true },
-    });
-    const known = new Set(users.map((user) => user.email.toLowerCase()));
-    const invites = await prisma.sandboxMember.deleteMany({
-        where: { id: { in: stale.filter((invite) => !known.has(invite.email)).map((invite) => invite.id) } },
-    });
+    // Grants store lowercased emails (router.ts share), and so does an account's row (Better Auth). Decided inside
+    // Postgres: every accepted membership is as old as an unclaimed one, so reading them here would load the whole table
+    // daily, and name each row in a list a statement can hold only so much of.
+    const unclaimedBefore = new Date(now.getTime() - INVITE_MAX_AGE_MS);
+    const invites = await prisma.$executeRaw`
+        DELETE FROM "sandbox_member" AS invite
+        WHERE invite."createdAt" < ${unclaimedBefore}
+          AND NOT EXISTS (SELECT 1 FROM "user" AS account WHERE account."email" = invite."email")`;
     return {
         sessions: sessions.count,
         verifications: verifications.count,
         handoffs: handoffs.count,
-        invites: invites.count,
+        invites,
+        ooms: ooms.count,
         provisions: provisions.count,
         directoryListings: directoryListings.count,
         compatReports: compatReports.count,

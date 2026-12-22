@@ -153,6 +153,18 @@ test("disconnect cuts the socket and takes the peer off the roster, forgetting w
     await expect(live.mcp("laptop", {})).rejects.toThrow("not connected");
 });
 
+// A runner's container is removed before its enrollment is, so its socket has always dropped by the time it is cut.
+test("disconnect forgets a peer whose socket had already dropped", () => {
+    const live = hub();
+    for (let runner = 0; runner < 50; runner += 1) {
+        const detach = live.attach(`runner-${runner}`, fakePeer().connection);
+        detach();
+        expect(live.known()).toEqual([`runner-${runner}`]);
+        live.disconnect(`runner-${runner}`, "removed");
+    }
+    expect(live.known()).toEqual([]);
+});
+
 test("a watcher hears every connect, drop, cut and rename, and nothing once it stops watching", () => {
     const live = hub();
     const heard: PeerPresence[] = [];

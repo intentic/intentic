@@ -22,7 +22,7 @@ const chunk = { loadChunk: jest.fn((): Promise<unknown> => Promise.reject(new Ty
 jest.doMock("@intentic/ui/chunk", () => chunk);
 jest.doMock("../../../app/appUpdate", () => appUpdate);
 
-const { useMonaco } = await import("./useMonaco");
+const { bindEditorKey, closeDiffEditor, useMonaco } = await import("./useMonaco");
 
 const monaco = {
     languages: {
@@ -83,5 +83,59 @@ describe(`ensureMonaco`, () => {
 
         await expect(useMonaco().ensureMonaco()).rejects.toThrow(`dynamically imported module`);
         expect(chunk.loadChunk.mock.calls.length).toBe(6);
+    });
+});
+
+describe(`bindEditorKey`, () => {
+    // Stands in for the page's one registry of commands and keys.
+    const page = () => {
+        const live: string[] = [];
+        const take = (entry: string) => {
+            live.push(entry);
+            return { dispose: () => void live.splice(live.indexOf(entry), 1) };
+        };
+        const editor = {
+            addCommand: ({ id }: { id: string }) => take(`command ${id}`),
+            addKeybindingRule: ({ command, when }: { command: string; when: string }) => take(`key ${command} when ${when}`),
+        };
+        return { live, monaco: { editor } };
+    };
+    const pane = (id: string) => ({ getId: () => id });
+
+    it(`answers only for the editors it is bound to`, () => {
+        const { live, monaco: monacoPage } = page();
+        bindEditorKey(monacoPage as never, [pane(`code:1`), pane(`code:2`)] as never, 65, () => undefined);
+        expect(live).toEqual([
+            `command intentic.editorKey.65.code:1`,
+            `key intentic.editorKey.65.code:1 when editorId == 'code:1' || editorId == 'code:2'`,
+        ]);
+    });
+
+    it(`leaves nothing in the page once disposed`, () => {
+        const { live, monaco: monacoPage } = page();
+        const file = bindEditorKey(monacoPage as never, [pane(`code:1`)] as never, 65, () => undefined);
+        const other = bindEditorKey(monacoPage as never, [pane(`code:2`)] as never, 65, () => undefined);
+        file.dispose();
+        expect(live.every((entry) => entry.includes(`code:2`))).toBe(true);
+        other.dispose();
+        expect(live).toEqual([]);
+    });
+});
+
+describe(`closeDiffEditor`, () => {
+    it(`takes the texts off the editor before disposing it, then disposes them`, () => {
+        const done: string[] = [];
+        const side = (name: string) => ({ dispose: () => void done.push(name) });
+        let model: { original: unknown; modified: unknown } | null = { original: side(`original`), modified: side(`modified`) };
+        const editor = {
+            getModel: () => model,
+            setModel: (next: null) => {
+                model = next;
+                done.push(`unset`);
+            },
+            dispose: () => void done.push(`editor`),
+        };
+        closeDiffEditor(editor as never);
+        expect(done).toEqual([`unset`, `editor`, `original`, `modified`]);
     });
 });

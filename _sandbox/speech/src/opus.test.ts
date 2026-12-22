@@ -12,9 +12,22 @@ const tone = (rate: number, seconds: number): Float32Array =>
 
 const energy = (samples: Float32Array): number => Math.sqrt(samples.reduce((sum, sample) => sum + sample * sample, 0) / Math.max(1, samples.length));
 
-test("the hello names opus, since this sandbox has the binding", () => {
-    expect(opusAvailable()).toBe(true);
+test("the hello names opus, since this sandbox has the binding, and loading it asks Node for no report", () => {
+    // A report waits for every worker thread, so the package's own pick of a binding stalled a boot for seconds.
+    const { report } = process;
+    const { getReport } = report;
+    let reports = 0;
+    report.getReport = (...args) => {
+        reports++;
+        return getReport.apply(report, args);
+    };
+    try {
+        expect(opusAvailable()).toBe(true);
+    } finally {
+        report.getReport = getReport;
+    }
     expect(voiceCodecs()).toEqual(["opus"]);
+    expect(reports).toBe(0);
 });
 
 test("a 24 kHz chunk leaves as 20 ms packets at about a twelfth of its PCM, and decodes to the same speech", () => {

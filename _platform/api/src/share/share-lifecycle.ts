@@ -1,4 +1,4 @@
-import type { Prisma, PrismaClient } from "@intentic/prisma";
+import type { Prisma, PrismaClient, SharePurge } from "@intentic/prisma";
 import type { Logger } from "pino";
 import { DAY_MS } from "../durations.js";
 import type { Config } from "../config.js";
@@ -19,6 +19,8 @@ const ENDED_SHARE_KEEP_MS = 90 * DAY_MS;
 // How long an anonymous visitor's row is kept: past a day its salt is gone and no visit can match it again.
 const ANONYMOUS_VIEWER_KEEP_MS = 2 * DAY_MS;
 const PURGE_BATCH = 500;
+// Objects deleted at once: each is a request of its own to the bucket, and an upload waits for its share's.
+const PURGES_AT_ONCE = 8;
 
 type Tx = Pick<PrismaClient, "share" | "shareBlob" | "sharePurge" | "shareSignInCode">;
 
@@ -41,21 +43,38 @@ export const endShare = async (tx: Tx, shareId: string, state: `expired` | `remo
     return true;
 };
 
-// Deletes from the store what committed purges name, oldest first; each purge goes once its object is gone. One
-// object that cannot be deleted is logged and left for the next run. Answers how many were done.
+// Deletes from the store what committed purges name; each purge goes once its object is gone. One object that cannot be
+// deleted is logged and left for the next run. Answers how many were done.
+// Every purge due is tried once, a batch at a time: one commit can let two thousand blobs go, and an upload relies on
+// all of its share's being done. A batch of which nothing could go is a store that is down, and ends the run.
 export const runSharePurges = async (prisma: PrismaClient, store: ShareStore, logger: Logger, where: { readonly shareId?: string } = {}): Promise<number> => {
-    const due = await prisma.sharePurge.findMany({ where, orderBy: { at: `asc` }, take: PURGE_BATCH });
-    let done = 0;
-    for (const purge of due) {
+    const empty = async (purge: SharePurge): Promise<boolean> => {
         try {
             await (purge.key === null ? store.removeAll(sharePrefixOf(purge.shareId)) : store.remove(purge.key));
             await prisma.sharePurge.deleteMany({ where: { id: purge.id } });
-            done += 1;
+            return true;
         } catch (error) {
             logger.warn({ err: error, shareId: purge.shareId, key: purge.key }, `shared links: a purge could not empty the store; the next sweep retries it`);
+            return false;
         }
+    };
+    let done = 0;
+    let after = ``;
+    for (;;) {
+        // By id, so the next batch starts past this one whether its purges went or stayed.
+        const due = await prisma.sharePurge.findMany({ where: { ...where, id: { gt: after } }, orderBy: { id: `asc` }, take: PURGE_BATCH });
+        let gone = 0;
+        for (let start = 0; start < due.length; start += PURGES_AT_ONCE) {
+            const emptied = await Promise.all(due.slice(start, start + PURGES_AT_ONCE).map(empty));
+            gone += emptied.filter(Boolean).length;
+        }
+        done += gone;
+        const last = due.at(-1);
+        if (last === undefined || due.length < PURGE_BATCH || gone === 0) {
+            return done;
+        }
+        after = last.id;
     }
-    return done;
 };
 
 // After a sandbox or an account went, its shares with it (the cascade, and the trigger's purges): the store emptied of

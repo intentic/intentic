@@ -5,6 +5,7 @@ import { pathExists } from "@intentic/base/fs";
 import { defaultGit, type GitRunner } from "@intentic/base/git";
 import type { LandConflict } from "@intentic/sandbox-contract/schemas/agents";
 import { branchSha, mainBranchOf } from "../../../git/agent-refs.js";
+import { headSha } from "../../../git/changes/changes.js";
 import { opt } from "../../../opt.js";
 import type { IsolatedAgent, RepoRecord } from "../../registry/agents-store.js";
 import type { AgentWorktrees } from "../../worktrees/worktrees.js";
@@ -32,7 +33,7 @@ const repoOutstandingConflict = async (
     }
     const attached = await worktrees.attached(entry.id, repo);
     const worktree = worktrees.worktreeDir(entry.id, repo);
-    const tip = attached ? (await git(worktree, ["rev-parse", "HEAD"])).stdout.trim() : await branchSha(main, entry.placement.branch, git);
+    const tip = attached ? await headSha(worktree, git) : await branchSha(main, entry.placement.branch, git);
     if (tip === undefined) {
         return undefined;
     }
@@ -41,7 +42,7 @@ const repoOutstandingConflict = async (
     if (tip === from) {
         return undefined;
     }
-    const patchPath = join(patchDir, `${repo.replaceAll("/", "_")}.patch`);
+    const patchPath = join(patchDir, `${encodeURIComponent(repo)}.patch`);
     if ((await writePatch(main, patchPath, [from, tip, ...UNDERIVED], git)) === 0) {
         return undefined;
     }

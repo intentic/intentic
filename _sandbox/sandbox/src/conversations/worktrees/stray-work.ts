@@ -4,7 +4,7 @@ import { AGENT_GIT_AUTHOR } from "../../git-identity.js";
 import { gitFailureReason, identity } from "../../git/git.js";
 import { headSha } from "../../git/changes/changes.js";
 import { type GitOperation, operationInProgress } from "../../git/ops/operation.js";
-import { branchSha, carriedRef } from "../../git/agent-refs.js";
+import { branchSha, branchTips, carriedRef } from "../../git/agent-refs.js";
 import { opt } from "../../opt.js";
 import type { AgentWorktrees } from "./worktrees.js";
 
@@ -20,8 +20,7 @@ export const snapshotRefs = async (worktrees: AgentWorktrees, repos: readonly { 
     const read = await Promise.all(
         repos.map(async ({ repo }): Promise<[string, string[]] | undefined> => {
             try {
-                const { stdout } = await git(worktrees.mainDir(repo), ["for-each-ref", "--format=%(objectname)", "refs/heads", "refs/remotes"]);
-                return [repo, [...new Set(stdout.split("\n").filter((line) => line !== ""))]];
+                return [repo, await branchTips(worktrees.mainDir(repo), git)];
             } catch {
                 // allow(silent-catch): an unreadable repository has no floor, and a carry with no floor carries nothing.
                 return undefined;

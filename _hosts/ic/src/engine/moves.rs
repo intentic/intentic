@@ -21,6 +21,7 @@ use crate::logfile::Log;
 use crate::sandbox::at_rest::key_file;
 #[cfg(test)]
 use crate::sandbox::at_rest::windows_path_of;
+use crate::sandbox::superseded::{self, Round};
 use crate::sandbox::{self, side, CONTAINER_PREFIX, DIND_PREFIX, MOVED_SUFFIX, TUNNEL_PREFIX};
 use crate::ui;
 use crate::util::{bail, Fail, Result};
@@ -1129,8 +1130,7 @@ fn cleanup_with(now: bool, device_copies: bool) -> Result<()> {
         ));
         removed.push((moved.slug.clone(), moved.at));
     }
-    // Once the dated copies have been handled, tidy only ic-marked leftovers on the engine the move left behind.
-    // No volume is considered here; images in use by any container are skipped before image rm is called.
+    // Once the dated copies have been handled, tidy ic's own leftovers on the engine the move left behind.
     for kind in sources {
         let engine = match kind {
             Kind::Intentic => {
@@ -1146,14 +1146,14 @@ fn cleanup_with(now: bool, device_copies: bool) -> Result<()> {
         if !answers(&engine) {
             continue;
         }
-        match cleanup_intentic_leftovers(&engine) {
+        match cleanup_intentic_leftovers(&engine, kind, now) {
             Ok((images, helpers)) if images > 0 || helpers > 0 => {
                 if !acted {
                     ui::act("clean up moved copies");
                     acted = true;
                 }
                 ui::quiet(&format!(
-                    "removed {images} unused Intentic image reference(s) and {helpers} stopped Intentic helper container(s) left on {}.",
+                    "removed {images} unused Intentic image(s) and {helpers} stopped Intentic helper container(s) left on {}.",
                     kind.name()
                 ));
             }
@@ -1183,17 +1183,9 @@ fn cleanup_with(now: bool, device_copies: bool) -> Result<()> {
     Ok(())
 }
 
-const IMAGE_SOURCE_LABEL: &str = "org.opencontainers.image.source";
-const INTENTIC_SOURCE: &str = "https://github.com/intentic/intentic";
-const SANDBOX_REPOSITORY: &str = "ghcr.io/intentic/sandbox";
-const SANDBOX_IMAGE_PREFIX: &str = "intentic-sandbox-";
-
-/// Whether Docker metadata gives an image an explicit Intentic mark. Pure.
-pub fn intentic_image(repo: &str, labels: &serde_json::Value) -> bool {
-    repo == SANDBOX_REPOSITORY
-        || repo.starts_with(SANDBOX_IMAGE_PREFIX)
-        || labels[IMAGE_SOURCE_LABEL].as_str() == Some(INTENTIC_SOURCE)
-}
+pub(crate) const IMAGE_SOURCE_LABEL: &str = "org.opencontainers.image.source";
+pub(crate) const INTENTIC_SOURCE: &str = "https://github.com/intentic/intentic";
+pub(crate) const SANDBOX_REPOSITORY: &str = "ghcr.io/intentic/sandbox";
 
 /// Whether an ic helper container is stopped and its owning sandbox no longer exists on this engine. Pure.
 pub fn stale_helper(
@@ -1211,25 +1203,60 @@ pub fn stale_helper(
     }
 }
 
-/// Remove only unused, marked images and stopped ic egress helpers. It never asks Docker to force-remove an image.
-fn cleanup_intentic_leftovers(target: &Target) -> std::result::Result<(usize, usize), String> {
-    use std::collections::{HashMap, HashSet};
+/// Remove the stopped ic egress helpers whose sandbox is gone from `kind`'s engine and, when this device's sandboxes left
+/// that engine, ic's own images nothing there uses (superseded.rs `left_behind`): the engine in use has its own tidy, which
+/// knows its sandboxes' rollback targets and staged builds. Never a volume, and no image is ever force-removed.
+///
+/// (2026-12-22) The images step asked `docker ps` for `{{.ImageID}}`, a field its format does not have, so on any engine
+/// with a container it failed every day, and what it was for (8 GB and more per sandbox) stayed.
+fn cleanup_intentic_leftovers(
+    target: &Target,
+    kind: Kind,
+    now: bool,
+) -> std::result::Result<(usize, usize), String> {
+    let ask = |args: &[&str]| {
+        let ran =
+            docker::capture_on(target, args, docker::READ_LIMIT).map_err(|Fail(reason)| reason)?;
+        if ran.timed_out {
+            return Err("docker did not answer in time".to_string());
+        }
+        if ran.code != Some(0) {
+            return Err(ran.stderr.trim().to_string());
+        }
+        Ok(ran.stdout)
+    };
+    let home = crate::logfile::intentic_home();
+    leftovers(
+        &Round {
+            ask: &ask,
+            published: &crate::image_cache::published,
+            home: &home,
+            seen: &format!("unused-images-{}.json", kind.id()),
+            now: now_ms(),
+            grace: if now { 0 } else { superseded::GRACE_MS },
+            dry_run: false,
+        },
+        kind != super::in_use(),
+    )
+}
 
-    let containers = capture_lines(
-        target,
-        &[
-            "ps",
-            "-a",
-            "--no-trunc",
-            "--format",
-            "{{.Names}}\t{{.ID}}\t{{.State}}\t{{.Label \"dev.intentic.kind\"}}\t{{.Label \"dev.intentic.sandbox\"}}",
-        ],
-    )?;
-    let mut sandboxes = HashSet::new();
+/// [`cleanup_intentic_leftovers`] on the engine `round` looks at; `left` is whether this device's sandboxes left it.
+fn leftovers(round: &Round, left: bool) -> std::result::Result<(usize, usize), String> {
+    use std::collections::HashSet;
+
+    let containers = (round.ask)(&[
+        "ps",
+        "-a",
+        "--no-trunc",
+        "--format",
+        "{{.Names}}\t{{.ID}}\t{{.State}}\t{{.Label \"dev.intentic.kind\"}}\t{{.Label \"dev.intentic.sandbox\"}}",
+    ])?;
     let rows: Vec<Vec<&str>> = containers
-        .iter()
+        .lines()
+        .filter(|line| !line.is_empty())
         .map(|line| line.split('\t').collect())
         .collect();
+    let mut sandboxes = HashSet::new();
     for fields in &rows {
         let name = fields.first().copied().unwrap_or_default();
         let is_sandbox_name = name
@@ -1253,122 +1280,21 @@ fn cleanup_intentic_leftovers(target: &Target) -> std::result::Result<(usize, us
         };
         let sandbox = fields.get(4).copied().filter(|slug| !slug.is_empty());
         if stale_helper(kind, state, sandbox, &sandboxes)
-            && remove_one(target, &["container", "rm", id])?
+            && (round.ask)(&["container", "rm", id]).is_ok()
         {
             helpers_removed += 1;
         }
     }
-
-    let image_rows = capture_lines(
-        target,
-        &[
-            "image",
-            "ls",
-            "--all",
-            "--no-trunc",
-            "--format",
-            "{{.ID}}\t{{.Repository}}\t{{.Tag}}",
-        ],
-    )?;
-    let used_ids: HashSet<String> = capture_lines(
-        target,
-        &["ps", "-a", "--no-trunc", "--format", "{{.ImageID}}"],
-    )?
-    .into_iter()
-    .collect();
-    let mut images: HashMap<String, Vec<(String, String)>> = HashMap::new();
-    for fields in image_rows
+    if !left {
+        return Ok((0, helpers_removed));
+    }
+    let names: Vec<String> = rows
         .iter()
-        .map(|line| line.split('\t').collect::<Vec<_>>())
-    {
-        if let [id, repo, tag, ..] = fields.as_slice() {
-            images
-                .entry((*id).to_string())
-                .or_default()
-                .push(((*repo).to_string(), (*tag).to_string()));
-        }
-    }
-    let mut images_removed = 0;
-    for (id, references) in images {
-        if used_ids.contains(&id) {
-            continue;
-        }
-        let known_intentic_repo = references
-            .iter()
-            .any(|(repo, _)| intentic_image(repo, &serde_json::Value::Null));
-        let labels = !known_intentic_repo && inspect_image_labels(target, &id);
-        let mut candidates: Vec<String> = references
-            .into_iter()
-            .filter(|(repo, tag)| {
-                tag != "<none>" && (intentic_image(repo, &serde_json::Value::Null) || labels)
-            })
-            .map(|(repo, tag)| format!("{repo}:{tag}"))
-            .collect();
-        // A labelled dangling image has no named reference to remove. Removing its ID is safe only when every
-        // container was checked above and none uses it.
-        if candidates.is_empty() && labels {
-            let has_named_ref = image_rows.iter().any(|line| {
-                let mut fields = line.split('\t');
-                fields.next() == Some(id.as_str())
-                    && fields.next().is_some_and(|repo| repo != "<none>")
-            });
-            if !has_named_ref {
-                candidates.push(id.clone());
-            }
-        }
-        for reference in candidates {
-            if remove_one(target, &["image", "rm", &reference])? {
-                images_removed += 1;
-            }
-        }
-    }
-    Ok((images_removed, helpers_removed))
-}
-
-fn capture_lines(target: &Target, args: &[&str]) -> std::result::Result<Vec<String>, String> {
-    let result =
-        docker::capture_on(target, args, docker::READ_LIMIT).map_err(|Fail(reason)| reason)?;
-    if result.code != Some(0) {
-        return Err(result.stderr.trim().to_string());
-    }
-    Ok(result
-        .stdout
-        .lines()
-        .map(str::to_string)
-        .filter(|line| !line.is_empty())
-        .collect())
-}
-
-fn remove_one(target: &Target, args: &[&str]) -> std::result::Result<bool, String> {
-    let result =
-        docker::capture_on(target, args, docker::READ_LIMIT).map_err(|Fail(reason)| reason)?;
-    if result.code == Some(0) {
-        Ok(true)
-    } else {
-        Ok(false)
-    }
-}
-
-fn inspect_image_labels(target: &Target, image_id: &str) -> bool {
-    let Ok(result) = docker::capture_on(
-        target,
-        &[
-            "image",
-            "inspect",
-            "--format",
-            "{{json .Config.Labels}}",
-            image_id,
-        ],
-        docker::READ_LIMIT,
-    ) else {
-        return false;
-    };
-    if result.code != Some(0) {
-        return false;
-    }
-    let labels: serde_json::Value =
-        serde_json::from_str(result.stdout.trim()).unwrap_or(serde_json::Value::Null);
-    intentic_image("", &labels)
+        .filter_map(|fields| fields.first())
+        .flat_map(|names| names.split(',').map(str::to_string))
+        .collect();
+    let removed = round.run(&superseded::left_behind(&names))?;
+    Ok((removed.len(), helpers_removed))
 }
 
 /* ——— Getting both engines ready. ——— */
@@ -3444,28 +3370,74 @@ mod tests {
         assert_eq!(repository_of("alpine@sha256:abc"), "alpine");
     }
 
+    /* THE ENGINE A MOVE LEFT is cleared of ic's own images; on the one in use only the helpers of gone sandboxes go, and its
+    images are the tidy's to judge. The docker here answers the questions the real one does and no other. */
     #[test]
-    fn cleanup_marks_only_intentic_sandbox_images() {
-        assert!(intentic_image(
-            "ghcr.io/intentic/sandbox",
-            &serde_json::Value::Null
-        ));
-        assert!(intentic_image(
-            "intentic-sandbox-rollback-sandbox-abc",
-            &serde_json::Value::Null
-        ));
-        assert!(intentic_image(
-            "some-mirror/sandbox",
-            &serde_json::json!({ IMAGE_SOURCE_LABEL: INTENTIC_SOURCE })
-        ));
-        assert!(!intentic_image(
-            "ghcr.io/intentic/sandbox-tools",
-            &serde_json::Value::Null
-        ));
-        assert!(!intentic_image(
-            "alpine",
-            &serde_json::json!({"org.opencontainers.image.source":"https://example.test"})
-        ));
+    fn an_engine_in_use_loses_its_dead_helpers_and_no_image() {
+        use std::cell::RefCell;
+        let old = format!("sha256:{}", "a".repeat(64));
+        let helper = "h".repeat(64);
+        let run = |left: bool| {
+            let removed = RefCell::new(Vec::new());
+            let ask = |args: &[&str]| match args {
+                ["ps", "-a", "--no-trunc", "--format", format]
+                    if format.starts_with("{{.Names}}") =>
+                {
+                    assert!(!format.contains("ImageID"), "docker ps has no such field");
+                    Ok(format!(
+                        "intentic-sandbox-ab\tc1\trunning\tsandbox\tab\n\
+                         helper-gone\t{helper}\texited\tegress-helper\tgone\n\
+                         helper-ab\tc3\texited\tegress-helper\tab\n"
+                    ))
+                }
+                ["container", "rm", id] => {
+                    removed.borrow_mut().push(id.to_string());
+                    Ok(String::new())
+                }
+                ["rmi", id] => {
+                    removed.borrow_mut().push(id.to_string());
+                    Ok(String::new())
+                }
+                ["ps", "-aq", "--no-trunc"] => Ok("c1\n".to_string()),
+                ["container", "inspect", "--format", "{{.Image}}", "c1"] => {
+                    Ok(format!("sha256:{}\n", "b".repeat(64)))
+                }
+                ["image", "ls", "--all", "--quiet", "--no-trunc"] => Ok(format!("{old}\n")),
+                ["image", "inspect", "--format", "{{json .}}", _] => Ok(serde_json::json!({
+                    "Id": old,
+                    "RepoTags": [],
+                    "RepoDigests": [format!("{SANDBOX_REPOSITORY}@{old}")],
+                    "Config": {},
+                    "RootFS": { "Layers": ["os"] },
+                })
+                .to_string()),
+                ["ps", "-a", "--no-trunc", "--format", "{{.ID}}\t{{.Names}}"] => {
+                    Ok("c1\tintentic-sandbox-ab\n".to_string())
+                }
+                ["cp", ..] => {
+                    Err("Error response from daemon: Could not find the file".to_string())
+                }
+                _ => Err(format!(
+                    "docker was asked something it cannot answer: {args:?}"
+                )),
+            };
+            let home = tempfile::tempdir().unwrap();
+            let counts = leftovers(
+                &Round {
+                    ask: &ask,
+                    published: &|_| Ok(false),
+                    home: home.path(),
+                    seen: "unused-images-test.json",
+                    now: 1,
+                    grace: 0,
+                    dry_run: false,
+                },
+                left,
+            );
+            (counts, removed.into_inner())
+        };
+        assert_eq!(run(false), (Ok((0, 1)), vec![helper.clone()]));
+        assert_eq!(run(true), (Ok((1, 1)), vec![helper.clone(), old.clone()]));
     }
 
     #[test]

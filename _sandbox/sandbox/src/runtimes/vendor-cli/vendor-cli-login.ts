@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, rm } from "node:fs/promises";
+import { mkdir, readdir, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import type { ChildProcessByStdio } from "node:child_process";
 import type { Readable, Writable } from "node:stream";
+import { undefinedIfMissing } from "@intentic/base/errors";
 import { plainText } from "@intentic/base/plain-text";
 import { detachedStamp } from "../../seams/workload-stamp.js";
 import { spawnAs } from "../../workload/workload-class.js";
@@ -131,10 +132,27 @@ export const cliLoginOpen = (handshake: string): boolean => {
     return attempt !== undefined && attempt.expiresAt > Date.now();
 };
 
+// Removes the attempts whose window has closed: each is removed by the daemon that started it, so one still here outlived
+// that daemon, with the tokens in it where the CLI had already signed in.
+const clearLeft = async (attempts: string): Promise<void> => {
+    const names = (await readdir(attempts).catch(undefinedIfMissing)) ?? [];
+    await Promise.all(
+        names.map(async (name) => {
+            const dir = join(attempts, name);
+            const made = await stat(dir).catch(undefinedIfMissing);
+            if (made !== undefined && Date.now() - made.mtimeMs > LOGIN_WINDOW_MS) {
+                await rm(dir, { recursive: true, force: true });
+            }
+        }),
+    );
+};
+
 // Starts the CLI's login into a fresh home under `stagingRoot` and answers once it has printed its page and code.
 export const startCliLogin = async (cli: VendorCli, binary: string, stagingRoot: string): Promise<StartedCliLogin> => {
     const handshake = randomUUID();
-    const dir = join(stagingRoot, ".signing-in", handshake);
+    const attempts = join(stagingRoot, ".signing-in");
+    await clearLeft(attempts);
+    const dir = join(attempts, handshake);
     const home = join(dir, "home");
     await mkdir(home, { recursive: true, mode: 0o700 });
     const expiresAt = Date.now() + LOGIN_WINDOW_MS;

@@ -50,6 +50,13 @@ test("the clock arms one timer at the instant asked, replaces it, and holds none
     clock.set(Date.now() + 5_000);
     clock.set(undefined);
     expect(jest.getTimerCount()).toBe(0);
+    // Brought forward, never put back.
+    clock.sooner(Date.now() + 9_000);
+    clock.sooner(Date.now() + 20_000);
+    clock.sooner(Date.now() + 5_000);
+    expect(jest.getTimerCount()).toBe(1);
+    await advanceTimersByTimeAsync(5_000);
+    expect(runs).toBe(2);
     clock.set(Date.now() + 5_000);
     clock.stop();
     expect(jest.getTimerCount()).toBe(0);

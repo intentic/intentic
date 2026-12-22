@@ -256,6 +256,39 @@ impl Drop for Pulse {
     }
 }
 
+/// How long ago `path` was last written, a folder counting what is directly in it. None when that cannot be read, or lies
+/// in the future.
+pub fn untouched_for(path: &std::path::Path) -> Option<std::time::Duration> {
+    let written = |path: &std::path::Path| std::fs::metadata(path).and_then(|meta| meta.modified());
+    let mut newest = written(path).ok()?;
+    for entry in std::fs::read_dir(path).into_iter().flatten().flatten() {
+        newest = newest.max(written(&entry.path()).ok()?);
+    }
+    newest.elapsed().ok()
+}
+
+/// Remove a file or a folder of ours that nothing reads any more, and answer the bytes it held: 0 when it would not go.
+/// A dry run only counts them.
+pub fn reclaim(path: &std::path::Path, dry_run: bool) -> u64 {
+    let folder = path.is_dir();
+    let bytes = if folder {
+        crate::engine::leave::folder_bytes(path).unwrap_or(0)
+    } else {
+        std::fs::metadata(path).map_or(0, |meta| meta.len())
+    };
+    let gone = dry_run
+        || if folder {
+            std::fs::remove_dir_all(path).is_ok()
+        } else {
+            std::fs::remove_file(path).is_ok()
+        };
+    if gone {
+        bytes
+    } else {
+        0
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

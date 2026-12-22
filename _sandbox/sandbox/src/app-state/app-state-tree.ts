@@ -1,6 +1,7 @@
 import type { Dirent } from "node:fs";
 import { lstat, readdir, readlink } from "node:fs/promises";
 import { join } from "node:path";
+import { mapPool } from "@intentic/base/async";
 import { errnoCode } from "@intentic/base/errors";
 import { type AppStateRootSpec, skippedAnywhere } from "./app-state-roots.js";
 
@@ -105,19 +106,24 @@ const childrenOf = async (spec: AppStateRootSpec, base: string, rel: string, dep
     return entries.filter((entry): entry is TreeEntry => entry !== undefined);
 };
 
-// Every entry under a root, parents before children, without what the root's rules leave out. A root that is not there
+// Folders read at once. One by one, a root of 750 folders took as many trips through the event loop, seconds of a busy
+// daemon's, and every turn waits for the walk.
+const FOLDERS_AT_ONCE = 32;
+
+// Every entry under a root, parents before children (a level of folders at a time), without what the root's rules leave out. A root that is not there
 // has no entries; an entry that vanishes while it is read is simply not taken. `base` reads the same tree from
 // elsewhere (a snapshot's copy of the root).
 export const walkRoot = async (spec: AppStateRootSpec, base: string = spec.path): Promise<TreeEntry[]> => {
     const out: TreeEntry[] = [];
-    const visit = async (rel: string, depth: number): Promise<void> => {
-        for (const entry of await childrenOf(spec, base, rel, depth)) {
-            out.push(entry);
-            if (entry.kind === "dir") {
-                await visit(entry.path, depth + 1);
-            }
-        }
-    };
-    await visit("", 0);
+    let folders = [""];
+    for (let depth = 0; folders.length > 0; depth += 1) {
+        const children = new Map<string, TreeEntry[]>();
+        await mapPool(folders, FOLDERS_AT_ONCE, async (rel) => {
+            children.set(rel, await childrenOf(spec, base, rel, depth));
+        });
+        const listed = folders.flatMap((rel) => children.get(rel) ?? []);
+        out.push(...listed);
+        folders = listed.filter((entry) => entry.kind === "dir").map((entry) => entry.path);
+    }
     return out;
 };

@@ -4,9 +4,10 @@ import { declaredReachOf, type ProcessContribution } from "@intentic/extension-m
 import { EXTENSION_PROCESS_ENV } from "@intentic/sandbox-contract/extension-protocol";
 import type { Services } from "../composition.js";
 import { extensionRuntimeAbsent } from "../capabilities/extension-inventory/extension-readiness.js";
-import { enabledExtensions, type ExtensionHost, extensionInventory, type InstalledExtension, installedExtensions } from "../capabilities/extension-inventory/installed-extensions.js";
+import { enabledExtensions, type ExtensionHost, extensionInventory, type InstalledExtension } from "../capabilities/extension-inventory/installed-extensions.js";
 import { listenerOwnership, listenerProcessesDesired, listenerState } from "./listener/listener-state.js";
 import { prepareExtensionDirs } from "./runtime/extension-state.js";
+import { cachedInstalledExtensions } from "../capabilities/contributions.js";
 import { extensionProcessKey } from "../capabilities/extension-dirs.js";
 
 // Where a declared process runs: its extension's directory, which for an install in dev mode is the source checkout.
@@ -213,7 +214,7 @@ const moveProcesses = async (services: Services, extension: InstalledExtension, 
 // Maps a process's panel key to its extension id and process name; dashes make tmux names ambiguous to parse.
 export const extensionProcessIndex = async (services: ExtensionHost): Promise<Map<string, { extensionId: string; processName: string }>> => {
     const index = new Map<string, { extensionId: string; processName: string }>();
-    for (const extension of await installedExtensions(services)) {
+    for (const extension of await cachedInstalledExtensions(services)) {
         for (const process of extension.manifest.contributes?.processes ?? []) {
             index.set(extensionProcessKey(extension.id, process.name), { extensionId: extension.id, processName: process.name });
         }

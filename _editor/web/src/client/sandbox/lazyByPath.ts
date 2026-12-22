@@ -1,5 +1,5 @@
 import { sandboxScopeGuard, sandboxShallowRef, sandboxValue } from "@intentic/extension-api";
-import { watch } from "vue";
+import { shallowRef, type ShallowRef, triggerRef, watch } from "vue";
 import { SandboxHttpError } from "./sandboxHttpError";
 import { useEndpoint } from "../endpoint/useEndpoint";
 
@@ -17,19 +17,141 @@ const RETRY_MS = [200, 600, 1_500, 4_000, 8_000];
 export interface LazyByPath<T> {
     /** The cached value, starting the fetch on first ask. Undefined while in flight, and forever once refused. */
     readonly get: (path: string) => T | undefined;
-    /** The cached value if there already is one, asking nothing of the daemon for a path that has none. */
-    readonly cached: (path: string) => T | undefined;
     /** Files a value this window already holds, so nothing is asked of the daemon for that path. */
     readonly put: (path: string, value: T) => void;
     /** Forgets a path, so the next ask fetches it again. */
     readonly drop: (path: string) => void;
 }
 
-export const lazyByPath = <T>(load: (path: string) => Promise<T>): LazyByPath<T> => {
+/**
+ * For values holding what the garbage collector will not take back, as an object URL holds its bytes: how much the
+ * fetched ones may hold between them, and how one is let go. A value filed by `put` is its owner's, never weighed here
+ * and never let go.
+ */
+export interface Holding<T> {
+    readonly budget: number;
+    readonly weigh: (value: T) => number;
+    /** Which values are on screen now, and so stay whatever they weigh; asked once per sweep. */
+    readonly shown: () => (value: T) => boolean;
+    readonly release: (value: T) => void;
+}
+
+// How long a value stays after it was last asked for, whatever the budget: an answer is on screen only a render after
+// it lands, and something that reads a picture without drawing it asks again as soon as it goes.
+const JUST_ASKED_MS = 60_000;
+
+interface Entry<T> {
+    // Each path its own ref, so an answer wakes what reads that path rather than everything that reads any.
+    readonly value: ShallowRef<T | undefined>;
+    // What it holds of the budget; undefined for a value filed by `put`, and until there is one.
+    weight: number | undefined;
+    askedAt: number;
+}
+
+interface Entries<T> {
+    // Least recently asked first, where there is a budget to keep.
+    readonly at: Map<string, Entry<T>>;
+    weight: number;
+}
+
+interface HeldValues<T> {
+    /** The value a path has now, asking for nothing. */
+    readonly peek: (path: string) => T | undefined;
+    /** The same for a reader: what is read is recent again, and a path with none yet wakes its reader once it has. */
+    readonly read: (path: string) => T | undefined;
+    /** Files a path's value; `weight` is what it holds of the budget, undefined for one that is its owner's. */
+    readonly file: (path: string, value: T, weight: number | undefined) => void;
+    readonly forget: (path: string) => void;
+}
+
+// The values themselves, and what they hold between them. `forgotten` hears every path let go, a swept one too.
+const heldValues = <T>(holding: Holding<T> | undefined, forgotten: (path: string) => void): HeldValues<T> => {
+    const entries = sandboxShallowRef<Entries<T>>(
+        () => ({ at: new Map(), weight: 0 }),
+        (previous) => previous.at.forEach((entry) => letGo(previous, entry)),
+    );
+
+    // Takes a fetched value's weight back out of the budget and gives up what it holds.
+    const letGo = (from: Entries<T>, entry: Entry<T>): void => {
+        const value = entry.value.value;
+        if (entry.weight === undefined || value === undefined) {
+            return;
+        }
+        from.weight -= entry.weight;
+        entry.weight = undefined;
+        holding?.release(value);
+    };
+
+    const entryAt = (path: string): Entry<T> => {
+        const { at } = entries.value;
+        const had = at.get(path);
+        if (had !== undefined) {
+            return had;
+        }
+        const made: Entry<T> = { value: shallowRef(), weight: undefined, askedAt: 0 };
+        at.set(path, made);
+        return made;
+    };
+
+    // Whatever reads the path is woken even when it had no value yet, since its next ask starts over.
+    const forget = (path: string): void => {
+        const held = entries.value;
+        const entry = entryAt(path);
+        letGo(held, entry);
+        held.at.delete(path);
+        forgotten(path);
+        entry.value.value = undefined;
+        triggerRef(entry.value);
+    };
+
+    // Past the budget the least recently asked go first, never one on screen or only just asked for.
+    const sweep = (): void => {
+        const held = entries.value;
+        if (holding === undefined || held.weight <= holding.budget) {
+            return;
+        }
+        const shown = holding.shown();
+        const before = performance.now() - JUST_ASKED_MS;
+        for (const [path, entry] of [...held.at]) {
+            if (held.weight <= holding.budget || entry.askedAt > before) {
+                return;
+            }
+            const value = entry.value.value;
+            if (value !== undefined && (entry.weight ?? 0) > 0 && !shown(value)) {
+                forget(path);
+            }
+        }
+    };
+
+    return {
+        peek: (path) => entries.value.at.get(path)?.value.value,
+        read: (path) => {
+            const entry = entryAt(path);
+            if (holding !== undefined) {
+                const { at } = entries.value;
+                entry.askedAt = performance.now();
+                at.delete(path);
+                at.set(path, entry);
+            }
+            return entry.value.value;
+        },
+        file: (path, value, weight) => {
+            const held = entries.value;
+            const entry = entryAt(path);
+            letGo(held, entry);
+            entry.weight = weight;
+            held.weight += weight ?? 0;
+            entry.value.value = value;
+            sweep();
+        },
+        forget,
+    };
+};
+
+export const lazyByPath = <T>(load: (path: string) => Promise<T>, holding?: Holding<T>): LazyByPath<T> => {
     // All of it one sandbox's: a path names a file on the daemon it was read from, so a switch starts the cache over,
     // lets go of the chains sleeping for the old one, and drops whatever answer that one still sends.
-    // Shallow: entries are replaced wholesale, never mutated, so deep reactivity would only cost traversals.
-    const values = sandboxShallowRef<Record<string, T>>(() => ({}));
+    const values = heldValues(holding, (path) => asked.value.delete(path));
     // Every path anything has asked about, whatever came of it; the set a newly resolved address re-tries.
     const asked = sandboxValue(() => new Set<string>());
     // Paths with an attempt chain running, including backoff sleeps; a path leaves only when its chain ends.
@@ -48,10 +170,11 @@ export const lazyByPath = <T>(load: (path: string) => Promise<T>): LazyByPath<T>
         void load(path).then(
             (value) => {
                 if (!here()) {
+                    holding?.release(value);
                     return;
                 }
                 loading.value.delete(path);
-                values.value = { ...values.value, [path]: value };
+                values.file(path, value, holding?.weigh(value));
             },
             (error: unknown) => {
                 if (!here()) {
@@ -85,7 +208,7 @@ export const lazyByPath = <T>(load: (path: string) => Promise<T>): LazyByPath<T>
             return;
         }
         for (const path of asked.value) {
-            if (values.value[path] !== undefined || refused.value.has(path)) {
+            if (values.peek(path) !== undefined || refused.value.has(path)) {
                 continue;
             }
             const timer = sleeping.value.get(path);
@@ -102,7 +225,7 @@ export const lazyByPath = <T>(load: (path: string) => Promise<T>): LazyByPath<T>
 
     return {
         get: (path) => {
-            const cached = values.value[path];
+            const cached = values.read(path);
             if (cached !== undefined) {
                 return cached;
             }
@@ -112,13 +235,11 @@ export const lazyByPath = <T>(load: (path: string) => Promise<T>): LazyByPath<T>
             }
             return undefined;
         },
-        cached: (path) => values.value[path],
         put: (path, value) => {
             asked.value.add(path);
-            values.value = { ...values.value, [path]: value };
+            values.file(path, value, undefined);
         },
         drop: (path) => {
-            asked.value.delete(path);
             // Every trace of the path, or the next ask answers from a parked refusal or a chain still mid-backoff.
             refused.value.delete(path);
             loading.value.delete(path);
@@ -127,8 +248,7 @@ export const lazyByPath = <T>(load: (path: string) => Promise<T>): LazyByPath<T>
                 clearTimeout(timer);
                 sleeping.value.delete(path);
             }
-            const { [path]: _dropped, ...rest } = values.value;
-            values.value = rest;
+            values.forget(path);
         },
     };
 };

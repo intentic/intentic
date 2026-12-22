@@ -226,18 +226,21 @@ export const createSleepWatcher = (deps: SleepWatcherDeps): SleepWatcher => {
     };
 };
 
-const pause = (ms: number, signal: AbortSignal): Promise<void> =>
+// Waits `ms`, or until `signal` aborts. Its listener goes with the wait: the signal lives as long as the replica holds
+// the lock, and a listener left by each pass would be another seventeen thousand on it a day.
+export const pause = (ms: number, signal: AbortSignal): Promise<void> =>
     new Promise((resolve) => {
-        const timer = setTimeout(resolve, ms);
+        const done = (): void => {
+            clearTimeout(timer);
+            signal.removeEventListener("abort", done);
+            resolve();
+        };
+        const timer = setTimeout(done, ms);
         timer.unref();
-        signal.addEventListener(
-            "abort",
-            () => {
-                clearTimeout(timer);
-                resolve();
-            },
-            { once: true },
-        );
+        signal.addEventListener("abort", done, { once: true });
+        if (signal.aborted) {
+            done();
+        }
     });
 
 // The watcher, run for as long as this replica holds the lock and is not stopping.

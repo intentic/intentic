@@ -167,16 +167,40 @@ export const writeLog = (path: string, frames: readonly (readonly string[])[]): 
         })(),
     );
 
-// One frame's lines, newline-split, the last empty piece dropped.
-export const readFrame = async (path: string, frame: Frame): Promise<string[]> => {
+// One frame's decoded JSONL, kept as the UTF-8 it is stored in and each line decoded as it is asked for. As one string
+// it was a V8 slice per line over a text one character past Latin-1 made two bytes a character, which every recent
+// frame here holds: twice the bytes, and in the daemon's heap (2026-12-22, 64 MB of it).
+export interface FrameLines {
+    readonly bytes: number;
+    // Line `at`, without its newline; undefined past the last.
+    readonly line: (at: number) => string | undefined;
+    readonly all: () => string[];
+}
+
+const frameLines = (jsonl: Buffer): FrameLines => {
+    // Where each line ends, its newline left out; whatever follows the last newline is no line.
+    const ends: number[] = [];
+    for (let end = jsonl.indexOf(0x0a); end !== -1; end = jsonl.indexOf(0x0a, end + 1)) {
+        ends.push(end);
+    }
+    const line = (at: number): string | undefined => {
+        const end = ends[at];
+        return end === undefined ? undefined : jsonl.toString("utf8", at === 0 ? 0 : (ends[at - 1] ?? 0) + 1, end);
+    };
+    return { bytes: jsonl.length, line, all: () => ends.map((_, at) => line(at) ?? "") };
+};
+
+// Read and decompressed whole, since a zstd frame cannot be entered in the middle.
+export const readFrame = async (path: string, frame: Frame): Promise<FrameLines> => {
     const handle = await open(path, "r");
     try {
         const data = Buffer.allocUnsafe(frame.length);
         await handle.read(data, 0, frame.length, frame.offset);
-        const text = zstdDecompressSync(data).toString("utf8");
-        const lines = text.split("\n");
-        lines.pop();
-        return lines;
+        const decoded = zstdDecompressSync(data);
+        // Copied out: a small frame comes back as the start of zlib's own 128 KB block, which holding it would hold.
+        const jsonl = Buffer.allocUnsafeSlow(decoded.length);
+        decoded.copy(jsonl);
+        return frameLines(jsonl);
     } finally {
         await handle.close();
     }

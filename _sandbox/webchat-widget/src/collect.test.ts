@@ -77,3 +77,12 @@ test("the network coming back collects at once", async () => {
     await settle();
     expect(asked).toHaveLength(2);
 });
+
+test("a widget taken out of the page while it was collecting never asks again", async () => {
+    await mount();
+    document.querySelector("collect-test-chat")?.remove();
+    await settle();
+    jest.advanceTimersByTime(60 * 60_000);
+    await settle();
+    expect(asked).toHaveLength(1);
+});

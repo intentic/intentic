@@ -36,10 +36,11 @@ interface Due {
 const job = (due: Due[]) => {
     const findUnique = jest.fn(async (_args: { where: { sandboxId: string } }) => null);
     const fake = {
-        hostedMachine: { findMany: jest.fn(async () => due), findUnique },
+        hostedMachine: { findMany: jest.fn(async () => due.map((row) => ({ id: `machine-${row.sandboxId}`, ...row }))), findUnique },
         hostedMigration: {
-            findFirst: jest.fn(async ({ where }: { where: { sandboxId: string } }) => {
-                const finishedAt = due.find((row) => row.sandboxId === where.sandboxId)?.lastFinishedAt;
+            // By the machine's own row id, the one column its history is indexed by.
+            findFirst: jest.fn(async ({ where }: { where: { hostedMachineId: string } }) => {
+                const finishedAt = due.find((row) => `machine-${row.sandboxId}` === where.hostedMachineId)?.lastFinishedAt;
                 return finishedAt === undefined ? null : { finishedAt };
             }),
         },

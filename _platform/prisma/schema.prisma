@@ -162,6 +162,8 @@ model Account {
 
     // Better Auth looks accounts up by userId on every OAuth sign-in; the FK has no automatic index.
     @@index([userId])
+    // And by the provider's own id for the person, to find whose sign-in it is.
+    @@index([providerId, accountId])
     @@map("account")
 }
 

@@ -29,6 +29,7 @@ const { useNotifications } = await import("../../../../workbench/notifications/n
 // Imported here rather than inside the test that reloads, so the load is not charged to that test's clock.
 const { pastRebuild } = await import("./rebuildHistory");
 const { SETTLED_FRESH_MS } = await import("./rebuildRetirement");
+const { receiveDesktopShown } = await import("../../../../workbench/window/onScreen");
 const reloaded = await freshImport<typeof import("./useDevRebuild")>(`./useDevRebuild`, import.meta.url);
 
 const HOST = `laptop`;
@@ -747,6 +748,39 @@ it(`waits through a gate held for longer than any quiet log is allowed, without 
     expect(run.waiting).toBe(false);
     expect(run.swapping).toBe(true);
     expect(run.stage).toBe(`swap`);
+});
+
+// A gate can hold all night, and its log says nothing new until it opens. Each read is a command on the owner's computer.
+it(`reads a held gate slowly while the window is out of sight, a build at its usual pace, and either at once on the way back`, async () => {
+    const slug = nextSlug();
+    // A device of its own: a run an earlier test left going is read on the way back too.
+    const host = `gate-laptop`;
+    const held = log(`1`, `${DEV_REBUILD_HOLD_MARK} 1`, DEV_REBUILD_WAITING_MARK);
+    runDeviceCommand.mockResolvedValueOnce(started).mockResolvedValue(log(`1`, `#8 [builder 2/9] RUN pnpm install`));
+    const { run } = useDevRebuild(slug);
+    const readsIn = async (ms: number): Promise<number> => {
+        runDeviceCommand.mockClear();
+        await advanceTimersByTimeAsync(ms);
+        return runDeviceCommand.mock.calls.filter(([asked]) => asked === host).length;
+    };
+    try {
+        await useDevRebuild(slug).start(host);
+        receiveDesktopShown(false);
+        await advanceTimersByTimeAsync(0);
+        expect(await readsIn(60_000)).toBe(15);
+
+        runDeviceCommand.mockResolvedValue(held);
+        await nextPoll(1);
+        expect(run.waiting).toBe(true);
+        expect(await readsIn(60 * 60_000)).toBe(180);
+        expect(run.phase).toBe(`building`);
+
+        receiveDesktopShown(true);
+        expect(await readsIn(0)).toBe(1);
+        expect(await readsIn(60_000)).toBe(15);
+    } finally {
+        receiveDesktopShown(true);
+    }
 });
 
 it(`settles a cancelled build as cancelled, not failed`, async () => {

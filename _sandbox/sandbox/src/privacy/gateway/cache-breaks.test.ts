@@ -1,4 +1,4 @@
-import { createCacheBreakTracker, type PrefixReading, sessionOfMetadata, type StreamHints } from "./cache-breaks.js";
+import { createCacheBreakTracker, type PrefixReading, sessionOfUserId, type StreamHints } from "./cache-breaks.js";
 import type { Json, JsonObject } from "./protocols/walk.js";
 import { opt } from "../../opt.js";
 
@@ -54,6 +54,8 @@ const body = (request: Request): JsonObject => {
     };
 };
 
+const sent = (json: Json): Uint8Array => new TextEncoder().encode(JSON.stringify(json));
+
 // A tracker fed in order, one request a minute unless told otherwise.
 const feed = () => {
     const tracker = createCacheBreakTracker();
@@ -62,7 +64,7 @@ const feed = () => {
         tracker,
         send: (json: JsonObject, hints: StreamHints = { conversationId: "c-1" }, after = MINUTE): PrefixReading => {
             at += after;
-            const reading = tracker.observe(json, hints, at);
+            const reading = tracker.observe(sent(json), hints, at);
             if (reading === undefined) {
                 throw new Error("not read as a Messages request");
             }
@@ -175,8 +177,8 @@ describe("each class", () => {
 
     test("a body that is not a Messages request is not read", () => {
         const tracker = createCacheBreakTracker();
-        expect(tracker.observe({ model: "claude-opus-5", input: "hello" }, {}, 0)).toBeUndefined();
-        expect(tracker.observe("hello", {}, 0)).toBeUndefined();
+        expect(tracker.observe(sent({ model: "claude-opus-5", input: "hello" }), {}, 0)).toBeUndefined();
+        expect(tracker.observe(sent("hello"), {}, 0)).toBeUndefined();
     });
 });
 
@@ -240,34 +242,32 @@ describe("what it holds", () => {
 
     test("streams are bounded, the least recently used dropped first", () => {
         const tracker = createCacheBreakTracker({ streams: 2 });
-        const first = body({ turns: 1 });
+        const first = sent(body({ turns: 1 }));
         tracker.observe(first, { conversationId: "a" }, 1);
         tracker.observe(first, { conversationId: "b" }, 2);
         tracker.observe(first, { conversationId: "a" }, 3);
         tracker.observe(first, { conversationId: "c" }, 4);
         expect(tracker.streams()).toBe(2);
-        expect(tracker.observe(body({ turns: 2 }), { conversationId: "a" }, 5)?.class).toBe("extends");
-        expect(tracker.observe(body({ turns: 2 }), { conversationId: "b" }, 6)?.class).toBe("new");
+        expect(tracker.observe(sent(body({ turns: 2 })), { conversationId: "a" }, 5)?.class).toBe("extends");
+        expect(tracker.observe(sent(body({ turns: 2 })), { conversationId: "b" }, 6)?.class).toBe("new");
     });
 
     test("a stream idle past its limit is dropped", () => {
         const tracker = createCacheBreakTracker({ idleMs: 10 * MINUTE });
-        tracker.observe(body({ turns: 1 }), { conversationId: "a" }, 0);
-        tracker.observe(body({ turns: 1 }), { conversationId: "b" }, 9 * MINUTE);
+        tracker.observe(sent(body({ turns: 1 })), { conversationId: "a" }, 0);
+        tracker.observe(sent(body({ turns: 1 })), { conversationId: "b" }, 9 * MINUTE);
         // The sweep at 12 minutes drops `a` (idle 12) and keeps `b` (idle 3).
-        tracker.observe(body({ turns: 1 }), { conversationId: "c" }, 12 * MINUTE);
+        tracker.observe(sent(body({ turns: 1 })), { conversationId: "c" }, 12 * MINUTE);
         expect(tracker.streams()).toBe(2);
-        expect(tracker.observe(body({ turns: 2 }), { conversationId: "b" }, 13 * MINUTE)?.class).toBe("extends");
+        expect(tracker.observe(sent(body({ turns: 2 })), { conversationId: "b" }, 13 * MINUTE)?.class).toBe("extends");
     });
 });
 
-describe("sessionOfMetadata", () => {
+describe("sessionOfUserId", () => {
     test("reads Claude Code's JSON user id and the older underscored one", () => {
-        expect(sessionOfMetadata({ metadata: { user_id: JSON.stringify({ device_id: "d", session_id: "5f0c-session" }) } })).toBe("5f0c-session");
-        expect(sessionOfMetadata({ metadata: { user_id: "user_ab12_account_9c3e_session_0b7d1c2e-1111-4222-8333-944455556666" } })).toBe(
-            "0b7d1c2e-1111-4222-8333-944455556666",
-        );
-        expect(sessionOfMetadata({ metadata: { user_id: "{not json" } })).toBeUndefined();
-        expect(sessionOfMetadata({ messages: [] })).toBeUndefined();
+        expect(sessionOfUserId(JSON.stringify({ device_id: "d", session_id: "5f0c-session" }))).toBe("5f0c-session");
+        expect(sessionOfUserId("user_ab12_account_9c3e_session_0b7d1c2e-1111-4222-8333-944455556666")).toBe("0b7d1c2e-1111-4222-8333-944455556666");
+        expect(sessionOfUserId("{not json")).toBeUndefined();
+        expect(sessionOfUserId("someone")).toBeUndefined();
     });
 });

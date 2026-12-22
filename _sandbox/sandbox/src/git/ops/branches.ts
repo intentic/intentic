@@ -1,5 +1,6 @@
 import type { GitBranch, GitRemoteBranch } from "@intentic/sandbox-contract/schemas/git/git";
-import { defaultGit, type GitRunner } from "@intentic/base/git";
+import { defaultGit, type GitRunner, politeGit } from "@intentic/base/git";
+import { keptUpstream, type UpstreamReading, type UpstreamStanding } from "../feed/upstream-memo.js";
 
 // Branch list/create/delete over a real repo. Listing is one `for-each-ref` call that never fails for a branch with no
 // upstream (unlike `rev-list @{upstream}...`); checkout lives in changes-commits.ts with the other HEAD-movers.
@@ -21,24 +22,29 @@ const parseTrack = (track: string): { ahead: number; behind: number; gone: boole
 // One branch's upstream, remote and ahead/behind in one `for-each-ref`; `%(upstream:remotename)` is this branch's own
 // remote (not necessarily `git remote`'s first). No upstream reads as all-absent, not a throw. `unborn` is a branch with
 // no commit yet (a fresh `git init`, a clone of an empty repository): the ref does not exist, so the read prints nothing,
-// while git may still hold the upstream config a clone wrote for it.
-export const upstreamOf = async (
-    dir: string,
-    branch: string,
-    git: GitRunner = defaultGit,
-): Promise<{ upstream?: string; remote?: string; ahead: number; behind: number; unborn?: true }> => {
-    const format = ["%(upstream:short)", "%(upstream:remotename)", "%(upstream:track)"].join(US);
+// while git may still hold the upstream config a clone wrote for it. The daemon's own runners are answered from the last
+// read while the files it came from stand (upstream-memo.ts).
+export const upstreamOf = async (dir: string, branch: string, git: GitRunner = defaultGit): Promise<UpstreamStanding> => {
+    const read = (): Promise<UpstreamReading> => readUpstream(dir, branch, git);
+    return git === defaultGit || git === politeGit ? keptUpstream(dir, branch, read) : (await read()).standing;
+};
+
+const readUpstream = async (dir: string, branch: string, git: GitRunner): Promise<UpstreamReading> => {
+    const format = ["%(upstream:short)", "%(upstream:remotename)", "%(upstream:track)", "%(upstream)"].join(US);
     const { stdout } = await git(dir, ["for-each-ref", `--format=${format}`, `refs/heads/${branch}`]);
     if (stdout.trim() === "") {
-        return { ahead: 0, behind: 0, unborn: true };
+        return { ref: "", standing: { ahead: 0, behind: 0, unborn: true } };
     }
-    const [upstream, remote, track] = (stdout.split("\n")[0] ?? "").split(US);
+    const [upstream, remote, track, ref] = (stdout.split("\n")[0] ?? "").split(US);
     const { ahead, behind } = parseTrack(track ?? "");
     return {
-        ...(upstream !== undefined && upstream !== "" ? { upstream } : {}),
-        ...(remote !== undefined && remote !== "" ? { remote } : {}),
-        ahead,
-        behind,
+        ref: ref ?? "",
+        standing: {
+            ...(upstream !== undefined && upstream !== "" ? { upstream } : {}),
+            ...(remote !== undefined && remote !== "" ? { remote } : {}),
+            ahead,
+            behind,
+        },
     };
 };
 

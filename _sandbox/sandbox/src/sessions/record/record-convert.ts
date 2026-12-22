@@ -85,7 +85,7 @@ export const convertLegacy = async ({ historyRoot, conversationId, legacy, targe
     const read: string[] = [];
     for (const frame of index?.frames ?? []) {
         // frames in order, compared as a whole below.
-        read.push(...(await readFrame(target, frame)));
+        read.push(...(await readFrame(target, frame)).all());
     }
     if (read.length !== kept.length || read.some((line, at) => line !== kept[at])) {
         await rm(target, { force: true });

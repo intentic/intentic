@@ -30,6 +30,13 @@ const HANDSHAKE_PATIENCE: Duration = Duration::from_secs(10);
 const BROWSER_STREAM_WINDOW: u32 = 1024 * 1024;
 const BROWSER_CONNECTION_WINDOW: u32 = 2 * BROWSER_STREAM_WINDOW;
 
+// An h2 connection that carried nothing for this long is asked whether its browser is still there, and ended when no
+// answer comes in time. The kernel's own probe (`relay::end_when_gone`) stops at the platform's proxy, which holds the
+// socket the edge sees; a ping crosses it. A page open in a browser holds an event stream that speaks more often than
+// this, so what is asked is mostly a connection nobody uses.
+const BROWSER_ASKED_AFTER: Duration = Duration::from_secs(120);
+const BROWSER_ANSWERS_WITHIN: Duration = Duration::from_secs(30);
+
 // Streams a browser holds at once: event streams and attaches stay open for a page's whole life.
 const BROWSER_MAX_STREAMS: u32 = 1024;
 
@@ -113,6 +120,9 @@ where
     S: Future<Output = ()> + Send + 'static,
 {
     let address = listener.local_addr()?;
+    if let Err(error) = relay::end_when_gone(&listener) {
+        tracing::warn!(%error, %address, "a connection whose far end vanished will not be noticed");
+    }
     let (stop, stopped) = watch::channel(false);
     let accepting = tokio::spawn(accept(listener, connect, stopped));
     Ok(Listening {
@@ -167,7 +177,10 @@ where
         .http2()
         .initial_stream_window_size(BROWSER_STREAM_WINDOW)
         .initial_connection_window_size(BROWSER_CONNECTION_WINDOW)
-        .max_concurrent_streams(BROWSER_MAX_STREAMS);
+        .max_concurrent_streams(BROWSER_MAX_STREAMS)
+        .timer(TokioTimer::new())
+        .keep_alive_interval(BROWSER_ASKED_AFTER)
+        .keep_alive_timeout(BROWSER_ANSWERS_WITHIN);
     let _ = builder
         .serve_connection_with_upgrades(TokioIo::new(stream), service)
         .await;

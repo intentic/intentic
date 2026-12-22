@@ -13,8 +13,9 @@ const SHARED = ".cache";
 // has neither, and from 2026-12-08 every run of ci.yml's devices-windows lane died on EPERM here before a test started.
 // Any user may make a junction to a local directory; the type is ignored everywhere else. A link that still cannot be
 // made costs the run its warm caches, not its tests: it is said on `note` and the run goes on without it.
-export const makeThrowawayHome = (realHome: string = homedir(), note: (line: string) => void = () => {}): string => {
-    const home = mkdtempSync(join(tmpdir(), "suites-home-"));
+// `parent` holds it: the run's own temp directory for `suites`, so a run stopped by a signal takes its home with it.
+export const makeThrowawayHome = (realHome: string = homedir(), note: (line: string) => void = () => {}, parent: string = tmpdir()): string => {
+    const home = mkdtempSync(join(parent, "suites-home-"));
     const shared = join(realHome, SHARED);
     if (existsSync(shared)) {
         try {

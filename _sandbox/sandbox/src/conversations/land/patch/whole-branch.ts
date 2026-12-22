@@ -38,7 +38,7 @@ export const wholeAnchorOf = async (
 // Whether `from..tip` goes into the tree with nothing blocked: applies whole, or only content the tree already holds
 // refuses. Read-only, the check a `check` land gates on.
 export const landsClean = async (main: string, from: string, tip: string, patchDir: string, repo: string, git: GitRunner): Promise<boolean> => {
-    const patchPath = join(patchDir, `${repo.replaceAll("/", "_")}.whole.patch`);
+    const patchPath = join(patchDir, `${encodeURIComponent(repo)}.whole.patch`);
     if ((await writePatch(main, patchPath, [from, tip, ...UNDERIVED], git)) === 0) {
         return false;
     }

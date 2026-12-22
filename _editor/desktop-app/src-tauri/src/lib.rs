@@ -482,11 +482,13 @@ pub fn run() {
             // On Intentic OS, the drives a person plugs in, watched and told to every window (os_settings.rs).
             os_settings::start(app.handle());
             // What earlier runs left on disk (2026-10-05): run transcripts past the newest few (scripts.rs), and the paths
-            // files of bring-backs a crash cut short (project.rs). Off the launch's thread: it is a folder or two read.
+            // files of bring-backs (project.rs) and the archives of drops (drop_copy.rs) a crash cut short. Off the
+            // launch's thread: it is a folder or two read.
             let sweeping = app.handle().clone();
             std::thread::spawn(move || {
                 scripts::prune_logs();
                 project::sweep_paths_files(&sweeping);
+                drop_copy::sweep_stage_folders(&std::env::temp_dir());
                 // A sign-in entry with nothing parked for it is taken away, so a launch it made is its last (resume.rs).
                 resume::settle(&sweeping);
             });

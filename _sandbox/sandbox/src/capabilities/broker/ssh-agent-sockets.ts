@@ -33,7 +33,8 @@ export interface SshAgentSockets {
     // The conversation's socket, bound on first ask; undefined (and logged) when it could not be bound, which leaves a
     // turn without SSH_AUTH_SOCK rather than failing it.
     readonly forConversation: (conversationId: string | undefined) => Promise<string | undefined>;
-    // Closes and removes a conversation's socket (its purge).
+    // Closes and removes a conversation's socket: nothing it started is left to dial it (its archive, its purge). A turn
+    // that takes the conversation up again gets it back at the same path.
     readonly forget: (conversationId: string) => Promise<void>;
     readonly stop: () => Promise<void>;
 }
@@ -44,6 +45,16 @@ export interface SshAgentSocketsDeps extends SshAgentDeps {
 }
 
 const purposeOf = (conversationId: string | undefined): string => `ssh-agent:${conversationId ?? ""}`;
+
+// Resolves once `server` listens on `path`, rejects where it cannot.
+const listeningOn = (server: Server, path: string): Promise<void> =>
+    new Promise((resolve, reject) => {
+        server.once("error", reject);
+        server.listen(path, () => {
+            server.off("error", reject);
+            resolve();
+        });
+    });
 
 export const createSshAgentSockets = (deps: SshAgentSocketsDeps): SshAgentSockets => {
     const listening = new Map<string, Promise<Server | undefined>>();
@@ -90,13 +101,7 @@ export const createSshAgentSockets = (deps: SshAgentSocketsDeps): SshAgentSocket
             // A socket file outlives the server that bound it; a stale one would make listen fail with EADDRINUSE.
             await rm(path, { force: true });
             const server = createServer((socket) => serveSshAgent(socket, principal, deps));
-            await new Promise<void>((resolve, reject) => {
-                server.once("error", reject);
-                server.listen(path, () => {
-                    server.off("error", reject);
-                    resolve();
-                });
-            });
+            await listeningOn(server, path);
             // Root-only until the agent runs as a user of its own, which is then the one this socket is handed to.
             await chmod(path, 0o600);
             if (principal.kind === "conversation" && !bound.has(name)) {
@@ -140,10 +145,14 @@ export const createSshAgentSockets = (deps: SshAgentSocketsDeps): SshAgentSocket
             await listen(OWNER_SOCKET, { kind: "owner" });
             const saved = (await readFile(listPath, "utf8").catch(undefinedIfMissing)) ?? "";
             for (const name of saved.split("\n").filter((line) => line !== "")) {
-                // Only a name this key made is re-opened; a line it cannot verify is dropped from the list.
+                // Only a name this key made is re-opened; a line it cannot verify, or bind, is dropped from the list.
                 const principal = await verified(name);
                 if (principal !== undefined) {
-                    await listen(name, principal);
+                    // Listed before it is bound, so the list is written once below rather than whole again per socket.
+                    bound.add(name);
+                    if ((await listen(name, principal)) === undefined) {
+                        bound.delete(name);
+                    }
                 }
             }
             await saveList();

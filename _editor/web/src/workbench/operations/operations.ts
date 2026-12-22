@@ -127,19 +127,26 @@ export const useOperations = <T = void, F extends OperationFailure = NoticeModel
         return { hub: hub?.value, back: router === undefined || from === undefined ? undefined : () => void router.push(from) };
     };
 
-    // Moves with the scope (another device's page reusing this component) and with the sandbox on screen.
-    const address = computed(() => placeOf(toValue(scope)).address);
+    // Moves with the scope (another device's page reusing this component) and with the sandbox on screen. The address
+    // being watched is held as it was, not asked for again on the way out: a scope ends inside its parent's render, and
+    // a computed read there makes that render depend on it, keeping the view that just left for as long as the parent is.
+    let watched: string | undefined;
     watch(
-        address,
-        (next, previous) => {
-            if (previous !== undefined) {
-                ledger.unwatch(previous);
+        () => placeOf(toValue(scope)).address,
+        (next) => {
+            if (watched !== undefined) {
+                ledger.unwatch(watched);
             }
+            watched = next;
             ledger.watch(next);
         },
         { immediate: true },
     );
-    onScopeDispose(() => ledger.unwatch(address.value));
+    onScopeDispose(() => {
+        if (watched !== undefined) {
+            ledger.unwatch(watched);
+        }
+    });
 
     return {
         at: (sub) => operationAt<T, F, P>(keyOf(sub)),

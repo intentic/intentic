@@ -8,6 +8,7 @@ import { repoGitDir, syncRootExcludes } from "../../workspace/layout/git-layout.
 import { discoverRepos } from "../../workspace/layout/repo-discovery.js";
 import type { WorkspacePaths } from "../../workspace/workspace.js";
 import { headSha } from "../changes/changes.js";
+import { configIdentity } from "../main-line-lock.js";
 import { commitWorktreeRemainder } from "./root-repo.js";
 
 // A project folder as a repo in the daemon's own layout, like one it cloned or created: a project sandbox's one folder
@@ -29,9 +30,36 @@ import { commitWorktreeRemainder } from "./root-repo.js";
 // which file sync never carries, so the owner's own folder never sees it.
 export const PROJECT_FOLDER_CONFIG = "intentic.projectFolder";
 
-// Whether the repo at `dir` is a project folder's mirror. Exit 1 is git's answer for an unset key, which is every other
-// repo; anything else (a directory git cannot read as a repo) is thrown for the caller, which skips that repo.
+// Whether each repo is a project folder's mirror, while its config file is the one that said so: every turn open and
+// every land asks this of every repo, and the mark is written once, when the repo is made. The identity is taken before
+// the read, so a write that lands meanwhile makes the next ask read again. Bounded, oldest first out.
+const MARKS_KEPT = 256;
+const marks = new Map<string, { readonly config: string; readonly marked: boolean }>();
+
+/** Whether the repo at `dir` is a project folder's mirror (PROJECT_FOLDER_CONFIG). Throws where git cannot read it. */
 export const isProjectFolderRepo = async (dir: string, git: GitRunner = defaultGit): Promise<boolean> => {
+    const config = await configIdentity(dir);
+    const held = marks.get(dir);
+    if (config !== undefined && held?.config === config) {
+        return held.marked;
+    }
+    marks.delete(dir);
+    const marked = await readMark(dir, git);
+    if (config !== undefined) {
+        marks.set(dir, { config, marked });
+    }
+    for (const oldest of marks.keys()) {
+        if (marks.size <= MARKS_KEPT) {
+            break;
+        }
+        marks.delete(oldest);
+    }
+    return marked;
+};
+
+// Exit 1 is git's answer for an unset key, which is every other repo; anything else (a directory git cannot read as a
+// repo) is thrown for the caller, which skips that repo.
+const readMark = async (dir: string, git: GitRunner): Promise<boolean> => {
     try {
         return (await git(dir, ["config", "--local", "--get", PROJECT_FOLDER_CONFIG])).stdout.trim() === "true";
     } catch (error) {

@@ -17,10 +17,11 @@ import { AGENT_GIT_AUTHOR } from "../git-identity.js";
 import { discoverRepos } from "../workspace/layout/repo-discovery.js";
 import { COMMON_EXCLUDES, EMPTY_TREE, repoGitDir, syncRootExcludes } from "../workspace/layout/git-layout.js";
 import { createGitDirReaper } from "./git-dir-reaper.js";
-import { largeFilesConfig, leaveOutOfSnapshot } from "./large-files.js";
+import { hidesFromTheFeed, largeFilesConfig, leaveOutOfSnapshot } from "./large-files.js";
 import { collectScopes, cutScopes, retentionBases } from "./restore-point-retention.js";
 import { defaultRunner, type HistoryGitRunner, type WorkspaceHistoryOptions } from "./history-git.js";
 import { bareIn, sanitizeLabel, type Scope, type ScopeCommit, scopeNamer } from "./history-scopes.js";
+import { createScopeHeads, snapshotIndex } from "./scope-heads.js";
 
 export type { HistoryGitRunner, WorkspaceHistoryOptions } from "./history-git.js";
 
@@ -36,6 +37,9 @@ const USER_WRITE_DEBOUNCE_MS = 2_000;
 // How long the history index stands with no snapshot or restore of this daemon's to invalidate it: a scope's log moved
 // by anything else (another process on the history repo) shows within this.
 const INDEX_MAX_MS = 60_000;
+// How long a sweep takes an unmoved change count for an untouched checkout where the project's own exclude file hides files
+// from the count that its snapshots record.
+const HIDDEN_WRITES_MAX_MS = 10 * 60_000;
 // The triggers that surface as timeline checkpoints; "interval" captures are hidden safety sweeps.
 const VISIBLE_TRIGGERS: ReadonlySet<SnapshotTrigger> = new Set(["turn", "user", "pre-restore", "restore"]);
 
@@ -69,7 +73,7 @@ export interface WorkspaceHistory {
 const scopeEnv = (scope: Scope): Record<string, string> => ({
     GIT_DIR: scope.gitDir,
     GIT_WORK_TREE: scope.worktree,
-    GIT_INDEX_FILE: join(scope.gitDir, "snapshot.index"),
+    GIT_INDEX_FILE: snapshotIndex(scope),
 });
 
 // One side of a checkpoint's file diff, as fileAt reports it.
@@ -156,25 +160,16 @@ export const createWorkspaceHistory = (
         return (await gitDirs.heal(found)) ? discoverRepos(workspace.root) : found;
     };
 
-    const revParse = async (scope: Scope, rev: string): Promise<string | undefined> => {
-        try {
-            return (await git(["rev-parse", "-q", "--verify", rev], bare(scope))).stdout.trim();
-        } catch (error) {
-            // Exit 1 is `-q --verify` saying the name resolves to nothing; a git that failed to run is no such answer, and
-            // reading it as "no previous snapshot" would commit a parentless head over the whole timeline.
-            if ((error as { code?: unknown }).code === 1) {
-                return undefined;
-            }
-            throw error;
-        }
-    };
+    const heads = createScopeHeads(git, bare);
 
     // One snapshot commit for a scope; undefined when its tree is unchanged.
     const snapshotScope = async (scope: Scope, id: string, trigger: SnapshotTrigger, label: string | undefined): Promise<string | undefined> => {
         await ensureScope(scope);
         await healGitPointer(scope);
         const run = { cwd: scope.worktree, env: scopeEnv(scope) };
-        await leaveOutOfSnapshot(git, scope, run, logger);
+        if ((await leaveOutOfSnapshot(git, scope, run, logger)) === "nothing" && (await heads.standing(scope))) {
+            return undefined;
+        }
         try {
             await git([...largeFilesConfig(scope.gitDir), "-c", "advice.addEmbeddedRepo=false", "add", "-A", "--ignore-errors"], run);
         } catch (error) {
@@ -182,8 +177,9 @@ export const createWorkspaceHistory = (
             logger.warn({ err: error, scope: scope.name }, "history: partial add, snapshotting what staged");
         }
         const tree = (await git(["write-tree"], run)).stdout.trim();
-        const prev = await revParse(scope, "refs/snapshots/head");
-        if (prev !== undefined && (await revParse(scope, `${prev}^{tree}`)) === tree) {
+        const prev = await heads.head(scope);
+        if (prev !== undefined && (await heads.treeOf(scope, prev)) === tree) {
+            await heads.record(scope, prev, tree);
             return undefined;
         }
         const commit = (
@@ -205,6 +201,7 @@ export const createWorkspaceHistory = (
             )
         ).stdout.trim();
         await git(["update-ref", "refs/snapshots/head", commit], run);
+        await heads.record(scope, commit, tree);
         // Plumbing never auto-gcs; without this, loose objects pile up forever.
         await git(["gc", "--auto", "-q"], bare(scope));
         return commit;
@@ -367,7 +364,15 @@ export const createWorkspaceHistory = (
     const serialize = serialLock();
 
     // Each scope's change count when its last interval sweep ran: a sweep over a checkout nothing touched since is skipped.
-    const sweptAt = new Map<string, number>();
+    const sweptAt = new Map<string, { readonly generation: number; readonly at: number }>();
+    const untouched = async (scope: Scope, generation: number | undefined): Promise<boolean> => {
+        const swept = sweptAt.get(scope.name);
+        return (
+            swept !== undefined &&
+            swept.generation === generation &&
+            (Date.now() - swept.at < HIDDEN_WRITES_MAX_MS || !(await hidesFromTheFeed(scope)))
+        );
+    };
 
     const snapshotAll = async (trigger: SnapshotTrigger, label?: string): Promise<string | undefined> => {
         await mkdir(scopesRoot, { recursive: true });
@@ -383,14 +388,14 @@ export const createWorkspaceHistory = (
             try {
                 // Read before the snapshot, so a change landing during it moves the count past what is recorded.
                 const generation = await checkoutGeneration(scope.worktree);
-                if (trigger === "interval" && generation !== undefined && sweptAt.get(scope.name) === generation) {
+                if (trigger === "interval" && (await untouched(scope, generation))) {
                     continue;
                 }
                 if ((await snapshotScope(scope, id, trigger, cleanLabel)) !== undefined) {
                     changed = true;
                 }
                 if (generation !== undefined) {
-                    sweptAt.set(scope.name, generation);
+                    sweptAt.set(scope.name, { generation, at: Date.now() });
                 }
             } catch (error) {
                 logger.warn({ err: error, scope: scope.name }, "history: scope snapshot failed");

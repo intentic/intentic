@@ -11,7 +11,7 @@ use bytes::Bytes;
 use parking_lot::Mutex;
 use std::collections::VecDeque;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
 
@@ -194,6 +194,17 @@ pub enum Out {
     Pointer(String),
 }
 
+impl Out {
+    /// A picture, a copy of one or sound: what a viewer that stopped reading would have pile up in castd's memory
+    /// (`Client::queued`). The JSON beside them is a few bytes a second, and what a frame uncovers a few hundred a frame.
+    pub fn is_media(&self) -> bool {
+        matches!(
+            self,
+            Out::Media(_) | Out::Clipped(..) | Out::Lossless(..) | Out::Packed(..)
+        )
+    }
+}
+
 pub struct Inflight {
     pub id: u32,
     pub sent: Instant,
@@ -232,6 +243,9 @@ pub struct WantSize {
     pub height: u32,
     pub scale: f64,
 }
+
+/// The most media messages a viewer may have queued before sound skips it: a second of 10 ms packets.
+const SOUND_QUEUED_MAX: usize = 100;
 
 pub struct Client {
     pub id: u64,
@@ -273,6 +287,12 @@ pub struct Client {
     /// Fell behind while someone else steers the bitrate: frames are skipped until its backlog drains, then it gets a
     /// keyframe.
     pub skipping: AtomicBool,
+    /// Media handed to its writer that its socket has not taken yet ([`Client::taken`]); a viewer castd itself is
+    /// (a recording) counts none.
+    queued: AtomicUsize,
+    /// It went silent with media still queued: nothing more goes to it until its socket has taken that
+    /// ([`Client::stall`]).
+    stuck: AtomicBool,
     /// Its acks' delays, read as how full its link is.
     pub delay: Mutex<crate::rate::AckDelay>,
     /// When this viewer last sent input, in ms since the hub started (0: never).
@@ -294,7 +314,57 @@ pub struct Client {
 
 impl Client {
     pub fn send(&self, m: Out) {
+        if m.is_media() && !self.internal {
+            self.queued.fetch_add(1, Ordering::SeqCst);
+        }
         let _ = self.tx.send(m);
+    }
+
+    /// Its socket took one of the media messages it was sent (`Out::is_media`). True when that was the last one a stuck
+    /// viewer waited on, which starts it over from a keyframe: the capture thread is to be woken for it.
+    pub fn taken(&self) -> bool {
+        self.queued.fetch_sub(1, Ordering::SeqCst) == 1 && self.unstick()
+    }
+
+    /// Acknowledged nothing for too long (a dead socket, a tab the browser froze, a laptop asleep): what it was sent no
+    /// longer counts as on its way. Once its socket has taken all of it, a keyframe starts it over, at once when it
+    /// already has. Until then it is no viewer (`Hub::video_clients`): a keyframe more would only wait behind the last
+    /// one here, one after another for as long as the socket stays open.
+    pub fn stall(&self) {
+        self.inflight.lock().clear();
+        self.started.store(false, Ordering::Relaxed);
+        self.needs_keyframe.store(false, Ordering::Relaxed);
+        self.stuck.store(true, Ordering::SeqCst);
+        // The last of it may have been taken since: whichever side sees both ends the wait, and only one of them does.
+        if self.queued.load(Ordering::SeqCst) == 0 {
+            self.unstick();
+        }
+    }
+
+    fn unstick(&self) -> bool {
+        let was = self.stuck.swap(false, Ordering::SeqCst);
+        if was {
+            self.restart_video();
+        }
+        was
+    }
+
+    /// Whether it went silent with media still queued for it.
+    pub fn is_stuck(&self) -> bool {
+        self.stuck.load(Ordering::SeqCst)
+    }
+
+    /// How many media messages its socket has not taken yet.
+    pub fn queued(&self) -> usize {
+        self.queued.load(Ordering::SeqCst)
+    }
+
+    /// Whether a packet of sound goes to it: it plays (its window is seen and its sound on), and its socket is not a
+    /// second of packets behind, past which more would only be heard late, or never.
+    pub fn takes_sound(&self) -> bool {
+        self.audio.load(Ordering::Relaxed)
+            && self.video.load(Ordering::Relaxed)
+            && self.queued() < SOUND_QUEUED_MAX
     }
 
     /// Whether its frames are `clip`ped to where its picture is not exact, and exact copies go to it.
@@ -762,6 +832,8 @@ impl Hub {
             needs_keyframe: AtomicBool::new(true),
             started: AtomicBool::new(false),
             skipping: AtomicBool::new(false),
+            queued: AtomicUsize::new(0),
+            stuck: AtomicBool::new(false),
             delay: Mutex::new(crate::rate::AckDelay::new()),
             last_input: AtomicU64::new(0),
             want_size: Mutex::new(None),
@@ -781,11 +853,12 @@ impl Hub {
         self.listeners.ring();
     }
 
+    /// The viewers pictures go to now: not one that hides its window, nor one stuck behind what it was already sent.
     pub fn video_clients(&self) -> Vec<Arc<Client>> {
         self.clients
             .lock()
             .iter()
-            .filter(|c| c.video.load(Ordering::Relaxed))
+            .filter(|c| c.video.load(Ordering::Relaxed) && !c.is_stuck())
             .cloned()
             .collect()
     }

@@ -1,9 +1,11 @@
 import type { RepoBase } from "@intentic/sandbox-contract/schemas/agent";
 import type { TurnNote } from "@intentic/sandbox-contract/events/transcript";
+import { mapPool } from "@intentic/base/async";
 import { defaultGit, type GitRunner } from "@intentic/base/git";
 import type { Logger } from "pino";
 import { withConversationTrailer } from "../../git-identity.js";
 import { headSha } from "../../git/changes/changes.js";
+import { opt } from "../../opt.js";
 import { latchedMainBranch } from "../../git/main-line-lock.js";
 import { detachFromSharedLine } from "../../workspace/layout/worktree-links.js";
 import { commitWorktreeRemainder } from "../../git/remote/root-repo.js";
@@ -108,15 +110,14 @@ export const forkWorktreeBase = async (
     return checkpoint?.kind === "worktree" ? [...checkpoint.repos] : undefined;
 };
 
-// The zeroed files to leave out of this repo's checkpoint, filed for the conversation's next note. A scan that fails
-// leaves nothing out: the checkpoint is worth more than the check.
+// The zeroed files to leave out of this repo's checkpoint. A scan that fails leaves nothing out: the checkpoint is worth
+// more than the check.
 const zeroedOf = async (services: CheckpointDeps, conversationId: string, repo: string, dir: string, git: GitRunner): Promise<readonly ZeroedFile[]> => {
     const zeroed = await zeroedFiles(dir, git).catch((err) => {
         services.logger.warn({ err, conversationId, repo }, "checkpoints: the zeroed-file scan failed, the checkpoint commits everything");
         return [];
     });
     if (zeroed.length > 0) {
-        refused.set(conversationId, [...(refused.get(conversationId) ?? []).filter((entry) => entry.repo !== repo), { repo, files: zeroed }]);
         services.logger.error(
             { conversationId, repo, files: zeroed.length, paths: zeroed.slice(0, REFUSED_LISTED).map(({ path }) => path) },
             "checkpoints: tracked files read as zeroed by a crash, left out of the checkpoint so HEAD keeps their last good content",
@@ -136,6 +137,16 @@ const offTheMainLine = async (services: CheckpointDeps, conversationId: string, 
     }
 };
 
+// Repos pinned at once: each is one status of a checkout of its own, and the turn waits on the last of them.
+const PINNED_AT_ONCE = 4;
+
+// What pinning one repo came to: the commit it stands on, what became a commit on the way, and what was left out of it.
+interface Pinned {
+    readonly base?: RepoBase;
+    readonly capture?: CheckpointCapture;
+    readonly refusal?: CheckpointRefusal;
+}
+
 export const checkpointWorktree = async (
     services: CheckpointDeps,
     conversationId: string,
@@ -144,8 +155,8 @@ export const checkpointWorktree = async (
     title = "Agent: before this turn",
     git: GitRunner = defaultGit,
 ): Promise<RepoBase[]> => {
-    const anchored: RepoBase[] = [];
-    for (const { repo } of repos) {
+    const pinned = new Map<string, Pinned>();
+    await mapPool(repos, PINNED_AT_ONCE, async ({ repo }) => {
         const dir = services.agentWorktrees.worktreeDir(conversationId, repo);
         try {
             await offTheMainLine(services, conversationId, repo, dir, git);
@@ -153,6 +164,9 @@ export const checkpointWorktree = async (
             // goes in.
             const { stdout } = await git(dir, ["status", "--porcelain", "-z"]);
             const zeroed = stdout === "" ? [] : await zeroedOf(services, conversationId, repo, dir, git);
+            const refusal = opt("refusal", zeroed.length > 0 ? { repo, files: zeroed } : undefined);
+            // Before the commit, so what is left out of it is told even where it fails.
+            pinned.set(repo, refusal);
             // Titled as the turn boundary, so `git log` shows where each turn began instead of identical commit
             // names, and trailed with the conversation, since every agent commit has the same author.
             const committed =
@@ -165,16 +179,28 @@ export const checkpointWorktree = async (
                     zeroed.map(({ path }) => path),
                 ));
             const base = await headSha(dir, git);
-            if (committed && base !== undefined) {
-                const capture: CheckpointCapture = { repo, sha: base, files: await committedFiles(dir, git), title };
-                untold.set(conversationId, [...(untold.get(conversationId) ?? []), capture].slice(-UNTOLD_KEPT));
-                services.logger.info({ conversationId, ...capture }, "checkpoints: committed the checkout's uncommitted work");
+            if (base === undefined) {
+                return;
             }
-            if (base !== undefined) {
-                anchored.push({ repo, base });
-            }
+            const capture = committed ? { repo, sha: base, files: await committedFiles(dir, git), title } : undefined;
+            pinned.set(repo, { base: { repo, base }, ...opt("capture", capture), ...refusal });
         } catch (error) {
             services.logger.warn({ err: error, conversationId, repo }, "checkpoints: pinning the worktree failed");
+        }
+    });
+    // Filed in the composition's order, whichever repo was done first: the note and the checkpoint list them as it does.
+    const anchored: RepoBase[] = [];
+    for (const { repo } of repos) {
+        const { base, capture, refusal } = pinned.get(repo) ?? {};
+        if (refusal !== undefined) {
+            refused.set(conversationId, [...(refused.get(conversationId) ?? []).filter((entry) => entry.repo !== repo), refusal]);
+        }
+        if (capture !== undefined) {
+            untold.set(conversationId, [...(untold.get(conversationId) ?? []), capture].slice(-UNTOLD_KEPT));
+            services.logger.info({ conversationId, ...capture }, "checkpoints: committed the checkout's uncommitted work");
+        }
+        if (base !== undefined) {
+            anchored.push(base);
         }
     }
     return anchored;

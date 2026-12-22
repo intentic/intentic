@@ -7,7 +7,7 @@ import { onlyIgnoredAdditions } from "../../git/paths/ignored-paths.js";
 import type { IsolatedAgent, RepoRecord } from "../registry/agents-store.js";
 import { absorbedIn, anchorOf, carriesContent, portedInto } from "./agent-changes.js";
 import { UNDERIVED } from "./rederive.js";
-import { agentBranchTips } from "../../git/agent-refs.js";
+import { agentBranchTips, type AgentTips } from "../../git/agent-refs.js";
 import type { AgentWorktrees } from "../worktrees/worktrees.js";
 
 // Whether an agent has an outstanding delta, asked of git live, not remembered from the last land: a stored verdict has
@@ -118,7 +118,7 @@ const refusalOf = async (entry: IsolatedAgent, dirtyAt: (repo: string, path: str
 // (git/feed), so a pass over repos nothing touched since spawns no git.
 const passReaders = (worktrees: AgentWorktrees, git: GitRunner) => {
     const heads = new Map<string, Promise<string | undefined>>();
-    const sweeps = new Map<string, Promise<Map<string, string>>>();
+    const sweeps = new Map<string, Promise<AgentTips>>();
     const dirt = new Map<string, Promise<DirtyRead>>();
     const memo = <T>(cache: Map<string, Promise<T>>, repo: string, read: () => Promise<T>): Promise<T> => {
         let held = cache.get(repo);

@@ -162,8 +162,8 @@ describe(`turn runs`, () => {
         await expect(stalled.entries.next()).rejects.toThrow(`fell behind`);
     });
 
-    /* A long Codex or Gemini turn reports its context fill (and Codex its headroom) after every model step, so it gathers
-       facts by the hundred, and every attach replays them all. Counted against the follower's bound, the replay alone
+    /* A long turn gathers facts by the hundred that nothing later replaces (each file it wrote leaves one, saying its
+       draft is over), and every attach replays them. Counted against the follower's bound, the replay alone
        cut it before its first frame, and the cut read the follower it was building: nothing could follow that turn again.
        The chat sat idle under a card saying it ran, a message sent there was said into it and drawn nowhere, and the
        person sent it again (PostHog session 01a18343, 2026-10-28). */
@@ -172,7 +172,7 @@ describe(`turn runs`, () => {
         startTurnRun(deps, turnFn, turn(`c-long`), { opening });
         const steps = MAX_BACKLOG_FRAMES * 2;
         for (let step = 0; step < steps; step += 1) {
-            push({ kind: `context_usage`, tokens: step, contextWindow: 400_000 });
+            push({ kind: `file_draft`, callId: `call-${step}`, path: `a.md`, op: `write`, at: 0, text: ``, done: true });
         }
         // Folded in order, so once this is drawn every fact before it is the run's.
         push({ kind: `delta`, text: `a` });
@@ -190,7 +190,7 @@ describe(`turn runs`, () => {
             replayed.push(next.value);
         }
         expect(replayed.map((entry) => (entry.kind === `fact` ? entry.fact.kind : entry.patch.op))).toEqual(
-            Array.from({ length: steps }, () => `context_usage`),
+            Array.from({ length: steps }, () => `file_draft`),
         );
 
         // One that attaches and then reads nothing is still let go once what lands after its replay passes the bound,

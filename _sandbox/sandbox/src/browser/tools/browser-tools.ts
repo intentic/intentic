@@ -1,9 +1,8 @@
-import { existsSync, mkdtempSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { CAPABILITY_KIND_TRAITS } from "@intentic/sandbox-contract/policy/capabilities/capability-kinds";
-import { mkdir, readdir, rm, stat, writeFile } from "node:fs/promises";
+import { writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { randomBytes } from "node:crypto";
-import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { McpServerConfig } from "@anthropic-ai/claude-agent-sdk";
 import { errorMessage } from "@intentic/base/errors";
@@ -16,8 +15,9 @@ import type { AgentTool } from "../../agent/tools/agent-tools.js";
 import type { TurnLease } from "../../agent/tools/turn-mounts.js";
 import type { BrowserBackendSpec } from "./backend/browser-backend.js";
 import { type BrowserRouterFactory, createSchemaCache, type McpToolSchema, type RouterManifest } from "./browser-router.js";
+import { browserConfigDir, sweepBrowserScratch } from "./backend/browser-scratch.js";
 import { type ProfileExit, resolveProfileExit } from "../sessions/browser-exit.js";
-import { chromiumWindowArgs, type Display, displayAnswers, ensureDisplay, holdDisplay } from "../cast/display.js";
+import { agentWindowArgs, type Display, displayAnswers, ensureDisplay, holdDisplay } from "../cast/display.js";
 import { acceptLanguage, browserFingerprint, type BrowserFingerprint } from "../sessions/fingerprint.js";
 import { claimProfile, holdProfile } from "../sessions/sharing/agent-browsers.js";
 import type { AgentBrowser } from "../sessions/sharing/running-browsers.js";
@@ -51,57 +51,6 @@ const resolveMcpCli = (): string => {
     mcpVersion = pkg.version ?? "unknown";
     mcpCli = join(dirname(pkgJsonPath), rel);
     return mcpCli;
-};
-
-// --remote-debugging-port lets browser-sessions.ts attach; it rides in a --config file, the only seam offered.
-// Private per daemon (mkdtemp, 0700, random suffix): a shared /tmp dir would let another user plant a config.
-const CONFIG_PREFIX = "intentic-browser-mcp-";
-const configDir = mkdtempSync(join(tmpdir(), CONFIG_PREFIX));
-
-// Nothing deletes a config when its Chromium dies; swept on the way in to keep only turns still in flight.
-const STALE_CONFIG_MS = 6 * 3_600_000;
-
-// Newest mtime a directory holds, or its own when empty, so an unwritten directory still reads as old eventually.
-const freshestMs = async (dir: string): Promise<number> => {
-    const own = await stat(dir).catch(() => undefined);
-    if (own === undefined) {
-        return 0;
-    }
-    const names = await readdir(dir).catch(() => []);
-    const stats = await Promise.all(names.map((name) => stat(join(dir, name)).catch(() => undefined)));
-    return Math.max(own.mtimeMs, ...stats.map((entry) => entry?.mtimeMs ?? 0));
-};
-
-// Removes config directories dead daemons left behind (mkdtemp per restart, never cleaned) once nothing in them is
-// fresh.
-// A live-but-idle daemon just rebuilds its dir on its next write.
-const sweepDeadDirs = async (now: number): Promise<void> => {
-    const parent = tmpdir();
-    const names = await readdir(parent).catch(() => []);
-    await Promise.all(
-        names
-            .filter((name) => name.startsWith(CONFIG_PREFIX) && join(parent, name) !== configDir)
-            .map(async (name) => {
-                const dir = join(parent, name);
-                if ((await freshestMs(dir)) <= now - STALE_CONFIG_MS) {
-                    await rm(dir, { recursive: true, force: true });
-                }
-            }),
-    );
-};
-
-const sweepConfigs = async (now: number): Promise<void> => {
-    const entries = await readdir(configDir, { withFileTypes: true }).catch(() => []);
-    await Promise.all(
-        entries.map(async (entry) => {
-            const path = join(configDir, entry.name);
-            const stats = await stat(path).catch(() => undefined);
-            if (stats !== undefined && stats.mtimeMs <= now - STALE_CONFIG_MS) {
-                await rm(path, { force: true });
-            }
-        }),
-    );
-    await sweepDeadDirs(now);
 };
 
 // Issued ports stay unreissued while a bind race could be live; issued is capped so old turns don't linger.
@@ -140,6 +89,7 @@ export const NAVIGATION_TIMEOUT_MS = 60_000;
 // the person's own windows (owner-browser.ts) keep the scrolling they read the web with.
 const INSTANT_SCROLL_ARG = "--disable-smooth-scrolling";
 
+// --remote-debugging-port lets browser-sessions.ts attach; it rides in a --config file, the only seam offered.
 // A nonce, not owner+port: a port can recur before its old config file expires, and wx would collide on the name.
 // Owner and port stay in the name for reading a directory by eye.
 // `fingerprint` is the device a signed-in profile presents; the credential-free browser has none and runs with the
@@ -153,8 +103,7 @@ export const writeBrowserConfig = async (
     exit?: ProfileExit | undefined,
     extraArgs: readonly string[] = [],
 ): Promise<string> => {
-    await mkdir(configDir, { recursive: true, mode: 0o700 });
-    const path = join(configDir, `${server}-${port}-${randomBytes(4).toString("hex")}.json`);
+    const path = join(await browserConfigDir(), `${server}-${port}-${randomBytes(4).toString("hex")}.json`);
     const clock =
         fingerprint === undefined
             ? undefined
@@ -170,7 +119,7 @@ export const writeBrowserConfig = async (
             launchOptions: {
                 args: [
                     `--remote-debugging-port=${port}`,
-                    ...(display === undefined ? [] : chromiumWindowArgs(display)),
+                    ...(display === undefined ? [] : agentWindowArgs(display)),
                     ...SOFTWARE_GL_ARGS,
                     INSTANT_SCROLL_ARG,
                     ...extraArgs,
@@ -204,6 +153,12 @@ export const writeBrowserConfig = async (
 export const BROWSER_CAPS = ["vision"] as const;
 const CAPS_ARGS = ["--caps", BROWSER_CAPS.join(",")];
 
+// Playwright keeps the last ten thousand requests a browser made and drops the rest, and V8 by default lets what is dropped
+// pile up to four times what is kept before it collects: after an hour and a half on a dev server's page, one server
+// held 1.9 GB (2026-12-22). Collecting at half as much again instead, 72 loads of a page of 1,000 modules left it at
+// 480 MB, not 971, for 3 s more CPU on 26. A ceiling on the heap would do that too, and end the browser when it is met.
+const HEAP_ARGS = ["--heap-growing-percent=50"];
+
 // Points @playwright/mcp at our own installed Chromium via --executable-path, not a pinned dependency version.
 // Headed on Xvfb so it isn't fingerprinted as headless; --no-sandbox since the container is the isolation boundary.
 // --output-dir as the credential-free browser has it: without one, every auto-named screenshot, snapshot and console log
@@ -220,6 +175,7 @@ export const browserServerSpec = (
     type: "stdio",
     command: process.execPath,
     args: [
+        ...HEAP_ARGS,
         cli,
         "--config",
         configPath,
@@ -255,6 +211,7 @@ export const isolatedBrowserSpec = (
     type: "stdio",
     command: process.execPath,
     args: [
+        ...HEAP_ARGS,
         cli,
         "--config",
         configPath,
@@ -287,7 +244,7 @@ const APP_ATTACH_TIMEOUT_MS = 15_000;
 // every other backend's; its launch options are read by nothing here.
 const attachedAppSpec = (cli: string, socket: string, outputDir: string, configPath: string): BrowserBackendSpec => ({
     command: process.execPath,
-    args: [cli, "--config", configPath, "--cdp-endpoint", socket, "--cdp-timeout", String(APP_ATTACH_TIMEOUT_MS), "--output-dir", outputDir],
+    args: [...HEAP_ARGS, cli, "--config", configPath, "--cdp-endpoint", socket, "--cdp-timeout", String(APP_ATTACH_TIMEOUT_MS), "--output-dir", outputDir],
     env: Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined)),
 });
 
@@ -379,7 +336,7 @@ export const browserToolSchemas = async (): Promise<readonly McpToolSchema[]> =>
     if (runtime === undefined) {
         throw new Error("no browser is installed in this sandbox");
     }
-    return schemaCache(join(configDir, `tools-${mcpVersion}-${BROWSER_CAPS.join("+")}.json`), {
+    return schemaCache(join(await browserConfigDir(), `tools-${mcpVersion}-${BROWSER_CAPS.join("+")}.json`), {
         command: process.execPath,
         args: [runtime.cli, "--browser", "chromium", "--executable-path", runtime.executablePath, "--no-sandbox", "--isolated", "--headless", ...CAPS_ARGS],
     });
@@ -485,7 +442,7 @@ export const browserServersOf = async (
     if (runtime === undefined) {
         return NO_BROWSER_TOOLS;
     }
-    await sweepConfigs(Date.now());
+    await sweepBrowserScratch(Date.now());
     const ports: Record<string, number> = {};
     const passkeys: Record<string, string> = {};
     const servers: AgentTool[] = [];
