@@ -7,7 +7,7 @@ import { serveFleet } from "./fleet-service.js";
 
 /* `intentic-machine ci-fleet`: the self-hosted CI runners on this Linux computer (ci-fleet/). `install` and `uninstall`
    set the root service up and take it down, `serve` is what its unit runs, `status` is what the Pipelines view reads,
-   and `janitor` runs one pass now (`--dry-run` says what it would remove). */
+   and `janitor` and `prune` each run one pass now (`--dry-run` says what it would remove). */
 
 const ASK_MS = 15 * 60_000;
 
@@ -23,7 +23,7 @@ const install = buildCommand<InstallFlags>({
     parameters: {
         flags: {
             user: { kind: "parsed", parse: String, brief: "The account this computer's intentic agent runs as: it may ask the service" },
-            prune: { kind: "boolean", optional: true, brief: "Also prune Docker's images, build cache and volumes here (a computer whose Docker is its own)" },
+            prune: { kind: "boolean", optional: true, brief: "This computer's whole Docker is CI's: remove everything unused in it, not only what CI made" },
             slotsUsable: { kind: "parsed", parse: Number, optional: true, brief: "How many of the 16 test-memory slots CI may use on this computer" },
             binary: { kind: "parsed", parse: String, optional: true, brief: "Install this binary instead of the agent's release (an agent built from source)" },
         },
@@ -31,7 +31,7 @@ const install = buildCommand<InstallFlags>({
     async func(this: CommandContext, flags: InstallFlags) {
         const ui = machineUi(this.process);
         ui.act("Setting up the CI fleet service");
-        await installFleet({ user: flags.user, prune: flags.prune, slotsUsable: flags.slotsUsable, binary: flags.binary }, ui.note);
+        await installFleet({ user: flags.user, wholeDocker: flags.prune, slotsUsable: flags.slotsUsable, binary: flags.binary }, ui.note);
         ui.done("The CI fleet service runs: `intentic-machine ci-fleet status` shows the runners and its passes.");
     },
 });
@@ -98,7 +98,17 @@ const janitor = buildCommand<JanitorFlags>({
     },
 });
 
+const prune = buildCommand<JanitorFlags>({
+    docs: { brief: "Run one pass of Docker's upkeep now through the fleet service" },
+    parameters: { flags: { dryRun: { kind: "boolean", brief: "Say what it would remove and remove nothing", default: false } } },
+    async func(this: CommandContext, flags: JanitorFlags) {
+        const answer = await askFleet({ verb: "prune", dryRun: flags.dryRun }, ASK_MS);
+        // allow(terminal-output): the pass's own lines, as the journal would hold them
+        this.process.stdout.write(`${(answer.pass?.lines ?? []).join("\n")}\n`);
+    },
+});
+
 export const ciFleetRoutes = buildRouteMap({
-    routes: { install, uninstall, serve, status, janitor },
+    routes: { install, uninstall, serve, status, janitor, prune },
     docs: { brief: "The self-hosted CI runners on this Linux computer, kept by a root service", hideRoute: { serve: true } },
 });

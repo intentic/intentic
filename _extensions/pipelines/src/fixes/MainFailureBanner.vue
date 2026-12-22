@@ -9,8 +9,6 @@ import {
     appLink,
     Button,
     ConfirmDialog,
-    formatClock,
-    formatDate,
     formatDayMonthTime,
     formatTimestamp,
     Icon,
@@ -26,6 +24,7 @@ import {
 import { computed, onBeforeUnmount, onMounted, onUpdated, ref, watch } from "vue";
 import { host } from "../host";
 import { fixerPillOf } from "./fixerPill";
+import { when } from "./when";
 import {
     dispatchKey,
     type FailingWorkflow,
@@ -75,8 +74,6 @@ const emit = defineEmits<{
 const api = host();
 
 const failure = computed(() => props.view.failure);
-// A wall-clock minute, with its day once it is not today's: "10:20", "Sep 24, 09:10".
-const when = (at: number): string => (formatDate(at) === formatDate(Date.now()) ? formatClock(at) : formatDayMonthTime(at));
 // The commit the fix agent pushed, as short as the forge spells it.
 const pushedSha = computed(() => failure.value.pushed?.sha.slice(0, 7) ?? ``);
 const jobs = computed(() => jobsAtAGlance(failure.value.jobs));

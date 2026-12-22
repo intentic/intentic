@@ -112,8 +112,7 @@ export const CiFleetSchema = z.object({
     slots: CiSlotsSchema.optional(),
     keeper: CiFleetPassSchema.optional(),
     janitor: CiFleetPassSchema.optional(),
-    // The host prune (Docker images, build cache, volumes), on a computer whose Docker is its own rather than shared
-    // with Windows: omen's Docker Desktop is pruned by wsl-maintenance.ps1.
+    // The disk's upkeep: what CI left in Docker (images, build cache, volumes, containers), Docker Desktop's included.
     prune: CiFleetPassSchema.optional(),
 });
 export type CiFleet = z.infer<typeof CiFleetSchema>;

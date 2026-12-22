@@ -40,6 +40,37 @@ describe(`CI's findings`, () => {
         expect(finding).toMatchObject({ move: `you`, severity: `danger`, fix: { label: `Fix with agent`, role: `pipeline-repair`, loud: true } });
     });
 
+    // 2026-12-22: main's Mobile run found no macOS runner twice, and the row offered an agent the press would have refused.
+    it(`leaves a run the CI runners failed to its next re-run, and to the reader without a Fix once none is left`, () => {
+        const failed = pipelineRun({ runId: 1, workflow: `Mobile` });
+        const at = (retryAt?: number) =>
+            ciAttention([failed], undefined, [], undefined, 2_000, undefined, [{ repo: `web`, runId: 1, says: `no runner took it`, retryAt }]).breakages.map(findingOf);
+        const [waiting] = at(Date.now() + 60_000);
+        expect(waiting).toMatchObject({ title: `Mobile fails on main`, move: `others`, severity: `warning` });
+        expect(waiting?.owes).toMatch(/^the CI runners failed it, runs again at /);
+        expect(waiting?.fix).toBeUndefined();
+        expect(at()).toMatchObject([{ move: `you`, owes: `the CI runners failed it, not the code`, severity: `warning`, fix: undefined }]);
+    });
+
+    it(`still offers Fix where the code failed beside a run the runners did`, () => {
+        const runs = [pipelineRun({ runId: 1, workflow: `test` }), pipelineRun({ runId: 2, workflow: `Mobile` })];
+        const [breakage] = ciAttention(runs, undefined, [], undefined, 2_000, undefined, [{ repo: `web`, runId: 2, says: `no runner took it` }]).breakages;
+        expect(breakage).toMatchObject({ kind: `unowned`, run: { runId: 1 } });
+    });
+
+    // 2026-12-22: every runner of the repository was down for sixteen hours and the board said "queued".
+    it(`files a repository's runs no runner has taken for hours as one row`, () => {
+        const HOUR = 60 * 60_000;
+        const now = 100 * HOUR;
+        const queued = (runId: number, hours: number, over = {}) => pipelineRun({ runId, status: `queued`, createdAt: now - hours * HOUR, workflow: `CI`, ...over });
+        const runs = [queued(1, 14), queued(2, 5), queued(3, 4, { branch: `engines/bump` }), queued(4, 1), queued(5, 200)];
+        const rows = ciAttention(runs, undefined, [], undefined, now).breakages.map(findingOf);
+        expect(rows).toMatchObject([
+            { id: `web\nno-runner`, title: `3 CI runs are stuck in the queue`, where: `web`, move: `you`, owes: `no runner is taking its jobs`, severity: `warning`, since: now - 14 * HOUR },
+        ]);
+        expect(rows[0]?.fix).toBeUndefined();
+    });
+
     it(`files one a fix agent works as the agent's move, with its stance and no second press`, () => {
         const failed = pipelineRun({ runId: 1 });
         const [finding] = findings([failed], [agentCard(ciFixConversationId(failed.repo, failed.runId), { status: `running` })]);

@@ -9173,6 +9173,11 @@
         "sandboxAttention": {
             "computerUninstalled": "{device} odinstalowano {ago}: {reason}",
             "computerUnlinked": "{device} odłączył się od tego sandboxa {ago}: {reason}",
+            "ciDiskUnkept": "Nic nie dba o dysk CI na {device}, {free} wolnego na {drive}",
+            "ciDiskStopped": "Utrzymanie dysku CI na {device} stanęło, ostatni raport {ago}, {free} wolnego na {drive}",
+            "ciDiskFailing": "Utrzymanie dysku CI na {device} kończy się błędem, {free} wolnego na {drive}",
+            "ciDiskShort": "Na dysku CI na {device} wciąż brakuje miejsca, {free} wolnego na {drive}",
+            "ciDiskHeld": "Runnery CI na {device} są zatrzymane, dysk jest pełny: {free} wolnego na {drive}",
             "computerAway": "{device} jest nieobecny, ostatnio połączony {ago}",
             "gpuPaused": "Praca na GPU wstrzymana, bo komputer zgłosił reset GPU",
             "agentProposedChangeTo": "Agent zaproponował zmianę w Twoim środowisku",

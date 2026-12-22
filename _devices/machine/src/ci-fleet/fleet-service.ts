@@ -16,11 +16,11 @@ import { runPrunePass, startPrune } from "./prune/prune.js";
 import { registerRunner, removeRunner } from "./register.js";
 import { startSlots } from "./slots/slots.js";
 import { answered, type FleetSys, machineSys } from "./sys.js";
-import { createUpdater, type Updater } from "./update.js";
+import { createUpdater, startUpdates, type Updater } from "./update.js";
 import { DRAIN_LOOK_MS, drainLook, runnerLogs, runnerOp } from "./units.js";
 
 /* THE CI FLEET SERVICE, `intentic-machine ci-fleet serve` as root under intentic-ci-fleet.service: the rounds that keep
-   this computer's runners (the keeper, the drains, the janitor, the host prune, the slot holder, the memory guard) and the socket the
+   this computer's runners (the keeper, the drains, the janitor, Docker's upkeep, the slot holder, the memory guard, its own updates) and the socket the
    person's agent asks over. One process, so the host runs one root daemon for its fleet where it ran two timers and a
    slot-holding service. A round that throws costs that round alone (startRounds); a request that throws answers
    `ok: false` with the reason. */
@@ -28,7 +28,7 @@ import { DRAIN_LOOK_MS, drainLook, runnerLogs, runnerOp } from "./units.js";
 // How long one request may take to arrive whole: the agent writes its line at once.
 const REQUEST_ARRIVAL_MS = 10_000;
 
-const answerRequest = async (context: FleetContext, updater: Updater, request: FleetRequest): Promise<FleetAnswer> => {
+const answerRequest = async (context: FleetContext, updater: Pick<Updater, "heard">, request: FleetRequest): Promise<FleetAnswer> => {
     switch (request.verb) {
         case "status":
             return { ok: true, status: context.status.read() };
@@ -64,7 +64,7 @@ const answerRequest = async (context: FleetContext, updater: Updater, request: F
 };
 
 // One connection: a line in, an answer out, closed. A line too long, late or unreadable is refused unread.
-const serveConnection = (context: FleetContext, updater: Updater, socket: Socket): void => {
+const serveConnection = (context: FleetContext, updater: Pick<Updater, "heard">, socket: Socket): void => {
     let buffered = "";
     let done = false;
     const reply = (answer: FleetAnswer): void => {
@@ -104,7 +104,7 @@ const serveConnection = (context: FleetContext, updater: Updater, socket: Socket
 };
 
 // The socket, root's and the agent user's group's (0660), in a folder anyone may pass through.
-export const listenOn = async (context: FleetContext, updater: Updater, path: string, gid: number): Promise<Server> => {
+export const listenOn = async (context: FleetContext, updater: Pick<Updater, "heard">, path: string, gid: number): Promise<Server> => {
     await rm(path, { force: true });
     const server = createServer((socket) => serveConnection(context, updater, socket));
     await new Promise<void>((resolve, reject) => {
@@ -137,23 +137,22 @@ export const serveFleet = async (log: Log): Promise<void> => {
     await mkdir(FLEET_RUN_DIR, { recursive: true, mode: 0o755 });
     let server: Server | undefined;
     const rounds: Rounds[] = [];
-    const stopped = new Promise<void>((resolve) => {
-        const stop = (): void => {
-            for (const round of rounds) {
-                round.stop();
-            }
-            server?.close();
-            resolve();
-        };
-        process.once("SIGTERM", stop);
-        process.once("SIGINT", stop);
-        const updater = createUpdater(context, MACHINE_VERSION, stop);
-        void (async () => {
-            server = await listenOn(context, updater, FLEET_SOCKET, await groupOf(machineSys, config.user));
-        })().catch((error: Error) => {
-            log(`ci-fleet: could not open ${FLEET_SOCKET}: ${errorMessage(error)}`);
-            stop();
-        });
+    const { promise: stopped, resolve } = Promise.withResolvers<void>();
+    const stop = (): void => {
+        for (const round of rounds) {
+            round.stop();
+        }
+        server?.close();
+        resolve();
+    };
+    process.once("SIGTERM", stop);
+    process.once("SIGINT", stop);
+    const updater = createUpdater(context, MACHINE_VERSION, stop);
+    void (async () => {
+        server = await listenOn(context, updater, FLEET_SOCKET, await groupOf(machineSys, config.user));
+    })().catch((error: Error) => {
+        log(`ci-fleet: could not open ${FLEET_SOCKET}: ${errorMessage(error)}`);
+        stop();
     });
     rounds.push(
         startRounds("drains", log, DRAIN_LOOK_MS, () => DRAIN_LOOK_MS, async () => await drainLook(context)),
@@ -162,6 +161,7 @@ export const serveFleet = async (log: Log): Promise<void> => {
         startPrune(context),
         startSlots(context),
         startMemoryGuard(context),
+        startUpdates(context, updater),
     );
     log(`ci-fleet: v${MACHINE_VERSION} serving ${FLEET_SOCKET} for ${config.user}`);
     await stopped;

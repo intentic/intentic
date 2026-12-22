@@ -5,6 +5,7 @@ import type { ParkKind } from "@intentic/sandbox-contract/schemas/providers/plan
 import type { PushNotification } from "@intentic/sandbox-contract/schemas/push";
 import type { PushRun } from "@intentic/sandbox-contract/schemas/git/git";
 import { plainWords } from "@intentic/base/plain-words";
+import type { CiDiskTrouble } from "@intentic/sandbox-contract/schemas/ci-disk";
 import type { DiskPressure } from "@intentic/sandbox-contract/schemas/metrics";
 
 // Every notification's fixed wording, kept out of the subsystems that trigger it so the vocabulary a user can receive
@@ -220,6 +221,53 @@ export const computerBack = (id: string): PushNotification & { readonly tag: str
     body: "It is connected again.",
     url: legacyPathOf(page.devices()),
     tag: computerTag(id),
+});
+
+// A computer that hosts CI runners whose disk nothing keeps, or that cannot be kept (hosts/ci-disk/ci-disk-watch.ts). One
+// tag per computer, so a worse word about it replaces the one before and its end replaces the last.
+const ciDiskTag = (id: string): string => `ci-disk-${id}`;
+
+const ciDiskTitle = (id: string, trouble: CiDiskTrouble): string => {
+    switch (trouble.kind) {
+        case "unkept":
+            return `Nothing keeps ${id}'s CI disk`;
+        case "stopped":
+            return `${id}'s CI disk upkeep stopped`;
+        case "failing":
+            return `${id}'s CI disk upkeep is failing`;
+        case "short":
+            return `${id}'s CI disk stays short of space`;
+        case "held":
+            return `${id}'s CI runners are stopped: its disk is full`;
+    }
+};
+
+export const ciDiskTrouble = (id: string, trouble: CiDiskTrouble, leftAlone: readonly string[], now: number): PushNotification => {
+    const percent = Math.floor((trouble.freeBytes / Math.max(trouble.totalBytes, 1)) * 100);
+    const space = `${trouble.drive} has ${gigabytes(trouble.freeBytes)} free (${String(percent)}%).`;
+    const hours = Math.max(1, Math.round((now - trouble.since) / 3_600_000));
+    const why = {
+        unkept: `Run \`sudo intentic-machine ci-fleet install\` where its runners are.`,
+        stopped: `Its last report is ${String(hours)} hours old.`,
+        failing: trouble.problem ?? "Every pass ends with an error.",
+        short: "Everything CI can fetch again is gone already.",
+        held: "They start again by themselves once it has room.",
+    }[trouble.kind];
+    const others = trouble.kind === "short" || trouble.kind === "held" ? leftAlone.slice(0, 2) : [];
+    return {
+        title: ciDiskTitle(id, trouble),
+        body: summarize([space, why, ...(others.length === 0 ? [] : [`Not CI's: ${others.join("; ")}.`])].join(" "), 260),
+        url: legacyPathOf(page.devices()),
+        tag: ciDiskTag(id),
+        requireInteraction: true,
+    };
+};
+
+export const ciDiskOver = (id: string, drive: string, freeBytes: number): PushNotification & { readonly tag: string } => ({
+    title: `${id}'s CI disk is kept again`,
+    body: `${drive} has ${gigabytes(freeBytes)} free.`,
+    url: legacyPathOf(page.devices()),
+    tag: ciDiskTag(id),
 });
 
 // Where every automation's news opens: the Automations view, which is the automations extension's own. Until 2026-11-04

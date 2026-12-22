@@ -4,13 +4,14 @@ import { z } from "zod";
 import { JanitorConfigSchema } from "./janitor/janitor-config.js";
 import { KeeperConfigSchema } from "./keeper/keeper-config.js";
 import { MemoryConfigSchema } from "./memory/memory-config.js";
-import { FLEET_CONFIG_PATH } from "./paths.js";
+import { FLEET_CONFIG_PATH, FLEET_STATE_DIR } from "./paths.js";
 import { PruneConfigSchema } from "./prune/prune-config.js";
 import { SlotsConfigSchema } from "./slots/slots-config.js";
 
 /* THE FLEET SERVICE'S SETTINGS, /etc/intentic-ci/fleet.json, written by `ci-fleet install` and read as the service
    starts. Root's file: the person's agent reads the service's answers, never this. Every section defaults whole, so a
-   file holding only `{ "user": "radarsu" }` is a working fleet with the old scripts' numbers. */
+   file holding only `{ "user": "radarsu" }` is a working fleet, and holds only what somebody chose: until 2026-12-22 an
+   install wrote every default into it, where a release that changed one could no longer reach it. */
 
 export const FleetConfigSchema = z.object({
     // The account the person's agent runs as: its group may ask on the socket.
@@ -18,7 +19,9 @@ export const FleetConfigSchema = z.object({
     // The shared cache root every job mounts (ci-runner.md).
     cacheRoot: z.string().default("/ci-cache"),
     // The service's own state: holds, the last passes, the janitor's trash and its compact request.
-    stateDir: z.string().default("/var/lib/intentic-ci"),
+    stateDir: z.string().default(FLEET_STATE_DIR),
+    // Whether the service follows the published releases by itself (update.ts).
+    updates: z.boolean().default(true),
     keeper: KeeperConfigSchema.default(KeeperConfigSchema.parse({})),
     janitor: JanitorConfigSchema.default(JanitorConfigSchema.parse({})),
     prune: PruneConfigSchema.default(PruneConfigSchema.parse({})),

@@ -6,6 +6,7 @@ import { readTextIfExists, writeFileAtomic } from "@intentic/base/fs";
 import type { Log } from "@intentic/local-agent";
 import { HOST_RESERVE_FILE, type HostReserve } from "@intentic/sandbox-contract/schemas/host-reserve";
 import { type MachineConfig, readMachineConfig } from "../../../environments/machine.js";
+import { ciDisk, keptByFleet } from "../../ci-disk/ci-disk.js";
 import { runIcRead } from "../../tools/ic-serve/ic-read.js";
 import {
     actDue,
@@ -42,12 +43,11 @@ import {
 } from "./host-reserve-plan.js";
 import { type IcRun, lastLine, type Rounds, startRounds } from "../ic-rounds.js";
 
-/* THE HOST'S RESERVE, AND THE ENGINE'S DISK (2026-12-08; the engine's disk since 2026-11-03). The one owner of disk
-   pressure on a Windows PC, which may lend itself as a runner. Its sandboxes and runners write to one virtual disk (the
-   intentic engine's or Docker Desktop's) kept as a VHDX on a Windows drive that the owner, CI's WSL distro and every
-   other program share. omen, 2026-12-08: docker_data.vhdx took 459 GB of its 952.7 GB C:, two runner sandboxes 294 GB
-   of it, 57.7 GB left, and five watchers each reacting to C:'s free space, none giving the runners a budget, so the CI
-   fleet keeper stopped CI (the tenant the owner wants guaranteed) while the runners kept growing. Now:
+/* THE HOST'S RESERVE, AND THE ENGINE'S DISK (2026-12-08; the engine's disk since 2026-11-03). The one owner of what
+   sandboxes and runners may take of a Windows PC's disk (what CI's jobs leave there is ci-fleet/prune/'s). They write to
+   one virtual disk, a VHDX on a Windows drive that the owner, CI's WSL distro and every other program share. omen,
+   2026-12-08: docker_data.vhdx took 459 GB of its 952.7 GB C:, two runner sandboxes 294 GB of it, 57.7 GB left, and
+   nothing gave the runners a budget, so the CI fleet keeper stopped CI while the runners kept growing. Now:
    - THE RESERVE. The owner keeps a share of the drive free for themselves and CI (`diskReserveGb` in machine.json,
      `intentic-machine updates --reserve`; absent is a tenth of the drive, 50 GiB at least). Every minute, from the cheap
      `ic engine disk --json`, this writes `~/.intentic/host/reserve.json` (next to ic's disk hints, bound read-only into
@@ -57,9 +57,9 @@ import { type IcRun, lastLine, type Rounds, startRounds } from "../ic-rounds.js"
    - WHEN THE DRIVE FALLS UNDER IT anyway (an estimate was wrong, or the owner or CI wrote more): ic clears what is
      nobody's data (`--relieve --relieve-level critical`: the build cache and dangling images; never a volume) and trims
      the engine's disk so a sparse VHDX hands the freed blocks back (`--trim`), every ACT_AGAIN_MS while it stays under.
-     Still under after that: the heaviest runner by ic's kept measurement is rejected, then the next after a settle
-     window, one at a time. A rejected runner takes no new work and gives back everything it can; its parent stops
-     placing work there. A rejection lifts once the drive has kept the reserve plus a margin free for half an hour, the
+     Where the CI fleet service keeps the drive the clearing is that service's, and this only trims. Still under after
+     that: the heaviest runner by ic's kept measurement is rejected, then the next after a settle window. A rejected runner
+     takes no new work and gives back what it can; its parent stops placing work there. A rejection lifts once the drive has kept the reserve plus a margin free for half an hour, the
      last one first. Rejections outlive a restart: they are read back from the last file. Only runners are ever
      rejected, never the owner's own sandboxes. A VHDX that is not sparse and holds a lot it does not use is put on
      wsl-maintenance.ps1's compaction list (`~/.intentic/host/compact-requested`): that scheduled task is the one owner
@@ -69,10 +69,8 @@ import { type IcRun, lastLine, type Rounds, startRounds } from "../ic-rounds.js"
      of the owner's PANICked on ENOSPC). Where the virtual disk itself runs short, not the drive, ic's level of it
      (`diskLevel`): on each level crossed upwards, and again every RELIEVE_AGAIN_MS at critical or full, ic clears what
      is nobody's data for that level (at full the ballast too), and one line names what takes the space and whose it is.
-     Docker takes minutes to size every volume, so the line names the last measurement ic kept (`--kept`) and a fresh
-     one is made in the background. Back to ok is said once.
-   - WHOSE TURN IT IS TO CLEAN (2026-12-22). The file also carries every sandbox's size on that disk, so one over its equal
-     share cleans first (diskShareOf in the contract; the sandbox's own watch acts on it).
+     Docker sizes volumes in minutes, so it names ic's last measurement and a fresh one runs behind. Back to ok is said once.
+   - WHOSE TURN IT IS TO CLEAN (2026-12-22): the file carries every sandbox's size there (diskShareOf in the contract).
    The `updates --disk` switch turns ic's clearing off for both; the reserve, its rejections and the words stay.
    Linux and macOS hosts are not covered yet: nothing binds the host's folder into their sandboxes. */
 
@@ -84,8 +82,7 @@ const IDLE_EVERY_MS = 10 * 60_000;
 export const RELIEVE_AGAIN_MS = 15 * 60_000;
 // A measurement of what takes the space older than this is measured again, and is not young enough to name unsaid.
 export const CONSUMERS_STALE_MS = 6 * 60 * 60_000;
-// A measurement that failed is tried again after this long: one that ran into ic's thirty minutes and was tried again
-// hourly would keep the disk busy half the time it is short.
+// A measurement that failed is tried again after this long: thirty minutes of it every hour would keep a short disk busy.
 export const MEASURE_RETRY_MS = 3 * 60 * 60_000;
 // Each sandbox cleans by its share of the engine's disk (2026-12-22, diskShareOf), which needs the sizes while there is
 // still room to clean in: with less than this left they are measured about once a day, a failed try after half of one.
@@ -117,8 +114,7 @@ export interface ActAsk {
     readonly trim: boolean;
 }
 
-// One act in one ic run: clear, trim, and answer with the kept measurement for the words. An old ic is asked without the
-// flags it refuses.
+// One act in one ic run: clear, trim, answer with the kept measurement. An old ic is asked without the flags it refuses.
 export const diskActArgs = (ask: ActAsk, oldIc = false): string[] => [
     ...diskReadArgs(),
     ...(ask.relieve ? ["--relieve", ...(ask.relieveLevel === undefined || oldIc ? [] : ["--relieve-level", ask.relieveLevel])] : []),
@@ -276,6 +272,8 @@ export interface HostReserveDeps {
     readonly readReserve: () => Promise<string | undefined>;
     readonly writeReserve: (file: HostReserve) => Promise<void>;
     readonly requestCompaction: (text: string) => Promise<void>;
+    // Whether this computer's CI fleet service is keeping the drive now (device/ci-disk/ci-disk.ts).
+    readonly fleetKeeps: () => boolean;
     readonly log: Log;
     readonly now: () => number;
 }
@@ -521,7 +519,8 @@ const actAsDue = async (state: HostReserveState, deps: HostReserveDeps, read: Sp
         return drive === undefined ? undefined : { drive, acted: false, after: undefined };
     }
     const reliefOn = config.engineDiskRelief !== false;
-    const relieve = (engineDue || reserveDue) && reliefOn;
+    // Where the CI fleet service keeps the drive its passes clear more, and two cleaners break each other's pulls.
+    const relieve = (engineDue || (reserveDue && !deps.fleetKeeps())) && reliefOn;
     const after = await act(state, deps, { relieve, relieveLevel: reserveDue ? "critical" : undefined, trim: reserveDue });
     learn(state, after);
     if (relieve && engineDue) {
@@ -589,6 +588,7 @@ export const startHostReserve = (log: Log): Rounds => {
             await mkdir(hostHintDir(), { recursive: true });
             await writeFile(join(hostHintDir(), COMPACT_REQUEST_FILE), text);
         },
+        fleetKeeps: () => keptByFleet(ciDisk(log)),
         log,
         now: Date.now,
     };

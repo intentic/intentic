@@ -3,12 +3,14 @@
 # every ready tool in one PR (_tools/scripts/tools/tool-batch.mjs); a run started by hand takes what is ready at once.
 # Before 2026-12-21 each run proposed whatever had soaked: a PR every two to four days, each a full CI run.
 # Require ENGINE_BUMP_TOKEN with contents/pull-requests write so the PR starts CI; the built-in token cannot trigger that proof.
-# A tool-pins.mjs hold pauses one tool; a refused bump's batch stays due, so tomorrow's run refreshes its PR instead of accumulating PRs.
+# A tool-pins.mjs hold pauses one tool; a refused bump is rebuilt on its own PR by tomorrow's run instead of accumulating PRs.
 # A hold on the very pin that made the batch due leaves the rest waiting again: run this by hand to refresh the PR at once.
 # Each run first merges the PR the last run left open, when every check on its head has finished green
 # (_tools/scripts/ci/bump-merge.mjs), and only then works out what moves, from main as the merge left it. So a batch
-# opened one day merges on the next. A failed or cancelled check leaves the PR for a person and the run's summary names
-# the check; a draft is never merged, which is how to hold one. Before 2026-12-21 the run asked GitHub for auto-merge,
+# opened one day merges on the next. A PR that cannot merge as it stands (a failed or cancelled check, a conflict with
+# main) is rebuilt from main at once, batch or no batch, and the run's summary names the check; until 2026-12-22 it was
+# left for a person while the batch rule held its refresh for up to 14 days (#80). A draft is never merged, which is how
+# to hold one. Before 2026-12-21 the run asked GitHub for auto-merge,
 # which GitHub refuses while main has no required check, so every batch waited for a person to press Merge.
 name: Tools
 
@@ -73,6 +75,8 @@ jobs:
       statuses: read
       actions: read
     timeout-minutes: 5
+    outputs:
+      stuck: ${{ steps.merge.outputs.stuck }}
     steps:
       # Checkout only: the script needs node's builtins and nothing installed, and the runner's own node will do.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -81,6 +85,7 @@ jobs:
       # Without `--merge` the script reads and says what it would do. That is a dry run, and also a run started from
       # a branch other than main, whose copy of the script is not the one on main.
       - name: Merge the open pull request if its checks are green
+        id: merge
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           BUMP_TOKEN: ${{ secrets.ENGINE_BUMP_TOKEN }}
@@ -121,11 +126,13 @@ jobs:
 
       # THROUGH THE ENVIRONMENT, never interpolated into the script: `version` is a free-text dispatch input.
       # `--now` only for a run somebody started: pressing Run workflow is asking for the bump, and the schedule waits
-      # for the batch.
+      # for the batch. So is a pull request that cannot merge as it stands (`merge`'s `stuck`): its batch went already, and
+      # only rebuilding the branch from main gets it moving.
       - name: Decide what moves
         id: plan
         env:
           EVENT_NAME: ${{ github.event_name }}
+          STUCK: ${{ needs.merge.outputs.stuck }}
           TOOL: ${{ inputs.tool || 'all' }}
           VERSION: ${{ inputs.version }}
           DRY_RUN: ${{ inputs.dry-run }}
@@ -134,7 +141,7 @@ jobs:
           set -euo pipefail
           args=()
           if [ "$DRY_RUN" != "true" ]; then args+=(--apply); fi
-          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then args+=(--now); fi
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] || [ "$STUCK" = "true" ]; then args+=(--now); fi
           if [ "$TOOL" != "all" ]; then args+=("--tool=$TOOL"); fi
           if [ -n "${VERSION:-}" ]; then args+=("--to=$VERSION"); fi
           node _tools/scripts/tools/bump-tools.mjs "${args[@]}"
@@ -196,8 +203,8 @@ jobs:
           soak window; the pins, checksums and digests were written by _tools/scripts/tools/bump-tools.mjs. The
           scheduled run holds its bumps until one pin has been behind upstream for 14 days and then moves them all here;
           a run started by hand takes them at once. The image build in CI is what proves a checksum, so let CI decide:
-          the workflow's next daily run merges this pull request once every check on it has finished green. A failed or
-          cancelled check leaves it for a person, and making it a draft holds it.
+          the workflow's next daily run merges this pull request once every check on it has finished green, and rebuilds
+          it from main when a check failed or it conflicts. Making it a draft holds it.
           To stop a tool from being proposed again, give it a \`hold\` in _tools/scripts/tools/tool-pins.mjs."
 
           if [ -z "${BUMP_TOKEN:-}" ]; then

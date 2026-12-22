@@ -431,6 +431,15 @@ flowchart LR
   computer that was connected when the sandbox stopped and never came back counts as away from the restart, and nothing
   kept is told in the first ten minutes after one, while computers redial. The deployments board still logs an
   unreachable computer once a minute.
+- (2026-12-22) A computer whose CI disk nobody is keeping is told to the owner (`hosts/ci-disk/ci-disk-watch.ts`).
+  omen's C: filled for the fourth time after thirteen days in which nothing cleaned it, and the first word of it was
+  every runner stopping. A computer that hosts runners now answers each heartbeat with how that drive stands and when its
+  upkeep last reported (`ciDisk`, contract `schemas/ci-disk.ts`), and every five minutes the watch reads the last
+  heartbeat. It tells five things apart: nothing keeps the disk, the upkeep stopped, it fails, it runs and the drive
+  stays short, the runners are held down. Each is told once its grace is over (at once to an hour), again when it turns
+  into a worse one and once a day while it stands, as a push to the operators and as a `needs` row
+  (`HostSummary.ciDisk`), and it clears when a heartbeat says it is over. When each comes, and what the upkeep does:
+  [ci-runner.md](../../docs/ops/ci-runner.md#when-the-upkeep-is-not-enough).
 - (2026-11-20) A person's remote screen and terminals on the owner's computers (`hosts/remote/`, the `remote.*`
   procedures under `/system/devices/{device}/remote…`). The computer's `intentic-remoted` serves both and dials the
   sandbox's netd itself, so no picture or keystroke crosses this daemon: it decides who may (Full access only, the owner

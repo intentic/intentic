@@ -102,8 +102,8 @@ for n in $(seq 1 "$WORKERS"); do instance "$n" "$NAME-worker-$n" intentic,deskto
 # Light instances only ever take the pipeline's two roots; see .github/actionlint.yaml.
 for n in $(seq 1 "$LIGHT"); do instance "light-$n" "$NAME-light-$n" intentic-light; done
 
-# -- docker and runner logs: what wsl-maintenance.ps1 does on omen, which no Windows task does here -----------------
-# The fleet service's host prune (`--prune` below; _devices/machine src/ci-fleet/prune/) says what it removes and when.
+# -- docker and runner logs -----------------------------------------------------------------------------------------
+# The fleet service's Docker upkeep (_devices/machine src/ci-fleet/prune/) says what it removes and when.
 # dockerd itself caps what grows between its passes: each container's log, and the default builder's cache.
 # live-restore keeps job containers running through a docker upgrade or restart.
 install -d /etc/docker /var/lib/intentic-ci
@@ -118,9 +118,9 @@ daemon_json='{
 if [ "$(cat /etc/docker/daemon.json 2>/dev/null)" != "$daemon_json" ]; then
     printf '%s\n' "$daemon_json" > /etc/docker/daemon.json
     if pgrep -x Runner.Worker >/dev/null; then
-        # The fleet service's host prune restarts docker at its first pass with no job running.
+        # The fleet service's Docker upkeep restarts docker at its first pass with no job running.
         : > /var/lib/intentic-ci/docker-restart-pending
-        say "wrote /etc/docker/daemon.json; docker restarts at the next idle prune pass"
+        say "wrote /etc/docker/daemon.json; docker restarts at the next upkeep pass with no job running"
     else
         systemctl restart docker
         say "wrote /etc/docker/daemon.json and restarted docker"
@@ -136,11 +136,11 @@ if [ -f /etc/systemd/system/intentic-ci-docker-prune.timer ]; then
     rm -f /etc/systemd/system/intentic-ci-docker-prune.service /etc/systemd/system/intentic-ci-docker-prune.timer "$LIB/docker-prune.sh"
 fi
 
-# -- the fleet service: keeper, janitor, host prune and the test-memory pool, shrunk to this host ---------------------
+# -- the fleet service: keeper, janitor, Docker upkeep and the test-memory pool, shrunk to this host ------------------
 # One root service in place of the janitor's and the prune's timers and the slot-holding unit, which it disables. It
-# starts a runner unit that went down, caps runner temp, /ci-cache and buildkit state hourly, prunes Docker every 15
-# minutes, and holds test-memory-pool slots TEST_SLOTS_USABLE+1..16 so jobs here take only the first ones (the gate
-# band, slot 1 up, stays whole).
+# starts a runner unit that went down, caps runner temp, /ci-cache and buildkit state hourly, keeps Docker every 15
+# minutes (`--prune`: this computer's whole Docker is CI's, not only what CI made), and holds test-memory-pool slots
+# TEST_SLOTS_USABLE+1..16 so jobs here take only the first ones (the gate band, slot 1 up, stays whole).
 "$AGENT" ci-fleet install --user "$RUNNER_USER" --prune ${TEST_SLOTS_USABLE:+--slots-usable "$TEST_SLOTS_USABLE"}
 
 say "docker $(docker version --format '{{.Server.Version}}'), runner $version, $(df -h --output=avail / | tail -n1 | tr -d ' ') free on /"

@@ -73,6 +73,7 @@ interface KeeperOptions {
     readonly config?: MachineConfig;
     readonly at?: number;
     readonly prior?: string;
+    readonly fleetKeeps?: boolean;
 }
 
 // The files the round wrote, in order.
@@ -81,7 +82,7 @@ interface Written {
     readonly compact: string[];
 }
 
-const keeper = (answers: Record<string, IcRun>, { config = {}, at = 10 * HOUR, prior }: KeeperOptions = {}) => {
+const keeper = (answers: Record<string, IcRun>, { config = {}, at = 10 * HOUR, prior, fleetKeeps = false }: KeeperOptions = {}) => {
     const ic = fakeIc(answers);
     const lines: string[] = [];
     const clock = { now: at };
@@ -98,6 +99,7 @@ const keeper = (answers: Record<string, IcRun>, { config = {}, at = 10 * HOUR, p
             files.compact.push(text);
             await Promise.resolve();
         },
+        fleetKeeps: () => fleetKeeps,
         log: (line) => lines.push(line),
         now: () => clock.now,
     };
@@ -202,6 +204,15 @@ describe("the reserve", () => {
         expect(run.lines).toHaveLength(told);
         // The owner's own sandbox was never rejected.
         expect(run.files.reserve.at(-1)?.rejected.some((rejection) => rejection.slug.startsWith("sandbox-"))).toBe(false);
+    });
+
+    test("where the CI fleet service keeps the drive, under the reserve it only trims, and still rejects", async () => {
+        const short = measured("ok", 600, { owners: OWNERS, consumers: CONSUMERS, consumersAt: 9 * HOUR }, 50 * GB);
+        const trimOnly = diskActArgs({ relieve: false, relieveLevel: "critical", trim: true }).join(" ");
+        const run = keeper({ [KEPT]: short, [trimOnly]: short }, { fleetKeeps: true });
+        await run.round();
+        expect(run.calls).toEqual([KEPT, trimOnly]);
+        expect(run.files.reserve.at(-1)?.rejected.map((rejection) => rejection.slug)).toEqual(["runner-omen"]);
     });
 
     test("back over the reserve is said once, and a rejection lifts only after the margin has held for the window, then persists none", async () => {

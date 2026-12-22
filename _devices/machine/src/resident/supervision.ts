@@ -3,6 +3,7 @@ import { pollUntil } from "@intentic/base/async";
 import {
     type AutostartKind,
     autostart,
+    beforeSignIn,
     type CliLauncher,
     cliLauncher,
     livePidRecord,
@@ -32,6 +33,10 @@ export const readResident = async (): Promise<PidRecord | undefined> => await li
 
 // Who restarts this process, as stamped beside its pid: the Windows side for a supervised distro, else the login entry.
 export type Supervisor = AutostartKind | typeof WINDOWS_SUPERVISOR;
+
+// What the agent of Windows' boot task stamps as its supervisor (resident.ts, BEFORE ANYONE SIGNS IN), which is how the
+// logon task's agent knows it may take over, and how a restart knows which task brings this one back.
+export const BEFORE_SIGN_IN = "before-sign-in";
 
 // Long enough for a supervisor's own restart delay (systemd's RestartSec, the Windows side's first rung) and a cold start.
 const START_TIMEOUT_MS = 20_000;
@@ -124,6 +129,35 @@ export const startResident = async (log: Log): Promise<void> => {
     log(`machine agent running in the background (pid ${pid}). Details: ${runLogPath}`);
 };
 
+// What starting the boot task's agent again asks of this PC, for the tests.
+export interface BeforeSignInStart {
+    readonly task: () => boolean;
+    readonly came: (reask: () => Promise<unknown>) => Promise<PidRecord | undefined>;
+    readonly spawn: (args: readonly string[]) => Promise<number>;
+}
+
+const beforeSignInStart = (): BeforeSignInStart => ({
+    task: () => beforeSignIn(MACHINE_AUTOSTART, machineLauncher())?.start() ?? false,
+    came: waitForResident,
+    spawn: async (args) => await spawnDetached(runLogPath, machineLauncher(), args),
+});
+
+// The agent of the boot task, started again the way it was started: through that task. The login entry cannot start one
+// with nobody signed in, and a bare process would come up as a signed-in session's agent with no session under it. With
+// the task gone or not answering, the process is started directly in the same role, and the task's own five-minute
+// repetition keeps it from then on.
+export const startBeforeSignInAgent = async (log: Log, start: BeforeSignInStart = beforeSignInStart()): Promise<void> => {
+    if (start.task()) {
+        const held = await start.came(async () => start.task());
+        if (held !== undefined) {
+            started(log, held, "started by the task for before anyone signs in");
+            return;
+        }
+    }
+    const pid = await start.spawn(MACHINE_AUTOSTART.beforeSignInArgs ?? MACHINE_AUTOSTART.foregroundArgs);
+    log(`machine agent running in the background with nobody signed in (pid ${pid}). Details: ${runLogPath}`);
+};
+
 // How often a restart held by a swap looks again.
 const SWAP_POLL_MS = 5_000;
 
@@ -149,8 +183,9 @@ export const waitOutSwaps = async (log: Log): Promise<void> => {
 
 export const restartResident = async (log: Log, why: StopWhy = { reason: "restart", detail: "by `intentic-machine run`" }): Promise<void> => {
     await waitOutSwaps(log);
+    const before = await readResident();
     await stopResident(why);
-    await startResident(log);
+    await (before?.supervisor === BEFORE_SIGN_IN ? startBeforeSignInAgent(log) : startResident(log));
 };
 
 // Stops the agent and takes its login entry away. A distro the Windows side supervises is let go by its own exit 0.

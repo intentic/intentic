@@ -57,6 +57,7 @@ import type { TurnProfile } from "@intentic/sandbox-contract/schemas/agent";
 import type { BootPhase } from "./boot-phase.js";
 import { wakeConversation } from "../hosts/audio/listening-wake.js";
 import { wakeConversation as wakeForChange } from "../hosts/camera/watching-wake.js";
+import { startPeriodic } from "@intentic/base/async";
 import { inBackground } from "../system/background-git.js";
 import { moveOwnListsOntoRungs } from "../automations/automation-save.js";
 import { publicAddressOf } from "../env.config.js";
@@ -67,6 +68,7 @@ import { hostRoomSource } from "../hosts/host-memory.js";
 import { startHostReclaim } from "../hosts/reclaim/host-reclaim.js";
 import { whileHostsConnected } from "../hosts/connected/while-hosts.js";
 import { readCgroup } from "../system/resources/cgroup.js";
+import { CI_DISK_EVERY_MS } from "../hosts/ci-disk/ci-disk-watch.js";
 import { startGpuWatch } from "../hosts/gpu/gpu-watch.js";
 import { batchMatters, gitMatters } from "../workspace/watch/batch-relevance.js";
 import { subscribeRepoChanges } from "../workspace/watch/repo-watch.js";
@@ -409,10 +411,33 @@ const startAwayWatch = ({ role, services, shutdown }: Pick<BootPhase, "role" | "
     }
 };
 
-// What the sandbox follows of the owner's computers: their sound and cameras, and those that go away and stay away, told
-// once and cleared on return (hosts/away/computer-away.ts).
+// The disks of the computers that host CI runners, judged by their last heartbeats (hosts/ci-disk/ci-disk-watch.ts).
+const startCiDisks = (services: BootPhase["services"]): (() => void) => {
+    const restored = services.ciDisks.restore();
+    return whileHostsConnected(
+        () => services.hostHub.connected(),
+        () => {
+            // allow(product-polling): the disk rides each host heartbeat (30 s), the peer hub offers no per-beat hook, and
+            // half of what is judged is that nothing was reported; only while a computer is connected.
+            const rounds = startPeriodic({
+                warmupMs: CI_DISK_EVERY_MS,
+                everyMs: CI_DISK_EVERY_MS,
+                run: async () => {
+                    await restored;
+                    await services.ciDisks.round();
+                },
+                onError: (error) => services.logger.warn({ err: error }, "ci disk: the computers' CI disks could not be judged; the next round tries again"),
+            });
+            return () => rounds.dispose();
+        },
+    );
+};
+
+// What the sandbox follows of the owner's computers: their sound and cameras, the disks CI fills on them, and those that
+// go away and stay away, told once and cleared on return (hosts/away/computer-away.ts).
 const startComputers = (services: BootPhase["services"], shutdown: BootPhase["shutdown"]): void => {
     startAudio(services, shutdown);
+    shutdown.push(startCiDisks(services));
     const stopAway = services.computersAway.start(services.hostHub.watch, services.hostHub.connected());
     shutdown.push(() => void stopAway.then((stop) => stop()));
 };

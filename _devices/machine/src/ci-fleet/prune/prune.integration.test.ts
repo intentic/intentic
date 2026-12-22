@@ -1,185 +1,286 @@
-import { existsSync, mkdirSync, readdirSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { exec, type FakeRunner, fakeSys, runnerPrograms, tempDir, testConfig, testContext } from "../ci-fleet-testing.js";
+import { CiDiskReportSchema } from "@intentic/sandbox-contract/schemas/ci-disk";
+import type { ExecResult } from "../../sync/exec.js";
+import { exec, type FakeComputer, type FakeRunner, fakeSys, runnerPrograms, tempDir, testConfig, testContext } from "../ci-fleet-testing.js";
 import { JanitorConfigSchema } from "../janitor/janitor-config.js";
+import type { DiskSpace } from "../sys.js";
+import { diskLines } from "./disk-report.js";
 import { PruneConfigSchema } from "./prune-config.js";
-import { fullPassMode, type PruneDisk, runPrunePass } from "./prune.js";
-import { ciContainersToRemove, createdAtMs } from "./stopped-containers.js";
+import { runPrunePass } from "./prune.js";
+import { DOCKER_TRIM_ARGS } from "./trim.js";
 
-/* The host prune against a docker that only records what it is asked (linux-host-prune.test.mjs's cases, ported): a
-   deployment's container, network or named volume is never in what it removes, stopped or not. On z440 the script it
-   replaces removed a Komodo-run sandbox's container a day after the keeper put it to sleep, then its volumes with
-   `volume prune -a` (2026-11-12), and the auto-translate stack's data after a reboot (2026-11-17). */
+/* The upkeep's passes against a docker that holds what it is given and records what it is asked. The first case is omen's
+   from 2026-12-09 to 12-22: a WSL distro, runners busy round the clock, C: filling while the distro's own disk reads
+   roomy, and nobody signed in to run anything from Windows. */
 
-const NOW = Date.parse("2026-11-24T12:00:00Z");
+const NOW = Date.parse("2026-12-22T05:00:00Z");
 const HOUR = 3_600_000;
+const GIB = 1024 ** 3;
+const BUSY: FakeRunner[] = [{ unit: "actions.runner.intentic-intentic.w1.service", dir: "/r/1", worker: 7 }];
 
-// docker's CreatedAt format, in UTC.
-const createdAt = (hoursAgo: number): string => `${new Date(NOW - hoursAgo * HOUR).toISOString().slice(0, 19).replace("T", " ")} +0000 UTC`;
-
-interface Options {
-    readonly containers?: string[][];
-    readonly ingest?: boolean;
-    // A lease dockerd holds for an image operation in flight (a commit applying its diff), with no ingest left.
-    readonly leased?: boolean;
-    readonly percent?: number;
-    readonly runners?: FakeRunner[];
-    readonly dryRun?: boolean;
-    readonly root?: string;
-    // When the last full pass was, by its stamp; none is a host that never had one.
-    readonly lastFullHoursAgo?: number;
+interface FakeImage {
+    readonly id: string;
+    readonly refs: string[];
+    // Hours since it was built and last pulled.
+    readonly age: number;
+    readonly bytes?: number;
 }
 
-const prune = async (options: Options = {}) => {
+interface Options {
+    readonly wsl?: boolean;
+    readonly free?: number;
+    // What a removal or a trim leaves free, in place of nothing changing.
+    readonly freeAfter?: number;
+    readonly runners?: FakeRunner[];
+    readonly images?: FakeImage[];
+    readonly usedImages?: string[];
+    readonly docker?: (args: readonly string[]) => ExecResult | undefined;
+    readonly prune?: Record<string, unknown>;
+    readonly dryRun?: boolean;
+    readonly root?: string;
+}
+
+const setUp = async (options: Options = {}) => {
     const root = options.root ?? tempDir("ci-prune-");
-    const listing = (options.containers ?? []).map((row) => `${row.join("\t")}\n`).join("");
-    const answer = (command: string, args: readonly string[]) => {
-        if (command === "docker") {
-            return args[0] === "container" && args[1] === "ls" ? exec(listing) : exec("");
+    const drive = options.wsl === true ? "/mnt/c" : "/";
+    const space = (gib: number): DiskSpace => ({ freeBytes: gib * GIB, totalBytes: 953 * GIB });
+    const disks = new Map([["/", space(750)], [drive, space(options.free ?? 500)]]);
+    const images = options.images ?? [];
+    const answer = (command: string, args: readonly string[]): ExecResult | undefined => {
+        if (command === "fstrim") {
+            return exec("/: 43.1 GiB (46294208512 bytes) trimmed\n");
         }
-        if (command === "ctr" && args.includes("leases")) {
-            return exec(options.leased === true ? "769549500-m9rX\n" : "");
+        if (command === "systemctl" && args[0] === "restart") {
+            return exec("");
         }
-        if (command === "ctr") {
-            return exec(`REF\tSIZE\tAGE\n${options.ingest === true ? "tar-blobs/sha256/2fbb\t118558746\t47s\n" : ""}`);
+        if (command !== "docker") {
+            return undefined;
         }
-        return command === "systemctl" ? exec("") : undefined;
+        const own = options.docker?.(args);
+        if (own !== undefined) {
+            return own;
+        }
+        const asked = args.slice(0, 2).join(" ");
+        if (asked === "info --format") {
+            return exec('[["driver-type","io.containerd.snapshotter.v1"]]\n');
+        }
+        if (asked === "image ls") {
+            return exec(images.map((image) => `${image.id}\n`).join(""));
+        }
+        if (asked === "image inspect") {
+            const at = (hours: number): string => new Date(NOW - hours * HOUR).toISOString();
+            return exec(
+                images
+                    .filter((image) => args.includes(image.id))
+                    .map((image) => `${JSON.stringify({ Id: image.id, Created: at(image.age), Size: image.bytes ?? 0, RepoTags: image.refs, Metadata: { LastTagTime: at(image.age) }, Identity: { Pull: [{ Repository: "x" }] } })}\n`)
+                    .join(""),
+            );
+        }
+        if (asked === "container ls" && args.includes("-aq")) {
+            return exec((options.usedImages ?? []).map((_id, index) => `c${index}\n`).join(""));
+        }
+        if (asked === "container inspect") {
+            return exec((options.usedImages ?? []).map((id) => `${id}\n`).join(""));
+        }
+        if (asked === "image rm") {
+            return exec(args.slice(2).map((name) => `Untagged: ${name}\n`).join(""));
+        }
+        if (args[0] === "run" && options.freeAfter !== undefined) {
+            disks.set(drive, space(options.freeAfter));
+        }
+        return exec("");
     };
-    const sys = fakeSys({ programs: runnerPrograms(options.runners ?? [], answer), now: NOW });
+    const computer: FakeComputer & { now: number } = {
+        programs: runnerPrograms(options.runners ?? [], answer),
+        now: NOW,
+        disks,
+        dirs: new Map(options.wsl === true ? [["/proc/sys/fs/binfmt_misc", ["WSLInterop-late", "register"]]] : []),
+    };
+    const sys = fakeSys(computer);
     const config = testConfig({
-        prune: PruneConfigSchema.parse({ enabled: true, runnerCache: join(root, "runner-cache") }),
+        prune: PruneConfigSchema.parse({ runnerCache: join(root, "runner-cache"), ...options.prune }),
         janitor: JanitorConfigSchema.parse({ runnersGlob: join(root, "actions-runner-*") }),
     });
     const { context } = await testContext(sys, config);
-    if (options.lastFullHoursAgo !== undefined) {
-        const stamp = join(config.stateDir, "prune-full-at");
-        const at = (NOW - options.lastFullHoursAgo * HOUR) / 1000;
-        writeFileSync(stamp, "");
-        utimesSync(stamp, at, at);
-    }
-    const disk: PruneDisk = { percent: async () => await Promise.resolve(options.percent ?? 50), line: async () => await Promise.resolve("1 GB used, 1 GB free on /") };
-    const pass = await runPrunePass(context, { dryRun: options.dryRun ?? false, disk });
-    const calls = sys.calls.filter((call) => call[0] === "docker").map((call) => call.slice(1).join(" "));
-    return { pass, calls, context, sys };
+    const windowsDir = join(root, "windows", "intentic-ci");
+    const pass = async () => await runPrunePass(context, { dryRun: options.dryRun ?? false, windowsDir });
+    const calls = (): string[] => sys.calls.filter((call) => call[0] === "docker").map((call) => call.slice(1).join(" "));
+    const report = (path = join(config.stateDir, "disk-report.json")) => CiDiskReportSchema.parse(JSON.parse(readFileSync(path, "utf8")));
+    return { pass, calls, context, sys, computer, disks, space, drive, report, windowsDir, config };
 };
 
-test("only a CI container stopped for over a day is removed; a deployment's never is", async () => {
-    const { calls } = await prune({
-        containers: [
-            ["old-ci", createdAt(30), "", ""],
-            ["young-ci", createdAt(2), "", ""],
-            ["komodo-stack", createdAt(30), "auto-translate", ""],
-            ["asleep-sandbox", createdAt(30), "", "sandbox"],
-            ["compose-sandbox", createdAt(30), "translations-sandbox", "sandbox"],
-            ["unparseable", "sometime", "", ""],
-        ],
+const releases = (count: number): FakeImage[] =>
+    Array.from({ length: count }, (_unused, index) => ({ id: `sha256:r${index}`, refs: [`ghcr.io/intentic/sandbox:1.${468 - index}.0-amd64`], age: 4 + index, bytes: 12 * GIB }));
+
+test("in a WSL distro with every runner busy, a pass removes superseded releases, trims both disks and reports C:", async () => {
+    const { pass, calls, sys, report, windowsDir } = await setUp({ wsl: true, free: 200, freeAfter: 280, runners: BUSY, images: releases(8), usedImages: ["sha256:r5"] });
+    const done = await pass();
+    expect(calls().filter((call) => call.startsWith("image rm"))).toEqual([
+        "image rm ghcr.io/intentic/sandbox:1.465.0-amd64 ghcr.io/intentic/sandbox:1.464.0-amd64 ghcr.io/intentic/sandbox:1.462.0-amd64 ghcr.io/intentic/sandbox:1.461.0-amd64",
+    ]);
+    expect(calls()).toContain("volume prune -f");
+    expect(calls()).toContain("builder prune -f --max-used-space 40GB");
+    expect(calls()).toContain(DOCKER_TRIM_ARGS.join(" "));
+    expect(sys.calls).toContainEqual(["fstrim", "-v", "/"]);
+    expect(done.lines[0]).toBe("start: C: has 200.0 GB free of 953.0 GB; jobs running: 1");
+    expect(done.freedBytes).toBe(80 * GIB);
+    // Windows' copy, which its side's agent reads with nobody signed in.
+    expect(report(join(windowsDir, "disk-report.json"))).toEqual(report());
+    expect(report()).toMatchObject({ drive: "C:", freeBytes: 280 * GIB, held: false, version: "1.500.0" });
+    expect(report().shortSince).toBeUndefined();
+});
+
+test("no pass ever runs docker's own image prune, which breaks a pull, a load or a commit in flight", async () => {
+    for (const free of [500, 20]) {
+        const { pass, calls } = await setUp({ wsl: true, free, runners: BUSY, images: releases(5) });
+        await pass();
+        expect(calls().some((call) => /^(?:image|system|container|network) prune/u.test(call))).toBe(false);
+        expect(calls().some((call) => /^volume prune -af$/u.test(call) || call.includes("--force"))).toBe(false);
+    }
+});
+
+test("C: under its line takes everything a job can fetch again, long before the runners are held", async () => {
+    const { config, space } = await setUp({ wsl: true });
+    const lines = diskLines(space(0).totalBytes, config);
+    expect([lines.line, lines.hold].map((bytes) => Math.round(bytes / GIB))).toEqual([143, 48]);
+    const { pass, calls, report } = await setUp({ wsl: true, free: 140, runners: BUSY, images: releases(3) });
+    const done = await pass();
+    expect(calls()).toContain("image rm ghcr.io/intentic/sandbox:1.468.0-amd64 ghcr.io/intentic/sandbox:1.467.0-amd64 ghcr.io/intentic/sandbox:1.466.0-amd64");
+    expect(calls()).toContain("builder prune -af");
+    expect(done.lines[0]).toBe("start: C: has 140.0 GB free of 953.0 GB, under the 143.0 GB line: taking everything a job can fetch again; jobs running: 1");
+    // Nothing came back: the owner is told since when, and the janitor ran ahead of its hour.
+    expect(report()).toMatchObject({ shortSince: new Date(NOW).toISOString(), held: false });
+    expect(done.lines.some((line) => line.includes("running the janitor"))).toBe(true);
+    expect(done.lines.at(-1)).toBe("done: C: has 140.0 GB free of 953.0 GB, still short");
+});
+
+test("a standing shortage keeps its beginning across passes, and ends when the drive has room", async () => {
+    const { pass, computer, disks, space, drive, report } = await setUp({ wsl: true, free: 100 });
+    await pass();
+    computer.now += 15 * 60_000;
+    await pass();
+    expect(report()).toMatchObject({ at: new Date(NOW + 15 * 60_000).toISOString(), shortSince: new Date(NOW).toISOString() });
+    disks.set(drive, space(300));
+    computer.now += 15 * 60_000;
+    await pass();
+    expect(report().shortSince).toBeUndefined();
+});
+
+test("a docker that does not answer is a failing pass, said since when, and not a quiet one", async () => {
+    let up = false;
+    const { pass, computer, report, calls } = await setUp({ wsl: true, docker: (args) => (up || args[0] === "run" ? undefined : exec("", null, args[0] === "version" ? "" : "unreachable")) });
+    await pass();
+    computer.now += 15 * 60_000;
+    await pass();
+    expect(report()).toMatchObject({ failingSince: new Date(NOW).toISOString(), problem: "docker is not answering" });
+    expect(calls().some((call) => call.includes("prune"))).toBe(false);
+    up = true;
+    await pass();
+    expect(report().failingSince).toBeUndefined();
+});
+
+test("a step that fails costs that step alone, and a container gone between the list and the reading is no failure", async () => {
+    const { pass, calls, report } = await setUp({
+        images: releases(5),
+        usedImages: ["sha256:r4"],
+        docker: (args) =>
+            args[0] === "volume" && args[1] === "prune"
+                ? exec("", 1, "Error response from daemon: a prune operation is already running\n")
+                : args[0] === "container" && args[1] === "inspect"
+                  ? exec("sha256:r4\n", 1, "Error response from daemon: No such container: 9f0c\n")
+                  : undefined,
     });
-    expect(calls.filter((call) => call.startsWith("container rm"))).toEqual(["container rm old-ci"]);
-    expect(calls.some((call) => call.startsWith("container prune"))).toBe(false);
+    await pass();
+    expect(report().problem).toBe("volumes: docker volume prune failed (exit 1): Error response from daemon: a prune operation is already running");
+    expect(calls().filter((call) => call.startsWith("image rm"))).toEqual(["image rm ghcr.io/intentic/sandbox:1.465.0-amd64"]);
 });
 
-test("nothing to remove asks docker to remove nothing", async () => {
-    const { calls } = await prune({ containers: [["komodo-stack", createdAt(30), "auto-translate", ""]] });
-    expect(calls.some((call) => call.startsWith("container rm"))).toBe(false);
+test("a job that removes its own container and joins a network before the pass does is no failure", async () => {
+    const { pass, report } = await setUp({
+        docker: (args) =>
+            args[0] === "container" && args[1] === "rm"
+                ? exec("9f0c\n", 1, "Error response from daemon: No such container: 1b2d\n")
+                : args[0] === "network" && args[1] === "rm"
+                  ? exec("", 1, "Error response from daemon: error while removing network: network github_network_ab has active endpoints\n")
+                  : undefined,
+    });
+    await pass();
+    expect(report().problem).toBeUndefined();
 });
 
-test("the volume prune takes anonymous volumes and testcontainers', never every unused named one", async () => {
-    const { calls } = await prune();
-    expect(calls.filter((call) => call.startsWith("volume prune"))).toEqual(["volume prune -f", "volume prune -af --filter label=org.testcontainers=true"]);
+test("containers that cannot be read remove no image: what they use is unknown", async () => {
+    const { pass, calls, report } = await setUp({
+        images: releases(5),
+        usedImages: ["sha256:r4"],
+        docker: (args) => (args[0] === "container" && args[1] === "inspect" ? exec("", 1, "Cannot connect to the Docker daemon\n") : undefined),
+    });
+    await pass();
+    expect(calls().some((call) => call.startsWith("image rm"))).toBe(false);
+    expect(report().problem).toMatch(/^images: docker container inspect failed/u);
 });
 
-test("the network prune leaves a compose project's networks", async () => {
-    const { calls } = await prune();
-    expect(calls.filter((call) => call.startsWith("network prune"))).toEqual(["network prune -f --filter until=24h --filter label!=com.docker.compose.project"]);
+test("a native host is judged on / and trims nothing itself", async () => {
+    const { pass, sys, report } = await setUp({ free: 400 });
+    await pass();
+    expect(report().drive).toBe("/");
+    expect(sys.calls.some((call) => call.includes("fstrim"))).toBe(false);
 });
 
-test("images and build cache wait while docker is writing an image; volumes do not", async () => {
-    const writing = await prune({ ingest: true });
-    expect(writing.calls.some((call) => /^(image|builder) prune/u.test(call))).toBe(false);
-    expect(writing.calls).toContain("volume prune -f");
-    // A `docker commit` applying its diff has no ingest left, only dockerd's lease, which an image prune deletes
-    // (z440, 2026-12-16: build.sh's commit of the OS base rootfs failed with "failed to Lchown ...").
-    const committing = await prune({ leased: true });
-    expect(committing.calls.some((call) => /^(image|builder) prune/u.test(call))).toBe(false);
-    expect(committing.pass.lines).toContain("images and build cache: left for the next pass, docker is writing an image (a pull, load, build or commit)");
-    expect(committing.sys.calls).toContainEqual(["ctr", "-n", "moby", "leases", "ls", "-q", 'labels."moby/prune.images"']);
-    const quiet = await prune();
-    expect(quiet.calls).toContain("image prune -f --filter until=1h");
-    expect(quiet.calls).toContain("builder prune -f --max-used-space 40GB");
-    expect(quiet.calls).toContain("image prune -af --filter until=48h");
-});
-
-test("a busy host waits for an idle moment, unless it is overdue or the disk is past its pressure line", async () => {
-    const runners: FakeRunner[] = [{ unit: "actions.runner.intentic-intentic.w1.service", dir: "/r/1", worker: 7 }];
-    const busy = await prune({ runners, lastFullHoursAgo: 3 });
-    expect(busy.calls.some((call) => /^(image|volume|builder) prune/u.test(call))).toBe(false);
-    expect(busy.pass.lines).toContain("full pass: waiting for an idle moment (last one 3h ago, forced at 24h)");
-    expect(busy.pass.lines[0]).toBe("start: 50% of / used; jobs running: 1");
-    // A host busy for a day gets its full pass anyway, and one that never had one is overdue at once.
-    expect((await prune({ runners, lastFullHoursAgo: 25 })).pass.lines).toContain("full pass (overdue)");
-    expect((await prune({ runners })).pass.lines).toContain("full pass (overdue)");
-    // Pressure takes everything unused, even while docker writes an image, and calls the janitor if that was not enough.
-    const pressed = await prune({ runners, percent: 85, ingest: true, lastFullHoursAgo: 1 });
-    expect(pressed.calls).toEqual(expect.arrayContaining(["image prune -af", "builder prune -af"]));
-    expect(pressed.pass.lines).toContain("still 85% used after pruning docker; starting the janitor for /ci-cache");
-});
-
-test("the full pass's mode: pressure first, then idle, then overdue", () => {
-    const config = PruneConfigSchema.parse({});
-    expect(fullPassMode(80, false, 0, config)).toBe("pressure");
-    expect(fullPassMode(79, true, 0, config)).toBe("idle");
-    expect(fullPassMode(79, false, 24, config)).toBe("overdue");
-    expect(fullPassMode(79, false, 23, config)).toBeUndefined();
-});
-
-test("a dry run says what it would run and removes nothing", async () => {
+test("a dry run says what it would remove and changes nothing", async () => {
     const root = tempDir("ci-prune-");
-    const diag = join(root, "actions-runner-1", "_diag");
-    mkdirSync(diag, { recursive: true });
-    const old = (NOW - 20 * 24 * HOUR) / 1000;
-    writeFileSync(join(diag, "Worker_old.log"), "x");
-    utimesSync(join(diag, "Worker_old.log"), old, old);
-    writeFileSync(join(diag, "Worker_new.log"), "x");
     const cache = join(root, "runner-cache");
     mkdirSync(cache);
+    const old = (NOW - 20 * 24 * HOUR) / 1000;
     writeFileSync(join(cache, "actions-runner-linux-x64-2.328.0.tar.gz"), "x");
     utimesSync(join(cache, "actions-runner-linux-x64-2.328.0.tar.gz"), old, old);
     writeFileSync(join(cache, "actions-runner-linux-x64-2.329.0.tar.gz"), "x");
-    const { pass, calls } = await prune({ root, dryRun: true, containers: [["old-ci", createdAt(30), "", ""]] });
-    expect(calls.filter((call) => !call.startsWith("container ls") && call !== "version")).toEqual([]);
-    expect(pass.lines).toEqual(
+    const { pass, calls, config, sys } = await setUp({ root, wsl: true, dryRun: true, images: releases(4) });
+    const done = await pass();
+    expect(done.lines).toEqual(
         expect.arrayContaining([
-            "would run: docker container rm old-ci",
-            `would remove 1 runner logs older than 14d in ${diag}`,
-            `would run: rm -f -- ${join(cache, "actions-runner-linux-x64-2.328.0.tar.gz")}`,
+            "would remove image ghcr.io/intentic/sandbox:1.465.0-amd64 (12.0 GB): newer releases superseded it",
             "would run: docker volume prune -f",
+            `would run: rm -f -- ${join(cache, "actions-runner-linux-x64-2.328.0.tar.gz")}`,
         ]),
     );
-    expect(readdirSync(diag)).toHaveLength(2);
+    expect(calls().some((call) => /prune| rm |^run/u.test(call))).toBe(false);
+    expect(sys.calls.some((call) => call[0] === "fstrim")).toBe(false);
     expect(readdirSync(cache)).toHaveLength(2);
+    expect(existsSync(join(config.stateDir, "disk-report.json"))).toBe(false);
 });
 
-test("a real pass removes the old logs and the superseded tarball, and restarts docker once idle when asked", async () => {
+test("a real pass drops the superseded tarball, and restarts docker for its daemon.json once no job runs", async () => {
     const root = tempDir("ci-prune-");
-    const diag = join(root, "actions-runner-1", "_diag");
-    mkdirSync(diag, { recursive: true });
+    const cache = join(root, "runner-cache");
+    mkdirSync(cache);
     const old = (NOW - 20 * 24 * HOUR) / 1000;
-    writeFileSync(join(diag, "Worker_old.log"), "x");
-    utimesSync(join(diag, "Worker_old.log"), old, old);
-    writeFileSync(join(diag, "Runner_old.txt"), "x");
-    utimesSync(join(diag, "Runner_old.txt"), old, old);
-    const { context, sys } = await prune({ root });
-    expect(readdirSync(diag)).toEqual(["Runner_old.txt"]);
-    expect(context.status.read().prune?.lines[0]).toBe("start: 50% of / used; no job running");
+    writeFileSync(join(cache, "actions-runner-linux-x64-2.328.0.tar.gz"), "x");
+    utimesSync(join(cache, "actions-runner-linux-x64-2.328.0.tar.gz"), old, old);
+    writeFileSync(join(cache, "actions-runner-linux-x64-2.329.0.tar.gz"), "x");
+    const { pass, sys, context } = await setUp({ root });
     writeFileSync(join(context.config.stateDir, "docker-restart-pending"), "");
-    await runPrunePass(context, { dryRun: false, disk: { percent: async () => await Promise.resolve(10), line: async () => await Promise.resolve("") } });
+    await pass();
+    expect(readdirSync(cache)).toEqual(["actions-runner-linux-x64-2.329.0.tar.gz"]);
     expect(sys.calls).toContainEqual(["systemctl", "restart", "docker"]);
     expect(existsSync(join(context.config.stateDir, "docker-restart-pending"))).toBe(false);
 });
 
-test("a computer whose prune is off refuses a pass, and docker's dates read as docker prints them", async () => {
-    const { context } = await testContext(fakeSys());
-    await expect(runPrunePass(context, { dryRun: true })).rejects.toThrow(/ci-fleet install --prune/u);
-    expect(createdAtMs("2026-11-17 10:27:39 -0500 EST")).toBe(Date.parse("2026-11-17T15:27:39Z"));
-    expect(ciContainersToRemove("a\tnot a date\t\t\n", NOW)).toEqual([]);
+test("what is not CI's is named and left", async () => {
+    const { pass, calls, report } = await setUp({
+        docker: (args) =>
+            args[0] === "container" && args[1] === "ls" && args.includes("status=exited")
+                ? exec("a\t2026-12-01 10:00:00 +0000 UTC\tmy-notes-db\tpostgres:18\t\t\t\n")
+                : args[0] === "volume" && args[1] === "ls"
+                  ? exec("my-data\nintentic-history-winsmoke\n")
+                  : undefined,
+    });
+    await pass();
+    expect(calls().some((call) => call.startsWith("container rm"))).toBe(false);
+    expect(report().leftAlone).toEqual(["1 stopped container(s) that are not CI's: my-notes-db", "1 unused named volume(s) that are not CI's: my-data"]);
+});
+
+test("switched off, a pass is refused in words", async () => {
+    const { pass } = await setUp({ prune: { run: false } });
+    await expect(pass()).rejects.toThrow(/switched off on this computer/u);
 });

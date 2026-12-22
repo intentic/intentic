@@ -232,9 +232,19 @@ test("a merge GitHub refuses is said and is not an error, so the workflow goes o
     assert.equal(hub.writes().length, 1);
 });
 
+// #80 on 2026-12-22: a cancelled check left it for a person, and the bump waited nine more days for its batch.
+test("a pull request no later run can merge as it stands is stuck, and one that waits or is held is not", async () => {
+    const stuck = async (over) => (await ask(github(over), { merge: true })).stuck;
+    assert.equal(await stuck({ checkRuns: [...GREEN_RUNS, checkRun("quick", "cancelled")] }), true);
+    assert.equal(await stuck({ merge: { status: 405, body: { message: "Pull Request has merge conflicts" } } }), true);
+    assert.equal(await stuck({}), false);
+    assert.equal(await stuck({ checkRuns: [...GREEN_RUNS, checkRun("local-face", null, "queued")] }), false);
+    assert.equal(await stuck({ pulls: [restPull({ draft: true })], checkRuns: [checkRun("quick", "failure")] }), false);
+});
+
 test("no open pull request on the branch is said, and nothing else is read", async () => {
     const hub = github({ pulls: [] });
-    assert.deepEqual(await ask(hub, { merge: true }), { merged: false, lines: ["No open pull request on `engines/bump`: nothing to merge."] });
+    assert.deepEqual(await ask(hub, { merge: true }), { merged: false, stuck: false, lines: ["No open pull request on `engines/bump`: nothing to merge."] });
     assert.equal(hub.calls.length, 1);
 });
 

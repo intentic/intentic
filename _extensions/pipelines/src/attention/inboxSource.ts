@@ -4,6 +4,7 @@ import type { Breakage } from "./attention";
 import { ciBreakages, refreshCiAttention } from "./ciAttention";
 import { ciRunsQuery } from "../ciRunsQuery";
 import { stanceSaid } from "../fixes/fixChip";
+import { when } from "../fixes/when";
 import { host } from "../host";
 import { t } from "../i18n.js";
 import { RUN_SIDE_VIEW, runInput } from "../runSide";
@@ -14,7 +15,9 @@ import { startCiFix } from "../usePipelines";
    graph beside the Inbox (the run side view), which is where a run's detail lives; with the run gone from the board's
    window, the board on its repository. Its press is the board's Fix, on that run. */
 
-export const breakageId = (breakage: Pick<Breakage, `repo` | `branch`>): string => `${breakage.repo}\n${breakage.branch}`;
+// A repository's stuck queue stands beside whatever fails on the branch its newest run is of.
+export const breakageId = ({ repo, branch, kind }: Pick<Breakage, `repo` | `branch`> & { readonly kind?: Breakage[`kind`] }): string =>
+    kind === `no-runner` ? `${repo}\n${kind}` : `${repo}\n${branch}`;
 
 const moveOf = (breakage: Breakage): InboxMove => (breakage.kind !== `handled` ? `you` : breakage.agent === undefined ? `others` : `agent`);
 
@@ -27,6 +30,8 @@ const severityOf = (breakage: Breakage): InboxSeverity => {
             return `danger`;
         case `outside`:
         case `stalled`:
+        case `runners`:
+        case `no-runner`:
         case `handled`:
             return `warning`;
         default:
@@ -35,6 +40,10 @@ const severityOf = (breakage: Breakage): InboxSeverity => {
 };
 
 const titleOf = (breakage: Breakage): string => {
+    if (breakage.kind === `no-runner`) {
+        const count = breakage.queued ?? 1;
+        return t(`attention.queueStuck`, { count }, count);
+    }
     if (breakage.release) {
         return t(`attention.releaseFails`, { branch: breakage.branch });
     }
@@ -42,10 +51,11 @@ const titleOf = (breakage: Breakage): string => {
     return workflow === undefined ? t(`attention.branchFails`, { branch: breakage.branch }) : t(`attention.workflowFails`, { workflow, branch: breakage.branch });
 };
 
-// The reader's move in the tile's words; a step outside the repository in the agent's own.
+// The reader's move in the tile's words; a step outside the repository in the agent's own; for a run that goes again by
+// itself, when.
 const owesOf = (breakage: Breakage): string | undefined => {
     if (breakage.kind === `handled`) {
-        return undefined;
+        return breakage.rerunAt === undefined ? undefined : t(`attention.runnersRerun`, { when: when(breakage.rerunAt) });
     }
     if (breakage.kind === `outside` && breakage.step !== undefined) {
         return breakage.step;

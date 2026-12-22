@@ -5,7 +5,7 @@ import { opt } from "./opt.js";
 
 /* MAIN'S REPAIR, AS THIS EXTENSION KEEPS IT (2026-11-26), in `repair.json` under its own state directory: each main-line
    branch failing now with its one fix agent's streak (findings, decisions, turns), the newest run of each workflow that
-   passed on a main line, the runs re-run for the CI fleet, and the step outside the repository each fix agent ended on.
+   passed on a main line, the runs re-run for the CI fleet and those it failed again (runner-waits.ts), and the step outside the repository each fix agent ended on.
    Until 2026-11-26 the daemon kept these in its CI store, beside the webhook secret (ci-store.ts there); the first activation takes
    them over (POST /ci/repair/hand-over), so a sandbox's streaks and their turn counts carry across the update. Besides,
    per repository, the newest run whose news this backend took, from which a gap in its event stream is caught up; and
@@ -13,6 +13,7 @@ import { opt } from "./opt.js";
 
 // Fleet re-runs kept per repo; a run older than these is long past being heard of again.
 const FLEET_RERUNS_KEPT = 50;
+const RUNNER_WAITS_KEPT = 50;
 // Owner steps kept, newest by when they were said, and as many pushes; a fix agent older than these has scrolled off the
 // board.
 const OWNER_STEPS_KEPT = 50;
@@ -26,6 +27,22 @@ const OwnerStepKeptSchema = CiOwnerStepKeptSchema.extend({
     woke: z.object({ device: z.string(), at: z.number() }).optional(),
 });
 
+// (2026-12-22) A main-line run the CI runners failed again after its first re-run (runner-waits.ts): the later re-runs
+// booked so far, when the next is due, or that none is left.
+const RunnerWaitSchema = z.object({
+    repo: z.string(),
+    branch: z.string(),
+    workflow: z.string(),
+    runId: z.number(),
+    // What the runners did, as the forge says it.
+    says: z.string(),
+    at: z.number(),
+    tries: z.number(),
+    retryAt: z.number().optional(),
+    left: z.boolean().optional(),
+});
+export type RunnerWait = Readonly<z.infer<typeof RunnerWaitSchema>>;
+
 const RepairSchema = z.object({
     // Keyed "<repo>\n<branch>": only branches failing right now.
     failures: z.record(z.string(), CiFailureSchema).default({}),
@@ -34,6 +51,8 @@ const RepairSchema = z.object({
     passes: z.record(z.string(), z.record(z.string(), z.number())).default({}),
     // Keyed by workspace repo: the runs re-run because the CI fleet, not the code, failed them, newest first.
     fleetReruns: z.record(z.string(), z.array(z.number())).default({}),
+    // Keyed "<repo>\n<run id>".
+    runnerWaits: z.record(z.string(), RunnerWaitSchema).default({}),
     // Keyed by fix conversation id: the step outside the repository its latest turn ended on (owner-steps.ts).
     ownerSteps: z.record(z.string(), OwnerStepKeptSchema).default({}),
     // (2026-12-22) Keyed by fix conversation id: the commit its latest turn said it pushed itself (owner-steps.ts).
@@ -80,6 +99,9 @@ export interface RepairStore {
     readonly fleetRerun: (repo: string, runId: number) => Promise<boolean>;
     // Whether the run was re-run for the fleet already, without recording anything.
     readonly fleetRerunDone: (repo: string, runId: number) => Promise<boolean>;
+    // The runs the CI runners failed again, and changing one: undefined forgets it.
+    readonly runnerWaits: () => Promise<readonly RunnerWait[]>;
+    readonly runnerWait: (repo: string, runId: number, change: (current: RunnerWait | undefined) => RunnerWait | undefined) => Promise<void>;
     // The step outside the repository each CI fix agent's latest turn ended on, keyed by its conversation id.
     readonly ownerSteps: () => Promise<Readonly<Record<string, OwnerStepKept>>>;
     // Keeps one agent's step, or forgets it with undefined, answering whether anything changed. A step said again by a
@@ -164,6 +186,11 @@ export const repairStore = (api: Pick<ExtensionServerApi, "document">): RepairSt
                 return { ...state, fleetReruns: { ...state.fleetReruns, [repo]: [runId, ...known].slice(0, FLEET_RERUNS_KEPT) } };
             });
             return first;
+        },
+        runnerWaits: async () => Object.values((await file.read()).runnerWaits),
+        runnerWait: async (repo, runId, change) => {
+            const key = `${repo}\n${runId}`;
+            await file.update((state) => ({ ...state, runnerWaits: keepNewest(state.runnerWaits, key, change(state.runnerWaits[key]), RUNNER_WAITS_KEPT) }));
         },
         ownerSteps: async () => (await file.read()).ownerSteps,
         ownerStep: async (conversationId, kept) => {

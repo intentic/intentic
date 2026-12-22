@@ -13,8 +13,9 @@ You decide when the work is done: nothing sends you back, and no check holds a l
   Not assigned the failure is only reported): it gets every failure, with no turn limit, and with the extension's
   **Push main's fixes** on (the default) pushes its fixes to main itself. The Inbox lists the failure
   and its CI row opens the run in Pipelines with that agent. A job the CI runners failed rather than the code (a runner
-  that lost its connection, no runner taking the job, a full disk) starts no agent: its failed jobs are re-run once
-  and the owner is told which runner did what. A job past its time limit with no step failing is re-run once too.
+  that lost its connection, no runner taking the job, a full disk) starts no agent: its failed jobs are re-run at once,
+  then up to four times more over about eight hours, and the owner is told which runner did what. A job past its time
+  limit with no step failing is re-run once too. Runs no runner has taken for three hours are an Inbox row of their own.
 - A failed run on any other branch gets one fix agent by itself while the **Pipeline fixes** job is on a rung, never a
   fork's pull request. With the extension's **Push branch fixes** on (the default) it pushes its fix to that branch
   itself, and, with **Push main's fixes** on too, a fix whose cause is in another workspace repository to that

@@ -27,7 +27,7 @@ import { type AutoUpgrade, startAutoUpgrade } from "../environments/auto-upgrade
 import { heldDistros, SUPERVISOR_ENV, supervisedByWindows, updateMachineConfig, withoutChild } from "../environments/machine.js";
 import { UPGRADE_ENV } from "../environments/machine-upgrade.js";
 import { sweepBin } from "../release.js";
-import { assertSupervisor, machineLauncher, readResident, retireResident, startResident } from "./supervision.js";
+import { assertSupervisor, BEFORE_SIGN_IN, machineLauncher, readResident, retireResident, startResident } from "./supervision.js";
 import { mirrorHeartbeatPath, readState,pairingSlugs } from "../sync/config.js";
 import { runMirrorWatch } from "../sync/mirror.js";
 import { startUpkeep } from "../upkeep/reconcile.js";
@@ -144,21 +144,20 @@ export const stillKeeping = async (
    before-sign-in on`, local-agent's beforeSignIn) starts this agent with `--before-sign-in` when the PC starts, with no
    session and no desktop, so a PC that Windows Update restarted at night answers before anyone comes to it. It serves
    what needs no desktop: its sandbox links and, on the Windows side, the WSL distros. It leaves alone everything that
-   needs a signed-in person: the agent's own updates and file sync, and, where the sandboxes run on Docker Desktop (a
-   program with a window, which starts only in a session), the keeper and the sandbox rounds.
+   needs a signed-in person: file sync, and, where the sandboxes run on Docker Desktop (a program with a window, which
+   starts only in a session), the keeper and the rounds that depend on it.
    (2026-11-27) Where they run on intentic's engine, a WSL distro, it runs the keeper and the sandbox rounds too
    (`keepsSandboxes`): the keeper's first sweep has ic start the engine and the sandboxes on it, so a PC Windows Update
    restarted at 03:00 runs its booked work at 05:00 with nobody signed in. Checked on rog that a task of this kind (S4U,
    session 0, nobody's desktop) reaches WSL and the engine: `wsl.exe -d intentic-engine` and `ic engine status` answered
-   from one; the engine's start from such a task waits for the first night it runs. The logon task's agent is the PC's
-   real one: when it starts, at the sign-in,
-   it asks this one to leave (a request file this one reads every tick), waits for it to go, and takes the environment
-   over, which brings the screen tools back. The boot task's watchdog keeps firing while someone is signed in; each of
-   those starts finds an agent running and leaves without a word, so it costs one short-lived process every five
-   minutes and nothing in the log. */
-
-// What the boot task's agent stamps as its supervisor, which is how the logon task's agent knows it may take over.
-export const BEFORE_SIGN_IN = "before-sign-in";
+   from one; the engine's start from such a task waits for the first night it runs.
+   (2026-12-22) On Docker Desktop too it keeps the host's disk and its own version: omen had nobody signed in from
+   2026-12-09, and until its drive filled neither the tidy nor the release that keeps the reserve had come. An engine
+   that does not answer costs these rounds one failed read; none of them starts it.
+   The logon task's agent is the PC's real one: when it starts, at the sign-in, it asks this one to leave (a request file
+   this one reads every tick), waits for it to go, and takes the environment over, which brings the screen tools back. The
+   boot task's watchdog keeps firing while someone is signed in; each of those starts finds an agent running and leaves
+   without a word, so it costs one short-lived process every five minutes and nothing in the log. */
 
 // How the boot task's agent's exit reads to the agent after it (`Before it:` in describe).
 const HANDED_OVER = "handed over at a sign-in to the agent of the signed-in session";
@@ -312,10 +311,12 @@ interface Runtime {
 // pull images or read the engine's disks at the same time.
 const SUPERVISED_ROUND_DELAY_MS = 30 * 60_000;
 
+interface Round {
+    readonly stop: () => void;
+}
+
 // The rounds of an agent somebody is signed in for, or that runs where there is no sign-in to wait for (a distro, Linux).
-const sessionRounds = (supervised: boolean, connections: ReadonlyMap<string, Connection>, lease: PidRecord, log: Log): { stop: () => void }[] => {
-    // The rounds' repeated reads go to one resident ic rather than a process each (device/tools/ic-serve.ts).
-    enableIcServe(log);
+const sessionRounds = (later: number, connections: ReadonlyMap<string, Connection>, lease: PidRecord, log: Log): Round[] => {
     const watch = startProbationWatch(log, { sweeps: true });
     const keeper = startKeeper(log, {
         links: () => [...connections].map(([url, held]) => ({ url, reading: linkReading(held.peer, held.link) })),
@@ -323,24 +324,28 @@ const sessionRounds = (supervised: boolean, connections: ReadonlyMap<string, Con
         watching: watch.running,
         poke: (slug) => redialSandbox(connections, slug),
     });
-    const later = supervised ? SUPERVISED_ROUND_DELAY_MS : 0;
     // The device's own upkeep runs everywhere too: each environment holds its own leftovers and stores (upkeep/).
     const upkeep = startUpkeep(log, lease.supervisor);
     // The egress follower fences a sandbox as docker starts it, while this environment's ic advertises `egress`
     // (device/egress/follower.ts); the probation watch's minute round is its backstop, where ic reasserts the rules.
-    // The engine's disk and the drive under it are the PC's, one for both sides, so only the Windows side keeps them and
-    // the reserve runners on it read (sandbox-rounds/host-reserve/host-reserve.ts).
-    return [
-        watch,
-        keeper,
-        startAutoPrepare(log, { delayMs: later }),
-        startAutoBackup(log, { delayMs: later }),
-        upkeep,
-        startLogRoll(runLogPath, log),
-        startEgressFollower(log),
-        ...(WINDOWS_SIDE ? [startHostReserve(log)] : []),
-    ];
+    return [watch, keeper, startAutoPrepare(log, { delayMs: later }), upkeep, startEgressFollower(log)];
 };
+
+interface RoundStarters {
+    readonly session: () => readonly Round[];
+    readonly backupAndTidy: () => Round;
+    readonly hostReserve: () => Round;
+}
+
+// What this agent keeps going round. The disk's rounds, the daily backup with its tidy and the reserve, run whoever is
+// signed in and whichever engine it is (BEFORE ANYONE SIGNS IN, above); the rest wait for a session where the engine does.
+// The engine's disk and the drive under it are the PC's, one for both sides, so only the Windows side keeps them and
+// the reserve runners on it read (sandbox-rounds/host-reserve/host-reserve.ts).
+export const roundsFor = ({ keepsSandboxes, windowsSide }: { readonly keepsSandboxes: boolean; readonly windowsSide: boolean }, start: RoundStarters): Round[] => [
+    ...(keepsSandboxes ? start.session() : []),
+    start.backupAndTidy(),
+    ...(windowsSide ? [start.hostReserve()] : []),
+];
 
 // Whether it keeps this side's sandboxes: a boot agent only on intentic's engine (BEFORE ANYONE SIGNS IN, above).
 const keepsSandboxesFor = (beforeSignIn: boolean, ownEngine: () => boolean = () => readActiveEngine() !== undefined): boolean => !beforeSignIn || ownEngine();
@@ -352,13 +357,25 @@ const runtimeOf = (supervised: boolean, trial: Trial, kept: KeptCheck, lease: Pi
     const children = WINDOWS_SIDE
         ? superviseChildren(log, async (distro) => void (await updateMachineConfig((config) => withoutChild(config, distro))))
         : undefined;
-    // With nobody signed in and the sandboxes on Docker Desktop, the links and the distros are all this agent serves:
-    // every sandbox round either starts a program with a window (the keeper starts Docker Desktop) or needs the engine
-    // that program runs, and the agent of the signed-in session runs them all from the sign-in on. On intentic's engine
-    // the sandbox rounds run from the boot on. The agent's own updates wait for a sign-in either way.
+    // The rounds' repeated reads go to one resident ic rather than a process each (device/tools/ic-serve.ts).
+    enableIcServe(log);
+    const later = supervised ? SUPERVISED_ROUND_DELAY_MS : 0;
+    // With nobody signed in and the sandboxes on Docker Desktop, the rounds that keep sandboxes running stay out: the
+    // keeper would start a program with a window, and the agent of the signed-in session runs them all from the sign-in on.
     // The memory reading runs before sign-in too: an agent's memory is its own whoever is signed in (memory-log.ts).
-    const rounds = [...(keepsSandboxes ? sessionRounds(supervised, connections, lease, log) : [startLogRoll(runLogPath, log)]), startMemoryLog(memoryLogPath, log)];
-    const autoUpgrade = supervised || beforeSignIn ? undefined : startAutoUpgrade(log);
+    const rounds = [
+        ...roundsFor(
+            { keepsSandboxes, windowsSide: WINDOWS_SIDE },
+            {
+                session: () => sessionRounds(later, connections, lease, log),
+                backupAndTidy: () => startAutoBackup(log, { delayMs: later }),
+                hostReserve: () => startHostReserve(log),
+            },
+        ),
+        startLogRoll(runLogPath, log),
+        startMemoryLog(memoryLogPath, log),
+    ];
+    const autoUpgrade = supervised ? undefined : startAutoUpgrade(log);
     const unproven = trial.prove(log);
     // Before sign-in too: a PC short of memory is short whoever is signed in, and the drop needs no desktop.
     const cacheDrop = WINDOWS_SIDE ? giveWslMemoryBack(log) : undefined;
@@ -570,7 +587,7 @@ export const runForeground = async (log: Log, { beforeSignIn = false }: { readon
     }
     await beginRecord(watchdog, log);
     const runtime = runtimeOf(supervised, trial, started.kept, started.lease, log);
-    const keeps = runtime.keepsSandboxes ? " it keeps the sandboxes on intentic's engine, and" : "";
+    const keeps = runtime.keepsSandboxes ? " it keeps the sandboxes on intentic's engine, and" : " it keeps this PC's disk and its own updates,";
     log(`serving ${serving(started.served)}${beforeSignIn ? `, started by this PC before anyone signed in:${keeps} the screen tools wait for a sign-in` : ""}`);
     // allow(product-polling): the pass is the lease and the liveness stamps (pidfile, link stamps) that `status`, the
     // tray and a sign-in's handover read as this agent's heartbeat, LINK_STAMP_MS apart; config changes ride it

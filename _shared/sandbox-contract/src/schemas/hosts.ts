@@ -1,5 +1,6 @@
 // hosts: the user's own connected devices (the `host` capability's live half)
 import { z } from "zod";
+import { CiDiskSchema, CiDiskTroubleSchema } from "./ci-disk.js";
 import { HostPowerSchema } from "./host-power.js";
 import { HostReachSchema } from "./host-reach.js";
 import { WslMemorySchema } from "./wsl-memory.js";
@@ -245,6 +246,8 @@ export const DevicePingSchema = z.object({
     ok: z.literal(true),
     memory: HostMemorySchema.optional(),
     crashes: z.array(HostCrashEventSchema).max(HOST_CRASHES_MAX).optional(),
+    // From a computer that hosts CI runners alone: the disk they fill, and what keeps it (./ci-disk.ts).
+    ciDisk: CiDiskSchema.optional(),
 });
 
 const GIB = 1024 ** 3;
@@ -563,6 +566,8 @@ export const HostSummarySchema = z.object({
     manages: z.boolean().optional(),
     // The owner was told this computer is gone (HostAwaySchema): the attention row the editor draws until it is back.
     away: HostAwaySchema.optional(),
+    // The owner was told its CI disk is not being kept (./ci-disk.ts): the attention row the editor draws until it is.
+    ciDisk: CiDiskTroubleSchema.optional(),
 });
 export type HostSummary = z.infer<typeof HostSummarySchema>;
 export const HostsListSchema = z.object({ hosts: z.array(HostSummarySchema) });

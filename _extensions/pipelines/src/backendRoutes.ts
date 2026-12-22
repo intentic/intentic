@@ -1,10 +1,12 @@
+import type { CiRunsResponse } from "@intentic/sandbox-contract/schemas/ci";
+
 // The routes this extension's backend answers (src/server/board.ts), named once for both halves. Each answer is a shape of
 // the wire contract's `schemas/ci`, which only grows, so a newer browser half reads an older backend's answer and the
 // other way round. Until 2026-11-26 the daemon answered each of these itself (`GET /ci/runs` with main's failures,
 // `POST /ci/runs/jobs` with the graph drawn, `POST /ci/failures/forget`, `POST /ci/fix`), which a daemon older
 // than this backend still does (backendRead.ts).
 
-// GET runs: what the forges report, with main's failures and the steps fix agents ended on (`CiRunsResponse`).
+// GET runs: what the forges report, with main's failures and the steps fix agents ended on (`BoardRuns`).
 export const RUNS_ROUTE = `runs`;
 // POST jobs { repo, runId }: one run's jobs with their graph drawn from its workflow file (`CiJobsResponse`).
 export const JOBS_ROUTE = `jobs`;
@@ -22,6 +24,17 @@ export const VERDICT_ROUTE = `verdict`;
 export interface CiVerdictResponse {
     readonly notCode: readonly string[];
 }
+
+/** (2026-12-22) A main-line run the CI runners failed rather than the code, and when its failed jobs are re-run by
+ *  themselves; without `retryAt` nothing re-runs it any more. In the runs answer beside the contract's own fields. */
+export interface RunnerFailure {
+    readonly repo: string;
+    readonly runId: number;
+    // What the runners did, as the forge says it.
+    readonly says: string;
+    readonly retryAt?: number | undefined;
+}
+export type BoardRuns = CiRunsResponse & { readonly runnerFailures?: readonly RunnerFailure[] | undefined };
 
 // What a daemon from before the backend answers the same at, for the way back (backendCall.ts): the two it took off its
 // contract. The runs and a run's jobs are still the contract's, reached through its typed client.

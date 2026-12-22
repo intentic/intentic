@@ -33,6 +33,9 @@ import { createListener } from "@intentic/speech/listen";
 import { type CameraParts, cameraParts } from "./camera/camera-parts.js";
 import { type ComputerAway, createComputerAway } from "./away/computer-away.js";
 import { fileAwayStore } from "./away/away-store.js";
+import { fileCiDiskStore } from "./ci-disk/ci-disk-store.js";
+import { type CiDiskWatch, ciDiskBeats, createCiDiskWatch } from "./ci-disk/ci-disk-watch.js";
+import { tellCiDisk } from "./ci-disk/tell-ci-disk.js";
 import { fileGpuPause, type GpuPause } from "./gpu/gpu-pause.js";
 import { tellComputerAway } from "./away/tell-away.js";
 
@@ -44,6 +47,8 @@ export interface HostsSlice extends CameraParts {
     readonly hostHub: HostHub;
     // Which of those computers went away and stayed away, told to the owner once and cleared on return (away/).
     readonly computersAway: ComputerAway;
+    // Which of them host CI runners on a disk nothing keeps, told to the owner while there is still room (ci-disk/).
+    readonly ciDisks: CiDiskWatch;
     // Why GPU work here is paused after a GPU reset on the computer running this sandbox (gpu/gpu-pause.ts).
     readonly gpuPause: GpuPause;
     // Which of those computers a turn may act on, and which one runs this sandbox: composed here rather than reached
@@ -74,6 +79,19 @@ export interface HostsSlice extends CameraParts {
     readonly listening: ListeningSessions;
 }
 
+type CiDiskCore = Pick<CompositionCore, "logger" | "whole"> & { readonly config: Pick<CompositionCore["config"], "historyRoot"> };
+
+const ciDiskWatch = ({ config: { historyRoot }, logger, whole }: CiDiskCore): CiDiskWatch =>
+    createCiDiskWatch({
+        store: fileCiDiskStore(historyRoot),
+        tell: (notice) => tellCiDisk(whole().pushSender, notice, Date.now()),
+        beats: () => ciDiskBeats(whole().hostHub),
+        enrolled: (id) => whole().hosts.enrolled(id),
+        changed: () => publishRuntimeChange(HOST_PEER.hub.domain),
+        logger,
+        now: Date.now,
+    });
+
 export const hostsSlice = defineSlice<HostsSlice>({
     build: ({ config: { historyRoot, workspaceRoot }, logger, peerTools, whole }: Pick<CompositionCore, "config" | "logger" | "peerTools" | "whole">) => {
         const cards = (): Promise<readonly Capability[]> => whole().capabilities.list();
@@ -95,6 +113,7 @@ export const hostsSlice = defineSlice<HostsSlice>({
                 logger,
                 now: Date.now,
             }),
+            ciDisks: ciDiskWatch({ config: { historyRoot }, logger, whole }),
             syncPairings: syncPairings(burnsAt(syncPairConsumedDocument, historyRoot)),
             redeemCodes: redeemCodes(),
             deviceTunnels: createDeviceTunnels({ hub: () => whole().hostHub, logger }),

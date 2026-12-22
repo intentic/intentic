@@ -26,6 +26,7 @@ import { mainKnown } from "./main-known.js";
 import type { FailedJob } from "./main-streak.js";
 import type { Repair } from "./repair.js";
 import { repairStore } from "./repair-store.js";
+import { resumeRunnerWaits, runnerFailures } from "./runner-waits.js";
 
 /* Main's CI has one fix agent: started with every job its first failed run failed, told each later run's failures as one
    message, and owning main's failure until main passes (2026-12-04): set going again when its turn breaks off, replaced
@@ -782,6 +783,58 @@ test("a run only the fleet failed is re-run once, across a restart too", async (
 
     expect(reruns).toEqual(["web/41"]);
     expect(told).toEqual(["ci.fleet_rerun", "ci.fleet_failed"]);
+});
+
+// 2026-12-22: no macOS runner was free at the forge, the one re-run at once died of it too, and main's Mobile workflow
+// stood in the Inbox at "failed, nobody is on it" until somebody pushed.
+test("a run the runners fail again is re-run after a wait, longer each time, and is the owner's once those are spent", async () => {
+    const { repair, forge, reruns, told, started } = await harness();
+    forge.steps[41] = [{ job: "ios", id: 8, annotations: ["The job was not acquired by Runner of type hosted even after multiple attempts"] }];
+    const failsAgain = () => runFinished(repair, run(41, "failed"));
+    await failsAgain();
+    expect(await runnerFailures(repair)).toEqual([]);
+
+    const before = Date.now();
+    await failsAgain();
+    const [booked] = await runnerFailures(repair);
+    expect(booked).toMatchObject({ repo: "web", runId: 41, says: "no runner took it" });
+    expect(booked?.retryAt).toBeGreaterThanOrEqual(before + 30 * 60_000);
+    // Heard again, as the replay after a restart does: nothing is booked or said twice.
+    resetMainFixer();
+    await failsAgain();
+    expect((await runnerFailures(repair))[0]).toEqual(booked);
+    expect(told).toEqual(["ci.fleet_rerun", "ci.fleet_failed"]);
+
+    // Due: armed again from the record, as a start does.
+    for (const _wait of ["1st", "2nd", "3rd", "4th"]) {
+        await repair.store.runnerWait("web", 41, (wait) => wait && { ...wait, retryAt: 0 });
+        const count = reruns.length;
+        await resumeRunnerWaits(repair);
+        await until(() => reruns.length > count);
+        await failsAgain();
+    }
+    expect(reruns).toEqual(Array.from({ length: 5 }, () => "web/41"));
+    expect(await runnerFailures(repair)).toEqual([{ repo: "web", runId: 41, says: "no runner took it", retryAt: undefined }]);
+    expect(started).toEqual([]);
+
+    await runFinished(repair, run(41, "success"));
+    expect(await runnerFailures(repair)).toEqual([]);
+});
+
+test("a run the runners failed is let go of once a newer run of its workflow finished, or a person re-ran it", async () => {
+    const { repair, forge, reruns } = await harness();
+    const annotations = ["The job was not acquired by Runner of type hosted even after multiple attempts"];
+    forge.steps[41] = [{ job: "ios", id: 8, annotations }];
+    await runFinished(repair, run(41, "failed"));
+    await runFinished(repair, run(41, "failed"));
+    await runFinished(repair, run(42, "success", { workflow: "Scorecard" }));
+    expect((await runnerFailures(repair))[0]?.retryAt).toBeDefined();
+
+    await runFinished(repair, run(41, "running"));
+    expect((await runnerFailures(repair))[0]?.retryAt).toBeUndefined();
+    await runFinished(repair, run(43, "success"));
+    expect(await runnerFailures(repair)).toEqual([]);
+    expect(reruns).toEqual(["web/41"]);
 });
 
 // A runner's name alone says nothing of which computer it is on, and a PC's hostname is its WSL distros' too: the

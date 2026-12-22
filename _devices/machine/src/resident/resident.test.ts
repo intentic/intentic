@@ -1,6 +1,6 @@
 import type { HostLink } from "../device/config.js";
 import { type DeviceLink, linkReading, type MarkedLink } from "../device/connection.js";
-import { type KeptCheck, reconcileLinks, redialSandbox, stillKeeping } from "./resident.js";
+import { type KeptCheck, reconcileLinks, redialSandbox, roundsFor, stillKeeping } from "./resident.js";
 import { grantWith } from "../device/device-testing.js";
 
 const link = (url: string, token = `token-for-${url}`): HostLink => ({
@@ -151,5 +151,27 @@ describe("stillKeeping", () => {
         hosted = ["work"];
         expect(await stillKeeping(check, (line) => lines.push(line), { ask, now: () => NOW + 5 * 60_000 + 1 })).toBe(false);
         expect(lines).toEqual([]);
+    });
+});
+
+// omen, 2026-12-09 to 12-22: nobody signed in, the sandboxes on Docker Desktop, and no round kept the drive.
+describe("roundsFor", () => {
+    const started = (agent: { readonly keepsSandboxes: boolean; readonly windowsSide: boolean }): string[] => {
+        const names: string[] = [];
+        const round = (name: string) => {
+            names.push(name);
+            return { stop: () => undefined };
+        };
+        roundsFor(agent, { session: () => [round("session")], backupAndTidy: () => round("tidy"), hostReserve: () => round("reserve") });
+        return names;
+    };
+
+    it("keeps a Windows PC's disk with nobody signed in and the sandboxes on Docker Desktop", () => {
+        expect(started({ keepsSandboxes: false, windowsSide: true })).toEqual(["tidy", "reserve"]);
+    });
+
+    it("adds the rounds that keep sandboxes once someone is signed in, and leaves the drive to the Windows side", () => {
+        expect(started({ keepsSandboxes: true, windowsSide: true })).toEqual(["session", "tidy", "reserve"]);
+        expect(started({ keepsSandboxes: true, windowsSide: false })).toEqual(["session", "tidy"]);
     });
 });

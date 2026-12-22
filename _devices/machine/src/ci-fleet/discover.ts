@@ -200,7 +200,7 @@ const runnerOf = async (sys: FleetSys, fields: ReadonlyMap<string, string>, read
 };
 
 // Every live worker, by the runner folder it runs under; pgrep says 1 for "nothing matched", which is an idle fleet.
-// The janitor and the host prune ask it again before each step, as fleet-janitor.sh's runner_busy did.
+// The janitor and the Docker upkeep ask it again before each step, as fleet-janitor.sh's runner_busy did.
 export const readWorkers = async (sys: FleetSys): Promise<Map<string, number>> => {
     const pgrep = await sys.run("pgrep", PGREP_ARGS, { timeoutMs: READ_MS });
     return pgrep.status === 1 ? new Map() : parseWorkers(answered("pgrep Runner.Worker", pgrep));

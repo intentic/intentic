@@ -177,7 +177,7 @@ export const sameFilesystem = async (a: string, b: string): Promise<boolean> => 
 export const resolved = async (path: string): Promise<string | undefined> => await realpath(path).catch((_error: Error): undefined => undefined);
 
 /** How full a filesystem is, as `df` reads it: the percent used rounded up, and bytes used and free. */
-export const diskUse = async (path: string): Promise<{ percent: number; used: number; free: number }> => {
+const diskUse = async (path: string): Promise<{ percent: number; used: number; free: number }> => {
     const fs = await statfs(path);
     const used = (fs.blocks - fs.bfree) * fs.bsize;
     const free = fs.bavail * fs.bsize;

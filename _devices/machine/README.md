@@ -30,9 +30,12 @@ flowchart LR
   runs the keeper and the sandbox rounds, so the keeper's first sweep has ic start the engine and the sandboxes on it
   with nobody signed in; a task of this kind reached WSL and the engine on rog (session 0), and the engine's start from
   one is unproven until the first night it runs. On Docker Desktop, a program with a window, it leaves the keeper and
-  the sandbox rounds to the signed-in session's agent, as it leaves file sync and its own updates on any engine. The
-  sandbox's host-power card turns the task on through the `before-sign-in` op. The signed-in session's agent takes over
-  at the next sign-in:
+  the rounds that need it to the signed-in session's agent. File sync waits for a sign-in on any engine. (2026-12-22)
+  What it no longer leaves is the disk and its own version: the daily backup with its tidy, the host's reserve and the
+  agent's updates run with nobody signed in, on Docker Desktop too, and after an update it comes back through its boot
+  task (`resident/supervision.ts`). omen had nobody signed in from 2026-12-09, and in thirteen days it neither tidied nor
+  took the release that keeps the reserve. The sandbox's host-power card turns the task on through the `before-sign-in`
+  op. The signed-in session's agent takes over at the next sign-in:
   it writes a request the boot agent reads every tick and leaves on, and stops it only if it does not
   ([`resident/handover.ts`](src/resident/handover.ts)). While someone is signed in, the boot task's repetitions find
   an agent running and exit without a word. `uninstall` removes the task too, asking Windows again. Measured on a
@@ -127,28 +130,42 @@ flowchart LR
   ci-fleet install --user <account> [--prune] [--slots-usable N]`, which downloads this agent's release binary and checks
   it against the release's signed `SHA256SUMS` (a build from source names one with `--binary`), writes
   `/etc/intentic-ci/fleet.json`, and disables the units it replaces (`intentic-ci-janitor.timer`,
-  `intentic-ci-prune.timer`, `intentic-ci-test-slots.service`). It follows the agent's version, said on every read,
-  through a signed release only, never by copying the person's binary (`ci-fleet/update.ts`). Its rounds: the drains
-  (every 3 s), the keeper (a runner unit that is down and not held down on purpose is started, with a doubling wait),
-  the janitor and the host prune (`fleet-janitor.sh` and `linux-host-prune.sh`, ported rule for rule), and the slot
-  holder, which holds slots of CI's test-memory pool for the Intentic sandboxes on the same engine so CI's tests size
-  themselves from what the sandboxes leave, never the gate band. (2026-12-05) The keeper also holds the fleet off a
-  nearly full drive ([`ci-fleet/keeper/disk-hold.ts`](src/ci-fleet/keeper/disk-hold.ts)). omen's C: reached 0 bytes
-  free while the janitor read 752 GB free on `/`, because a WSL distro's own disk is a virtual one kept on C:; so inside
-  WSL (its `WSLInterop` entry in binfmt_misc, which a systemd service sees too) the keeper reads C: through `/mnt/c`,
-  and `/` on a native host. Under the floor, 5% of the drive and never under 25 GiB, it stops every idle runner so none
-  takes a new job, stops a busy one on the round after its job ends, and starts none. It lifts at twice the floor free,
-  so a few GB freed do not start the fleet into the same wall. (2026-12-08) It is the last resort: the floor is half the
-  host's default reserve and the lift is the reserve itself ([The host's reserve and the engine's
+  `intentic-ci-prune.timer`, `intentic-ci-test-slots.service`). It asks for the newest release every hour and takes it by
+  itself, through a signed release only, never by copying the person's binary; an agent that names a newer one on a read
+  only brings that forward (`ci-fleet/update.ts`). Its rounds: the drains (every 3 s), the keeper (a runner unit that is
+  down and not held down on purpose is started, with a doubling wait), the janitor (`fleet-janitor.sh`, ported rule for
+  rule), the Docker upkeep (below), and the slot holder, which holds slots of CI's test-memory pool for the Intentic
+  sandboxes on the same engine so CI's tests size themselves from what the sandboxes leave, never the gate band.
+  (2026-12-05) The keeper also holds the fleet off a nearly full drive
+  ([`ci-fleet/keeper/disk-hold.ts`](src/ci-fleet/keeper/disk-hold.ts)). omen's C: reached 0 bytes free while the janitor
+  read 752 GB free on `/`, because a WSL distro's own disk is a virtual one kept on C:; so inside WSL (its `WSLInterop`
+  entry in binfmt_misc, which a systemd service sees too) the keeper reads C: through `/mnt/c`, and `/` on a native
+  host. Under the floor, 5% of the drive and never under 25 GiB, it stops every idle runner so none takes a new job,
+  stops a busy one on the round after its job ends, and starts none. It lifts at twice the floor free, so a few GB freed
+  do not start the fleet into the same wall. (2026-12-08) It is the last resort: the floor is half the host's default
+  reserve and the lift is the reserve itself ([The host's reserve and the engine's
   disk](#the-hosts-reserve-and-the-engines-disk)), so runner sandboxes are rejected long before it fires, and it holds
   CI down only when the owner or CI themselves ate the reserve. An owner who sets `diskReserveGb` under twice the floor
-  lowers `keeper.disk` with it. Each change is one line in the log and the keeper's pass
-  (`keeper: C: has 31.0 GB free of 952.7 GB, under the 47.6 GB floor: actions-runner-2, actions-runner-4 stopped so they
-  take no new job; busy: actions-runner-1, stopped when its job ends; …`, then `keeper: C: back to 120.0 GB free …:
-  runners started again`). While the hold stands the keeper writes `/run/intentic-ci/disk-held`: it carries the hold
-  over a restart of the service (a self-update), and `setup-wsl-fleet.ps1`'s reconciler, which starts runner units
-  while the service is down, leaves them stopped while it stands. A drive that cannot be read holds nothing new and
-  lifts nothing. `keeper.disk` in `fleet.json` names another drive, moves the floor or switches it off.
+  lowers `keeper.disk` with it. Each change is one line in the log and the keeper's pass (`keeper: C: has 31.0 GB free
+  of 952.7 GB, under the 47.6 GB floor: actions-runner-2, actions-runner-4 stopped so they take no new job; busy:
+  actions-runner-1, stopped when its job ends; …`, then `keeper: C: back to 120.0 GB free …: runners started again`).
+  While the hold stands the keeper writes `/run/intentic-ci/disk-held`: it carries the hold over a restart of the
+  service (a self-update), and `setup-wsl-fleet.ps1`'s reconciler, which starts runner units while the service is down,
+  leaves them stopped while it stands. A drive that cannot be read holds nothing new and lifts nothing. `keeper.disk` in
+  `fleet.json` names another drive, moves the floor or switches it off.
+  (2026-12-22) **The Docker upkeep** ([`ci-fleet/prune/`](src/ci-fleet/prune/prune.ts)) is the one keeper of the drive
+  CI's work lands on, every 15 minutes, beside running jobs and with nobody signed in. It removes what CI left in Docker
+  by name ([`ci-leftovers.ts`](src/ci-fleet/prune/ci-leftovers.ts) says what counts as CI's and what is never touched),
+  takes everything a job can fetch or build again once less than 15% of the drive is free, trims both of a WSL PC's disks
+  so the space is back on C:, and writes a report. It uses `docker image rm` and never `docker image prune`, which on the
+  containerd store breaks every pull and load in flight. Until then the service left Docker alone unless it was installed
+  with `--prune`; that flag now means the computer's whole Docker is CI's. The report
+  ([`disk-report.ts`](src/ci-fleet/prune/disk-report.ts), contract `schemas/ci-disk.ts`) goes to the service's state
+  folder and, from a distro, to `C:\ProgramData\intentic-ci`. This agent, which is not the service, answers each
+  heartbeat with it and with its own reading of the drive
+  ([`device/ci-disk/ci-disk.ts`](src/device/ci-disk/ci-disk.ts)), so the sandbox tells the owner when no upkeep runs,
+  when it stopped, and when it cannot get the space back. What it does on omen, and who owns what:
+  [docs/ops/ci-runner.md](../../docs/ops/ci-runner.md#who-keeps-the-disk).
   (2026-12-08) The memory guard ([`ci-fleet/memory/memory-guard.ts`](src/ci-fleet/memory/memory-guard.ts)) is a small
   container the service keeps running. It caps every container on the engine together at its memory less a headroom
   (15%, never under 3 GiB) and 1 GiB of swap, and once the containers' full memory pressure has stayed at 60% or more for
@@ -1494,11 +1511,12 @@ file. The script deletes it on opening, and the agent removes it when the run en
 ### The host's reserve and the engine's disk
 
 (2026-12-08) A Windows PC that lends itself as a runner keeps a share of its drive free for its owner and its CI, and
-its runner sandboxes may use only what is free above it. One keeper on the Windows side owns disk pressure on the PC
-([`device/sandbox-rounds/host-reserve/host-reserve.ts`](src/device/sandbox-rounds/host-reserve/host-reserve.ts), its decisions pure in
-[`host-reserve-plan.ts`](src/device/sandbox-rounds/host-reserve/host-reserve-plan.ts)). ic does the measuring and the clearing
-([`ic engine disk`](../../_hosts/ic/README.md)); this keeps the clock, decides and tells. The file it writes and what a
-runner does with it are the contract's ([`schemas/host-reserve.ts`](../../_shared/sandbox-contract/src/schemas/host-reserve.ts)).
+its runner sandboxes may use only what is free above it. One keeper on the Windows side owns what they take of the PC's
+disk ([`device/sandbox-rounds/host-reserve/host-reserve.ts`](src/device/sandbox-rounds/host-reserve/host-reserve.ts),
+its decisions pure in [`host-reserve-plan.ts`](src/device/sandbox-rounds/host-reserve/host-reserve-plan.ts)). ic does
+the measuring and the clearing ([`ic engine disk`](../../_hosts/ic/README.md)); this keeps the clock, decides and tells.
+The file it writes and what a runner does with it are the contract's
+([`schemas/host-reserve.ts`](../../_shared/sandbox-contract/src/schemas/host-reserve.ts)).
 Before it, omen (952.7 GB C:) held Docker Desktop's `docker_data.vhdx` at 459 GB, two runner sandboxes 294 GB of it,
 with 57.7 GB of C: left, and five watchers each reacting to C:'s free space without giving runners a budget: the CI
 fleet keeper stopped CI, the tenant the owner wants guaranteed, while the runners kept growing.
@@ -1521,13 +1539,15 @@ fleet keeper stopped CI, the tenant the owner wants guaranteed, while the runner
 - **Under the reserve** anyway (an estimate was wrong, or the owner or CI wrote more): ic clears what is nobody's data
   as at least `critical` (`--relieve --relieve-level critical`: all unused build cache and dangling images, never a
   volume) and trims the engine's disk so a sparse VHDX hands the freed blocks back (`--trim`), every ten minutes while it
-  stays under. Still under after that, the heaviest runner by ic's measurement (its volumes, images and container,
-  grouped by slug) is rejected: it takes no new work, gives back everything it can (offload trees, handed-back
-  checkouts, its compiler cache, its inner Docker's unused data; never work in flight) and tells its parent, which stops
-  placing work there. The next is rejected only after a settle window of twenty minutes. Only `runner-` slugs are ever
-  rejected, never the owner's own sandboxes. With none left, the line says so once a stretch, naming the biggest
-  consumers on the engine's disk: what fills the drive is then the owner's or CI's, and the CI fleet keeper's floor,
-  half the reserve, is the last resort ([`ci-fleet/keeper/disk-hold.ts`](src/ci-fleet/keeper/disk-hold.ts)). Nothing
+  stays under. Where the PC's CI fleet service has reported in the last two hours, the clearing is that service's and this
+  only trims (2026-12-22): its line is above this one, and it clears more. Still under after that, the heaviest runner
+  by ic's measurement (its volumes, images and container, grouped by slug) is rejected: it takes no new work, gives back
+  everything it can (offload trees, handed-back checkouts, its compiler cache, its inner Docker's unused data; never
+  work in flight) and tells its parent, which stops placing work there. The next is rejected only after a settle window
+  of twenty minutes. Only `runner-` slugs are ever rejected, never the owner's own sandboxes. With none left, the line
+  says so once a stretch, naming the biggest consumers on the engine's disk: what fills the drive is then the owner's or
+  CI's, and the CI fleet keeper's floor, half the reserve, is the last resort
+  ([`ci-fleet/keeper/disk-hold.ts`](src/ci-fleet/keeper/disk-hold.ts)). Nothing
   measured yet: one is made in the background, and the heaviest is rejected once it lands.
 - **Lifted** only once the drive has kept the reserve plus a margin (a quarter of the reserve, 10 GiB at least) free for
   half an hour, the last rejected first and one per half hour, so a drive that hovers at the line never lets runners in

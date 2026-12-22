@@ -33,8 +33,8 @@ param(
     # How long a job waits, in its job-started hook, for docker to answer inside the distro before it fails.
     # Longer than a watchdog pass plus the integration restart it may make, so the job outlives the repair.
     [int]$DockerWaitSeconds = 600,
-    # Free space on the host volume, in GB, under which a pass reclaims rebuildable docker state. Twice this is
-    # only reported; half of it takes the whole build cache rather than the stale part.
+    # Free space on the host volume, in GB, under which a pass's disk line says so. It frees nothing itself: that is the
+    # CI fleet service's in the distro (_devices/machine/src/ci-fleet/prune).
     [int]$LowDiskGb = 60,
     # The lock a WSL maintenance run holds for its whole length, compaction included: wsl-maintenance.ps1 writes
     # its pid here before it starts and removes the file when it ends. While it is held a pass does nothing, so
@@ -46,6 +46,9 @@ param(
     # A GUI-subsystem stub, so the reconciler never maps a window. Discovered if not passed; see the block
     # below for why `powershell -WindowStyle Hidden` is not the answer on Windows 11.
     [string]$LauncherPath,
+    # Leave the disks' maintenance task (wsl-maintenance.ps1) as it is. Without this it is installed or brought up to
+    # date when this runs as administrator, and said when it does not.
+    [switch]$NoMaintenanceTask,
     # Leave Docker Desktop's own start-at-logon setting alone.
     [switch]$NoDockerAutoStart,
     # Leave %USERPROFILE%\.wslconfig alone. Only do this if something else owns that file: without
@@ -213,22 +216,22 @@ if ($Check) {
 
 # -- the fleet service: the runners kept up and an hourly cap on what jobs leave in the distro ----------------------
 # The machine agent's root service (_devices/machine src/ci-fleet/), installed by the distro user's own intentic agent
-# from its signed release. It replaces the janitor timer this script used to install (and disables it): its janitor
-# says what it removes and why, and runs as root because job containers write their files as root. No host prune here:
-# the distro's Docker is Docker Desktop's, which wsl-maintenance.ps1 prunes from Windows.
+# from its signed release. It owns everything CI leaves on this PC: the runners' folders and /ci-cache (its janitor, as
+# root because job containers write their files as root) and what jobs leave in Docker Desktop's engine, which the distro
+# reaches through its socket (its prune, 2026-12-22). It needs nobody signed in and nothing from Windows.
 $distroUser = ((& wsl.exe -d $Distro -e id -un 2>$null | ForEach-Object { ($_ -replace "`0", '').Trim() }) -join '')
 $agentPath = ((& wsl.exe -d $Distro -e /bin/sh -c 'printf %s "$HOME/.intentic/machine/bin/intentic-machine"' 2>$null | ForEach-Object { ($_ -replace "`0", '').Trim() }) -join '')
 if ($Check) {
     $state = ((& wsl.exe -d $Distro -e systemctl is-active $FleetUnit 2>$null | ForEach-Object { ($_ -replace "`0", '').Trim() }) -join '')
     if ($state -eq 'active') { Step "the CI fleet service is active in $Distro (journalctl -u $FleetUnit there has every pass; ``intentic-machine ci-fleet status`` shows them)." }
-    else { Warn "the CI fleet service is '$state' in $Distro, so runner temp, /ci-cache and buildkit state grow without a cap. Re-run without -Check." }
+    else { Warn "the CI fleet service is '$state' in $Distro, so nothing removes what jobs leave on this disk. Re-run without -Check." }
 } else {
     & wsl.exe -d $Distro -e test -x $agentPath 2>$null | Out-Null
     if ($LASTEXITCODE -ne 0 -or -not $distroUser) {
         Warn "no intentic agent at $agentPath in $Distro -- the CI fleet service is not installed, so nothing caps what jobs leave there. Install the intentic agent in $Distro as $distroUser, then re-run."
     } else {
         & wsl.exe -d $Distro -u root -e $agentPath ci-fleet install --user $distroUser 2>&1 | ForEach-Object { Step (($_ -replace "`0", '').Trim()) }
-        if ($LASTEXITCODE -eq 0) { Step "the CI fleet service runs in $Distro ($FleetUnit): it keeps the runner units up and caps their caches hourly." }
+        if ($LASTEXITCODE -eq 0) { Step "the CI fleet service runs in $Distro ($FleetUnit): it keeps the runner units up and this PC's CI disk clean." }
         else { Warn "could not install the CI fleet service in $Distro -- runner temp, /ci-cache and buildkit state keep growing until it is." }
     }
 }
@@ -301,7 +304,7 @@ function Say(`$m) {
 # vhdx is sparse, so the distro's `df` reports its VIRTUAL size: on 30 August it read 680 GB free while Windows
 # had 2.04 GB. Every check that could have caught this from inside the fleet was reading a number that cannot go
 # down. Two files carry it -- Docker Desktop's docker_data.vhdx and the distro's own ext4.vhdx, 456 GB and 188 GB
-# that day -- and until section 2 below, nothing on this machine bounded either.
+# that day. What bounds them is the CI fleet service in the distro and the machine agent's reserve; this is the log's figure.
 #
 # WRITTEN FIRST, BEFORE ANYTHING THAT CAN BLOCK, so a pass that dies later still leaves the number that explains
 # why, stamped at the moment it was true. The 30 August log simply stops at 06:53:28, and the free-space figure
@@ -534,70 +537,15 @@ if (`$dockerExe -and -not (EngineReady)) {
 }
 if (-not `$dockerExe) { Say 'no docker CLI on this host -- skipping the engine check' }
 
-# -- 2. the bound on the disk, which is the part that had no owner -----------------------------------------------
-# Reclaim what is REBUILDABLE and nothing else. This daemon is shared with the owner's own sandboxes, so nothing
-# here removes a tagged image or a volume: `docker image prune` without `-a` takes dangling layers only, and
-# BuildKit's cache is rebuilt on demand by the next build that wants it.
-#
-# The build cache is the half CI creates and nothing evicted. publish-images.sh stands up a `docker-container`
-# buildx builder named intentic-cache, and its BuildKit state grows with every image build for the life of the
-# machine -- docs/ops/ci-runner.md's "Keeping it bounded" covered turbo, pnpm, cargo, xwin and playwright, and not
-# this. That builder lives in the DISTRO's buildx state rather than this host's, so the prune is issued through
-# wsl.exe as the distro's default user, whose builder it is; root would prune its own empty default builder and
-# report success.
-#
-# ONLY WITH A LIVE ENGINE, and the other branch is the line that would have ended the last incident in five
-# minutes rather than twelve hours.
-if (`$freeGb -ge 0 -and `$freeGb -lt `$LowDiskGb) {
-    if (EngineReady) {
-        `$deep = `$freeGb -lt (`$LowDiskGb / 2)
-        `$cacheArgs = if (`$deep) { '-af' } else { '-f --filter until=72h' }
-        Say "disk: reclaiming rebuildable docker state (`$(if (`$deep) { 'all build cache' } else { 'build cache older than 72h' }))"
-        # THE IMAGE STORE IS ONLY REBUILDABLE WHEN NOTHING IS WRITING TO IT, and this section treated it as
-        # rebuildable unconditionally. `image prune` takes every DANGLING image, and a `docker pull` in flight
-        # is producing exactly that: layers unpacked and not yet tagged, each the parent the next one extracts
-        # onto. Reclaimed mid-pull, the extraction is left with no parent and the pull dies with every byte
-        # already downloaded -- "parent snapshot sha256:ceeb23b4 does not exist: not found", which is how
-        # release 1.285.0 lost its amd64 smoke gate while this reconciler was taking its three-minute pass over
-        # the same daemon. smoke-image.sh now survives one (image-pull.sh); not causing it is this end's half.
-        #
-        # SKIPPED WHILE ANY JOB IS EXECUTING, HOWEVER LOW THE DISK. It used to go ahead anyway on a host DEEP under
-        # the floor, on the theory that freeing space was worth one re-pull. The space was never freed: the free
-        # figure this pass reads is the HOST volume's, and an image prune frees blocks inside Docker Desktop's
-        # docker_data.vhdx, which does not give them back to the host until that disk is compacted. On 25
-        # November omen sat 20-30 GB free (under half the 60 GB floor) all afternoon, and every three-minute pass
-        # pruned images during the release smoke. Each pass logged the same "free after the prune" as before, or
-        # less. Each pull lost a layer within seconds of a prune: six in a row, at 14:32:27, 14:40:56, 14:41:13,
-        # 14:44:13, 14:47:30 and 14:50:15. The image-store retries are only three, so that run's whole release
-        # smoke failed (run 45626851740; 45598897622 and 45594477272 the same, an hour earlier). The prune
-        # waits for an idle fleet instead. When the disk really is full, it is the vhdx compaction
-        # (wsl-maintenance.ps1) that returns the space, and that run already holds every pass off.
-        # The build caches are BuildKit's own and rebuilt on demand by the next build, so they stay in scope
-        # either way.
-        `$busyNow = BusyRunners
-        if (`$busyNow -lt 0) { `$busyNow = 'an unknown number of' }
-        `$skipImages = `$busyNow -ne 0
-        if (`$skipImages) {
-            Say "disk: `$busyNow job(s) are executing -- reclaiming build cache only and leaving the image store alone: pruning dangling images out from under a running pull makes it lose the layer it is unpacking, and inside docker_data.vhdx the prune frees nothing on this host until the disk is compacted"
-        }
-        # A BUDGET, because the pass runs under a 15-minute ExecutionTimeLimit and a prune on a full disk is
-        # slow. Whatever does not fit is not lost -- the next pass three minutes later still sees a host under
-        # the floor and picks up where this one stopped.
-        `$pruneDeadline = (Get-Date).AddMinutes(5)
-        foreach (`$cmd in @("buildx prune --builder intentic-cache `$cacheArgs", "builder prune `$cacheArgs", 'image prune -f')) {
-            if (`$cmd -eq 'image prune -f' -and `$skipImages) { continue }
-            if ((Get-Date) -ge `$pruneDeadline) { Say 'disk: prune budget spent -- the rest waits for the next pass'; break }
-            RunBounded 'wsl.exe' "-d `$Distro -- docker `$cmd" 180 | Out-Null
-        }
-        `$after = HostFreeGb
-        Say "disk: `$after GB free after the prune (was `$freeGb)"
-    } else {
-        # NAMED, because this pairing is the whole of 30 August. A wedged engine on a host this low is wedged
-        # BECAUSE the host is this low: docker's data disk cannot extend, and the daemon stops answering rather
-        # than returning an error anything upstream could read. Restarting it does not hold, so say so instead
-        # of restarting it every three minutes forever.
-        Say "disk: `$freeGb GB free AND the engine is not answering -- free space on this host before trusting any restart; the engine is almost certainly wedged on the disk"
-    }
+# -- 2. a full disk under a wedged engine ------------------------------------------------------------------------
+# This pass frees nothing: until 2026-12-22 it pruned under the floor above, from Windows, where it could neither tell
+# a running pull from an abandoned one nor give the freed blocks back, so on 25 November it broke six pulls in a row and
+# freed nothing. The CI fleet service in the distro does it now (section 4 keeps that running).
+# NAMED ALL THE SAME, because this pairing is the whole of 30 August. A wedged engine on a host this low is wedged
+# BECAUSE the host is this low: docker's data disk cannot extend, and the daemon stops answering rather than returning an
+# error anything upstream could read. Restarting it does not hold, so say so instead of restarting it for ever.
+if (`$freeGb -ge 0 -and `$freeGb -lt `$LowDiskGb -and -not (EngineReady)) {
+    Say "disk: `$freeGb GB free AND the engine is not answering -- free space on this host before trusting any restart; the engine is almost certainly wedged on the disk"
 }
 
 # -- 3. the distribution -----------------------------------------------------------------------------------------
@@ -723,6 +671,17 @@ if (-not `$cliAnswered -or -not `$sockAnswered) {
 `$down = @()
 `$diskHeld = (& wsl.exe -d `$Distro -e cat '$($DiskHoldFlag)' 2>`$null | ForEach-Object { (`$_ -replace "``0", '').Trim() }) -join ' '
 `$fleetState = (& wsl.exe -d `$Distro -e systemctl is-active $FleetUnit 2>`$null | ForEach-Object { (`$_ -replace "``0", '').Trim() }) -join ''
+# The service is what keeps this disk, so an enabled one that is down is started before anything is done in its place:
+# systemd restarts one that exits, but not one that was stopped by hand and forgotten.
+if (`$fleetState -and `$fleetState -ne 'active') {
+    `$fleetEnabled = (& wsl.exe -d `$Distro -e systemctl is-enabled $FleetUnit 2>`$null | ForEach-Object { (`$_ -replace "``0", '').Trim() }) -join ''
+    if (`$fleetEnabled -eq 'enabled') {
+        & wsl.exe -d `$Distro -u root -e systemctl start $FleetUnit 2>&1 | Out-Null
+        `$fleetWas = `$fleetState
+        `$fleetState = (& wsl.exe -d `$Distro -e systemctl is-active $FleetUnit 2>`$null | ForEach-Object { (`$_ -replace "``0", '').Trim() }) -join ''
+        Say "$FleetUnit was `$fleetWas; started it, and it is `$fleetState"
+    }
+}
 if (`$fleetState -ne 'active' -and `$diskHeld) {
     Say "runner units left as they are, $FleetUnit being `$fleetState, because its keeper holds them down for the host drive (`$diskHeld)"
 } elseif (`$fleetState -ne 'active') {
@@ -770,6 +729,48 @@ function HostFreeGb {
     } catch { return -1 }
 }
 
+# -- the disks' maintenance task -----------------------------------------------------------------------------------
+# wsl-maintenance.ps1 trims every distro's disk and compacts one that is not sparse, which stops WSL: so once an hour in
+# its quiet hours, elevated for diskpart. ONE task, as S4U: until 2026-12-22 two were registered by hand as Interactive,
+# so neither ran on omen from the sign-out on 2026-12-09 until somebody looked. Elevated work run from a folder anyone may
+# write to is anyone's, so the folder is the administrators'.
+$MaintenanceTaskName = 'WSL Docker Maintenance'
+$RetiredMaintenanceTask = 'WSL Docker Space Guard'
+$MaintenanceRoot = 'C:\ProgramData\wsl-maintenance'
+$MaintenanceSource = Join-Path $PSScriptRoot 'wsl-maintenance.ps1'
+function MaintenanceTask([switch]$Report) {
+    $task = Get-ScheduledTask -TaskName $MaintenanceTaskName -ErrorAction SilentlyContinue
+    if ($Report) {
+        if (-not $task) { Warn "the '$MaintenanceTaskName' task is NOT registered -- no disk here is trimmed from Windows or compacted. Re-run without -Check, as administrator." }
+        elseif ($task.Principal.LogonType -ne 'S4U') { Warn "the '$MaintenanceTaskName' task runs only while somebody is signed in ($($task.Principal.LogonType)). Re-run without -Check, as administrator." }
+        else { Step "the '$MaintenanceTaskName' task is registered, and runs with nobody signed in." }
+        return
+    }
+    if ($NoMaintenanceTask) { return }
+    $me = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
+    if (-not $me.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+        if (-not $task -or $task.Principal.LogonType -ne 'S4U') { Warn "the '$MaintenanceTaskName' task needs an administrator to register: re-run this script as one. CI's own leftovers are kept without it; what waits is the compaction of a disk that is not sparse." }
+        return
+    }
+    if (-not (Test-Path -LiteralPath $MaintenanceSource)) { Warn "no wsl-maintenance.ps1 beside this script, so the '$MaintenanceTaskName' task is left as it is."; return }
+    New-Item -ItemType Directory -Force -Path $MaintenanceRoot | Out-Null
+    # Administrators and SYSTEM write, everybody else reads: the fleet's own pass reads the lock in it.
+    & icacls.exe $MaintenanceRoot /inheritance:r /grant:r '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-545:(OI)(CI)RX' /T /C /Q | Out-Null
+    $installed = Join-Path $MaintenanceRoot 'wsl-maintenance.ps1'
+    Copy-Item -LiteralPath $MaintenanceSource $installed -Force
+    $maintenanceTrigger = New-ScheduledTaskTrigger -Daily -At '01:20'
+    # A daily trigger takes its repetition from one that can be given it.
+    $maintenanceTrigger.Repetition = (New-ScheduledTaskTrigger -Once -At '01:20' -RepetitionInterval (New-TimeSpan -Hours 1) -RepetitionDuration (New-TimeSpan -Hours 5)).Repetition
+    try {
+        Register-ScheduledTask -TaskName $MaintenanceTaskName -Force -ErrorAction Stop -Trigger $maintenanceTrigger `
+            -Action (New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$installed`"" -WorkingDirectory $MaintenanceRoot) `
+            -Principal (New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType S4U -RunLevel Highest) `
+            -Settings (New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Hours $MaintenanceLockHours) -MultipleInstances IgnoreNew -StartWhenAvailable) | Out-Null
+        Step "the '$MaintenanceTaskName' task runs hourly from 01:20 to 06:20, with nobody signed in."
+        Unregister-ScheduledTask -TaskName $RetiredMaintenanceTask -Confirm:$false -ErrorAction SilentlyContinue
+    } catch { Warn "could not register the '$MaintenanceTaskName' task: $($_.Exception.Message)" }
+}
+
 if ($Check) {
     Step 'check only -- nothing was registered or changed.'
     $task = Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
@@ -795,6 +796,8 @@ if ($Check) {
     if ($freeGb -lt 0) { Warn 'disk: could not read free space on this host.' }
     elseif ($freeGb -lt $LowDiskGb) { Warn "disk: $freeGb GB free on this host, UNDER the $LowDiskGb GB floor. Free space before trusting anything below it, and before restarting Docker Desktop -- no restart holds until space is freed." }
     else { Step "disk: $freeGb GB free on this host." }
+
+    MaintenanceTask -Report
 
     # Check whether a container job can start before attempting repair.
     $server = (& wsl.exe -d $Distro -e /bin/sh -c 'docker version --format {{.Server.Version}}' 2>$null |
@@ -916,6 +919,8 @@ try {
         Die "could not register the '$TaskName' task, so this machine is unchanged: $($_.Exception.Message)"
     }
 }
+
+MaintenanceTask
 
 # -- restarting the VM, which is the only way a new .wslconfig is read ---------------------------------------------
 if ($Restart) {
@@ -1048,8 +1053,7 @@ Step "the fleet's own docker answers in $Distro (server $server), so a container
 $bootNote = if ($registered.Principal.LogonType -eq 'S4U') { 'at boot with nobody signed in, at every sign-in' } else { 'at every sign-in (NOT at boot: see the warning above)' }
 Step "it is reconciled $bootNote and every $WatchdogMinutes minutes ($repetition, read back off the registered task) -- nothing to keep open, nothing to babysit."
 Step "every probe is bounded ($EngineProbeSeconds s for the engine), so a wedged docker can no longer park a pass and take the supervision down with it."
-Step "free space on this host is read and logged every pass, and rebuildable docker state is reclaimed under $LowDiskGb GB. Nothing tagged and no volume is ever pruned -- this daemon also runs your sandboxes."
-Step "inside $Distro, the CI fleet service ($FleetUnit) keeps the runner units up and caps each runner's _temp, /ci-cache and the intentic-cache buildkit state hourly."
+Step "free space on this host is read and logged every pass. What frees it is the CI fleet service ($FleetUnit) in ${Distro}: every quarter of an hour what jobs left in Docker, hourly the runners' folders and /ci-cache, whoever is signed in. It never takes a sandbox, an intentic-* volume or a compose project's -- this daemon also runs yours."
 Step "the pass logs to $LogPath."
 if (-not $LauncherPath) { Warn 'without the launcher stub this task maps a console window for a moment on every pass, on the machine whose desktop tiers read window titles. See -LauncherPath.' }
 if ($registered.Principal.LogonType -ne 'S4U') { Warn 'after an unattended reboot this still waits for a sign-in, and Windows Update restarts do not sign anyone back in: omen sat offline from 2026-12-11 to 12-13 that way. Re-run this script as administrator, or see -AutoLogon in setup-windows-runner.ps1.' }

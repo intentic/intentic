@@ -21,6 +21,7 @@ export const HISTORY_DOCUMENT_FILES: readonly StateFile[] = [
     { path: "boot-history.json", portability: "derived" },
     { path: "burn-rates.json", portability: "carry" },
     { path: "chore-clock.json", portability: "derived" },
+    { path: "ci-disks.json", portability: "derived" },
     { path: "command-peaks.json", portability: "carry" },
     { path: "composer-drafts.json", portability: "carry" },
     { path: "computers-away.json", portability: "derived" },

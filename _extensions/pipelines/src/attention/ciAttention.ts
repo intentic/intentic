@@ -3,13 +3,14 @@ import type { CiRunsResponse, PipelineRun } from "@intentic/sandbox-contract/sch
 import type { IntenticApi, ViewBadge } from "@intentic/extension-api";
 import { sandboxPoll } from "@intentic/extension-api";
 import { type Breakage, ciAttention, type Owed, owedTone } from "./attention";
+import type { BoardRuns } from "../backendRoutes";
 import { ciRunsQuery } from "../ciRunsQuery";
 import { host } from "../host";
 import { t } from "../i18n.js";
 
 // What the tile reads: the board's runs and failures, and the fleet's roster, which says who is on each failure.
 interface AttentionFeed {
-    readonly ci: CiRunsResponse;
+    readonly ci: BoardRuns;
     readonly agents: readonly AgentSummary[];
 }
 
@@ -78,7 +79,7 @@ export const attentionBadge = (
 ): ViewBadge | undefined => {
     const runs = feedNow.ci.runs.filter((run) => inProject(run.repo));
     const failures = feedNow.ci.failures?.filter((failure) => inProject(failure.repo));
-    const { owed, handled } = ciAttention(runs, failures, feedNow.agents, feedNow.ci.ownerSteps, now, feedNow.ci.pushes);
+    const { owed, handled } = ciAttention(runs, failures, feedNow.agents, feedNow.ci.ownerSteps, now, feedNow.ci.pushes, feedNow.ci.runnerFailures);
     const moving = [inFlightNote(runs), handled === 0 ? undefined : t(`attention.beingFixed`, { count: handled })].filter((part) => part !== undefined);
     const running = moving.length === 0 ? undefined : moving.join(`, `);
     const [only] = owed;
@@ -102,5 +103,5 @@ export const ciBreakages = (): readonly Breakage[] => {
     const inProject = (repo: string): boolean => host().workspace.inProject(repo);
     const runs = feed.value.ci.runs.filter((run) => inProject(run.repo));
     const failures = feed.value.ci.failures?.filter((failure) => inProject(failure.repo));
-    return ciAttention(runs, failures, feed.value.agents, feed.value.ci.ownerSteps, Date.now(), feed.value.ci.pushes).breakages;
+    return ciAttention(runs, failures, feed.value.agents, feed.value.ci.ownerSteps, Date.now(), feed.value.ci.pushes, feed.value.ci.runnerFailures).breakages;
 };

@@ -1120,7 +1120,7 @@ flowchart LR
     blocks so a sparse VHDX hands them back to the drive, and reads again (the answer's reading and `host` are after
     it; `trim` is `{ok, said}` with fstrim's line, or `{ok: false, reason}`). In the intentic engine's distro it is
     `fstrim -v /`; Docker Desktop's data root is trimmed through a privileged `alpine:3` helper with no network, as
-    `_tools/scripts/ci/wsl-maintenance.ps1` has trimmed omen's hourly, since its distro's busybox need not carry
+    `_tools/scripts/ci/wsl-maintenance.ps1` trims omen's, since its distro's busybox need not carry
     fstrim. Five minutes at most. Never a volume, never an image with a name (tidy decides those), and neither relief
     nor a trim during a move between engines (the read still runs). Rejected: telling from the sandboxes alone.
     Each one sees this disk through its own volume and says low, but it can neither name the owner's compose database

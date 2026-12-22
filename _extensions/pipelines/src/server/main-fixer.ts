@@ -41,6 +41,7 @@ import {
     workflowOf,
 } from "./main-streak.js";
 import { opt } from "./opt.js";
+import { codeFailed, resumeRunnerWaits, runnerWaitsHeard } from "./runner-waits.js";
 import { pushedShaOf } from "./owner-steps/owner-steps.js";
 import {
     ASK_MAIN,
@@ -88,7 +89,6 @@ const HANDOVER_DELAY_MS = 90_000;
 // What became of one failed job: somebody's (sent, recorded, or not main's), or the fleet's.
 type Verdict = "code" | "fleet" | "skipped";
 
-
 // A run's failed jobs heard and not yet handed over, by job id, the clock that hands them over if the run goes on, and the
 // work held meanwhile, so an update waits for the handover rather than lose it (`api.work.hold`).
 interface Batch {
@@ -96,7 +96,6 @@ interface Batch {
     readonly timer: ReturnType<typeof setTimeout>;
     readonly held: Disposable;
 }
-
 
 // What only this process holds: a lock per branch, so one branch's news is decided in the order it arrived, and each
 // run's failed jobs not yet handed over (the fleet's are main-fleet.ts's).
@@ -112,7 +111,6 @@ let retryFirstMs = RETRY_FIRST_MS;
 
 const keyOf = (repo: string, branch: string): string => `${repo}\n${branch}`;
 const batchKeyOf = (repo: string, runId: number): string => `${repo}\n${runId}`;
-
 
 const decided = async (repair: Repair, repo: string, branch: string, decision: MainFailureDecision): Promise<void> => {
     await repair.store.failure(repo, branch, (current) => (current === undefined ? current : { ...current, decisions: [...current.decisions, decision] }));
@@ -702,6 +700,7 @@ const failedRun = async (repair: Repair, project: CiProject, run: PipelineRun, f
 /** A finished run, from its frame on the CI feed or a catch-up: a pass takes its workflow off main's failure, and a failure
  *  hands every failed job not yet heard of to the fixer at once, re-running a run only the fleet failed. */
 export const runFinished = async (repair: Repair, run: PipelineRun): Promise<void> => {
+    await runnerWaitsHeard(repair, run);
     if (run.status !== "success" && run.status !== "failed" && run.status !== "canceled") {
         return;
     }
@@ -730,6 +729,7 @@ export const runFinished = async (repair: Repair, run: PipelineRun): Promise<voi
     };
     // A run some code failed is the agent's, and is not re-run: what only might be the fleet's in it goes to the agent too.
     if ([...verdicts.values()].includes("code")) {
+        await codeFailed(repair, run);
         await settle(releaseAmbiguous(run.repo, run.runId, steps.map(({ id }) => id)));
     }
     const failing = steps.filter((step) => verdicts.get(step.id) === "code").map((step) => step.job);
@@ -1023,8 +1023,8 @@ const resumeRetry = async (repair: Repair, repo: string, branch: string): Promis
 
 /** At activation, and after a gap in the event stream: each failure kept, whose fix agent's turn may have ended while
  *  nothing was heard, its retry on file, and each main line's runs since (caughtUp). */
-
 export const resumeMainFixer = async (repair: Repair): Promise<void> => {
+    await resumeRunnerWaits(repair);
     const streaks = await repair.store.failures();
     const projects = await repair.daemon.mainLines();
     for (const [key, streak] of Object.entries(streaks)) {

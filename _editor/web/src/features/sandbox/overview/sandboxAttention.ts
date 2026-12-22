@@ -8,7 +8,7 @@ import { acpProviders, endpointProviders } from "../../../models/providers/provi
 import { accessKnown, providerReady } from "../../../models/providers/access";
 import { useTier } from "../../../client/sandbox/useTier";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
-import { type AwayComputer, useAwayComputers, useSyncHealth } from "../../../models/sandbox/devices/useDevices";
+import { type AwayComputer, type CiDiskComputer, useAwayComputers, useCiDisks, useSyncHealth } from "../../../models/sandbox/devices/useDevices";
 import { useEnvironment } from "../../../models/sandbox/environment/useEnvironment";
 import { buildUnderWay, hostedBuildPhase } from "../environment/rebuild/hostedBuildPhase";
 import { REBUILD_ANCHOR } from "../../../models/sandbox/environment/rebuildAnchor";
@@ -174,6 +174,32 @@ const awayMessage = (computer: AwayComputer): string => {
 const awayItems = (away: readonly AwayComputer[]): SandboxAttentionItem[] =>
     away.map((computer): SandboxAttentionItem => ({ icon: `desktop`, tone: `warning`, message: awayMessage(computer), to: here(page.devices()), kind: `needs` }));
 
+// The computers whose CI disk nothing keeps, or that cannot be kept (HostSummary.ciDisk): one row each until it is.
+const ciDiskMessage = (computer: CiDiskComputer): string => {
+    const words = { device: computer.id, drive: computer.drive, free: formatBytes(computer.freeBytes), ago: timeAgo(computer.since, { days: true }) };
+    switch (computer.kind) {
+        case `unkept`:
+            return t(`sandbox.sandboxAttention.ciDiskUnkept`, words);
+        case `stopped`:
+            return t(`sandbox.sandboxAttention.ciDiskStopped`, words);
+        case `failing`:
+            return t(`sandbox.sandboxAttention.ciDiskFailing`, words);
+        case `short`:
+            return t(`sandbox.sandboxAttention.ciDiskShort`, words);
+        case `held`:
+            return t(`sandbox.sandboxAttention.ciDiskHeld`, words);
+    }
+};
+const ciDiskItems = (computers: readonly CiDiskComputer[]): SandboxAttentionItem[] =>
+    computers.map((computer): SandboxAttentionItem => ({ icon: `database`, tone: `warning`, message: ciDiskMessage(computer), to: here(page.devices()), kind: `needs` }));
+
+// The owner's computers that need them: gone for a day, or hosting CI on a disk nothing keeps.
+const useComputerItems = (): ComputedRef<SandboxAttentionItem[]> => {
+    const away = useAwayComputers();
+    const ciDisks = useCiDisks();
+    return computed(() => awayItems(away.value).concat(ciDiskItems(ciDisks.value)));
+};
+
 export function useSandboxAttention() {
     const { isGuest, tier } = useTier();
     const { pending, proposal, slug } = useEnvironment();
@@ -188,7 +214,7 @@ export function useSandboxAttention() {
     const applying = computed(() => liveWait.value?.phase === `rebuilding`);
     const { updateAvailable, updateStaged } = useSandboxVersion();
     const { stoppedOn, heldPorts } = useSyncHealth();
-    const awayComputers = useAwayComputers();
+    const computers = useComputerItems();
     // Where this sandbox's work exists in one place only, or a push did not get it out (useWorkAtRisk.ts).
     const { noCopyOffBox, noRepoRemote, notBackedUp } = useWorkAtRisk();
     const { settings } = useSandboxSettings();
@@ -307,7 +333,7 @@ export function useSandboxAttention() {
         return (
             diskItems(diskPressure.value)
                 .concat(gpuPausedItems(settings.value?.gpu?.pausedFor !== undefined))
-                .concat(awayItems(awayComputers.value), notBackedUp.value)
+                .concat(computers.value, notBackedUp.value)
                 .concat(rows.filter((row) => row.when).map((row) => row.item))
                 // Split by whether the update is already downloaded (updateItems); then what waits for the reader. People asking
                 // for access and extensions waiting for their yes are asks, counted on the Asks tile (features/asks/), not here.

@@ -1,0 +1,92 @@
+import { existsSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { DEV_VERSION } from "@intentic/sandbox-contract/state/versions";
+import { exec, fakeSys, tempDir, testConfig, testContext } from "./ci-fleet-testing.js";
+import { createUpdater, takes, type UpdaterSeams } from "./update.js";
+
+/* The service following the releases by itself. On omen it sat at 1.441.1 for nine days because the only thing that moved
+   it was the person's agent saying `hello`, and with nobody signed in no agent did. */
+
+const DAY = 86_400_000;
+
+const setUp = async (own: string, options: { published?: string; answers?: string; updates?: boolean; installedDaysAgo?: number } = {}) => {
+    const binary = join(tempDir("ci-update-"), "intentic-machine");
+    writeFileSync(binary, `v${own}`);
+    const now = Date.parse("2026-12-22T12:00:00Z");
+    const installed = (now - (options.installedDaysAgo ?? 0) * DAY) / 1000;
+    utimesSync(binary, installed, installed);
+    const computer = { now, programs: (command: string, args: readonly string[]) => (command === `${binary}.next` && args[0] === "version" ? exec(`${options.answers ?? options.published ?? ""}\n`) : undefined) };
+    const { context, lines } = await testContext(fakeSys(computer), testConfig({ updates: options.updates ?? true }));
+    const fetched: string[] = [];
+    const seams: UpdaterSeams = {
+        published: async () => await Promise.resolve(options.published),
+        fetch: async (version, path) => {
+            fetched.push(version);
+            writeFileSync(path, `v${version}`);
+            return await Promise.resolve("signed by the release key");
+        },
+        installedAgeMs: async () => await Promise.resolve((options.installedDaysAgo ?? 0) * DAY),
+    };
+    let exits = 0;
+    const updater = createUpdater(context, own, () => (exits += 1), binary, seams);
+    return { updater, binary, fetched, lines, computer, context, exits: () => exits };
+};
+
+test("a newer release is taken with nobody asking, and the copy it replaced is kept beside it", async () => {
+    const { updater, binary, fetched, exits } = await setUp("1.441.1", { published: "1.469.0" });
+    await updater.check();
+    await Promise.resolve();
+    expect(fetched).toEqual(["1.469.0"]);
+    expect(readFileSync(binary, "utf8")).toBe("v1.469.0");
+    expect(readFileSync(`${binary}.previous`, "utf8")).toBe("v1.441.1");
+    expect(exits()).toBe(1);
+});
+
+test("the restart waits for the pass under way", async () => {
+    const { updater, context, exits } = await setUp("1.441.1", { published: "1.469.0" });
+    const release = context.busy.hold();
+    await updater.check();
+    await Promise.resolve();
+    expect(exits()).toBe(0);
+    release();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(exits()).toBe(1);
+});
+
+test("an agent older than the service does not pull it back", async () => {
+    const { updater, fetched } = await setUp("1.469.0", { published: "1.469.0" });
+    updater.heard("1.444.0");
+    await updater.check();
+    expect(fetched).toEqual([]);
+});
+
+test("a binary that does not run here is not installed, and is not tried again for an hour", async () => {
+    const { updater, binary, fetched, lines, computer, exits } = await setUp("1.441.1", { published: "1.469.0", answers: "" });
+    await updater.check();
+    expect(readFileSync(binary, "utf8")).toBe("v1.441.1");
+    expect(existsSync(`${binary}.next`)).toBe(false);
+    expect(lines.at(-1)).toMatch(/could not take v1\.469\.0, staying on v1\.441\.1/u);
+    await updater.check();
+    expect(fetched).toEqual(["1.469.0"]);
+    computer.now += 61 * 60_000;
+    await updater.check();
+    expect(fetched).toEqual(["1.469.0", "1.469.0"]);
+    expect(exits()).toBe(0);
+});
+
+test("a build from source holds the host for a week, then gives way to the release", async () => {
+    const young = await setUp(DEV_VERSION, { published: "1.469.0", installedDaysAgo: 6 });
+    await young.updater.check();
+    expect(young.fetched).toEqual([]);
+    const old = await setUp(DEV_VERSION, { published: "1.469.0", installedDaysAgo: 8 });
+    await old.updater.check();
+    expect(old.fetched).toEqual(["1.469.0"]);
+    expect(takes("1.468.0", DEV_VERSION, undefined)).toBe(false);
+    expect(takes(DEV_VERSION, "1.469.0", undefined)).toBe(false);
+});
+
+test("a host told not to follow releases asks for none", async () => {
+    const { updater, fetched } = await setUp("1.441.1", { published: "1.469.0", updates: false });
+    await updater.check();
+    expect(fetched).toEqual([]);
+});

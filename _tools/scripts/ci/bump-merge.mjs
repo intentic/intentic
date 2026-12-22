@@ -12,6 +12,10 @@
 // opened with GITHUB_TOKEN) has no job at all. A run must also have succeeded: the apps that report on every push
 // (the Cloudflare build, code scanning) go green by themselves on a head this repository's CI never started on.
 // Without `--merge` it only reads and says what it would do.
+// A pull request that cannot merge as it stands, its checks failed or cancelled or the merge refused (a conflict with
+// main), is said to be `stuck` in the step's outputs, and tools.yml then rebuilds the branch from main in the same run.
+// Until 2026-12-22 it did not: #80 lost one check to a timeout and later conflicted with main, this script left it for a
+// person every day, and the bump held its versions for a batch due nine days on.
 //
 //   node _tools/scripts/ci/bump-merge.mjs --branch engines/bump [--repo owner/name] [--merge]
 //
@@ -163,7 +167,8 @@ const client = ({ api, fetch, pause }) => {
 };
 
 // Reads the branch's open pull requests and their checks, merges the one whose verdict says so when `merge` is set,
-// and answers the sentences to say and whether anything merged. Only `merge: true` with a `mergeToken` ever reaches a
+// and answers the sentences to say, whether anything merged, and whether one is stuck: no later run merges it unless the
+// branch is rebuilt. One a person holds (a draft, another base) names no check, and is not stuck. Only `merge: true` with a `mergeToken` ever reaches a
 // write. A merge GitHub refuses is a sentence, not an error: the workflow goes on and refreshes the pull request.
 export const run = async ({ repository, branch, merge = false, readToken, mergeToken, api = "https://api.github.com", fetch = globalThis.fetch, pause }) => {
     const github = client({ api, fetch, pause: pause ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms))) });
@@ -172,11 +177,12 @@ export const run = async ({ repository, branch, merge = false, readToken, mergeT
     // GitHub ignores a `head` filter it cannot parse and answers every open pull request, so the branch is checked here.
     const pulls = listed.map(pullOf).filter((pull) => pull.head === branch);
     if (pulls.length === 0) {
-        return { merged: false, lines: [`No open pull request on \`${branch}\`: nothing to merge.`] };
+        return { merged: false, stuck: false, lines: [`No open pull request on \`${branch}\`: nothing to merge.`] };
     }
 
     const lines = [];
     let merged = false;
+    let stuck = false;
     for (const pull of pulls) {
         const commit = `/repos/${repository}/commits/${pull.sha}`;
         const [checkRuns, statuses, workflowRuns] = await Promise.all([
@@ -187,6 +193,7 @@ export const run = async ({ repository, branch, merge = false, readToken, mergeT
         const verdict = verdictOf({ pull, checks: checksOf({ checkRuns, statuses, workflowRuns }), repository, branch });
         const subject = `Pull request #${pull.number} (\`${pull.head}\` at ${pull.sha.slice(0, 7)})`;
         if (verdict.action === "leave") {
+            stuck ||= verdict.checks.length > 0;
             lines.push(`${subject} is left for a person: ${verdict.reason}.`);
         } else if (verdict.action === "wait") {
             lines.push(`${subject} waits for the next run: ${verdict.reason}.`);
@@ -206,11 +213,12 @@ export const run = async ({ repository, branch, merge = false, readToken, mergeT
                 merged = true;
                 lines.push(`${subject} is merged into ${BASE} as ${String(answer.sha).slice(0, 7)}: ${verdict.reason}.`);
             } else {
+                stuck = true;
                 lines.push(`${subject} was ready (${verdict.reason}) and GitHub refused the merge: ${response.status} ${answer.message ?? "no message"}. It stays open.`);
             }
         }
     }
-    return { merged, lines };
+    return { merged, stuck, lines };
 };
 
 const main = async () => {
@@ -225,7 +233,7 @@ const main = async () => {
         console.error("usage: bump-merge.mjs --branch <bump branch> [--repo owner/name] [--merge]");
         process.exit(2);
     }
-    const { lines } = await run({
+    const { stuck, lines } = await run({
         repository,
         branch,
         merge: args.includes("--merge"),
@@ -238,6 +246,9 @@ const main = async () => {
     }
     if (process.env.GITHUB_STEP_SUMMARY) {
         appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${lines.join("\n\n")}\n\n`);
+    }
+    if (process.env.GITHUB_OUTPUT) {
+        appendFileSync(process.env.GITHUB_OUTPUT, `stuck=${stuck}\n`);
     }
 };
 

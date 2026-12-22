@@ -57,7 +57,7 @@ const linuxTools = (): McpTool<DeviceScopes>[] => [
     deviceTool({
         name: "ci_runners",
         description:
-            "The self-hosted GitHub Actions runners on this computer, as JSON: each runner's name, systemd unit, folder, account, what it is registered to, version, state (systemd's, or `not-installed` for a runner folder whose unit is gone), whether it is running a job (`busy`, `busySince`, `job`), whether it is held down on purpose (`held`: stopped from here, drained, or paused for a Windows smoke job) or draining; then the fleet service (`service`: running, installed, version, or why it is not answering), the shared cache sizes, the test-memory pool (`slots`) and the last keeper, janitor and host-prune passes. Reads systemd, the process table and the runners' own files; changes nothing. Linux only. Requires the 'Run commands' permission.",
+            "The self-hosted GitHub Actions runners on this computer, as JSON: each runner's name, systemd unit, folder, account, what it is registered to, version, state (systemd's, or `not-installed` for a runner folder whose unit is gone), whether it is running a job (`busy`, `busySince`, `job`), whether it is held down on purpose (`held`: stopped from here, drained, or paused for a Windows smoke job) or draining; then the fleet service (`service`: running, installed, version, or why it is not answering), the shared cache sizes, the test-memory pool (`slots`) and the last keeper, janitor and Docker upkeep passes. Reads systemd, the process table and the runners' own files; changes nothing. Linux only. Requires the 'Run commands' permission.",
         input: z.object({}),
         run: async (_args, scopes) => textResult(await ciRunners(scopes)),
     }),

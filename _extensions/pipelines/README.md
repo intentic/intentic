@@ -24,7 +24,7 @@ flowchart LR
   jobs), and puts its fix agents on failures through `api.problems` (extension API 2.92.0) under its two jobs
   (`pipeline-repair` for main's fix agent, which it tells more through POST /agent, `pipeline-fix` for every other fix),
   hearing their runs end (`run`) and asking where the repair job sits on the model ladder (GET /settings/model-roles). It
-  keeps its streaks, passes, fleet re-runs and owner steps in its
+  keeps its streaks, passes, fleet re-runs, runs waiting for a runner and owner steps in its
   own `repair.json` (`src/server/repair-store.ts`), taken over once from what the daemon kept
   (`POST /ci/repair/hand-over`), holds work while a run's failures wait to be handed over (`permissions.work`), and
   claims main lines' failures while its Main CI repair job is on a rung (`POST /ci/main-lines/claim`), so no `ci`
@@ -59,6 +59,12 @@ flowchart LR
   turns and handed back on any turn that changed nothing, failed or was cut off: main failed 129 runs over 14 days
   (2026-11-20..12-04) while the failure sat handed back about twenty times, each waiting for a Continue press, with
   every newer failure reaching nobody. A failure handed back that way is picked up again at the backend's next start.
+- **A main run only the CI runners failed** starts no agent: its failed jobs are re-run at once, and when the runners
+  fail it again, after 30 minutes, then 1, 2 and 4 hours (`src/server/runner-waits.ts`, since 2026-12-22). Meanwhile the
+  Inbox files it as waiting on others, with when it runs again; with the re-runs spent it is the reader's, as "the CI
+  runners failed it, not the code", without a Fix. It comes off when it passes, fails on its code, or a newer run of its
+  workflow finishes. Until then the one re-run at once was all: the forge had no macOS runner free for either, and main's
+  Mobile workflow stood in the Inbox at "failed, nobody is on it" beside a Fix the press would have refused.
 - **A fix agent on any other failing branch** (`src/server/branch-fixer/branch-fixer.ts`, since 2026-12-21). While
   the Pipeline fixes job is on a rung of the model ladder (Sandbox ▸ Agent ▸ Jobs), the sandbox
   starts the board's own Fix for a failed run on a branch that is no main line, as the extension, with no browser open.
@@ -196,6 +202,9 @@ flowchart LR
   roster when anything failed, from activation, so the badge is live while the board is closed. Until 2026-11-12 it
   counted every branch whose last commit failed, tags included, so a failed release whose fix had landed kept it at
   "1" for hours with nothing to do on the board but start a third agent.
+- A repository's runs no runner has taken for 3 hours are one breakage of their own, whatever their branches
+  (`stuckQueues` in `src/attention/attention.ts`): "4 CI runs are stuck in the queue". Added 2026-12-22, after every
+  runner of one was held down for 16 hours, eight pushes of main went unchecked, and the board said only "queued".
 - A release tag (`v1.2.3`) is no branch: nothing newer ever lands on it (`src/ciStreaks.ts`, `releaseFailures`). Each
   release workflow's newest finished run is its state: open while it failed, history once a later release's run of the
   same workflow passes, or the failed run itself is re-run to a pass.
@@ -273,6 +282,7 @@ flowchart LR
 - [src/server/main-fixer.ts](src/server/main-fixer.ts) — main's one fix agent: streaks, handovers, retries, replacements, a person's stop.
 - [src/server/repair-switch/repair-switch.ts](src/server/repair-switch/repair-switch.ts) — the owner's switch for main's repair: its job being on a rung, the old setting carried onto it once, and the claim on main lines that follows it.
 - [src/server/branch-fixer/branch-fixer.ts](src/server/branch-fixer/branch-fixer.ts) — the fix agent any other failing branch gets without a press: which branches are owed one, and what may move that.
+- [src/server/runner-waits.ts](src/server/runner-waits.ts) — a main run the CI runners failed again: its later re-runs, and when it is the owner's.
 - [src/server/main-words.ts](src/server/main-words.ts) — what main's fix agent is told: its opening, later failures, being set going again.
 - [src/server/owner-steps/device-return.ts](src/server/owner-steps/device-return.ts) — a computer an owner step waited on coming back, and the one wake it gives.
 - [src/server/board.ts](src/server/board.ts) — the board's backend: runs with main's failures, a run's job graph, forget, Fix.

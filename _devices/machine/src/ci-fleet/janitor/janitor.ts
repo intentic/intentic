@@ -100,7 +100,7 @@ const runPass = async (context: FleetContext, dryRun: boolean): Promise<CiFleetP
     return pass;
 };
 
-// One pass at a time per service, whoever asks (the hourly round, the socket, the host prune under pressure).
+// One pass at a time per service, whoever asks (the hourly round, the socket, the Docker upkeep with the drive short).
 const queues = new WeakMap<FleetContext, Promise<unknown>>();
 
 /** One janitor pass now; a dry run says what it would remove and removes nothing. */

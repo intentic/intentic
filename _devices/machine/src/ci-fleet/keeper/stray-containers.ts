@@ -11,7 +11,7 @@ import { readWorkers } from "../discover.js";
    A container is one of these when its name is a job container's (`<job guid>_<image>_<6 hex>`, as the runner names
    them), it bind-mounts a runner's folder, and that runner has no Runner.Worker: a job's worker starts before its
    container and ends after it. Seen so on two rounds in a row, and asked once more just before, it is stopped (not
-   removed: the host prune, or wsl-maintenance.ps1 on omen, removes stopped CI containers a day later). */
+   removed: the Docker upkeep, prune/prune.ts, removes stopped CI containers a day later). */
 
 const DOCKER_ASK_MS = 20_000;
 const STOP_GRACE_SECONDS = "10";

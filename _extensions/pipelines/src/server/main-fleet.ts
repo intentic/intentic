@@ -2,15 +2,16 @@ import { errorMessage } from "@intentic/base/errors";
 import type { PipelineRun } from "@intentic/sandbox-contract/schemas/ci";
 import { FIX_LOG_BYTES } from "./ci-fix.js";
 import { jobVerdict, machineOf } from "./fleet-verdict.js";
-import { type FailedJob, heardOf } from "./main-streak.js";
+import { type FailedJob, heardOf, workflowOf } from "./main-streak.js";
 import { opt } from "./opt.js";
 import { type CiProject, orElse, type Repair, tell } from "./repair.js";
+import { leaveToOwner, resetRunnerWaits, runnersFailedAgain } from "./runner-waits.js";
 import { resetRunnerWhereabouts, type RunnerWhereabouts, runnerWhereabouts, whereaboutsWords } from "./runner-whereabouts.js";
 
 /* MAIN'S FAILED JOBS THE CI FLEET FAILED. main-fixer.ts asks here whether a failed job is the fleet's (fleet-verdict.ts)
    before parking it for the fix agent: a runner that crashed, lost its connection or was shut down starts nobody. A run
    only the fleet failed has its failed jobs re-run once, with a notice naming each job's runner, machine and what
-   happened; failing on the fleet again is said and left to the owner. A job that only might be the fleet's (a timeout
+   happened; failing on the fleet again is said, and re-run after a wait (runner-waits.ts). A job that only might be the fleet's (a timeout
    with no step of its own failing) is re-run once first, and is the agent's when the re-run fails it again. */
 
 // A failed job judged the fleet's (or only possibly: `ambiguous`), with what it says happened and where.
@@ -108,19 +109,15 @@ export const releaseAmbiguous = (repo: string, runId: number, jobIds: readonly n
 };
 
 /** A run only the fleet failed: its failed jobs re-run once, kept on file so a restart that hears of it again does not
- *  re-run it twice, and the owner told which runner did what; failing on the fleet again is said and left to them. When
+ *  re-run it twice, and the owner told which runner did what; failing on the fleet again is runner-waits.ts's. When
  *  the token may not re-run, the owner is told so, and the jobs that only might be the fleet's are answered back for the
  *  agent, as before there was a re-run. */
 export const rerunFleet = async (repair: Repair, project: CiProject, run: PipelineRun): Promise<readonly FailedJob[]> => {
     const fleet = fleetOf(run.repo, run.runId);
     const words = fleetWords(fleet);
+    const says = [...new Set(fleet.map((job) => job.says))].join("; ");
     if (!(await repair.store.fleetRerun(run.repo, run.runId))) {
-        tell(
-            repair,
-            "ci.fleet_failed",
-            `Run ${run.runId} of ${run.repo} failed on the CI fleet again after a re-run, so nobody was sent: ${words}. The runners need a look, not the code.`,
-            "error",
-        );
+        await runnersFailedAgain(repair, run, says, words);
         return [];
     }
     try {
@@ -139,7 +136,11 @@ export const rerunFleet = async (repair: Repair, project: CiProject, run: Pipeli
             `Run ${run.runId} of ${run.repo} failed on the CI fleet, not in the code, and could not be re-run from here: ${words}. Re-run its failed jobs once the runner is back.`,
             "error",
         );
-        return releaseAmbiguous(run.repo, run.runId, fleet.map(({ job }) => job.jobId));
+        const released = releaseAmbiguous(run.repo, run.runId, fleet.map(({ job }) => job.jobId));
+        if (released.length === 0) {
+            await leaveToOwner(repair, { repo: run.repo, branch: run.branch, workflow: workflowOf(run.workflow), runId: run.runId, says });
+        }
+        return released;
     }
     // The re-run makes the run's jobs anew: what its first attempt's said is no word on its next.
     for (const { job } of fleet) {
@@ -158,5 +159,6 @@ export const rerunFleet = async (repair: Repair, project: CiProject, run: Pipeli
 export const resetMainFleet = (): void => {
     fleetJobs.clear();
     rerunRefused.clear();
+    resetRunnerWaits();
     resetRunnerWhereabouts();
 };

@@ -123,17 +123,6 @@ jobs:
       # ci.yml's smoke-image.sh separately proves the published architecture images boot before moving tags.
       - run: pnpm build:sandbox
       - run: pnpm e2e
-      # Always prune dangling images displaced by nightly builds; bound age below the 24h cadence so old generations actually qualify.
-      # 12h retains images created by today's jobs while evicting last night's displaced layers; a 14-day window allowed disks to fill.
-      - if: always()
-        run: docker image prune -f --filter until=12h || true
-      # The prune above evicts DANGLING images only; every tagged per-build image the fleet pulls (sandbox sha-/
-      # version tags at ~5.7 GB each) and the builder cache were never bounded, and on 2026-11-28 they filled
-      # radarsu-server's disk to zero, failing release's linux-build and this workflow's update-survival. The
-      # script says which tags it removes and why the moving ones are safe. Here because this job holds the
-      # host engine's socket and runs every night.
-      - if: always()
-        run: bash _tools/scripts/ci/prune-runner-images.sh
 
   # TODAY'S EDITOR AGAINST THE SANDBOX OWNERS RUN (_tools/e2e/compat), the same check ci.yml's `e2e-compat` runs before
   # the platform deploys. Here as well because `stable` moves on its own: a release, or `rollback-stable.sh`, changes what
@@ -361,8 +350,10 @@ jobs:
       # because the one failure that reaches here with no daemon to talk to is the daemon step itself, which
       # has already said so.
       #
-      # 12h rather than the 336h this was written with, for the reason the e2e job's prune spells out in full:
-      # `until` reads an image's CREATION time, so a window longer than the 24h cadence exempts the very
+      # This job's own daemon, which nothing else pulls into: the runner's belongs to the CI fleet service
+      # (_devices/machine/src/ci-fleet/prune), since a prune there breaks every other job's pull in flight.
+      #
+      # 12h, under the 24h cadence: `until` reads an image's CREATION time, so a longer window exempts the very
       # generation the step exists to evict.
       - if: always()
         shell: bash
@@ -767,8 +758,6 @@ jobs:
       # This checkout's image, as the e2e job builds it: the prompts and CLIs under test are the ones on main.
       - run: pnpm build:sandbox
       - run: pnpm eval:automations
-      - if: always()
-        run: docker image prune -f --filter until=12h || true
 
   # THE UPDATE PROMISES, DRILLED ON A REAL SANDBOX — verify-update-survival.sh connects a sandbox on the
   # published stable image, plants sentinels in /work and /history, then updates, rolls back, forces a FAILED

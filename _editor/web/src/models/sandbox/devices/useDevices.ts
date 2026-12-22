@@ -1,3 +1,4 @@
+import type { CiDiskTrouble } from "@intentic/sandbox-contract/schemas/ci-disk";
 import type { DEVICE_BACKUP_OP_NAMES } from "@intentic/sandbox-contract/schemas/device-backups";
 import {
     type CardlessHost,
@@ -379,4 +380,15 @@ export interface AwayComputer extends HostAway {
 export function useAwayComputers(): ComputedRef<readonly AwayComputer[]> {
     const { query } = useSandboxQuery({ queryKey: HOST_DOOR.family.of(), queryFn: async () => [...(await HOST_DOOR.read())] });
     return computed(() => (query.data.value ?? []).flatMap((host) => (host.away === undefined ? [] : [{ id: host.id, ...host.away }])));
+}
+
+// One of the owner's computers whose CI disk the daemon told them is not kept (HostSummary.ciDisk, the daemon's
+// hosts/ci-disk/), read off the same roster.
+export interface CiDiskComputer extends CiDiskTrouble {
+    readonly id: string;
+}
+
+export function useCiDisks(): ComputedRef<readonly CiDiskComputer[]> {
+    const { query } = useSandboxQuery({ queryKey: HOST_DOOR.family.of(), queryFn: async () => [...(await HOST_DOOR.read())] });
+    return computed(() => (query.data.value ?? []).flatMap((host) => (host.ciDisk === undefined ? [] : [{ id: host.id, ...host.ciDisk }])));
 }

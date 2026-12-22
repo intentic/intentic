@@ -419,8 +419,7 @@ const inspectWindowsTask = (spec: AutostartSpec, launcher: CliLauncher, stub: st
    This task starts the agent when the machine starts, as the same user, with no session: the S4U principal ("whether the
    user is signed in or not", with no stored password). Its process has no desktop, so the agent it starts serves what
    needs none (its sandbox links and the WSL distros) and leaves the rest to the logon task's agent, which takes over at
-   the next sign-in. Its watchdog is anchored two and a half minutes off the logon task's, so the two never fire in the
-   same instant.
+   the next sign-in. Its watchdog is anchored two and a half minutes off the logon task's, so the two never coincide.
    Windows refuses both halves of it to a process that is not elevated ("Access is denied" for a boot trigger, and for an
    S4U principal, which needs the batch-logon right Task Scheduler grants as it registers one), so it is the one entry
    here that asks: turning it on or off is one UAC prompt on that PC. It is never registered unasked. */
@@ -428,7 +427,6 @@ const inspectWindowsTask = (spec: AutostartSpec, launcher: CliLauncher, stub: st
 const BEFORE_SIGN_IN_SUFFIX = "BeforeSignIn";
 export const beforeSignInTaskName = (spec: AutostartSpec): string => `${spec.windowsRunValue}${BEFORE_SIGN_IN_SUFFIX}`;
 
-// Throws for a spec with no before-sign-in start: there is nothing for the task to run.
 export const windowsBeforeSignInTaskXml = (spec: AutostartSpec, launcher: CliLauncher, stub: string, account: string): string => {
     if (spec.beforeSignInArgs === undefined) {
         throw new Error(`${spec.id} has no start for before anyone signs in`);
@@ -451,8 +449,7 @@ export const windowsBeforeSignInTaskXml = (spec: AutostartSpec, launcher: CliLau
     );
 };
 
-// Whether the task is there and is the one this build writes: `stale` is there and different (an older build's, or a
-// moved install's), `unknown` is there and unreadable.
+// `stale` is there and not the one this build writes (an older build's, a moved install's); `unknown` is unreadable.
 export type BeforeSignInState = "on" | "off" | "stale" | "unknown";
 
 // Why turning it on or off did not happen: the person said no to Windows' prompt, or the elevated call itself failed.
@@ -467,6 +464,8 @@ export class BeforeSignInRefused extends Error {
 
 export interface BeforeSignIn {
     readonly state: () => BeforeSignInState;
+    // Runs the task now, with no elevation: how its agent comes back after its own update. False where there is none.
+    readonly start: () => boolean;
     // Each asks Windows for elevation, which shows the person at this PC a UAC prompt and waits for their answer.
     readonly enable: () => Promise<void>;
     readonly disable: () => Promise<void>;
@@ -547,6 +546,7 @@ export const beforeSignIn = (spec: AutostartSpec, launcher: CliLauncher): Before
             }
             runElevatedSchtasks(["/delete", "/tn", name, "/f"], "Removing the start before sign-in");
         },
+        start: () => quietly(schtasksExe(), ["/run", "/tn", name]),
     };
 };
 

@@ -2,12 +2,14 @@ import { narrate } from "@intentic/base/async";
 import { errorMessage } from "@intentic/base/errors";
 import type { DeviceScopes } from "@intentic/sandbox-contract/schemas/capabilities";
 import type { DeviceFlowLine, DeviceSandboxFlow, DeviceSandboxOp } from "@intentic/sandbox-contract/schemas/devices";
+import type { CiDisk } from "@intentic/sandbox-contract/schemas/ci-disk";
 import type { HostCrashEvent, HostMemory } from "@intentic/sandbox-contract/schemas/hosts";
 import type { ProjectDelivery, ProjectDeliveryResult } from "@intentic/sandbox-contract/schemas/project-delivery";
 import type { CopyFile, CopyFileResult } from "@intentic/sandbox-contract/schemas/device-files";
 import type { StageArtifact, StageArtifactResult } from "@intentic/sandbox-contract/schemas/device-artifacts";
 import { implement, ORPCError } from "@orpc/server";
 import { audit } from "./audit.js";
+import { ciDisk } from "./ci-disk/ci-disk.js";
 import { setEgress } from "./egress/set-egress.js";
 import { readGrant, tolerantDeviceContract } from "./grant.js";
 import { calling } from "./indicator.js";
@@ -381,7 +383,33 @@ interface HeartbeatAnswer {
     ok: true;
     memory?: HostMemory;
     crashes?: HostCrashEvent[];
+    ciDisk?: CiDisk;
 }
+
+// (2026-11-02) The Windows side says what memory Windows has with every heartbeat, which the sandbox's room gate
+// holds heavy work back on (schemas/hosts.ts, HostMemorySchema); every other side answers as before.
+// (2026-11-03) It also says which GPU resets and crashes Windows logged in the last day
+// (environments/windows-crash-events.ts), which the sandbox explains its restarts with and pauses GPU work on.
+// (2026-11-26) And beside Windows' figures, the WSL VM's footprint and the free memory it cannot give back
+// (environments/host-memory-reading.ts).
+// (2026-12-22) And from a computer that hosts CI runners, how the disk they fill stands and when its upkeep last
+// reported (ci-disk/ci-disk.ts).
+const heartbeat = (runtime: HostRuntime): HeartbeatAnswer => {
+    const memory = hostMemoryReading();
+    const crashes = windowsCrashEvents(runtime.log);
+    const disk = ciDisk(runtime.log);
+    const answer: HeartbeatAnswer = { ok: true };
+    if (memory !== undefined) {
+        answer.memory = memory;
+    }
+    if (crashes !== undefined && crashes.length > 0) {
+        answer.crashes = crashes;
+    }
+    if (disk !== undefined) {
+        answer.ciDisk = disk;
+    }
+    return answer;
+};
 
 export const createHostRouter = (runtime: HostRuntime) => {
     const os = implement(tolerantDeviceContract);
@@ -427,24 +455,7 @@ export const createHostRouter = (runtime: HostRuntime) => {
             // list of sandboxes now, and the connection owns this one's entry in it.
             return { ok: true };
         }),
-        // (2026-11-02) The Windows side says what memory Windows has with every heartbeat, which the sandbox's room gate
-        // holds heavy work back on (schemas/hosts.ts, HostMemorySchema); every other side answers as before.
-        // (2026-11-03) It also says which GPU resets and crashes Windows logged in the last day
-        // (environments/windows-crash-events.ts), which the sandbox explains its restarts with and pauses GPU work on.
-        // (2026-11-26) And beside Windows' figures, the WSL VM's footprint and the free memory it cannot give back
-        // (environments/host-memory-reading.ts).
-        ping: os.ping.handler(() => {
-            const memory = hostMemoryReading();
-            const crashes = windowsCrashEvents(runtime.log);
-            const answer: HeartbeatAnswer = { ok: true };
-            if (memory !== undefined) {
-                answer.memory = memory;
-            }
-            if (crashes !== undefined && crashes.length > 0) {
-                answer.crashes = crashes;
-            }
-            return answer;
-        }),
+        ping: os.ping.handler(() => heartbeat(runtime)),
         // The one opaque procedure. Its payload is MCP, understood by handleMcpMessage and the tool it names, not by
         // this contract or the daemon. Run as this link's call, so what it does to the desktop is shown under its name.
         mcp: os.mcp.handler(async ({ input }) => await calling.run(runtime, async () => await handleMcpMessage(input, runtime.scopes()))),

@@ -10068,6 +10068,11 @@
         "sandboxAttention": {
             "computerUninstalled": "{device} se desinstaló {ago}: {reason}",
             "computerUnlinked": "{device} se desconectó de este sandbox {ago}: {reason}",
+            "ciDiskUnkept": "Nada mantiene el disco de CI de {device}, {free} libres en {drive}",
+            "ciDiskStopped": "El mantenimiento del disco de CI en {device} se detuvo, último informe {ago}, {free} libres en {drive}",
+            "ciDiskFailing": "El mantenimiento del disco de CI en {device} está fallando, {free} libres en {drive}",
+            "ciDiskShort": "El disco de CI de {device} sigue con poco espacio, {free} libres en {drive}",
+            "ciDiskHeld": "Los runners de CI en {device} están detenidos, su disco está lleno: {free} libres en {drive}",
             "computerAway": "{device} está ausente, última conexión {ago}",
             "gpuPaused": "El trabajo con la GPU está en pausa porque tu ordenador informó de un reinicio de la GPU",
             "agentProposedChangeTo": "El agente propuso un cambio en tu entorno",

@@ -8,6 +8,7 @@ import { PUBLISH_ANCHOR } from "../../../models/sandbox/publishAnchor";
 import { effectScope, shallowRef } from "vue";
 import type { ServedSettings } from "@intentic/sandbox-contract/schemas/settings";
 import { UPDATE_ACTION_ANCHOR } from "../../../models/sandbox/updateAnchor";
+import type { CiDiskTrouble } from "@intentic/sandbox-contract/schemas/ci-disk";
 import type { DiskPressure } from "@intentic/sandbox-contract/schemas/metrics";
 import { insidePath, page } from "@intentic/sandbox-contract/app-routes";
 import { activeSandboxId } from "../../../app/storage/activeSandbox";
@@ -16,9 +17,12 @@ import { activeSandboxId } from "../../../app/storage/activeSandbox";
 // whether a turn can run, which is the only question these tests ask.
 // The computers the daemon told the owner are gone (HostSummary.away): none unless a test says so.
 const awayComputers = shallowRef<{ id: string; since: number; left?: { removing: `agent` | `link`; reason: string } }[]>([]);
+// The computers whose CI disk the daemon told them is not kept (HostSummary.ciDisk): none unless a test says so.
+const ciDisks = shallowRef<({ id: string } & CiDiskTrouble)[]>([]);
 jest.doMock(`../../../models/sandbox/devices/useDevices`, () => ({
     useSyncHealth: () => ({ stoppedOn: { value: [] }, heldPorts: { value: [] } }),
     useAwayComputers: () => awayComputers,
+    useCiDisks: () => ciDisks,
 }));
 // An approved recipe not yet built, only where a test says so; and the hosted build of it, none unless a test starts one.
 const pending: { value: { hash: string; content: string } | undefined } = { value: undefined };
@@ -74,6 +78,7 @@ beforeEach(() => {
 
 afterEach(() => {
     awayComputers.value = [];
+    ciDisks.value = [];
     extensionOffer.value = undefined;
     delete gpu.pausedFor;
     disk.value = undefined;
@@ -282,4 +287,18 @@ it(`names each computer the owner was told is gone, with what it said as it went
     expect(away.map((item) => item.message)).toEqual([`jurek was uninstalled 2h ago: ic uninstall (Remove everything)`, `omen has been away, last connected 20h ago`]);
     awayComputers.value = [];
     expect(await messages()).not.toContain(`omen has been away, last connected 20h ago`);
+});
+
+// omen's runners stood still for a full drive that nothing on screen had said was filling.
+it(`names each computer whose CI disk is not kept, with what is left on it`, async () => {
+    const hour = 3_600_000;
+    const drive = { drive: `C:`, freeBytes: 48_000_000_000, totalBytes: 952_000_000_000 };
+    ciDisks.value = [
+        { id: `omen`, kind: `stopped`, since: Date.now() - 49 * hour, ...drive },
+        { id: `radarsu-server`, kind: `unkept`, since: Date.now(), ...drive, drive: `/` },
+    ];
+    const rows = (await attention()).needs.value.filter((item) => item.icon === `database`);
+    expect(rows.map((item) => item.to)).toEqual([insidePath(BOX, page.devices()), insidePath(BOX, page.devices())]);
+    expect(rows[0]?.message).toMatch(/^CI disk upkeep on omen stopped, last report 2d ago, \S+ \S+ free on C:$/u);
+    expect(rows[1]?.message).toMatch(/^Nothing keeps the CI disk of radarsu-server, /u);
 });

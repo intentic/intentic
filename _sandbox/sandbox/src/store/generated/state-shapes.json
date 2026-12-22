@@ -447,6 +447,12 @@
       "since": "v1.327.0"
     }
   ],
+  "history:ci-disks.json": [
+    {
+      "type": "{ computers: Record<string, { drive: string; freeBytes: number; kind: \"unkept\" | \"stopped\" | \"failing\" | \"short\" | \"held\"; problem?: string; since: number; told?: { at: number; kind: \"unkept\" | \"stopped\" | \"failing\" | \"short\" | \"held\" }; totalBytes: number }> }",
+      "since": "unreleased"
+    }
+  ],
   "history:command-peaks.json": [
     {
       "type": "{ commands?: { command: string; key: string; samples: { at: number; mib: number }[] }[] }",

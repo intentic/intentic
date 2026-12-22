@@ -1,141 +1,212 @@
-import { readdir, rm, stat, utimes, writeFile } from "node:fs/promises";
+import { readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { errorMessage, undefinedIfMissing } from "@intentic/base/errors";
 import type { CiFleetPass } from "@intentic/sandbox-contract/schemas/ci-fleet";
 import type { Rounds } from "../../device/sandbox-rounds/ic-rounds.js";
 import { startRounds } from "../../device/sandbox-rounds/ic-rounds.js";
+import type { ExecResult } from "../../sync/exec.js";
 import { type FleetContext, keptPass } from "../context.js";
-import { expandGlob, readWorkers } from "../discover.js";
-import { humanToBytes } from "../janitor/buildkit.js";
+import { readWorkers } from "../discover.js";
 import { runJanitorPass } from "../janitor/janitor.js";
-import { deleteFiles, diskLine, diskUse, isDir, lstatOf, oldFiles } from "../janitor/janitor-fs.js";
+import { gb, lstatOf } from "../janitor/janitor-fs.js";
 import { finishPass, newPassRecord, type PassRecord } from "../janitor/pass-record.js";
+import { driveName, watchedDrive } from "../keeper/disk-hold.js";
+import type { DiskSpace } from "../sys.js";
+import { CONTAINER_LS_ARGS, type ImageRecord, imageOf, NETWORK_LS_ARGS, networksToRemove, planContainers, planImages, volumesLeftAlone } from "./ci-leftovers.js";
+import { diskLines, writeDiskReport } from "./disk-report.js";
 import type { PruneConfig } from "./prune-config.js";
-import { CONTAINER_LS_ARGS, ciContainersToRemove } from "./stopped-containers.js";
+import { onWindows, trimDisks } from "./trim.js";
 
-/* THE HOST PRUNE, linux-host-prune.sh's rules every 15 minutes, on a native Linux CI host whose Docker is its own (z440;
-   on omen wsl-maintenance.ps1 does this from Windows, and /ci-cache, runner _temp and buildkit state are the janitor's).
-   What no running job can still be using goes every pass. Images, build cache and volumes wait for an idle host, but no
-   longer than `forceAfterHours`, and not at all once / is `pressurePercent` full. The host may also run long-lived
-   deployments (z440 runs Komodo stacks and Intentic sandboxes), so a compose project's or an Intentic sandbox's
-   container, a compose project's network and every named volume but testcontainers' are never touched. A dry run says
-   what it would run. Each pass goes to the status as `prune`. */
+/* THE DISK'S ONE KEEPER ON A COMPUTER THAT RUNS CI (2026-12-22): what jobs leave in Docker, removed every quarter of an
+   hour by the root service that is up whenever the runners are, with nobody signed in and while they work.
+
+   omen's C: had filled four times, and every time a different job was made responsible for it: a script on Windows, a
+   reconciler's low-disk branch, the machine agent's reserve. Each of them stood on something that was not there when it
+   mattered (a signed-in session, an idle fleet, an agent new enough), and each was written believing another covered the
+   rest. This service was the one thing that never stopped running, and it was told to leave Docker alone. So it owns the
+   drive CI's work lands on, whichever that is: `/` on a Linux host, C: from a WSL distro, whose Docker is Docker Desktop's.
+   The janitor beside it (janitor/) owns the runners' folders and /ci-cache.
+
+   Every pass removes what is past its keep, by name and beside running jobs (ci-leftovers.ts says what is CI's and why
+   that is safe). With the drive under its line (`shortPercent`) it takes everything a job can fetch or build again, calls
+   the janitor, and says so. Then it trims, inside WSL, and writes the disk report (disk-report.ts), which is how the
+   owner hears that upkeep stopped, failed or was not enough. A step that fails costs that step and is in the report. */
 
 const PRUNE_EVERY_MS = 15 * 60_000;
-// As the timer's OnBootSec.
-const PRUNE_FIRST_MS = 10 * 60_000;
-const DOCKER_ASK_MS = 20_000;
-// A prune on a full disk takes minutes; one that takes longer than this is wedged.
-const DOCKER_PRUNE_MS = 30 * 60_000;
-const CTR_ASK_MS = 10_000;
-const HOUR_MS = 3_600_000;
+// Soon after the service starts: a computer that comes back full should not wait a quarter of an hour.
+const PRUNE_FIRST_MS = 3 * 60_000;
+// Listing under a busy fleet has taken a minute (omen, 2026-12-22, load 22).
+const DOCKER_ASK_MS = 3 * 60_000;
+const DOCKER_VERSION_MS = 60_000;
+// A removal on a full disk takes minutes; one that takes longer than this is wedged.
+const DOCKER_REMOVE_MS = 30 * 60_000;
+// How many images one inspect or removal names, so an answer fits and a wedged one costs a batch.
+const BATCH = 20;
+// The janitor runs hourly; a short drive brings its next pass forward, but not to every quarter of an hour.
+const JANITOR_AGAIN_MS = 30 * 60_000;
+// Names one line quotes before it only counts the rest.
+const NAMED = 6;
 
-// What a prune prints when it removed nothing, or the header of the list of what it removed: noise in a journal.
+// A prune's line for having removed nothing, and the header over what it did: noise in a journal.
 const QUIET = /^(Total reclaimed space: 0B|Total:\s+0B|Deleted (Images|Containers|Networks|Volumes|build cache objects):)$/u;
-const RECLAIMED = /^(?:Total reclaimed space:|Total:)\s+(\S+)$/u;
 
-export interface PruneDisk {
-    readonly percent: () => Promise<number>;
-    readonly line: () => Promise<string>;
+export interface PruneOptions {
+    readonly dryRun: boolean;
+    // Where Windows' copy of the disk report goes; a test hands its own.
+    readonly windowsDir?: string;
 }
-
-// The disk the prune guards, `/`; a test hands its own.
-const rootDisk: PruneDisk = { percent: async () => (await diskUse("/")).percent, line: async () => await diskLine("/") };
 
 interface PruneRun {
     readonly context: FleetContext;
     readonly config: PruneConfig;
     readonly record: PassRecord;
-    readonly disk: PruneDisk;
     readonly now: number;
+    readonly drive: string;
+    readonly jobsRunning: boolean;
+    readonly short: boolean;
+    readonly problems: string[];
+    readonly leftAlone: string[];
 }
 
-const idle = async (run: PruneRun): Promise<boolean> => (await readWorkers(run.context.sys)).size === 0;
+const named = (names: readonly string[]): string =>
+    names.length <= NAMED ? names.join(", ") : `${names.slice(0, NAMED).join(", ")} and ${names.length - NAMED} more`;
+
+const batches = <T>(items: readonly T[]): T[][] => Array.from({ length: Math.ceil(items.length / BATCH) }, (_unused, index) => items.slice(index * BATCH, (index + 1) * BATCH));
+
+const lines = (text: string): string[] => text.split(/\r?\n/u).filter((line) => line.trim() !== "");
+
+const failure = (what: string, result: ExecResult): Error => {
+    const said = `${result.stderr}\n${result.stdout}`.split(/\r?\n/u).find((line) => line.trim() !== "")?.trim();
+    return new Error(`${what} ${result.status === null ? "did not finish" : `failed (exit ${result.status})`}${said === undefined ? "" : `: ${said}`}`);
+};
+
+const ask = async (run: PruneRun, args: readonly string[]): Promise<string> => {
+    const result = await run.context.sys.run("docker", args, { timeoutMs: DOCKER_ASK_MS });
+    if (result.status !== 0) {
+        throw failure(`docker ${args.slice(0, 2).join(" ")}`, result);
+    }
+    return result.stdout;
+};
+
+// What a running job did first between the listing and the removal: it removed its own container or network, or joined one.
+const OVERTAKEN = /no such (?:container|network|volume|image|object)|network \S+ not found|has active endpoints/iu;
+const overtaken = (stderr: string): boolean => lines(stderr).length > 0 && lines(stderr).every((line) => OVERTAKEN.test(line));
 
 /** One docker command that changes something: said in a dry run, run otherwise, with what it printed (but its noise). */
-const docker = async (run: PruneRun, args: readonly string[]): Promise<void> => {
+const change = async (run: PruneRun, args: readonly string[]): Promise<void> => {
     if (run.record.dryRun) {
         run.record.say(`would run: docker ${args.join(" ")}`);
         return;
     }
-    const result = await run.context.sys.run("docker", args, { timeoutMs: DOCKER_PRUNE_MS });
-    for (const line of `${result.stdout}\n${result.stderr}`.split(/\r?\n/u).map((text) => text.trimEnd())) {
-        if (line.trim() === "" || QUIET.test(line)) {
-            continue;
-        }
-        const reclaimed = RECLAIMED.exec(line)?.[1];
-        if (reclaimed !== undefined) {
-            run.record.freedBytes += humanToBytes(reclaimed);
-        }
-        run.record.say(`  ${line}`);
+    const result = await run.context.sys.run("docker", args, { timeoutMs: DOCKER_REMOVE_MS });
+    if (result.status !== 0 && !overtaken(result.stderr)) {
+        throw failure(`docker ${args.slice(0, 2).join(" ")}`, result);
+    }
+    const reclaimed = `${result.stdout}\n${result.stderr}`.split(/\r?\n/u).findLast((line) => line.startsWith("Total") && !QUIET.test(line));
+    if (reclaimed !== undefined) {
+        run.record.say(`docker ${args.slice(0, 2).join(" ")}: ${reclaimed.trim()}`);
     }
 };
 
-// What `ctr` printed, but its header (`content active` has one, `leases ls -q` none): whether anything is listed.
-const listsAny = (stdout: string, header: number): boolean =>
-    stdout
-        .split(/\r?\n/u)
-        .slice(header)
-        .some((line) => line.trim() !== "");
-
-/** Whether docker is writing an image right now. "Idle" only knows about CI jobs, but an image prune on the containerd
- *  image store deletes the lease of ANY image operation in flight, CI's or not, and containerd then collects what the
- *  operation was writing. Two places say one is under way, and the prune waits while either lists anything:
- *  - `ctr content active`, every ingest not yet committed (a pull, a load, the diff a commit writes). At 2026-11-17
- *    16:37:45 EST an idle pass on z440 took the lease of an `ic` sandbox move's 8.7 GB image load, which failed 47 s
- *    later ("commit failed: lease does not exist").
- *  - moby's own leases, labelled `moby/prune.images`: dockerd takes one for every commit, pull, load and import, and
- *    `docker image prune` deletes exactly these. They outlast the ingest: a `docker commit` holds one while it applies
- *    its diff to a new snapshot, with nothing left in `content active`. At 2026-12-16 07:12:02 EST an idle pass on z440
- *    took build.sh's commit of the Intentic OS base rootfs that way, which failed 14 s later ("failed to apply diff:
- *    failed to Lchown ... no such file or directory": the snapshot it was writing into was gone). One left behind by an
- *    operation that was cancelled holds the prune off until it expires (dockerd gives them 8 hours), well inside
- *    `forceAfterHours`.
- *  A host without ctr, or on the classic image store, has nothing listed in either and prunes as before. */
-const writingImage = async (run: Pick<PruneRun, "context">): Promise<boolean> => {
-    const ctr = async (args: readonly string[]) => await run.context.sys.run("ctr", ["-n", "moby", ...args], { timeoutMs: CTR_ASK_MS });
-    const active = await ctr(["content", "active"]);
-    if (active.status !== 127 && listsAny(active.stdout, 1)) {
-        return true;
+// `docker … inspect` of ids listed a moment ago. One that went meanwhile is an error of docker's and an answer here: a job's
+// container lives for seconds. Any other failure is the step's.
+const inspect = async (run: PruneRun, kind: "container" | "image", ids: readonly string[], format: string): Promise<string[]> => {
+    const rows: string[] = [];
+    for (const batch of batches(ids)) {
+        // a batch at a time: one engine answers them all
+        const result = await run.context.sys.run("docker", [kind, "inspect", "--format", format, ...batch], { timeoutMs: DOCKER_ASK_MS });
+        if (result.status !== 0 && !overtaken(result.stderr)) {
+            throw failure(`docker ${kind} inspect`, result);
+        }
+        rows.push(...lines(result.stdout));
     }
-    const leased = await ctr(["leases", "ls", "-q", 'labels."moby/prune.images"']);
-    return leased.status === 0 && listsAny(leased.stdout, 0);
+    return rows;
 };
 
-/* -- every pass: nothing a running job can still be using --------------------------------------------------------
-   A stopped CI container belongs to no running step; an unused network has no container. Untagged images and build
-   cache are NOT safe while a job runs on the containerd image store (z440's): an image being pulled is untagged until
-   its last blob lands, and the pass that pruned them at 2026-11-05 17:52:26 EST took a pull's lease and the ingest file
-   under it, failing release 1.398.1's core smoke ("failed commit on ref ... rename .../ingest/...: no such file or
-   directory"). They go with the full pass below; dockerd's own builder gc (daemon.json) still caps the default
-   builder's cache meanwhile. */
-const pruneStoppedContainers = async (run: PruneRun): Promise<void> => {
-    const listed = await run.context.sys.run("docker", CONTAINER_LS_ARGS, { timeoutMs: DOCKER_ASK_MS * 3 });
-    const ids = ciContainersToRemove(listed.status === 0 ? listed.stdout : "", run.now);
+/* -- each pass's steps ---------------------------------------------------------------------------------------------- */
+
+const pruneContainers = async (run: PruneRun): Promise<void> => {
+    const plan = planContainers(await ask(run, CONTAINER_LS_ARGS), run.now, run.config);
+    if (plan.notOurs.length > 0) {
+        run.leftAlone.push(`${plan.notOurs.length} stopped container(s) that are not CI's: ${named(plan.notOurs)}`);
+    }
+    if (plan.remove.length > 0) {
+        await change(run, ["container", "rm", ...plan.remove.map((container) => container.id)]);
+        if (!run.record.dryRun) {
+            run.record.say(`removed ${plan.remove.length} stopped CI container(s): ${named(plan.remove.map((container) => container.name))}`);
+        }
+    }
+};
+
+const pruneNetworks = async (run: PruneRun): Promise<void> => {
+    const ids = networksToRemove(await ask(run, NETWORK_LS_ARGS), run.now, run.config);
     if (ids.length > 0) {
-        await docker(run, ["container", "rm", ...ids]);
+        await change(run, ["network", "rm", ...ids]);
     }
 };
 
-// Runner _diag logs older than `diagDays`, in every runner folder.
-const pruneRunnerLogs = async (run: PruneRun): Promise<void> => {
-    const days = run.config.diagDays;
-    const lister = { list: async (path: string) => await readdir(path).catch(undefinedIfMissing) };
-    for (const dir of await expandGlob(lister, run.context.config.janitor.runnersGlob)) {
-        const diag = join(dir, "_diag");
-        // one runner at a time: a few hundred files each
-        if (!(await isDir(diag))) {
-            continue;
+// Anonymous volumes, and of the named ones only what testcontainers made. Never `-a` over everything: a named volume is
+// unreferenced whenever its stack's container is gone, and it holds that deployment's data. A postgres service container
+// leaves one per job, since the runner removes the container and not its volume.
+const pruneVolumes = async (run: PruneRun): Promise<void> => {
+    await change(run, ["volume", "prune", "-f"]);
+    await change(run, ["volume", "prune", "-af", "--filter", "label=org.testcontainers=true"]);
+    const others = volumesLeftAlone(await ask(run, ["volume", "ls", "-q", "--filter", "dangling=true"]));
+    if (others.length > 0) {
+        run.leftAlone.push(`${others.length} unused named volume(s) that are not CI's: ${named(others)}`);
+    }
+};
+
+// Every image the engine has, and which of them a container, running or not, was made from: the containers last, so one
+// made while the images were read counts.
+const readImages = async (run: PruneRun): Promise<{ readonly images: ImageRecord[]; readonly used: Set<string> }> => {
+    const containerdStore = (await ask(run, ["info", "--format", "{{json .DriverStatus}}"])).includes("io.containerd.snapshotter");
+    const ids = [...new Set(lines(await ask(run, ["image", "ls", "-q", "--no-trunc"])))];
+    const images = (await inspect(run, "image", ids, "{{json .}}")).map((line) => imageOf(line, containerdStore)).filter((image) => image !== undefined);
+    const containers = lines(await ask(run, ["container", "ls", "-aq", "--no-trunc"]));
+    return { images, used: new Set(await inspect(run, "container", containers, "{{.Image}}")) };
+};
+
+const pruneImages = async (run: PruneRun): Promise<void> => {
+    const { images, used } = await readImages(run);
+    const plan = planImages(images, used, { now: run.now, config: run.config, short: run.short, jobsRunning: run.jobsRunning });
+    if (plan.notOurs.length > 0) {
+        const bytes = plan.notOurs.reduce((sum, image) => sum + image.bytes, 0);
+        run.leftAlone.push(`${plan.notOurs.length} unused image(s) built here, up to ${gb(bytes)} GB: ${named(plan.notOurs.map((image) => image.refs[0] ?? image.id))}`);
+    }
+    if (plan.waiting > 0) {
+        run.record.say(`images: ${plan.waiting} due wait for a moment with no job running, since docker does not say when they were pulled`);
+    }
+    if (run.record.dryRun) {
+        for (const { image, names, why } of plan.remove) {
+            run.record.say(`would remove image ${names.join(" ")} (${gb(image.bytes)} GB): ${why}`);
         }
-        const old = await oldFiles(diag, days, run.now, (name) => name.endsWith(".log"));
-        if (run.record.dryRun) {
-            if (old.length > 0) {
-                run.record.say(`would remove ${old.length} runner logs older than ${days}d in ${diag}`);
-            }
-            continue;
+        return;
+    }
+    const removed: string[] = [];
+    for (const batch of batches(plan.remove)) {
+        // a batch at a time, and never with --force: docker refuses one a container was made from since the reading
+        const result = await run.context.sys.run("docker", ["image", "rm", ...batch.flatMap((removal) => [...removal.names])], { timeoutMs: DOCKER_REMOVE_MS });
+        if (result.status === null) {
+            throw failure("docker image rm", result);
         }
-        await deleteFiles(old.map((file) => file.path));
-        run.record.freedBytes += old.reduce((sum, file) => sum + file.bytes, 0);
+        removed.push(...lines(result.stdout).flatMap((line) => /^Untagged: (.+)$/u.exec(line.trim())?.[1] ?? []));
+        for (const line of lines(result.stderr).filter((text) => !/no such image/iu.test(text))) {
+            run.record.say(`  ${line.trim()}`);
+        }
+    }
+    if (removed.length > 0) {
+        run.record.say(`removed ${plan.remove.length} image(s): ${named(removed)}`);
+    }
+};
+
+// BuildKit never removes a record a build is using. The publishing builder's own state is the janitor's to cap
+// (janitor/buildkit.ts), until the drive is short.
+const pruneBuildCache = async (run: PruneRun): Promise<void> => {
+    await change(run, run.short ? ["builder", "prune", "-af"] : ["builder", "prune", "-f", "--max-used-space", run.config.buildCacheMax]);
+    const builder = run.context.config.janitor.buildkitContainer;
+    if (run.short && lines(await ask(run, ["container", "ls", "-q", "--filter", `name=^${builder}$`])).length > 0) {
+        await change(run, ["exec", builder, "buildctl", "prune", "--all"]);
     }
 };
 
@@ -145,92 +216,14 @@ const pruneRunnerTarballs = async (run: PruneRun): Promise<void> => {
     const names = ((await readdir(cache).catch(undefinedIfMissing)) ?? []).filter((name) => /^actions-runner-linux-.*\.tar\.gz$/u.test(name));
     const dated = await Promise.all(names.map(async (name) => ({ path: join(cache, name), stats: await lstatOf(join(cache, name)) })));
     const newestFirst = dated.filter((entry) => entry.stats !== undefined).toSorted((a, b) => (b.stats?.mtimeMs ?? 0) - (a.stats?.mtimeMs ?? 0));
-    for (const { path, stats } of newestFirst.slice(1)) {
+    for (const { path } of newestFirst.slice(1)) {
         if (run.record.dryRun) {
             run.record.say(`would run: rm -f -- ${path}`);
             continue;
         }
         // one small unlink each
         await rm(path, { force: true });
-        run.record.freedBytes += stats?.size ?? 0;
         run.record.say(`removed ${path}: a runner tarball a newer one superseded`);
-    }
-};
-
-export type FullPassMode = "pressure" | "idle" | "overdue";
-
-/** Whether this pass takes images, build cache and volumes, and why: a disk past its pressure line at once, else an idle
- *  host, else one that has gone `forceAfterHours` without a full pass. */
-export const fullPassMode = (used: number, isIdle: boolean, sinceHours: number, config: PruneConfig): FullPassMode | undefined => {
-    if (used >= config.pressurePercent) {
-        return "pressure";
-    }
-    if (isIdle) {
-        return "idle";
-    }
-    return sinceHours >= config.forceAfterHours ? "overdue" : undefined;
-};
-
-const stampPath = (run: PruneRun): string => join(run.context.config.stateDir, "prune-full-at");
-
-const pruneImagesAndCache = async (run: PruneRun, mode: FullPassMode): Promise<void> => {
-    if (mode !== "pressure" && (await writingImage(run))) {
-        run.record.say("images and build cache: left for the next pass, docker is writing an image (a pull, load, build or commit)");
-        return;
-    }
-    await docker(run, ["image", "prune", "-f", "--filter", "until=1h"]);
-    await docker(run, ["builder", "prune", "-f", "--max-used-space", run.config.buildCacheMax]);
-    if (mode === "pressure") {
-        await docker(run, ["image", "prune", "-af"]);
-        await docker(run, ["builder", "prune", "-af"]);
-    } else {
-        await docker(run, ["image", "prune", "-af", "--filter", `until=${run.config.imageAge}`]);
-    }
-};
-
-// Still past the pressure line after docker gave what it could: the janitor takes /ci-cache now, not at its next hour.
-const callTheJanitor = async (run: PruneRun): Promise<void> => {
-    const used = await run.disk.percent();
-    if (used < run.config.pressurePercent) {
-        return;
-    }
-    run.record.say(`still ${used}% used after pruning docker; starting the janitor for /ci-cache`);
-    if (run.record.dryRun) {
-        return;
-    }
-    const { context } = run;
-    const release = context.busy.hold();
-    void runJanitorPass(context, { dryRun: false })
-        .catch((error: Error) => context.log(`prune: the janitor it started failed: ${errorMessage(error)}`))
-        .finally(release);
-};
-
-/* -- full pass: tagged images and volumes --------------------------------------------------------------------------
-   A job pulls its image and creates its container a moment later, and between the two nothing marks the image as used,
-   so these wait for no job to be running. Overdue and pressure passes take that small risk on purpose: one job failing
-   at "Initialize containers" is cheaper than a full disk failing all of them. */
-const fullPass = async (run: PruneRun): Promise<void> => {
-    const used = await run.disk.percent();
-    const last = (await stat(stampPath(run)).catch(undefinedIfMissing))?.mtimeMs ?? 0;
-    const sinceHours = Math.floor((run.now - last) / HOUR_MS);
-    const mode = fullPassMode(used, await idle(run), sinceHours, run.config);
-    if (mode === undefined) {
-        run.record.say(`full pass: waiting for an idle moment (last one ${sinceHours}h ago, forced at ${run.config.forceAfterHours}h)`);
-        return;
-    }
-    run.record.say(`full pass (${mode})`);
-    await pruneImagesAndCache(run, mode);
-    // Anonymous volumes, and of the named ones only what testcontainers made. Never -a over everything: a named volume
-    // is unreferenced whenever its stack's container is gone, and it holds that deployment's data (a sandbox's
-    // intentic-* volumes, a compose project's). The intentic-cache builder's state is named, and kept either way.
-    await docker(run, ["volume", "prune", "-f"]);
-    await docker(run, ["volume", "prune", "-af", "--filter", "label=org.testcontainers=true"]);
-    if (!run.record.dryRun) {
-        await writeFile(stampPath(run), "");
-        await utimes(stampPath(run), run.now / 1000, run.now / 1000);
-    }
-    if (mode === "pressure") {
-        await callTheJanitor(run);
     }
 };
 
@@ -238,7 +231,7 @@ const fullPass = async (run: PruneRun): Promise<void> => {
 // does not keep, so only with no job running.
 const restartDockerIfAsked = async (run: PruneRun): Promise<void> => {
     const flag = join(run.context.config.stateDir, "docker-restart-pending");
-    if (run.record.dryRun || (await lstatOf(flag)) === undefined || !(await idle(run))) {
+    if (run.record.dryRun || (await lstatOf(flag)) === undefined || (await readWorkers(run.context.sys)).size > 0) {
         return;
     }
     run.record.say("restarting docker for its new daemon.json");
@@ -248,38 +241,107 @@ const restartDockerIfAsked = async (run: PruneRun): Promise<void> => {
     }
 };
 
-const prunePass = async (run: PruneRun): Promise<void> => {
-    const jobs = (await readWorkers(run.context.sys)).size;
-    run.record.say(`start: ${await run.disk.percent()}% of / used; ${jobs === 0 ? "no job running" : `jobs running: ${jobs}`}`);
-    if ((await run.context.sys.run("docker", ["version"], { timeoutMs: DOCKER_ASK_MS })).status !== 0) {
-        run.record.say("docker is not answering; nothing pruned");
-        return;
+const trim = async (run: PruneRun): Promise<void> => {
+    if (!run.record.dryRun && (await onWindows(run.context.sys))) {
+        for (const line of await trimDisks(run.context.sys)) {
+            run.record.say(line);
+        }
     }
-    await pruneStoppedContainers(run);
-    await docker(run, ["network", "prune", "-f", "--filter", "until=24h", "--filter", "label!=com.docker.compose.project"]);
-    await pruneRunnerLogs(run);
-    await pruneRunnerTarballs(run);
-    await fullPass(run);
-    await restartDockerIfAsked(run);
-    run.record.say(`done: ${await run.disk.line()}`);
 };
 
-/** One host prune pass now; a dry run says what it would run. Refused where the prune is off. */
-export const runPrunePass = async (context: FleetContext, options: { readonly dryRun: boolean; readonly disk?: PruneDisk }): Promise<CiFleetPass> => {
-    if (!context.config.prune.enabled) {
-        throw new Error("The host prune is off on this computer (its Docker is pruned from Windows, or was never handed to it): `ci-fleet install --prune` turns it on.");
+// One step of the pass: what it throws is its own end, never the next step's.
+const step = async (run: PruneRun, what: string, work: (run: PruneRun) => Promise<void>): Promise<void> => {
+    try {
+        await work(run);
+    } catch (error) {
+        const problem = `${what}: ${errorMessage(error)}`;
+        run.problems.push(problem);
+        run.record.say(problem);
     }
-    const run: PruneRun = { context, config: context.config.prune, record: newPassRecord(context, "prune", options.dryRun), disk: options.disk ?? rootDisk, now: context.sys.now() };
-    await prunePass(run);
+};
+
+const space = async (run: Pick<PruneRun, "context" | "drive">): Promise<DiskSpace | undefined> => await run.context.sys.diskSpace(run.drive);
+
+const has = (drive: string, disk: DiskSpace | undefined): string =>
+    disk === undefined ? `${driveName(drive)} could not be read` : `${driveName(drive)} has ${gb(disk.freeBytes)} GB free of ${gb(disk.totalBytes)} GB`;
+
+const isShort = (disk: DiskSpace | undefined, context: FleetContext): boolean => disk !== undefined && disk.freeBytes < diskLines(disk.totalBytes, context.config).line;
+
+// Docker gave what it could and the drive is still short: the janitor's caps now rather than at its next hour.
+const callTheJanitor = async (run: PruneRun): Promise<void> => {
+    const last = Date.parse(run.context.status.read().janitor?.at ?? "");
+    if (run.record.dryRun || (!Number.isNaN(last) && run.now - last < JANITOR_AGAIN_MS)) {
+        return;
+    }
+    run.record.say(`${has(run.drive, await space(run))}, still short after Docker; running the janitor`);
+    await runJanitorPass(run.context, { dryRun: false });
+};
+
+const dockerSteps = async (run: PruneRun): Promise<void> => {
+    if ((await run.context.sys.run("docker", ["version"], { timeoutMs: DOCKER_VERSION_MS })).status !== 0) {
+        run.problems.push("docker is not answering");
+        run.record.say("docker is not answering; nothing in it was removed");
+        return;
+    }
+    await step(run, "stopped containers", pruneContainers);
+    await step(run, "networks", pruneNetworks);
+    await step(run, "volumes", pruneVolumes);
+    await step(run, "images", pruneImages);
+    await step(run, "build cache", pruneBuildCache);
+};
+
+const prunePass = async (run: PruneRun, jobs: number, before: DiskSpace | undefined): Promise<void> => {
+    const line = before === undefined ? "" : gb(diskLines(before.totalBytes, run.context.config).line);
+    run.record.say(
+        `start: ${has(run.drive, before)}${run.short ? `, under the ${line} GB line: taking everything a job can fetch again` : ""}; ${jobs === 0 ? "no job running" : `jobs running: ${jobs}`}`,
+    );
+    await dockerSteps(run);
+    await step(run, "runner tarballs", pruneRunnerTarballs);
+    await step(run, "trim", trim);
+    if (run.short && isShort(await space(run), run.context)) {
+        await step(run, "janitor", callTheJanitor);
+        await step(run, "trim", trim);
+    }
+    await step(run, "docker's pending restart", restartDockerIfAsked);
+    for (const clause of run.leftAlone) {
+        run.record.say(`left alone: ${clause}`);
+    }
+};
+
+/** One upkeep pass now; a dry run says what it would remove. Refused where it is switched off. */
+export const runPrunePass = async (context: FleetContext, options: PruneOptions): Promise<CiFleetPass> => {
+    if (!context.config.prune.run) {
+        throw new Error('Docker\'s upkeep is switched off on this computer (`"prune": { "run": false }` in /etc/intentic-ci/fleet.json).');
+    }
+    const drive = await watchedDrive(context.config.keeper.disk, context.sys);
+    const before = await context.sys.diskSpace(drive);
+    const jobs = (await readWorkers(context.sys)).size;
+    const run: PruneRun = {
+        context,
+        config: context.config.prune,
+        record: newPassRecord(context, "prune", options.dryRun),
+        now: context.sys.now(),
+        drive,
+        jobsRunning: jobs > 0,
+        short: isShort(before, context),
+        problems: [],
+        leftAlone: [],
+    };
+    await prunePass(run, jobs, before);
+    const after = await context.sys.diskSpace(drive);
+    // Net, beside whatever the jobs wrote meanwhile: what the drive has more of is the one figure that counts.
+    run.record.freedBytes = before === undefined || after === undefined ? 0 : after.freeBytes - before.freeBytes;
+    run.record.say(`done: ${has(drive, after)}${isShort(after, context) ? ", still short" : ""}`);
     const pass = finishPass(context, run.record);
     if (!options.dryRun) {
         await context.status.update({ prune: keptPass(pass) });
+        await writeDiskReport(context, { drive, space: after, problems: run.problems, leftAlone: run.leftAlone }, options.windowsDir);
     }
     return pass;
 };
 
 export const startPrune = (context: FleetContext): Rounds => {
-    if (!context.config.prune.enabled) {
+    if (!context.config.prune.run) {
         return { stop: () => undefined, running: () => false };
     }
     return startRounds("prune", context.log, PRUNE_FIRST_MS, () => PRUNE_EVERY_MS, async () => {

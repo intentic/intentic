@@ -87,8 +87,8 @@ const TRIM_LIMIT: Duration = Duration::from_secs(300);
 pub const TRIM_IMAGE: &str = "alpine:3";
 
 /// How Docker Desktop's data disk is trimmed: Docker's data root bound into a privileged helper, whose `fstrim` discards
-/// the disk's free blocks, as `_tools/scripts/ci/wsl-maintenance.ps1` (Invoke-Trim) has trimmed omen's every hour since
-/// 2026-11. Not `fstrim` in the `docker-desktop` distro, beside its `df` above: that distro's busybox is Docker's to
+/// the disk's free blocks, as `_tools/scripts/ci/wsl-maintenance.ps1` (Invoke-Trim) and the CI fleet service trim omen's.
+/// Not `fstrim` in the `docker-desktop` distro, beside its `df` above: that distro's busybox is Docker's to
 /// build and need not carry the applet. Pure.
 pub fn docker_trim_args() -> [&'static str; 11] {
     [

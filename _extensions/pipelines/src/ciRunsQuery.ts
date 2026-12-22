@@ -1,7 +1,6 @@
-import type { CiRunsResponse } from "@intentic/sandbox-contract/schemas/ci";
 import type { HostQuery } from "@intentic/extension-api";
 import { backendCall } from "./backendCall";
-import { RUNS_ROUTE } from "./backendRoutes";
+import { type BoardRuns, RUNS_ROUTE } from "./backendRoutes";
 import { host } from "./host";
 
 // Shared read model for the CI board (`ci.runs`): the view, the rail badge and the background loader read one HostQuery
@@ -10,11 +9,11 @@ import { host } from "./host";
 // it a mount reuses the cache; after it, vue-query refreshes in the background instead of a skeleton.
 export const CI_RUNS_STALE_MS = 20_000;
 
-export const ciRunsQuery = (): HostQuery<CiRunsResponse> => {
+export const ciRunsQuery = (): HostQuery<BoardRuns> => {
     const api = host();
     return {
         queryKey: api.sandbox.readKey(`ci.runs`),
-        queryFn: (): Promise<CiRunsResponse> => backendCall<CiRunsResponse>(api, RUNS_ROUTE, () => api.sandbox.rpc.ci.runs()),
+        queryFn: (): Promise<BoardRuns> => backendCall<BoardRuns>(api, RUNS_ROUTE, () => api.sandbox.rpc.ci.runs()),
         staleTime: CI_RUNS_STALE_MS,
     };
 };

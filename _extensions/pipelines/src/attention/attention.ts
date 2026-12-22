@@ -1,8 +1,9 @@
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
 import type { CiFixPush, CiMainFailure, CiOwnerStep, PipelineRun } from "@intentic/sandbox-contract/schemas/ci";
 import { fixStance } from "@intentic/sandbox-contract/state/fix-stance";
-import { branchGoneQuiet, failureStreaks, openFailures, releaseFailures, supersededBy } from "../ciStreaks";
+import { branchGoneQuiet, type FailureStreak, failureStreaks, openFailures, releaseFailures, supersededBy } from "../ciStreaks";
 import { branchFixes, branchKey, fixesByRun, ownerStepOf, pushOf } from "../fixes/ciFixes";
+import type { RunnerFailure } from "../backendRoutes";
 import { coveredRuns, failingSince, type MainFailureStory, mainFailuresOf, storyOf } from "../fixes/mainFailures";
 
 /* WHAT CI OWES THE READER, as the rail tile counts it. A failure is not by itself a reason to call somebody: one an agent
@@ -25,7 +26,11 @@ export type OwedKind =
     // The fix agent says no commit fixes it: a step outside the repository is the reader's (owner-steps.ts).
     | `outside`
     // The fix is pushed and nothing on its way measures it.
-    | `stalled`;
+    | `stalled`
+    // (2026-12-22) The CI runners failed it rather than the code, and no re-run is left: an agent has nothing to fix.
+    | `runners`
+    // (2026-12-22) Runs nothing has picked up for hours: no runner of theirs is up.
+    | `no-runner`;
 
 export interface Owed {
     readonly repo: string;
@@ -50,18 +55,22 @@ export interface Breakage {
     readonly agent?: AgentSummary | undefined;
     // That agent pushed its fix itself, which its card alone reads as a turn that changed nothing.
     readonly pushed?: boolean;
-    // The newest failed run, while the board still lists it.
+    // The newest failed run, while the board still lists it; for `no-runner`, the newest run in the queue.
     readonly run?: PipelineRun | undefined;
     // When it started failing.
     readonly since: number;
+    // `handled` because its jobs, which the runners failed, are re-run by themselves then.
+    readonly rerunAt?: number | undefined;
+    // How many runs wait, for `no-runner`.
+    readonly queued?: number | undefined;
 }
 
 export interface CiAttention {
     readonly owed: readonly Owed[];
     // Breakages that need nobody right now: a fix agent working or waiting, main's fix agent between its turns, auto-fix
-    // about to start, a run measuring.
+    // about to start, a run measuring, a run the CI runners failed that goes again by itself.
     readonly handled: number;
-    // Every breakage, owed or handled, in the order read: failing main lines, other branches, releases.
+    // Every breakage, owed or handled, in the order read: failing main lines, other branches, releases, stuck queues.
     readonly breakages: readonly Breakage[];
 }
 
@@ -69,6 +78,34 @@ export interface CiAttention {
 // and is another commit's, with a story of its own; what takes hours is a fix in another repository, which reaches the
 // branch when a scheduled bump next moves its pin. Past a day nothing is on its way.
 const PUSH_MEASURED_MS = 24 * 60 * 60_000;
+
+// How long a run may wait for a runner before its queue is stuck. The fleet's busiest hour keeps one waiting well under
+// this; on 2026-12-22 every runner of a repository was down for sixteen hours, eight pushes of main went unchecked, and
+// nothing on the board said more than "queued". Past a week the forge itself has lost the run.
+const NO_RUNNER_MS = 3 * 60 * 60_000;
+const QUEUE_LOST_MS = 7 * 24 * 60 * 60_000;
+
+// Each repository's stuck queue, as one breakage whatever the branches: what is missing is a runner, not a fix.
+const stuckQueues = (runs: readonly PipelineRun[], now: number): Breakage[] => {
+    const stuck = runs.filter((run) => run.status === `queued` && now - run.createdAt > NO_RUNNER_MS && now - run.createdAt < QUEUE_LOST_MS);
+    return [...Map.groupBy(stuck, (run) => run.repo).entries()].flatMap(([repo, waiting]) => {
+        const [newest] = waiting.toSorted((a, b) => b.createdAt - a.createdAt);
+        return newest === undefined
+            ? []
+            : [
+                  {
+                      repo,
+                      branch: newest.branch,
+                      kind: `no-runner` as const,
+                      release: false,
+                      main: false,
+                      run: newest,
+                      since: Math.min(...waiting.map((run) => run.createdAt)),
+                      queued: waiting.length,
+                  },
+              ];
+    });
+};
 
 // What the fix agents said as they ended: their steps outside the repository, and the commits they pushed.
 interface Closings {
@@ -142,6 +179,36 @@ const agentFor = (
         .toSorted((a, b) => b.updatedAt - a.updatedAt)
         .at(0) ?? branchFix;
 
+// A failing branch that is no main line of the backend's, or whose failure the backend put down to the CI runners.
+const branchBreakage = (
+    { repo, branch, since }: FailureStreak,
+    failed: readonly PipelineRun[],
+    agent: AgentSummary | undefined,
+    closings: Closings,
+    runnerFailures: readonly RunnerFailure[],
+): Breakage => {
+    const base = { repo, branch, since, release: false, main: false };
+    const kind = agentOwes(agent, closings);
+    const newestFirst = failed.toSorted((a, b) => b.createdAt - a.createdAt);
+    const byRunners = (run: PipelineRun): RunnerFailure | undefined => runnerFailures.find((failure) => failure.repo === run.repo && failure.runId === run.runId);
+    const byCode = newestFirst.find((run) => byRunners(run) === undefined);
+    // Nothing in the code failed: the runs go again by themselves, or the runners are the reader's to look at.
+    if (byCode === undefined && newestFirst.length > 0 && (kind === `unowned` || kind === `handed-back`)) {
+        const reruns = newestFirst.flatMap((run) => byRunners(run)?.retryAt ?? []);
+        return reruns.length > 0
+            ? { ...base, kind: `handled`, run: newestFirst[0], rerunAt: Math.min(...reruns) }
+            : { ...base, kind: `runners`, run: newestFirst[0] };
+    }
+    return {
+        ...base,
+        kind,
+        step: ownerStepOf(agent, closings.steps),
+        agent,
+        pushed: pushOf(agent, closings.pushes) !== undefined,
+        run: byCode ?? newestFirst[0],
+    };
+};
+
 export const ciAttention = (
     runs: readonly PipelineRun[],
     failures: readonly CiMainFailure[] | undefined,
@@ -150,6 +217,7 @@ export const ciAttention = (
     // The clock, for a branch gone quiet (ciStreaks.ts) and a push nothing measured; absent, neither ages.
     now?: number,
     pushes?: readonly CiFixPush[],
+    runnerFailures: readonly RunnerFailure[] = [],
 ): CiAttention => {
     const closings: Closings = { steps, pushes, now };
     const owed: Owed[] = [];
@@ -201,32 +269,26 @@ export const ciAttention = (
         if (agent === undefined && quiet(streak.repo, streak.branch)) {
             continue;
         }
-        tally({
-            repo: streak.repo,
-            branch: streak.branch,
-            kind: agentOwes(agent, closings),
-            release: false,
-            main: false,
-            step: ownerStepOf(agent, steps),
-            agent,
-            pushed: pushOf(agent, pushes) !== undefined,
-            run: failed.toSorted((a, b) => b.createdAt - a.createdAt).at(0),
-            since: streak.since,
-        });
+        tally(branchBreakage(streak, failed, agent, closings, runnerFailures));
     }
 
     for (const run of releaseFailures(runs)) {
         const agent = fixes.get(run);
         tally({ repo: run.repo, branch: run.branch, kind: agentOwes(agent, closings), release: true, main: false, step: ownerStepOf(agent, steps), agent, pushed: pushOf(agent, pushes) !== undefined, run, since: run.createdAt });
     }
+    for (const queue of now === undefined ? [] : stuckQueues(runs, now)) {
+        tally(queue);
+    }
     return { owed, handled, breakages };
 };
 
-// The tile's tone: danger only for what is broken with nobody on it; a step or a stall the reader carries is a warning;
+const WARNS: ReadonlySet<OwedKind> = new Set([`outside`, `stalled`, `runners`, `no-runner`]);
+
+// The tile's tone: danger only for what is broken with nobody on it; a step, a stall or a runner to look at is a warning;
 // a review, an answer or a push is ordinary actionable work.
 export const owedTone = (owed: readonly Owed[]): `danger` | `warning` | `info` => {
     if (owed.some((item) => item.kind === `unowned` || item.kind === `handed-back`)) {
         return `danger`;
     }
-    return owed.some((item) => item.kind === `outside` || item.kind === `stalled`) ? `warning` : `info`;
+    return owed.some((item) => WARNS.has(item.kind)) ? `warning` : `info`;
 };

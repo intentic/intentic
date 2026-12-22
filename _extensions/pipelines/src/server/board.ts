@@ -7,11 +7,10 @@ import {
     CiForgetParamSchema,
     type CiJobsResponse,
     CiRunParamSchema,
-    type CiRunsResponse,
     type PipelineJob,
 } from "@intentic/sandbox-contract/schemas/ci";
 import { z } from "zod";
-import { type CiVerdictResponse, FIX_ROUTE, FORGET_ROUTE, JOBS_ROUTE, RUNS_ROUTE, VERDICT_ROUTE } from "../backendRoutes.js";
+import { type BoardRuns, type CiVerdictResponse, FIX_ROUTE, FORGET_ROUTE, JOBS_ROUTE, RUNS_ROUTE, VERDICT_ROUTE } from "../backendRoutes.js";
 import { branchPushOf } from "./branch-fixer/branch-push.js";
 import { ciFailureEvidence, type FixJob, jointEvidence, PIPELINE_REPAIR, runOf, startCiFix, type WorkflowEvidence } from "./ci-fix.js";
 import { fixPressed, forgetFailure, mainFailures, streakFixerFor, streakRunsBeside } from "./main-fixer.js";
@@ -19,6 +18,7 @@ import { workflowOf } from "./main-streak.js";
 import { opt } from "./opt.js";
 import { fixPushes, ownerSteps } from "./owner-steps/owner-steps.js";
 import { projectOf, type Repair } from "./repair.js";
+import { runnerFailures } from "./runner-waits.js";
 import { resolveRun, type RunJob } from "./workflow-graph.js";
 
 /* THE PIPELINES BOARD'S BACKEND (2026-11-26): what the board reads and presses that is this extension's own, the daemon's
@@ -27,7 +27,7 @@ import { resolveRun, type RunJob } from "./workflow-graph.js";
    graph drawn here from the run's workflow file; a failure set aside; and Fix, which starts the turn as whoever pressed
    (`api.caller`, handed back to POST /agent). A refusal the daemon answered comes back with its status and words. */
 
-type Answer = CiRunsResponse | CiJobsResponse | CiFixResponse | CiVerdictResponse | { readonly ok: true } | { readonly error: string };
+type Answer = BoardRuns | CiJobsResponse | CiFixResponse | CiVerdictResponse | { readonly ok: true } | { readonly error: string };
 
 const json = (status: number, body: Answer): Response => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
@@ -140,8 +140,14 @@ export const boardRoute = async (repair: Repair, request: Request, caller: Exten
     const route = new URL(request.url).pathname.replace(/^\/+/u, "");
     try {
         if (request.method === "GET" && route === RUNS_ROUTE) {
-            const [runs, failures, steps, pushes] = await Promise.all([repair.daemon.runs(), mainFailures(repair), ownerSteps(repair), fixPushes(repair)]);
-            return json(200, { ...runs, failures, ownerSteps: steps, pushes });
+            const [runs, failures, steps, pushes, runners] = await Promise.all([
+                repair.daemon.runs(),
+                mainFailures(repair),
+                ownerSteps(repair),
+                fixPushes(repair),
+                runnerFailures(repair),
+            ]);
+            return json(200, { ...runs, failures, ownerSteps: steps, pushes, runnerFailures: runners });
         }
         if (request.method !== "POST") {
             return undefined;
