@@ -6,9 +6,11 @@ import { useT } from "@intentic/ui/i18n";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch } from "vue";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
 import { isDrawnPicture } from "../../../models/messages/messagePictures";
+import { useSayWriting } from "../../../models/messages/live/sayWriting";
 import ChatImageThumb from "../../chat/transcript/attachments/ChatImageThumb.vue";
 import MessageQuote from "./MessageQuote.vue";
 import { useComposer } from "./useComposer";
+import { useGrowingField } from "./useGrowingField";
 
 // WRITING TO A CONTACT, at the foot of its conversation as a chat app has it, and drawn as the agent composer is (one
 // rounded `composer-frame` with its tools in a row along its foot), so the two places a person writes in read as one
@@ -22,6 +24,8 @@ import { useComposer } from "./useComposer";
 // own thread; Escape, or its press, makes it a message like any other. A draft is kept per contact while the page lives,
 // so looking at another conversation does not throw it away.
 // Sending files it in the outbox and answers at once, so the message appears marked as waiting until the far side takes it.
+// While somebody writes here the contact is told so (sayWriting.ts), and ArrowUp in an empty box takes them to the last
+// message they sent, to reword it.
 // The send is the ledger's, not this composer's (useComposer.ts `sendDraft`): looking at another contact while it is out
 // does not stop it, the draft empties once the outbox took it, and a composer opened on the contact meanwhile shows it
 // going, then how it ended.
@@ -33,7 +37,7 @@ const props = defineProps<{
     thread: string | undefined;
     contactName: string;
 }>();
-const emit = defineEmits<{ sent: [] }>();
+const emit = defineEmits<{ sent: []; editLast: [] }>();
 
 const t = useT();
 const { mobile } = useDevice();
@@ -94,20 +98,8 @@ const onUndrawn = (file: File): void => {
     undrawn.value = new Set(undrawn.value).add(file);
 };
 
-// The field grows with its words up to its CSS cap (a share of the window), then scrolls inside.
-const fit = async (): Promise<void> => {
-    await nextTick();
-    const element = field.value;
-    if (element !== null) {
-        element.style.height = `auto`;
-        element.style.height = `${element.scrollHeight}px`;
-        // A scrollbar only once it has stopped growing; below that every line is in sight.
-        element.style.overflowY = element.scrollHeight > element.clientHeight + 1 ? `auto` : `hidden`;
-    }
-};
-watch(text, () => void fit());
+useGrowingField(field, text);
 onMounted(() => {
-    void fit();
     // Opening a conversation is opening it to write in, as in any chat; not on a phone, where focus raises its keyboard over
     // what the reader came to read.
     if (!mobile.value) {
@@ -146,11 +138,15 @@ const closeTopic = (): void => {
     field.value?.focus();
 };
 
+// The box is the contact's own for as long as it is mounted (Conversation is drawn per contact).
+const writing = useSayWriting(props.to);
+
 // A send the outbox took closes the topic it started and brings the conversation to it: heard from the run, so a
 // composer opened while the send was out (on coming back to the contact) does it as well as the one that pressed Send.
 watch(result, (ended) => {
     if (ended?.state === `queued`) {
         topical.value = false;
+        writing.sent();
         emit(`sent`);
     }
 });
@@ -166,6 +162,13 @@ const onEnter = (event: KeyboardEvent): void => {
     }
     event.preventDefault();
     void submit();
+};
+
+const onUp = (event: KeyboardEvent): void => {
+    if (text.value === `` && files.value.length === 0) {
+        event.preventDefault();
+        emit(`editLast`);
+    }
 };
 
 // The keys, said while the field is in use on a keyboard: where Shift+Enter lives is the one thing nobody can guess.
@@ -189,7 +192,7 @@ const notice = computed((): NoticeModel | undefined => {
         : { tone: `info`, title: t(`sandbox.messages.composer.asked`), detail: ended.reason };
 });
 
-defineExpose({ addFiles, answer });
+defineExpose({ addFiles, answer, focus: () => field.value?.focus({ preventScroll: true }) });
 </script>
 
 <template>
@@ -262,7 +265,9 @@ defineExpose({ addFiles, answer });
                 :aria-label="t(`sandbox.messages.composer.message`)"
                 class="field-bare block max-h-[45vh] w-full resize-none px-4 pb-2 leading-relaxed md:text-xs"
                 :class="answers ? `pt-1` : `pt-3`"
+                @input="writing.wrote(text)"
                 @keydown.enter="onEnter"
+                @keydown.up.exact="onUp"
                 @keydown.esc="onEscape"
                 @paste="paste"
                 @focus="focused = true"

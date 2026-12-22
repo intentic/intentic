@@ -8,7 +8,7 @@ import { here, page } from "../../lib/routes/links";
 import { operationAt } from "../../workbench/operations/operations";
 import { contactWork } from "../../models/messages/contactWrites";
 import { chatList } from "../../models/messages/conversations";
-import { messagesServed, useContactTasks, useContacts, useThreads } from "../../models/messages/useMessages";
+import { messagesServed, useContactTasks, useContacts, useThreads, useWriting } from "../../models/messages/useMessages";
 import { isOlderKey } from "../../models/messages/olderSandboxes";
 import { olderWork, useOlderSandboxes } from "../../models/messages/useOlderSandboxes";
 import AddContact from "./contacts/AddContact.vue";
@@ -34,6 +34,7 @@ const { canShip } = useTier();
 const { contacts } = useContacts();
 const { threads, loaded } = useThreads();
 const { tasks } = useContactTasks();
+const writing = useWriting();
 const list = computed(() => chatList(contacts.value, threads.value, tasks.value));
 const { older, find } = useOlderSandboxes();
 
@@ -83,7 +84,7 @@ watch([picked, () => selectedWork.value?.state], ([id, state], [was, before]) =>
             </Button>
         </template>
         <template #rail>
-            <ContactList :list="list" :older="older" :picked="picked" :loaded="loaded" />
+            <ContactList :list="list" :older="older" :picked="picked" :writing="writing" :loaded="loaded" />
         </template>
         <template #detail="{ compact }">
             <AddContact v-if="adding" :manages="canShip" :compact="compact" @done="show" @cancel="show(undefined)" />

@@ -13756,6 +13756,16 @@
                 "undelivered": "Not delivered",
                 "read": "Read"
             },
+            "edit": {
+                "edited": "Edited",
+                "field": "Edit message",
+                "keys": "Enter to save · Esc to cancel",
+                "failed": "Couldn't save the edit",
+                "undelivered": "Edit not delivered"
+            },
+            "reactions": {
+                "undelivered": "Reaction not delivered"
+            },
             "take": {
                 "folder": "Folder to take the files into",
                 "take": "Save to folder",
@@ -14224,7 +14234,12 @@
                 "toNewest": "Latest messages",
                 "unread": "New",
                 "missed": "{count} new message | {count} new messages",
-                "you": "You"
+                "you": "You",
+                "find": "Search conversation",
+                "findOlder": "Older match",
+                "findNewer": "Newer match",
+                "writing": "writing…",
+                "isWriting": "{name} is writing"
             },
             "info": {
                 "noContact": "Not a contact any more. Its messages stay here until you delete them.",

@@ -13756,6 +13756,16 @@
                 "undelivered": "Sin entregar",
                 "read": "Leído"
             },
+            "edit": {
+                "edited": "Editado",
+                "field": "Editar mensaje",
+                "keys": "Intro para guardar · Esc para cancelar",
+                "failed": "No se pudo guardar la edición",
+                "undelivered": "Edición sin entregar"
+            },
+            "reactions": {
+                "undelivered": "Reacción sin entregar"
+            },
             "take": {
                 "folder": "Carpeta donde guardar los archivos",
                 "take": "Guardar en carpeta",
@@ -14224,7 +14234,12 @@
                 "toNewest": "Últimos mensajes",
                 "unread": "Nuevo",
                 "missed": "{count} mensaje nuevo | {count} mensajes nuevos",
-                "you": "Tú"
+                "you": "Tú",
+                "find": "Buscar en la conversación",
+                "findOlder": "Coincidencia anterior",
+                "findNewer": "Coincidencia más reciente",
+                "writing": "escribiendo…",
+                "isWriting": "{name} está escribiendo"
             },
             "info": {
                 "noContact": "Ya no es un contacto. Sus mensajes se quedan aquí hasta que los borres.",

@@ -19,7 +19,7 @@ import {
     S2sRefSchema,
     SandboxIdentitySchema,
 } from "./s2s-identity.js";
-import { S2S_MESSAGE_FILES_MAX, S2S_MESSAGE_TEXT_MAX, S2S_SUBJECT_MAX, S2sAttachmentSchema, S2sEnvelopeIdSchema, S2sPayloadKindSchema } from "./s2s-wire.js";
+import { S2S_MESSAGE_FILES_MAX, S2S_MESSAGE_TEXT_MAX, S2S_SUBJECT_MAX, S2sAttachmentSchema, S2sEmojiSchema, S2sEnvelopeIdSchema, S2sPayloadKindSchema } from "./s2s-wire.js";
 
 // SANDBOX-TO-SANDBOX, what the editor and the `messages` command read and send: the
 // Messages tab's contacts, threads, outbox and identity, and the pairing and upgrade exchanges.
@@ -226,6 +226,22 @@ export const S2sSentBySchema = z
     .describe("Who here sent it: a person from the editor, or an agent's turn.");
 export type S2sSentBy = z.infer<typeof S2sSentBySchema>;
 
+// How something sent stands: a message itself, or a change made to one since (its reactions, its words).
+export const S2sDeliverySchema = z.object({
+    state: S2sDeliveryStateSchema,
+    attempts: z.number().int().nonnegative(),
+    reason: z.string().max(500).optional().describe("Why it waits, or why it was not delivered."),
+});
+export type S2sDelivery = z.infer<typeof S2sDeliverySchema>;
+
+// One side's reactions on a message, as last set.
+export const S2sReactionsSchema = z.object({
+    emojis: z.array(S2sEmojiSchema),
+    at: z.number().int().nonnegative().describe("When they were last set, by that side's clock."),
+    delivery: S2sDeliverySchema.optional().describe("Whether the contact has them yet; only on this sandbox's own."),
+});
+export type S2sReactions = z.infer<typeof S2sReactionsSchema>;
+
 export const S2sThreadMessageSchema = z.object({
     id: S2sEnvelopeIdSchema,
     thread: S2sRefSchema,
@@ -243,14 +259,18 @@ export const S2sThreadMessageSchema = z.object({
     sentAt: z.number().int(),
     receivedAt: z.number().int().optional(),
     read: z.boolean(),
-    delivery: z
+    delivery: S2sDeliverySchema.optional().describe("A sent message's delivery; absent on one received."),
+    reactions: z
+        .object({ ours: S2sReactionsSchema.optional(), theirs: S2sReactionsSchema.optional() })
+        .optional()
+        .describe("What each side reacted with: the people here, and the contact."),
+    edited: z
         .object({
-            state: S2sDeliveryStateSchema,
-            attempts: z.number().int().nonnegative(),
-            reason: z.string().max(500).optional().describe("Why it waits, or why it was not delivered."),
+            at: z.number().int().nonnegative().describe("When its sender last changed its words, by the sender's clock."),
+            delivery: S2sDeliverySchema.optional().describe("Whether the contact has the new words yet; only on one sent from here."),
         })
         .optional()
-        .describe("A sent message's delivery; absent on one received."),
+        .describe("Its words are not the ones it was first sent with."),
     by: S2sSentBySchema.optional().describe("For one sent from here: who sent it. Absent on one received, and on one sent before this was kept."),
     readAt: z
         .number()
@@ -311,6 +331,20 @@ export const S2sMessageSendOutcomeSchema = z.discriminatedUnion("state", [
     z.object({ state: z.literal("asked"), reason: z.string(), needId: z.string().describe("The card a person answers before it goes.") }),
 ]);
 export type S2sMessageSendOutcome = z.infer<typeof S2sMessageSendOutcomeSchema>;
+
+// POST /s2s/messages/{id}/reactions: leave a reaction on a message, or take it back; told to the contact. It answers the
+// message as it now stands.
+export const S2sReactSchema = z.object({ emoji: S2sEmojiSchema, on: z.boolean().describe("Leave it, or take it back.") });
+export type S2sReact = z.infer<typeof S2sReactSchema>;
+// POST /s2s/messages/{id}/edit: change the words of a message the person sent; told to the contact, which marks it edited.
+export const S2sEditSchema = z.object({ text: z.string().max(S2S_MESSAGE_TEXT_MAX) });
+export type S2sEdit = z.infer<typeof S2sEditSchema>;
+
+// WHO IS WRITING. POST /s2s/contacts/{id}/typing says a person here is writing to that contact, or stopped; GET /s2s/typing
+// is which contacts said the same to this sandbox and have not stopped, held in memory for seconds.
+export const S2sTypingInputSchema = z.object({ on: z.boolean() });
+export const S2sTypingSchema = z.object({ contacts: z.array(contactId) });
+export type S2sTyping = z.infer<typeof S2sTypingSchema>;
 
 // POST /s2s/messages/{id}/take: copy a received message's files into a folder of the workspace.
 export const S2sTakeSchema = DropTakeSchema.extend({

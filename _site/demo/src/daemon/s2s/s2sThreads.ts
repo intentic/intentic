@@ -3,15 +3,18 @@ import type {
     S2sMessageSend,
     S2sOutbox,
     S2sOutboxEntry,
+    S2sReact,
     S2sTake,
     S2sThread,
     S2sThreadMessage,
     S2sThreadsList,
     S2sThreadSummary,
+    S2sTyping,
 } from "@intentic/sandbox-contract/schemas/s2s";
 import { refuse } from "@intentic/contract-serve";
 import { DEMO_USER } from "../../platform";
 import { DEMO_DAEMON_ORIGIN } from "../../transport";
+import { pushDomains } from "../machine/machineKit";
 import { holdBytes } from "../workspace/bytes";
 import { contactOf, contactsList } from "./s2sContacts";
 import { fingerprintOf, keysOf, SIG } from "./s2sIdentity";
@@ -23,8 +26,9 @@ import { fromBase64, messageFile, sizeOf } from "./s2sFiles";
 // machine sleeps), the owner's logos sent over from their laptop and the checkout header made with them, a problem
 // report, an invoice summary whose answer could not be delivered once the billing sandbox's key changed (each sent
 // message saying who here sent it and, once read, when), and vouches: ours asked of the research sandbox, its vouch back
-// (not yet added to this identity) and its own ask. Sending, reading, deleting and taking files write here, and so do
-// asking and vouching.
+// (not yet added to this identity) and its own ask. A few messages carry reactions, from here and from there, and one was
+// reworded. Sending, reacting, editing, reading, deleting and taking files write here, and so do asking and vouching; the
+// owner's laptop is awake, and answers what is sent to it: it is seen writing, then its words land.
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -87,11 +91,13 @@ const seed = (): Held[] => [
         messages: [
             message(`t-churn`, `research`, `in`, 2 * DAY + 3 * HOUR, "Here is the churn breakdown you asked for. Starter is steady; Pro jumped, which I did not expect.\n\n![October cohorts](cohorts.png)", {
                 attachments: files(`churn-october.csv`, `cohorts.png`),
+                reactions: { ours: { emojis: [`🙏`], at: Date.now() - 2 * DAY, delivery: { state: `sent`, attempts: 1 } } },
             }),
             message(`t-churn`, `research`, `out`, 2 * DAY + HOUR, `Thanks. Can you split it by plan tier against September?`, {
                 id: CHURN_ASK,
                 by: { kind: `person`, email: DEMO_USER.email },
                 readAt: Date.now() - 2 * DAY + 20 * MINUTE,
+                reactions: { theirs: { emojis: [`👍`], at: Date.now() - 2 * DAY + 20 * MINUTE } },
             }),
             // An agent's answer, written as agents write: emphasis, a table, a link, and a page to open beside the sheet.
             message(
@@ -120,15 +126,24 @@ const seed = (): Held[] => [
                 attachments: files(`logo.svg`, `logo-dark.svg`),
                 as: DEMO_USER.email,
             }),
-            message(`t-logos`, `ada-laptop`, `out`, 19 * HOUR, `Got them, thank you!`, { by: { kind: `person`, email: DEMO_USER.email }, readAt: Date.now() - 18 * HOUR }),
+            message(`t-logos`, `ada-laptop`, `out`, 19 * HOUR, `Got them, thank you!`, {
+                by: { kind: `person`, email: DEMO_USER.email },
+                readAt: Date.now() - 18 * HOUR,
+                reactions: { theirs: { emojis: [`❤️`], at: Date.now() - 18 * HOUR } },
+            }),
             message(`t-logos`, `ada-laptop`, `out`, 19 * HOUR - MINUTE, `Can you record the whole flow once the header is in? I want to see the steps change.`, {
                 by: { kind: `person`, email: DEMO_USER.email },
                 readAt: Date.now() - 18 * HOUR,
+                edited: { at: Date.now() - 19 * HOUR + 3 * MINUTE, delivery: { state: `sent`, attempts: 1 } },
             }),
             // Everything a message can carry at once, as an agent hands work over: pictures, a recording, data, notes, a document.
             message(`t-logos`, `ada-laptop`, `in`, 74 * MINUTE, `The header is in. A still, the flow recorded end to end, and the tokens it is drawn from; my notes say what is still open.`, {
                 attachments: files(`checkout-header.png`, `checkout-walkthrough.webm`, `header-tokens.json`, `header-notes.md`, `handover.docx`),
                 as: DEMO_USER.email,
+                reactions: {
+                    ours: { emojis: [`🎉`, `👀`], at: Date.now() - 70 * MINUTE, delivery: { state: `sent`, attempts: 1 } },
+                    theirs: { emojis: [`🎉`], at: Date.now() - 69 * MINUTE },
+                },
             }),
             message(`t-logos`, `ada-laptop`, `in`, 73 * MINUTE, `Tell me if the total should stay past payment.`, { as: DEMO_USER.email }),
         ],
@@ -206,6 +221,64 @@ export const deleteThread = (id: string) => {
 
 const DELIVERED_AFTER_MS = 6_000;
 
+// One message as it now stands, wherever it is filed, told to the page as the daemon tells it.
+const changeMessage = (id: string, change: (held: S2sThreadMessage) => S2sThreadMessage): S2sThreadMessage => {
+    messageOf(id);
+    for (const held of threads.values()) {
+        held.messages = held.messages.map((each) => (each.id === id ? change(each) : each));
+    }
+    pushDomains(`messages`);
+    return messageOf(id);
+};
+
+// The owner's laptop, awake: a moment after a message reaches it somebody there is writing, then the words land and the
+// message they answer wears a 👍.
+const AWAKE = `ada-laptop`;
+const writers = new Set<string>();
+export const writing = (): S2sTyping => ({ contacts: [...writers] });
+const writes = (contact: string, on: boolean): void => {
+    if (writers.has(contact) !== on) {
+        writers[on ? `add` : `delete`](contact);
+        pushDomains(`typing`);
+    }
+};
+const answerFrom = (held: Held, asked: S2sThreadMessage): void => {
+    setTimeout(() => writes(AWAKE, true), 1_200);
+    setTimeout(() => {
+        writes(AWAKE, false);
+        held.messages.push(message(asked.thread, AWAKE, `in`, 0, `Got it. I'm on it, and will say here when there is something to see.`, { as: DEMO_USER.email, read: false }));
+        changeMessage(asked.id, (each) => ({ ...each, reactions: { ...each.reactions, theirs: { emojis: [`👍`], at: Date.now() } } }));
+    }, 6_000);
+};
+
+const DELIVERED = { state: `sent`, attempts: 1 } as const;
+// A change to a message is on its way for a moment, then there.
+const CHANGE_AFTER_MS = 800;
+
+/** A reaction left on a message or taken back. */
+export const react = (id: string, { emoji, on }: S2sReact): S2sThreadMessage => {
+    const at = Date.now();
+    setTimeout(() => {
+        changeMessage(id, (held) => (held.reactions?.ours?.at === at ? { ...held, reactions: { ...held.reactions, ours: { ...held.reactions.ours, delivery: DELIVERED } } } : held));
+    }, CHANGE_AFTER_MS);
+    return changeMessage(id, (held) => {
+        const others = (held.reactions?.ours?.emojis ?? []).filter((each) => each !== emoji);
+        return { ...held, reactions: { ...held.reactions, ours: { emojis: on ? [...others, emoji] : others, at, delivery: { state: `queued`, attempts: 0 } } } };
+    });
+};
+
+/** New words for a message sent from here; one that has not left yet simply goes with them. */
+export const edit = (id: string, text: string): S2sThreadMessage => {
+    if (messageOf(id).direction !== `out`) {
+        refuse(`only the person who sent a message changes its words`, 403);
+    }
+    const at = Date.now();
+    setTimeout(() => {
+        changeMessage(id, (held) => (held.edited?.at === at ? { ...held, edited: { at, delivery: DELIVERED } } : held));
+    }, CHANGE_AFTER_MS);
+    return changeMessage(id, (held) => (held.delivery?.state === `queued` ? { ...held, text } : { ...held, text, edited: { at, delivery: { state: `queued`, attempts: 0 } } }));
+};
+
 // Filed in the outbox and answered at once; taken by the far side a few seconds later, as an awake contact would.
 export const send = (input: S2sMessageSend) => {
     const contact = contactOf(SHOP, input.to);
@@ -229,9 +302,14 @@ export const send = (input: S2sMessageSend) => {
     }
     held.messages.push(made);
     threads.set(thread, held);
-    setTimeout(() => {
-        held.messages = held.messages.map((each) => (each.id === made.id ? { ...each, delivery: { state: `sent`, attempts: 1 } } : each));
-    }, DELIVERED_AFTER_MS);
+    if (contact.id === AWAKE) {
+        setTimeout(() => {
+            changeMessage(made.id, (each) => ({ ...each, delivery: DELIVERED }));
+            answerFrom(held, made);
+        }, CHANGE_AFTER_MS);
+    } else {
+        setTimeout(() => changeMessage(made.id, (each) => ({ ...each, delivery: DELIVERED })), DELIVERED_AFTER_MS);
+    }
     return { state: `queued` as const, id: made.id, thread };
 };
 

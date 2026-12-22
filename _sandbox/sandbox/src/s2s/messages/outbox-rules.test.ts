@@ -33,6 +33,11 @@ test("200 and 202 deliver; a worded refusal ends it at once with its words and c
         reason: "this sandbox has not granted yours message (grant)",
     });
     expect(verdictOf({ status: 422 }, 1, NOW, NOW)).toEqual({ kind: "refused", reason: "it answered 422" });
+    // A kind it has never heard of (a reaction, an edit) is said as what to do about it.
+    expect(verdictOf({ status: 422, error: "no such kind here", code: "unknown_kind" }, 1, NOW, NOW)).toEqual({
+        kind: "refused",
+        reason: "its daemon is too old for this: updating that sandbox brings it",
+    });
 });
 
 test("a retry waits the far side's Retry-After when it says one, else the backoff for the attempts so far", () => {

@@ -34,6 +34,8 @@ const afterHide = (): void => {
     <BottomSheet v-model="open" :header="header" @after-hide="afterHide">
         <!-- The stop is on this element: the sheet is drawn inside whatever opened it, and a tap here must not also press that (a card opens its agent). -->
         <div class="flex flex-col gap-0.5" role="menu" @click.stop>
+            <!-- What stands over the rows (a message's quick reactions): `choose` runs a press as a row's is run. -->
+            <slot :choose="choose" />
             <button
                 v-for="action in actions"
                 :key="action.id"

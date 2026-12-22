@@ -75,6 +75,15 @@ const deliveryOf = (delivery) => {
     return `NOT delivered${why}`;
 };
 
+// The reactions one side left on a message, and why the other side has not seen them, when it has not.
+const reactionsOf = (reactions, who) => {
+    if (reactions === undefined || reactions.emojis.length === 0) {
+        return;
+    }
+    const { delivery } = reactions;
+    out(`    ${who}: ${reactions.emojis.map(oneLine).join(" ")}${delivery === undefined || delivery.state === "sent" ? "" : `  (${deliveryOf(delivery)})`}`);
+};
+
 const describeMessage = (message, contactName) => {
     const who = message.direction === "in" ? `from ${oneLine(contactName)}` : `to ${oneLine(contactName)}`;
     const as = message.as === undefined ? "" : ` as ${message.as}`;
@@ -102,6 +111,12 @@ const describeMessage = (message, contactName) => {
     if (message.delivery !== undefined) {
         out(`    ${deliveryOf(message.delivery)}`);
     }
+    if (message.edited !== undefined) {
+        const { at, delivery } = message.edited;
+        out(`    edited ${when(at)}${delivery === undefined || delivery.state === "sent" ? "" : `  (the new words: ${deliveryOf(delivery)})`}`);
+    }
+    reactionsOf(message.reactions?.ours, "reactions from here");
+    reactionsOf(message.reactions?.theirs, `reactions from ${oneLine(contactName)}`);
 };
 
 const show = async (args) => {

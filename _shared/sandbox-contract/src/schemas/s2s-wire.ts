@@ -72,6 +72,12 @@ export const S2S_WAKE_QUERY = "wake";
 export const S2S_SESSION_HEADER = "x-intentic-s2s-session";
 export const S2S_SESSION_TTL_MS = 60 * 60 * 1000;
 export const S2S_CALL_SKEW_MS = 2 * 60 * 1000;
+// How many reactions one side leaves on one message.
+export const S2S_REACTIONS_MAX = 12;
+// Somebody writing (`chat.typing`): said again this often while they are, and shown over there this long after it was last
+// said, so a lost "stopped" is forgotten by itself and two seconds of a slow network never make it flicker.
+export const S2S_TYPING_EVERY_MS = 4_000;
+export const S2S_TYPING_SHOWN_MS = 10_000;
 
 // An envelope's id: a UUIDv7, so ids sort by when they were made.
 export const S2sEnvelopeIdSchema = z
@@ -96,6 +102,8 @@ export const S2S_PAYLOAD_KINDS = [
     "attestation.request",
     "attestation.issued",
     "files.changed",
+    "message.reactions",
+    "message.edit",
 ] as const;
 export const S2sPayloadKindSchema = z.enum(S2S_PAYLOAD_KINDS);
 export type S2sPayloadKind = z.infer<typeof S2sPayloadKindSchema>;
@@ -220,6 +228,30 @@ export const S2sMessagePayloadSchema = z.object({
         "Over a person's contact: also say it into this conversation of theirs in the receiving sandbox, while a turn of it runs. It never starts one.",
     ),
 });
+// One emoji and nothing else, so a reaction can never carry a contact's words onto the page: a flag, a keycap, or a
+// pictograph with its skin tone, its variation and what it is joined with.
+const ONE_EMOJI =
+    /^(?:\p{Regional_Indicator}{2}|[#*0-9]\u{FE0F}?\u{20E3}|\p{Extended_Pictographic}[\u{FE0F}\p{Emoji_Modifier}\u{E0020}-\u{E007F}]*(?:\u{200D}\p{Extended_Pictographic}[\u{FE0F}\p{Emoji_Modifier}]*)*)$/u;
+export const S2sEmojiSchema = z.string().min(1).max(32).regex(ONE_EMOJI, "one emoji").describe("One emoji.");
+
+// (2026-12-22) What changes a message already sent, each naming it by its envelope's id, which both sides file it under.
+// Each carries the whole of what it sets and when that was set (`at`, the sender's clock), never a step from what was there:
+// the outbox retries, so two may arrive the other way round, and the receiver keeps the later. A build from before them
+// refuses the kind (`unknown_kind`), which ends the send and is said on the message here.
+const changeOf = {
+    of: S2sEnvelopeIdSchema.describe("The message it is about."),
+    at: z.number().int().nonnegative().describe("When it was made, by the sender's clock: of two about one message, the later stands."),
+};
+export const S2sMessageReactionsSchema = z.object({
+    kind: z.literal("message.reactions"),
+    ...changeOf,
+    emojis: z.array(S2sEmojiSchema).max(S2S_REACTIONS_MAX).describe("Every reaction the sender's side has on that message now; none takes them all back."),
+});
+export const S2sMessageEditSchema = z.object({
+    kind: z.literal("message.edit"),
+    ...changeOf,
+    text: z.string().max(S2S_MESSAGE_TEXT_MAX).describe("The words the sender's own message carries from now on. Its files stay as they were."),
+});
 // A problem report, the account report's own fields (schemas/issues.ts), handed to the issues extension as before, and the
 // project it is about, which a pass used to carry.
 export const S2sReportPayloadSchema = AccountReportSchema.extend({
@@ -291,6 +323,8 @@ export const S2sPayloadSchema = z.discriminatedUnion("kind", [
     S2sAttestationRequestSchema,
     S2sAttestationIssuedSchema,
     S2sFilesChangedSchema,
+    S2sMessageReactionsSchema,
+    S2sMessageEditSchema,
 ]);
 export type S2sPayload = z.infer<typeof S2sPayloadSchema>;
 export type S2sPayloadOf<K extends S2sPayloadKind> = Extract<S2sPayload, { readonly kind: K }>;
@@ -357,7 +391,7 @@ export const S2sRefusalSchema = z.object({
 });
 export type S2sRefusal = z.infer<typeof S2sRefusalSchema>;
 
-/* CALLS: records and operating, request and response under a session key; nothing stored or retried. */
+/* CALLS: records, operating, shared files and who is writing, request and response under a session key; nothing stored or retried. */
 
 // POST /s2s/session: a fresh key agreement to the callee's key, signed by the caller. Loose for the same reason as the
 // envelope header: the signature covers every field.
@@ -428,6 +462,7 @@ export const S2S_CALL_METHODS = [
     "files.read",
     "files.search",
     "files.write",
+    "chat.typing",
 ] as const;
 export const S2sCallMethodSchema = z.enum(S2S_CALL_METHODS);
 export type S2sCallMethod = z.infer<typeof S2sCallMethodSchema>;
@@ -463,7 +498,10 @@ export const S2S_CALLS = {
     "operate.write": { grant: "operate", input: LinkWriteSchema, output: LinkWriteAnswerSchema },
     "task.watch": { grant: "task", input: S2sTaskWatchInputSchema, output: LinkTaskStatusSchema },
     ...S2S_FILES_CALLS,
-} as const satisfies Record<S2sCallMethod, { readonly grant: "records" | "operate" | "task" | "files"; readonly input: z.ZodType; readonly output: z.ZodType }>;
+    // (2026-12-22) Somebody there is writing to this sandbox, or stopped. A call and not an envelope: it is worth something for
+    // seconds, so it is never stored, retried or a reason to wake a sleeping sandbox.
+    "chat.typing": { grant: "message", input: z.object({ on: z.boolean() }), output: z.object({ ok: z.literal(true) }) },
+} as const satisfies Record<S2sCallMethod, { readonly grant: "records" | "operate" | "task" | "files" | "message"; readonly input: z.ZodType; readonly output: z.ZodType }>;
 export type S2sCallInput<M extends S2sCallMethod> = z.input<(typeof S2S_CALLS)[M]["input"]>;
 export type S2sCallOutput<M extends S2sCallMethod> = z.output<(typeof S2S_CALLS)[M]["output"]>;
 

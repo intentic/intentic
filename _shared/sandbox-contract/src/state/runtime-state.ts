@@ -105,6 +105,10 @@ const RUNTIME_DOMAINS = [
     // no words or names: each window reads back only the threads, contacts and tasks it may see.
     { domain: "messages", invalidates: [["s2s-threads"], ["s2s-thread"], ["s2s-outbox"], ["s2s-contacts"], ["s2s-tasks"]] },
 
+    // A contact began or stopped writing to this sandbox (s2s/messages/typing.ts): a list of contact ids held in memory, apart
+    // from the threads, which reading again every few seconds of somebody's typing would be for nothing.
+    { domain: "typing", invalidates: [["s2s-typing"]] },
+
     // Somebody's composer draft was written, cleared or sent. The frame names no conversation and carries no words, since
     // every member hears it: each window reads back its own caller's drafts (agents.drafts). The key is the editor's draft
     // store's, which reads them back itself rather than through a cached query (models/conversations/drafts/).

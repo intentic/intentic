@@ -13029,6 +13029,16 @@
                 "undelivered": "Nie doręczono",
                 "read": "Przeczytano"
             },
+            "edit": {
+                "edited": "Edytowano",
+                "field": "Edytuj wiadomość",
+                "keys": "Enter, by zapisać · Esc, by anulować",
+                "failed": "Nie udało się zapisać zmiany",
+                "undelivered": "Nie doręczono zmiany"
+            },
+            "reactions": {
+                "undelivered": "Nie doręczono reakcji"
+            },
             "take": {
                 "folder": "Folder na pliki",
                 "take": "Zapisz w folderze",
@@ -13497,7 +13507,12 @@
                 "toNewest": "Najnowsze wiadomości",
                 "unread": "Nowe",
                 "missed": "{count} nowa wiadomość | {count} nowe wiadomości | {count} nowych wiadomości",
-                "you": "Ty"
+                "you": "Ty",
+                "find": "Szukaj w rozmowie",
+                "findOlder": "Starsze trafienie",
+                "findNewer": "Nowsze trafienie",
+                "writing": "pisze…",
+                "isWriting": "{name} pisze"
             },
             "info": {
                 "noContact": "To już nie jest kontakt. Jego wiadomości zostają tutaj, dopóki ich nie usuniesz.",

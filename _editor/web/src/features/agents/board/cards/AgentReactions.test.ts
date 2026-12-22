@@ -5,7 +5,8 @@ import "@intentic/testing/dom";
 import type { AgentReaction } from "@intentic/sandbox-contract/schemas/agents";
 import { type App, createApp, defineComponent, h, nextTick, ref } from "vue";
 import { IconStub } from "@intentic/ui/testing";
-import { PICKER_EMOJI, QUICK_EMOJI } from "./reactions";
+import { PICKER_EMOJI } from "../../../../components/reactions/pickerEmoji";
+import { QUICK_EMOJI } from "./reactions";
 
 const reacted = jest.fn(async () => ({}) as never);
 const refresh = jest.fn(async () => {});

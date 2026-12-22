@@ -249,7 +249,11 @@ flowchart LR
   its place, and a message with a table, code or headings takes the column's width. A web page among a message's files
   opens in the conversation on a press (`models/messages/rich/messagePages.ts`, `MessagePage.vue`): sealed like the agent's
   own pages, from an accepted contact only, and heard for nothing but its height and a link, whose address is shown for
-  the reader to follow. Add contact pairs two of
+  the reader to follow. A message takes reactions and, when the reader sent it, new words in place
+  (`models/messages/live/messageChanges.ts`; the bar over it, or a long press on a phone, and ArrowUp in an empty composer for
+  the last one); the header and the contact's row say when somebody there is writing (`useWriting`), and Mod+F searches
+  the open conversation as it is drawn (`conversation/useConversationFind.ts`, `rich/foundWords.ts`), painted with the CSS
+  Custom Highlight API so no message is touched. Add contact pairs two of
   the reader's sandboxes, which this editor does since it is signed in to both, or sends a request by address.
   `/sandbox/messages` in the hub's Reach group keeps a maintainer's settings, Identity (address, fingerprint, own domains
   and their TXT records, rotation, the vouches it carries, the owner's recovery key) and the blocked contacts; its older

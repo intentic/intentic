@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { S2sSentBy } from "@intentic/sandbox-contract/schemas/s2s";
+import type { S2sSentBy, S2sThreadMessage } from "@intentic/sandbox-contract/schemas/s2s";
 import { Avatar, Await, Button, toneFill, ui, useDevice } from "@intentic/ui";
 import { formatDayHeading, timeAgo } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
@@ -10,19 +10,25 @@ import { useTier } from "../../../client/sandbox/useTier";
 import { sandboxAvatar } from "../../../models/messages/sandboxFace";
 import { here, page } from "../../../lib/routes/links";
 import { type ByLine, type ChatPartner, firstUnreadOf, momentOf, replyThread, type TimelineEntry, timelineOf } from "../../../models/messages/conversations";
+import { editsServed, mayEdit } from "../../../models/messages/live/messageChanges";
 import { provideMessageBytes } from "../../../models/messages/rich/messageBytes";
 import { showTimeline } from "../../../models/messages/messageReads";
 import { givenToAgent, tasksOfContact } from "../../../models/messages/messagesView";
-import { useContactTasks, useConversation } from "../../../models/messages/useMessages";
+import { useContactTasks, useConversation, useWriting } from "../../../models/messages/useMessages";
 import { useAgents } from "../../../models/fleet/useAgents";
 import { chatParked } from "../../../models/conversations/panel/chatPanelLayout";
 import { sandboxBeside } from "../../../models/home/masterRail";
+import FindBar from "../../../components/FindBar.vue";
+import { formatChord, isApplePlatform } from "../../../workbench/commands/keybindings";
+import { tipWithShortcut } from "../../../workbench/commands/useCommands";
 import { onScreen } from "../../../workbench/window/onScreen";
 import ContactInfo from "../contacts/ContactInfo.vue";
 import ChatComposer from "./ChatComposer.vue";
 import ChatMessage from "./ChatMessage.vue";
 import TaskCard from "./TaskCard.vue";
+import { useConversationFind } from "./useConversationFind";
 import { useTimelineScroll } from "./useTimelineScroll";
+import WritingLine from "./WritingLine.vue";
 
 // THE CONVERSATION WITH ONE CONTACT, the way a chat app draws one: who it is at the top, with Info beside it; every thread
 // with it as one timeline (conversations.ts `timelineOf`), received messages as prose on the page and sent ones in the
@@ -30,7 +36,8 @@ import { useTimelineScroll } from "./useTimelineScroll";
 // reader had not seen begins, and the tasks it handed this sandbox at the moment they were asked; the composer at the
 // foot. The timeline and the composer keep to one readable column however wide the pane is, and a short conversation sits
 // down by the composer, where the next words go, as in any messenger. Opening it marks what was unread read. Where the
-// reader stands in it is useTimelineScroll.ts's. Files dropped anywhere on it join the message being written. Info
+// reader stands in it is useTimelineScroll.ts's, and finding words in it useConversationFind.ts's. While somebody there
+// writes, that is said under the name and where their words will stand. Files dropped anywhere on it join the message being written. Info
 // (`?info`) opens beside the timeline where the pane has room, in its place where it has not.
 
 const props = defineProps<{
@@ -41,6 +48,7 @@ const props = defineProps<{
 const emit = defineEmits<{ closed: [] }>();
 
 const t = useT();
+const { mobile } = useDevice();
 const route = useRoute();
 const router = useRouter();
 const { canShip } = useTier();
@@ -97,6 +105,8 @@ const face = computed(() => sandboxAvatar(props.partner.contact?.fingerprint, pr
 
 const contact = computed(() => props.partner.contact);
 const canReply = computed(() => contact.value?.state === `accepted`);
+const writing = useWriting();
+const writes = computed(() => canReply.value && writing.value.has(props.partner.id));
 const subtitle = computed(() =>
     [
         contact.value?.address,
@@ -124,7 +134,7 @@ provideMessageBytes();
 
 const scroller = useTemplateRef<HTMLElement>(`scroller`);
 const column = useTemplateRef<HTMLElement>(`column`);
-const { atBottom, missed, visible, passing, onScroll, toNewest, followNext, find } = useTimelineScroll(
+const { atBottom, missed, visible, passing, onScroll, toNewest, followNext, find, settle } = useTimelineScroll(
     scroller,
     column,
     () => entries.value,
@@ -132,9 +142,38 @@ const { atBottom, missed, visible, passing, onScroll, toNewest, followNext, find
 );
 showTimeline(threads, visible);
 
+// REWORDING A MESSAGE THE READER SENT: one at a time, asked for on it or by ArrowUp in an empty composer, for the last one.
+const editing = ref<string>();
+const editable = (message: S2sThreadMessage): boolean => canReply.value && editsServed() && mayEdit(message, user.value?.email);
+const editLast = (): void => {
+    const last = entries.value.findLast((entry) => entry.kind === `message` && editable(entry.message));
+    editing.value = last?.key;
+};
+const edited = (): void => {
+    editing.value = undefined;
+    writeOn();
+};
+
 // FILES DROPPED ON THE CONVERSATION join the message being written, wherever on it they land; counted in and out, since
 // every child the drag crosses says so.
 const composer = useTemplateRef<InstanceType<typeof ChatComposer>>(`composer`);
+// Back to writing, once an edit or a search is over; not on a phone, where that raises its keyboard.
+const writeOn = (): void => {
+    if (!mobile.value) {
+        composer.value?.focus();
+    }
+};
+// Enter goes back through a chat, from its newest words.
+const FIND_KEYS = { previous: formatChord(`Enter`, isApplePlatform()), next: formatChord(`Shift+Enter`, isApplePlatform()) };
+const { finding, query: findQuery, field: findField, place, older, newer, open: openFind, close: closeFind } = useConversationFind({ scroller, settle, done: writeOn });
+const findCount = computed(() => {
+    if (place.value === undefined) {
+        return ``;
+    }
+    const { index, count } = place.value;
+    return count === 0 ? t(`terminal.terminalFind.noResults`) : t(`terminal.terminalFind.position`, { index: String(index), count: String(count) });
+});
+const findTip = computed(() => tipWithShortcut(t(`sandbox.messages.chat.find`), `messages.find`));
 const dragDepth = ref(0);
 const carriesFiles = (event: DragEvent): boolean => canReply.value && event.dataTransfer?.types.includes(`Files`) === true;
 const onDragEnter = (event: DragEvent): void => {
@@ -155,7 +194,6 @@ const onDrop = (event: DragEvent): void => {
 
 // The tucked agent chat's pill floats over the foot of the page in the desktop shell (ShellDesktop mounts ChatQuickBar):
 // the composer stands above it rather than under it.
-const { mobile } = useDevice();
 const pillBelow = computed(() => !mobile.value && chatParked.value && sandboxBeside.value);
 
 // Why nothing can be written to it, in the composer's place.
@@ -195,8 +233,22 @@ const sent = (): void => {
             <Avatar :size="36" :name="partner.name" v-bind="face" />
             <div class="min-w-0 flex-1">
                 <h2 class="truncate text-sm font-semibold text-content">{{ partner.name }}</h2>
-                <p v-if="subtitle" class="truncate text-xs text-muted">{{ subtitle }}</p>
+                <p v-if="writes" class="truncate text-xs text-link" data-writes>{{ t(`sandbox.messages.chat.writing`) }}</p>
+                <p v-else-if="subtitle" class="truncate text-xs text-muted">{{ subtitle }}</p>
             </div>
+            <!-- What it searches is behind Info where the pane holds one of the two. -->
+            <button
+                v-if="entries.length > 0"
+                type="button"
+                :class="ui.iconButton({ size: `md` }, `shrink-0`, infoOpen ? `hidden @3xl:flex` : ``)"
+                :aria-label="t(`sandbox.messages.chat.find`)"
+                :aria-pressed="finding"
+                v-tooltip.bottom="findTip"
+                data-find
+                @click="finding ? closeFind() : openFind()"
+            >
+                <Icon name="search" />
+            </button>
             <Button :label="t(`sandbox.messages.chat.info`)" size="small" tier="quiet" :aria-pressed="infoOpen" data-contact-info @click="toggleInfo">
                 <template #icon><Icon name="info-circle" /></template>
             </Button>
@@ -236,13 +288,18 @@ const sent = (): void => {
                                             :topic="topics.get(entry.message.thread)"
                                             :newest="entry.key === newest"
                                             :trusted="canReply"
+                                            :editable="editable(entry.message)"
+                                            :editing="editing === entry.key"
                                             :class="entry.opens ? `mt-5` : entry.message.direction === `in` ? `mt-2` : `mt-1`"
                                             @resent="sent"
                                             @reply="composer?.answer($event)"
                                             @find="find"
+                                            @edit="editing = entry.key"
+                                            @edited="edited"
                                         />
                                     </template>
                                 </section>
+                                <WritingLine v-if="writes" :contact-name="partner.name" :face="face" />
                                 <!-- Nothing said yet: who it is with, large, where the conversation will be. -->
                                 <div v-if="entries.length === 0" class="flex flex-1 flex-col items-center justify-center gap-3 py-12 text-center" data-conversation-empty>
                                     <Avatar :size="64" :name="partner.name" v-bind="face" />
@@ -257,9 +314,25 @@ const sent = (): void => {
                             </Await>
                         </div>
                     </div>
+                    <FindBar
+                        v-if="finding"
+                        ref="findField"
+                        v-model="findQuery"
+                        class="absolute top-2 right-3 z-20 max-md:left-3"
+                        :placeholder="t(`sandbox.messages.chat.find`)"
+                        :label="t(`sandbox.messages.chat.find`)"
+                        :count="findCount"
+                        :previous="t(`sandbox.messages.chat.findOlder`)"
+                        :next="t(`sandbox.messages.chat.findNewer`)"
+                        enter="previous"
+                        :keys="FIND_KEYS"
+                        @previous="older"
+                        @next="newer"
+                        @close="closeFind"
+                    />
                     <!-- The day being scrolled through, gone a moment after the scroll stops. -->
                     <Transition enter-active-class="transition-opacity duration-150" leave-active-class="transition-opacity duration-300" enter-from-class="opacity-0" leave-to-class="opacity-0">
-                        <span v-if="passing !== undefined" class="pointer-events-none absolute top-2 left-1/2 z-10 -translate-x-1/2 rounded-full border border-line-subtle bg-card/80 px-3 py-1 text-2xs font-medium text-muted shadow-sm backdrop-blur-xl first-letter:uppercase" data-passing-day>{{
+                        <span v-if="passing !== undefined && !finding" class="pointer-events-none absolute top-2 left-1/2 z-10 -translate-x-1/2 rounded-full border border-line-subtle bg-card/80 px-3 py-1 text-2xs font-medium text-muted shadow-sm backdrop-blur-xl first-letter:uppercase" data-passing-day>{{
                             formatDayHeading(passing)
                         }}</span>
                     </Transition>
@@ -283,7 +356,7 @@ const sent = (): void => {
                 </div>
 
                 <div class="mx-auto w-full max-w-[44.5rem] shrink-0 pt-1" :class="pillBelow ? `pb-8` : ``">
-                    <ChatComposer v-if="canReply" ref="composer" :to="partner.id" :thread="replyThread(summaries)" :contact-name="partner.name" @sent="sent" />
+                    <ChatComposer v-if="canReply" ref="composer" :to="partner.id" :thread="replyThread(summaries)" :contact-name="partner.name" @sent="sent" @edit-last="editLast" />
                     <!-- Nothing can be written now: why, and the step that changes it, where the writing would be. -->
                     <div v-else class="flex min-h-12 flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-2xl px-4 py-2.5 text-xs" :class="barred.fill" :data-barred="contact?.state ?? `gone`">
                         <p class="flex min-w-0 flex-1 basis-72 items-baseline gap-2.5">

@@ -13756,6 +13756,16 @@
                 "undelivered": "Nicht zugestellt",
                 "read": "Gelesen"
             },
+            "edit": {
+                "edited": "Bearbeitet",
+                "field": "Nachricht bearbeiten",
+                "keys": "Enter zum Speichern · Esc zum Abbrechen",
+                "failed": "Die Änderung konnte nicht gespeichert werden",
+                "undelivered": "Änderung nicht zugestellt"
+            },
+            "reactions": {
+                "undelivered": "Reaktion nicht zugestellt"
+            },
             "take": {
                 "folder": "Ordner für die Dateien",
                 "take": "In Ordner speichern",
@@ -14224,7 +14234,12 @@
                 "toNewest": "Neueste Nachrichten",
                 "unread": "Neu",
                 "missed": "{count} neue Nachricht | {count} neue Nachrichten",
-                "you": "Du"
+                "you": "Du",
+                "find": "Unterhaltung durchsuchen",
+                "findOlder": "Älterer Treffer",
+                "findNewer": "Neuerer Treffer",
+                "writing": "schreibt…",
+                "isWriting": "{name} schreibt"
             },
             "info": {
                 "noContact": "Kein Kontakt mehr. Seine Nachrichten bleiben hier, bis du sie löschst.",

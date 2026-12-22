@@ -3,8 +3,8 @@ import { useSandboxQuery } from "../../client/sandbox/useSandboxQuery";
 import { supportsRoute } from "../../client/sandbox/useDaemonRoutes";
 import { floorUnlessPushed } from "../../client/sandbox/daemon/runtimePushes";
 import { useTier } from "../../client/sandbox/useTier";
-import { keepWithinSandbox, S2S_ATTESTATIONS, S2S_CONTACTS, S2S_ME, S2S_OUTBOX, S2S_TASKS, S2S_THREAD, S2S_THREADS } from "../../lib/queryKeys";
-import { queryClient } from "../../lib/queryPersistence";
+import { keepWithinSandbox, S2S_ATTESTATIONS, S2S_CONTACTS, S2S_ME, S2S_OUTBOX, S2S_TASKS, S2S_THREAD, S2S_THREADS, S2S_TYPING } from "../../lib/queryKeys";
+import { queryClient, UNPERSISTED } from "../../lib/queryPersistence";
 import { useWaitingLinkTasks } from "../sandbox/useInboundLinks";
 import { useMessagesApi } from "./messagesApi";
 import { messagesBadge, unreadThreads, waitingTasks } from "./messagesView";
@@ -92,6 +92,21 @@ export const useConversation = (partner: MaybeRefOrGetter<string | undefined>) =
         placeholderData: keepWithinSandbox(key, (asked) => asked[2]),
     });
     return { loaded, summaries, threads: computed(() => query.data.value ?? []) };
+};
+
+/**
+ * The contacts somebody is writing at now, as the daemon heard it a moment ago. Read again on its own push alone, and
+ * never kept between visits: a daemon that does not push it is not asked over and over for what is gone in seconds.
+ */
+export const useWriting = () => {
+    const api = useMessagesApi();
+    const { isGuest } = useTier();
+    const { query } = useSandboxQuery({
+        queryKey: S2S_TYPING.of(UNPERSISTED),
+        queryFn: async () => (await api.typing()).contacts,
+        enabled: computed(() => !isGuest.value && supportsRoute(`messages.typing`)),
+    });
+    return computed((): ReadonlySet<string> => new Set(query.data.value));
 };
 
 export const useContacts = (enabled: MaybeRefOrGetter<boolean> = true) => {

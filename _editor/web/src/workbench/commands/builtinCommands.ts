@@ -4,7 +4,7 @@ import { computed } from "vue";
 import { isApplePlatform } from "@intentic/ui/keys";
 import { desktopApp } from "../../app/environments/desktop";
 import { useVocabulary } from "../views/vocabulary";
-import { ACCOUNT, AGENTS, BROWSERS, CHAT, GO_TO, SANDBOX, SIDE_PANEL, TERMINAL, WORKSPACE } from "./categories";
+import { ACCOUNT, AGENTS, BROWSERS, CHAT, GO_TO, MESSAGES, SANDBOX, SIDE_PANEL, TERMINAL, WORKSPACE } from "./categories";
 import { type CommandRegistration, commands, registerCommand } from "./useCommands";
 import { inAppWindow } from "./windowKind";
 import { belowMaintainer } from "../../components/heldPlace";
@@ -335,6 +335,16 @@ export const BUILTIN_COMMANDS = {
         when: `agentsUndoable && !editableTarget`,
     },
     "agents.filter": { title: () => t(`ui.action.filter`), category: AGENTS, icon: `search` },
+
+    // A conversation with a contact (useConversationFind.ts), while one is on screen: its messages are searched, not the page.
+    // From inside the agent chat beside it, or a terminal, the chord is theirs or the browser's.
+    "messages.find": {
+        title: () => t(`sandbox.messages.chat.find`),
+        category: MESSAGES,
+        icon: `search`,
+        keybinding: `Mod+F`,
+        when: `conversationOnScreen && ${onSurface(`workspace`)}`,
+    },
 
     // The review pass (reviewKeys.ts): bare letters and arrows, gated off any field with the caret. A command carries one
     // chord, so the arrows are commands of their own beside j and k.

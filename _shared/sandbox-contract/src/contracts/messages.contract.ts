@@ -1,6 +1,19 @@
 import { z } from "zod";
 import { procedure } from "../protocol/route-meta.js";
-import { S2sMessageSendOutcomeSchema, S2sMessageSendSchema, S2sOutboxSchema, S2sTakenSchema, S2sTakeSchema, S2sThreadSchema, S2sThreadsListSchema } from "../schemas/s2s.js";
+import {
+    S2sEditSchema,
+    S2sMessageSendOutcomeSchema,
+    S2sMessageSendSchema,
+    S2sOutboxSchema,
+    S2sReactSchema,
+    S2sTakenSchema,
+    S2sTakeSchema,
+    S2sThreadMessageSchema,
+    S2sThreadSchema,
+    S2sThreadsListSchema,
+    S2sTypingInputSchema,
+    S2sTypingSchema,
+} from "../schemas/s2s.js";
 import { OkSchema } from "../schemas/shared.js";
 
 // The inbox: each thread shown to the people it is for and to maintainers (the handler cuts the list); the `messages`
@@ -8,6 +21,9 @@ import { OkSchema } from "../schemas/shared.js";
 // (`GET /s2s/messages/{id}/files/{name}`).
 const inbox = procedure.meta({ floor: "viewer", control: "never" });
 const turnInbox = inbox.meta({ agent: true });
+// (2026-12-22) A person's reactions on a message, new words for one they sent, and who is writing. No agent token: an agent
+// answers in words of its own, which the owner's rules weigh.
+const inboxPress = inbox.meta({ panel: false });
 const ThreadIdSchema = z.object({ id: z.string() });
 
 export const messagesContract = {
@@ -56,6 +72,41 @@ export const messagesContract = {
         })
         .input(S2sMessageSendSchema)
         .output(S2sMessageSendOutcomeSchema),
+    react: inboxPress
+        .route({
+            method: "POST",
+            path: "/s2s/messages/{id}/reactions",
+            summary: "React to a message, or take a reaction back",
+            description: "One emoji on either side's message. The contact is told; answers the message as it then stands.",
+        })
+        .input(S2sReactSchema.extend({ id: z.string() }))
+        .output(S2sThreadMessageSchema),
+    edit: inboxPress
+        .route({
+            method: "POST",
+            path: "/s2s/messages/{id}/edit",
+            summary: "Change the words of a message you sent",
+            description: "The contact is told and sees it marked edited; one that has not left yet simply goes with the new words.",
+        })
+        .input(S2sEditSchema.extend({ id: z.string() }))
+        .output(S2sThreadMessageSchema),
+    typing: inbox
+        .route({
+            method: "GET",
+            path: "/s2s/typing",
+            summary: "Which contacts are writing now",
+            description: "Kept in memory for ten seconds after each last said so.",
+        })
+        .output(S2sTypingSchema),
+    tellTyping: inboxPress
+        .route({
+            method: "POST",
+            path: "/s2s/contacts/{id}/typing",
+            summary: "Tell a contact you are writing to it, or stopped",
+            description: "Told at once and never retried.",
+        })
+        .input(S2sTypingInputSchema.extend({ id: z.string() }))
+        .output(OkSchema),
     // Taking files writes into the workspace, so it is the collaborator's.
     take: turnInbox
         .route({

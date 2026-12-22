@@ -214,13 +214,15 @@ export const PROJECT_SUGGESTIONS = family(`project-suggestions`);
 // identity, what waits in the outbox, the tasks contacts handed this sandbox (GET /s2s/tasks, also in the badge), this
 // sandbox's directory listing (GET /s2s/me/listing), the other platforms it is listed on (GET /s2s/me/listing/platforms,
 // under the listing's own path so the daemon's `directory` push refreshes both) and one directory search (GET
-// /s2s/directory), by its words.
+// /s2s/directory), by its words. Who is writing here (GET /s2s/typing) moves by the second under a push of its own, so
+// it is no part of the threads.
 export const S2S_THREADS = family(`s2s-threads`);
 export const S2S_THREAD = family(`s2s-thread`);
 export const S2S_CONTACTS = family(`s2s-contacts`);
 export const S2S_ME = family(`s2s-me`);
 export const S2S_OUTBOX = family(`s2s-outbox`);
 export const S2S_TASKS = family(`s2s-tasks`);
+export const S2S_TYPING = family(`s2s-typing`);
 export const S2S_ATTESTATIONS = family(`s2s-attestations`);
 export const S2S_LISTING = family(`s2s-listing`);
 export const S2S_LISTED_ON = family(`s2s-listing`, `platforms`);

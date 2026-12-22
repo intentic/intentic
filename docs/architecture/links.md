@@ -142,6 +142,27 @@ Both are filed in one book on the taking side and run by the same code
 ([`link-tasks.ts`](../../_sandbox/sandbox/src/links/link-tasks.ts)), are followed on the same roster on the asking side, and
 count toward `LINK_MAX_HOPS`.
 
+## Changing a message, and who is writing
+
+A message already in a thread can change on both sides (2026-12-22,
+[`change-message.ts`](../../_sandbox/sandbox/src/s2s/messages/change-message.ts)). Only a person changes one, from the
+Messages page; an agent reads the result in `messages`.
+
+| Change | Carried as | What the other side does |
+| --- | --- | --- |
+| a reaction, on either side's message | `message.reactions`: every emoji that side has on it now (up to 12) | replaces that side's set |
+| new words for a message the person sent | `message.edit`: the whole new text | replaces the words and marks the message edited |
+| writing, or stopped | the call `chat.typing` | shows it for ten seconds after it was last said |
+
+- **A change carries the whole of what now stands, dated.** Of two about one message the later one wins, whichever arrives
+  first, so presses made while the other sandbox sleeps collapse into one entry in the outbox. A change is held to the
+  contact's `message` grant, and one to a message the other side deleted does nothing there.
+- **Editing words that have not left yet** changes the waiting message itself, and nobody sees an edit.
+- **Writing is never stored or retried.** It is said when somebody starts and every four seconds they go on, over the
+  calls door, and dropped if the contact does not answer.
+- **An older sandbox refuses the new kinds** (`unknown_kind`). The change stays on this side and the message says it did
+  not get there and why. Writing is simply not shown.
+
 ## What comes back from a task
 
 A task's closing message is its report, pushed back as `task.update` with every move of its status. Everything else

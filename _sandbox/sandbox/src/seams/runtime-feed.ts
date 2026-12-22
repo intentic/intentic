@@ -58,6 +58,8 @@ const THROTTLE_MS: Record<RuntimeDomain, number> = {
     // A chat: the first move of a message goes out at once, and the writes one envelope makes in the next moments (filed,
     // the contact heard from, a delivery settled) fold into one more frame, soon enough that the other side reads as live.
     messages: 100,
+    // Somebody at a contact began writing or stopped: seen at once, a flurry of the two folded.
+    typing: 100,
     // An export's start and its end, minutes apart.
     bundles: 250,
     // One verdict per tested model; a background sweep of a long list lands one every few seconds.

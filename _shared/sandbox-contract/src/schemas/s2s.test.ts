@@ -10,6 +10,7 @@ import {
     S2S_CLAIM_VALUE_MAX,
     S2S_CLAIMS_MAX,
     S2S_PAYLOAD_KINDS,
+    S2S_REACTIONS_MAX,
     S2S_REFUSAL_CODES,
     S2S_REFUSAL_STATUS,
     S2sAddressSchema,
@@ -56,7 +57,7 @@ describe("addresses and scopes", () => {
 
 describe("payloads", () => {
     it("have one schema per kind the header may name, and refuse any other", () => {
-        expect(S2S_PAYLOAD_KINDS.length).toBe(16);
+        expect(S2S_PAYLOAD_KINDS.length).toBe(18);
         expect(S2sPayloadSchema.safeParse({ kind: `poll.vote` }).success).toBe(false);
         // Shared files moved: the news alone, never a path or a byte of them.
         expect(S2sPayloadSchema.parse({ kind: `files.changed`, paths: [`docs/a.md`] })).toEqual({ kind: `files.changed` });
@@ -71,6 +72,29 @@ describe("payloads", () => {
         const { project: _project, ...unnamed } = report;
         expect(S2sPayloadSchema.safeParse(unnamed).success).toBe(false);
         expect(S2sPayloadSchema.parse({ kind: `task.request`, requestId: `r-1`, task: `do it` })).toEqual({ kind: `task.request`, requestId: `r-1`, task: `do it`, hops: 0 });
+    });
+});
+
+describe("changes to a message", () => {
+    const OF = `01901234-5678-7abc-8def-0123456789ab`;
+    const reacted = (emojis: readonly string[]) => S2sPayloadSchema.safeParse({ kind: `message.reactions`, of: OF, emojis, at: 1 }).success;
+
+    it("carry every reaction one side leaves, none for the last taken back, and only so many", () => {
+        expect(reacted([])).toBe(true);
+        expect(reacted([`👍`, `❤️`, `👨‍👩‍👧`, `👍🏽`, `🇵🇱`, `1️⃣`])).toBe(true);
+        expect(reacted(Array.from({ length: S2S_REACTIONS_MAX + 1 }, (_, at) => String.fromCodePoint(0x1f600 + at)))).toBe(false);
+    });
+
+    it("take one emoji for a reaction, and no words, markup or two run together", () => {
+        for (const bad of [``, `ok`, `1`, `#`, `👍👍`, `👍 `, `<b>`, `\u200d`, `\ufe0f`]) {
+            expect([bad, reacted([bad])]).toEqual([bad, false]);
+        }
+    });
+
+    it("carry an edit's words whole, with the message they are of and when", () => {
+        const edit = { kind: `message.edit`, of: OF, text: `The build is **green**.`, at: 12 } as const;
+        expect(S2sPayloadSchema.parse(edit)).toEqual(edit);
+        expect(S2sPayloadSchema.safeParse({ ...edit, of: `m-1` }).success).toBe(false);
     });
 });
 
@@ -122,6 +146,8 @@ describe("calls", () => {
         expect(S2S_CALLS[`operate.exec`].grant).toBe(`operate`);
         expect(S2S_CALLS[`records.bundle`].grant).toBe(`records`);
         expect(S2S_CALLS[`task.watch`].grant).toBe(`task`);
+        // Whom a sandbox takes messages from is whom it hears writing.
+        expect(S2S_CALLS[`chat.typing`].grant).toBe(`message`);
     });
 });
 

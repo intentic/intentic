@@ -94,6 +94,9 @@ const TASK_KINDS: ReadonlySet<S2sPayloadKind> = new Set(["task.request", "task.m
 // Asking for a vouch and sending one are words between two sandboxes, under the `message` grant (2026-11-28).
 const ATTESTATION_KINDS: ReadonlySet<S2sPayloadKind> = new Set(["attestation.request", "attestation.issued"]);
 
+// What changes a message already sent (its reactions, its words): under the message's own grant and floor (2026-12-22).
+const CHANGE_KINDS: ReadonlySet<S2sPayloadKind> = new Set(["message.reactions", "message.edit"]);
+
 // The grant a kind or a call method needs; a kind absent here needs none beyond the contact being accepted.
 const grantOf = (kind: S2sPayloadKind | S2sCallMethod): ((grants: S2sGrants) => boolean) | undefined => {
     if (isS2sCallMethod(kind)) {
@@ -101,7 +104,7 @@ const grantOf = (kind: S2sPayloadKind | S2sCallMethod): ((grants: S2sGrants) => 
         // The two grants with terms are given by their presence.
         return grant === "task" || grant === "files" ? (grants) => grants[grant] !== undefined : (grants) => grants[grant];
     }
-    if (kind === "message" || ATTESTATION_KINDS.has(kind)) {
+    if (kind === "message" || CHANGE_KINDS.has(kind) || ATTESTATION_KINDS.has(kind)) {
         return (grants) => grants.message;
     }
     if (kind === "report") {
@@ -112,7 +115,7 @@ const grantOf = (kind: S2sPayloadKind | S2sCallMethod): ((grants: S2sGrants) => 
 
 // The pass scope whose floor a person-scoped contact's person is held to for a kind (member-reach.ts scopeRefusal).
 const floorOf = (kind: S2sPayloadKind): PassScope | undefined => {
-    if (kind === "message") {
+    if (kind === "message" || CHANGE_KINDS.has(kind)) {
         return "drop";
     }
     if (kind === "report") {

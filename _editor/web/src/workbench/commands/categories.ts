@@ -17,6 +17,7 @@ export const CHAT = `Chat`;
 export const SIDE_PANEL = `Side Panel`;
 export const BROWSERS = `Browsers`;
 export const AGENTS = `Agents`;
+export const MESSAGES = `Messages`;
 export const ACCOUNT = `Account`;
 /** The project scope (app/projectScope.ts): which repository the whole shell is narrowed to. */
 export const PROJECT = `Project`;
@@ -43,6 +44,8 @@ export const categoryLabel = (category: string): string => {
             return t(`shared.browsers`);
         case AGENTS:
             return useVocabulary().value.agents;
+        case MESSAGES:
+            return t(`sandbox.messages.view.title`);
         case ACCOUNT:
             return t(`shared.account`);
         case PROJECT:

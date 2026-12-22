@@ -44,6 +44,9 @@ const reasonOf = (attempt: Attempted): string => {
     if (attempt.status === 401) {
         return "its daemon is too old to take messages: updating that sandbox brings it";
     }
+    if (attempt.code === "unknown_kind") {
+        return "its daemon is too old for this: updating that sandbox brings it";
+    }
     return attempt.error === undefined ? `it answered ${attempt.status}` : `${attempt.error}${attempt.code === undefined ? "" : ` (${attempt.code})`}`;
 };
 

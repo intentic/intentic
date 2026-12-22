@@ -23,7 +23,7 @@ import type { ContactRow, ContactsStore } from "../contacts/contacts-store.js";
 import type { S2sIdentity } from "../identity/s2s-identity.js";
 import { type CallSessions, callSessions, type HeldSession } from "./call-sessions.js";
 
-/* THE CALLS DOOR, the callee's half: records and operating between contacts, as
+/* THE CALLS DOOR, the callee's half: records, operating, files and who is writing between contacts, as
  * request and response under a session key, nothing stored or retried.
  * - A SESSION (`open`): the request's addressee is this sandbox; its contact is found, its signature checked against the
  *   pinned key, a changed key put through the rotation table, as an envelope's are (the one admission's parts,
@@ -83,8 +83,10 @@ const isRefused = <T extends object>(value: T | Refused): value is Refused => "s
 
 const isCallMethod = (method: string): method is S2sCallMethod => Object.hasOwn(S2S_CALLS, method);
 
-// The pass scope a person-scoped contact's person is held to for a method, the floor reads and tasks have as a route.
-const floorOf = (method: S2sCallMethod): PassScope => (S2S_CALLS[method].grant === "task" ? "task" : "read");
+// The pass scope a person-scoped contact's person is held to for a method, the floor reads, tasks and messages have as a
+// route.
+const FLOORS = { records: "read", operate: "read", files: "read", task: "task", message: "drop" } as const satisfies Record<(typeof S2S_CALLS)[S2sCallMethod]["grant"], PassScope>;
+const floorOf = (method: S2sCallMethod): PassScope => FLOORS[S2S_CALLS[method].grant];
 
 const STALE = "its time is more than two minutes from this sandbox's clock: check the clock, then ask again";
 
@@ -262,6 +264,16 @@ const allowedFor = async (deps: CallDoorDeps, row: ContactRow, method: S2sCallMe
     return { row, person };
 };
 
+// A call its contact may make: said in the log, then run.
+const answered = async (deps: CallDoorDeps, handlers: CallHandlers, call: ParsedCall, who: CallCaller, signal: AbortSignal): Promise<S2sCallAnswer> => {
+    // Said every few seconds while somebody writes, and it reads and changes nothing here: no line of its own.
+    if (call.method !== "chat.typing") {
+        const { row, person } = who;
+        deps.logger.info({ contact: row.id, name: nameOf(row), address: row.address, ...opt("person", person?.email), method: call.method, ...opt("read", summaryOf(call)) }, "contact: call");
+    }
+    return dispatched(deps, handlers, call, who, signal);
+};
+
 // POST /s2s/call/{method}: the session, the call opened under it, the grant and the floor, then the method, sealed back.
 const caller =
     (deps: CallDoorDeps, sessions: CallSessions, handlers: () => CallHandlers, random: RandomBytes) =>
@@ -285,13 +297,7 @@ const caller =
             return who;
         }
         const call = parsedCall(method, opened.json);
-        let answer: S2sCallAnswer;
-        if ("status" in call) {
-            answer = call;
-        } else {
-            deps.logger.info({ contact: row.id, name: nameOf(row), address: row.address, ...opt("person", who.person?.email), method, ...opt("read", summaryOf(call)) }, "contact: call");
-            answer = await dispatched(deps, handlers(), call, who, signal);
-        }
+        const answer = "status" in call ? call : await answered(deps, handlers(), call, who, signal);
         return { status: 200, body: sealCall(session.key, { session: id, method, leg: { direction: "answer", re: sealed.nonce } }, answer, deps.now(), random) };
     };
 

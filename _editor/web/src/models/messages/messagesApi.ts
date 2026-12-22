@@ -13,8 +13,11 @@ import type {
     S2sOutbox,
     S2sPairingAnswer,
     S2sRecoveryMinted,
+    S2sReact,
     S2sThread,
+    S2sThreadMessage,
     S2sThreadsList,
+    S2sTyping,
     SandboxIdentity,
 } from "@intentic/sandbox-contract/schemas/s2s";
 import type { S2sListingConsent, S2sListingPlatforms } from "@intentic/sandbox-contract/schemas/s2s-listing";
@@ -52,6 +55,14 @@ export interface MessagesApi {
     readonly send: (message: S2sMessageSendInput) => Promise<S2sMessageSendOutcome>;
     readonly take: (message: string, take: S2sTakeInput) => Promise<DropTaken>;
     readonly file: (message: string, name: string) => Promise<Blob>;
+    /** Leaves a reaction on a message or takes it back, and tells its contact; answers the message as it then stands. */
+    readonly react: (message: string, reaction: S2sReact) => Promise<S2sThreadMessage>;
+    /** Gives a message the reader sent new words, and tells its contact. */
+    readonly edit: (message: string, text: string) => Promise<S2sThreadMessage>;
+    /** The contacts somebody is writing at now. */
+    readonly typing: () => Promise<S2sTyping>;
+    /** Tells a contact the reader is writing to it, or stopped. */
+    readonly tellTyping: (contact: string, on: boolean) => Promise<void>;
     readonly outbox: () => Promise<S2sOutbox>;
     readonly contacts: () => Promise<S2sContactsList>;
     readonly addContact: (add: S2sContactAddInput) => Promise<S2sContact>;
@@ -111,6 +122,12 @@ const sandboxMessagesApi: MessagesApi = {
     send: (message) => sandboxRpc.messages.send(message),
     take: (message, take) => sandboxRpc.messages.take({ id: message, ...take }),
     file: (message, name) => sandboxBlob(rawRouteUrl(`GET /s2s/messages/{id}/files/{name}`, { id: message, name })),
+    react: (message, reaction) => sandboxRpc.messages.react({ id: message, ...reaction }),
+    edit: (message, text) => sandboxRpc.messages.edit({ id: message, text }),
+    typing: () => sandboxRpc.messages.typing(),
+    tellTyping: async (contact, on) => {
+        await sandboxRpc.messages.tellTyping({ id: contact, on });
+    },
     outbox: () => sandboxRpc.messages.outbox(),
     contacts: () => sandboxRpc.contacts.list(),
     addContact: (add) => sandboxRpc.contacts.add(add),

@@ -182,5 +182,5 @@ export const useTimelineScroll = (
         settle,
     );
 
-    return { atBottom, missed, visible, passing, onScroll, toNewest, followNext, find };
+    return { atBottom, missed, visible, passing, onScroll, toNewest, followNext, find, /** The reader is taken somewhere by other means: the place it opened at is no longer sought. */ settle };
 };

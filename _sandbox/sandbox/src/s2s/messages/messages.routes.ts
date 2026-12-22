@@ -24,6 +24,7 @@ import { refusedWith, unlessRefused } from "../../http/refusal.js";
 import type { S2s } from "../s2s-service.js";
 import { askerDepsOf } from "../s2s-wiring.js";
 import { taskOfTurn, type TurnTask } from "../../links/contacts/task-of-turn.js";
+import { type ChangeDeps, type ChangeRefusal, type Changed, editMessage, reactToMessage } from "./change-message.js";
 import { firstSettle, watchSettles } from "./first-settle.js";
 import { type SendGuard, sendGuardOf } from "./send-guard.js";
 import { sendMessage } from "./send-message.js";
@@ -31,7 +32,8 @@ import type { StoredMessage, ThreadRecord } from "./threads-store.js";
 import { undeliveredOf } from "./undelivered.js";
 
 // The inbox (contracts/messages.contract.ts, schemas/s2s.ts): the door every other sandbox posts envelopes to, and what a
-// person or a proven turn reads and sends: threads, a message's files and taking them into the workspace, sending, and the outbox.
+// person or a proven turn reads and sends: threads, a message's files and taking them into the workspace, sending, and the outbox;
+// and what only a person does: react to a message, reword one they sent, and be seen writing.
 // Each thread is shown to whoever may read its contact (askers.ts mayRead); one whose contact is gone, to maintainers.
 
 const PREVIEW = 200;
@@ -106,6 +108,41 @@ export interface MessagesRouteDeps {
 // The message or thread an asker reads, else the same 404 as for none at all.
 const notShown = (what: string) => refusedWith(404, `no ${what} here for you: \`messages\` lists them`);
 
+const messageNamed = async (s2s: S2s, askers: AskerDeps, context: OrpcContext, id: string): Promise<{ readonly thread: ThreadRecord; readonly message: StoredMessage }> => {
+    const thread = await s2s.threads.ofMessage(id);
+    const message = thread?.messages.find((held) => held.id === id);
+    if (thread === undefined || message === undefined || !(await shows(s2s, askers, context, thread))) {
+        throw notShown(`message ${id}`);
+    }
+    return { thread, message };
+};
+
+// A person's change to one message of a thread they were shown: theirs to make only over a contact they may use (a
+// maintainer reads another person's threads without speaking in them), answered with the message as it then stands.
+const change = async (
+    s2s: S2s,
+    askers: AskerDeps,
+    context: OrpcContext,
+    id: string,
+    make: (asker: Extract<S2sAsker, { kind: "person" }>, changed: Changed, to: ChangeDeps) => Promise<ChangeRefusal | undefined>,
+): Promise<S2sThreadMessage> => {
+    const { thread, message } = await messageNamed(s2s, askers, context, id);
+    const [asker, row] = await Promise.all([askerOf(askers, context), s2s.contacts.get(thread.contact)]);
+    if (asker.kind !== "person" || (row !== undefined && !mayUse(asker, row.scope))) {
+        throw refusedWith(403, "a message is reacted to and edited by a person who may write to its contact");
+    }
+    const refused = await make(asker, { row, thread, message }, { threads: s2s.threads, outbox: s2s.outbox, now: Date.now });
+    if (refused !== undefined) {
+        throw refusedWith(refused.status, refused.error);
+    }
+    const now = await s2s.threads.get(thread.id);
+    const stands = now === undefined ? undefined : messagesOf(now).find((held) => held.id === id);
+    if (stands === undefined) {
+        throw refusedWith(404, "that message is no longer here");
+    }
+    return stands;
+};
+
 export const createMessagesRoutes = (services: Pick<Services, "s2s">, deps: MessagesRouteDeps) => {
     const i = implement(messagesContract).$context<OrpcContext>();
     const rowsById = async (): Promise<ReadonlyMap<string, ContactRow>> => new Map((await services.s2s.contacts.list()).map((row) => [row.id, row]));
@@ -149,12 +186,26 @@ export const createMessagesRoutes = (services: Pick<Services, "s2s">, deps: Mess
             return { ok: true as const };
         }),
         send: i.send.handler(async ({ input, context }) => send(services.s2s, deps, await askerOf(deps.askers, context), input)),
-        take: i.take.handler(async ({ input, context }) => {
-            const thread = await services.s2s.threads.ofMessage(input.id);
-            const message = thread?.messages.find((held) => held.id === input.id);
-            if (thread === undefined || message === undefined || !(await shows(services.s2s, deps.askers, context, thread))) {
-                throw notShown(`message ${input.id}`);
+        react: i.react.handler(async ({ input: { id, ...reaction }, context }) =>
+            change(services.s2s, deps.askers, context, id, async (_asker, changed, to) => reactToMessage(to, changed, reaction)),
+        ),
+        edit: i.edit.handler(async ({ input: { id, ...words }, context }) =>
+            change(services.s2s, deps.askers, context, id, async (asker, changed, to) => editMessage(to, asker, changed, words)),
+        ),
+        typing: i.typing.handler(async ({ context }) => {
+            const [asker, rows] = await Promise.all([askerOf(deps.askers, context), rowsById()]);
+            return { contacts: services.s2s.typing.writing().filter((id) => readable(asker, contactParty(rows.get(id)))) };
+        }),
+        tellTyping: i.tellTyping.handler(async ({ input, context }) => {
+            const [asker, row] = await Promise.all([askerOf(deps.askers, context), services.s2s.contacts.get(input.id)]);
+            if (asker.kind !== "person" || row === undefined || !mayUse(asker, row.scope)) {
+                throw refusedWith(404, `no contact ${input.id} you may write to here`);
             }
+            services.s2s.typing.tell(row, input.on);
+            return { ok: true as const };
+        }),
+        take: i.take.handler(async ({ input, context }) => {
+            const { message } = await messageNamed(services.s2s, deps.askers, context, input.id);
             const names = message.attachments.map((file) => file.name).filter((name) => input.files?.includes(name) ?? true);
             const target = await takeTarget(deps.take, context.identity, input.dest, names, "a message's files");
             for (const name of names) {
@@ -280,6 +331,9 @@ const send = async (s2s: S2s, deps: MessagesRouteDeps, asker: S2sAsker, input: S
     // Remembers what the outbox's attempts come to from now on, so an agent's send finds its first one (withFirstTry).
     watchSettles(s2s.outbox);
     const outcome = unlessRefused(await sendMessage({ contacts: s2s.contacts, threads: s2s.threads, outbox: s2s.outbox, now: Date.now }, asker, input, task));
+    if (outcome.state === "queued") {
+        s2s.typing.sent(input.to);
+    }
     if (turn === undefined) {
         return outcome;
     }

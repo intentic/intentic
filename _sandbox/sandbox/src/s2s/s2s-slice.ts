@@ -74,6 +74,7 @@ export const s2sSlice = defineSlice<S2sSlice>({
                     publishRuntimeChange("messages");
                     contactMirrors.reconcile();
                 },
+                typingChanged: () => publishRuntimeChange("typing"),
                 warm: kept.warm,
                 wake: messageWakeOf(whole),
                 mirrorOf: contactMirrors.status,

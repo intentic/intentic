@@ -8,9 +8,11 @@ import { useT } from "@intentic/ui/i18n";
 import { computed, nextTick, ref, shallowRef, useTemplateRef, watch } from "vue";
 import { RouterLink } from "vue-router";
 import { useTier } from "../../../client/sandbox/useTier";
+import ReactionPicker from "../../../components/reactions/ReactionPicker.vue";
 import { composeAgent } from "../../../models/fleet/agentActions";
 import { vouchFacts } from "../../../models/messages/attestations";
 import type { ByLine } from "../../../models/messages/conversations";
+import { BAR_REACTIONS, MESSAGE_REACTIONS, reactionsServed, SHEET_REACTIONS, useReactions } from "../../../models/messages/live/messageChanges";
 import { pictureType } from "../../../models/messages/messagePictures";
 import { useMessagesApi } from "../../../models/messages/messagesApi";
 import { deliveryMark, givenToAgent } from "../../../models/messages/messagesView";
@@ -21,7 +23,10 @@ import AttestationMessage from "./AttestationMessage.vue";
 import MessageFiles from "./files/MessageFiles.vue";
 import SaveFiles from "./files/SaveFiles.vue";
 import MessageBar from "./MessageBar.vue";
+import MessageChanges from "./MessageChanges.vue";
+import MessageEditor from "./MessageEditor.vue";
 import MessageQuote from "./MessageQuote.vue";
+import MessageReactions from "./MessageReactions.vue";
 import MessageStanding from "./MessageStanding.vue";
 import MessageWords from "./MessageWords.vue";
 import { resendKey, resendMessage } from "./useComposer";
@@ -35,8 +40,10 @@ import { useSwipeToReply } from "./useSwipeToReply";
 // rules stricter than any other surface's (messageMarkdown.ts), every other kind's line as plain text. Its files stand
 // under its words, each drawn or played where it stands when it can be (MessageFiles), never inside the bubble.
 //
-// What can be done with it floats over its corner under the pointer (MessageBar): answer it, copy its words, give it to
-// an agent, save its files. The newest one received says the first two of those in words under it, since a received
+// The reactions either side left stand under it all, and new words a sent one was given take the place of the old, marked.
+//
+// What can be done with it floats over its corner under the pointer (MessageBar): react to it, answer it, reword it when it
+// is the reader's own, copy its words, give it to an agent, save its files. The newest one received says the first two of those in words under it, since a received
 // message starts nothing here by itself and that is where the reading ends. On a phone a long press opens the same list,
 // and a drag to the right answers.
 
@@ -62,8 +69,12 @@ const props = defineProps<{
     newest: boolean;
     /** The contact is accepted, its key the one this sandbox trusts: a page or a document it sent may be opened here. */
     trusted: boolean;
+    /** The reader sent it and may give it new words. */
+    editable: boolean;
+    /** It is being reworded. */
+    editing: boolean;
 }>();
-const emit = defineEmits<{ resent: []; reply: [message: S2sThreadMessage]; find: [message: string] }>();
+const emit = defineEmits<{ resent: []; reply: [message: S2sThreadMessage]; find: [message: string]; edit: []; edited: [] }>();
 
 const t = useT();
 const api = useMessagesApi();
@@ -135,6 +146,26 @@ const giveToAgent = (): void => {
     composeAgent(subject === `` ? t(`sandbox.messages.act.prompt`, named) : t(`sandbox.messages.act.promptOn`, { ...named, subject }));
 };
 const { copied, copy } = useCopied();
+
+// Reactions: a press on a chip, on the bar's few, or on one from the picker, which hangs off the press that opened it.
+const { chips, worn, press, failure: reactFailure } = useReactions(() => props.message);
+const reacts = computed(() => props.canReply && props.message.kind === `message` && mark.value !== `undelivered` && reactionsServed());
+const pickOpen = ref(false);
+const pickFrom = shallowRef<HTMLElement>();
+// Opened once it is mounted on its press: a panel mounted open is never placed.
+const openPicker = async (from: HTMLElement): Promise<void> => {
+    pickFrom.value = from;
+    await nextTick();
+    pickOpen.value = true;
+};
+const pick = (emoji: string): void => {
+    pickOpen.value = false;
+    void press(emoji);
+};
+// On a phone's sheet each is a press like the rows under it: run once the sheet has gone.
+const asAction = (emoji: string): ActionItem => ({ id: `react-${emoji}`, label: emoji, icon: `face-smile`, run: () => void press(emoji) });
+const more = computed((): ActionItem => ({ id: `react-more`, label: t(`agents.agentReactions.addReaction`), icon: `face-smile`, run: openPicker }));
+
 const saveOpen = ref(false);
 const saveFrom = shallowRef<HTMLElement>();
 
@@ -142,6 +173,7 @@ const written = computed(() => marked.value && (words.value !== `` || props.mess
 const answer = computed(() => (props.canReply && written.value ? (): void => emit(`reply`, props.message) : undefined));
 const actions = computed((): ActionItem[] => [
     ...(answer.value === undefined ? [] : [{ id: `reply`, label: t(`sandbox.messages.act.reply`), icon: `reply` as const, run: answer.value }]),
+    ...(props.editable ? [{ id: `edit`, label: t(`ui.action.edit`), icon: `pencil` as const, run: () => emit(`edit`) }] : []),
     ...(canDrive.value && givenToAgent(props.message)
         ? [{ id: `agent`, label: t(`sandbox.messages.act.label`), note: t(`sandbox.messages.act.note`), icon: `sparkles` as const, run: giveToAgent }]
         : []),
@@ -161,7 +193,6 @@ const actions = computed((): ActionItem[] => [
                   id: `save`,
                   label: t(`sandbox.messages.take.take`),
                   icon: `folder` as const,
-                  // Opened once it is mounted on its press: a panel mounted open is never placed.
                   run: async (from: HTMLElement) => {
                       saveFrom.value = from;
                       await nextTick();
@@ -179,7 +210,9 @@ const body = useTemplateRef<HTMLElement>(`body`);
 const swipeMark = useTemplateRef<HTMLElement>(`swipeMark`);
 const sheetOpen = ref(false);
 const swipe = useSwipeToReply(body, swipeMark, () => answer.value);
-const onLongpress = computed(() => (mobile.value && actions.value.length > 0 ? (): void => void (sheetOpen.value = true) : undefined));
+// Neither while it is reworded: a finger there is moving the caret.
+const touched = computed(() => mobile.value && !props.editing);
+const onLongpress = computed(() => (touched.value && (actions.value.length > 0 || reacts.value) ? (): void => void (sheetOpen.value = true) : undefined));
 
 // Words not delivered go again as a new message in the same thread; the one that failed stays, marked, as it happened.
 // The resend is a kept run in the operations ledger (useComposer.ts `resendMessage`), not this message's: it is drawn
@@ -215,7 +248,7 @@ watch(() => resendRun.value?.value?.state, (state) => {
 });
 // What to say under it: a file of its that was not saved, else how a resend ended when it did not simply go.
 const { failure: saveFailure } = useSaveFile(() => props.message.id);
-const said = computed(() => saveFailure.value ?? resendNotice.value);
+const said = computed(() => saveFailure.value ?? resendNotice.value ?? reactFailure.value);
 </script>
 
 <template>
@@ -223,10 +256,10 @@ const said = computed(() => saveFailure.value ?? resendNotice.value);
         ref="root"
         v-longpress="onLongpress"
         class="group/message relative max-w-full"
-        :class="mobile && answer ? `touch-pan-y touch-pinch-zoom` : ``"
+        :class="touched && answer ? `touch-pan-y touch-pinch-zoom` : ``"
         :data-message="message.id"
         :data-direction="message.direction"
-        v-on="mobile ? swipe : {}"
+        v-on="touched ? swipe : {}"
     >
         <span v-if="mobile && answer" ref="swipeMark" class="pointer-events-none absolute inset-y-0 left-0 flex w-10 items-center justify-center text-link opacity-0" aria-hidden="true">
             <Icon name="reply" class="text-base" />
@@ -239,9 +272,9 @@ const said = computed(() => saveFailure.value ?? resendNotice.value);
             </div>
 
             <!-- Beside what went from here, level with its last line: when it went and how it stands, once for the run. -->
-            <MessageStanding v-else-if="!flagged" :message="message" :read="read" class="transition-opacity" :class="closes ? `` : `opacity-0 group-hover/message:opacity-100`" />
+            <MessageStanding v-else-if="!flagged && !editing" :message="message" :read="read" class="transition-opacity" :class="closes ? `` : `opacity-0 group-hover/message:opacity-100`" />
 
-            <div class="flex max-w-full min-w-0 flex-col gap-2" :class="[out ? `items-end` : `flex-1 items-start`, under && !closes ? `pb-1.5` : ``]">
+            <div class="flex max-w-full min-w-0 flex-col gap-2" :class="[out ? (editing ? `flex-1 items-end` : `items-end`) : `flex-1 items-start`, (under || (!out && chips.length > 0)) && !closes ? `pb-1.5` : ``]">
                 <p v-if="!out && opens" class="flex max-w-full min-w-0 items-baseline gap-2 text-2xs text-subtle" data-message-head>
                     <Avatar :size="18" :name="contactName" v-bind="face" class="self-center @md:hidden" />
                     <span class="truncate text-xs font-semibold text-content">{{ contactName }}</span>
@@ -258,8 +291,9 @@ const said = computed(() => saveFailure.value ?? resendNotice.value);
                     <MessageQuote :message="answers" :contact-name="contactName" />
                 </button>
 
+                <MessageEditor v-if="editing" :message="message.id" :text="message.text" @done="emit(`edited`)" />
                 <div
-                    v-if="words || attestation"
+                    v-else-if="words || attestation"
                     class="max-w-full min-w-0 text-xs text-content"
                     :class="[out ? `chat-surface px-4 py-2.5` : `w-full rounded-sm`, `flex flex-col gap-2`]"
                     data-message-body
@@ -267,6 +301,7 @@ const said = computed(() => saveFailure.value ?? resendNotice.value);
                     <MessageWords v-if="words && marked" :message="message.id" :text="words" :pictures="inWords" @unreadable="onUnreadable" />
                     <p v-else-if="words" class="leading-relaxed break-words whitespace-pre-wrap">{{ words }}</p>
                     <AttestationMessage v-if="attestation" :message="message" :contact-name="contactName" />
+                    <span v-if="message.edited" class="-mt-1 w-fit text-3xs text-subtle" :title="formatDateTime(message.edited.at)" data-edited>{{ t(`sandbox.messages.edit.edited`) }}</span>
                 </div>
                 <MessageFiles
                     v-if="under"
@@ -280,6 +315,8 @@ const said = computed(() => saveFailure.value ?? resendNotice.value);
                     @unreadable="onUnreadable"
                 />
 
+                <MessageReactions v-if="!out && chips.length > 0" :chips="chips" :contact-name="contactName" :open="reacts" @press="press" />
+
                 <!-- What about it needs a look, said under it, with the way to send it again. -->
                 <p v-if="flagged" class="flex flex-wrap items-baseline justify-end gap-x-2 gap-y-0.5 px-1 text-right text-2xs" :class="mark === `undelivered` ? `text-danger` : `text-subtle`" data-delivery-words>
                     <MessageStanding :message="message" :read="read" />
@@ -288,6 +325,7 @@ const said = computed(() => saveFailure.value ?? resendNotice.value);
                         <Icon :name="resending ? `spinner` : `refresh`" :spin="resending" />{{ t(`sandbox.messages.chat.resend`) }}
                     </button>
                 </p>
+                <MessageChanges v-if="message.edited?.delivery || message.reactions?.ours" :message="message" :open="canReply" />
                 <Notice v-if="said" :of="said" />
                 <p v-if="offered.length > 0" class="flex items-baseline gap-4 pt-0.5" data-message-offers>
                     <button
@@ -303,8 +341,36 @@ const said = computed(() => saveFailure.value ?? resendNotice.value);
                 </p>
             </div>
         </div>
-        <MessageBar v-if="actions.length > 0" :actions="actions" :held="saveOpen" />
-        <ActionSheet v-if="mobile" v-model="sheetOpen" :header="formatDateTime(at)" :actions="actions" :from="root ?? undefined" />
+        <!-- Under the whole row for one sent, whose time stands level with its last words. -->
+        <MessageReactions v-if="out && chips.length > 0" :chips="chips" :contact-name="contactName" :open="reacts" class="mt-1.5 justify-end" :class="closes ? `` : `pb-1.5`" @press="press" />
+        <MessageBar
+            v-if="(actions.length > 0 || reacts) && !editing"
+            :actions="actions"
+            :reactions="reacts ? { quick: BAR_REACTIONS, worn } : undefined"
+            :held="saveOpen || pickOpen"
+            @react="press"
+            @pick="openPicker"
+        />
+        <ActionSheet v-if="mobile" v-slot="{ choose }" v-model="sheetOpen" :header="formatDateTime(at)" :actions="actions" :from="root ?? undefined">
+            <div v-if="reacts" class="flex items-center justify-between gap-1 px-1 pb-2" data-sheet-reactions>
+                <button
+                    v-for="emoji in SHEET_REACTIONS"
+                    :key="emoji"
+                    type="button"
+                    role="menuitem"
+                    class="flex size-11 cursor-pointer items-center justify-center rounded-full text-2xl transition-colors active:bg-overlay"
+                    :class="worn.has(emoji) ? `bg-primary-600/20` : ``"
+                    :aria-label="t(`agents.agentReactions.markWith`, { emoji })"
+                    @click="choose(asAction(emoji))"
+                >
+                    <span aria-hidden="true">{{ emoji }}</span>
+                </button>
+                <button type="button" role="menuitem" class="flex size-11 cursor-pointer items-center justify-center rounded-full bg-overlay text-muted" :aria-label="more.label" @click="choose(more)">
+                    <Icon name="plus" />
+                </button>
+            </div>
+        </ActionSheet>
+        <ReactionPicker v-if="pickFrom" v-model="pickOpen" :anchor="pickFrom" :worn="worn" :emojis="MESSAGE_REACTIONS" cross="end" @pick="pick" />
         <SaveFiles v-if="saveFrom" v-model:open="saveOpen" :message="message.id" :contact-name="contactName" :anchor="saveFrom" />
     </article>
 </template>

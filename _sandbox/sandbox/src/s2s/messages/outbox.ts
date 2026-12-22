@@ -87,6 +87,11 @@ export interface S2sOutbox {
     // Makes every waiting entry to a contact due now and drains: after its accept, or a key trusted.
     readonly kickContact: (contactId: string) => Promise<void>;
     readonly list: () => Promise<readonly OutboxEntry[]>;
+    // Rewrites what a waiting entry carries, when no attempt at it is out: what it carried before (its attempts said how
+    // often the far side may have been handed that), or undefined when it is gone, let go or being tried right now.
+    readonly amend: (id: string, change: (payload: S2sPayload) => S2sPayload) => Promise<OutboxEntry | undefined>;
+    // Takes back every waiting entry to a contact that `outdone` picks: one a newer send says all of.
+    readonly withdraw: (contactId: string, outdone: (payload: S2sPayload) => boolean) => Promise<void>;
     // Told what each attempt came to, for the entry's thread.
     readonly onSettled: (listener: (entry: OutboxEntry, settled: Settled) => Promise<void>) => void;
     // Drains now, then again whenever an entry falls due (its retry, its hold rechecked, its record let go); answers the
@@ -115,6 +120,18 @@ const standingOf = (row: ContactRow | undefined, entry: OutboxEntry): Standing =
         return { hold: row.state === "pending-out" ? "waiting for it to accept this sandbox as a contact" : "accept it as a contact first" };
     }
     return undefined;
+};
+
+// A change to a message (its reactions, its words) means nothing over there before the message itself: it waits for a
+// message of this sandbox's that is still on its way, a moment past that one's next try, and ends with one let go.
+const AFTER_MESSAGE_MS = 1000;
+const afterMessage = async (rows: OutboxRows, entry: OutboxEntry, now: number): Promise<{ readonly until: number } | { readonly end: string } | undefined> => {
+    const { payload } = entry;
+    const message = payload.kind === "message.edit" || payload.kind === "message.reactions" ? await rows.read(payload.of) : undefined;
+    if (message === undefined) {
+        return undefined;
+    }
+    return message.state === "waiting" ? { until: Math.max(now, message.nextAt) + AFTER_MESSAGE_MS } : { end: "the message it is about was not delivered" };
 };
 
 const AnswerSchema = z.object({ error: z.string().optional(), code: z.string().optional() });
@@ -173,6 +190,10 @@ const attemptOne = async (core: OutboxCore, entry: OutboxEntry): Promise<void> =
     const standing = standingOf(row, entry);
     if (standing !== undefined) {
         return "end" in standing ? endEntry(core, entry, standing.end) : writeEntry(core, { ...entry, nextAt: now + HOLD_RECHECK_MS, lastError: standing.hold });
+    }
+    const after = await afterMessage(core.rows, entry, now);
+    if (after !== undefined) {
+        return "end" in after ? endEntry(core, entry, after.end) : writeEntry(core, { ...entry, nextAt: after.until, lastError: "waiting for the message it is about to be delivered" });
     }
     const sealing = await sealableRecipient(deps, entry, row);
     if ("hold" in sealing) {
@@ -239,19 +260,61 @@ const dueTimer = (core: OutboxCore, drain: () => void) => {
     };
 };
 
+interface Attempts {
+    // The entries an attempt is out for now: what one carries is not changed under it.
+    readonly out: Set<string>;
+    // Of those, the ones a newer send outdid meanwhile: not tried again.
+    readonly outdone: Set<string>;
+}
+
+// What may still change about an entry that has not gone: the words it carries, or whether it goes at all.
+const waitingChanges = (core: OutboxCore, serialize: ReturnType<typeof keyedLock<string>>, attempts: Attempts): Pick<S2sOutbox, "amend" | "withdraw"> => ({
+    amend: async (id, change) =>
+        // Never waited for: an attempt can be out for a minute.
+        attempts.out.has(id)
+            ? undefined
+            : serialize(id, async () => {
+                  const entry = await core.rows.read(id);
+                  if (entry?.state !== "waiting") {
+                      return undefined;
+                  }
+                  await writeEntry(core, { ...entry, payload: change(entry.payload) });
+                  return entry;
+              }),
+    withdraw: async (contactId, outdone) => {
+        for (const entry of await core.rows.list()) {
+            if (entry.contact !== contactId || entry.state !== "waiting" || !outdone(entry.payload)) {
+                continue;
+            }
+            // One being tried right now is not waited for: it goes or not, and is not tried again.
+            if (attempts.out.has(entry.id)) {
+                attempts.outdone.add(entry.id);
+            } else {
+                await serialize(entry.id, async () => core.rows.remove(entry.id));
+            }
+        }
+    },
+});
+
 export const createS2sOutbox = (deps: OutboxDeps): S2sOutbox => {
     const rows = sqliteOutboxRows(deps.store);
     const core: OutboxCore = { deps, rows: deps.changed === undefined ? rows : announcedOutboxRows(rows, deps.changed), listeners: [] };
     const serialize = keyedLock<string>();
+    const attempts: Attempts = { out: new Set(), outdone: new Set() };
 
     // One entry, read afresh under its lock, tried when it is still waiting and due; the timer set again after.
     const tryEntry = async (id: string, force = false): Promise<void> =>
         serialize(id, async () => {
             const entry = await core.rows.read(id);
             if (entry?.state === "waiting" && (force || entry.nextAt <= deps.now())) {
+                attempts.out.add(id);
                 try {
                     await attemptOne(core, entry);
                 } finally {
+                    attempts.out.delete(id);
+                    if (attempts.outdone.delete(id) && (await core.rows.read(id))?.state === "waiting") {
+                        await core.rows.remove(id);
+                    }
                     await timer.arm();
                 }
             }
@@ -311,6 +374,7 @@ export const createS2sOutbox = (deps: OutboxDeps): S2sOutbox => {
             }
         },
         list,
+        ...waitingChanges(core, serialize, attempts),
         onSettled: (listener) => {
             core.listeners.push(listener);
         },

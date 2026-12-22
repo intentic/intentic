@@ -4,12 +4,16 @@ import type { S2sHearing } from "../heard.js";
 import type { S2sDeps } from "../s2s-service.js";
 import type { S2sKindOutcome, S2sKinds, S2sReceived } from "./kinds.js";
 import type { MessageWake } from "./message-wake.js";
-import { attachmentsOf, type StoredFile, type ThreadsStore } from "./threads-store.js";
+import { attachmentsOf, type StoredFile, type StoredMessage, type ThreadsStore } from "./threads-store.js";
 import { opt } from "../../opt.js";
 
-// A MESSAGE AND ITS RECEIPT, received: a message is filed into the contact's
+// A MESSAGE, ITS RECEIPT AND WHAT CHANGES IT, received: a message is filed into the contact's
 // thread its envelope names, its files beside it, unread, and then heard by automations; one naming a conversation of its
-// person's (`wake`) is also said into it (message-wake.ts); a receipt marks a sent message as read over there.
+// person's (`wake`) is also said into it (message-wake.ts); a receipt marks a sent message as read over there; the
+// contact's reactions stand on the message they name, either side's, and its new words replace those of a message it sent.
+// A change is no news of its own: it marks nothing unread, no automation hears it and it wakes nothing, so a contact cannot
+// start anything here by changing what was already answered. One about a message no longer here is taken and dropped,
+// since its thread was removed.
 
 export interface MessageKindDeps {
     readonly threads: ThreadsStore;
@@ -109,10 +113,45 @@ const receipt = async (threads: ThreadsStore, row: ContactRow, received: S2sRece
     return { stored: true };
 };
 
-/** Registers `message` and `receipt` with the inbox. */
+// The contact's change to one message of a thread with it. Two changes may arrive the other way round, so `change` answers
+// the message as it was for one older than what stands.
+const changed = async (threads: ThreadsStore, row: ContactRow, of: string, change: (held: StoredMessage) => StoredMessage): Promise<S2sKindOutcome> => {
+    const thread = await threads.ofMessage(of);
+    if (thread?.contact === row.id) {
+        await threads.changeMessage(thread.id, of, change);
+    }
+    return { stored: true };
+};
+
+const reactions = async (threads: ThreadsStore, row: ContactRow, { payload }: S2sReceived<"message.reactions">): Promise<S2sKindOutcome> =>
+    changed(threads, row, payload.of, (held) =>
+        held.kind !== "message" || payload.at <= (held.reactions?.theirs?.at ?? 0)
+            ? held
+            : { ...held, reactions: { ...held.reactions, theirs: { emojis: [...new Set(payload.emojis)], at: payload.at } } },
+    );
+
+// Only a message it sent, and never down to nothing: an edit is no way to take a message back.
+const edit = async (threads: ThreadsStore, row: ContactRow, { payload }: S2sReceived<"message.edit">): Promise<S2sKindOutcome> => {
+    if (payload.text.trim() === "") {
+        return { refused: "malformed", error: "a message is edited to other words, not to none" };
+    }
+    return changed(threads, row, payload.of, (held) =>
+        held.direction !== "in" || held.kind !== "message" || held.text === payload.text || payload.at <= (held.edited?.at ?? 0)
+            ? held
+            : { ...held, text: payload.text, edited: { at: payload.at } },
+    );
+};
+
+/** Registers `message`, `receipt` and the two changes to a message with the inbox. */
 export const registerMessageKinds = (deps: MessageKindDeps, kinds: Pick<S2sKinds, "register">): void => {
     kinds.register("message", async (received) =>
         received.contact === undefined ? { refused: "not_contact", error: "only a contact sends messages" } : message(deps, received.contact, received),
+    );
+    kinds.register("message.reactions", async (received) =>
+        received.contact === undefined ? { refused: "not_contact", error: "only a contact reacts to messages" } : reactions(deps.threads, received.contact, received),
+    );
+    kinds.register("message.edit", async (received) =>
+        received.contact === undefined ? { refused: "not_contact", error: "only a contact edits its messages" } : edit(deps.threads, received.contact, received),
     );
     kinds.register("receipt", async (received) =>
         received.contact === undefined ? { refused: "not_contact", error: "only a contact sends receipts" } : receipt(deps.threads, received.contact, received),

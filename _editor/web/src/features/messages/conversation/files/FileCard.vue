@@ -69,7 +69,7 @@ const title = computed(() => t(opens.value ? `sandbox.messages.files.open` : `sa
         <div class="pointer-events-none relative flex h-9 items-center gap-3 pr-1 pl-3 text-xs">
             <span class="flex min-w-0 flex-1 items-baseline gap-2">
                 <Icon :name="iconForEntry(file.name, `file`)" class="shrink-0" :class="explorerColorClass(file.name, `file`, false)" />
-                <span class="flex min-w-0 font-medium text-content"><ChatChipName :name="file.name" /></span>
+                <span class="flex min-w-0 font-medium text-content" data-file-name><ChatChipName :name="file.name" /></span>
             </span>
             <span class="grid shrink-0 items-center justify-items-end">
                 <span class="pr-2 text-2xs text-subtle tabular-nums transition-opacity [grid-area:1/1] group-hover/file:opacity-0 group-has-[[data-save]:focus-visible]/file:opacity-0">{{ formatBytes(file.size) }}</span>

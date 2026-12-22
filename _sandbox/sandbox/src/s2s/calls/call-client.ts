@@ -126,6 +126,7 @@ const HOLD_S = {
     "files.read": 30,
     "files.search": 0,
     "files.write": 30,
+    "chat.typing": 0,
 } as const satisfies Record<S2sCallMethod, number>;
 
 // The contact as a session may be opened to: its pinned document s2s/2, or moved onto the s2s/2 one it serves now.

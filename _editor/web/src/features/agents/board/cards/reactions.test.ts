@@ -1,5 +1,6 @@
 import type { AgentReaction } from "@intentic/sandbox-contract/schemas/agents";
-import { PICKER_EMOJI, QUICK_EMOJI, reactionChips, withPress } from "./reactions";
+import { PICKER_EMOJI } from "../../../../components/reactions/pickerEmoji";
+import { QUICK_EMOJI, reactionChips, withPress } from "./reactions";
 
 const reader = { me: `ada@example.com`, you: `you` };
 

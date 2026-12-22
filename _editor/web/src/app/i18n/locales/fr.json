@@ -13756,6 +13756,16 @@
                 "undelivered": "Non remis",
                 "read": "Lu"
             },
+            "edit": {
+                "edited": "Modifié",
+                "field": "Modifier le message",
+                "keys": "Entrée pour enregistrer · Échap pour annuler",
+                "failed": "Impossible d'enregistrer la modification",
+                "undelivered": "Modification non remise"
+            },
+            "reactions": {
+                "undelivered": "Réaction non remise"
+            },
             "take": {
                 "folder": "Dossier où placer les fichiers",
                 "take": "Enregistrer dans un dossier",
@@ -14224,7 +14234,12 @@
                 "toNewest": "Derniers messages",
                 "unread": "Nouveau",
                 "missed": "{count} nouveau message | {count} nouveaux messages",
-                "you": "Vous"
+                "you": "Vous",
+                "find": "Rechercher dans la conversation",
+                "findOlder": "Résultat plus ancien",
+                "findNewer": "Résultat plus récent",
+                "writing": "écrit…",
+                "isWriting": "{name} écrit"
             },
             "info": {
                 "noContact": "Ce n'est plus un contact. Ses messages restent ici jusqu'à ce que vous les supprimiez.",

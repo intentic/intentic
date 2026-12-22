@@ -9,14 +9,15 @@
 // mark is the host's to place, in whatever row it already reveals actions in — `open` is what it calls.
 import { computed, ref, shallowRef, watch } from "vue";
 import type { AgentReaction } from "@intentic/sandbox-contract/schemas/agents";
-import { ResponsiveOverlay, ui } from "@intentic/ui";
+import { ui } from "@intentic/ui";
 import { messageOr } from "@intentic/ui/async";
 import { useT } from "@intentic/ui/i18n";
 import { reactToAgent, reactToDraft } from "../../../../models/fleet/agentActions";
 import { refreshAcross } from "../../../../models/sandbox/live/fleetAcross";
 import { useAgents } from "../../../../models/fleet/useAgents";
 import { useSandboxSession } from "../../../../client/session/sandboxSession";
-import { PICKER_EMOJI, QUICK_EMOJI, reactionChips, withPress } from "./reactions";
+import ReactionPicker from "../../../../components/reactions/ReactionPicker.vue";
+import { QUICK_EMOJI, reactionChips, withPress } from "./reactions";
 
 const t = useT();
 
@@ -173,27 +174,5 @@ const STAT_MARK = `touch-target inline-flex cursor-pointer items-center gap-1 ro
     </div>
 
     <!-- Outside the box above, since a dense card may draw no box and still has to be able to open this. -->
-    <ResponsiveOverlay
-        v-model="picker"
-        :anchor="anchor ?? trigger ?? undefined"
-        :header="t(`agents.agentReactions.pickAMark`)"
-        side="bottom"
-        panel-class="w-72 p-2"
-    >
-        <!-- The stop is on this element, not on the overlay: the desktop panel teleports to the body, but the phone's sheet does not, and a tap inside it would otherwise open the card underneath. -->
-        <div class="grid grid-cols-8 gap-0.5" @click.stop>
-            <button
-                v-for="emoji in PICKER_EMOJI"
-                :key="emoji"
-                type="button"
-                class="flex h-8 w-8 cursor-pointer items-center justify-center rounded-md text-base transition-colors hover:bg-overlay"
-                :class="worn(emoji) ? `bg-overlay` : ``"
-                :aria-label="emoji"
-                :aria-pressed="worn(emoji)"
-                @click="pick(emoji)"
-            >
-                {{ emoji }}
-            </button>
-        </div>
-    </ResponsiveOverlay>
+    <ReactionPicker v-model="picker" :anchor="anchor ?? trigger ?? undefined" :worn="wornSet" @pick="pick" />
 </template>

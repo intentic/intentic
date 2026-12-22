@@ -18,12 +18,14 @@ import { type ContactRow, type ContactsStore, fileContactsStore, s2sContactsDocu
 import { fileWakeSecrets, s2sSecretsDocument, type WakeSecrets } from "./contacts/s2s-secrets.js";
 import type { S2sHeard, S2sHearing } from "./heard.js";
 import type { S2sIdentity } from "./identity/s2s-identity.js";
+import { changeSettled } from "./messages/change-message.js";
 import { createS2sKinds, type S2sKinds } from "./messages/kinds.js";
 import { registerMessageKinds } from "./messages/message-kinds.js";
 import type { MessageWake } from "./messages/message-wake.js";
 import { createS2sOutbox, type S2sFetch, type S2sOutbox } from "./messages/outbox.js";
 import { deliveryOf } from "./messages/send-message.js";
 import { sqliteThreadsStore, type ThreadsStore } from "./messages/threads-store.js";
+import { createTyping, type Typing } from "./messages/typing.js";
 import { type SeenIds, sqliteSeenIds } from "./seen-ids.js";
 import { openS2sDb, type S2sDb } from "./store/s2s-db.js";
 
@@ -55,6 +57,8 @@ export interface S2sDeps {
     // Told whenever what the Messages page shows moved: a message filed or changed, a thread read or removed, a contact
     // changed, an outbox entry moved, an envelope taken. The daemon pushes it to every open window (s2s-slice.ts).
     readonly changed?: () => void;
+    // Told when a contact began or stopped writing to this sandbox (messages/typing.ts), which moves nothing stored.
+    readonly typingChanged?: () => void;
     // Opens the connection to a host's URL ahead of a request (h2-pool.ts), so the first message a person writes after
     // opening a conversation pays no handshake either.
     readonly warm?: (url: string) => void;
@@ -81,6 +85,8 @@ export interface S2s {
     readonly seen: SeenIds;
     // Calls between contacts (calls/): this sandbox's door, and its sessions to the contacts it calls.
     readonly calls: S2sCalls;
+    // Who is writing, both ways (messages/typing.ts).
+    readonly typing: Typing;
     // What a person does to a contact (contacts/contacts.ts, contacts/contact-pairing.ts take it).
     readonly core: ContactsCore;
     // One envelope at POST /s2s/inbox, admitted, stored and answered.
@@ -160,6 +166,13 @@ export const createS2s = (deps: S2sDeps): S2s => {
         door: createCallDoor({ identity: deps.identity, admission, contacts, roster: deps.roster, now: deps.now, logger: deps.logger, ...opt("random", deps.random) }),
         client: createCallClient({ identity: deps.identity, urlOf: deps.urlOf, fetch: deps.fetch, hostProblem: deps.hostProblem, now: deps.now, sealable, ...opt("random", deps.random) }),
     };
+    const typing = createTyping({ call: calls.client.call, now: deps.now, changed: deps.typingChanged ?? (() => undefined) });
+    calls.door.serve({
+        "chat.typing": async ({ on }, { row }) => {
+            typing.heard(row.id, on);
+            return { status: 200, body: { ok: true } };
+        },
+    });
     registerContactKinds(core, kinds, heard);
     registerMessageKinds({ threads, heard, roster: deps.roster, wake: deps.wake }, kinds);
     registerAttestationKinds(threads, kinds, deps.identity);
@@ -170,6 +183,7 @@ export const createS2s = (deps: S2sDeps): S2s => {
             await threads.changeMessage(thread.id, entry.id, (held) => ({ ...held, delivery: deliveryOf(settled) }));
         }
     });
+    outbox.onSettled(async (entry, settled) => changeSettled(threads, entry, settled));
     return {
         store,
         contacts,
@@ -180,8 +194,9 @@ export const createS2s = (deps: S2sDeps): S2s => {
         admission,
         seen,
         calls,
+        typing,
         core,
-        receive: receiverOf({ admission, kinds, seen, contacts, logger: deps.logger, changed }),
+        receive: receiverOf({ admission, kinds, seen, contacts, typing, logger: deps.logger, changed }),
         read: async (thread) => {
             const newest = await threads.markRead(thread);
             const held = await threads.get(thread);
@@ -219,6 +234,7 @@ interface ReceiverDeps {
     readonly kinds: S2sKinds;
     readonly seen: SeenIds;
     readonly contacts: ContactsStore;
+    readonly typing: Pick<Typing, "heard">;
     readonly logger: S2sDeps["logger"];
     // Told once an envelope is taken, whatever its kind stored (a task, a vouch): the Messages page reads again.
     readonly changed: () => void;
@@ -248,6 +264,10 @@ const receiverOf = (deps: ReceiverDeps): S2s["receive"] => {
             await deps.seen.add(envelope.id);
             if (received.contact !== undefined) {
                 await deps.contacts.change(received.contact.id, (held) => ({ ...held, lastSeenAt: received.receivedAt }));
+                if (received.payload.kind === "message") {
+                    // What was being written is here.
+                    deps.typing.heard(received.contact.id, false);
+                }
             }
             deps.changed();
             const { after } = outcome;

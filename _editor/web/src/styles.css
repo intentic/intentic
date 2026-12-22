@@ -410,3 +410,14 @@ html[data-os-bar] .window-controls {
 .agents-board [data-lane] .ground-rows .session-card.session-card-on {
     background-color: color-mix(in oklab, var(--color-overlay) 55%, transparent);
 }
+
+/* WORDS FOUND IN A CONVERSATION (useConversationFind.ts): painted by the browser over the text where it stands, so no
+   element is wrapped. Yellow is the terminal's own find; the match the reader is on saturates. A highlight takes colours
+   only, and reaches no Tailwind utility. */
+::highlight(message-find) {
+    background-color: color-mix(in srgb, #facc15 32%, transparent);
+}
+::highlight(message-find-current) {
+    background-color: #facc15;
+    color: #1c1917;
+}

@@ -26,6 +26,8 @@ const props = defineProps<{
     older?: readonly OlderSandbox[];
     /** The contact whose conversation is open. */
     picked: string | undefined;
+    /** The contacts somebody is writing at now. */
+    writing: ReadonlySet<string>;
     loaded: Loaded<unknown>;
 }>();
 
@@ -60,10 +62,11 @@ const groups = computed((): NavGroup<Item>[] => {
     return shown;
 });
 
-// The row's second line: what about it needs a look first, else the last thing said, else its address.
+// The row's second line: what about it needs a look first, else that somebody there is writing, else the last thing said,
+// else its address.
 interface RowLine {
     readonly text: string;
-    readonly tone: `danger` | `warning` | ``;
+    readonly tone: `danger` | `warning` | `link` | ``;
 }
 const lineOf = (partner: ChatPartner): RowLine => {
     if (partner.contact?.state === `key-changed`) {
@@ -78,6 +81,9 @@ const lineOf = (partner: ChatPartner): RowLine => {
     if (partner.contact?.state === `pending-out`) {
         return { text: t(`sandbox.messages.list.pendingOut`), tone: `` };
     }
+    if (props.writing.has(partner.id)) {
+        return { text: t(`sandbox.messages.chat.writing`), tone: `link` };
+    }
     const last = partner.last;
     if (last === undefined) {
         return { text: partner.contact?.address ?? ``, tone: `` };
@@ -86,7 +92,7 @@ const lineOf = (partner: ChatPartner): RowLine => {
     const said = plainLine(last.preview);
     return { text: last.direction === `out` ? t(`sandbox.messages.list.youSaid`, { text: said }) : said, tone: `` };
 };
-const TONES = { danger: `text-danger`, warning: `text-warning`, "": `` } as const;
+const TONES = { danger: `text-danger`, warning: `text-warning`, link: `text-link`, "": `` } as const;
 </script>
 
 <template>

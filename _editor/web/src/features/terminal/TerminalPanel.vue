@@ -1,14 +1,14 @@
 <script setup lang="ts">
-import { keyCap } from "@intentic/ui/keys";
-import { Button, ContextMenu, EmptyState, formatCount, Icon, Modal, ResizeSeam, SearchBar, type Tip, toneTint, ui, useDevice } from "@intentic/ui";
+import { Button, ContextMenu, EmptyState, formatCount, Icon, Modal, ResizeSeam, type Tip, toneTint, ui, useDevice } from "@intentic/ui";
 import type { Disposable } from "@intentic/extension-api";
 import { useT } from "@intentic/ui/i18n";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from "vue";
 import { registerBuiltin } from "../../workbench/commands/builtinCommands";
-import { commandShortcut, tipWithShortcut, withShortcut } from "../../workbench/commands/useCommands";
 import { formatChord, isApplePlatform } from "../../workbench/commands/keybindings";
+import { commandShortcut, tipWithShortcut, withShortcut } from "../../workbench/commands/useCommands";
 import { postTurnControl } from "../../client/sandbox/streams/turnStream";
 import { useSandbox } from "../../client/sandbox/useSandbox";
+import FindBar from "../../components/FindBar.vue";
 import BackgroundProcesses from "./BackgroundProcesses.vue";
 import TerminalBookmark from "./panel/TerminalBookmark.vue";
 import TerminalStrip from "./panel/TerminalStrip.vue";
@@ -81,8 +81,6 @@ const closeTip = computed((): Tip => ({
     keys: commandShortcut(`terminal.toggle`),
     note: t(`terminal.terminalPanel.terminalsKeepRunning`),
 }));
-// The find bar's keys, spelled the way this platform spells them.
-const findKeys = { previous: formatChord(`Shift+Enter`, isApplePlatform()), next: formatChord(`Enter`, isApplePlatform()) };
 
 // Sessions change with no client action; watching the shared list catches what imperative relists miss. Keyed on every
 // field the strip decides with: `command` drives the busy dot and the stop after Ctrl+C, and with `activityAt` the inactive
@@ -133,6 +131,7 @@ const scrollbackLabel = computed(() =>
               stripIndex(groups.value).get(scrollbackName.value),
           ),
 );
+const findKeys = { previous: formatChord(`Shift+Enter`, isApplePlatform()), next: formatChord(`Enter`, isApplePlatform()) };
 const { finding, findQuery, findInput, findLabel, runFind, findNext, findPrevious, openFind, closeFind, unbindFind } = useTerminalFind({
     activeName,
     sessionOf: terminalSessionOf,
@@ -345,52 +344,23 @@ watch(
                 @contextmenu="onGridContextMenu"
             ></div>
             <!-- Find sits over the pane's top-right corner (VSCode's placement) so highlighted rows stay visible under it. -->
-            <div
+            <FindBar
                 v-if="finding"
-                class="absolute top-1 right-4 z-10 flex items-center gap-1 rounded-md border border-line bg-card px-1.5 py-1 shadow-md"
-                @keydown.esc.prevent="closeFind"
-            >
-                <SearchBar
-                    ref="findInput"
-                    v-model="findQuery"
-                    variant="field"
-                    dense
-                    :placeholder="t(`terminal.terminalPanel.find`)"
-                    :aria-label="t(`terminal.terminalPanel.findInTerminal`)"
-                    class="w-52"
-                    @input="runFind(true)"
-                    @keydown.enter.exact.prevent="findNext"
-                    @keydown.shift.enter.prevent="findPrevious"
-                />
-                <span class="min-w-14 text-center font-mono text-2xs text-muted" aria-live="polite">{{ findLabel }}</span>
-                <button
-                    type="button"
-                    :class="ui.iconButton()"
-                    :aria-label="t(`terminal.terminalPanel.previousMatch`)"
-                    v-tooltip.top="{ title: t(`terminal.terminalPanel.previousMatch`), keys: findKeys.previous }"
-                    @click="findPrevious"
-                >
-                    <Icon name="chevron-up" />
-                </button>
-                <button
-                    type="button"
-                    :class="ui.iconButton()"
-                    :aria-label="t(`terminal.terminalPanel.nextMatch`)"
-                    v-tooltip.top="{ title: t(`terminal.terminalPanel.nextMatch`), keys: findKeys.next }"
-                    @click="findNext"
-                >
-                    <Icon name="chevron-down" />
-                </button>
-                <button
-                    type="button"
-                    :class="ui.iconButton()"
-                    :aria-label="t(`terminal.terminalPanel.closeFind`)"
-                    v-tooltip.top="{ title: t(`ui.action.close`), keys: keyCap(`escape`) }"
-                    @click="closeFind"
-                >
-                    <Icon name="times" />
-                </button>
-            </div>
+                ref="findInput"
+                v-model="findQuery"
+                class="absolute top-1 right-4 z-10"
+                :placeholder="t(`terminal.terminalPanel.find`)"
+                :label="t(`terminal.terminalPanel.findInTerminal`)"
+                :count="findLabel"
+                :previous="t(`terminal.terminalPanel.previousMatch`)"
+                :next="t(`terminal.terminalPanel.nextMatch`)"
+                enter="next"
+                :keys="findKeys"
+                @input="runFind(true)"
+                @next="findNext"
+                @previous="findPrevious"
+                @close="closeFind"
+            />
             <!-- State explicitly when the selected session has no terminals. -->
             <EmptyState
                 v-if="order.length === 0 && pending !== undefined && !waited"
