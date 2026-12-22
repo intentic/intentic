@@ -56,11 +56,8 @@ const press = ui.textButton({ tone: `subtle`, size: `xs` }, `-my-2.5 shrink-0`);
             <span class="sr-only">{{ mark.spoken }}</span>
         </span>
         <button v-tooltip.left="ageTip" type="button" :class="press" :disabled="measuring" :aria-label="remeasureLabel" @click="remeasure">
-            <!-- One baseline line, centred in the press's height: the glyph centres on the age's capitals (utilities.css, "GLYPHS BESIDE WORDS"). -->
-            <span class="flex items-baseline gap-[inherit]">
-                <Icon name="refresh" class="text-[0.6rem]" :spin="measuring" />
-                <span v-if="!ageless && measuredAt !== undefined" class="whitespace-nowrap">{{ formatAge(measuredAt) }}</span>
-            </span>
+            <Icon name="refresh" class="text-[0.6rem]" :spin="measuring" />
+            <span v-if="!ageless && measuredAt !== undefined" class="whitespace-nowrap">{{ formatAge(measuredAt) }}</span>
         </button>
         <!-- Back to the one row, while what the column stands under still needs the height. -->
         <button

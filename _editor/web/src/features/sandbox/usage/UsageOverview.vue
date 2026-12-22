@@ -229,7 +229,7 @@ const pin = (index: number | undefined): void => {
                 <ul v-if="split.length > 1" class="flex flex-col gap-2">
                     <li v-for="part in split" :key="part.key" class="flex min-w-0 flex-col gap-1">
                         <div class="flex min-w-0 items-baseline gap-2 text-xs">
-                            <span class="size-2 shrink-0 translate-y-px rounded-2xs" :style="{ background: providerColor(part.key) }" />
+                            <span class="size-2 shrink-0 self-center rounded-2xs" :style="{ background: providerColor(part.key) }" />
                             <span class="min-w-0 flex-1 truncate text-content">{{ part.label }}</span>
                             <span class="tabular-nums text-content">{{ formatMeasure(part.value, measure) }}</span>
                             <span class="w-9 text-right tabular-nums text-subtle">{{ formatPercent(part.share, 0) }}</span>

@@ -3,12 +3,12 @@
 // - The site: `.mark` (_site/site/src/styles/global.css), sized to `1lh` and centered on the line's own leading; no
 //   flexbox alignment gets this right at every wrap. Refuses a vertical offset on a mark written anywhere else.
 // - The editor and its extensions: `<Icon>`, whose `.ui-icon` (_editor/ui/src/styles/utilities.css, "GLYPHS BESIDE
-//   WORDS") centres on the capitals of the words it labels, from their baseline, inline and in a baseline row, and,
-//   leading an `items-start` line, on that line's first row from the line's own height. Refuses a vertical offset on an
+//   WORDS") centres on the capitals of the words it labels: in a centred row by the faces' own metrics, inline and in a
+//   baseline row from their baseline, and, leading an `items-start` line, on that line's first row. Refuses a vertical offset on an
 //   `<Icon>`, a glyph-led line whose first words state a type size the line itself does not, and an `inline-flex` box led
 //   by a glyph on a line of words, which sits on that line by the glyph's bottom edge (the kit's `glyphFindings`,
 //   _shared/extension-ui/check/kit-decisions.mjs, where its tests read it).
-// Rendered geometry is checked separately, in a browser: the site's by check-alignment.mjs, the editor's by
+// Rendered geometry is checked separately, in a browser: the site's by check-alignment.mjs, the editor's in the nightly by
 // _tools/e2e/alignment/glyphs.mts.
 import { glyphFindings } from "../../_shared/extension-ui/check/kit-decisions.mjs";
 import { cssRules, stylesOf } from "./lib/css-rules.mjs";

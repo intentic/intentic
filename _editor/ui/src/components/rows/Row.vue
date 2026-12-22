@@ -216,11 +216,10 @@ const washes = computed(() => interactive || selected || href !== undefined || a
         </component>
         <!-- `ml-auto` only bites on the line this wraps onto, where it keeps the cluster on the row's right edge rather than under the icon. -->
         <!-- Never wider than the row: a cluster that outgrows even a line of its own (a member's role, areas and remove on a phone) breaks between its own items instead of running off the card's edge. -->
-        <!-- Facts and a chevron alone are a baseline row in the facts' type, so the chevron centres on their capitals (utilities.css, "GLYPHS BESIDE WORDS"); a control may be a switch, which has no baseline to stand on, so a cluster holding one centres its items. -->
         <div
             v-if="$slots[`meta`] || $slots[`control`] || $slots[`chevron`] || chevron || href !== undefined"
-            class="flex max-w-full flex-wrap justify-end gap-2"
-            :class="[wideControl ? `grow basis-auto` : `ml-auto shrink-0`, $slots[`control`] ? `items-center` : `items-baseline text-2xs`]"
+            class="flex max-w-full flex-wrap items-center justify-end gap-2"
+            :class="wideControl ? `grow basis-auto` : `ml-auto shrink-0`"
         >
             <!-- Facts, not controls: tabular so a column of sizes/times lines up, muted so the row's name still leads. -->
             <div v-if="$slots[`meta`]" class="flex min-w-0 max-w-full flex-wrap items-center justify-end gap-2 text-2xs tabular-nums text-subtle">

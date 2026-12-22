@@ -385,11 +385,12 @@ onBeforeUnmount(() => {
 
             <div class="@container flex min-w-0 flex-1 flex-col gap-2">
                 <!-- What fails and since when, then who has it and the one press. Nothing else shares this row, so the press
-                     stays beside the title at any width that fits both, and wraps under it as one group where none does. -->
-                <div class="flex min-h-8 min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
+                     stays beside the title at any width that fits both, and wraps under it as one group where none does. The
+                     title keeps the plate's height itself, so it is level with the plate whether or not the group wrapped. -->
+                <div class="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
                     <!-- `grow`, not `ml-auto` on the group: beside the title it pushes the group to the right edge, and wrapped
                          under it the group starts at the left, where the eye already is. -->
-                    <div class="flex min-w-0 grow flex-wrap items-baseline gap-x-2">
+                    <div class="flex min-h-8 min-w-0 grow flex-wrap content-center items-baseline gap-x-2">
                         <span class="text-base font-semibold text-content">{{ t(`mainFailure.title`, { branch: failure.branch }) }}</span>
                         <span class="text-xs text-subtle" v-tooltip.top="formatTimestamp(sinceAt)">{{ t(`mainFailure.since`, { when: since }) }}</span>
                     </div>

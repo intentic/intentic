@@ -1123,10 +1123,8 @@ const strayFailures = computed<readonly ({ readonly repo: string } & ActionFailu
                                 class="flex min-w-0 flex-1 basis-28 items-center gap-1.5 text-2xs text-muted"
                                 v-tooltip.right="mobile ? undefined : stageTip"
                             >
-                                <!-- Flex centres the glyph on the line box, whose descender room the label's capitals never use, so it
-                                     read ~1.5px low beside "Pushed": lift it onto the cap-height centre. Not drawn while Push spins,
-                                     so the words start on the message's column rather than after an empty slot. -->
-                                <span v-if="!pushFlow.running.value || !pushPress" :class="LEAD" class="translate-y-[-0.12em]">
+                                <!-- Not drawn while Push spins, so the words start on the message's column rather than after an empty slot. -->
+                                <span v-if="!pushFlow.running.value || !pushPress" :class="LEAD">
                                     <Icon v-if="!pushFlow.running.value" name="check-circle" class="text-success" />
                                     <Icon v-else name="spinner" spin class="text-link" />
                                 </span>

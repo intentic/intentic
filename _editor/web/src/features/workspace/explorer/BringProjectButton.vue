@@ -40,11 +40,10 @@ const bring = (): void => {
         v-if="offered && look === `home`"
         v-bind="$attrs"
         type="button"
-        class="inline-flex h-6 shrink-0 items-center rounded-md px-2 text-2xs font-medium text-muted transition-colors hover:text-content"
+        class="inline-flex h-6 shrink-0 items-center gap-1 rounded-md px-2 text-2xs font-medium text-muted transition-colors hover:text-content"
         @click.stop="bring"
     >
-        <!-- One baseline line, centred in the button's 24px: the glyph centres on the label's capitals (utilities.css, "GLYPHS BESIDE WORDS"). -->
-        <span class="flex items-baseline gap-1"><Icon :name="icon" class="text-[0.7rem]" aria-hidden="true" />{{ label }}</span>
+        <Icon :name="icon" class="text-[0.7rem]" aria-hidden="true" />{{ label }}
     </button>
     <button
         v-else-if="offered"

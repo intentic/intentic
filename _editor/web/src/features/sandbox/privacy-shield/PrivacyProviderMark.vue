@@ -20,13 +20,13 @@ const mark = computed(() => providerMark(provider, local));
         :style="{ width: basePx(size), height: basePx(size), fontSize: basePx(Math.round(size * 0.48)) }"
         aria-hidden="true"
     >
-        <svg v-if="`brand` in mark" viewBox="0 0 24 24" width="1em" height="1em" fill="currentColor">
+        <svg v-if="`brand` in mark" class="ui-icon" viewBox="0 0 24 24" width="1em" height="1em" fill="currentColor">
             <path :d="PROVIDER_BRAND_PATHS[mark.brand]" :fill-rule="providerFillRule(mark.brand)" />
         </svg>
         <Icon v-else :name="mark.glyph" />
     </span>
-    <svg v-else-if="`brand` in mark" viewBox="0 0 24 24" width="1em" height="1em" fill="currentColor" class="shrink-0" aria-hidden="true">
+    <svg v-else-if="`brand` in mark" viewBox="0 0 24 24" width="1em" height="1em" fill="currentColor" class="ui-icon" aria-hidden="true">
         <path :d="PROVIDER_BRAND_PATHS[mark.brand]" :fill-rule="providerFillRule(mark.brand)" />
     </svg>
-    <Icon v-else :name="mark.glyph" class="shrink-0" aria-hidden="true" />
+    <Icon v-else :name="mark.glyph" aria-hidden="true" />
 </template>

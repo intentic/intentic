@@ -121,48 +121,52 @@
    be the component's own scoped rule, which, unlayered, outranked every utility, so hiding an icon at a breakpoint took
    a wrapper span around it.
 
-   GLYPHS BESIDE WORDS (2026-12-17). A glyph that labels words sits with its middle on the middle of their capitals, and
-   is placed from the words' BASELINE, never from a box's centre. The baseline is where the browser paints the letters; a
-   line box's centre is not. Chromium and WebKit round a face's ascent and descent to whole pixels and floor the
-   half-leading, so at the app's 110% base (12.1px type on a 17.6px line) the letters sit up to 1.2px above the middle
-   of their own line, and a glyph centred on that line (`flex items-center`) sits that much low. Each type size and
-   each text-size rung is off by a different amount, which is why fixing an offset by hand worked at one size and
-   broke at the next.
-   - In a line of words (the glyph inline: a sentence, a pill's label run) `vertical-align` lifts the glyph's middle
-     to half the words' cap height above their baseline. Exact in every engine, at any glyph size.
-   - In a baseline row (`flex items-baseline`) the glyph's bottom edge stands on the row's baseline (a glyph has no
-     baseline of its own, so flex uses its bottom edge), and it is moved down by half its own height less half the
-     words' cap height. Its margins move with it, so the row is as tall as what is painted. The words may wrap: a
-     baseline row lines up their FIRST line, so this also covers the glyph that leads a wrapping note.
-   - In a centred row (`flex items-center`) the glyph is centred on the row's box, which is right for a glyph with no
-     words (an icon button) and within about a pixel for one beside them. Words a glyph labels go in a baseline row.
-   The words' cap height is read on the element that holds the glyph (`--ui-cap`, registered so it is computed in
-   that element's own type and handed down as a length), so a glyph sized up or down (`text-sm` on a `text-2xs` line)
-   still centres on the words beside it rather than on type of its own size. mark-alignment.mjs refuses a typed offset
-   on an <Icon>, and the editor's alignment audit (_tools/e2e/alignment) measures what renders. */
+   GLYPHS BESIDE WORDS: `flex items-center`, like anything else (2026-12-22). The faces are cut so that a line's capitals
+   sit in the middle of its box (`metricsOf` in _tools/scripts/fonts.mjs), so whatever a row centres is level with its
+   words: an icon, a provider's mark, a logo, a switch, a digit in a disc. From 2026-12-17 to then the letters sat up to
+   1.3px high in their line and the rule here was to use a baseline row instead. Almost nobody wrote one, a glyph the
+   rule did not know stood on the baseline by its feet, and a chip that switched rows when it was lit threw its mark 2px
+   up. What is left is one glyph class, worn by <Icon> and by every mark drawn at 1em (ProviderLogo), and these cases:
+   - In a line of words (the glyph inline) `vertical-align` lifts its middle to half the words' cap height.
+   - In a baseline row (`flex items-baseline`: words of two sizes on one line, or a glyph leading words that wrap) it is
+     moved from the row's baseline by the same rule. Its margins move with it, so the row is as tall as what is painted.
+     Put the glyph itself in the row: a box around it has the glyph's bottom edge for a baseline.
+   - Leading an `items-start` line it centres on that line's first row (below).
+   The words' cap height is read on the element that holds the glyph (`--ui-cap`, registered so it is computed in that
+   element's own type), so a glyph sized up or down still centres on the words beside it.
+
+   THE GLYPH'S OWN HEIGHT is its 1em plus whatever makes the space above it in its line a whole number of device pixels
+   (under a pixel a side, taken back by the margins, so nothing moves). Text and svg boxes are each snapped to the pixel
+   grid when painted: with a fraction between them they snapped apart by up to a pixel, at some scroll positions and not
+   at others; a whole number apart they snap together. */
 @layer components {
+    :root {
+        --ui-device-px: 1px;
+    }
+
     :where(:has(> .ui-icon)) {
         --ui-cap: 1cap;
     }
 
     .ui-icon {
+        --ui-glyph: calc(1lh - 2 * round(down, (1lh - 1em) / 2, var(--ui-device-px)));
         display: inline-block;
+        height: var(--ui-glyph);
+        margin-block: calc((1em - var(--ui-glyph)) / 2);
         vertical-align: calc(var(--ui-cap) / 2 - 0.5em);
         flex: none;
     }
 
     /* Not a glyph that states its own alignment (`self-center`) or is taken out of the row (`absolute`). */
-    .items-baseline > .ui-icon:not([class*="self-"], .absolute, .fixed),
-    .ui-chip:has(> .ui-icon):not(.ui-chip-lead, .ui-chip-trail) > .ui-icon:not([class*="self-"], .absolute, .fixed) {
-        translate: 0 calc(0.5em - var(--ui-cap) / 2);
-        margin-block: calc(var(--ui-cap) / 2 - 0.5em) calc(0.5em - var(--ui-cap) / 2);
+    .items-baseline > .ui-icon:not([class*="self-"], .absolute, .fixed) {
+        translate: 0 calc((var(--ui-glyph) - var(--ui-cap)) / 2);
+        margin-block: calc((var(--ui-cap) - var(--ui-glyph)) / 2) calc((var(--ui-glyph) - var(--ui-cap)) / 2);
     }
 
     /* A TURNING ICON is an HTML box with the glyph inside (Icon.vue says why): the box is the 1em the svg would have
        been, and the glyph fills it, so a size utility on the <Icon> sizes what turns. */
     .ui-icon-turning {
         width: 1em;
-        height: 1em;
     }
 
     .ui-icon-turning > svg {
@@ -172,20 +176,33 @@
     }
 
     /* A GLYPH LEADING A LINE THAT MAY WRAP (`flex items-start`: a notice, a warning under a field, a menu row with a
-       description) sits on the centre of that line, wherever it wraps and whatever the line's size: the offset is the
-       line's own height less the glyph's, halved. The line's height is read where the line's type is stated, on the
-       `items-start` box, into a registered length, so a glyph sized up or down (`text-sm` on a `text-2xs` line) still
-       centres on the line it leads rather than on a line of its own size. It used to be typed per call site, as
-       `mt-px` or `mt-0.5`, each right for the one size it was typed at and a pixel or two off at every other: the
-       "fixed in some cases, but not others" that kept coming back. `mark-alignment.mjs` refuses the typed offset.
-       A new line of this kind is a baseline row (above), which lines the glyph up with the letters rather than the
-       line's box. */
+       description) sits on the centre of that line's first row: the offset is the line's own height less the glyph's,
+       halved. The line's height is read where the line's type is stated, on the `items-start` box, into a registered
+       length, so a glyph sized up or down (`text-sm` on a `text-2xs` line) still centres on the line it leads. An offset
+       typed at the call site (`mt-px`) is right for one size only, and `mark-alignment.mjs` refuses it. */
     .items-start {
         --ui-line: 1lh;
     }
 
     .items-start > .ui-icon {
-        margin-block-start: max(0px, calc((var(--ui-line) - 1em) / 2));
+        margin-block-start: max((1em - var(--ui-glyph)) / 2, (var(--ui-line) - var(--ui-glyph)) / 2);
+    }
+}
+
+/* One device pixel at the display scales Windows offers between whole ones; at 100, 200 and 300% it is 1px as it stands. */
+@media (resolution: 1.25dppx) {
+    :root {
+        --ui-device-px: 0.8px;
+    }
+}
+@media (resolution: 1.5dppx) {
+    :root {
+        --ui-device-px: calc(1px / 1.5);
+    }
+}
+@media (resolution: 1.75dppx) {
+    :root {
+        --ui-device-px: calc(1px / 1.75);
     }
 }
 
@@ -430,11 +447,10 @@
 
     /* Chips carry state; buttons carry actions. */
     .ui-chip {
-        --ui-chip-height: calc(var(--spacing) * 6.5);
         display: inline-flex;
         align-items: center;
         gap: calc(var(--spacing) * 1.5);
-        min-height: var(--ui-chip-height);
+        min-height: calc(var(--spacing) * 6.5);
         border: 1px solid transparent;
         border-radius: 9999px;
         padding-inline: calc(var(--spacing) * 2.5);
@@ -452,13 +468,13 @@
     }
 
     .ui-chip-sm {
-        --ui-chip-height: calc(var(--spacing) * 5);
         gap: var(--spacing);
+        min-height: calc(var(--spacing) * 5);
         padding-inline: calc(var(--spacing) * 2);
     }
 
     .ui-chip-lg {
-        --ui-chip-height: calc(var(--spacing) * 8);
+        min-height: calc(var(--spacing) * 8);
         padding-inline: calc(var(--spacing) * 3);
         font-size: var(--text-xs);
         line-height: var(--text-xs--line-height);
@@ -478,16 +494,6 @@
 
     .ui-chip-lg.ui-chip-trail {
         padding-inline-end: var(--spacing);
-    }
-
-/* A CHIP OF A GLYPH AND WORDS is a baseline row (`.ui-icon`, "GLYPHS BESIDE WORDS"), so its glyph centres on the
-   words' capitals rather than on the chip's box, which left it 1.2px low at the 110% base. A baseline row puts its line
-   at its top, so the chip's height is laid as padding around the one line instead of a floor under it: the same 20,
-   26 or 32px. A chip that opens on a mark or ends in its own × keeps the centred row: a face or a button stood on the
-   words' baseline would hang below them. */
-    .ui-chip:has(> .ui-icon):not(.ui-chip-lead, .ui-chip-trail) {
-        align-items: baseline;
-        padding-block: max(0px, (var(--ui-chip-height) - 1lh) / 2 - 1px);
     }
 
 /* NOT the accent wash the rail and the rows take in light, and the reason is the chip's own resting plate: it already carries 6% of the ink. */

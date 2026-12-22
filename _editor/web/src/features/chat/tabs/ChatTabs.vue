@@ -323,9 +323,8 @@ onBeforeUnmount(() => {
         <!-- Soft at rest (the bar's quiet ink, regular weight), full ink under the pointer or open: the transcript is what
              the column is for, and its name only has to be findable. The chevron, shown on hover, says it opens a list;
              `pl-5` matches it and the right padding, so the words, not the button, sit on the bar's middle. With the
-             sandbox's logo before the words, the logo sits 6px in, the hover wash's own inset on the right, so the wash never hugs it. The logo
-             is not nudged: Public Sans puts its capitals' middle on the line box's middle (measured, same pixel row), so
-             centring alone is level with the title; a 2px lift had put it above the words. -->
+             sandbox's logo before the words, the logo sits 6px in, the hover wash's own inset on the right, so the wash never hugs it. Nothing
+             here is nudged: a centred row is level with its words (utilities.css, "GLYPHS BESIDE WORDS"). -->
         <button
             v-else
             type="button"
@@ -346,10 +345,7 @@ onBeforeUnmount(() => {
                 class="rounded-sm opacity-50"
                 data-chat-sandbox-logo
             />
-            <!-- The glyphs and the title are one baseline line, centred in the tab's 28px, so each glyph centres on the
-                 title's capitals (utilities.css, "GLYPHS BESIDE WORDS"); centred on the tab instead, they sat a pixel low at
-                 the larger text sizes. The title's size is the line's, which is what the glyphs read their capitals from. -->
-            <span class="flex min-w-0 items-baseline gap-1 text-[0.8125rem]">
+            <span class="flex min-w-0 items-center gap-1 text-[0.8125rem]">
                 <Icon v-if="onThisComputer" name="desktop" class="shrink-0 text-sm opacity-50" data-chat-computer-mark />
                 <span class="min-w-0 truncate" v-tooltip.bottom.overflow="tabLabel(active)">{{ tabLabel(active) }}</span>
                 <Icon name="chevron-down" class="chat-tab-chevron shrink-0 text-2xs text-subtle" :class="{ 'rotate-180': listOpen }" />

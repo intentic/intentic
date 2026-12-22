@@ -47,17 +47,17 @@ const running = computed(() => props.session?.subagents?.running ?? 0);
             data-children-count
         >
             <Icon v-if="children.total > MOST_COUNTED" name="subagents" aria-hidden="true" />
-            <span v-else class="pt-px text-[0.625rem] font-semibold leading-none tabular-nums">{{ children.total }}</span>
+            <span v-else class="text-[0.625rem] font-semibold leading-none tabular-nums">{{ children.total }}</span>
         </span>
         <!-- The everyday kind draws nothing inside the disc: a mark on every card would tell none of them apart. -->
         <Icon v-else-if="!counted && kind.icon !== undefined" :name="kind.icon" aria-hidden="true" />
         <span v-else-if="pressure === `filling`" class="size-[0.45em] rounded-full bg-current" aria-hidden="true"></span>
         <!-- Where no title stands beside it, the title's initials are what tells one card from the next. -->
-        <span v-else-if="initials" class="pt-px text-[0.5625rem] font-semibold leading-none" aria-hidden="true" data-initials>{{ initials }}</span>
+        <span v-else-if="initials" class="text-[0.5625rem] font-semibold leading-none" aria-hidden="true" data-initials>{{ initials }}</span>
         <!-- `ring-canvas` parts the count from the disc it overlaps, as every badge pinned to an avatar does. -->
         <span
             v-if="!counted && running > 0"
-            class="absolute -right-1.5 -top-1 flex h-3 min-w-3 items-center justify-center rounded-full bg-content px-0.5 pt-px text-[0.5625rem] font-bold leading-none text-canvas tabular-nums ring-1 ring-canvas"
+            class="absolute -right-1.5 -top-1 flex h-3 min-w-3 items-center justify-center rounded-full bg-content px-0.5 text-[0.5625rem] font-bold leading-none text-canvas tabular-nums ring-1 ring-canvas"
             aria-hidden="true"
             data-subagents-badge
             >{{ running }}</span

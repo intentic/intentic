@@ -120,19 +120,15 @@ const nameOf = (option: { label: string; title?: TooltipValue; markTitle?: Toolt
 // shuffle the pill's width under the pointer. Sized a step below the label (3xs, 1.35em ⇒ 13.5px) so it sits INSIDE
 // the pill's 16px line box: at the label's own size it filled that box edge to edge and read as a second control
 // rather than a count on one. The rail's is bigger because it floats in a tile's corner, owing no line its height.
-// `text-box` trims the number's line to cap height over the baseline: centring the untrimmed line centred the
-// font's ascent and descent, which left the digit a pixel above the plate's middle. `shrink-0` keeps the plate round
-// in a tab the strip is squeezing.
-const PLATE = `ml-1.5 inline-flex h-[1.35em] shrink-0 items-center self-center justify-center rounded-full text-3xs font-semibold leading-none tabular-nums [text-box:trim-both_cap_alphabetic]`;
+// `shrink-0` keeps the plate round in a tab the strip is squeezing.
+const PLATE = `ml-1.5 inline-flex h-[1.35em] shrink-0 items-center self-center justify-center rounded-full text-3xs font-semibold leading-none tabular-nums`;
 const CHIP = `${PLATE} min-w-[1.35em] px-[0.3em]`;
 // A mark's plate is square and unpadded, so its symbol sits on the centre instead of where the padding left it.
 const MARK_CHIP = `${PLATE} w-[1.35em]`;
-// What a tab or pill holds (glyph, label, count) is one baseline row (utilities.css, "GLYPHS BESIDE WORDS"): the glyph
-// centres on the label's capitals from their baseline, and the plate and the hue dot centre on the row (`self-center`)
-// so they sit level with the word. Left inline, the plate stood on the label's baseline by its own digit and hung its
-// padding below the word. A block, not `inline-flex`: an inline-flex row led by a glyph sat on the button's own line by
-// the glyph's bottom edge (a glyph has no baseline), which made a pill with a glyph 5px taller than one without and
-// lifted its label 2px above the "Next" beside it (2026-12-17). A title's count is a quiet number on the word's baseline.
+// What a tab or pill holds (glyph, label, count) is one row on the label's baseline, for a title's count: a quiet number
+// a size down. The plate and the hue dot centre on the row (`self-center`). A block, not `inline-flex`: an inline-flex
+// row led by a glyph sat on the button's own line by the glyph's bottom edge (a glyph has no baseline), which made a pill
+// with a glyph 5px taller than one without and lifted its label 2px above the "Next" beside it (2026-12-17).
 const ROW = `flex items-baseline`;
 // A title's count is a quiet number on its word's baseline: a plate beside a title in the bar read as a second control.
 const TITLE_COUNT = `ml-1 text-xs tabular-nums text-muted`;

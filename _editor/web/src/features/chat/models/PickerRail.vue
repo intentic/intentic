@@ -109,11 +109,11 @@ const labelOf = (lane: PickerLane): string =>
             :aria-label="labelOf(lane)"
             @click="emit(`select`, lane.key)"
         >
-            <!-- The kit inks a pick's `svg.ui-icon` only: a brand mark is a plain svg, so it takes the accent here. -->
             <ProviderLogo
                 :provider="lead(lane)"
                 data-select-glyph
-                :class="[rail === lane.key ? 'text-accent' : 'text-subtle', { 'opacity-50': !ready(lane) }]"
+                class="text-subtle"
+                :class="{ 'opacity-50': !ready(lane) }"
             />
             <!-- The current provider's dot: independent of the filter selection; both must be legible at once. -->
             <span v-if="active(lane)" class="absolute right-1 top-1 h-1 w-1 rounded-full bg-primary-500" aria-hidden="true"></span>

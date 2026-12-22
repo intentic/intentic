@@ -38,7 +38,7 @@ withDefaults(
             />
             <path d="M16 3.4c2.8 4 4.2 7.5 4.2 10.6 0 2.9-1.4 5.4-4.2 7.3-2.8-1.9-4.2-4.4-4.2-7.3 0-3.1 1.4-6.6 4.2-10.6z" />
         </svg>
-        <!-- The flower's square reserves room for descenders the word "intentic" does not have, so centring the two BOXES parks the mark visibly above the letters. -->
+        <!-- The flower's square reserves room for descenders the word "intentic" does not have, so the mark is set on the letters, not on the box (`translateY` below). -->
         <span v-if="shape === `lockup`" class="brand-word">intentic</span>
     </span>
 </template>
@@ -48,7 +48,7 @@ withDefaults(
     width: 1.15em;
     height: 1.15em;
     flex: none;
-    transform: translateY(-0.05em);
+    transform: translateY(0.025em);
 }
 .brand-word {
     font-family: "Baloo 2", ui-rounded, var(--font-sans);

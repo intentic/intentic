@@ -36,7 +36,7 @@ const symbol = computed(() => SYMBOLS[props.kind]);
         height="1em"
         focusable="false"
         aria-hidden="true"
-        class="inline-block flex-none"
+        class="ui-icon"
         data-stamp-badge
         :data-stamp-kind="kind"
     >

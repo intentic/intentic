@@ -153,14 +153,14 @@ const runAgain = (stamp: Stamp): void => {
                     <component
                         :is="stamp.by === undefined ? `div` : `button`"
                         :type="stamp.by === undefined ? undefined : `button`"
-                        class="flex min-w-0 flex-1 items-start gap-1.5 rounded-md px-1.5 py-1 text-left"
+                        class="flex min-w-0 flex-1 items-start gap-1.5 rounded-md px-1.5 py-1 text-left text-xs leading-snug"
                         :class="stamp.by === undefined ? undefined : `cursor-pointer`"
                         v-tooltip.top="stamp.by === undefined ? undefined : t(`agents.stamps.openTitle`)"
                         @click="openCheck(stamp)"
                     >
-                        <StampBadge :kind="stamp.kind" class="mt-px shrink-0 text-sm" :class="stampTone(stamp, false)" />
+                        <StampBadge :kind="stamp.kind" class="text-sm" :class="stampTone(stamp, false)" />
                         <span class="flex min-w-0 flex-1 flex-col gap-1">
-                            <span class="text-xs leading-snug">
+                            <span>
                                 <span class="font-medium text-content">{{ kindName(stamp) }}</span>
                                 <span class="text-muted"> · {{ stateOf(stamp) }}</span>
                                 <span v-if="whereOf(stamp)" class="text-subtle"> · {{ whereOf(stamp) }}</span>

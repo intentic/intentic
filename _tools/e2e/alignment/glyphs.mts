@@ -1,287 +1,360 @@
-/* Glyph alignment: every glyph beside words measured against the words' capitals, and words of one size on one row against each other. */
-import { readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { insidePath, page as pages, type PageLink } from "@intentic/sandbox-contract/app-routes";
-import { chromium, type Page } from "@playwright/test";
-import { DEMO_SANDBOX } from "../fixtures/demo-pages.ts";
+/* Glyph alignment: every small graphic beside words measured against the words' capitals, on every screen of the demo. */
+import { spawn } from "node:child_process";
+import { page as pages } from "@intentic/sandbox-contract/app-routes";
+import { repoRoot } from "@intentic/constants/node";
+import { chromium, type Browser, type Page } from "@playwright/test";
+import { DEMO_SCREENS, demoPage, requestsOut, settled, visitDemo } from "../fixtures/demo-pages.ts";
 
-// WHAT THE EYE CATCHES AND A TEMPLATE CHECK CANNOT. Whether a glyph sits level with its words is decided by layout:
-// the box a row centres, the line a glyph is set on, the rounding the browser does to a font's ascent and descent. A
-// view can be written by the rules and still render two pixels off, so this one reads the rendered page:
-//   1. GLYPH: each `.ui-icon` beside words has its middle on the middle of their capitals (baseline less half the cap
-//      height, read from the font the words are set in). A glyph heading a block of several lines (a row's icon beside
-//      its title and description) is centred on the block by design and is not measured.
-//   2. ROW: words of one size and leading that stand side by side on one line of a flex row share a baseline. This is
-//      the "Next" beside its pills, standing 2px lower than the words in them (2026-12-17).
-// The rule that places a glyph is `.ui-icon` in _editor/ui/src/styles/utilities.css ("GLYPHS BESIDE WORDS"); the
-// template half is `_tools/checks/mark-alignment.mjs`.
+// THE NIGHTLY'S, NOT A TURN'S (.github/workflows/nightly.yml, `alignment`). Nobody runs this while building a screen and
+// nothing waits on it: a centred row is level with its words by construction (utilities.css, "GLYPHS BESIDE WORDS"), so
+// what is left to find is the odd mark placed by hand, and a morning later is soon enough for that. Two things are read
+// off the rendered page, since whether a glyph sits level is decided by layout and no template check can see it:
+//   1. GLYPH: a small svg or image beside words has its middle on the middle of their capitals, or, beside a block (a
+//      title over its sentence), on the middle of the block. Each `aria-pressed` control is measured pressed as well: a chip whose
+//      mark moved only while it was lit is why (2026-12-22).
+//   2. ROW: words of one face, size and leading that stand side by side in a flex row share a baseline.
 //
-//   node --experimental-strip-types alignment/glyphs.mts --origin=http://127.0.0.1:<port>   # a running demo (`preview demo`, or `pnpm -C _site/demo dev`)
-//   … --only=kit                     surfaces whose name holds this
-//   … --path=/s/demo/agents          one page of the demo instead (its address under /demo): the screen you just built
-//   … --sizes=compact,large          the text-size rungs to measure at (useTextSize.ts), compact by default
-//   … --json                         every finding as data
-//   … --write-baseline               accept what is found now as the standing debt (alignment/standing.json)
-// A finding in the baseline is reported and does not fail; a new one fails, and one the baseline holds that is no
-// longer found is reported, so the file can be cut down. It never builds or starts the demo itself.
+//   pnpm -C _tools/e2e e2e:alignment                       # starts a demo of its own, about a minute once it answers
+//   … --origin=http://127.0.0.1:<port>                     # a demo already running
+//   … --path=s/demo/agents                                 # one screen, its address under /demo/
+//   … --sizes=compact,large                                # the text sizes to measure at (useTextSize.ts)
 
-const BASE = "/demo";
-const VIEWPORT = { width: 1440, height: 900 };
-// Half a pixel is the browser's rounding; a pixel and more is what the owner sees. Measured from the glyph's box, not
-// its ink: a glyph drawn off the middle of its own 24-unit square is a matter for the drawing (src/icons), not a view.
+const BASE = `/demo/`;
+const OWN_PORT = 47239;
+// A cold start bundles monaco, mermaid and shiki first (READY_MS in _site/demo/scripts/dev.mjs).
+const START_SECONDS = 360;
+// Wide enough that no column folds away at the larger text size.
+const VIEWPORT = { width: 1800, height: 1100 };
+// The faces leave at most 0.9px between a centred glyph and its capitals, at any size: that is the browser's rounding. A
+// pixel and more is a mark somebody placed.
 const TOLERANCE_PX = 1;
-// An SVG larger than this on either side is a drawing, not a glyph (skeletons/fidelity.mts keeps the same line).
-const DRAWING_SIDE = 64;
-const SETTLE_MS = 2_000;
-const BASELINE = join(import.meta.dirname, `standing.json`);
+// Windows of the app walking the screens at once, per text size.
+const WALKERS = 2;
+// Toggles pressed on one screen: enough for one of each kind, since the rows of a list repeat the same one.
+const PRESSES = 8;
 
-interface Surface {
-    readonly name: string;
-    readonly path: string;
-    readonly waitFor: string;
-}
-
-const inDemo = (link: PageLink): string => insidePath(DEMO_SANDBOX, link);
-
-// The kit first: it draws every shared component in every state, so a component that sets its glyph wrong is found
-// there once rather than at each of its call sites. Then the screens people spend their day on.
-const SURFACES: readonly Surface[] = [
-    { name: `kit`, path: `/kit`, waitFor: `text=Design kit` },
-    { name: `board`, path: inDemo(pages.agents()), waitFor: `text=Add Stripe checkout` },
-    { name: `chat`, path: inDemo(pages.agent(`cnv_checkout_stripe`)), waitFor: `textarea[name="draft"]` },
-    { name: `workspace`, path: inDemo(pages.workspace()), waitFor: `text=README.md` },
+// The Changes panel once an agent's work has landed in it: the one screen whose chips name an agent. Read in the quiet
+// recording, since the full one's tree is in conflict, which puts those chips away.
+const LANDED = demoPage(pages.workspace(undefined, { query: { panel: `changes` } }));
+// Every other screen, in the recording with every agent, extension and state in it (_site/demo/src/mode.ts).
+const SCREENS: readonly string[] = [
+    `kit`,
+    ...DEMO_SCREENS,
+    demoPage(pages.agent(`cnv_checkout_stripe`)),
+    demoPage(pages.messages()),
+    demoPage(pages.browsers()),
 ];
 
 interface Finding {
-    readonly kind: `glyph` | `row`;
-    /** Where it is, as a person would look for it: the words, and the classes of the element that holds them. */
     readonly where: string;
-    /** Signed distance in px: positive is lower. A glyph against the capitals' middle; a row's second words against its first. */
+    /** Signed distance in px, positive lower: a glyph from its words' capitals, a row's later words from its first. */
     readonly off: number;
 }
 
-/* Every measurement in one evaluation, so each sees one layout. Self-contained: it is serialised into the page. */
-const measure = (page: Page, tolerancePx: number, drawingPx: number): Promise<Finding[]> =>
-    page.evaluate(
-        ({ tolerance, drawingSide }) => {
-            const findings: { kind: `glyph` | `row`; where: string; off: number }[] = [];
-            const canvas = document.createElement(`canvas`).getContext(`2d`);
-            if (canvas === null) {
-                return findings;
+/** What was off on a screen, and how many graphics were held against words there: a screen with none measured nothing. */
+interface Reading {
+    readonly measured: number;
+    readonly findings: readonly Finding[];
+}
+
+/* What the measurements share, installed once per page. Self-contained: it is serialised into the page. */
+const installProbe = (): void => {
+    const middles = new Map<string, number>();
+    const canvas = document.createElement(`canvas`).getContext(`2d`);
+    const probe = {
+        // Where layout puts the letters: how far down its line box a face's capitals have their middle, from the ascent and
+        // descent as the browser rounds them and the face's cap height. A share of the box, so a zoomed graph reads true.
+        capMiddle(line: DOMRect, holder: Element): number {
+            const style = getComputedStyle(holder);
+            const font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+            let share = middles.get(font);
+            if (share === undefined && canvas !== null) {
+                const ruler = document.createElement(`span`);
+                ruler.style.cssText = `position:fixed;visibility:hidden;width:0;height:1cap`;
+                ruler.style.font = font;
+                document.body.append(ruler);
+                canvas.font = font;
+                const { fontBoundingBoxAscent: ascent, fontBoundingBoxDescent: descent } = canvas.measureText(`H`);
+                share = (ascent - ruler.getBoundingClientRect().height / 2) / (ascent + descent);
+                ruler.remove();
+                middles.set(font, share);
             }
-            // The words' metrics as the browser lays them out: the ascent at their own size (rounded there as layout
-            // rounds it, which is where the baseline lands), and the cap height from the face at a size where rounding
-            // is lost in the noise.
-            const faces = new Map<string, { ascent: number; cap: number }>();
-            const faceOf = (el: Element): { ascent: number; cap: number } => {
-                const style = getComputedStyle(el);
-                const key = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
-                let face = faces.get(key);
-                if (face === undefined) {
-                    canvas.font = key;
-                    const ascent = canvas.measureText(`H`).fontBoundingBoxAscent;
-                    canvas.font = `${style.fontStyle} ${style.fontWeight} 1000px ${style.fontFamily}`;
-                    const cap = (canvas.measureText(`H`).actualBoundingBoxAscent / 1000) * Number.parseFloat(style.fontSize);
-                    face = { ascent, cap };
-                    faces.set(key, face);
+            return line.top + line.height * (share ?? 0.5);
+        },
+        shown: (el: Element): boolean =>
+            el.closest(`.invisible, [hidden], [inert], .sr-only, .skeleton-snapshot`) === null && getComputedStyle(el).visibility !== `hidden`,
+        positioned: (el: Element | null): boolean => el !== null && [`absolute`, `fixed`].includes(getComputedStyle(el).position),
+        // The words in a box, line by line, leaving out what floats over it (a count pinned to a corner).
+        linesIn(scope: Element): { line: DOMRect; holder: Element; words: string }[] {
+            const found: { line: DOMRect; holder: Element; words: string }[] = [];
+            const walker = document.createTreeWalker(scope, NodeFilter.SHOW_TEXT);
+            for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+                const holder = node.parentElement;
+                if (holder === null || !node.textContent?.trim() || holder.closest(`svg`) !== null || !probe.shown(holder)) {
+                    continue;
                 }
-                return face;
-            };
-            const shown = (el: Element): boolean =>
-                el.closest(`.invisible, [hidden], [inert], .sr-only`) === null && getComputedStyle(el).visibility !== `hidden`;
-            const linesOf = (node: Text): DOMRect[] => {
+                let at: Element | null = holder;
+                while (at !== null && at !== scope && !probe.positioned(at)) {
+                    at = at.parentElement;
+                }
+                if (at !== null && at !== scope) {
+                    continue;
+                }
                 const range = document.createRange();
                 range.selectNodeContents(node);
-                return [...range.getClientRects()].filter((rect) => rect.width > 0 && rect.height > 0);
-            };
-            // A box taken out of the flow (a count pinned to a tile's corner, a badge over an avatar) shares no line
-            // with what it floats over.
-            const floats = (el: Element, scope: Node): boolean => {
-                for (let at: Element | null = el; at !== null && at !== scope; at = at.parentElement) {
-                    const position = getComputedStyle(at).position;
-                    if (position === `absolute` || position === `fixed`) {
-                        return true;
+                for (const line of range.getClientRects()) {
+                    if (line.width > 0 && line.height > 0) {
+                        found.push({ line, holder, words: node.textContent.replace(/\s+/g, ` `).trim() });
                     }
-                }
-                return false;
-            };
-            const wordsIn = (scope: Node): Text[] => {
-                const found: Text[] = [];
-                const walker = document.createTreeWalker(scope, NodeFilter.SHOW_TEXT);
-                for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
-                    const holder = node.parentElement;
-                    if (node.textContent?.trim() && holder !== null && holder.closest(`svg`) === null && shown(holder) && !floats(holder, scope)) {
-                        // SAFETY: the walker is filtered to SHOW_TEXT, so every node it yields is a Text.
-                        found.push(node as Text);
-                    }
-                }
-                return found;
-            };
-            const name = (el: Element, words: string): string => {
-                const classes = [...el.classList].slice(0, 5).join(`.`);
-                return `${el.tagName.toLowerCase()}${classes === `` ? `` : `.${classes}`} “${words.replace(/\s+/g, ` `).trim().slice(0, 40)}”`;
-            };
-            const capMiddle = (line: DOMRect, holder: Element): number => {
-                const face = faceOf(holder);
-                return line.top + face.ascent - face.cap / 2;
-            };
-            const round = (value: number): number => Math.round(value * 100) / 100;
-
-            // 1. GLYPH. The words a glyph labels are the nearest ones on its line, within a gap's reach, in one scope: the
-            // glyph's holder or one of the two boxes above it, the first that has any. Two lines of words beside one
-            // glyph mean it heads them both, and is centred on them by design: `block`.
-            const wordsBeside = (box: DOMRect, scope: Element): { nearest?: { line: DOMRect; node: Text; gap: number }; block: boolean } => {
-                let nearest: { line: DOMRect; node: Text; gap: number } | undefined;
-                const tops: number[] = [];
-                for (const node of wordsIn(scope)) {
-                    for (const line of linesOf(node).filter((each) => each.bottom > box.top && each.top < box.bottom)) {
-                        const gap = line.left >= box.right ? line.left - box.right : box.left >= line.right ? box.left - line.right : 0;
-                        if (gap <= 24) {
-                            tops.push(line.top);
-                            nearest = nearest === undefined || gap < nearest.gap ? { line, node, gap } : nearest;
-                        }
-                    }
-                }
-                return { nearest, block: tops.some((top) => tops.some((other) => Math.abs(top - other) > box.height / 2)) };
-            };
-            for (const glyph of document.querySelectorAll(`svg.ui-icon, .ui-icon > svg`)) {
-                const box = glyph.getBoundingClientRect();
-                if (box.width === 0 || box.width > drawingSide || box.height > drawingSide || !shown(glyph) || glyph.closest(`.ui-press-spinner`) || floats(glyph, document.body)) {
-                    continue;
-                }
-                // A glyph that is a control's whole face (an icon button, an info mark that opens a card) labels no words:
-                // it is centred on its own box, and the title beside that box is not its words.
-                const control = glyph.closest(`button, a, [role="button"], [role="tab"], [role="menuitem"], [tabindex]:not([tabindex="-1"])`);
-                if (control !== null && wordsIn(control).length === 0) {
-                    continue;
-                }
-                let beside: ReturnType<typeof wordsBeside> = { block: false };
-                let scope: Element | null = glyph.closest(`.ui-icon`)?.parentElement ?? null;
-                for (let depth = 0; scope !== null && depth < 3 && beside.nearest === undefined; depth++, scope = scope.parentElement) {
-                    beside = wordsBeside(box, scope);
-                }
-                const holder = beside.nearest?.node.parentElement;
-                if (beside.nearest === undefined || beside.block || holder == null) {
-                    continue;
-                }
-                const off = round(box.top + box.height / 2 - capMiddle(beside.nearest.line, holder));
-                if (Math.abs(off) > tolerance) {
-                    findings.push({ kind: `glyph`, where: name(glyph.closest(`.ui-icon`)?.parentElement ?? glyph, beside.nearest.node.textContent ?? ``), off });
                 }
             }
-
-            // 2. ROW. Each item of a row brings its first words, when they fit on one line; words of one face, size and
-            // leading that share the row's line share a baseline, and so the same line top.
-            for (const row of document.querySelectorAll(`*`)) {
-                const style = getComputedStyle(row);
-                if (!style.display.endsWith(`flex`) || !style.flexDirection.startsWith(`row`) || !shown(row)) {
-                    continue;
-                }
-                const items: { line: DOMRect; key: string; words: string }[] = [];
-                for (const item of row.childNodes) {
-                    // SAFETY: a node whose nodeType is TEXT_NODE is a Text.
-                    const first = item.nodeType === Node.TEXT_NODE ? (item.textContent?.trim() ? (item as Text) : undefined) : wordsIn(item)[0];
-                    const holder = first?.parentElement;
-                    if (first === undefined || holder == null) {
-                        continue;
-                    }
-                    const lines = linesOf(first);
-                    if (lines.length !== 1 || lines[0] === undefined) {
-                        continue;
-                    }
-                    const face = getComputedStyle(holder);
-                    items.push({ line: lines[0], key: `${face.fontFamily}|${face.fontSize}|${face.lineHeight}`, words: first.textContent ?? `` });
-                }
-                items.forEach((one, at) => {
-                    for (const other of items.slice(at + 1)) {
-                        if (other.key !== one.key || other.line.bottom <= one.line.top || other.line.top >= one.line.bottom) {
-                            continue;
-                        }
-                        const off = round(other.line.top - one.line.top);
-                        if (Math.abs(off) > tolerance) {
-                            findings.push({ kind: `row`, where: `${name(row, one.words)} beside “${other.words.trim().slice(0, 40)}”`, off });
-                        }
-                    }
-                });
-            }
-            return findings;
+            return found;
         },
-        { tolerance: tolerancePx, drawingSide: drawingPx },
+        name: (el: Element, words: string): string =>
+            `${el.tagName.toLowerCase()}.${[...el.classList].slice(0, 6).join(`.`)} “${words.slice(0, 32)}”`,
+    };
+    Object.assign(globalThis, { alignmentProbe: probe });
+};
+type Probe = {
+    capMiddle: (line: DOMRect, holder: Element) => number;
+    shown: (el: Element) => boolean;
+    positioned: (el: Element | null) => boolean;
+    linesIn: (scope: Element) => { line: DOMRect; holder: Element; words: string }[];
+    name: (el: Element, words: string) => string;
+};
+
+/* 1. GLYPH, inside `within` (the whole page, or the one control just pressed). */
+const glyphsOff = (page: Page, within = `body`): Promise<Reading> =>
+    page.evaluate(
+        ({ tolerance, within: selector }) => {
+            // SAFETY: installProbe puts it there before any screen is measured.
+            const probe = (globalThis as unknown as { alignmentProbe: Probe }).alignmentProbe;
+            const CONTROL = `button, a, [role="button"], [role="tab"], [role="menuitem"], [tabindex]:not([tabindex="-1"])`;
+            const REACH = 24;
+            const GLYPH = { least: 5, most: 40 };
+            const gapTo = (box: DOMRect, line: DOMRect): number => Math.max(line.left - box.right, box.left - line.right, 0);
+            const findings: { where: string; off: number }[] = [];
+            let measured = 0;
+            for (const glyph of document.querySelectorAll(`${selector} svg, ${selector} img`)) {
+                const box = glyph.getBoundingClientRect();
+                const outer = glyph.closest(`.ui-icon`) ?? glyph;
+                const sized = Math.min(box.width, box.height) >= GLYPH.least && Math.max(box.width, box.height) <= GLYPH.most;
+                // Inside another drawing, a badge pinned over something, or a control's whole face: it labels no words.
+                const control = glyph.closest(CONTROL);
+                const apart =
+                    glyph.parentElement?.closest(`svg`) != null ||
+                    probe.positioned(outer) ||
+                    probe.positioned(outer.parentElement) ||
+                    (control !== null && probe.linesIn(control).length === 0);
+                if (!sized || apart || !probe.shown(glyph)) {
+                    continue;
+                }
+                const beside = (line: DOMRect): boolean => line.bottom > box.top && line.top < box.bottom && gapTo(box, line) <= REACH;
+                // The words it labels: the nearest on its line, in the first box up from it that has any. A box laid over the
+                // page ends the climb, for what lies under it is not its row.
+                let scope = outer.parentElement;
+                let near: ReturnType<Probe[`linesIn`]> = [];
+                for (let up = 0; scope !== null && up < 4 && near.length === 0; up++) {
+                    near = probe.linesIn(scope).filter(({ line }) => beside(line));
+                    if (near.length === 0) {
+                        scope = probe.positioned(scope) ? null : scope.parentElement;
+                    }
+                }
+                const nearest = near.toSorted((one, other) => gapTo(box, one.line) - gapTo(box, other.line))[0];
+                if (nearest === undefined || scope === null) {
+                    continue;
+                }
+                measured++;
+                const middle = box.top + box.height / 2;
+                const off = middle - probe.capMiddle(nearest.line, nearest.holder);
+                // Beside a block (a title over its sentence), the middle of the block is level too: the words' own item there.
+                let item: Element = nearest.holder;
+                while (item !== scope && item.parentElement !== null && item.parentElement !== scope) {
+                    item = item.parentElement;
+                }
+                const block = item.getBoundingClientRect();
+                const fromBlock = block.height > nearest.line.height * 1.5 ? middle - (block.top + block.height / 2) : off;
+                const least = Math.abs(fromBlock) < Math.abs(off) ? fromBlock : off;
+                if (Math.abs(least) > tolerance) {
+                    findings.push({ where: probe.name(outer.parentElement ?? outer, nearest.words), off: Math.round(least * 100) / 100 });
+                }
+            }
+            return { measured, findings };
+        },
+        { tolerance: TOLERANCE_PX, within },
     );
 
-const argument = (flag: string): string | undefined =>
-    process.argv.find((arg) => arg.startsWith(`--${flag}=`))?.slice(flag.length + 3);
-const origin = argument(`origin`)?.replace(/\/$/u, ``);
-if (origin === undefined) {
-    console.error(`alignment: --origin=<a running demo> is required (\`preview demo\`, or \`pnpm -C _site/demo dev\`)`);
-    process.exit(2);
-}
-const only = argument(`only`);
-const path = argument(`path`);
-const surfaces: readonly Surface[] =
-    path === undefined ? SURFACES.filter((each) => only === undefined || each.name.includes(only)) : [{ name: path, path, waitFor: `body` }];
-const sizes = (argument(`sizes`) ?? `compact`).split(`,`);
-const json = process.argv.includes(`--json`);
-const writeBaseline = process.argv.includes(`--write-baseline`);
-
-// One line per finding, stable across runs: what a baseline entry is matched by. The distance is left out, so a pixel
-// more or less on an accepted finding is still that finding.
-const keyOf = (surface: string, size: string, finding: Finding): string => `${surface} @${size} ${finding.kind}: ${finding.where}`;
-
-const browser = await chromium.launch();
-const found = new Map<string, Finding>();
-try {
-    for (const size of sizes) {
-        const context = await browser.newContext({ viewport: VIEWPORT });
-        // The demo's text size is a stored preference, read once as the page loads.
-        await context.addInitScript((rung) => localStorage.setItem(`ui-text-size`, rung), size);
-        const page = await context.newPage();
-        for (const surface of surfaces) {
-            await page.goto(`${origin}${BASE}${surface.path}`, { waitUntil: `load` });
-            await page.waitForSelector(surface.waitFor, { timeout: 30_000 });
-            await page.evaluate(() => document.fonts.ready);
-            await page.waitForTimeout(SETTLE_MS);
-            for (const finding of await measure(page, TOLERANCE_PX, DRAWING_SIDE)) {
-                found.set(keyOf(surface.name, size, finding), finding);
+/* 2. ROW: each item of a flex row brings its first words, when they fit on one line. */
+const rowsOff = (page: Page): Promise<Finding[]> =>
+    page.evaluate((tolerance) => {
+        // SAFETY: as above.
+        const probe = (globalThis as unknown as { alignmentProbe: Probe }).alignmentProbe;
+        const findings: { where: string; off: number }[] = [];
+        for (const row of document.querySelectorAll(`body *`)) {
+            const style = getComputedStyle(row);
+            if (!style.display.endsWith(`flex`) || !style.flexDirection.startsWith(`row`) || !probe.shown(row)) {
+                continue;
+            }
+            const firsts = [...row.children].flatMap((item) => {
+                const lines = probe.positioned(item) ? [] : probe.linesIn(item);
+                const first = lines[0];
+                if (first === undefined || lines.some(({ holder, line }) => holder === first.holder && line.top !== first.line.top)) {
+                    return [];
+                }
+                const face = getComputedStyle(first.holder);
+                return [{ ...first, key: `${face.fontFamily}|${face.fontSize}|${face.lineHeight}` }];
+            });
+            for (const [at, one] of firsts.entries()) {
+                const other = firsts
+                    .slice(at + 1)
+                    .find((later) => later.key === one.key && later.line.bottom > one.line.top && later.line.top < one.line.bottom);
+                const off = other === undefined ? 0 : other.line.top - one.line.top;
+                if (other !== undefined && Math.abs(off) > tolerance) {
+                    findings.push({ where: `${probe.name(row, one.words)} beside “${other.words.slice(0, 32)}”`, off: Math.round(off * 100) / 100 });
+                }
             }
         }
-        await context.close();
+        return findings;
+    }, TOLERANCE_PX);
+
+/* Each kind of toggle on the screen, pressed, measured and let go. */
+const pressedOff = async (page: Page): Promise<Finding[]> => {
+    const marks = await page.evaluate((most) => {
+        const kinds = new Set<string>();
+        return [...document.querySelectorAll(`button[aria-pressed="false"]:not(:disabled)`)].flatMap((toggle, at) => {
+            const kind = toggle.className;
+            if (kinds.has(kind) || kinds.size >= most || toggle.querySelector(`svg, img`) === null || toggle.getBoundingClientRect().width === 0) {
+                return [];
+            }
+            kinds.add(kind);
+            toggle.setAttribute(`data-alignment-press`, String(at));
+            return [String(at)];
+        });
+    }, PRESSES);
+    const findings: Finding[] = [];
+    for (const mark of marks) {
+        const selector = `[data-alignment-press="${mark}"]`;
+        const press = (): Promise<void> => page.evaluate((target) => document.querySelector<HTMLElement>(target)?.click(), selector);
+        await press();
+        await page.waitForTimeout(200);
+        findings.push(...(await glyphsOff(page, selector)).findings.map((finding) => ({ ...finding, where: `pressed ${finding.where}` })));
+        await press();
     }
+    return findings;
+};
+
+/* An agent's work lands in the tree, by the demo's own daemon: its modules are the page's, on a dev server. */
+const landWork = async (page: Page): Promise<void> => {
+    await page.evaluate(
+        (path) => import(path).then((cards: { land: (id: string) => unknown }) => cards.land(`cnv_soft_deletes`)),
+        `${BASE}src/daemon/board/cards.ts`,
+    );
+    await page.waitForSelector(`button.ui-chip[aria-pressed] svg`);
+};
+
+const measure = async (page: Page, out: () => number, screen: string): Promise<Reading> => {
+    await visitDemo(page, BASE, screen);
+    await settled(page, out);
+    if (screen === LANDED) {
+        await landWork(page);
+        await settled(page, out);
+    }
+    const { measured, findings } = await glyphsOff(page);
+    return { measured, findings: [...findings, ...(await rowsOff(page)), ...(await pressedOff(page))] };
+};
+
+const argument = (flag: string): string | undefined => process.argv.find((arg) => arg.startsWith(`--${flag}=`))?.slice(flag.length + 3);
+
+/* A demo of its own, answering before it is handed over; `stop` ends it and everything it started. */
+const ownDemo = async (): Promise<{ origin: string; stop: () => void }> => {
+    const origin = `http://127.0.0.1:${OWN_PORT}`;
+    const server = spawn(`corepack`, [`pnpm`, `-C`, `_site/demo`, `dev`, `--port`, String(OWN_PORT), `--strictPort`], {
+        cwd: repoRoot(import.meta.url),
+        env: { ...process.env, INTENTIC_PREVIEW_DIRECT: `1` },
+        stdio: `ignore`,
+        detached: true,
+    });
+    const stop = (): void => {
+        if (server.pid !== undefined) {
+            process.kill(-server.pid);
+        }
+    };
+    for (let second = 0; second < START_SECONDS; second++) {
+        const up = await fetch(`${origin}${BASE}`).then(
+            (answer) => answer.ok,
+            () => false,
+        );
+        if (up) {
+            return { origin, stop };
+        }
+        await new Promise((resolve) => setTimeout(resolve, 1_000));
+    }
+    stop();
+    throw new Error(`the demo did not answer on ${origin} within ${START_SECONDS} seconds`);
+};
+
+interface Tally {
+    measured: number;
+    readonly found: Map<string, number>;
+}
+
+/** One window's part: the screens it takes off a queue it may share, at one text size, in one recording. */
+interface Walk {
+    readonly size: string;
+    readonly mode: `full` | `minimal`;
+    readonly screens: string[];
+}
+
+const walk = async (browser: Browser, origin: string, { size, mode, screens }: Walk, tally: Tally): Promise<void> => {
+    const context = await browser.newContext({ viewport: VIEWPORT });
+    // The demo's text size is a stored preference, read once as the page loads.
+    await context.addInitScript((rung) => localStorage.setItem(`ui-text-size`, rung), size);
+    const page = await context.newPage();
+    const out = requestsOut(page);
+    await page.goto(`${origin}${BASE}${demoPage(pages.agents())}?mode=${mode}`, { waitUntil: `load` });
+    // Booted once the board has words on it; the shell before it has next to none.
+    await page.waitForFunction(() => document.body.innerText.length > 250, undefined, { timeout: 120_000 });
+    await page.evaluate(installProbe);
+    for (let screen = screens.shift(); screen !== undefined; screen = screens.shift()) {
+        const { measured, findings } = await measure(page, out, screen);
+        tally.measured += measured;
+        for (const { where, off } of findings) {
+            tally.found.set(`${screen} @${size}  ${where}`, off);
+        }
+    }
+    await context.close();
+};
+
+const given = argument(`origin`)?.replace(/\/$/u, ``);
+const demo = given === undefined ? await ownDemo() : { origin: given, stop: () => undefined };
+const path = argument(`path`);
+const asked = [...SCREENS, LANDED].filter((screen) => path === undefined || screen === path);
+const sizes = (argument(`sizes`) ?? `compact,large`).split(`,`);
+const tally: Tally = { measured: 0, found: new Map() };
+const browser = await chromium.launch();
+try {
+    const walks = sizes.flatMap((size): Walk[] => {
+        const screens = path === undefined || asked.length > 0 ? asked.filter((screen) => screen !== LANDED) : [path];
+        const landed: Walk[] = asked.includes(LANDED) ? [{ size, mode: `minimal`, screens: [LANDED] }] : [];
+        return [...Array.from({ length: Math.min(WALKERS, screens.length) }, (): Walk => ({ size, mode: `full`, screens })), ...landed];
+    });
+    await Promise.all(walks.map((each) => walk(browser, demo.origin, each, tally)));
 } finally {
     await browser.close();
+    demo.stop();
 }
 
-if (writeBaseline) {
-    writeFileSync(BASELINE, `${JSON.stringify([...found.keys()].sort(), null, 4)}\n`);
-    console.log(`alignment: ${found.size} finding(s) written to alignment/standing.json`);
-    process.exit(0);
+for (const [where, off] of [...tally.found].toSorted()) {
+    console.error(`${off > 0 ? `+` : ``}${off}px  ${where}`);
 }
-
-// SAFETY: the baseline is this script's own output (--write-baseline): a sorted array of keys.
-const accepted = new Set<string>(JSON.parse(readFileSync(BASELINE, `utf8`)) as string[]);
-const fresh = [...found].filter(([key]) => !accepted.has(key));
-const standing = [...found].filter(([key]) => accepted.has(key));
-// Only what this run measured can be gone: a surface or a size left out says nothing about its entries.
-const measured = surfaces.flatMap((surface) => sizes.map((size) => `${surface.name} @${size} `));
-const gone = [...accepted].filter((key) => !found.has(key) && measured.some((prefix) => key.startsWith(prefix)));
-
-if (json) {
-    console.log(JSON.stringify({ fresh: Object.fromEntries(fresh), standing: Object.fromEntries(standing), gone }, null, 2));
-    process.exit(fresh.length > 0 ? 1 : 0);
+if (tally.measured === 0) {
+    throw new Error(`no graphic was found beside any words: the demo did not draw its screens`);
 }
-const say = ([key, finding]: [string, Finding]): string => `${key}  ${finding.off > 0 ? `+` : ``}${finding.off}px`;
-if (standing.length > 0) {
-    console.log(`Standing (alignment/standing.json):\n${standing.map(say).join(`\n`)}\n`);
-}
-if (gone.length > 0) {
-    console.log(`No longer found, cut from alignment/standing.json:\n${gone.join(`\n`)}\n`);
-}
-if (fresh.length > 0) {
-    console.error(`New:\n${fresh.map(say).join(`\n`)}\n`);
+if (tally.found.size > 0) {
     console.error(
-        `${fresh.length} new misalignment(s) over ${TOLERANCE_PX}px. A glyph beside words goes in a baseline row (\`flex items-baseline\`) or on the words' own line; ` +
-            `words beside a control share its type and leading. The rule is \`.ui-icon\` in _editor/ui/src/styles/utilities.css ("GLYPHS BESIDE WORDS").`,
+        `\n${tally.found.size} graphic(s) or words more than ${TOLERANCE_PX}px off their line (+ is low). A glyph beside words goes straight into a \`flex items-center\` row with no offset of its own: ` +
+            `_editor/ui/src/styles/utilities.css, "GLYPHS BESIDE WORDS".`,
     );
     process.exit(1);
 }
-console.log(`alignment: ${found.size} finding(s) over ${TOLERANCE_PX}px on ${surfaces.length} surface(s) at ${sizes.join(`, `)}, none new`);
+console.log(`alignment: ${tally.measured} graphics level with their words, on ${Math.max(asked.length, 1)} screen(s) at ${sizes.join(`, `)}`);

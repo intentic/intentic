@@ -686,7 +686,7 @@
         color: var(--color-primary-500);
     }
     .lockup .lotus {
-        transform: translateY(-0.065em);
+        transform: translateY(-0.02em);
     }
 
     /* SURFACES */

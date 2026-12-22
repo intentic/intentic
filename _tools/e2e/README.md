@@ -72,15 +72,15 @@ flowchart LR
   sandbox its own look replaces that outline. `--imprints` measures a second visit instead, which draws the remembered look. It runs
   against a demo dev server it is pointed at (`--origin`), and `--shots` writes each placeholder beside its content
   with the regions outlined. The rules a fallback follows are in `_editor/ui`'s README, under Loading placeholders.
-- `alignment/glyphs.mts` measures glyphs against their words on a running demo: the design kit, the board, a chat and
-  the workspace, at the text sizes it is given. Each `.ui-icon` beside words must have its middle within 1px of the
-  middle of their capitals, read from the font they are set in. Words of one size side by side on a row must share a
-  baseline within 1px. A glyph heading two lines (a row's icon beside its title and description) is centred on them by
-  design and is not measured, nor is a glyph that is a control's whole face (an icon button, an info mark beside a
-  heading). `alignment/standing.json` holds the findings accepted as standing: they are reported,
-  and only a new one fails. `--path=<demo path>` measures one page instead (the screen just built), and
-  `--write-baseline` rewrites the file once a cleanup has cut it down. The rule it checks is `.ui-icon` in `_editor/ui`'s
-  `utilities.css` ("GLYPHS BESIDE WORDS").
+- `alignment/glyphs.mts` measures glyphs against their words on every screen of the demo (`fixtures/demo-pages.ts`), the
+  design kit and an agent's chat, at two text sizes, in about a minute. It is the nightly's (`alignment` in
+  `nightly.yml`): no push, turn or hook runs it, and building a screen does not call for it. Each small svg or image
+  beside words must have its middle within 1px of the middle of their capitals, read from the font they are set in, or
+  of the middle of the block when the words are a title over its sentence. Toggles are measured pressed as well. Words
+  of one size side by side on a row must share a baseline within 1px. A glyph pinned over something, or that is a
+  control's whole face, is not measured. It starts a demo of its own on port 47239; `--origin` reads a running one,
+  `--path=<demo path>` one screen, `--sizes` the text sizes. The rule it checks is "GLYPHS BESIDE WORDS" in
+  `_editor/ui`'s `utilities.css`.
 - `specs/accessibility.spec.ts` uses axe-core on the seeded full stack: sign-in, sandbox home, a chat message,
   composer and settings. It reports every WCAG 2.1 A/AA finding and fails for serious or critical rule/target pairs
   absent from `accessibility/baseline.json`. Each accepted pair needs a note explaining why it remains. The baseline
@@ -130,7 +130,7 @@ pnpm e2e:compat                                   # the same, plus a daemon from
 pnpm e2e:browser                                  # SANDBOX_E2E_IMAGE picks the daemon image
 pnpm e2e:mobile                                   # builds the demo first
 pnpm e2e:skeletons --origin=http://127.0.0.1:47146  # a running demo dev server; --only, --imprints, --shots=<dir>
-pnpm e2e:alignment --origin=http://127.0.0.1:47146  # a running demo dev server; --only, --path, --sizes, --write-baseline
+pnpm e2e:alignment                                # the nightly's; its own demo, or --origin; --path, --sizes
 pnpm e2e:local                                    # builds the local face first
 pnpm -C _site/demo dev --port 47160                # separate terminal, backend-free editor
 pnpm -C _site/site dev --port 47149                # separate terminal, public site

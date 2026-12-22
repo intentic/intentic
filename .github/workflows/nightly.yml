@@ -53,6 +53,7 @@ on:
           - quarantine
           - perf-instr
           - perf-browser
+          - alignment
 
 concurrency:
   group: nightly
@@ -1014,6 +1015,44 @@ jobs:
             sleep "$((attempt * 15))"
           done
       - run: pnpm perf:browser
+
+  # GLYPHS LEVEL WITH THEIR WORDS, on every screen of the demo at two text sizes (_tools/e2e/alignment/glyphs.mts, about a
+  # minute of measuring). HERE AND NOWHERE ELSE, on purpose: a centred row is level by construction, so what this finds is
+  # the odd mark placed by hand, and that is worth a line in the morning, not a wait in every push or agent's turn.
+  alignment:
+    if: ${{ (inputs.only || 'all') == 'all' || inputs.only == 'alignment' }}
+    runs-on: [self-hosted, intentic]
+    timeout-minutes: 20
+    container:
+      image: ghcr.io/intentic/ci-base:latest
+      volumes:
+        - /ci-cache:/ci-cache
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    env:
+      # Not $HOME, which a job container maps to a throwaway /github/home.
+      PLAYWRIGHT_BROWSERS_PATH: /ci-cache/ms-playwright
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          clean: false
+      - uses: ./.github/actions/pnpm-setup
+      - name: Install Chromium and its system dependencies
+        shell: bash
+        run: |
+          # As perf-browser above: a runner can briefly lose its route to the apt mirrors.
+          for attempt in 1 2 3; do
+            if pnpm --filter @intentic/e2e exec playwright install --with-deps chromium; then
+              exit 0
+            fi
+            [ "$attempt" -lt 3 ] || exit 1
+            sleep "$((attempt * 15))"
+          done
+      # The demo is served from source; only the audit's own process reads a build, the contract's screen addresses.
+      - run: pnpm turbo run build --filter=@intentic/sandbox-contract --output-logs=errors-only
+      - run: pnpm --filter @intentic/e2e e2e:alignment
 
   # WHICH GATE TO BUILD NEXT. The failing steps of the last hundred pipelines on main, grouped and counted, as
   # this job's summary: the extraction the CI failure audit was written from (runs → jobs → failed step →

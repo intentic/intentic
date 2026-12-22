@@ -21,12 +21,29 @@ const SUBSETS = ["latin", "latin-ext"];
  * costs nothing and silently clamps anything outside it, so these ask for the whole axis where there is one.
  */
 const FAMILIES = {
-    "public-sans": { family: "Public+Sans", weights: "100..900", css: "Public Sans" },
-    spectral: { family: "Spectral", weights: "200;300;400;500;600;700;800", css: "Spectral" },
-    lora: { family: "Lora", weights: "400..700", css: "Lora" },
-    "baloo-2": { family: "Baloo+2", weights: "400..800", css: "Baloo 2" },
-    "jetbrains-mono": { family: "JetBrains+Mono", weights: "100..800", css: "JetBrains Mono" },
+    "public-sans": { family: "Public+Sans", weights: "100..900", css: "Public Sans", ascent: 0.95, descent: 0.225, cap: 0.723 },
+    spectral: { family: "Spectral", weights: "200;300;400;500;600;700;800", css: "Spectral", ascent: 1.059, descent: 0.463, cap: 0.66 },
+    lora: { family: "Lora", weights: "400..700", css: "Lora", ascent: 1.006, descent: 0.274, cap: 0.7 },
+    "baloo-2": { family: "Baloo+2", weights: "400..800", css: "Baloo 2", ascent: 1.078, descent: 0.524, cap: 0.613 },
+    "jetbrains-mono": { family: "JetBrains+Mono", weights: "100..800", css: "JetBrains Mono", ascent: 1.02, descent: 0.3, cap: 0.73 },
 };
+
+// CAPITALS IN THE MIDDLE OF THEIR LINE, IN EVERY FACE (2026-12-22). Whatever a row centres beside words (an icon, a
+// logo, a switch, a digit in a disc) is centred on the line's box, so it is level with the words only where the capitals
+// are in the middle of that box too. Each `ascent`, `descent` and `cap` above is the face's own (hhea, and the height of
+// its H, in ems); the pair written into its `@font-face` keeps their sum, so no line changes height, and splits it evenly
+// round the capitals. LINE_ROUNDING is the rest of it: Chromium and WebKit round ascent and descent to whole pixels and
+// round the space above a line DOWN, which set letters up to 1.3px high at the app's sizes, by a different amount at
+// each. 0.02em is the push that leaves the least error over the type scale, the text sizes and 100 to 200% displays.
+// Before this, the correct row was a special one (`items-baseline`) and the ordinary one (`items-center`) was wrong.
+// Safari reads these descriptors from 27.3; an older one sets type as it did before.
+const LINE_ROUNDING = 0.02;
+const percent = (ems) => `${Number((ems * 100).toFixed(2))}%`;
+const metricsOf = ({ ascent, descent, cap }) => [
+    `    ascent-override: ${percent((ascent + descent + cap) / 2 + LINE_ROUNDING)};`,
+    `    descent-override: ${percent((ascent + descent - cap) / 2 - LINE_ROUNDING)};`,
+    `    line-gap-override: 0%;`,
+];
 
 // Which package serves which faces, and where its stylesheet goes.
 const TARGETS = [
@@ -99,6 +116,7 @@ const download = async (id, spec, subset, { url, span, range }) => {
     return {
         file: `${id}-${span.replace(/\s+/gu, "-")}-${subset}.woff2`,
         css: spec.css,
+        metrics: metricsOf(spec),
         weight: span,
         range,
         bytes: Buffer.from(await body.arrayBuffer()),
@@ -159,6 +177,7 @@ for (const target of targets) {
                 `    font-weight: ${face.weight};`,
                 `    font-display: swap;`,
                 `    src: url("${target.url}/${face.file}") format("woff2");`,
+                ...face.metrics,
                 `    unicode-range: ${face.range};`,
                 `}`,
             );
