@@ -33,6 +33,9 @@ export interface DoorMounts {
     // The longest its MCP client waits on one call, where nothing can tell it longer: the daemon's own servers that need more
     // are handed to its loop to serve itself (TurnTools.inProcess), and a peer's call is cut to fit.
     readonly clientCeilingMs?: number;
+    // The age at which its MCP client drops an HTTP exchange, whatever is said on it, where it picks the stream up again by
+    // `Last-Event-ID`: a longer call goes over several exchanges (agent/tools/answering/resumable-calls.ts), at no cost to the call.
+    readonly exchangeLimitMs?: number;
 }
 
 /** What an adapter decides for one turn it agrees to serve. */
@@ -64,6 +67,7 @@ const doorToolsOf = async (
         extensions: role.powers.extensions,
         ...opt("warmSession", mounts.warmSession),
         ...opt("clientCeilingMs", mounts.clientCeilingMs),
+        ...opt("exchangeLimitMs", mounts.exchangeLimitMs),
     });
     try {
         const secrets = context.base.tools.secrets ?? turnSecretAccess(services, input, context.base.signal);

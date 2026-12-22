@@ -5,11 +5,13 @@ import type { AppEnv } from "../../app-env.js";
 import { bearerFrom } from "../../auth/auth.js";
 import { opt } from "../../opt.js";
 import { forwardedIn, listedIn } from "./dialect/listing-dialect.js";
-import type { MountTarget, RpcMessage, TurnHold, TurnHolding, TurnMounts } from "./turn-mounts.js";
+import { answeredAtOnce, createResumableCalls, type RpcPayload } from "./answering/resumable-calls.js";
+import type { MountReach, MountTarget, RpcMessage, TurnHold, TurnHolding, TurnMounts } from "./turn-mounts.js";
 
 // The one door every daemon-hosted MCP server is reached through, `ALL /mcp/<name>`: the bearer names one live turn (and
 // its conversation), that turn's lease maps the name to a target, and the target's endpoint answers. Streamable HTTP, answered as plain
-// JSON: nothing a daemon-hosted server says is server-initiated, so there is no stream to open. An extension endpoint that
+// JSON: nothing a daemon-hosted server says is server-initiated, so there is no stream to open; only a call that outlasts
+// what its client gives one exchange goes out as a stream the client picks up again (answering/resumable-calls.ts). An extension endpoint that
 // speaks the transport itself (a backend path, a process's port) and a remote server the owner connected are the
 // exceptions, forwarded whole (the remote one with its calls' references resolved and its answers masked on the way).
 // Whatever answers, a `tools/list` leaves in the dialect the turn's lease names (dialect/listing-dialect.ts): a turn on a local
@@ -20,7 +22,8 @@ import type { MountTarget, RpcMessage, TurnHold, TurnHolding, TurnMounts } from 
 export interface MountCall {
     readonly name: string;
     readonly conversationId: string | undefined;
-    // The HTTP request's own: a client that hung up takes its in-flight call with it.
+    // A client that hung up takes its in-flight call with it: the HTTP request's own, or that of a call carried over several
+    // requests (answering/resumable-calls.ts).
     readonly signal: AbortSignal;
     // The longest the turn's MCP client waits on one call, when its runtime cannot be told longer (LeaseOptions).
     readonly clientCeilingMs?: number;
@@ -80,8 +83,8 @@ const rpcOf = (endpoints: MountEndpoints, target: Exclude<MountTarget, TargetOf<
 
 // The Streamable HTTP edge every JSON-RPC endpoint shares: GET (the optional server-to-client stream) is refused, since
 // nothing is server-initiated; DELETE ends the client's session, not the turn, so a resumed client reconnects to the
-// same mount; a POST carries one message or a batch, and a notification is answered 202.
-const answerRpc = async (c: Context<AppEnv>, handle: (message: RpcMessage) => Promise<RpcMessage | undefined>): Promise<Response> => {
+// same mount; a POST carries one message or a batch, and a notification is answered 202 (`respond`).
+const answerRpc = async (c: Context<AppEnv>, respond: (payload: RpcPayload) => Promise<Response>): Promise<Response> => {
     if (c.req.method === "GET") {
         return c.json({ error: "this endpoint has no server-initiated stream" }, 405);
     }
@@ -96,13 +99,15 @@ const answerRpc = async (c: Context<AppEnv>, handle: (message: RpcMessage) => Pr
     if (payload === undefined || payload === null || typeof payload !== "object") {
         return c.json({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "invalid json" } }, 400);
     }
-    if (Array.isArray(payload)) {
-        const answers = (await Promise.all(payload.map((message) => handle(message)))).filter((answer): answer is RpcMessage => answer !== undefined);
-        return answers.length === 0 ? c.body(null, 202) : c.json(answers);
-    }
-    const answer = await handle(payload);
-    return answer === undefined ? c.body(null, 202) : c.json(answer);
+    return respond(payload);
 };
+
+// Each message of what was posted, answered: a batch as a batch, without the notifications.
+const answersTo = async (payload: RpcPayload, handle: (message: RpcMessage) => Promise<RpcMessage | undefined>): Promise<RpcPayload | undefined> =>
+    // SAFETY: Array.isArray does not narrow a readonly array out of the union; what is not one is the single message.
+    Array.isArray(payload)
+        ? (await Promise.all(payload.map((message: RpcMessage) => handle(message)))).filter((answer): answer is RpcMessage => answer !== undefined)
+        : handle(payload as RpcMessage);
 
 const ToolCallSchema = z.object({ name: z.string() });
 
@@ -149,25 +154,57 @@ const noteListing = (
     }
 };
 
+// `resultChars`: the turn's own ceiling on one result, where its lease names one (LeaseOptions).
+type CleanResult = (tool: string, result: ToolOutput, conversationId: string | undefined, resultChars: number | undefined) => Promise<ToolOutput>;
+type MaskResult = (result: ToolOutput) => Promise<ToolOutput>;
+
+// An answer as it leaves the door: noted for the record as the turn was shown it, and a tool's result masked and cleaned.
+// Transport messages and notifications are untouched.
+const leaving = async (
+    message: RpcMessage,
+    answered: RpcMessage | undefined,
+    { name, reach }: { readonly name: string; readonly reach: Extract<MountReach, { readonly target: MountTarget }> },
+    {
+        clean,
+        mask,
+        listed,
+    }: { readonly clean: CleanResult | undefined; readonly mask: MaskResult | undefined; readonly listed: ListingObserver | undefined },
+): Promise<RpcMessage | undefined> => {
+    const { target, conversationId, resultChars } = reach;
+    noteListing(listed, message, answered, { server: name, kind: target.kind, conversationId });
+    const toolCall = message.method === "tools/call" ? ToolCallSchema.safeParse(message.params) : undefined;
+    if (toolCall?.success !== true || answered?.result === undefined) {
+        return answered;
+    }
+    const masked = mask === undefined ? answered.result : await mask(answered.result);
+    const answer = masked === answered.result ? answered : { ...answered, result: masked };
+    if (clean === undefined || !cleansHere(target, reach, masked)) {
+        return answer;
+    }
+    const result = await clean(`mcp__${name}__${toolCall.data.name}`, masked, conversationId, resultChars);
+    return result === masked ? answer : { ...answer, result };
+};
+
 export const createTurnMountRoute =
     (
         mounts: Pick<TurnMounts, "resolve">,
         endpoints: MountEndpoints,
-        // `resultChars`: the turn's own ceiling on one result, where its lease names one (LeaseOptions).
-        clean?: (tool: string, result: ToolOutput, conversationId: string | undefined, resultChars: number | undefined) => Promise<ToolOutput>,
+        clean?: CleanResult,
         // Every stored secret's value masked to its reference in what a tool answered, for every target and every
         // runtime: the one place every mounted call's result passes. Claude's PostToolUse hook also masks; masking twice
         // finds nothing the second time. Until 2026-10-25 only Claude, Pi and Cursor masked, so a script the code server
         // ran printed a resolved secret straight to a Codex, OpenCode, ACP or Muse model.
-        mask?: (result: ToolOutput) => Promise<ToolOutput>,
+        mask?: MaskResult,
         // Told each tools/list answer a mounted server gave, so what its definitions cost a turn's context is on record
         // (logs/tool-schemas-log.ts). Extension endpoints that speak the transport themselves and remote servers are
         // forwarded whole and not read here.
         listed?: ListingObserver,
+        resumable = createResumableCalls(),
     ) =>
     async (c: Context<AppEnv>): Promise<Response> => {
         const name = c.req.param("mount") ?? "";
-        const reach = mounts.resolve(bearerFrom(c.req.header("authorization")), name);
+        const bearer = bearerFrom(c.req.header("authorization"));
+        const reach = mounts.resolve(bearer, name);
         if ("refused" in reach) {
             return reach.refused === "unknown"
                 ? c.json({ error: "unauthorized" }, 401)
@@ -188,22 +225,23 @@ export const createTurnMountRoute =
         if (target.kind === "remote") {
             return forwardedIn(reach.schemaDialect, c.req.method, await endpoints.remote(target, c, { ...call, ...opt("hold", reach.hold) }));
         }
-        const handle = held(rpcOf(endpoints, target, call), target.kind === "daemon" ? undefined : reach.hold);
-        return answerRpc(c, async (message) => {
-            // In the turn's dialect before anything else reads it, so the record below is of what the turn was shown.
-            const answered = listedIn(reach.schemaDialect, message, await handle(message));
-            noteListing(listed, message, answered, { server: name, kind: target.kind, conversationId: call.conversationId });
-            // Transport messages and notifications are untouched.
-            const toolCall = message.method === "tools/call" ? ToolCallSchema.safeParse(message.params) : undefined;
-            if (toolCall?.success !== true || answered?.result === undefined) {
-                return answered;
-            }
-            const masked = mask === undefined ? answered.result : await mask(answered.result);
-            const answer = masked === answered.result ? answered : { ...answered, result: masked };
-            if (clean === undefined || !cleansHere(target, reach, masked)) {
-                return answer;
-            }
-            const result = await clean(`mcp__${name}__${toolCall.data.name}`, masked, call.conversationId, reach.resultChars);
-            return result === masked ? answer : { ...answer, result };
-        });
+        // `signal`: the call's, which outlives a request the door ended for a client that comes back.
+        const answering =
+            (signal: AbortSignal) =>
+            async (message: RpcMessage): Promise<RpcMessage | undefined> => {
+                const handle = held(rpcOf(endpoints, target, { ...call, signal }), target.kind === "daemon" ? undefined : reach.hold);
+                // In the turn's dialect before anything else reads it, so what is recorded is what the turn was shown.
+                const answered = listedIn(reach.schemaDialect, message, await handle(message));
+                return leaving(message, answered, { name, reach }, { clean, mask, listed });
+            };
+        const { exchangeLimitMs } = reach;
+        if (exchangeLimitMs === undefined || bearer === undefined) {
+            return answerRpc(c, async (payload) => answeredAtOnce(c, await answersTo(payload, answering(call.signal))));
+        }
+        const owner = { mount: name, bearer };
+        const resumed = c.req.method === "GET" ? resumable.resume(c, c.req.header("last-event-id"), owner, exchangeLimitMs) : undefined;
+        return (
+            resumed ??
+            answerRpc(c, (payload) => resumable.answer(c, payload, (signal) => answersTo(payload, answering(signal)), owner, exchangeLimitMs))
+        );
     };

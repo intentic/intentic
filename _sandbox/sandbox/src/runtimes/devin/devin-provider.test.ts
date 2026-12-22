@@ -187,6 +187,17 @@ test("the daemon's own servers ride the turn's remote list, with the relay the l
     expect(plan.request.hooks.relay).toMatchObject({ attach: expect.any(Function), push: expect.any(Function) });
 });
 
+// 2026-12-22: Devin's MCP client drops an HTTP exchange at 120 s, so the door has to know to carry a longer call over
+// several (agent/tools/answering/resumable-calls.test.ts). No server is taken from the turn for it, as a client ceiling would.
+test("the turn's servers are leased for a client that drops an exchange at 120 s", async () => {
+    const { services } = harness([account("a")]);
+    const plan = await planDevinTurn(services, turn(), context, []);
+    const ui = plan.ok ? plan.request.tools.remote?.find((tool) => tool.name === "ui") : undefined;
+    expect(services.turnMounts.resolve(ui?.token, "ui")).toMatchObject({ exchangeLimitMs: 120_000 });
+    expect(plan).toMatchObject({ ok: true });
+    expect(plan.ok ? plan.request.tools.inProcess : []).toBeUndefined();
+});
+
 // A helper's question (a commit subject, a title) is planned on the account and model a turn would take, with nothing
 // mounted: the prompt is everything the model reads (agent-request.ts `policy.sealed`).
 test("a sealed request is planned with nothing mounted, on the account and model a turn would start from", async () => {

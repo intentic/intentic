@@ -1452,7 +1452,10 @@ flowchart LR
   turn holds a bearer of its own, leased the names it mounted and forgotten when the turn ends, and the door refuses
   any name that turn's lease does not hold, so two turns of one conversation running at once never reach each other's
   mounts. An ACP agent's warm session keeps the MCP config it was opened with, so its turns share the conversation's
-  bearer, one live turn at a time, and between turns it reaches nothing. OpenCode (Grok, Gemini) keeps MCP servers per
+  bearer, one live turn at a time, and between turns it reaches nothing. A call is answered in the HTTP exchange that made
+  it, however long it takes, except for a runtime whose client drops an exchange at a fixed age (Devin: 120 s,
+  `exchangeLimitMs`): its call goes over as many exchanges as it needs, on a stream the door ends in time and the client
+  picks up by event id (`agent/tools/answering/resumable-calls.ts`, 2026-12-22). OpenCode (Grok, Gemini) keeps MCP servers per
   directory, not per session, on the one `opencode serve` every conversation shares, so a turn mounts its servers there
   under its conversation's own names and its session's own permission rules show it those and deny it every other
   conversation's (`runtimes/opencode/opencode-mcp.ts`). (2026-09-29: rejected the spawn config, which is fixed at boot and cannot carry

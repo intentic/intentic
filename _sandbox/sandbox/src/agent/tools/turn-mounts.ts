@@ -113,6 +113,7 @@ export type MountReach =
           readonly cleanOutput?: false;
           readonly hold?: TurnHold;
           readonly clientCeilingMs?: number;
+          readonly exchangeLimitMs?: number;
           readonly resultChars?: number;
           readonly turn?: TurnHolding;
           // What the turn's tool listings are written in (TurnMounts.listIn); absent, as each server published them.
@@ -131,6 +132,10 @@ export interface LeaseOptions {
     // The longest this runtime's MCP client waits on one call, for a runtime whose client cannot be told a longer
     // timeout (Cursor: 60 s). A peer answering through the door shortens what it does to fit (webext-peer.ts).
     readonly clientCeilingMs?: number;
+    // The age at which this runtime's MCP client drops an HTTP exchange, whatever is said on it, for one that picks a
+    // dropped stream up again by `Last-Event-ID` (Devin: 120 s): the door carries a longer call over several exchanges
+    // (answering/resumable-calls.ts), so unlike a ceiling it bounds no call. Absent, a call is answered in the exchange that made it.
+    readonly exchangeLimitMs?: number;
     // The most characters of one result's text the turn's CLI hands over, where its profile lowers its cap
     // (guard/mcp-output.ts resultCharsFor); the door cuts to it.
     readonly resultChars?: number;
@@ -161,6 +166,7 @@ export interface TurnMounts {
 interface Lease {
     readonly cleanOutput?: false;
     readonly clientCeilingMs?: number;
+    readonly exchangeLimitMs?: number;
     readonly resultChars?: number;
     readonly schemaDialect?: ToolSchemaDialect;
     readonly targets: Map<string, MountTarget>;
@@ -211,6 +217,7 @@ const newLease = (openedAt: number, options: LeaseOptions, hold: TurnHold | unde
     granted: options.granted ?? [],
     ...opt("cleanOutput", options.cleanOutput === false ? (false as const) : undefined),
     ...opt("clientCeilingMs", options.clientCeilingMs),
+    ...opt("exchangeLimitMs", options.exchangeLimitMs),
     ...opt("resultChars", options.resultChars),
     ...opt("schemaDialect", schemaDialect),
     ...opt("hold", hold),
@@ -241,6 +248,7 @@ const reachOf = (mount: Mount, name: string): MountReach => {
               ...opt("cleanOutput", cleanOutput),
               ...opt("hold", holder?.hold),
               ...opt("clientCeilingMs", holder?.clientCeilingMs),
+              ...opt("exchangeLimitMs", holder?.exchangeLimitMs),
               ...opt("resultChars", holder?.resultChars),
               ...opt("schemaDialect", holder?.schemaDialect),
               ...opt("turn", holder === undefined ? undefined : holdingOf(holder)),

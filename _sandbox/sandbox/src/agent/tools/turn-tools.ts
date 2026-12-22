@@ -60,6 +60,8 @@ export const turnToolsOf = async (
         readonly cleanOutput?: boolean;
         // The longest the runtime's MCP client waits on one call, where nothing can tell it longer (LeaseOptions).
         readonly clientCeilingMs?: number;
+        // The age at which the runtime's MCP client drops an HTTP exchange, where it resumes the call after (LeaseOptions).
+        readonly exchangeLimitMs?: number;
         // The most characters of one result's text the turn's CLI hands over, where its profile lowers its cap (LeaseOptions).
         readonly resultChars?: number;
     },
@@ -70,6 +72,7 @@ export const turnToolsOf = async (
         granted: granted.map((capability) => capability.id),
         ...opt("cleanOutput", turn.cleanOutput),
         ...opt("clientCeilingMs", turn.clientCeilingMs),
+        ...opt("exchangeLimitMs", turn.exchangeLimitMs),
         ...opt("resultChars", turn.resultChars),
     });
     try {

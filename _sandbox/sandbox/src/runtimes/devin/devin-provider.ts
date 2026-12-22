@@ -23,6 +23,10 @@ import { createDevinCatalog, DEVIN_OWN_PICK, type DevinCatalog } from "./models/
 // (models/), and serves turns over the ACP runtime with the account's key and the turn's model, one warm process per
 // account. Beyond what an installed ACP agent gets, the account, its sign-in and its model are the daemon's to choose.
 
+// (2026-12-22) How long the CLI's MCP client keeps one HTTP exchange open: 120 s from its start, however much is said on
+// it, and no setting or flag of the CLI's changes it (3000.17.27, rmcp 3.11.0). It resumes a stream whose server named an event.
+const DEVIN_MCP_EXCHANGE_LIMIT_MS = 120_000;
+
 // The Services members Devin contributes; declared here so composition just spreads them.
 export interface DevinSlice {
     // Devin accounts, several per sandbox; the sandbox owns each key, the CLI's own single-account file is never used.
@@ -127,7 +131,7 @@ export const planDevinTurn = doorServed<DevinPlanDeps, ContainerCredential>(asyn
         request: { ...context.base, spec: { ...context.base.spec, model }, credential: { kind: "container" } },
         // The real account id, so usage and refusal frames name the connection that served.
         account: account.id,
-        mounts: { warmSession: true },
+        mounts: { warmSession: true, exchangeLimitMs: DEVIN_MCP_EXCHANGE_LIMIT_MS },
     };
 });
 
