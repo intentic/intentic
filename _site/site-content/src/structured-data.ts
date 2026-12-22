@@ -9,6 +9,7 @@ import {
     ORG_DESCRIPTION,
     ORG_DISAMBIGUATION,
     ORG_NAME,
+    ORG_TAGLINE,
     SAME_AS,
     SITE_URL,
 } from "./site";
@@ -65,6 +66,7 @@ function organizationNode() {
         logo: { "@type": "ImageObject", "@id": LOGO_ID, url: LOGO_URL, contentUrl: LOGO_URL, width: 326, height: 326 },
         image: { "@id": LOGO_ID },
         description: ORG_DESCRIPTION,
+        slogan: ORG_TAGLINE,
         disambiguatingDescription: ORG_DISAMBIGUATION,
         email: LEGAL_CONTACT_EMAIL,
         founder: founderRef,
@@ -208,7 +210,7 @@ export function buildSoftwareAppSchema() {
         },
         // Ordered like the landing page argues: parallel, your hardware, nothing lands unread, then why it's good.
         featureList: [
-            "Run a fleet of coding agents in parallel, one isolated git worktree each",
+            "Run a fleet of AI agents in parallel, one isolated git worktree each",
             "One Docker sandbox for many agents, on hardware you choose",
             "Diff review before anything lands in your working tree",
             "Bring your own agent: Claude Code, Codex, Grok, Kimi Code, or Google",

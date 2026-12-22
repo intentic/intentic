@@ -52,13 +52,15 @@ identifies a person to other users. It rates as **general audiences** on every b
 ### Short description (1,000 characters max)
 
 ```
-Run an AI coding agent on your own computer, in a sandbox: one container per project, with your repository,
-your tools and an agent that works in it. No terminal needed.
+Shared AI agents. Your team can automate routine work, organize files and build apps with your Claude, Codex, Gemini or Grok plan.
+This app runs them on your own computer, in a sandbox: one container per project. No terminal needed.
 ```
 
 ### Description (10,000 characters max)
 
 ```
+Shared AI agents. Your team can automate routine work, organize files and build apps with your Claude, Codex, Gemini or Grok plan.
+
 Intentic gives you a sandbox — a private box on this computer holding your repository, your tools and an AI
 agent that works in it. Every agent gets its own git worktree, so two of them can work at once without
 touching each other's files, and you land the result when you are happy with it.

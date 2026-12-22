@@ -9,6 +9,7 @@
 
 import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { ORG_HEADLINE, ORG_PITCH } from "@intentic/site-content/site";
 import { BENCH_CARD, benchCard } from "./og-bench.mjs";
 
 // Resolved from this file, not process.cwd(), so the assets are found however the build was invoked.
@@ -184,10 +185,10 @@ export async function ogCard({ pathname, title, description, card }, tools) {
     }
     const landing = routeOf(pathname) === "";
     // The platform renders the page title as the link's own heading, directly under this picture. Repeating it here
-    // spends the card's only headline on a sentence the reader is already being shown, so the landing card says the
-    // one thing nothing else on the post says.
-    const headline = landing ? "More work. Less AI waste. Same subscriptions." : title;
-    const sub = landing ? "AI agents for documents, email and code." : description;
+    // spends the card's only headline on a sentence the reader is already being shown, so the landing card opens the way
+    // the page itself does: its headline, then its pitch.
+    const headline = landing ? ORG_HEADLINE : title;
+    const sub = landing ? ORG_PITCH : description;
     const { board, mark } = pictures;
     const windowShadowLayer = board === undefined ? undefined : await (shadow ??= windowShadow(tools));
 

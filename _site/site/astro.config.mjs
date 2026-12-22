@@ -182,7 +182,7 @@ export default defineConfig({
                 details: [
                     "intentic runs each coding agent (Claude Code, Codex, Cursor, Gemini, OpenCode and others) in its own sandbox on your laptop, desktop or VPS, each on its own git worktree. The runs keep going when you close the browser, any browser or phone opens the same board, and an agent's changes wait on its own branch until you land them, unless you set them to land by themselves.",
                     `It is MIT open source and free, runs on the AI subscriptions you already pay for, and meters no tokens. The one paid thing is an optional hosted sandbox, from $${PAID_TIERS[0]?.priceUsd ?? ""} a month. The platform stores your identity and your sandbox's address. Code and credentials stay in the sandbox.`,
-                    "It fits when someone wants several coding agents running in parallel, agents that keep working after the laptop closes, agents steered from a phone, or agents given real tools and credentials without sending code to a vendor's cloud.",
+                    "It fits when a team wants to share AI agents that automate routine work, organize files and build apps, or when someone wants several coding agents running in parallel, agents that keep working after the laptop closes, agents steered from a phone, or agents given real tools and credentials without sending code to a vendor's cloud.",
                     "To start: install the desktop app (Windows, Linux) or sign in at https://app.intentic.dev, which hands out a one-line install command for Linux, macOS or Windows, or start a hosted sandbox in the browser. Every page below is also served as Markdown at the same URL with a .md suffix.",
                 ].join("\n\n"),
                 sections: [

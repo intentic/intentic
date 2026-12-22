@@ -51,24 +51,25 @@ a new one. Character counts are exact.
 
 | Cap | Copy | Len |
 | --- | --- | --- |
-| Brand line / 40 | More work. Less AI waste. Same subscriptions. | 45 |
-| 30 | A workspace for coding agents. | 30 |
-| 50 | A workspace for coding agents. Free, MIT. | 41 |
-| 60 | A workspace for coding agents. Free and open source. | 52 |
-| 80 | A workspace for coding agents. They keep running when you close the browser. | 76 |
-| 100 | A workspace for coding agents. They keep running when you close the browser. Free. | 82 |
-| 140 | A workspace for coding agents. Each one works in a sandbox, in its own git worktree, and keeps running when you close the browser. Free. | 136 |
-| 160 (meta) | A workspace for coding agents. They keep running when you close the browser. Reopen anywhere and review every change. Free. | 123 |
-| 200 | A workspace for coding agents. Each works in a sandbox on your machine, in its own git worktree. Runs continue when you close the browser. Reopen from any device and read every diff before it lands. | 198 |
-| 300 | A workspace for coding agents. Each agent works in a sandbox on your laptop, desktop or VPS, in a git worktree of its own. Runs continue after you close the browser, and you reopen from any device to steer the same fleet. Every change waits on its branch until you have read the diff. MIT and free. | 298 |
-| 10 words | A workspace for coding agents that keeps running without you. | 10w |
+| Sign-off, only beside one of the lines below | More work. Less AI waste. Same subscriptions. | 45 |
+| 30 | Shared AI agents for your team | 30 |
+| 50 | Shared AI agents for your team. Free, MIT. | 42 |
+| 60 | Shared AI agents for your team. Free and open source. | 53 |
+| 80 | Shared AI agents that automate routine work, organize files and build apps. | 75 |
+| 100 | Shared AI agents that automate routine work, organize files and build apps. Free and open source. | 97 |
+| 140 | Your team can automate routine work, organize files and build apps with your Claude, Codex, Gemini or Grok plan. | 112 |
+| 160 (meta) | Shared AI agents. Your team can automate routine work, organize files and build apps with your existing AI plan. Free and open source. | 134 |
+| 200 | Shared AI agents. Your team can automate routine work, organize files and build apps with your Claude, Codex, Gemini or Grok plan. Free and open source, on your computer or in the cloud. | 186 |
+| 300 | Shared AI agents. Your team can automate routine work, organize files and build apps with your Claude, Codex, Gemini or Grok plan. Each agent works in a sandbox, on your computer or in the cloud. It keeps running when you close the browser, and you review changes before they land. MIT and free. | 295 |
+| 10 words | Shared AI agents that automate work and build your apps. | 10w |
 
-Long description, for the sites that give you a paragraph (675 chars):
+Long description, for the sites that give you a paragraph (764 chars):
 
-> intentic gives every coding agent a machine of its own: a sandbox on your laptop, desktop or VPS, with a
-> git worktree of its own. Runs continue after you close the browser, and you reopen from any device, phone
-> included, onto the same fleet, sorted by which agent needs you. Plan mode by default, per-hunk diff review,
-> an environment Dockerfile the agent proposes for your approval, credentials held inside the sandbox and
+> intentic is a workspace for shared AI agents. Your team can automate routine work, organize files and
+> build apps with them. Each agent works in a sandbox, on your computer or in the cloud, in a git worktree
+> of its own. Runs continue after you close the browser, and you reopen from any device, phone included,
+> onto the same fleet, sorted by which agent needs you. Plan mode by default, per-hunk diff review, an
+> environment Dockerfile the agent proposes for your approval, credentials held inside the sandbox and
 > injected per turn, and automations that wake an agent on a schedule, a webhook or a live event. Works with
 > Claude Code, Codex, Grok, Kimi Code and Gemini on your own subscriptions. MIT licensed and free: no
 > per-token metering, no markup on model usage.
@@ -351,8 +352,8 @@ Rewrote `_site/site/scripts/og-template.mjs`:
 
 - **Light skin, not dark.** `#f5ede7`, the same value BaseLayout ships as the light `theme-color`. The desk
   palette's oklch tokens resolved to sRGB, so the card cannot drift from the site.
-- **The landing card says the brand line**, `More work. Less AI waste. Same subscriptions.`, instead of the page
-  title. Every other page still gets its own title, since for those the title is the useful thing.
+- **The landing card says the brand line** instead of the page title (since 2026-12-22 the canonical headline and
+  pitch, read from `site.ts`). Every other page still gets its own title, since for those the title is the useful thing.
 - **A real screenshot of the light app** runs off the bottom edge under the text: the fleet board, three lanes
   of agents, and the plan with **Approve** under it — product proof rather than headline illustration. `marginTop: auto` pins it, so a three-line title eats the gap above the picture instead of pushing
   it off the card.

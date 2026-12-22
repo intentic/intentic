@@ -79,12 +79,12 @@ export const pageMeta: Record<string, PageMeta> = {
     "/where-it-runs/": {
         title: "Where your intentic workspace runs: cloud, desktop, server or Intentic OS",
         description:
-            "Run your coding agents in our cloud, on your own computer, on a server you own or on a spare PC with Intentic OS. What each costs and asks of you.",
+            "Run your AI agents in our cloud, on your own computer, on a server you own or on a spare PC with Intentic OS. What each costs and asks of you.",
         datePublished: "2026-08-29",
     },
     // The dedicated OS page. Claims match _hosts/README.md and os-image/README.md: what holds by default, not at best.
     "/os/": {
-        title: "Intentic OS · A spare PC as a machine for your coding agents",
+        title: "Intentic OS · A spare PC as a machine for your AI agents",
         description:
             "Intentic OS turns a spare x86-64 PC into a dedicated machine for intentic sandboxes: an immutable Fedora bootc system with Docker, encrypted disk and updates that roll back.",
         datePublished: "2026-11-21",

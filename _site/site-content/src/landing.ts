@@ -2,6 +2,7 @@ import type { ProviderBrand } from "@intentic/constants";
 
 import { docsHref } from "./docs";
 import { WHERE_IT_RUNS_PATH } from "./product";
+import { ORG_HEADLINE, PITCH, type Pitch } from "./site";
 
 export interface LandingFact {
     title: string;
@@ -60,20 +61,6 @@ export interface WorkspaceComparison {
     chat: { label: string; items: string[] };
 }
 
-/** A provider named in the hero's subhead, drawn with its own mark (paths live in @intentic/constants). */
-export interface HeroProvider {
-    name: string;
-    logo: ProviderBrand;
-}
-
-/** The hero's subhead: a sentence whose providers are drawn as marks, so the plans it runs on are seen before they are read. */
-export interface HeroPitch {
-    lead: string;
-    /** Joined as "A, B, C or D" between `lead` and `tail`. */
-    providers: HeroProvider[];
-    tail: string;
-}
-
 /** The line over the headline: what it costs and where it runs, the two things a stranger checks before reading on. */
 export interface HeroChip {
     label: string;
@@ -86,7 +73,7 @@ export interface LandingContent {
     hero: {
         headlineLines: string[];
         chip: HeroChip;
-        pitch: HeroPitch;
+        pitch: Pitch;
         demo: HeroDemo;
     };
     // The Product menu's four features, then where it runs; no `sub` (showcase). Its old branch claim now closes `workspace`.
@@ -113,10 +100,10 @@ export const landingContent: LandingContent = {
     meta: {
         title: "intentic · Open-source workspace for shared AI agents",
         description:
-            "Share AI agents with your team to draft replies, organize files and build software. Run them on your computer or in the cloud with your existing AI plan.",
+            "Share AI agents with your team to automate routine work, organize files and build apps. Run them on your computer or in the cloud with your existing AI plan.",
     },
     hero: {
-        headlineLines: ["Shared AI agents."],
+        headlineLines: [ORG_HEADLINE],
         chip: {
             label: "Free and open source",
             platforms: [
@@ -126,16 +113,7 @@ export const landingContent: LandingContent = {
             ],
         },
         // The headline's "Shared" answered in the first clause, the plans it runs on named with their marks.
-        pitch: {
-            lead: "Your team can draft replies, organize files and build apps with your",
-            providers: [
-                { name: "Claude", logo: "claude" },
-                { name: "Codex", logo: "codex" },
-                { name: "Gemini", logo: "gemini" },
-                { name: "Grok", logo: "grok" },
-            ],
-            tail: "plan.",
-        },
+        pitch: PITCH,
         demo: {
             poster: {
                 name: "hero-home",

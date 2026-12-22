@@ -3,6 +3,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { ORG_HEADLINE, ORG_PITCH } from "@intentic/site-content/site";
 import { chromium } from "playwright";
 import sharp from "sharp";
 import { FONTS, LOTUS, PLATES, corners } from "./art.mjs";
@@ -162,7 +163,7 @@ const SCENES = [
             return { html: page(look, body, css), selector: ".hero" };
         },
     },
-    // The repository's social preview (Settings, Social preview): 1280x640, the brand line beside the board.
+    // The repository's social preview (Settings, Social preview): 1280x640, the headline and the pitch beside the board.
     {
         name: "social",
         format: "jpeg",
@@ -181,10 +182,9 @@ const SCENES = [
               .line i { font-style: normal; color: var(--ember); }
               .sub { margin-top: 26px; font: 400 22px/1.4 "Public Sans"; color: var(--muted); }
               .shot { position: absolute; left: 640px; top: 96px; z-index: 1; }`;
-            const line = ["More work", "Less AI waste", "Same subscriptions"].map((beat) => `${beat}<i>.</i>`).join("<br>");
             const body = `<div class="card"><div class="plate"></div><div class="veil"></div>
-                <div class="words"><div class="brand"><span class="lotus">${LOTUS}</span>intentic</div><div class="line">${line}</div>
-                <div class="sub">The open-source workspace for coding agents, on your own machine.</div></div>
+                <div class="words"><div class="brand"><span class="lotus">${LOTUS}</span>intentic</div><div class="line">${ORG_HEADLINE.replace(/\.$/, "<i>.</i>")}</div>
+                <div class="sub">${ORG_PITCH}</div></div>
                 <div class="shot">${windowFrame({ src: img(rawDir, "hero-app", look), width: 900, source: { width: 1280, height: 800 }, finial: true })}</div></div>`;
             return { html: page(look, body, css), selector: ".card" };
         },

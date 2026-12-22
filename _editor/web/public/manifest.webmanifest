@@ -2,7 +2,7 @@
     "id": "/",
     "name": "intentic",
     "short_name": "intentic",
-    "description": "AI-agent workspace: chat with your agent, review changes, and manage your sandbox.",
+    "description": "Shared AI agents. Your team can automate routine work, organize files and build apps with your Claude, Codex, Gemini or Grok plan.",
     "start_url": "/",
     "launch_handler": { "client_mode": "focus-existing" },
     "display": "standalone",

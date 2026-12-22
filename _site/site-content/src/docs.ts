@@ -27,7 +27,7 @@ export const docsBook: Book = {
                             meta: {
                                 title: "How intentic works · intentic docs",
                                 description:
-                                    "intentic on one map: you, the sandbox on a machine you pick, its agents, guardrails, connections and automations, and the page that explains each part.",
+                                    "Shared AI agents for your team, on one map: you, the sandbox on a machine you pick, its agents, guardrails, connections and automations, and the page that explains each part.",
                                 datePublished: "2026-07-23",
                             },
                         },
@@ -37,7 +37,7 @@ export const docsBook: Book = {
                             title: "Quickstart",
                             blurb: "Create a sandbox, connect your AI plan, land a first change",
                             meta: {
-                                title: "Quickstart: coding agents in a sandbox · intentic docs",
+                                title: "Quickstart: AI agents in a sandbox · intentic docs",
                                 description:
                                     "Bring an intentic sandbox up four ways: in the cloud with nothing to install, the desktop app, one command on your own server, or Intentic OS on a spare PC.",
                                 datePublished: "2026-07-23",

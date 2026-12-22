@@ -216,7 +216,7 @@ watch(
             </h1>
 
             <p v-if="adding" class="hero-sub">{{ t(`auth.accounts.addDetail`, { email: adding.email }) }}</p>
-            <p v-else class="hero-sub">{{ hosted ? t(`hostedStart.loginDetail`) : t(`auth.login.workspaceCodingAgents`) }}</p>
+            <p v-else class="hero-sub">{{ hosted ? t(`hostedStart.loginDetail`) : t(`auth.login.sharedAgents`) }}</p>
 
             <!-- The one framed object here; the turned corner and lotus finial only appear on a panel big enough to carry them. -->
             <section class="entry-frame gate">

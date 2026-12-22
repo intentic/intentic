@@ -11,6 +11,9 @@ Companion docs: [messaging.md](messaging.md) (what we say), [landing-blueprint.m
 
 ## What it is
 
+**Shared AI agents.** Your team can automate routine work, organize files and build apps with your Claude, Codex, Gemini or Grok plan.
+That is how it is said to a stranger ([messaging.md](messaging.md), "The canonical copy"); below is why it holds.
+
 **intentic gives your agents a machine of their own: every browser is a window onto it.** The agents live on your machine, not in a tab: close the laptop and
 the runs keep going; open any browser (or a phone) and the same fleet is there, sorted by who
 needs you. What lives on that machine is a **specialized agent**: an autonomous employee in a

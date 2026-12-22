@@ -63,7 +63,8 @@ result and a pasted link are the two places this product is met with no page aro
 **Economic promise 2026-09-20 (recorded decision, supersedes the 2026-08-15 brand line).** The
 brand line is now `More work. Less AI waste. / Same subscriptions.`, and the subhead stays
 `A workspace for coding agents.` The stance line had done its job once the category sat in the
-subhead; the hero could name what the product buys back instead.
+subhead; the hero could name what the product buys back instead. Superseded 2026-11-26 by `Shared AI agents.`
+(section 1 below); the brand line is the sign-off since. The words are in messaging.md, "The canonical copy".
 
 **Plain words everywhere 2026-08-15 (recorded decision, same pass).** The hero was not the only band
 running on slogans, so every section was rewritten to the simplest wording that is still accurate. The

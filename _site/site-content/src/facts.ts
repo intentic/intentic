@@ -70,8 +70,8 @@ const productRows: FactRow[] = [
     {
         id: "what-it-is",
         fact: "What it is",
-        short: "An open-source workspace for coding agents, each in a sandbox.",
-        answer: "An open-source workspace for coding agents: each one works in a sandbox, in its own git worktree, keeps running when you close the browser, and is steered from any device, with every change reviewed before it is merged.",
+        short: "An open-source workspace for shared AI agents, each in a sandbox.",
+        answer: "An open-source workspace for shared AI agents. A team uses them to automate routine work, organize files and build apps on its own AI plans. Each agent works in a sandbox, in its own git worktree, keeps running when you close the browser, and is steered from any device, with every change reviewed before it is merged.",
     },
     {
         id: "license",

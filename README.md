@@ -4,9 +4,10 @@
 
 <h1>intentic</h1>
 
-<p><b>An open-source workspace for coding agents, running on your own machine.</b><br>
-Run Claude Code, Codex, Cursor and Gemini side by side, each on its own git worktree.<br>
-They keep working when you close the browser. Nothing lands until you read the diff.</p>
+<p><b>Shared AI agents.</b><br>
+Your team can automate routine work, organize files and build apps with your Claude, Codex, Gemini or Grok plan.</p>
+
+<p>Open source, on your computer or in the cloud. Agents keep working when you close the browser.</p>
 
 <p><i>More work. Less AI waste. Same subscriptions.</i></p>
 
@@ -22,7 +23,7 @@ They keep working when you close the browser. Nothing lands until you read the d
 <a href="https://intentic.dev/demo/">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/marketing/readme/hero-dark.jpg">
-    <img src="docs/marketing/readme/hero-light.jpg" alt="The intentic workspace: a board of coding agents in Attention, Active and Finished lanes, a plan for Stripe checkout waiting for approval in the docked chat, and the same board on a phone." width="100%">
+    <img src="docs/marketing/readme/hero-light.jpg" alt="The intentic workspace: a board of AI agents in Attention, Active and Finished lanes, a plan for Stripe checkout waiting for approval in the docked chat, and the same board on a phone." width="100%">
   </picture>
 </a>
 
@@ -32,7 +33,7 @@ They keep working when you close the browser. Nothing lands until you read the d
 
 ## How it works
 
-You hand out tasks, agents plan and work in parallel, and you review the result. All of it runs in a sandbox on a machine you control.
+You hand out tasks, agents plan and work in parallel, and you review the result. All of it runs in a sandbox on a machine you pick: your computer, your server or our cloud.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/marketing/readme/flow-dark.png">
@@ -55,7 +56,7 @@ To try it before installing anything, open the **[live demo](https://intentic.de
 
 ## Features
 
-### Run a fleet of coding agents in parallel
+### Run a fleet of agents in parallel
 
 One board shows every agent, sorted by who needs you. Each card shows the model, the branch, the diff size and the cost. Every agent works on its own git worktree, so ten agents never edit the same checkout.
 

@@ -4,7 +4,7 @@
 
 # Sign-in.
 auth.login.welcomeToIntentic
-auth.login.workspaceCodingAgents
+auth.login.sharedAgents
 auth.words.continueGoogle
 auth.login.or
 auth.emailSignIn.addressLabel

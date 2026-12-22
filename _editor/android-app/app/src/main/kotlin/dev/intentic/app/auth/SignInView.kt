@@ -31,7 +31,7 @@ class SignInView(private val activity: Activity, private val browser: BrowserSig
         val or = ui.text(activity.getString(R.string.auth_login_or), Ui.Type.META, R.color.subtle).apply { gravity = Gravity.CENTER }
         val content = ui.column(
             ui.title(activity.getString(R.string.auth_login_welcome_to_intentic)),
-            ui.lead(activity.getString(R.string.auth_login_workspace_coding_agents)),
+            ui.lead(activity.getString(R.string.auth_login_shared_agents)),
             google,
             ui.spaced(or, top = 16, bottom = 16),
             email.view,

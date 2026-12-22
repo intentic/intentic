@@ -12,6 +12,34 @@ GitHub: the trust layer you can read and run yourself.
 > never a synonym for the sandbox. The host machine is a "laptop, desktop or VPS", never a second word
 > for the sandbox. See the glossary below.
 
+## The canonical copy (2026-12-22)
+
+One message in every place a stranger meets intentic. Before this pass the site sold "Shared AI agents" to a
+team while GitHub and the app still sold "a workspace for coding agents, running on your own machine".
+
+| Part | Words |
+| --- | --- |
+| Headline | `Shared AI agents.` |
+| Pitch | `Your team can automate routine work, organize files and build apps with your Claude, Codex, Gemini or Grok plan.` |
+| Category | `An open-source workspace for shared AI agents` |
+| Where it runs | `on your computer or in the cloud`; never "your own machine" alone, since a hosted sandbox is one of ours |
+| Sign-off | `More work. Less AI waste. Same subscriptions.` Under the message (site footer, README, schema `slogan`), never in place of it |
+
+The pitch names three jobs a team would pay for. "Draft replies" was retired from it on 2026-12-22: any chat box
+does that. "Automate routine work" is what the Automations page does.
+
+The words live in `_site/site-content/src/site.ts` (`ORG_HEADLINE`, `PITCH`, `ORG_TAGLINE`), and the hero, the share
+card, the schema and the README's social picture read them from there. These hold a copy, and change in the same commit:
+
+- the opening of `README.md`, and `docs/architecture/repo.html`
+- the app's sign-in line (`auth.login.sharedAgents`, five languages; `_editor/android-app/scripts/strings.mjs` copies it to Android)
+- `_editor/web/public/manifest*.webmanifest` and `_site/site/public/manifest.json`
+- the desktop app's [store listing](../../_editor/desktop-app/STORE-LISTING.md) and the ladder in [directories.md](directories.md)
+- by hand on GitHub: the About box and the social preview (`docs/marketing/readme/social-dark.jpg`)
+
+"Coding agents" stays where the page is about coding: the comparisons, the guides, the parallel-agents docs, the
+developer listings. There it is the phrase people search for. It no longer says what intentic is.
+
 ## Rules of voice
 
 - Engineer-to-engineer. Declarative sentences. Second person for the reader; "intentic" always lowercase.
@@ -121,13 +149,11 @@ already holds.
 line did its job while the category was still missing from the fold; with the subhead now carrying
 `A workspace for coding agents.` the hero could carry the economic promise instead.
 
-The brand tagline is now "More work. Less AI waste. Same subscriptions."
-(org metadata, `_site/site-content/src/site.ts`), rendered as the hero
-`More work. Less AI waste. / Same subscriptions.`: three beats split 2 + 1, so the line that stands
-alone is the one the reader has to believe. It states what the product buys back: throughput from
+The brand tagline is "More work. Less AI waste. Same subscriptions." (`ORG_TAGLINE`). It was the hero from
+2026-09-20 to 2026-11-26 and is the sign-off since. It states what the product buys back: throughput from
 the model subscriptions you already pay for, without a second bill for metered cloud agents.
 
-**The hero subhead carries the category**: `An orchestrator for parallel coding agents, each in a sandbox on
+**The hero subhead before 2026-11-26 carried the category** (history; the canonical copy above replaced it): `An orchestrator for parallel coding agents, each in a sandbox on
 your machine.` One sentence, and the only place above the fold that says what is searched for: "parallel"
 and "sandbox" were added 2026-10-06 after an SEO audit found the home page carried no query word at all.
 "Orchestrator" replaced "workspace" in the subhead and the meta description on 2026-10-19: 26 of the 29
@@ -139,11 +165,10 @@ statement of what the product *is* had been kept out of the first screen along w
 is not a differentiator to be earned later, it is the sentence every other claim hangs on. Same order for
 the page title and the meta description: category first, differentiators after.
 
-**The first screen as it stands (2026-11-26).** Headline `Shared AI agents.`; subhead `Agents that do
-anything you ask, shared with your team, on your Claude, Codex, Gemini or Grok plan.`, each provider drawn
-with its mark (`hero.pitch` in `landing.ts`); over the headline one chip, `Free and open source` and the three
+**The first screen as it stands (2026-11-26, subhead 2026-12-22).** Headline and subhead are the canonical
+headline and pitch, each provider drawn with its mark (`PITCH` in `site.ts`); over the headline one chip, `Free and open source` and the three
 places it runs (`hero.chip`). The subhead answers the headline's "shared" and names the plans as plural
-examples, which is what side-by-side reviews credited openbot.run's subhead for; the owner chose it over
+examples, which is what side-by-side reviews credited openbot.run's subhead for; the owner chose the four names over
 `…powered by your Claude, Codex or other plan.` It runs past fifteen words because the four names are the
 point of it. The chip is one line above the headline, not the row of fact chips under the CTAs retired below.
 
@@ -283,22 +308,17 @@ free column is your machine, the other is ours.
 
 - The landing is a single page: its title/description are **not** per-variant; they live in
   `_site/site-content/src/landing.ts` (`meta`). Title:
-  `intentic · Open-source workspace for parallel coding agents`: the category, not the brand line. The
-  description names Claude Code and Codex as plural examples, then "parallel" and "sandbox", the words
-  people search with. A search result, a
+  `intentic · Open-source workspace for shared AI agents`: the category, not the brand line. The
+  description is the pitch as an instruction, then where the agents run. A search result, a
   browser tab and a pasted link are the three places a stranger meets this product with no page
   around it to explain it, so all three say what it is.
-- Org description (`_site/site-content/src/site.ts`, JSON-LD): the canonical product sentence; keep
-  the site and these docs in sync with it verbatim: `A workspace for coding agents. More work.
-  Less AI waste. Same subscriptions. Each one works in a sandbox, in its own git worktree.
-  It keeps running when you close the browser. Reopen from any device, steer the same fleet, and read
-  every diff before it lands. Free.`
-- GitHub repo description (github.com/intentic/intentic, set by hand in the repo's About box): the
-  README's opening sentence, then the brand line: `An open-source workspace for coding agents, running
-  on your own machine. More work. Less AI waste. Same subscriptions.` The repo page is often the
-  first search result for the name, and a description that opened with the brand line alone told a
-  stranger nothing about what the repo is. On GitHub, "open-source" and "your own machine" answer the
-  question a visitor there is already asking, so they come before the brand line.
+- Org description (`_site/site-content/src/site.ts`, JSON-LD): the canonical headline and pitch, then
+  how it works: a sandbox, a git worktree per agent, runs that outlive the browser, review before merge, free
+  and open source.
+- GitHub repo description (github.com/intentic/intentic, set by hand in the repo's About box): `Shared AI agents.
+  Your team can automate routine work, organize files and build apps with your Claude, Codex, Gemini or Grok plan.
+  Open source, on your computer or in the cloud.` The repo page is often the first search result for the name, so
+  it opens on what intentic is. The organization's description says the same.
 - Keywords to carry naturally: the title and subhead carry the category phrase; the tagline carries
   the economic promise; the rest are earned by body copy, which says "sandbox": persistent coding
   agent, self-hosted AI agent,
