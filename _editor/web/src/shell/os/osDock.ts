@@ -31,7 +31,7 @@ import { openSandboxSpace, opensPages, type SandboxSpot, sandboxSpotQuery } from
    - ON THIS COMPUTER, its apps, each started where the reader is. The app leaves a pinned sandbox's windows on the Space
      on screen rather than moving them to the sandbox's own (its shell/spaces.rs, `osDock`), and the reader is offered
      the two switches that make them feel like this computer's own: may it open windows here, and like their own apps
-     (This computer's Sandbox windows card, which only the owner sets).
+     (System settings, Sandbox windows, which only the owner sets).
    - ANYWHERE ELSE, no apps: they would open on the screen of the computer it runs on.
    - Someone else's sandbox shared with the reader the same: its apps are its owner's to start.
    Wherever it runs, its mark leads (a press goes into it) and its rail's tiles follow it, each its own press into that

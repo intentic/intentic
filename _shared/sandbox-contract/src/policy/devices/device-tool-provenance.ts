@@ -48,8 +48,9 @@ import type { ServerProvenance } from "../reserved-servers.js";
    - installed_apps, app_job, launch_app, install_app, uninstall_app: an app's name is whoever made its desktop entry,
      shortcut or bundle, and a job's log is what a package manager and an installer printed.
    - os_network_status, os_wifi_list: a network's name is whoever runs the access point's. os_sound_status,
-     os_sound_set, os_sound_outputs: a Bluetooth output is named by its own device. os_drives_list, os_drive_import:
-     a drive's label is whoever formatted it's. os_drive_files: every name on a drive is whoever wrote it's. */
+     os_sound_set, os_sound_outputs, os_sound_inputs, os_sound_input_set: a Bluetooth speaker or headset is named by
+     its own device. os_drives_list, os_drive_import: a drive's label is whoever formatted it's. os_drive_files: every
+     name on a drive is whoever wrote it's. */
 
 /** The daemon server every connected computer's tools are mounted behind (hosts/devices/devices-server.ts). */
 export const DEVICES_SERVER = "devices";
@@ -156,11 +157,17 @@ export const DEVICE_TOOL_PROVENANCE: ReadonlyMap<string, ToolProvenance> = new M
     ["os_sound_set", "outside"],
     ["os_sound_outputs", "outside"],
     ["os_sound_output", "control"],
+    ["os_sound_inputs", "outside"],
+    ["os_sound_input_set", "outside"],
     ["os_display_list", "control"],
     ["os_display_set", "control"],
     ["os_keyboard_status", "control"],
     ["os_keyboard_layouts", "control"],
     ["os_keyboard_set", "control"],
+    ["os_pointer_status", "control"],
+    ["os_pointer_set", "control"],
+    ["os_clock_status", "control"],
+    ["os_time_zone_set", "control"],
     ["os_drives_list", "outside"],
     ["os_drive_files", "outside"],
     ["os_drive_import", "outside"],

@@ -34,4 +34,14 @@
     input {
         user-select: text;
     }
+    /* A card whose window is all card, on a desktop that sets no window off from the one under it: a line along its
+       edge, over whatever the card draws there. */
+    html[data-card-edge]::after {
+        content: "";
+        position: fixed;
+        inset: 0;
+        z-index: 9999;
+        border: 1px solid var(--color-line-strong, var(--color-line));
+        pointer-events: none;
+    }
 }

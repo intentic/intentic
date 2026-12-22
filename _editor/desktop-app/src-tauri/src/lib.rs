@@ -239,11 +239,12 @@ pub fn run() {
             // The link card's strip on Intentic OS's screen (windows/link_card.rs): Back and Close.
             windows::link_card::link_card_act,
             // The system bar's panel on Intentic OS's screen (windows/os_panel.rs): its page's handshake, its close, and
-            // its way to This computer's card.
+            // its way to the system settings; and those settings' opening from This device.
             windows::os_panel::os_panel_hello,
             windows::os_panel::os_panel_ready,
             windows::os_panel::os_panel_close,
             windows::os_panel::os_panel_settings,
+            windows::system_settings::system_settings_open,
             // The app's own file picker on Intentic OS (picker.rs): its card's three, and a page's own pick.
             picker::picker_places,
             picker::picker_list,
@@ -309,6 +310,7 @@ pub fn run() {
             os::os_update,
             os::os_rollback,
             os::os_reboot,
+            os::os_shutdown,
             os::os_channel,
             shell::lock::os_lock_status,
             shell::lock::os_lock_set_pin,
@@ -327,11 +329,19 @@ pub fn run() {
             os_settings::os_sound_set,
             os_settings::os_sound_outputs,
             os_settings::os_sound_output,
+            os_settings::os_sound_inputs,
+            os_settings::os_sound_input,
+            os_settings::os_sound_set_input,
             os_settings::os_display_list,
             os_settings::os_display_set,
             os_settings::os_keyboard_status,
             os_settings::os_keyboard_layouts,
             os_settings::os_keyboard_set,
+            os_settings::os_pointer_status,
+            os_settings::os_pointer_set,
+            os_settings::os_clock_status,
+            os_settings::os_time_zones,
+            os_settings::os_time_zone_set,
             os_settings::os_drives_list,
             os_settings::os_drives_seen,
             os_settings::os_drive_words,

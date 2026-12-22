@@ -74,6 +74,7 @@ machine that is not Intentic OS (no `/usr/lib/intentic-os/release.json`).
 | `ic os rollback [--apply]` | Queues the previous deployment for the next boot; `--apply` reboots into it | sudo |
 | `ic os channel <stable\|beta>` | Stages the same edition from another channel (`bootc switch`) | sudo |
 | `ic os reboot` | Reboots, the orderly way (see Reboots) | sudo |
+| `ic os shutdown` | Turns the machine off the same orderly way; only its power button starts it again. Refused from a command an agent started | sudo |
 | `ic os recovery show [--json]` | The disk's recovery key while the machine still keeps it, and the boot menu's password (see Disk encryption and recovery) | root |
 | `ic os recovery acknowledge` | The owner has the key: the machine deletes its copy and stops showing it | root |
 | `ic os nvidia [--json]` | The NVIDIA image's driver: `{"image", "version", "cards": [{"address", "driver"}], "key", "secureBoot", "password"}`, the password only while the machine owner key waits for a person at the next restart | no |
@@ -92,9 +93,12 @@ machine that is not Intentic OS (no `/usr/lib/intentic-os/release.json`).
 | `ic os network wifi forget -- <ssid>`, `wifi on\|off` | Forgets a network's saved profile; turns Wi-Fi on or off | polkit rule |
 | `ic os sound status --json` | `{"volume": 0-100, "muted", "output"}` of what plays now | no |
 | `ic os sound set [--volume N] [--mute\|--unmute] [--json]`, `sound outputs --json`, `sound output <id>` | The volume and mute; every speaker and headphone, and which one plays | no |
+| `ic os sound inputs --json`, `sound input <id>`, `sound set-input [--volume N] [--mute\|--unmute] [--json]` | The microphones, `{"volume", "muted", "inputs": [{"id", "name", "default"}]}`, the level being the one in use's; which one hears, and how loud | no |
 | `ic os power status --json` | The battery, from `/sys/class/power_supply`: `{"battery": bool, "percent": 0-100\|null, "charging": bool\|null}`; no battery reads `{false, null, null}` | no |
 | `ic os display list --json`, `display set <output> [--mode WxH@Hz] [--scale N]` | The screens, their modes and scale; a change kept in `/etc/intentic/sway.d/50-display.conf` and shown at once. Exit 4 on the server edition | no |
 | `ic os keyboard status\|layouts --json`, `keyboard set <layout> [--variant v]` | The keyboard layout, xkb's list of them; a change kept in `/etc/intentic/sway.d/40-keyboard.conf` and applied at once. Exit 4 on the server edition | no |
+| `ic os pointer status --json`, `pointer set touchpad\|mouse [--tap on\|off] [--natural-scroll on\|off] [--speed N] [--json]` | How the touchpad and the mouse move the pointer, each null while none is plugged in: tap to click (a touchpad only), whether the page follows the fingers, speed from -100 to 100 round the device's own; a change kept in `/etc/intentic/sway.d/45-pointer.conf` and applied at once. Exit 4 on the server edition | no |
+| `ic os clock status --json`, `clock zones --json`, `clock set-timezone <zone>` | The time zone and whether the network sets the clock, `{"timezone", "synced"}`; every zone by its tz database name; another zone, which running programs follow at once | no; polkit rule to set it |
 | `ic os drives list --json` | The USB drives and memory cards plugged in, never the machine's own disks | no |
 | `ic os drives files <device> [--path <folder>] [--json]` | One folder of a drive, from its top: `{"device", "mountedAt", "path", "entries": [{"name", "kind", "size", "modified", "hidden"}], "truncated"}`, folders first, at most 5,000 | polkit rule |
 | `ic os drives import <device> --to <slug> [--path <folder>] [--from <path>] [--json]` | Copies a drive into a sandbox's `/work/Imports/<label>-<YYYY-MM-DD>/`, or with `--from` only that folder or file, into that folder. Exit 6, nothing copied, when it would not fit | docker, polkit rule |
@@ -146,9 +150,9 @@ machine that is not Intentic OS (no `/usr/lib/intentic-os/release.json`).
 
 #### Reboots
 
-`ic os update --apply`, `ic os rollback --apply` and `ic os reboot` first leave every running sandbox the daemon's
-resume ask (`/history/restart-resume.json`, as every other restart `ic` makes does), then `ic os record`, then
-`systemctl reboot`. The `intentic-os-record` unit also runs `ic os record` at every orderly shutdown, so a reboot
+`ic os update --apply`, `ic os rollback --apply`, `ic os reboot` and `ic os shutdown` first leave every running sandbox
+the daemon's resume ask (`/history/restart-resume.json`, as every other restart `ic` makes does), then `ic os record`,
+then `systemctl reboot` (or `poweroff`), so what was running runs again whenever the machine next starts. The `intentic-os-record` unit also runs `ic os record` at every orderly shutdown, so a reboot
 from anywhere else is covered too.
 
 #### Health and rollback
@@ -218,17 +222,19 @@ the host's Docker account still gives root-equivalent access.
 
 #### Settings
 
-What a person changes in the desktop app's This computer cards, the agent in the machine's own sandbox changes through
+What a person changes in the desktop app's System settings, the agent in the machine's own sandbox changes through
 the machine agent's tools, and both go through these verbs, as the `intentic` user and without sudo: the network
-(NetworkManager, through `nmcli`), the sound (WirePlumber, through `wpctl`), the screens and the keyboard (the desktop
-edition's sway session, through `swaymsg`), and removable drives (udisks, through `udisksctl`, and `lsblk`). Nothing
+(NetworkManager, through `nmcli`), the sound (WirePlumber, through `wpctl`), the screens, the keyboard, the touchpad and
+mouse (the desktop edition's sway session, through `swaymsg`), the time zone (timedated, through `timedatectl`), and
+removable drives (udisks, through `udisksctl`, and `lsblk`). Nothing
 that calls `ic os` speaks to those tools itself; the shapes are the contract's (`intentic-os.ts`), with an example of
 each in `golden/intentic-os.json`.
 
 - **Who may.** The machine agent starts at boot with no session on a seat, which polkit treats as an inactive caller
   that needs an administrator. `/usr/share/polkit-1/rules.d/50-intentic.rules` lets the `intentic` user turn Wi-Fi on
-  and off, scan, join and leave networks and add or delete the machine's connection profiles, and mount, unmount and
-  power off removable drives (udisks' `drive.removable`), and nothing else. A Wi-Fi profile is the machine's, so it
+  and off, scan, join and leave networks and add or delete the machine's connection profiles, choose the time zone (never
+  set the clock, or stop the network setting it), and mount, unmount and power off removable drives (udisks'
+  `drive.removable`), and nothing else. A Wi-Fi profile is the machine's, so it
   rejoins at boot before anyone signs in, and it is kept in `/var` (2026-12-07): bootc gives each deployment its own
   `/etc`, and a rollback to one from before a network was joined would have left a box with no wire offline. The user is in the `audio` group, so its sound server opens the sound card
   with nobody at the screen.
@@ -236,7 +242,7 @@ each in `golden/intentic-os.json`.
   takes it on stdin and hands it to NetworkManager the same way (a `passwd-file` on nmcli's stdin). A new profile is
   added without it and deleted again when the network refuses it, so a wrong password is not retried at every boot.
 - **The screen's session** is found without help: the machine agent starts before sway and has no `SWAYSOCK`, so ic
-  takes the newest `sway-ipc.<uid>.<pid>.sock` in `/run/user/1990` whose sway still runs. A screen or keyboard setting
+  takes the newest `sway-ipc.<uid>.<pid>.sock` in `/run/user/1990` whose sway still runs. A screen, keyboard or pointer setting
   is written under `/etc/intentic/sway.d` (group-writable by `intentic`), which the session's config includes, so it
   holds at the next start.
 - **A drive's folders** are listed one at a time (`drives files`). The drive is opened read-only when it is not open
@@ -278,7 +284,7 @@ Defaults ship in `/usr/lib/intentic-os/os.json`; the owner's own values in `/etc
 #### Sandbox windows
 
 On the desktop edition, the sway session keeps `ic os screen serve` running. No sandbox may draw until the owner
-allows it, in This computer's Sandbox windows card or with `ic os screen allow <slug>`; the list is
+allows it, in System settings, Sandbox windows, or with `ic os screen allow <slug>`; the list is
 `/var/lib/intentic-os/screen-allowed.json`. Each running runc sandbox the owner allowed gets its own
 security-context-v1 listener at `/run/user/1990/intentic/screen/<slug>/wayland-0`, under directories owned by
 `intentic` with mode 0700. The host policy mounts every sandbox's **directory** read-only at `/run/intentic/screen`
@@ -391,7 +397,7 @@ lists the protocols sway withholds and the remaining limits.
 
 #### Device grants
 
-Two more of the owner's switches per sandbox (2026-12-07), on This computer's Sandbox windows card under each sandbox
+Two more of the owner's switches per sandbox (2026-12-07), in System settings, Sandbox windows, under each sandbox
 or with `ic os devices allow <slug> --controllers|--kvm` at the machine, kept in
 `/var/lib/intentic-os/devices-allowed.json` (`{"controllers": [slug…], "kvm": [slug…]}`) beside `screen-allowed.json`
 rather than in it: neither needs leave to draw (a sandbox on the server edition runs virtual machines with no screen),
@@ -470,7 +476,7 @@ under `ntsync`, whether it has `/dev/ntsync` for the sandboxes granted controlle
 | `/run/intentic/input/<slug>/` | A sandbox's `/dev/input`: the controller device files `ic os devices serve` makes, on the tmpfs `run-intentic-input.mount` mounts |
 | `/usr/lib/modprobe.d/50-intentic-kvm.conf` | `options kvm enable_vmware_backdoor=1`, and what it costs |
 | `/usr/lib/modules-load.d/50-intentic-ntsync.conf` | `ntsync`, loaded at boot so `/dev/ntsync` is there for Wine in a sandbox granted controllers, and why its 0666 is safe |
-| `/etc/sudoers.d/intentic-os` | The `intentic` user may run listed bootc commands, reboot and invoke the tty1 recovery helper without arguments |
+| `/etc/sudoers.d/intentic-os` | The `intentic` user may run listed bootc commands, reboot, shut down and invoke the tty1 recovery helper without arguments |
 | `/usr/share/intentic-os/sway/config.d/60-lock.conf` | Desktop only: the session's lock lines (restart the idle lock, lock at login), which do nothing while no PIN is stored. Until 2026-12-07 ic wrote them to `/etc/intentic/sway.d/60-lock.conf`, which a rollback took back |
 | `/var/lib/intentic-os-recovery/` | Root's alone (0700): `disk-recovery-key.json` (`{ "createdAt", "keys": [{ "volume", "uuid", "key" }] }`, 0600) until acknowledged, then `acknowledged`; `boot-menu.json` (`{ "user", "password", "setAt" }`, 0600) |
 | `/boot/grub2/user.cfg` | TPM unlock only. GRUB reads the boot menu password's PBKDF2 hash here (0600). Updates preserve it. |
@@ -479,5 +485,5 @@ under `ntsync`, whether it has `/dev/ntsync` for the sandboxes granted controlle
 | `/var/lib/intentic-os/screen-lock/` | Desktop only, the `intentic` user's alone (0700): the screen PIN's salted hash (`pin`), its misses (`attempts.json`) and the idle delay (`idle-minutes`). The lock is on exactly while `pin` exists |
 | `/var/lib/NetworkManager/system-connections/` | The machine's network profiles, there rather than in `/etc` (`/usr/lib/NetworkManager/conf.d/50-intentic-keyfile.conf`) so a rollback keeps every network joined since an update |
 | `/etc/pam.d/swaylock` | Desktop only: the lock screen takes the screen PIN through `ic os lock check`, never an account password |
-| `/usr/share/polkit-1/rules.d/50-intentic.rules` | The `intentic` user may change Wi-Fi and open, close and power off removable drives without a password |
-| `/etc/intentic/sway.d/40-keyboard.conf`, `50-display.conf` | The keyboard layout and each screen's mode and scale, written by `ic os keyboard\|display set` |
+| `/usr/share/polkit-1/rules.d/50-intentic.rules` | The `intentic` user may change Wi-Fi and the time zone, and open, close and power off removable drives, without a password |
+| `/etc/intentic/sway.d/40-keyboard.conf`, `45-pointer.conf`, `50-display.conf` | The keyboard layout, how the touchpad and mouse move the pointer, and each screen's mode and scale, written by `ic os keyboard\|pointer\|display set` |

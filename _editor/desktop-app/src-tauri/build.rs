@@ -90,11 +90,13 @@ const COMMANDS: &[&str] = &[
     // (capabilities/link-card.json), never to the page under it.
     "link_card_act",
     // The system bar's panel on Intentic OS's screen (windows/os_panel.rs): its page's handshake, its close, and its way
-    // to This computer's card, granted to the panel alone (capabilities/os-panel.json).
+    // to the system settings, granted to the panel alone (capabilities/os-panel.json).
     "os_panel_hello",
     "os_panel_ready",
     "os_panel_close",
     "os_panel_settings",
+    // The system settings opened from This device (windows/system_settings.rs), for the local windows.
+    "system_settings_open",
     // The app's own file picker on Intentic OS (picker.rs): its card's three, granted to that card alone
     // (capabilities/picker.json), and a local window's own pick (Devices' sync folder).
     "picker_places",
@@ -156,12 +158,13 @@ const COMMANDS: &[&str] = &[
     "engine_mode_set",
     "engine_stop_now",
     "engine_start_now",
-    // Intentic OS: this computer's system, and the changes This device makes to it (os.rs).
+    // Intentic OS: this computer's system, and the changes its settings make to it (os.rs).
     "os_status",
     "os_update_check",
     "os_update",
     "os_rollback",
     "os_reboot",
+    "os_shutdown",
     "os_channel",
     "os_lock_status",
     "os_lock_set_pin",
@@ -170,7 +173,7 @@ const COMMANDS: &[&str] = &[
     "os_screen_status",
     "os_screen_allow",
     "os_screen_device",
-    // Intentic OS: this computer's network, sound, screens, keyboard and drives (os_settings.rs).
+    // Intentic OS: this computer's network, sound, screens, keyboard, pointer, time zone and drives (os_settings.rs).
     "os_network_status",
     "os_wifi_list",
     "os_wifi_connect",
@@ -180,11 +183,19 @@ const COMMANDS: &[&str] = &[
     "os_sound_set",
     "os_sound_outputs",
     "os_sound_output",
+    "os_sound_inputs",
+    "os_sound_input",
+    "os_sound_set_input",
     "os_display_list",
     "os_display_set",
     "os_keyboard_status",
     "os_keyboard_layouts",
     "os_keyboard_set",
+    "os_pointer_status",
+    "os_pointer_set",
+    "os_clock_status",
+    "os_time_zones",
+    "os_time_zone_set",
     "os_drives_list",
     "os_drives_seen",
     "os_drive_words",

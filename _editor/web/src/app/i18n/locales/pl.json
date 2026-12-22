@@ -15065,6 +15065,7 @@
             "volume": "Dźwięk {percent}%",
             "battery": "Bateria {percent}%",
             "charging": "Ładowanie, {percent}%",
+            "systemSettings": "Ustawienia systemu",
             "appDrivable": "jego agent może używać tej przeglądarki",
             "dock": {
                 "label": "Przypięty sandbox",
@@ -15094,7 +15095,7 @@
                 "stepDraw": "Może otwierać okna na tym ekranie",
                 "stepTrust": "Jego okna zachowują się jak twoje własne aplikacje",
                 "stepTrustNote": "Otwierają się gotowe do pisania, mogą wypełnić ekran i nie mają bursztynowej ramki. Ctrl+Alt+Delete zawsze przywraca pasek.",
-                "onlyYou": "Tylko ty możesz to włączyć, w Ten komputer, Okna sandboxów.",
+                "onlyYou": "Tylko ty możesz to włączyć, w Oknach sandboxów.",
                 "later": "Nie teraz",
                 "openSetup": "Otwórz Okna sandboxów",
                 "done": "Gotowe",

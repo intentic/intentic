@@ -1,7 +1,7 @@
 // THE INTENTIC USER'S OWN SETTINGS, WITHOUT AN ADMINISTRATOR'S PASSWORD (Intentic OS, _hosts/README.md "Settings").
 //
-// Every change a person makes in the desktop app's This computer cards, and every change the agent in the machine's own
-// sandbox makes through the device tools, goes through `ic os network|drives` as the `intentic` user. Most of those
+// Every change a person makes in the desktop app's System settings, and every change the agent in the machine's own
+// sandbox makes through the device tools, goes through `ic os network|drives|clock` as the `intentic` user. Most of those
 // calls come from the machine agent, a systemd user service that linger starts at boot: it has no session on a seat,
 // so polkit counts it as an inactive caller, and the stock policies of NetworkManager and udisks then ask for an
 // administrator's password that nobody is there to type. This rule lets that one user do exactly what those verbs do,
@@ -14,6 +14,8 @@
 //     udisks marks `drive.removable`. `-other-seat` is the same action asked by a caller with no seat, which is what the
 //     machine agent is. Never the machine's own disks (filesystem-mount-system), never formatting, partitioning,
 //     unlocking an encrypted drive, or closing what another user opened.
+//   - timedated: choose the time zone the machine shows its time in. Never set the clock itself, or turn off setting it
+//     from the network.
 //
 // Every other action, and every other user, keeps the stock policy.
 
@@ -37,6 +39,9 @@ polkit.addRule(function (action, subject) {
         "org.freedesktop.udisks2.power-off-drive-other-seat"
     ];
     if (drives.indexOf(action.id) >= 0 && action.lookup("drive.removable") === "true") {
+        return polkit.Result.YES;
+    }
+    if (action.id === "org.freedesktop.timedate1.set-timezone") {
         return polkit.Result.YES;
     }
     return polkit.Result.NOT_HANDLED;

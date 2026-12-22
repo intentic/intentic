@@ -231,6 +231,7 @@ describe(`a change, as every window hears it`, () => {
         expect(endSaidOf(undefined)).toBeUndefined();
         expect(endSaidOf(END)).toBeUndefined();
         expect(endSaidOf({ ...END, apply: true })).toBe(`restarting`);
+        expect(endSaidOf({ ...END, verb: `shutdown`, apply: true })).toBe(`shuttingDown`);
         expect(endSaidOf({ ...END, outcome: `failed`, code: 1 })).toBe(`failed`);
         expect(endSaidOf({ ...END, outcome: `failed`, code: null, timedOut: true })).toBe(`timedOut`);
         expect(endSaidOf({ ...END, outcome: `notOs`, code: 3 })).toBe(`notOs`);

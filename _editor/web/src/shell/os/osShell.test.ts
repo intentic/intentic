@@ -9,6 +9,7 @@ import {
     osStatusOf,
     panelShownOf,
     sandboxSpotQuery,
+    systemSettingsLink,
     thisComputerLink,
     whereOf,
 } from "./osShell";
@@ -111,6 +112,11 @@ describe(`a press on a sign`, () => {
         expect(thisComputerLink(OS_SIGN_CARD.power, true)).toBe(`intentic://shell?open=device`);
         expect(thisComputerLink(OS_SIGN_CARD.sound, false)).toBe(`intentic://shell?open=device`);
     });
+});
+
+it(`opens System settings where they are, or at the section asked for`, () => {
+    expect(systemSettingsLink()).toBe(`intentic://shell?open=settings`);
+    expect(systemSettingsLink(`clock`)).toBe(`intentic://shell?open=settings&at=clock`);
 });
 
 describe(`whose window has the keyboard`, () => {

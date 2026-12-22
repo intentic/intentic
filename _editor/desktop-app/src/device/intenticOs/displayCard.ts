@@ -1,9 +1,9 @@
 import type { IntenticOsDisplay, IntenticOsDisplayMode } from "@intentic/sandbox-contract/schemas/intentic-os";
 
-// THE SCREENS, READ (src-tauri/src/os_settings.rs runs `ic os display`, settings.ts holds them, DisplayCard.vue draws
-// them): what a person calls each screen rather than its connector, the sizes it offers with the rates each redraws at,
-// the mode a pick comes to, and how much bigger everything is drawn. Pure, so each case is tested by value
-// (displayCard.test.ts).
+// THE SCREENS, READ (src-tauri/src/os_settings.rs runs `ic os display`, settings.ts holds them, System settings'
+// DisplaysPane.vue draws them): what a person calls each screen rather than its connector, the sizes it offers with the
+// rates each redraws at, the mode a pick comes to, and how much bigger everything is drawn. Pure, so each case is tested by
+// value (displayCard.test.ts).
 
 /** How long a new mode or size waits for "Keep" before going back by itself: a screen that went black cannot be read to
  *  undo it. */
@@ -49,10 +49,11 @@ export interface Resolution {
 
 export const resolutionKeyOf = (mode: { readonly width: number; readonly height: number }): string => `${mode.width}x${mode.height}`;
 
-/** Every size the screen offers, the most pixels first, each rate once. */
+/** Every size the screen offers, the most pixels first, each rate once. What it shows now is always among them: a virtual
+ *  machine's screen, or one set by hand, can show a size it does not list. */
 export const resolutionsOf = (display: IntenticOsDisplay): readonly Resolution[] => {
     const sizes = new Map<string, { width: number; height: number; rates: number[] }>();
-    for (const mode of display.modes) {
+    for (const mode of display.current === null ? display.modes : [display.current, ...display.modes]) {
         const key = resolutionKeyOf(mode);
         const size = sizes.get(key) ?? { width: mode.width, height: mode.height, rates: [] };
         if (!size.rates.some((rate) => sameRate(rate, mode.refresh))) {
@@ -65,8 +66,8 @@ export const resolutionsOf = (display: IntenticOsDisplay): readonly Resolution[]
         .sort((one, other) => other.width * other.height - one.width * one.height);
 };
 
-/** The size a screen shows sharpest: its largest, which is what it is built for. */
-export const recommendedOf = (display: IntenticOsDisplay): string | undefined => resolutionsOf(display)[0]?.key;
+/** The size a screen shows sharpest: the largest it lists, which is what it is built for. */
+export const recommendedOf = (display: IntenticOsDisplay): string | undefined => resolutionsOf({ ...display, current: null })[0]?.key;
 
 /** A rate as a person reads it: two decimals at most, none where it is whole (`60`, `59.94`). */
 export const rateLabelOf = (refresh: number): string => String(Number(refresh.toFixed(2)));

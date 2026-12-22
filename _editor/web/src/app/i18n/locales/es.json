@@ -15792,6 +15792,7 @@
             "volume": "Sonido {percent} %",
             "battery": "Batería {percent} %",
             "charging": "Cargando, {percent} %",
+            "systemSettings": "Ajustes del sistema",
             "appDrivable": "su agente puede usar este navegador",
             "dock": {
                 "label": "Sandbox fijado",
@@ -15821,7 +15822,7 @@
                 "stepDraw": "Puede abrir ventanas en esta pantalla",
                 "stepTrust": "Sus ventanas se comportan como tus propias apps",
                 "stepTrustNote": "Se abren listas para escribir, pueden ocupar toda la pantalla y no llevan el marco ámbar. Ctrl+Alt+Supr siempre trae de vuelta la barra.",
-                "onlyYou": "Solo tú puedes activarlo, en Este ordenador, Ventanas de sandbox.",
+                "onlyYou": "Solo tú puedes activarlo, en Ventanas de sandbox.",
                 "later": "Ahora no",
                 "openSetup": "Abrir Ventanas de sandbox",
                 "done": "Hecho",

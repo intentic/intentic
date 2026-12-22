@@ -10,11 +10,13 @@ import FilePicker from "./picker/FilePicker.vue";
 import { readPick } from "./picker/picker";
 import QuitCard from "./quit/QuitCard.vue";
 import "./styles.css";
+import SystemSettings from "./systemSettings/SystemSettings.vue";
+import { isSystemSettings } from "./systemSettings/systemSettings";
 
-// The app's own bundle (index.html) draws four cards: the quit card, every question a close or a quit asks
-// (windows/quit_card.rs); on Intentic OS the file picker, when the app hands this window a pick (windows/picker_card.rs);
-// and on Intentic OS's screen the link card's strip, over a web page a link opened there (windows/link_card.rs), and the
-// system bar's panel, under the sign that opened it (windows/os_panel.rs).
+// The app's own bundle (index.html) draws five cards: the quit card, every question a close or a quit asks
+// (windows/quit_card.rs); on Intentic OS the file picker, when the app hands this window a pick (windows/picker_card.rs),
+// and System settings (windows/system_settings.rs); and on Intentic OS's screen the link card's strip, over a web page a
+// link opened there (windows/link_card.rs), and the system bar's panel, under the sign that opened it (windows/os_panel.rs).
 // Everything else the app shows is the editor, on this computer's folders (local/main.ts, the local face) or on the
 // hosted workspace; This device, where the launcher's card used to be, is a page of the former.
 
@@ -23,15 +25,21 @@ import "./styles.css";
 await registerDesktopCatalog();
 await startI18n();
 
+// A card its window neither shades nor leaves room round is edged with a line instead (windows/close.rs
+// `card_edge_script`, styles.css).
+document.documentElement.toggleAttribute(`data-card-edge`, window.__INTENTIC_CARD_EDGE__ === true);
+
 const pick = readPick();
 const link = readLink();
 const app = isOsPanel()
     ? createApp(OsPanel)
-    : pick !== undefined
-      ? createApp({ render: () => h(FilePicker, { card: pick, framed: true }) })
-      : link !== undefined
-        ? createApp({ render: () => h(LinkCard, { initial: link }) })
-        : createApp(QuitCard);
+    : isSystemSettings()
+      ? createApp(SystemSettings)
+      : pick !== undefined
+        ? createApp({ render: () => h(FilePicker, { card: pick, framed: true }) })
+        : link !== undefined
+          ? createApp({ render: () => h(LinkCard, { initial: link }) })
+          : createApp(QuitCard);
 app.config.errorHandler = (error, _instance, info) => {
     console.error(`[vue] ${info}:`, error);
 };

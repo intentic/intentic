@@ -776,7 +776,7 @@ flowchart LR
 - The image owns its `docker run` flags. `ic` asks the image for its run command (`contract.rs`) instead of
   writing one, so a flag change ships with the image.
 - **Sandbox windows on Intentic OS desktop.** No sandbox may draw until the owner allows it (`ic os screen allow|deny
-  <slug>`, or This computer's card; `/var/lib/intentic-os/screen-allowed.json`). `ic os screen serve` runs inside
+  <slug>`, or System settings; `/var/lib/intentic-os/screen-allowed.json`). `ic os screen serve` runs inside
   sway's session and registers one security-context-v1 listener per running runc sandbox the owner allowed
   (`os/screen.rs`). It looks again when Docker reports a container made, started, stopped, removed or renamed (one
   `docker events` child), when the grants file or a served socket's folder changes (inotify), or when its watch on sway
@@ -812,7 +812,7 @@ flowchart LR
 - **Device grants on Intentic OS (2026-12-07).** `ic os devices allow|deny <slug> [--controllers] [--kvm]` keeps the
   owner's word in `/var/lib/intentic-os/devices-allowed.json` (`os/devices.rs`, `Grants`), refused from a command marked
   `INTENTIC_AGENT_COMMAND=1` like `--trusted`; `ic os devices status --json` is the contract's
-  `IntenticOsDevicesStatusSchema`, and `ic os screen status --json` rows carry both grants for the Sandbox windows card.
+  `IntenticOsDevicesStatusSchema`, and `ic os screen status --json` rows carry both grants for System settings.
   `os/policy.rs` `device_line` puts them on connect, recreate and runner run lines on either edition: game controllers
   as `--device-cgroup-rule=c 13:* rw`, `--cap-drop=MKNOD` and `/run/intentic/input/<slug>` read-only at `/dev/input`,
   only while SELinux enforces, Docker labels its containers, `container_use_devices` is off and that folder is the

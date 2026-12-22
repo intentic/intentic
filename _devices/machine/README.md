@@ -354,25 +354,27 @@ flowchart LR
   they are not registered, since `ic os` refuses there. The same switch covers `ic os …` and `bootc
   upgrade|switch|rollback` sent through `run_command` or another program door, and the facts carry `intenticOs`
   (edition, version, channel) read off the same file. No tool reaches the screen's sandbox windows (`ic os screen`),
-  and one grant has no switch at all (2026-12-07): letting a sandbox's windows act as the owner's own apps (`ic os
+  no tool turns the machine off, since nothing on this side could turn it on again (`os_reboot` is there), and ic refuses
+  `ic os shutdown` from a command carrying the agent's mark. One grant has no switch at all (2026-12-07): letting a sandbox's windows act as the owner's own apps (`ic os
   screen allow <slug> --trusted`, or a program naming `screen-allowed.json`) is refused at every program door with
   every switch on (`assertNoScreenTrust` in [`tools/shell.ts`](src/device/tools/shell.ts), recognised by the contract's
-  `screenTrustCommands`), pointing the agent at the owner's Sandbox windows card; ic refuses the same verb from a
+  `screenTrustCommands`), pointing the agent at the owner's System settings, Sandbox windows; ic refuses the same verb from a
   command carrying the `INTENTIC_AGENT_COMMAND` mark. So is handing a sandbox this computer's game controllers or
   /dev/kvm to run virtual machines on (any `ic os devices allow`, whatever its flags, or a program naming
   `devices-allowed.json`; `assertNoDeviceGrant` beside it, read by `deviceGrantCommands`): the owner switches those on
-  the same card, and `ic os devices deny` and `status` stay the agent's. A hint for an agent that means well, not a
+  in the same place, and `ic os devices deny` and `status` stay the agent's. A hint for an agent that means well, not a
   boundary: "Run commands" already reaches what the machine's user can. The input tools already refuse
   Ctrl+Alt+Delete, the screen's attention key.
 - (2026-10-16) **Its settings**, on the same machines ([`tools/os/settings.ts`](src/device/tools/os/settings.ts), the
-  drives in [`tools/os/drives.ts`](src/device/tools/os/drives.ts), both calling ic through
+  pointer, clock and drives in files beside it, each calling ic through
   [`tools/os/verb.ts`](src/device/tools/os/verb.ts)):
-  every setting a person can change from This computer on the machine's own screen is a tool too, so the agent in the
+  every setting a person can change in System settings on the machine's own screen is a tool too, so the agent in the
   machine's own sandbox can join the guest Wi-Fi or copy a USB stick in. Each is one `ic os` verb, argv and JSON as
   the contract's (`icOsWifiConnectArgs`, `IntenticOsDrivesSchema`): `os_network_status`, `os_wifi_list`,
   `os_wifi_connect`, `os_wifi_forget`, `os_wifi_radio`; `os_sound_status`, `os_sound_set`, `os_sound_outputs`,
-  `os_sound_output`; `os_display_list`, `os_display_set`; `os_keyboard_status`, `os_keyboard_layouts` (with a `search`
-  applied here, since ic lists every layout xkb knows), `os_keyboard_set`; `os_drives_list`, `os_drive_files` (one
+  `os_sound_output`, `os_sound_inputs`, `os_sound_input_set`; `os_display_list`, `os_display_set`; `os_keyboard_status`,
+  `os_keyboard_layouts` (with a `search` applied here, since ic lists every layout xkb knows), `os_keyboard_set`;
+  `os_pointer_status`, `os_pointer_set`; `os_clock_status`, `os_time_zone_set`; `os_drives_list`, `os_drive_files` (one
   folder of a drive, which ic opens read-only the first time), `os_drive_import` (everything on a drive, or with
   `from` one folder or file on it) and `os_drive_eject`. Reads are gated like the listing, every change behind `sandboxes`; reads and short changes have a
   deadline, and an import, which takes minutes for a big drive, has none and holds the sandbox it copies into in

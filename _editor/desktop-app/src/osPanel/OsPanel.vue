@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { IntenticOsBarStatus } from "@intentic/sandbox-contract/schemas/intentic-os";
 import type { UnlistenFn } from "@tauri-apps/api/event";
+import { ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef } from "vue";
 import NetworkCard from "../device/intenticOs/NetworkCard.vue";
@@ -8,14 +9,14 @@ import { loadNetwork, loadSound, takeBarReading } from "../device/intenticOs/set
 import SoundCard from "../device/intenticOs/SoundCard.vue";
 import { fitToContent } from "../desktop";
 import { useFitToContent } from "../fitWindow";
-import { OS_STATUS_EVENT, onOsPanel, osPanelClose, osPanelHello, osPanelReady, osStatusOf, type OsPanelName } from "./osPanel";
+import { OS_STATUS_EVENT, onOsPanel, osPanelClose, osPanelHello, osPanelReady, osPanelSettings, osStatusOf, type OsPanelName } from "./osPanel";
 import PowerPanel from "./PowerPanel.vue";
 import UpdatePanel from "./UpdatePanel.vue";
 
 // THE SYSTEM BAR'S PANEL (osPanel.ts says why it is a window of its own): the one the app asks for, drawn on the kit's
 // floating surface as any anchored overlay of the editor is, sized to what it holds, and put away by Escape or a press
-// outside it. The network and the sound are This computer's own cards, bare (the panel is their frame), so a setting
-// reads and changes the same in both places; the battery and the update have no card and are drawn here.
+// outside it. The network and the sound are drawn with the parts System settings draws them with, so a setting reads and
+// changes the same in both places; at the foot, the way there for everything the panel leaves out.
 
 const t = useT();
 
@@ -35,10 +36,22 @@ const label = computed(() => {
             return undefined;
     }
 });
+/** The section of System settings that holds the rest of what the panel is about. */
+const more = computed(() => {
+    switch (panel.value) {
+        case `network`:
+        case `sound`:
+            return panel.value;
+        case `update`:
+            return `system` as const;
+        default:
+            return undefined;
+    }
+});
 /** The system as the bar reads it: as the app handed it with the ask, then as it pushes it while the panel is up. */
 const status = shallowRef<IntenticOsBarStatus | undefined>(undefined);
 
-// On Linux the window is transparent with room around the card for its shadow (close.rs `CARD_GUTTER`): at its sides and
+// On Linux the window is transparent with room around the card for its shadow (close.rs `card_gutter`): at its sides and
 // foot, never over the bar above it.
 const ownShadow = window.__INTENTIC_CARD_SHADOW__ === true;
 if (ownShadow) {
@@ -132,10 +145,17 @@ onUnmounted(() => {
                 :aria-label="label"
                 tabindex="-1"
             >
-                <NetworkCard v-if="panel === `network`" bare />
-                <SoundCard v-else-if="panel === `sound`" bare />
+                <NetworkCard v-if="panel === `network`" />
+                <SoundCard v-else-if="panel === `sound`" />
                 <PowerPanel v-else-if="panel === `power`" :status="status" />
                 <UpdatePanel v-else :status="status" />
+                <!-- The rest of what this panel's section holds is one press away, not repeated here. The battery has none. -->
+                <div v-if="more" class="mt-3 border-t border-line pt-1">
+                    <button type="button" :class="ui.textButton({ tone: `quiet`, size: `xs` }, `-mb-1.5`)" @click="osPanelSettings(more)">
+                        <span>{{ t(`desktop.os.settings.title`) }}</span>
+                        <Icon name="chevron-right" class="shrink-0" />
+                    </button>
+                </div>
             </div>
         </div>
     </div>

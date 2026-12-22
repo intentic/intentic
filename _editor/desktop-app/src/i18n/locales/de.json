@@ -427,8 +427,31 @@
         }
     },
     "os": {
-        "title": "Dieses System",
         "version": "Intentic OS {version}",
+        "settings": {
+            "title": "Systemeinstellungen",
+            "shutDown": "Herunterfahren",
+            "section": {
+                "network": "Netzwerk",
+                "sound": "Ton",
+                "displays": "Bildschirme",
+                "input": "Tastatur und Zeiger",
+                "clock": "Datum und Uhrzeit",
+                "lock": "Bildschirmsperre",
+                "windows": "Sandbox-Fenster",
+                "system": "System"
+            },
+            "now": {
+                "cable": "Kabel",
+                "offline": "Offline",
+                "screens": "{count} Bildschirm | {count} Bildschirme",
+                "locksAfter": "Nach {count} Minute | Nach {count} Minuten",
+                "noLock": "Aus",
+                "sandboxes": "{count} Sandbox | {count} Sandboxes",
+                "restart": "Wartet auf einen Neustart",
+                "failing": "Problem gefunden"
+            }
+        },
         "edition": {
             "desktop": "Desktop-Edition",
             "server": "Server-Edition"
@@ -439,18 +462,24 @@
         },
         "channelLabel": "Kanal",
         "channelNext": "{channel} ab dem nächsten Neustart. Bis dahin bleibt dieser Computer bei {current}.",
+        "channelHint": {
+            "stable": "Jede Version, sobald sie im Beta-Kanal gelaufen ist",
+            "beta": "Neue Versionen zuerst, vor dem stabilen Kanal"
+        },
         "health": {
             "healthy": "in Ordnung",
             "failing": "fehlerhaft",
             "unknown": "noch nicht geprüft"
         },
         "failedChecks": "Diese Prüfungen sind beim Start dieses Computers fehlgeschlagen:",
+        "previous": "Vorherige Version",
         "updateFailed": "Ein Update ist auf diesem Computer nicht richtig gestartet, deshalb ist er zur vorherigen Version zurückgekehrt. Es wird nicht noch einmal installiert, die nächste Version schon.",
         "updateFailedVersion": "Version {version} ist auf diesem Computer nicht richtig gestartet, deshalb ist er zur vorherigen Version zurückgekehrt. Sie wird nicht noch einmal installiert, die nächste Version schon.",
         "kernelCrash": "Das System dieses Computers ist am {when} abgestürzt.",
         "kernelCrashVersion": "Das System dieses Computers ist am {when} mit Version {version} abgestürzt.",
+        "isolationTitle": "Trennung der Sandboxes",
         "isolation": {
-            "auto": "Sandboxes, die Docker nutzen können, laufen jeweils in einer eigenen MicroVM, die übrigen in einem Container.",
+            "auto": "MicroVMs für Sandboxes, die Docker nutzen können, sonst Container.",
             "vm": "Jede Sandbox läuft in einer eigenen MicroVM.",
             "container": "Jede Sandbox läuft in einem Container."
         },
@@ -459,10 +488,10 @@
             "vm": "MicroVMs sind auf diesem Computer nicht verfügbar, daher läuft jede Sandbox in einem Container."
         },
         "waiting": {
-            "update": "Ein Update ist bereit. Es gilt ab dem nächsten Neustart.",
-            "updateTo": "Version {version} ist bereit. Sie gilt ab dem nächsten Neustart.",
-            "rollback": "Dieser Computer kehrt beim nächsten Neustart zur vorherigen Version zurück.",
-            "rollbackTo": "Dieser Computer kehrt beim nächsten Neustart zu Version {version} zurück."
+            "update": "Neu starten, um das Update zu verwenden.",
+            "updateTo": "Neu starten, um Version {version} zu verwenden.",
+            "rollback": "Neu starten, um zur vorherigen Version zurückzukehren.",
+            "rollbackTo": "Neu starten, um zu Version {version} zurückzukehren."
         },
         "restartToUpdate": "Neu starten und aktualisieren",
         "restartIntoPrevious": "In der vorherigen Version neu starten",
@@ -474,7 +503,8 @@
             "rollbackApply": "Neustart in der vorherigen Version",
             "channel": "Kanal wird gewechselt",
             "channelTo": "Wechsel zu {channel}",
-            "reboot": "Dieser Computer wird neu gestartet"
+            "reboot": "Dieser Computer wird neu gestartet",
+            "shutdown": "Dieser Computer wird heruntergefahren"
         },
         "keepsGoing": "Das Schließen dieses Fensters hält den Vorgang nicht an.",
         "restarting": "Dieser Computer startet neu. Ihre Sandboxes kommen mit ihm zurück und setzen ihre Durchgänge fort.",
@@ -484,7 +514,8 @@
             "update": "Das Update wurde nicht abgeschlossen",
             "rollback": "Die Rückkehr wurde nicht abgeschlossen",
             "channel": "Der Wechsel wurde nicht abgeschlossen",
-            "reboot": "Der Neustart hat nicht stattgefunden"
+            "reboot": "Der Neustart hat nicht stattgefunden",
+            "shutdown": "Dieser Computer wurde nicht heruntergefahren"
         },
         "timedOut": "Der Vorgang wurde nach einer Stunde angehalten.",
         "showLog": "Protokoll anzeigen",
@@ -515,47 +546,42 @@
                 "stable": "Der stabile Kanal erhält jede Version von Intentic OS, nachdem sie im Beta-Kanal gelaufen ist. Seine Version wird jetzt heruntergeladen und gilt ab dem nächsten Neustart.",
                 "beta": "Der Beta-Kanal erhält neue Versionen von Intentic OS zuerst, vor dem stabilen Kanal. Seine Version wird jetzt heruntergeladen und gilt ab dem nächsten Neustart."
             },
-            "switch": "Wechseln"
+            "switch": "Wechseln",
+            "shutDownTitle": "Diesen Computer herunterfahren?",
+            "shutDown": "Jede Sandbox auf diesem Computer wird mit ihm beendet und startet wieder, wenn du ihn einschaltest."
         },
         "security": {
-            "title": "Sicherheit",
-            "lead": "Eine PIN schützt deinen Bildschirm, wenn du weggehst.",
-            "loading": "Bildschirmsperre wird geprüft…",
-            "on": "Sperrt nach {minutes} Minuten ohne Aktivität.",
-            "off": "Die Bildschirmsperre ist aus.",
+            "on": "Wird abgefragt, wenn der Bildschirm gesperrt ist",
+            "off": "Der Bildschirm wird nie gesperrt",
             "set": "PIN festlegen",
-            "change": "PIN ändern",
-            "turnOff": "Bildschirmsperre ausschalten",
-            "pin": "Neue PIN",
-            "repeat": "PIN wiederholen",
-            "pinHint": "Verwende 4 bis 12 Ziffern.",
-            "mismatch": "Die PINs stimmen nicht überein.",
-            "savePin": "PIN speichern",
-            "idle": "Sperren nach (Minuten)",
-            "saveIdle": "Speichern",
-            "readFailure": "Die Bildschirmsperre konnte nicht gelesen werden. Öffne diese Seite erneut.",
-            "changeFailure": "Die Bildschirmsperre konnte nicht geändert werden. Versuche es erneut."
+            "change": "Ändern",
+            "turnOff": "Ausschalten",
+            "pin": "PIN",
+            "new": "Neue PIN",
+            "repeat": "Wiederholen",
+            "pinHint": "4 bis 12 Ziffern",
+            "mismatch": "Die PINs stimmen nicht überein",
+            "savePin": "Speichern",
+            "idle": "Sperren nach",
+            "minutes": "{count} Minute | {count} Minuten",
+            "didntChange": "Die Bildschirmsperre wurde nicht geändert"
         },
         "windows": {
-            "title": "Sandbox-Fenster",
-            "lead": "Erlaube einer Sandbox, eigene Fenster auf diesem Bildschirm zu öffnen, jedes in einem bernsteinfarbenen Rahmen mit dem Namen der Sandbox, der nie den ganzen Bildschirm bedeckt. Eine, die du selbst nutzt, etwa deinen Alltagsbrowser, kann stattdessen wie deine eigenen Apps funktionieren: sofort bereit zum Tippen, im Vollbild, ohne Rahmen. Strg+Alt+Entf holt die Leiste immer zurück. Jede Sandbox ist aus, bis du sie einschaltest.",
+            "allow": "Dürfen Fenster auf diesem Bildschirm öffnen",
             "paused": "Sandbox-Fenster sind kurz pausiert und kommen von selbst wieder.",
             "none": "Auf diesem Computer gibt es noch keine Sandboxen.",
             "switch": "{name} Fenster auf diesem Bildschirm zeigen lassen",
+            "docked": "In deiner Leiste",
+            "framed": "In einem bernsteinfarbenen Rahmen",
             "ownApps": "Funktioniert wie meine eigenen Apps",
-            "ownAppsSwitch": "{name} wie deine eigenen Apps funktionieren lassen",
-            "docked": "An deine Leiste angeheftet – ihre Apps öffnen sich dort, wo du gerade bist",
+            "ownAppsHint": "Ohne Rahmen, im Vollbild, sofort bereit zum Tippen. Strg+Alt+Entf holt die Leiste immer zurück.",
             "makeNative": "Wie meine eigenen Apps funktionieren lassen",
             "controllers": "Gamecontroller",
-            "controllersSwitch": "{name} die Gamecontroller dieses Computers nutzen lassen",
-            "machines": "Virtuelle Maschinen ausführen",
-            "machinesSwitch": "{name} virtuelle Maschinen ausführen lassen",
-            "devicesNote": "„Gamecontroller“ gibt einer Sandbox die Gamepads und Joysticks, die an diesen Computer angeschlossen sind, nie Tastatur oder Maus, und /dev/ntsync, mit dem Windows-Programme in Wine schneller laufen. „Virtuelle Maschinen ausführen“ lässt sie ein anderes Betriebssystem mit voller Geschwindigkeit ausführen. Beides erreicht eine laufende Sandbox, wenn sie das nächste Mal aktualisiert wird. Eine Sandbox mit eigenem Docker erreicht schon jedes Gerät dieses Computers, für sie ändern beide Schalter nichts.",
-            "drawing": "Kann jetzt Fenster zeigen",
-            "allowed": "Erlaubt, zeigt Fenster, solange sie läuft",
+            "controllersHint": "Hier angeschlossene Gamepads und Joysticks, ab dem nächsten Update der Sandbox",
+            "machines": "Virtuelle Maschinen",
+            "machinesHint": "Mit voller Geschwindigkeit, ab dem nächsten Update der Sandbox",
             "off": "Aus",
-            "readFailure": "Es konnte nicht gelesen werden, welche Sandboxen Fenster zeigen dürfen. Öffne diese Seite noch einmal.",
-            "changeFailure": "Das konnte nicht geändert werden. Versuch es noch einmal."
+            "didntChange": "Das wurde nicht geändert"
         },
         "thisComputer": "Dieser Computer",
         "network": {
@@ -599,7 +625,15 @@
             "muted": "Aus",
             "playsOn": "Wiedergabe über",
             "noOutput": "Keine Lautsprecher oder Kopfhörer gefunden",
-            "didntChange": "Der Ton wurde nicht geändert"
+            "didntChange": "Der Ton wurde nicht geändert",
+            "speakers": "Lautsprecher",
+            "microphone": "Mikrofon",
+            "microphoneLevel": "Mikrofonpegel",
+            "muteMicrophone": "Mikrofon ausschalten",
+            "unmuteMicrophone": "Mikrofon wieder einschalten",
+            "hearsThrough": "Aufnahme über",
+            "noMicrophone": "Kein Mikrofon gefunden",
+            "microphoneDidntChange": "Das Mikrofon wurde nicht geändert"
         },
         "power": {
             "title": "Akku",
@@ -613,11 +647,9 @@
         },
         "panel": {
             "updateTitle": "Update bereit",
-            "later": "Später",
-            "systemSettings": "Mehr unter Dieses System"
+            "later": "Später"
         },
         "display": {
-            "title": "Bildschirm | Bildschirme",
             "builtIn": "Eingebauter Bildschirm",
             "numbered": "Bildschirm {number}",
             "off": "Nicht in Gebrauch",
@@ -638,8 +670,25 @@
             "layout": "Tastaturbelegung",
             "variant": "Variante",
             "standard": "Standard",
-            "tryIt": "Hier tippen, um es auszuprobieren",
+            "tryIt": "Ausprobieren",
+            "typeHere": "Hier tippen",
             "didntChange": "Die Tastaturbelegung wurde nicht geändert"
+        },
+        "pointer": {
+            "touchpad": "Touchpad",
+            "mouse": "Maus",
+            "tap": "Zum Klicken tippen",
+            "naturalScroll": "Natürliches Scrollen",
+            "naturalScrollHint": "Die Seite folgt deinen Fingern",
+            "speed": "Geschwindigkeit",
+            "slow": "Langsam",
+            "fast": "Schnell",
+            "didntChange": "Der Zeiger wurde nicht geändert"
+        },
+        "clock": {
+            "zone": "Zeitzone",
+            "notSynced": "Das Netzwerk stellt diese Uhr gerade nicht, sie kann also abweichen.",
+            "didntChange": "Die Zeitzone wurde nicht geändert"
         },
         "drives": {
             "title": "USB-Laufwerke und Speicherkarten",

@@ -48,6 +48,14 @@ describe(`the sizes a screen offers`, () => {
         expect(recommendedOf({ ...off, modes: [] })).toBeUndefined();
     });
 
+    it(`hold what the screen shows now though it lists it nowhere, never as the one recommended`, () => {
+        const custom = { ...monitor, current: { width: 5000, height: 2000, refresh: 50 } };
+        expect(resolutionsOf(custom)[0]).toEqual({ key: `5000x2000`, width: 5000, height: 2000, rates: [50] });
+        expect(recommendedOf(custom)).toBe(`3840x2160`);
+        expect(resolutionsOf({ ...custom, modes: [] }).map((size) => size.key)).toEqual([`5000x2000`]);
+        expect(recommendedOf({ ...custom, modes: [] })).toBeUndefined();
+    });
+
     it(`are said the way a person reads a rate, and keyed the way ic writes it`, () => {
         expect([60, 59.94, 59.999, 29.981].map(rateLabelOf)).toEqual([`60`, `59.94`, `60`, `29.98`]);
         expect([60, 59.94, 59.999, 29.981].map(rateKeyOf)).toEqual([`60`, `59.94`, `59.999`, `29.981`]);

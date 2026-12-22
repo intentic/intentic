@@ -197,6 +197,9 @@ fn watch(app: &AppHandle, frame: &Window) {
             for face in faces(&handle) {
                 crate::windows::chrome::announce_frame(&face, false);
             }
+            if let Some(frame) = handle.get_window(FRAME) {
+                crate::windows::system_settings::refit(&handle, &frame);
+            }
         }
         _ => {}
     });

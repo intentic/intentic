@@ -1,5 +1,6 @@
-//! THIS COMPUTER'S OWN SETTINGS, ON INTENTIC OS (2026-10-16): the network, the sound, the screens, the keyboard and the
-//! drives a person plugs in, as This device's This computer cards show and change them (src/device/intenticOs/). Each is
+//! THIS COMPUTER'S OWN SETTINGS, ON INTENTIC OS (2026-10-16): the network, the sound, the screens, the keyboard, the
+//! pointer and the time zone, as the system settings show and change them (src/systemSettings/), and the drives a person
+//! plugs in, on This device (src/device/intenticOs/drives/). Each is
 //! a verb of the OS's own `ic os` (_hosts/README.md, "Settings"), read as the JSON the contract pins
 //! (_shared/sandbox-contract/src/schemas/intentic-os.ts, "THE MACHINE'S OWN SETTINGS"). This app never speaks to
 //! NetworkManager, WirePlumber, sway or udisks itself, so a person here and the agent in the machine's own sandbox change
@@ -70,6 +71,10 @@ const SOUND_OUTPUTS_ARGS: [&str; 4] = ["os", "sound", "outputs", "--json"];
 const DISPLAY_LIST_ARGS: [&str; 4] = ["os", "display", "list", "--json"];
 const KEYBOARD_STATUS_ARGS: [&str; 4] = ["os", "keyboard", "status", "--json"];
 const KEYBOARD_LAYOUTS_ARGS: [&str; 4] = ["os", "keyboard", "layouts", "--json"];
+const SOUND_INPUTS_ARGS: [&str; 4] = ["os", "sound", "inputs", "--json"];
+const POINTER_STATUS_ARGS: [&str; 4] = ["os", "pointer", "status", "--json"];
+const CLOCK_STATUS_ARGS: [&str; 4] = ["os", "clock", "status", "--json"];
+const TIME_ZONES_ARGS: [&str; 4] = ["os", "clock", "zones", "--json"];
 const DRIVES_LIST_ARGS: [&str; 4] = ["os", "drives", "list", "--json"];
 
 fn owned(parts: &[&str]) -> Vec<String> {
@@ -94,6 +99,15 @@ pub fn is_output_name(text: &str) -> bool {
 /// An xkb layout or variant (`de`, `nodeadkeys`).
 pub fn is_xkb_name(text: &str) -> bool {
     is_name(text, "_+-", 63)
+}
+
+/// A tz database name (`Europe/Warsaw`, `America/Argentina/Buenos_Aires`, `UTC`): up to three names, the first beginning
+/// with a letter.
+pub fn is_time_zone(text: &str) -> bool {
+    let parts: Vec<&str> = text.split('/').collect();
+    parts.len() <= 3
+        && text.starts_with(|first: char| first.is_ascii_alphabetic())
+        && parts.iter().all(|part| is_name(part, "_+-", 31))
 }
 
 /// A drive's device (`/dev/sdb1`).
@@ -170,7 +184,19 @@ pub fn wifi_radio_args(on: bool) -> Vec<String> {
 
 /// At least one of the two: a volume 0-100 (rounded, as the contract rounds it), and muted or not.
 pub fn sound_set_args(volume: Option<f64>, muted: Option<bool>) -> Result<Vec<String>, String> {
-    let mut args = owned(&["os", "sound", "set"]);
+    level_args("set", volume, muted)
+}
+
+/// The same for the microphone in use.
+pub fn sound_set_input_args(
+    volume: Option<f64>,
+    muted: Option<bool>,
+) -> Result<Vec<String>, String> {
+    level_args("set-input", volume, muted)
+}
+
+fn level_args(verb: &str, volume: Option<f64>, muted: Option<bool>) -> Result<Vec<String>, String> {
+    let mut args = owned(&["os", "sound", verb]);
     if let Some(volume) = volume {
         let rounded = volume.round();
         if !(0.0..=100.0).contains(&rounded) {
@@ -191,6 +217,10 @@ pub fn sound_set_args(volume: Option<f64>, muted: Option<bool>) -> Result<Vec<St
 
 pub fn sound_output_args(id: u32) -> Vec<String> {
     owned(&["os", "sound", "output", &id.to_string()])
+}
+
+pub fn sound_input_args(id: u32) -> Vec<String> {
+    owned(&["os", "sound", "input", &id.to_string()])
 }
 
 /// At least one of the two: a mode the screen offers, and how much bigger everything is drawn.
@@ -233,6 +263,62 @@ pub fn keyboard_set_args(layout: &str, variant: Option<&str>) -> Result<Vec<Stri
         args.extend(["--variant".into(), variant.to_string()]);
     }
     Ok(args)
+}
+
+/// The two pointing devices `ic os pointer set` names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PointerDevice {
+    Touchpad,
+    Mouse,
+}
+
+/// At least one of the three: a tap that clicks (a touchpad's alone), the page following the fingers, and the speed, -100
+/// to 100, as one word so a slower one is no flag.
+pub fn pointer_set_args(
+    device: PointerDevice,
+    tap: Option<bool>,
+    natural_scroll: Option<bool>,
+    speed: Option<f64>,
+) -> Result<Vec<String>, String> {
+    let on_off = |on: bool| if on { "on" } else { "off" }.to_string();
+    let mut args = owned(&[
+        "os",
+        "pointer",
+        "set",
+        match device {
+            PointerDevice::Touchpad => "touchpad",
+            PointerDevice::Mouse => "mouse",
+        },
+    ]);
+    if let Some(tap) = tap {
+        if device == PointerDevice::Mouse {
+            return Err("only a touchpad takes a tap for a click".into());
+        }
+        args.extend(["--tap".into(), on_off(tap)]);
+    }
+    if let Some(natural) = natural_scroll {
+        args.extend(["--natural-scroll".into(), on_off(natural)]);
+    }
+    if let Some(speed) = speed {
+        let rounded = speed.round();
+        if !(-100.0..=100.0).contains(&rounded) {
+            return Err(format!("{speed} is not a speed from -100 to 100"));
+        }
+        args.push(format!("--speed={}", rounded as i8));
+    }
+    if args.len() == 4 {
+        return Err("a pointer change names a tap, a scroll direction, a speed, or several".into());
+    }
+    args.push("--json".into());
+    Ok(args)
+}
+
+pub fn time_zone_set_args(zone: &str) -> Result<Vec<String>, String> {
+    if !is_time_zone(zone) {
+        return Err(format!("{zone:?} is not a time zone"));
+    }
+    Ok(owned(&["os", "clock", "set-timezone", zone]))
 }
 
 pub fn drive_import_args(
@@ -405,6 +491,22 @@ pub struct SoundOutputs {
 
 impl Answer for SoundOutputs {}
 
+/// `ic os sound inputs --json`, and what `ic os sound set-input --json` says after a change: every microphone, and how loud
+/// the one in use is taken.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SoundInputs {
+    pub volume: u8,
+    pub muted: bool,
+    pub inputs: Vec<SoundOutput>,
+}
+
+impl Answer for SoundInputs {
+    fn valid(&self) -> bool {
+        percent(self.volume)
+    }
+}
+
 /// `ic os power status --json`: whether this machine has a battery, how full it is and whether it charges.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -497,6 +599,65 @@ pub struct KeyboardLayouts {
 }
 
 impl Answer for KeyboardLayouts {}
+
+/// How the touchpad moves the pointer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Touchpad {
+    pub tap: bool,
+    pub natural_scroll: bool,
+    pub speed: i8,
+}
+
+/// How the mouse does.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Mouse {
+    pub natural_scroll: bool,
+    pub speed: i8,
+}
+
+/// `ic os pointer status --json`, and what `ic os pointer set --json` says after a change: each null while none is plugged
+/// in.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PointerStatus {
+    pub touchpad: Option<Touchpad>,
+    pub mouse: Option<Mouse>,
+}
+
+impl Answer for PointerStatus {
+    fn valid(&self) -> bool {
+        let speeds = [
+            self.touchpad.as_ref().map(|touchpad| touchpad.speed),
+            self.mouse.as_ref().map(|mouse| mouse.speed),
+        ];
+        speeds
+            .into_iter()
+            .flatten()
+            .all(|speed| (-100..=100).contains(&speed))
+    }
+}
+
+/// `ic os clock status --json`: the time zone this machine shows its time in, and whether its clock is set from the
+/// network now.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClockStatus {
+    pub timezone: String,
+    pub synced: bool,
+}
+
+impl Answer for ClockStatus {}
+
+/// `ic os clock zones --json`: every time zone it knows.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TimeZones {
+    pub zones: Vec<String>,
+}
+
+impl Answer for TimeZones {}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -818,7 +979,36 @@ pub async fn os_sound_output(id: u32) -> Result<(), String> {
     off_thread(move |image| change(image, &sound_output_args(id), CHANGE_LIMIT).map(drop)).await
 }
 
-/* THE SCREENS AND THE KEYBOARD: none on the server edition, where ic exits IC_OS_NO_SCREEN_EXIT and the cards hide. */
+/// `ic os sound inputs --json`. Null on a computer that is not Intentic OS.
+#[tauri::command]
+pub async fn os_sound_inputs() -> Result<Option<SoundInputs>, String> {
+    if !os::is_intentic_os() {
+        return Ok(None);
+    }
+    off_thread(|image| read(image, &SOUND_INPUTS_ARGS, READ_LIMIT, false)).await
+}
+
+/// `ic os sound input <id>`: hear through that microphone from now on.
+#[tauri::command]
+pub async fn os_sound_input(id: u32) -> Result<(), String> {
+    intentic_os()?;
+    off_thread(move |image| change(image, &sound_input_args(id), CHANGE_LIMIT).map(drop)).await
+}
+
+/// `ic os sound set-input [--volume N] [--mute|--unmute] --json`: what the microphones are after, as [`os_sound_set`]
+/// answers.
+#[tauri::command]
+pub async fn os_sound_set_input(
+    volume: Option<f64>,
+    muted: Option<bool>,
+) -> Result<Option<SoundInputs>, String> {
+    intentic_os()?;
+    let args = sound_set_input_args(volume, muted)?;
+    off_thread(move |image| Ok(answer(&change(image, &args, CHANGE_LIMIT)?.stdout))).await
+}
+
+/* THE SCREENS, THE KEYBOARD AND THE POINTER: none on the server edition, where ic exits IC_OS_NO_SCREEN_EXIT and the page
+ * shows none. */
 
 /// `ic os display list --json`. Null on a computer that is not Intentic OS, or has no screen.
 #[tauri::command]
@@ -864,6 +1054,57 @@ pub async fn os_keyboard_layouts() -> Result<Option<KeyboardLayouts>, String> {
 pub async fn os_keyboard_set(layout: String, variant: Option<String>) -> Result<(), String> {
     intentic_os()?;
     let args = keyboard_set_args(&layout, variant.as_deref())?;
+    off_thread(move |image| change(image, &args, CHANGE_LIMIT).map(drop)).await
+}
+
+/// `ic os pointer status --json`. Null on a computer that is not Intentic OS, or has no screen.
+#[tauri::command]
+pub async fn os_pointer_status() -> Result<Option<PointerStatus>, String> {
+    if !os::is_intentic_os() {
+        return Ok(None);
+    }
+    off_thread(|image| read(image, &POINTER_STATUS_ARGS, READ_LIMIT, true)).await
+}
+
+/// `ic os pointer set touchpad|mouse [--tap on|off] [--natural-scroll on|off] [--speed=N] --json`: the status after, or
+/// null where ic printed none this app can read.
+#[tauri::command]
+pub async fn os_pointer_set(
+    device: PointerDevice,
+    tap: Option<bool>,
+    natural_scroll: Option<bool>,
+    speed: Option<f64>,
+) -> Result<Option<PointerStatus>, String> {
+    intentic_os()?;
+    let args = pointer_set_args(device, tap, natural_scroll, speed)?;
+    off_thread(move |image| Ok(answer(&change(image, &args, CHANGE_LIMIT)?.stdout))).await
+}
+
+/* THE CLOCK, set from the network; the time zone it is shown in is the reader's. */
+
+/// `ic os clock status --json`. Null on a computer that is not Intentic OS.
+#[tauri::command]
+pub async fn os_clock_status() -> Result<Option<ClockStatus>, String> {
+    if !os::is_intentic_os() {
+        return Ok(None);
+    }
+    off_thread(|image| read(image, &CLOCK_STATUS_ARGS, READ_LIMIT, false)).await
+}
+
+/// `ic os clock zones --json`: every zone the machine knows, some six hundred.
+#[tauri::command]
+pub async fn os_time_zones() -> Result<Option<TimeZones>, String> {
+    if !os::is_intentic_os() {
+        return Ok(None);
+    }
+    off_thread(|image| read(image, &TIME_ZONES_ARGS, READ_LIMIT, false)).await
+}
+
+/// `ic os clock set-timezone <zone>`.
+#[tauri::command]
+pub async fn os_time_zone_set(zone: String) -> Result<(), String> {
+    intentic_os()?;
+    let args = time_zone_set_args(&zone)?;
     off_thread(move |image| change(image, &args, CHANGE_LIMIT).map(drop)).await
 }
 
@@ -1606,7 +1847,61 @@ mod tests {
             ["os", "keyboard", "layouts", "--json"]
         );
         assert_eq!(DRIVES_LIST_ARGS, ["os", "drives", "list", "--json"]);
-        let cases: [Case; 20] = [
+        assert_eq!(SOUND_INPUTS_ARGS, ["os", "sound", "inputs", "--json"]);
+        assert_eq!(POINTER_STATUS_ARGS, ["os", "pointer", "status", "--json"]);
+        assert_eq!(CLOCK_STATUS_ARGS, ["os", "clock", "status", "--json"]);
+        assert_eq!(TIME_ZONES_ARGS, ["os", "clock", "zones", "--json"]);
+        let cases: [Case; 26] = [
+            (Ok(sound_input_args(50)), &["os", "sound", "input", "50"]),
+            (
+                sound_set_input_args(Some(70.2), Some(false)),
+                &[
+                    "os",
+                    "sound",
+                    "set-input",
+                    "--volume",
+                    "70",
+                    "--unmute",
+                    "--json",
+                ],
+            ),
+            (
+                pointer_set_args(
+                    PointerDevice::Touchpad,
+                    Some(true),
+                    Some(false),
+                    Some(-34.7),
+                ),
+                &[
+                    "os",
+                    "pointer",
+                    "set",
+                    "touchpad",
+                    "--tap",
+                    "on",
+                    "--natural-scroll",
+                    "off",
+                    "--speed=-35",
+                    "--json",
+                ],
+            ),
+            (
+                pointer_set_args(PointerDevice::Mouse, None, None, Some(-0.2)),
+                &["os", "pointer", "set", "mouse", "--speed=0", "--json"],
+            ),
+            (
+                time_zone_set_args("America/Argentina/Buenos_Aires"),
+                &[
+                    "os",
+                    "clock",
+                    "set-timezone",
+                    "America/Argentina/Buenos_Aires",
+                ],
+            ),
+            (
+                time_zone_set_args("Etc/GMT+5"),
+                &["os", "clock", "set-timezone", "Etc/GMT+5"],
+            ),
             (
                 wifi_connect_args("Café: Guest", false),
                 &["os", "network", "wifi", "connect", "--", "Café: Guest"],
@@ -1850,6 +2145,23 @@ mod tests {
         assert!(sound_set_args(Some(101.0), None).is_err());
         assert!(sound_set_args(Some(-1.0), None).is_err());
         assert!(sound_set_args(Some(f64::NAN), None).is_err());
+        assert!(sound_set_input_args(None, None).is_err());
+        assert!(pointer_set_args(PointerDevice::Touchpad, None, None, None).is_err());
+        assert!(pointer_set_args(PointerDevice::Mouse, Some(true), None, None).is_err());
+        assert!(pointer_set_args(PointerDevice::Mouse, None, None, Some(101.0)).is_err());
+        assert!(pointer_set_args(PointerDevice::Mouse, None, None, Some(f64::NAN)).is_err());
+        for bad in [
+            "",
+            "--help",
+            "/etc/localtime",
+            "Europe/../UTC",
+            "Europe/",
+            "Europe Warsaw",
+            "1/2",
+            "a/b/c/d",
+        ] {
+            assert!(time_zone_set_args(bad).is_err(), "{bad:?}");
+        }
         assert!(display_set_args("DP-2", None, None).is_err());
         assert!(display_set_args("DP-2", None, Some(5.0)).is_err());
         assert!(display_set_args("DP-2", None, Some(f64::NAN)).is_err());
@@ -1924,6 +2236,10 @@ mod tests {
         reads_as_printed::<DisplayList>(&golden, "displayList");
         reads_as_printed::<KeyboardStatus>(&golden, "keyboardStatus");
         reads_as_printed::<KeyboardLayouts>(&golden, "keyboardLayouts");
+        reads_as_printed::<SoundInputs>(&golden, "soundInputs");
+        reads_as_printed::<PointerStatus>(&golden, "pointerStatus");
+        reads_as_printed::<ClockStatus>(&golden, "clockStatus");
+        reads_as_printed::<TimeZones>(&golden, "timeZones");
         reads_as_printed::<Drives>(&golden, "drives");
         reads_as_printed::<ProgressLine>(&golden, "driveImportProgress");
         reads_as_printed::<Imported>(&golden, "driveImport");
@@ -1948,6 +2264,12 @@ mod tests {
         );
         assert_eq!(
             answer::<SoundStatus>(r#"{"volume":40.5,"muted":false,"output":null}"#),
+            None
+        );
+        assert_eq!(
+            answer::<PointerStatus>(
+                r#"{"touchpad":null,"mouse":{"naturalScroll":false,"speed":-101}}"#
+            ),
             None
         );
         assert_eq!(

@@ -78,6 +78,8 @@ declare global {
         __INTENTIC_QUIT_CARD__?: QuitCardFacts | null;
         /** The window is transparent with room around the card, which draws its own shadow (close.rs, Linux). */
         __INTENTIC_CARD_SHADOW__?: boolean;
+        /** The window is all card, and the desktop sets it off from what is under it by nothing (close.rs, Linux). */
+        __INTENTIC_CARD_EDGE__?: boolean;
     }
 }
 

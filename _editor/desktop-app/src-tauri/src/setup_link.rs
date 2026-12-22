@@ -169,7 +169,7 @@ pub struct Roster {
     #[serde(default)]
     pub sandboxes: Vec<RosterEntry>,
     /// The sandbox the reader keeps at hand in Intentic OS's dock, by its platform id (`docked=…`): its windows open on
-    /// the Space on screen rather than its own (shell/spaces.rs), and This computer's Sandbox windows card names it.
+    /// the Space on screen rather than its own (shell/spaces.rs), and System settings, Sandbox windows, names it.
     /// Absent when nothing is docked, and in a `roster.json` written before the dock.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub docked: Option<String>,
@@ -710,10 +710,13 @@ pub enum ShellTarget {
     /// The desktop: the system bar over the wallpaper and nothing else, on a Space of its own (shell/spaces.rs), as
     /// Super+D opens it. The system bar's first press.
     Desktop,
-    /// This computer's This device, brought to one of its cards when `card` names it (`card=sound`): the system
-    /// bar's sign for it, pressed, where the bar draws no panels; and a panel's way to the whole card.
-    Device {
-        card: Option<DeviceCard>,
+    /// This computer, with nothing opened in it yet.
+    Device,
+    /// The system settings, over whatever is on screen, at a section when `at` names it (`open=settings&at=sound`,
+    /// windows/system_settings.rs). A page from before them asks for This device's card instead (`open=device&card=sound`),
+    /// which is where those settings used to be, and gets the same.
+    Settings {
+        section: Option<SettingsSection>,
     },
     /// One of the system bar's sign's own small panels, opened under the sign (`panel=sound&x=…&y=…&w=…`,
     /// windows/os_panel.rs), or closed when it is the one up. Kiosk mode only: anywhere else nothing draws that bar.
@@ -780,35 +783,70 @@ fn pixels(value: &str) -> Option<f64> {
         .filter(|number| number.is_finite() && (0.0..=MOST_PIXELS).contains(number))
 }
 
-/// One of This device's cards on Intentic OS, as a shell link names it (`card=…`) and the local shell's route carries
-/// it on (`/device?card=…`, the desktop app's device/intenticOs/cardInView.ts).
+/// One section of the system settings (windows/system_settings.rs), by the word the contract names it with
+/// (`IntenticOsSettingsSectionSchema`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DeviceCard {
-    /// This system: its version and the update waiting.
-    System,
+pub enum SettingsSection {
     Network,
     Sound,
-    /// Sandbox windows: which sandboxes may draw on this screen and how, the docked one first (the dock's way to it).
-    Screen,
+    Displays,
+    /// The keyboard, the touchpad and the mouse.
+    Input,
+    /// The time zone.
+    Clock,
+    /// The screen lock and its PIN.
+    Lock,
+    /// Which sandboxes may open windows on this screen and how, the docked one first (the dock's way to it).
+    Windows,
+    /// The version, its updates, and Restart and Shut down.
+    System,
 }
 
-impl DeviceCard {
-    pub(crate) fn of(word: &str) -> Option<DeviceCard> {
-        match word {
-            "system" => Some(DeviceCard::System),
-            "network" => Some(DeviceCard::Network),
-            "sound" => Some(DeviceCard::Sound),
-            "screen" => Some(DeviceCard::Screen),
+impl SettingsSection {
+    const ALL: [SettingsSection; 8] = [
+        SettingsSection::Network,
+        SettingsSection::Sound,
+        SettingsSection::Displays,
+        SettingsSection::Input,
+        SettingsSection::Clock,
+        SettingsSection::Lock,
+        SettingsSection::Windows,
+        SettingsSection::System,
+    ];
+
+    pub(crate) fn of(word: &str) -> Option<SettingsSection> {
+        Self::ALL.into_iter().find(|section| section.word() == word)
+    }
+
+    /// The section a page of the app's own asked for, or none asked; Err for a word that is none of them.
+    pub(crate) fn asked(word: Option<&str>) -> Result<Option<SettingsSection>, String> {
+        word.map(|word| {
+            Self::of(word).ok_or_else(|| format!("The system settings have no section {word:?}"))
+        })
+        .transpose()
+    }
+
+    /// The section that holds what This device's card of that name did (`open=device&card=…`). Pure.
+    fn of_card(card: &str) -> Option<SettingsSection> {
+        match card {
+            "system" => Some(SettingsSection::System),
+            "network" => Some(SettingsSection::Network),
+            "sound" => Some(SettingsSection::Sound),
+            "screen" => Some(SettingsSection::Windows),
             _ => None,
         }
     }
 
     pub fn word(self) -> &'static str {
         match self {
-            DeviceCard::System => "system",
-            DeviceCard::Network => "network",
-            DeviceCard::Sound => "sound",
-            DeviceCard::Screen => "screen",
+            SettingsSection::Network => "network",
+            SettingsSection::Sound => "sound",
+            SettingsSection::Displays => "displays",
+            SettingsSection::Input => "input",
+            SettingsSection::Clock => "clock",
+            SettingsSection::Lock => "lock",
+            SettingsSection::Windows => "windows",
+            SettingsSection::System => "system",
         }
     }
 }
@@ -947,9 +985,16 @@ fn shell_target(url: &url::Url) -> Option<ShellTarget> {
     match get("open") {
         Some("desktop") if pairs.len() == 1 => Some(ShellTarget::Desktop),
         Some("device") => match (pairs.len(), get("card")) {
-            (1, None) => Some(ShellTarget::Device { card: None }),
-            (2, Some(card)) => Some(ShellTarget::Device {
-                card: Some(DeviceCard::of(card)?),
+            (1, None) => Some(ShellTarget::Device),
+            (2, Some(card)) => Some(ShellTarget::Settings {
+                section: Some(SettingsSection::of_card(card)?),
+            }),
+            _ => None,
+        },
+        Some("settings") => match (pairs.len(), get("at")) {
+            (1, None) => Some(ShellTarget::Settings { section: None }),
+            (2, Some(at)) => Some(ShellTarget::Settings {
+                section: Some(SettingsSection::of(at)?),
             }),
             _ => None,
         },
@@ -1545,28 +1590,34 @@ mod tests {
     fn external_shell_links_only_navigate() {
         assert_eq!(
             parse_link("intentic://shell?open=device", Source::External),
-            Some(Link::Shell(ShellTarget::Device { card: None }))
+            Some(Link::Shell(ShellTarget::Device))
         );
-        assert_eq!(
-            parse_link("intentic://shell?open=device&card=sound", Source::External),
-            Some(Link::Shell(ShellTarget::Device {
-                card: Some(DeviceCard::Sound)
-            }))
-        );
-        // The dock's way to the card that says which sandbox is in it.
-        assert_eq!(
-            parse_link("intentic://shell?open=device&card=screen", Source::External),
-            Some(Link::Shell(ShellTarget::Device {
-                card: Some(DeviceCard::Screen)
-            }))
-        );
-        for card in [
-            DeviceCard::System,
-            DeviceCard::Network,
-            DeviceCard::Sound,
-            DeviceCard::Screen,
+        let settings = |link: &str| match parse_link(link, Source::External) {
+            Some(Link::Shell(ShellTarget::Settings { section })) => Some(section),
+            _ => None,
+        };
+        assert_eq!(settings("intentic://shell?open=settings"), Some(None));
+        for section in SettingsSection::ALL {
+            assert_eq!(
+                settings(&format!(
+                    "intentic://shell?open=settings&at={}",
+                    section.word()
+                )),
+                Some(Some(section))
+            );
+        }
+        // This device's cards, as a page from before the system settings names them; the dock's way to the section that
+        // says which sandbox is in it among them.
+        for (card, section) in [
+            ("system", SettingsSection::System),
+            ("network", SettingsSection::Network),
+            ("sound", SettingsSection::Sound),
+            ("screen", SettingsSection::Windows),
         ] {
-            assert_eq!(DeviceCard::of(card.word()), Some(card));
+            assert_eq!(
+                settings(&format!("intentic://shell?open=device&card={card}")),
+                Some(Some(section))
+            );
         }
         assert_eq!(
             parse_link(
@@ -1661,6 +1712,13 @@ mod tests {
             "intentic://shell?open=device&command=reboot",
             "intentic://shell?open=device&card=reboot",
             "intentic://shell?open=device&card=sound&card=network",
+            // The settings open at a section and change nothing.
+            "intentic://shell?open=settings&at=reboot",
+            "intentic://shell?open=settings&at=",
+            "intentic://shell?open=settings&at=sound&at=network",
+            "intentic://shell?open=settings&card=sound",
+            "intentic://shell?open=settings&at=sound&id=box",
+            "intentic://shell?open=device&card=displays",
             "intentic://shell?open=sandbox&id=box&card=sound",
             "intentic://shell?open=sandbox&id=box&at=terminal",
             "intentic://shell?open=sandbox&id=../box",
@@ -1800,9 +1858,9 @@ mod tests {
             window: crate::windows::HOME,
         };
         assert_eq!(
-            parse_link("intentic://shell?open=device&card=sound", home),
-            Some(Link::Shell(ShellTarget::Device {
-                card: Some(DeviceCard::Sound)
+            parse_link("intentic://shell?open=settings&at=sound", home),
+            Some(Link::Shell(ShellTarget::Settings {
+                section: Some(SettingsSection::Sound)
             }))
         );
         assert_eq!(

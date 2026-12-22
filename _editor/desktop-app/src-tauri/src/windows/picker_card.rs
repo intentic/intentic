@@ -8,8 +8,8 @@
  * pick while one is up brings that one forward and is answered with nothing. A card that cannot be built falls back to
  * the system's dialog, so a pick is never lost to it. */
 
-use super::bounds::{center_over, CARD_GUTTER};
-use super::close::{card_background, own_shadow, owned_by};
+use super::bounds::{card_gutter, center_over};
+use super::close::{card_background, card_edge_script, own_shadow, owned_by};
 use super::mode::{face_init_script, settle_background};
 use super::scripts::{launch_id_script, BROWSER_ARGS};
 use super::shown_face;
@@ -52,8 +52,8 @@ pub fn show(app: &AppHandle, ask: Ask, done: Chosen) {
 /// is smaller. Pure.
 fn size_within(over: Option<LogicalSize<f64>>) -> LogicalSize<f64> {
     let (width, height) = (
-        CARD_WIDTH + 2.0 * CARD_GUTTER,
-        CARD_HEIGHT + 2.0 * CARD_GUTTER,
+        CARD_WIDTH + 2.0 * card_gutter(),
+        CARD_HEIGHT + 2.0 * card_gutter(),
     );
     match over {
         Some(over) => LogicalSize::new(
@@ -100,11 +100,7 @@ fn build(app: &AppHandle, parent: Option<&Window>, card: &Card) -> Result<(), St
         .transparent(own_shadow())
         .initialization_script(launch_id_script())
         .initialization_script(face_init_script(mode))
-        .initialization_script(if own_shadow() {
-            "window.__INTENTIC_CARD_SHADOW__ = true;"
-        } else {
-            ""
-        })
+        .initialization_script(card_edge_script())
         .initialization_script(format!("window.__INTENTIC_PICK__ = {handed};"))
         .additional_browser_args(BROWSER_ARGS)
         .visible(false);
@@ -155,8 +151,8 @@ mod tests {
     #[test]
     fn the_card_fits_the_window_it_stands_over() {
         let full = size_within(None);
-        assert_eq!(full.width, CARD_WIDTH + 2.0 * CARD_GUTTER);
-        assert_eq!(full.height, CARD_HEIGHT + 2.0 * CARD_GUTTER);
+        assert_eq!(full.width, CARD_WIDTH + 2.0 * card_gutter());
+        assert_eq!(full.height, CARD_HEIGHT + 2.0 * card_gutter());
         assert_eq!(size_within(Some(LogicalSize::new(1920.0, 1080.0))), full);
         let small = size_within(Some(LogicalSize::new(640.0, 480.0)));
         assert_eq!((small.width, small.height), (608.0, 448.0));

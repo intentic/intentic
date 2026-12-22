@@ -427,8 +427,31 @@
         }
     },
     "os": {
-        "title": "Ce système",
         "version": "Intentic OS {version}",
+        "settings": {
+            "title": "Réglages du système",
+            "shutDown": "Éteindre",
+            "section": {
+                "network": "Réseau",
+                "sound": "Son",
+                "displays": "Écrans",
+                "input": "Clavier et pointeur",
+                "clock": "Date et heure",
+                "lock": "Verrouillage de l’écran",
+                "windows": "Fenêtres des sandboxes",
+                "system": "Système"
+            },
+            "now": {
+                "cable": "Câble",
+                "offline": "Hors ligne",
+                "screens": "{count} écran | {count} écrans",
+                "locksAfter": "Après {count} minute | Après {count} minutes",
+                "noLock": "Désactivé",
+                "sandboxes": "{count} sandbox | {count} sandboxes",
+                "restart": "Redémarrage en attente",
+                "failing": "Problème détecté"
+            }
+        },
         "edition": {
             "desktop": "Édition bureau",
             "server": "Édition serveur"
@@ -439,18 +462,24 @@
         },
         "channelLabel": "Canal",
         "channelNext": "{channel} à partir du prochain redémarrage. D'ici là, cet ordinateur reste sur {current}.",
+        "channelHint": {
+            "stable": "Chaque version une fois éprouvée en bêta",
+            "beta": "Les nouvelles versions en premier, avant le canal stable"
+        },
         "health": {
             "healthy": "en bon état",
             "failing": "en échec",
             "unknown": "pas encore vérifié"
         },
         "failedChecks": "Ces vérifications ont échoué au démarrage de cet ordinateur :",
+        "previous": "Version précédente",
         "updateFailed": "Une mise à jour n'a pas démarré correctement sur cet ordinateur, qui est donc revenu à la version précédente. Elle ne sera pas réinstallée ; la version suivante le sera.",
         "updateFailedVersion": "La version {version} n'a pas démarré correctement sur cet ordinateur, qui est donc revenu à la version précédente. Elle ne sera pas réinstallée ; la version suivante le sera.",
         "kernelCrash": "Le système de cet ordinateur a planté le {when}.",
         "kernelCrashVersion": "Le système de cet ordinateur a planté le {when}, en version {version}.",
+        "isolationTitle": "Isolation des sandboxes",
         "isolation": {
-            "auto": "Les sandboxes qui peuvent utiliser Docker tournent chacun dans sa propre microVM, les autres dans un conteneur.",
+            "auto": "MicroVM pour les sandboxes qui peuvent utiliser Docker, conteneur pour les autres.",
             "vm": "Chaque sandbox tourne dans sa propre microVM.",
             "container": "Chaque sandbox tourne dans un conteneur."
         },
@@ -459,10 +488,10 @@
             "vm": "Les microVM ne sont pas disponibles sur cet ordinateur, donc chaque sandbox tourne dans un conteneur."
         },
         "waiting": {
-            "update": "Une mise à jour est prête. Elle s'applique à partir du prochain redémarrage.",
-            "updateTo": "La version {version} est prête. Elle s'applique à partir du prochain redémarrage.",
-            "rollback": "Cet ordinateur revient à la version précédente au prochain redémarrage.",
-            "rollbackTo": "Cet ordinateur revient à la version {version} au prochain redémarrage."
+            "update": "Redémarrez pour utiliser la mise à jour.",
+            "updateTo": "Redémarrez pour utiliser la version {version}.",
+            "rollback": "Redémarrez pour revenir à la version précédente.",
+            "rollbackTo": "Redémarrez pour revenir à la version {version}."
         },
         "restartToUpdate": "Redémarrer pour mettre à jour",
         "restartIntoPrevious": "Redémarrer sur la version précédente",
@@ -474,7 +503,8 @@
             "rollbackApply": "Redémarrage sur la version précédente",
             "channel": "Changement de canal",
             "channelTo": "Passage à {channel}",
-            "reboot": "Redémarrage de cet ordinateur"
+            "reboot": "Redémarrage de cet ordinateur",
+            "shutdown": "Extinction de cet ordinateur"
         },
         "keepsGoing": "Fermer cette fenêtre ne l'arrête pas.",
         "restarting": "Cet ordinateur redémarre. Vos sandboxes reviennent avec lui et reprennent leurs tours.",
@@ -484,7 +514,8 @@
             "update": "La mise à jour ne s'est pas terminée",
             "rollback": "Le retour en arrière ne s'est pas terminé",
             "channel": "Le changement de canal ne s'est pas terminé",
-            "reboot": "Le redémarrage n'a pas eu lieu"
+            "reboot": "Le redémarrage n'a pas eu lieu",
+            "shutdown": "Cet ordinateur ne s’est pas éteint"
         },
         "timedOut": "Il a été arrêté au bout d'une heure.",
         "showLog": "Afficher le journal",
@@ -515,47 +546,42 @@
                 "stable": "Le canal stable reçoit chaque version d'Intentic OS une fois qu'elle a tourné en bêta. Sa version se télécharge maintenant et s'applique à partir du prochain redémarrage.",
                 "beta": "Le canal bêta reçoit les nouvelles versions d'Intentic OS en premier, avant le canal stable. Sa version se télécharge maintenant et s'applique à partir du prochain redémarrage."
             },
-            "switch": "Changer"
+            "switch": "Changer",
+            "shutDownTitle": "Éteindre cet ordinateur ?",
+            "shutDown": "Chaque sandbox de cet ordinateur s’arrête avec lui et redémarre quand vous le rallumez."
         },
         "security": {
-            "title": "Sécurité",
-            "lead": "Un code protège votre écran quand vous vous absentez.",
-            "loading": "Vérification du verrouillage…",
-            "on": "Verrouillage après {minutes} minutes sans activité.",
-            "off": "Le verrouillage de l’écran est désactivé.",
+            "on": "Demandé quand l’écran se verrouille",
+            "off": "L’écran ne se verrouille jamais",
             "set": "Définir un code",
-            "change": "Changer le code",
-            "turnOff": "Désactiver le verrouillage",
-            "pin": "Nouveau code",
-            "repeat": "Répéter le code",
-            "pinHint": "Utilisez de 4 à 12 chiffres.",
-            "mismatch": "Les codes ne correspondent pas.",
-            "savePin": "Enregistrer le code",
-            "idle": "Verrouiller après (minutes)",
-            "saveIdle": "Enregistrer",
-            "readFailure": "Impossible de lire le verrouillage. Ouvrez cette page à nouveau.",
-            "changeFailure": "Impossible de modifier le verrouillage. Réessayez."
+            "change": "Changer",
+            "turnOff": "Désactiver",
+            "pin": "Code",
+            "new": "Nouveau code",
+            "repeat": "Le répéter",
+            "pinHint": "De 4 à 12 chiffres",
+            "mismatch": "Les codes ne correspondent pas",
+            "savePin": "Enregistrer",
+            "idle": "Verrouiller après",
+            "minutes": "{count} minute | {count} minutes",
+            "didntChange": "Le verrouillage de l’écran n’a pas changé"
         },
         "windows": {
-            "title": "Fenêtres des sandboxes",
-            "lead": "Autorisez une sandbox à ouvrir ses propres fenêtres sur cet écran, chacune dans un cadre ambre portant le nom de la sandbox, qui ne couvre jamais tout l’écran. Une sandbox que vous utilisez vous-même, comme votre navigateur de tous les jours, peut à la place fonctionner comme vos propres applications : prête à la saisie, en plein écran, sans cadre. Ctrl+Alt+Suppr ramène toujours la barre. Chaque sandbox reste désactivée tant que vous ne l’activez pas.",
+            "allow": "Peuvent ouvrir des fenêtres sur cet écran",
             "paused": "Les fenêtres des sandboxes sont suspendues un instant et reviennent d’elles-mêmes.",
             "none": "Il n’y a encore aucune sandbox sur cet ordinateur.",
             "switch": "Autoriser {name} à afficher des fenêtres sur cet écran",
+            "docked": "Dans votre barre",
+            "framed": "Dans un cadre ambré",
             "ownApps": "Fonctionne comme mes propres applications",
-            "ownAppsSwitch": "Laisser {name} fonctionner comme vos propres applications",
-            "docked": "Épinglé à votre barre : ses applications s’ouvrent là où vous êtes",
+            "ownAppsHint": "Sans cadre, en plein écran, prête à la saisie. Ctrl+Alt+Suppr ramène toujours la barre.",
             "makeNative": "La faire fonctionner comme mes propres applications",
             "controllers": "Manettes de jeu",
-            "controllersSwitch": "Laisser {name} utiliser les manettes de jeu de cet ordinateur",
-            "machines": "Exécuter des machines virtuelles",
-            "machinesSwitch": "Laisser {name} exécuter des machines virtuelles",
-            "devicesNote": "« Manettes de jeu » donne à une sandbox les manettes et joysticks branchés sur cet ordinateur, jamais le clavier ni la souris, ainsi que /dev/ntsync, qui accélère les programmes Windows sous Wine. « Exécuter des machines virtuelles » lui permet de faire tourner un autre système d’exploitation à pleine vitesse. Chacun atteint une sandbox en marche la prochaine fois qu’elle est mise à jour. Une sandbox qui a son propre Docker atteint déjà tous les appareils de cet ordinateur : ces réglages ne lui ajoutent rien.",
-            "drawing": "Peut afficher des fenêtres maintenant",
-            "allowed": "Autorisée, affiche des fenêtres quand elle tourne",
+            "controllersHint": "Les manettes et joysticks branchés ici, dès sa prochaine mise à jour",
+            "machines": "Machines virtuelles",
+            "machinesHint": "À pleine vitesse, dès sa prochaine mise à jour",
             "off": "Désactivée",
-            "readFailure": "Impossible de savoir quelles sandboxes peuvent afficher des fenêtres. Rouvrez cette page.",
-            "changeFailure": "Impossible de modifier ce réglage. Réessayez."
+            "didntChange": "Rien n’a changé"
         },
         "thisComputer": "Cet ordinateur",
         "network": {
@@ -599,7 +625,15 @@
             "muted": "Coupé",
             "playsOn": "Sortie",
             "noOutput": "Aucun haut-parleur ni casque trouvé",
-            "didntChange": "Le son n'a pas changé"
+            "didntChange": "Le son n'a pas changé",
+            "speakers": "Haut-parleurs",
+            "microphone": "Micro",
+            "microphoneLevel": "Niveau du micro",
+            "muteMicrophone": "Couper le micro",
+            "unmuteMicrophone": "Réactiver le micro",
+            "hearsThrough": "Écoute par",
+            "noMicrophone": "Aucun micro trouvé",
+            "microphoneDidntChange": "Le micro n’a pas changé"
         },
         "power": {
             "title": "Batterie",
@@ -613,11 +647,9 @@
         },
         "panel": {
             "updateTitle": "Mise à jour prête",
-            "later": "Plus tard",
-            "systemSettings": "Plus dans Ce système"
+            "later": "Plus tard"
         },
         "display": {
-            "title": "Écran | Écrans",
             "builtIn": "Écran intégré",
             "numbered": "Écran {number}",
             "off": "Non utilisé",
@@ -638,8 +670,25 @@
             "layout": "Disposition",
             "variant": "Variante",
             "standard": "Standard",
-            "tryIt": "Tapez ici pour essayer",
+            "tryIt": "L’essayer",
+            "typeHere": "Tapez ici",
             "didntChange": "La disposition du clavier n'a pas changé"
+        },
+        "pointer": {
+            "touchpad": "Pavé tactile",
+            "mouse": "Souris",
+            "tap": "Toucher pour cliquer",
+            "naturalScroll": "Défilement naturel",
+            "naturalScrollHint": "La page suit vos doigts",
+            "speed": "Vitesse",
+            "slow": "Lent",
+            "fast": "Rapide",
+            "didntChange": "Le pointeur n’a pas changé"
+        },
+        "clock": {
+            "zone": "Fuseau horaire",
+            "notSynced": "Le réseau ne règle pas cette horloge en ce moment, elle peut donc se décaler.",
+            "didntChange": "Le fuseau horaire n’a pas changé"
         },
         "drives": {
             "title": "Clés USB et cartes mémoire",

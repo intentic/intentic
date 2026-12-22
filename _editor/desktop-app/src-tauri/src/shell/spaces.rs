@@ -6,7 +6,7 @@ use serde_json::Value;
 use tauri::{AppHandle, Manager, Window};
 
 use super::ipc;
-use crate::setup_link::{DeviceCard, Roster, RosterEntry, SandboxAt, ShellTarget};
+use crate::setup_link::{Roster, RosterEntry, SandboxAt, ShellTarget};
 use crate::state::AppState;
 
 /// The destination survives the face swap: the newly mapped home/workspace window must follow it too.
@@ -76,6 +76,11 @@ fn binding(event: &Value) -> Option<usize> {
 /// Super+D: the session's binding for the desktop.
 fn desktop_binding(event: &Value) -> bool {
     event["binding"]["command"] == "nop intentic-desktop"
+}
+
+/// Super+I: the session's binding for the system settings.
+fn settings_binding(event: &Value) -> bool {
+    event["binding"]["command"] == "nop intentic-settings"
 }
 
 /// Ctrl+Alt+Delete, the attention key (the image's config.d/50-sandbox-windows.conf): its command list starts with this
@@ -237,11 +242,6 @@ fn face_known(event: &Value) {
     }
 }
 
-/// This computer's Space: at the card of This device the system bar's sign named, or with nothing opened in it yet.
-fn activate_device(app: &AppHandle, card: Option<DeviceCard>) {
-    activate_with(app, 0, SandboxAt::Home, false, card);
-}
-
 /// The desktop's Space, the workspace face drawing the desktop in it. The face is the workspace's, which draws the
 /// desktop before there is any sandbox as well (the web's features/home/OsDesktop.vue).
 fn activate_desktop(app: &AppHandle) {
@@ -273,16 +273,6 @@ fn select_space(app: &AppHandle, space: &str) {
 }
 
 fn activate(app: &AppHandle, number: usize, at: SandboxAt, chat: bool) {
-    activate_with(app, number, at, chat, None);
-}
-
-fn activate_with(
-    app: &AppHandle,
-    number: usize,
-    at: SandboxAt,
-    chat: bool,
-    card: Option<DeviceCard>,
-) {
     let roster = app.state::<AppState>().roster();
     let Some(space) = named_space(&roster, number) else {
         return;
@@ -292,16 +282,13 @@ fn activate_with(
     let _ = app.run_on_main_thread(move || {
         let press = crate::windows::present::Press::by(crate::windows::present::Asked::Shell);
         if number == 0 {
-            match card {
-                Some(card) => crate::windows::show_device_card(&handle, press, Some(card)),
-                // Going into This computer opens nothing in it yet: its rail over the wallpaper, as going into a
-                // sandbox does (the web's features/home/osDesktop.ts). The bar's press while there opens Devices.
-                None => crate::windows::show_home_route(
-                    &handle,
-                    press,
-                    crate::windows::THIS_COMPUTER_DESKTOP_ROUTE,
-                ),
-            }
+            // Going into This computer opens nothing in it yet: its rail over the wallpaper, as going into a sandbox does
+            // (the web's features/home/osDesktop.ts). The bar's press while there opens Devices.
+            crate::windows::show_home_route(
+                &handle,
+                press,
+                crate::windows::THIS_COMPUTER_DESKTOP_ROUTE,
+            );
         } else if let Some(sandbox) = roster.sandboxes.get(number - 1) {
             let path = if chat {
                 format!(
@@ -320,7 +307,12 @@ fn activate_with(
 pub(super) fn open(app: &AppHandle, target: ShellTarget) {
     match target {
         ShellTarget::Desktop => activate_desktop(app),
-        ShellTarget::Device { card } => activate_device(app, card),
+        // This computer's Space, with nothing opened in it yet.
+        ShellTarget::Device => activate(app, 0, SandboxAt::Home, false),
+        // Over the Space on screen, which it does not change (windows/system_settings.rs).
+        ShellTarget::Settings { section } => {
+            crate::windows::system_settings::requested(app, section)
+        }
         // Over the Space on screen, which it does not change (windows/os_panel.rs).
         ShellTarget::Panel { panel, anchor } => {
             crate::windows::os_panel::requested(app, panel, anchor)
@@ -566,6 +558,10 @@ pub(super) fn start(app: &AppHandle) {
                         } else if let Some(number) = binding(&event) {
                             current = Some(number);
                             activate(&handle, number, SandboxAt::Home, false);
+                        } else if settings_binding(&event) {
+                            // A trusted sandbox's window filling the screen would hide them; nothing happens to any other.
+                            let _ = ipc::command("fullscreen disable");
+                            crate::windows::system_settings::requested(&handle, None);
                         } else if desktop_binding(&event) {
                             current = None;
                             activate_desktop(&handle);
@@ -882,6 +878,21 @@ mod tests {
             "../../../../../_hosts/os-image/desktop/rootfs/usr/share/intentic-os/sway/config"
         );
         assert!(config.contains("bindsym --to-code Mod4+d nop intentic-desktop\n"));
+    }
+
+    #[test]
+    fn super_i_is_the_system_settings_and_the_session_binds_it() {
+        let pressed = json!({"binding":{"command":"nop intentic-settings"}});
+        assert!(settings_binding(&pressed));
+        assert!(!desktop_binding(&pressed));
+        assert_eq!(binding(&pressed), None);
+        assert!(!settings_binding(
+            &json!({"binding":{"command":"nop intentic-settings-other"}})
+        ));
+        let config = include_str!(
+            "../../../../../_hosts/os-image/desktop/rootfs/usr/share/intentic-os/sway/config"
+        );
+        assert!(config.contains("bindsym --to-code Mod4+i nop intentic-settings\n"));
     }
 
     /// The editor reads this address as the desktop (the web's features/home/osDesktop.test.ts holds the same string).

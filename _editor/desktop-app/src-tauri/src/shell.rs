@@ -145,9 +145,10 @@ pub fn sway_tree() -> std::io::Result<serde_json::Value> {
     ipc::request(ipc::GET_TREE, "")
 }
 
-/// The link card is up already and a link asks for it again (windows/link_card.rs): on Intentic OS's screen it comes to
-/// the Space on screen rather than taking the screen to the Space it was left on. Whether sway was asked; nothing
-/// anywhere else, where the card is brought forward as any window is.
+/// A card is up already and asked for again, the link card (windows/link_card.rs) or the system settings
+/// (windows/system_settings.rs): on Intentic OS's screen it comes to the Space on screen rather than taking the screen to
+/// the Space it was left on. Whether sway was asked; nothing anywhere else, where the card is brought forward as any
+/// window is.
 pub fn card_here(title: &'static str) -> bool {
     #[cfg(target_os = "linux")]
     if crate::os::kiosk() {
@@ -186,10 +187,13 @@ pub fn open(app: &tauri::AppHandle, target: ShellTarget) {
             "intentic: the system bar's {} panel opens on Intentic OS's screen only",
             panel.word()
         ),
-        ShellTarget::Device { card } => crate::windows::show_device_card(
+        ShellTarget::Settings { section } if crate::windows::system_settings::here() => {
+            crate::windows::system_settings::requested(app, section)
+        }
+        // Not Intentic OS: this computer has settings of its own, and what this app knows of it is on This device.
+        ShellTarget::Device | ShellTarget::Settings { .. } => crate::windows::show_device(
             app,
             crate::windows::present::Press::by(crate::windows::present::Asked::Shell),
-            card,
         ),
         ShellTarget::Sandbox { id, at } => {
             // A stale bar cannot take the account somewhere it no longer lists.

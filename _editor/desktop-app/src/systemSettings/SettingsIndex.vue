@@ -1,0 +1,153 @@
+<script setup lang="ts">
+import { type IconName, type NavGroup, NavRail, Row, type RowTone, ui } from "@intentic/ui";
+import { useT } from "@intentic/ui/i18n";
+import { computed } from "vue";
+import { cityOf, clock } from "../device/intenticOs/clock";
+import { keyboardNameOf } from "../device/intenticOs/keyboardCard";
+import { onlineOf } from "../device/intenticOs/networkCard";
+import { screenStatus } from "../device/intenticOs/screen/sandboxWindows";
+import { lock } from "../device/intenticOs/screen/security";
+import { displays, keyboard, network, sound } from "../device/intenticOs/settings";
+import { volumeIconOf } from "../device/intenticOs/soundCard";
+import { osState } from "../device/intenticOs/system";
+import { healthOf, waitingOf } from "../device/intenticOs/systemCard";
+import { dragWindow } from "../dragWindow";
+import PowerFoot from "./PowerFoot.vue";
+import { sectionsHere, type SettingsSection } from "./systemSettings";
+
+// THE SECTIONS, each with how it stands now under its name, so the question most readers come with (which network, how
+// loud, which layout, is there an update) is answered before anything is opened. Folded to its glyphs where the window is
+// narrow.
+
+const t = useT();
+const { section, narrow } = defineProps<{ section: SettingsSection; narrow: boolean }>();
+const emit = defineEmits<{ pick: [section: SettingsSection] }>();
+
+const groups = computed<NavGroup<SettingsSection>[]>(() => sectionsHere().map((items) => ({ key: items.join(`,`), items })));
+
+interface Standing {
+    readonly icon: IconName;
+    /** How it stands now, once ic has said. */
+    readonly now?: string | undefined;
+    readonly tone?: RowTone;
+}
+
+const networkNow = computed<Standing>(() => {
+    if (network.value === undefined) {
+        return { icon: `wifi` };
+    }
+    const online = onlineOf(network.value);
+    switch (online.kind) {
+        case `wired`:
+            return { icon: `plug`, now: t(`desktop.os.settings.now.cable`) };
+        case `offline`:
+            return { icon: `wifi`, now: t(`desktop.os.settings.now.offline`), tone: `warning` };
+        default:
+            return { icon: `wifi`, now: online.name };
+    }
+});
+const soundNow = computed<Standing>(() =>
+    sound.value === undefined
+        ? { icon: `volume-up` }
+        : {
+              icon: volumeIconOf(sound.value),
+              now: sound.value.muted ? t(`desktop.os.sound.muted`) : t(`desktop.os.sound.percent`, { percent: sound.value.volume }),
+          },
+);
+const displaysNow = computed<Standing>(() => {
+    const used = (displays.value?.outputs ?? []).filter((output) => output.enabled);
+    const size = used[0]?.current;
+    if (used.length > 1) {
+        return { icon: `screen`, now: t(`desktop.os.settings.now.screens`, { count: used.length }, used.length) };
+    }
+    return {
+        icon: `screen`,
+        now: size === undefined || size === null ? undefined : t(`desktop.os.display.size`, { width: size.width, height: size.height }),
+    };
+});
+const windowsNow = computed<Standing>(() => {
+    if (screenStatus.value === undefined) {
+        return { icon: `desktop` };
+    }
+    const allowed = screenStatus.value.sandboxes.filter((sandbox) => sandbox.allowed).length;
+    return {
+        icon: `desktop`,
+        now: allowed === 0 ? t(`desktop.os.windows.off`) : t(`desktop.os.settings.now.sandboxes`, { count: allowed }, allowed),
+    };
+});
+const systemNow = computed<Standing>(() => {
+    const status = osState.value;
+    if (status === undefined) {
+        return { icon: `linux` };
+    }
+    if (waitingOf(status) !== undefined) {
+        return { icon: `arrow-circle-up`, now: t(`desktop.os.settings.now.restart`), tone: `info` };
+    }
+    return healthOf(status).verdict === `failing`
+        ? { icon: `linux`, now: t(`desktop.os.settings.now.failing`), tone: `danger` }
+        : { icon: `linux`, now: status.version };
+});
+
+const standing = computed<Readonly<Record<SettingsSection, Standing>>>(() => ({
+    network: networkNow.value,
+    sound: soundNow.value,
+    displays: displaysNow.value,
+    input: { icon: `pointer`, now: keyboard.value === undefined ? undefined : keyboardNameOf(keyboard.value, undefined) },
+    clock: { icon: `clock`, now: clock.value === undefined ? undefined : cityOf(clock.value.timezone) },
+    lock: {
+        icon: `lock`,
+        now:
+            lock.value === undefined
+                ? undefined
+                : lock.value.enabled
+                  ? t(`desktop.os.settings.now.locksAfter`, { count: lock.value.idleMinutes }, lock.value.idleMinutes)
+                  : t(`desktop.os.settings.now.noLock`),
+    },
+    windows: windowsNow.value,
+    system: systemNow.value,
+}));
+
+const nameOf = (each: SettingsSection): string => t(`desktop.os.settings.section.${each}`);
+</script>
+
+<template>
+    <div class="flex shrink-0 flex-col border-e border-line-subtle" :class="narrow ? `w-14` : `w-60`">
+        <!-- On one line with the open section's own header (the smaller words sit on the bigger ones' baseline), and as much
+             of a title bar. -->
+        <div class="flex h-15 shrink-0 items-center px-5 pt-1 select-none" @mousedown="dragWindow">
+            <p v-if="!narrow" class="truncate text-lg font-semibold">
+                <span class="text-sm">{{ t(`desktop.os.settings.title`) }}</span>
+            </p>
+        </div>
+        <NavRail class="px-2.5 pb-3" :class="narrow && `pr-0.5`" :groups="groups" :aria-label="t(`desktop.os.settings.title`)">
+            <template #row="{ item: each }">
+                <button
+                    v-if="narrow"
+                    type="button"
+                    :class="ui.iconButton({ size: `lg`, on: each === section })"
+                    :aria-label="nameOf(each)"
+                    :aria-current="each === section ? `true` : undefined"
+                    v-tooltip.right="nameOf(each)"
+                    :data-section="each"
+                    @click="emit(`pick`, each)"
+                >
+                    <Icon :name="standing[each].icon" />
+                </button>
+                <Row
+                    v-else
+                    as="button"
+                    density="dense"
+                    class="rounded-md"
+                    :icon="standing[each].icon"
+                    :tone="standing[each].tone"
+                    :title="nameOf(each)"
+                    :description="standing[each].now ?? `…`"
+                    :selected="each === section"
+                    :data-section="each"
+                    @click="emit(`pick`, each)"
+                />
+            </template>
+        </NavRail>
+        <PowerFoot v-if="!narrow" />
+    </div>
+</template>

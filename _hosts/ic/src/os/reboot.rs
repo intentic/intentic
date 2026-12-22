@@ -5,18 +5,21 @@ use serde_json::{json, Value};
 use super::{bootc, Paths};
 use crate::sandbox::listing::{self, Seen};
 use crate::sandbox::{intent, now_ms, resume};
-use crate::util::{Fail, Result};
+use crate::util::{bail, Fail, Result};
 
-/* A REBOOT THE SANDBOXES ARE TOLD ABOUT. Restarting the machine restarts every sandbox on it, and from inside one that
+/* A REBOOT, OR A SHUTDOWN, THE SANDBOXES ARE TOLD ABOUT. Restarting the machine restarts every sandbox on it, and from inside one that
 reads like a crash: the agent turns it cuts wait in Attention for a person. So before ic reboots the machine it does what
 it does before any restart it makes of a sandbox: it leaves each running one the daemon's resume ask
 (`/history/restart-resume.json`, resume.rs; `--no-resume` leaves the cut turns for a person) and says why on its volume
 (intent.rs). Then it records which sandboxes ran (`/var/lib/intentic-os/expected-running.json`), which the next boot's
 health check (health.rs) holds the machine to, and reboots through systemd. The image's `intentic-os-record` unit runs
-`ic os record` at every orderly shutdown too, so a reboot from anywhere else leaves the same record. */
+`ic os record` at every orderly shutdown too, so a reboot from anywhere else leaves the same record.
 
-/// How long systemd may take to accept the reboot.
-const REBOOT_LIMIT: Duration = Duration::from_secs(60);
+`ic os shutdown` (2026-12-22) goes down the same way and stays down: what it cut is picked up when someone presses the
+power button again. That needs a person at the machine, so an agent's command is refused it. */
+
+/// How long systemd may take to accept the reboot or the shutdown.
+const SYSTEMD_LIMIT: Duration = Duration::from_secs(60);
 
 /// `ic os record`: which sandboxes run now, written for the next boot.
 pub fn record() -> Result<()> {
@@ -70,23 +73,80 @@ pub fn expected_slugs(recorded: Option<&Value>) -> Vec<String> {
         .collect()
 }
 
-/// The orderly reboot every `--apply` and `ic os reboot` ends in: each running sandbox asked to resume what it cuts and
-/// told why, the record written, then systemd's reboot. A sandbox docker cannot list, or a record that cannot be
-/// written, is said and does not stop the reboot: the shutdown unit records again on the way down.
+/// What the machine goes down for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Down {
+    Reboot,
+    Off,
+}
+
+impl Down {
+    /// Its systemd verb. The image's sudoers lets the `intentic` user run exactly these two.
+    fn verb(self) -> &'static str {
+        match self {
+            Down::Reboot => "reboot",
+            Down::Off => "poweroff",
+        }
+    }
+
+    /// Why each sandbox stops, left on its volume.
+    fn why(self) -> &'static str {
+        match self {
+            Down::Reboot => "the machine reboots (ic os)",
+            Down::Off => "the machine shuts down (ic os)",
+        }
+    }
+
+    fn after(self) -> &'static str {
+        match self {
+            Down::Reboot => "after the reboot",
+            Down::Off => "when the machine starts again",
+        }
+    }
+
+    fn now(self) -> &'static str {
+        match self {
+            Down::Reboot => "rebooting now.",
+            Down::Off => "shutting down now.",
+        }
+    }
+
+    fn noun(self) -> &'static str {
+        match self {
+            Down::Reboot => "reboot",
+            Down::Off => "shutdown",
+        }
+    }
+}
+
+/// The orderly reboot every `--apply` and `ic os reboot` ends in.
 pub fn orderly() -> Result<()> {
+    go_down(Down::Reboot)
+}
+
+/// `ic os shutdown`: the owner's, at the machine.
+pub fn shutdown() -> Result<()> {
+    #[cfg(target_os = "linux")]
+    if super::screen::from_an_agent() {
+        bail!("Only the owner can shut this machine down: nothing but its power button starts it again. This command came from an agent, so nothing was changed; `ic os reboot` restarts it.");
+    }
+    go_down(Down::Off)
+}
+
+/// Each running sandbox asked to resume what this cuts and told why, the record written, then systemd's own verb. A
+/// sandbox docker cannot list, or a record that cannot be written, is said and does not stop the machine going down:
+/// the shutdown unit records again on the way.
+fn go_down(down: Down) -> Result<()> {
     match listing::seen() {
         Ok(seen) => {
             let slugs = running(&seen);
             for sandbox in seen.iter().filter(|sandbox| sandbox.running) {
-                intent::leave(
-                    &sandbox.container,
-                    intent::Action::Restart,
-                    "the machine reboots (ic os)",
-                );
+                intent::leave(&sandbox.container, intent::Action::Restart, down.why());
                 if resume::ask(&sandbox.container) {
                     crate::ui::note(&format!(
-                        "asked {} to pick up its agents' interrupted turns after the reboot.",
-                        sandbox.slug
+                        "asked {} to pick up its agents' interrupted turns {}.",
+                        sandbox.slug,
+                        down.after()
                     ));
                 }
             }
@@ -103,10 +163,10 @@ pub fn orderly() -> Result<()> {
             err.0.lines().next().unwrap_or_default()
         )),
     }
-    crate::ui::note("rebooting now.");
-    bootc::capture("systemctl", &["reboot"], REBOOT_LIMIT)
+    crate::ui::note(down.now());
+    bootc::capture("systemctl", &[down.verb()], SYSTEMD_LIMIT)
         .map(|_| ())
-        .map_err(|err| Fail(format!("the reboot was refused: {}", err.0)))
+        .map_err(|err| Fail(format!("the {} was refused: {}", down.noun(), err.0)))
 }
 
 #[cfg(test)]
@@ -122,6 +182,18 @@ mod tests {
             json!({ "recordedAt": 1_791_240_330_000u64, "slugs": ["work", "lab"] })
         );
         assert_eq!(expected_slugs(Some(&body)), slugs);
+    }
+
+    /// The sudoers rule names each verb whole, so a third would be refused at the machine and nowhere before it.
+    #[test]
+    fn the_image_lets_ic_run_each_way_down() {
+        let sudoers = include_str!("../../../os-image/rootfs/etc/sudoers.d/intentic-os");
+        for down in [Down::Reboot, Down::Off] {
+            assert!(
+                sudoers.contains(&format!("/usr/bin/systemctl {}", down.verb())),
+                "{down:?}"
+            );
+        }
     }
 
     #[test]

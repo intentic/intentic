@@ -707,7 +707,8 @@ flowchart LR
   A press on one of the signs on the right (the network, the sound, the battery, a staged update) asks the app for that
   sign's small panel under it (`intentic://shell?panel=sound&x=…&y=…&w=…`, `shell/os/osShell.ts` `openOsPanel`), which
   the app draws in a window of its own since this page can change no setting, and the sign is lit while the app says
-  its panel is up (`intentic-os-panel`); an app that does not say `osPanels` gets This computer at the sign's card.
+  its panel is up (`intentic-os-panel`); an app that does not say `osPanels` gets This computer at the sign's card. The account's menu there has System settings
+  (`intentic://shell?open=settings`) in an app that says `osSettings`.
   The bar's + is in This computer's own window too, where it sets up a folder of this computer as Home's does
   (`features/sandbox/gates/switcherPlace.ts` `useFolderPlace`).
   A sandbox's tile dragged along the bar to its right end, or pinned there from its tile's menu, is the one whose apps
@@ -719,7 +720,7 @@ flowchart LR
   `probeWhereItRuns`, just did) and the reader owns or maintains it, its apps (`system.screenApps`, asked again when the
   pointer comes onto them at most every 30 s), a press starting one through its daemon (`system.launchScreenApp`,
   `shell/os/osLauncher.ts`) where the reader is. A refused start is a notice with its reason. It also offers, once when
-  pinned and from its apps' menu, the setup that opens This computer at Sandbox windows
+  pinned and from its apps' menu, the setup that opens System settings at Sandbox windows
   (`intentic://shell?open=device&card=screen`, only in an app that says `osDock`). Anywhere else it is the sandbox's
   logo and name, one press into its agents from wherever the reader is.
   The pinned sandbox's browser is the screen's browser (2026-12-08, `shell/os/osLinks.ts`): the app hands every web link

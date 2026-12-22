@@ -2944,17 +2944,18 @@
           "what": "intentic-machine keyring …; service.ts installs, starts, upgrades and removes intentic-keyring, relay.ts carries the sandbox's keyring calls to its pipe."
         }
       ],
-      "behind": 0,
+      "behind": 1,
       "component": "devices",
       "dir": "_devices/machine",
-      "files": 530,
+      "files": 532,
       "hasTests": true,
-      "loc": 96986,
+      "loc": 97267,
       "name": "@intentic/machine",
       "oneLiner": "intentic-machine, the one agent on a user's own computer: it lets a paired sandbox work on the device under scopes enforced locally, and mirrors a sandbox's folder and ports onto it.",
-      "readmeRev": "af834cffe0d4596df9f645ed65fe5f5cfbdcfe62",
-      "stale": false,
-      "updatedAt": 1797883394000
+      "readmeRev": "74bfb17fac552dd8225b25a4a1466e67248b84e9",
+      "reason": "1 commit has touched this package since its README was written",
+      "stale": true,
+      "updatedAt": 1797889818000
     },
     {
       "anchors": [
@@ -3383,12 +3384,16 @@
           "what": "Intentic's engine started again when it stops while this app runs."
         },
         {
+          "path": "_editor/desktop-app/src-tauri/src/windows/system_settings.rs",
+          "what": "and src/systemSettings/SystemSettings.vue — Intentic OS: System settings, the window every setting of this computer's own is in, a pane for each section beside it."
+        },
+        {
           "path": "_editor/desktop-app/src-tauri/src/os.rs",
-          "what": "and src/device/intenticOs/SystemCard.vue — Intentic OS: the system as ic os reports it, the changes Devices makes to it, and kiosk mode."
+          "what": "and src/device/intenticOs/system.ts — Intentic OS: the system as ic os reports it, the changes made to it, and kiosk mode."
         },
         {
           "path": "_editor/desktop-app/src-tauri/src/os_settings.rs",
-          "what": "and src/device/intenticOs/ThisComputer.vue — Intentic OS: this computer's network, sound, screens, keyboard and drives as ic os reports them, the changes the This computer cards make, and the thread that watches the drives."
+          "what": "and src/device/intenticOs/settings.ts — Intentic OS: this computer's network, sound, screens, keyboard, pointer, clock and drives as ic os reports them, the changes made to them, and the thread that watches the drives."
         },
         {
           "path": "_editor/desktop-app/src-tauri/src/picker.rs",
@@ -3406,14 +3411,14 @@
       "behind": 0,
       "component": "editor",
       "dir": "_editor/desktop-app",
-      "files": 199,
+      "files": 216,
       "hasTests": true,
-      "loc": 27509,
+      "loc": 28891,
       "name": "@intentic/desktop-app",
       "oneLiner": "The Tauri app for Windows and Linux that opens the editor on a folder of the user's own computer with no account, on the agents that run there from the first launch, shows the hosted workspace and…",
-      "readmeRev": "af834cffe0d4596df9f645ed65fe5f5cfbdcfe62",
+      "readmeRev": "8dd6917fccdadc2ae02fc8b5fe8b357631caf366",
       "stale": false,
-      "updatedAt": 1797883394000
+      "updatedAt": 1797891708000
     },
     {
       "anchors": [],
@@ -7739,9 +7744,9 @@
       "behind": 1,
       "component": "hosts",
       "dir": "_hosts/ic",
-      "files": 188,
+      "files": 190,
       "hasTests": true,
-      "loc": 122560,
+      "loc": 123594,
       "oneLiner": "The host-side CLI that starts, updates, diagnoses and removes intentic sandbox containers on the machine that runs them, gets Docker there first, and takes Intentic off it again.",
       "readmeRev": "8cea3d7466742b8f21edbd861089448ac3214293",
       "reason": "1 commit has touched this package since its README was written",
@@ -7896,7 +7901,7 @@
         },
         {
           "path": "_hosts/os-image/rootfs/usr/share/polkit-1/rules.d/50-intentic.rules",
-          "what": "what the intentic user may change without an administrator: Wi-Fi, removable drives."
+          "what": "what the intentic user may change without an administrator: Wi-Fi, the time zone, removable drives."
         },
         {
           "path": "_hosts/os-image/build.sh",

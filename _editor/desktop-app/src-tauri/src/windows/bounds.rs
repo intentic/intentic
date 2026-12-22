@@ -114,12 +114,23 @@ pub(super) const CONFIRM_OPENING_HEIGHT: f64 = if cfg!(target_os = "windows") {
 /// The transparent room the card's window leaves on each side of the card for the shadow the card draws itself, on
 /// Linux, where a window without a title bar gets none from the desktop (GNOME on Wayland draws shadows only around
 /// the windows it decorates, and Tauri's `shadow` is Windows' DWM shadow). The `p-6` around the card in QuitCard.vue,
-/// which holds Tailwind's `shadow-lg` whole. Windows draws its own shadow outside the window, so none there.
-pub(super) const CARD_GUTTER: f64 = if cfg!(target_os = "linux") { 24.0 } else { 0.0 };
+/// which holds Tailwind's `shadow-lg` whole. None where WebKit cannot draw a clear window (rendering.rs `see_through`),
+/// nor on Windows, which draws its own shadow outside the window. The same for the whole run.
+pub(super) fn card_gutter() -> f64 {
+    #[cfg(target_os = "linux")]
+    if crate::rendering::see_through() {
+        return 24.0;
+    }
+    0.0
+}
 
-/// The card's window: the card, and its gutter on each side. The page measures the gutter into its height.
-pub(super) const CONFIRM_WINDOW_WIDTH: f64 = CONFIRM_WIDTH + 2.0 * CARD_GUTTER;
-pub(super) const CONFIRM_WINDOW_OPENING_HEIGHT: f64 = CONFIRM_OPENING_HEIGHT + 2.0 * CARD_GUTTER;
+/// The card's window as it opens: the card, and its gutter on each side. The page measures the gutter into its height.
+pub(super) fn confirm_window() -> LogicalSize<f64> {
+    LogicalSize::new(
+        CONFIRM_WIDTH + 2.0 * card_gutter(),
+        CONFIRM_OPENING_HEIGHT + 2.0 * card_gutter(),
+    )
+}
 
 /// The height a content-fitted window gets: what its page measured, no less than a card's worth, and no more
 /// than the work area leaves it with a margin above and below. Pure, for the tests: the cases that matter are
@@ -185,7 +196,7 @@ pub fn fit_to_content(
     // the window's scale left the card a fifth short on such a screen, with a scrollbar down it (2026-12-08).
     let scale = page_scale(page_ratio, window.scale_factor().ok());
     let size = LogicalSize::new(
-        CONFIRM_WINDOW_WIDTH,
+        confirm_window().width,
         fitted_height(
             content_height,
             work.map(|work| work.size.1 * work.scale / scale),

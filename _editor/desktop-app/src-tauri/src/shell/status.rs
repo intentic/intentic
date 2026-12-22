@@ -128,9 +128,12 @@ fn draws_bar(label: &str) -> bool {
     label == crate::windows::WORKSPACE || crate::windows::unsaved::is_local_window(label)
 }
 
-/// Whether the page labelled `label` is told the reading: the pages that draw the bar, and the bar's own panel. Pure.
+/// Whether the page labelled `label` is told the reading: the pages that draw the bar, the bar's own panel, and the system
+/// settings, which show the same network and sound. Pure.
 fn hears(label: &str) -> bool {
-    draws_bar(label) || label == crate::windows::os_panel::OS_PANEL
+    draws_bar(label)
+        || label == crate::windows::os_panel::OS_PANEL
+        || label == crate::windows::system_settings::SYSTEM_SETTINGS
 }
 
 /// Tell the pages that draw the bar which of its panels is up, or that none is (windows/os_panel.rs).
@@ -394,6 +397,9 @@ mod tests {
         assert!(draws_bar(crate::windows::WORKSPACE));
         assert!(draws_bar(crate::windows::HOME));
         assert!(!draws_bar("floating-agents"));
+        let settings = crate::windows::system_settings::SYSTEM_SETTINGS;
+        assert!(hears(settings));
+        assert!(!draws_bar(settings));
     }
 
     /// The bar reads the panel's word, or null when none is up.

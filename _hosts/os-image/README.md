@@ -102,10 +102,10 @@ flowchart LR
 - **The machine's settings need no administrator.** `NetworkManager-wifi`, `wpa_supplicant` and `udisks2` are in the
   base, and a polkit rule
   ([rootfs/usr/share/polkit-1/rules.d/50-intentic.rules](rootfs/usr/share/polkit-1/rules.d/50-intentic.rules)) lets
-  the `intentic` user change Wi-Fi and mount, unmount and power off removable drives, nothing broader, since the
-  machine agent calling `ic os network|drives` has no seat session for the stock policies to trust. The user is in the
+  the `intentic` user change Wi-Fi and the time zone and mount, unmount and power off removable drives, nothing broader,
+  since the machine agent calling `ic os network|clock|drives` has no seat session for the stock policies to trust. The user is in the
   `audio` group, so PipeWire, which its user manager socket-activates, opens the sound card with nobody at the screen.
-  On the desktop edition `/etc/intentic/sway.d` belongs to the `intentic` group, where `ic os keyboard|display set`
+  On the desktop edition `/etc/intentic/sway.d` belongs to the `intentic` group, where `ic os keyboard|pointer|display set`
   keep what a person chose.
 - The server's first boot takes the setup code on tty1. Only `pairOnLan: true` starts the optional HTTP page.
   The desktop pairs in the app.
@@ -116,7 +116,7 @@ flowchart LR
   (`desktop/rootfs/usr/share/intentic-os/sway/config`) that tiles the Intentic desktop app across the screen
   (`INTENTIC_KIOSK=1`, restarted if it exits); the app draws the system bar itself. Super+D shows the desktop (the bar over the wallpaper, in a Space of its
   own), Super+1–9 opens the account’s sandboxes in roster order, Super+0 opens This computer, Super+Tab goes back and forth, and
-  Super+Space opens a new chat with its message box focused. Sandbox windows join their sandbox’s Space by the
+  Super+Space opens a new chat with its message box focused, and Super+I opens System settings over whatever is on screen. Sandbox windows join their sandbox’s Space by the
   compositor’s security context; an ordinary sandbox's fullscreen is undone so the system bar and Space label remain
   visible, while a sandbox the owner trusts may go fullscreen, and Ctrl+Alt+Delete always brings the bar back. The app
   follows binding and window events over sway IPC, without starting a process for each sandbox shortcut.
@@ -661,7 +661,7 @@ console.
 - [intentic-iocost.service](rootfs/usr/lib/systemd/system/intentic-iocost.service), [iocost](rootfs/usr/libexec/intentic-os/iocost) — the IO cost controller on the disks `/var` is on, so sandboxes' io weights count.
 - [rootfs/usr/lib/modprobe.d/50-intentic-kvm.conf](rootfs/usr/lib/modprobe.d/50-intentic-kvm.conf) — KVM's VMware backdoor, for a sandbox's VM with accelerated 3D, and what it costs every VM on the machine.
 - [rootfs/usr/lib/modules-load.d/50-intentic-ntsync.conf](rootfs/usr/lib/modules-load.d/50-intentic-ntsync.conf) — the ntsync module loaded at boot, so `/dev/ntsync` (0666 by the kernel's own choice) is there for Wine in a sandbox granted game controllers, and why that mode is safe.
-- [rootfs/usr/share/polkit-1/rules.d/50-intentic.rules](rootfs/usr/share/polkit-1/rules.d/50-intentic.rules) — what the `intentic` user may change without an administrator: Wi-Fi, removable drives.
+- [rootfs/usr/share/polkit-1/rules.d/50-intentic.rules](rootfs/usr/share/polkit-1/rules.d/50-intentic.rules) — what the `intentic` user may change without an administrator: Wi-Fi, the time zone, removable drives.
 - [build.sh](build.sh), [disk.sh](disk.sh), [smoke.sh](smoke.sh) — build an image, make a disk or installer, boot and check it.
 - [view.sh](view.sh), [view-qmp.py](view-qmp.py) — an edition in a VM whose screen is the computer's screen in the editor, with screenshots, typing and clicks from a shell.
 - [view-run.sh](view-run.sh) — that VM as the Apps view's `os` app: up on Run, its serial console as the log, down on Stop.

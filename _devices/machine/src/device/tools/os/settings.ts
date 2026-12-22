@@ -2,7 +2,6 @@ import { existsSync } from "node:fs";
 import { plural } from "@intentic/base/format";
 import type { DeviceScopes } from "@intentic/sandbox-contract/schemas/capabilities";
 import {
-    IC_OS_NO_SCREEN_EXIT,
     IC_OS_WIFI_PASSWORD_EXIT,
     icOsDisplayListArgs,
     icOsDisplaySetArgs,
@@ -10,9 +9,12 @@ import {
     icOsKeyboardSetArgs,
     icOsKeyboardStatusArgs,
     icOsNetworkStatusArgs,
+    icOsSoundInputArgs,
+    icOsSoundInputsArgs,
     icOsSoundOutputArgs,
     icOsSoundOutputsArgs,
     icOsSoundSetArgs,
+    icOsSoundSetInputArgs,
     icOsSoundStatusArgs,
     icOsWifiConnectArgs,
     icOsWifiForgetArgs,
@@ -33,6 +35,8 @@ import {
     type IntenticOsNetworkStatus,
     IntenticOsNetworkStatusSchema,
     IntenticOsScaleSchema,
+    type IntenticOsSoundInputs,
+    IntenticOsSoundInputsSchema,
     type IntenticOsSoundOutputs,
     IntenticOsSoundOutputsSchema,
     type IntenticOsSoundStatus,
@@ -46,13 +50,16 @@ import { type McpTool, textResult, tool } from "@intentic/sandbox-contract/peer-
 import { z } from "zod";
 import { assertScope } from "../../policy.js";
 import { answerOf, OS_DEPS, type OsDeps, said } from "./os.js";
+import { clockTools } from "./clock.js";
 import { driveTools } from "./drives.js";
-import { answerJson, icOs, MANAGING, readOs, type Refusal, SEEING } from "./verb.js";
+import { pointerTools } from "./pointer.js";
+import { answerJson, CHANGE_DEADLINE_MS, icOs, MANAGING, NO_SCREEN, readOs, type Refusal, SEEING } from "./verb.js";
 
-// THE MACHINE'S OWN SETTINGS, on Intentic OS (2026-10-16): its network, its sound, its screens, its keyboard and the
-// drives a person plugs into it. Every setting a person can change at the machine (the Devices page, on its own screen) is a
-// tool here too, so the agent in the machine's own sandbox can do what they would: "connect to the guest Wi-Fi", "turn it
-// down", "copy the USB stick into my sandbox". Thin callers of `ic os …`, like the OS tools beside them (os.ts): argv
+// THE MACHINE'S OWN SETTINGS, on Intentic OS (2026-10-16): its network, its sound, its screens, its keyboard, its pointer,
+// its clock and the drives a person plugs into it. Every setting a person can change at the machine (System settings, on its
+// own screen) is a tool here too, so the agent in the machine's own sandbox can do what they would: "connect to the guest
+// Wi-Fi", "turn it down", "copy the USB stick into my sandbox". Not its lock, nor what a sandbox may do on its screen: those
+// are the owner's (../shell.ts). Nor turning it off, which nothing on this side could take back. Thin callers of `ic os …`, like the OS tools beside them (os.ts): argv
 // spelled by the contract, ic's JSON read as the contract's, ic's exit codes said in words, and nothing of NetworkManager,
 // WirePlumber, sway or udisks spoken here. A read takes either seeing switch; a change takes "Manage sandboxes on this
 // device", the switch that already says a sandbox may look after this box.
@@ -61,8 +68,6 @@ import { answerJson, icOs, MANAGING, readOs, type Refusal, SEEING } from "./verb
 const SCAN_DEADLINE_MS = 60_000;
 // Joining a network: NetworkManager gives one 90 seconds to answer, then the machine asks it for an address.
 const JOIN_DEADLINE_MS = 2 * 60_000;
-// A change that applies at once: a volume, a screen's mode, a layout, a network forgotten, the radio.
-const CHANGE_DEADLINE_MS = 60_000;
 
 // What the reads answer with: ic's JSON as the contract reads it, passed on as JSON, as os_status is, since a model reads
 // keys as well as prose.
@@ -71,22 +76,17 @@ type Answer =
     | IntenticOsWifiList
     | IntenticOsSoundStatus
     | IntenticOsSoundOutputs
+    | IntenticOsSoundInputs
     | IntenticOsDisplayList
     | IntenticOsKeyboardStatus
     | IntenticOsKeyboardLayouts
     | IntenticOsDrives;
 const json = (answer: Answer): string => answerJson(answer);
 
-const NO_SCREEN: Refusal = {
-    code: IC_OS_NO_SCREEN_EXIT,
-    says: (output) =>
-        `This device's edition of Intentic OS has no screen (it is the server edition), so it has no displays or keyboard layout to read or change.\n\n${output}`,
-};
-
 // Where a Wi-Fi password comes from when this machine does not know it: never the chat, where it would stay in the
 // transcript for good.
 const PASSWORD_FROM =
-    "Do not ask the owner to paste it into chat, where it would stay in the transcript: ask them to join the network from the Devices page on this machine's own screen, or to give you the password some way that leaves no copy in the conversation, and pass it as `password`.";
+    "Do not ask the owner to paste it into chat, where it would stay in the transcript: ask them to join the network in System settings on this machine's own screen, or to give you the password some way that leaves no copy in the conversation, and pass it as `password`.";
 
 const wifiPassword = (ssid: string, given: boolean): Refusal => ({
     code: IC_OS_WIFI_PASSWORD_EXIT,
@@ -150,7 +150,7 @@ export const wifiRadio = async (on: boolean, scopes: DeviceScopes, deps: OsDeps 
     });
     return on
         ? `${said(run, "Wi-Fi is on.")}\n\nA network this device knows is rejoined by itself; os_wifi_list shows what is in reach.`
-        : `${said(run, "Wi-Fi is off.")}\n\nos_wifi_radio with \`on: true\`, or the Devices page on this machine's own screen, turns it back on.`;
+        : `${said(run, "Wi-Fi is off.")}\n\nos_wifi_radio with \`on: true\`, or System settings on this machine's own screen, turns it back on.`;
 };
 
 export const soundStatus = async (scopes: DeviceScopes, deps: OsDeps = OS_DEPS): Promise<string> =>
@@ -202,6 +202,41 @@ export const soundOutput = async (id: number, scopes: DeviceScopes, deps: OsDeps
         failed: `Sound could not be moved to output ${id}.`,
     });
     return `${said(run, `Sound now plays on output ${id}.`)}\n\nos_sound_status names it.`;
+};
+
+export const soundInputs = async (scopes: DeviceScopes, deps: OsDeps = OS_DEPS): Promise<string> =>
+    json(
+        await readOs(
+            scopes,
+            deps,
+            { args: icOsSoundInputsArgs(), failed: "ic could not list this device's microphones." },
+            IntenticOsSoundInputsSchema,
+        ),
+    );
+
+// Which microphone, how loud it hears, or both: the pick first, so the level lands on the one picked. Answers with the
+// microphones as they are after.
+export const soundInputSet = async (
+    { id, volume, muted }: { readonly id?: number | undefined; readonly volume?: number | undefined; readonly muted?: boolean | undefined },
+    scopes: DeviceScopes,
+    deps: OsDeps = OS_DEPS,
+): Promise<string> => {
+    assertScope(scopes, "sandboxes");
+    const change: SoundChange = { ...(volume === undefined ? {} : { volume }), ...(muted === undefined ? {} : { muted }) };
+    const levels = volume !== undefined || muted !== undefined;
+    if (id === undefined && !levels) {
+        throw new Error("Nothing was changed: give `id`, `volume` or `muted`.");
+    }
+    if (id !== undefined) {
+        await icOs(deps, {
+            args: icOsSoundInputArgs(id),
+            deadlineMs: CHANGE_DEADLINE_MS,
+            failed: `This device could not hear through microphone ${id}.`,
+        });
+    }
+    const args = levels ? icOsSoundSetInputArgs(change) : icOsSoundInputsArgs();
+    const run = await icOs(deps, { args, deadlineMs: CHANGE_DEADLINE_MS, failed: "This device's microphone could not be changed." });
+    return json(answerOf(run.output, IntenticOsSoundInputsSchema, args.join(" ")));
 };
 
 export const displayList = async (scopes: DeviceScopes, deps: OsDeps = OS_DEPS): Promise<string> =>
@@ -334,7 +369,7 @@ const NETWORK_TOOLS = (deps: OsDeps): McpTool<DeviceScopes>[] => [
     }),
     tool({
         name: "os_wifi_connect",
-        description: `Join a Wi-Fi network by its name (\`ssid\`, as os_wifi_list gives it) through this device's \`ic os network wifi connect\`. A known network, or one that asks for no password, needs none. One that needs a password this device does not know is refused, saying so: never ask the owner to type a password into chat, where it stays in the transcript. Ask them to join it from the Devices page on this machine's own screen, or pass \`password\` only when you have it some way that leaves no copy in the conversation. It reaches ic on stdin, never a command line, and this device's audit log keeps only its length. While the device switches networks its connection drops for a moment. ${MANAGING}`,
+        description: `Join a Wi-Fi network by its name (\`ssid\`, as os_wifi_list gives it) through this device's \`ic os network wifi connect\`. A known network, or one that asks for no password, needs none. One that needs a password this device does not know is refused, saying so: never ask the owner to type a password into chat, where it stays in the transcript. Ask them to join it in System settings on this machine's own screen, or pass \`password\` only when you have it some way that leaves no copy in the conversation. It reaches ic on stdin, never a command line, and this device's audit log keeps only its length. While the device switches networks its connection drops for a moment. ${MANAGING}`,
         effect: "write",
         input: z.object({
             ssid: IntenticOsSsidSchema.describe("The network's name, exactly as os_wifi_list gives it."),
@@ -358,7 +393,7 @@ const NETWORK_TOOLS = (deps: OsDeps): McpTool<DeviceScopes>[] => [
     }),
 ];
 
-// The volume, mute and where sound plays.
+// How loud this device plays and where, and how loud it hears and through what.
 const SOUND_TOOLS = (deps: OsDeps): McpTool<DeviceScopes>[] => [
     tool({
         name: "os_sound_status",
@@ -390,6 +425,24 @@ const SOUND_TOOLS = (deps: OsDeps): McpTool<DeviceScopes>[] => [
         effect: "write",
         input: z.object({ id: z.number().int().nonnegative().describe("The output's id, from os_sound_outputs.") }),
         run: async ({ id }, scopes) => textResult(await soundOutput(id, scopes, deps)),
+    }),
+    tool({
+        name: "os_sound_inputs",
+        description: `This device's microphones, as JSON from its \`ic os sound inputs\`: the \`volume\` the one in use hears at (0-100), whether it is \`muted\`, and each with its \`id\`, its \`name\` and \`default\` on the one in use. Changes nothing, and hears nothing. ${SEEING}`,
+        effect: "read",
+        input: z.object({}),
+        run: async (_args, scopes) => textResult(await soundInputs(scopes, deps)),
+    }),
+    tool({
+        name: "os_sound_input_set",
+        description: `Choose the microphone this device hears through, how loud it hears, or mute it, and answer with the microphones as they are after (os_sound_inputs's JSON). ${MANAGING}`,
+        effect: "write",
+        input: z.object({
+            id: z.number().int().nonnegative().optional().describe("The microphone's id, from os_sound_inputs. Leave it out for the one in use."),
+            volume: z.number().min(0).max(100).optional().describe("How loud it hears, 0-100."),
+            muted: z.boolean().optional().describe("true mutes it, false unmutes it."),
+        }),
+        run: async ({ id, volume, muted }, scopes) => textResult(await soundInputSet({ id, volume, muted }, scopes, deps)),
     }),
 ];
 
@@ -445,6 +498,8 @@ const SETTINGS_TOOLS = (deps: OsDeps): McpTool<DeviceScopes>[] => [
     ...NETWORK_TOOLS(deps),
     ...SOUND_TOOLS(deps),
     ...SCREEN_TOOLS(deps),
+    ...pointerTools(deps),
+    ...clockTools(deps),
     ...driveTools(deps),
 ];
 

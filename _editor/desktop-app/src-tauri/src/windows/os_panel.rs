@@ -23,12 +23,12 @@
  * the panel rather than opening it again. The bar's pages are told which panel is up (`intentic-os-panel`), so the bar
  * can light its sign. Kiosk mode on Linux only ([`here`]): nothing anywhere else draws that bar. */
 
-use super::bounds::{whole_pixels, window_work_area, work_area, CARD_GUTTER};
-use super::close::{card_background, own_shadow, owned_by};
+use super::bounds::{card_gutter, whole_pixels, window_work_area, work_area};
+use super::close::{card_background, card_edge_script, own_shadow, owned_by};
 use super::mode::{face_init_script, settle_background};
 use super::scripts::{launch_id_script, BROWSER_ARGS};
 use super::shown_face;
-use crate::setup_link::{DeviceCard, OsPanel, PanelAnchor, ShellTarget};
+use crate::setup_link::{OsPanel, PanelAnchor, SettingsSection};
 use serde::Serialize;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
@@ -73,7 +73,7 @@ pub fn here() -> bool {
 
 /// The window's width: the card, and the gutter for its shadow on either side.
 fn window_width() -> f64 {
-    CARD_WIDTH + 2.0 * CARD_GUTTER
+    CARD_WIDTH + 2.0 * card_gutter()
 }
 
 /// The card's left edge: centred under the sign, and at least [`EDGE`] inside the page on either side; on a page too
@@ -88,7 +88,7 @@ fn card_left(anchor: PanelAnchor) -> f64 {
 /// own gap). Pure.
 fn window_at(anchor: PanelAnchor) -> (i32, i32) {
     (
-        (card_left(anchor) - CARD_GUTTER).round() as i32,
+        (card_left(anchor) - card_gutter()).round() as i32,
         anchor.y.round() as i32,
     )
 }
@@ -339,11 +339,7 @@ fn build(app: &AppHandle) -> Result<(), String> {
         .transparent(own_shadow())
         .initialization_script(launch_id_script())
         .initialization_script(face_init_script(mode))
-        .initialization_script(if own_shadow() {
-            "window.__INTENTIC_CARD_SHADOW__ = true;"
-        } else {
-            ""
-        })
+        .initialization_script(card_edge_script())
         .initialization_script("window.__INTENTIC_OS_PANEL__ = true;")
         .additional_browser_args(BROWSER_ARGS)
         .visible(swayed);
@@ -469,22 +465,17 @@ pub fn os_panel_close(webview: Webview) {
     close(webview.app_handle());
 }
 
-/// "Settings" on a panel: the panel closes and This computer opens at its card (`system`, `network`, `sound`, `screen`)
-/// or at none, as the bar's sign did before it had a panel (`ShellTarget::Device`).
+/// "Settings" on a panel: the panel closes and the system settings open at its section (windows/system_settings.rs), for
+/// everything the panel leaves out.
 #[tauri::command]
-pub fn os_panel_settings(webview: Webview, card: Option<String>) -> Result<(), String> {
+pub fn os_panel_settings(webview: Webview, section: Option<String>) -> Result<(), String> {
     if webview.label() != OS_PANEL {
         return Ok(());
     }
-    let card = match card.as_deref() {
-        Some(word) => {
-            Some(DeviceCard::of(word).ok_or_else(|| format!("This device has no card {word:?}"))?)
-        }
-        None => None,
-    };
+    let section = SettingsSection::asked(section.as_deref())?;
     let app = webview.app_handle();
     close(app);
-    crate::shell::open(app, ShellTarget::Device { card });
+    super::system_settings::requested(app, section);
     Ok(())
 }
 
@@ -663,7 +654,7 @@ mod tests {
     /// The window is the card with its gutter left and right, its top on the bar's bottom edge with none over it.
     #[test]
     fn the_window_wears_its_gutter_beside_the_card_and_none_over_it() {
-        assert_eq!(window_width(), CARD_WIDTH + 2.0 * CARD_GUTTER);
+        assert_eq!(window_width(), CARD_WIDTH + 2.0 * card_gutter());
         let anchor = PanelAnchor {
             x: 1000.4,
             y: 35.6,
@@ -671,10 +662,13 @@ mod tests {
         };
         assert_eq!(
             window_at(anchor),
-            ((1000.4 - CARD_WIDTH / 2.0 - CARD_GUTTER).round() as i32, 36)
+            (
+                (1000.4 - CARD_WIDTH / 2.0 - card_gutter()).round() as i32,
+                36
+            )
         );
         // By the left edge the gutter hangs off the screen, where it is only transparent.
-        assert_eq!(window_at(at(0.0, 1920.0)).0, (EDGE - CARD_GUTTER) as i32);
+        assert_eq!(window_at(at(0.0, 1920.0)).0, (EDGE - card_gutter()) as i32);
     }
 
     /// As tall as its page, never shorter than a card, never past the screen's bottom.

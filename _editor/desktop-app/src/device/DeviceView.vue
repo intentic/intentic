@@ -28,11 +28,9 @@ import { localPath } from "@intentic/sandbox-contract/app-routes";
 import { intoWorkspace } from "../account";
 import { openUrl, signIn } from "../desktop";
 import { folderSetups } from "./folderSetups";
-import SystemCard from "./intenticOs/SystemCard.vue";
-import { showOsLog } from "./intenticOs/system";
-import SandboxWindowsCard from "./intenticOs/screen/SandboxWindowsCard.vue";
-import SecurityCard from "./intenticOs/screen/SecurityCard.vue";
-import ThisComputer from "./intenticOs/ThisComputer.vue";
+import DrivesCard from "./intenticOs/drives/DrivesCard.vue";
+import { drives, loadDrives } from "./intenticOs/drives/drives";
+import SystemRow from "./intenticOs/SystemRow.vue";
 import { followOnScreen, onScreen } from "../onScreen";
 import PcSetupCard from "./pcSetup/PcSetupCard.vue";
 import AppBuild from "./AppBuild.vue";
@@ -86,20 +84,8 @@ const {
     engineOfferShown,
     engine,
     osState,
-    osRun,
-    osRunEnd,
-    osRunError,
-    osCheck,
-    osChecking,
-    osCheckError,
     loadOs,
     followOs,
-    restartOs,
-    downloadOsUpdate,
-    rollBackOs,
-    switchOsChannel,
-    checkOsUpdate,
-    dismissOsRun,
     sandboxes,
     listError,
     status,
@@ -236,6 +222,7 @@ onMounted(() => {
     void loadEngine();
     // This system on opening, and on the timer only now and then (system.ts `followOs`).
     void loadOs();
+    void loadDrives();
     reading.start();
 });
 </script>
@@ -492,32 +479,13 @@ onMounted(() => {
                 </div>
             </section>
 
-            <!-- THIS SYSTEM, on a computer that runs Intentic OS: its version, its health, and what waits for its next boot,
-                 with the restart into it. Ahead of the engine and the sandboxes, which that restart takes down and back. -->
-            <SystemCard
-                v-if="osState"
-                :status="osState"
-                :progress="osRun"
-                :end="osRunEnd"
-                :error="osRunError"
-                :check="osCheck"
-                :checking="osChecking"
-                :check-error="osCheckError"
-                :busy="running || busy !== undefined"
-                @restart="(restart) => void restartOs(restart)"
-                @check="checkOsUpdate"
-                @download="downloadOsUpdate"
-                @roll-back="rollBackOs"
-                @channel="(channel) => void switchOsChannel(channel)"
-                @dismiss="dismissOsRun"
-                @log="showOsLog"
-            />
-            <!-- THIS COMPUTER, on Intentic OS: its network, sound, screens, keyboard and the drives plugged in, each a card. -->
-            <ThisComputer v-if="osState" />
-            <!-- The screen's PIN after the everyday settings: only the desktop edition has a screen to lock. -->
-            <SecurityCard v-if="osState?.edition === `desktop`" />
-            <!-- Which sandboxes may open windows on this screen: none until the owner turns one on. -->
-            <SandboxWindowsCard v-if="osState?.edition === `desktop`" />
+            <!-- THIS COMPUTER, on Intentic OS: its system and the way to System settings, then the drives plugged into it. -->
+            <Section v-if="osState" :label="t(`desktop.os.thisComputer`)" :heading="2">
+                <div class="flex flex-col gap-3">
+                    <SystemRow />
+                    <DrivesCard v-if="drives" />
+                </div>
+            </Section>
 
             <!-- A PC WAITING FOR WINDOWS TO END THE SESSION, with the setup card put away: Docker cannot run until then, and
                  a "Docker wouldn't start" card here sent a reader pressing its "Check again" instead of restarting. -->

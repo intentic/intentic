@@ -1,0 +1,240 @@
+<script setup lang="ts">
+import type { IntenticOsChannel } from "@intentic/sandbox-contract/schemas/intentic-os";
+import { Button, DeviceRunLog, formatDateTime, Notice, Row, RowGroup, RowNote, SegmentedControl, StatusBadge, ui } from "@intentic/ui";
+import { useT } from "@intentic/ui/i18n";
+import { computed } from "vue";
+import {
+    checkOsUpdate,
+    dismissOsRun,
+    downloadOsUpdate,
+    osCheck,
+    osCheckError,
+    osChecking,
+    osRun,
+    osRunEnd,
+    osRunError,
+    osState,
+    restartOs,
+    rollBackOs,
+    showOsLog,
+    switchOsChannel,
+} from "../device/intenticOs/system";
+import {
+    canRollBack,
+    canSwitchChannel,
+    channelOf,
+    CHANNELS,
+    checkSaidOf,
+    endSaidOf,
+    failedUpdateOf,
+    healthOf,
+    isolationOf,
+    kernelCrashOf,
+    nextChannelOf,
+    type OsKernelCrash,
+    waitingOf,
+    waitingVersionOf,
+} from "../device/intenticOs/systemCard";
+
+// THE SYSTEM: the version this computer runs, its boot's health, and one step with it (look for an update, download the
+// one found, restart into the one that waits), whichever comes next. While a change runs, its lines; after, how it ended.
+// Under it the quieter choices: which versions this computer gets, the one before, and how sandboxes are kept apart.
+
+const t = useT();
+
+const status = computed(() => osState.value);
+const running = computed(() => osRun.value !== undefined);
+const health = computed(() => (status.value === undefined ? undefined : healthOf(status.value)));
+const waiting = computed(() => (status.value === undefined ? undefined : waitingOf(status.value)));
+/** The boot's health beside the version, but where a healthy one would only stand beside the restart it waits for. */
+const healthShown = computed(() => !running.value && (waiting.value === undefined || health.value?.verdict !== `healthy`));
+const checkSaid = computed(() => (status.value === undefined ? undefined : checkSaidOf(osCheck.value, status.value)));
+const endSaid = computed(() => endSaidOf(osRunEnd.value));
+
+// An edition or channel a newer image names is shown as ic says it rather than as a missing message.
+const editionName = computed(() => {
+    const edition = status.value?.edition;
+    return edition === `desktop` || edition === `server` ? t(`desktop.os.edition.${edition}`) : edition;
+});
+const channelName = (value: string): string => {
+    const channel = channelOf(value);
+    return channel === undefined ? value : t(`desktop.os.channelName.${channel}`);
+};
+
+/** What the first row says under the version: what waits, what a check found, that nothing is newer, else the edition. */
+const standing = computed(() => {
+    const version = status.value === undefined ? undefined : waitingVersionOf(status.value);
+    if (waiting.value === `rollback`) {
+        return version === undefined ? t(`desktop.os.waiting.rollback`) : t(`desktop.os.waiting.rollbackTo`, { version });
+    }
+    if (waiting.value === `update`) {
+        return version === undefined ? t(`desktop.os.waiting.update`) : t(`desktop.os.waiting.updateTo`, { version });
+    }
+    if (checkSaid.value?.kind === `available`) {
+        return checkSaid.value.version === undefined
+            ? t(`desktop.os.available`)
+            : t(`desktop.os.availableVersion`, { version: checkSaid.value.version });
+    }
+    return checkSaid.value?.kind === `current` ? t(`desktop.os.upToDate`) : editionName.value;
+});
+
+const runningLabel = computed(() => {
+    const run = osRun.value;
+    if (run === undefined) {
+        return ``;
+    }
+    if (run.verb === `channel`) {
+        return run.channel === undefined ? t(`desktop.os.running.channel`) : t(`desktop.os.running.channelTo`, { channel: channelName(run.channel) });
+    }
+    if (run.verb === `update` || run.verb === `rollback`) {
+        return t(`desktop.os.running.${run.verb}${run.apply ? `Apply` : ``}`);
+    }
+    return t(`desktop.os.running.${run.verb}`);
+});
+
+const failedSentence = (version: string | undefined): string =>
+    version === undefined ? t(`desktop.os.updateFailed`) : t(`desktop.os.updateFailedVersion`, { version });
+/** The version that failed its checks here and was gone back from: as the boot says it, else as a check just did. */
+const failedUpdate = computed(() => {
+    const failed = status.value === undefined ? undefined : failedUpdateOf(status.value);
+    return failed ?? (checkSaid.value?.kind === `failed` ? { version: checkSaid.value.version } : undefined);
+});
+const kernelCrash = computed(() => (status.value === undefined ? undefined : kernelCrashOf(status.value)));
+const crashSentence = (crash: OsKernelCrash): string => {
+    const when = formatDateTime(crash.at);
+    return crash.version === undefined ? t(`desktop.os.kernelCrash`, { when }) : t(`desktop.os.kernelCrashVersion`, { when, version: crash.version });
+};
+
+/* THE CHANNEL: the one the next boot runs, and the other at the reader's word. */
+const nextChannel = computed(() => (status.value === undefined ? `` : nextChannelOf(status.value)));
+const channelOptions = computed(() => CHANNELS.map((value) => ({ value, label: channelName(value) })));
+const channelHint = computed(() => {
+    const now = status.value?.channel;
+    if (now !== undefined && nextChannel.value !== now) {
+        return t(`desktop.os.channelNext`, { channel: channelName(nextChannel.value), current: channelName(now) });
+    }
+    const channel: IntenticOsChannel | undefined = channelOf(nextChannel.value);
+    return channel === undefined ? undefined : t(`desktop.os.channelHint.${channel}`);
+});
+const pickChannel = (value: string): void => {
+    const channel = channelOf(value);
+    if (channel !== undefined && channel !== nextChannel.value) {
+        void switchOsChannel(channel);
+    }
+};
+
+const isolation = computed(() => (status.value === undefined ? undefined : isolationOf(status.value)));
+</script>
+
+<template>
+    <div v-if="status" class="flex flex-col gap-6" :aria-busy="running">
+        <!-- How the last change ended. One that did what it said needs no words: the rows below show it. -->
+        <Notice v-if="endSaid === `restarting` || endSaid === `shuttingDown`" tone="info" icon="refresh" class="text-xs">
+            {{ endSaid === `restarting` ? t(`desktop.os.restarting`) : t(`desktop.os.running.shutdown`) }}
+        </Notice>
+        <Notice
+            v-else-if="endSaid === `busy` || endSaid === `notOs`"
+            tone="warning"
+            class="text-xs"
+            :dismiss-label="t(`ui.action.dismiss`)"
+            @dismiss="dismissOsRun"
+        >
+            {{ endSaid === `busy` ? t(`desktop.os.busy`) : t(`desktop.os.notOs`) }}
+        </Notice>
+        <Notice v-else-if="osRunEnd && endSaid" tone="danger" class="text-xs" :dismiss-label="t(`ui.action.dismiss`)" @dismiss="dismissOsRun">
+            <span class="block font-medium">{{ t(`desktop.os.didntFinish.${osRunEnd.verb}`) }}</span>
+            <span v-if="osRunEnd.reason" class="mt-0.5 block font-mono text-2xs break-words">{{ osRunEnd.reason }}</span>
+            <span v-if="endSaid === `timedOut`" class="mt-1 block">{{ t(`desktop.os.timedOut`) }}</span>
+            <button v-if="osRunEnd.log" type="button" :class="ui.textButton({ tone: `quiet` }, `mt-1`)" @click="showOsLog(osRunEnd.log)">
+                {{ t(`desktop.os.showLog`) }}
+            </button>
+        </Notice>
+        <Notice v-else-if="osRunError" tone="danger" class="text-xs" :dismiss-label="t(`ui.action.dismiss`)" @dismiss="dismissOsRun">
+            <span class="block font-medium">{{ t(`desktop.os.didntStart`) }}</span>
+            <span class="mt-0.5 block font-mono text-2xs break-words">{{ osRunError }}</span>
+        </Notice>
+
+        <RowGroup>
+            <!-- THE VERSION, and the one step there is to take with it. -->
+            <Row
+                :icon="running ? `spinner` : waiting === undefined ? `linux` : waiting === `rollback` ? `undo` : `arrow-circle-up`"
+                :spin="running"
+                :tone="running || waiting !== undefined ? `info` : undefined"
+                :title="t(`desktop.os.version`, { version: status.version })"
+                :description="running ? runningLabel : standing"
+            >
+                <template #control>
+                    <StatusBadge v-if="health && healthShown" size="xs" :variant="health.tone" :label="t(`desktop.os.health.${health.verdict}`)" />
+                    <template v-if="!running">
+                        <Button
+                            v-if="waiting !== undefined"
+                            size="small"
+                            tier="accent"
+                            :label="t(`desktop.os.confirm.restart`)"
+                            @click="() => void restartOs()"
+                        />
+                        <Button
+                            v-else-if="checkSaid?.kind === `available`"
+                            size="small"
+                            tier="accent"
+                            :label="t(`desktop.os.download`)"
+                            @click="downloadOsUpdate"
+                        />
+                        <Button
+                            v-else
+                            size="small"
+                            tier="boring"
+                            :loading="osChecking"
+                            :label="osChecking ? t(`desktop.os.checking`) : t(`desktop.os.checkForUpdates`)"
+                            @click="checkOsUpdate"
+                        />
+                    </template>
+                </template>
+                <!-- Under way: every line ic prints, as it prints it. -->
+                <template v-if="osRun && osRun.verb !== `reboot` && osRun.verb !== `shutdown`" #below>
+                    <DeviceRunLog :lines="osRun.lines" :running="true" :note="t(`desktop.os.keepsGoing`)" />
+                </template>
+            </Row>
+            <RowNote v-if="osCheckError" icon="exclamation-circle" tone="warning">
+                <span class="block">{{ t(`desktop.os.checkFailed`) }}</span>
+                <span class="block font-mono text-2xs break-words">{{ osCheckError }}</span>
+            </RowNote>
+            <!-- The boot's checks that failed, in ic's words: a boot that keeps failing them restarts, and after three goes back
+                 to the version before. -->
+            <RowNote v-if="health && health.failed.length > 0" icon="exclamation-circle" tone="danger">
+                <span class="block">{{ t(`desktop.os.failedChecks`) }}</span>
+                <span v-for="failed in health.failed" :key="failed" class="block text-2xs break-words">{{ failed }}</span>
+            </RowNote>
+            <!-- A version that failed them and was gone back from: ic never installs it again, and the next one comes as usual. -->
+            <RowNote v-if="failedUpdate" icon="exclamation-circle" tone="warning">{{ failedSentence(failedUpdate.version) }}</RowNote>
+            <!-- The newest kernel crash on record: this computer restarts by itself after one, so nobody may have seen it. -->
+            <RowNote v-if="kernelCrash" icon="exclamation-circle" tone="warning">
+                <span class="block">{{ crashSentence(kernelCrash) }}</span>
+                <span v-if="kernelCrash.headline" class="block font-mono text-2xs break-words">{{ kernelCrash.headline }}</span>
+            </RowNote>
+        </RowGroup>
+
+        <RowGroup>
+            <Row :title="t(`desktop.os.channelLabel`)" :description="channelHint">
+                <template #control>
+                    <SegmentedControl
+                        v-if="canSwitchChannel(status) && !running"
+                        :options="channelOptions"
+                        :model-value="nextChannel"
+                        @update:model-value="pickChannel"
+                    />
+                    <span v-else class="text-xs text-muted">{{ channelName(nextChannel) }}</span>
+                </template>
+            </Row>
+            <Row v-if="canRollBack(status)" :title="t(`desktop.os.previous`)" :description="status.rollback?.version ?? undefined">
+                <template #control>
+                    <Button size="small" tier="boring" :disabled="running" :label="t(`desktop.os.rollBack`)" @click="() => void rollBackOs()" />
+                </template>
+            </Row>
+            <Row v-if="isolation" :title="t(`desktop.os.isolationTitle`)" :description="t(`desktop.os.isolation.${isolation.mode}`)" />
+            <RowNote v-if="isolation?.vmMissing" icon="exclamation-circle" tone="warning">
+                {{ isolation.mode === `vm` ? t(`desktop.os.vmMissing.vm`) : t(`desktop.os.vmMissing.auto`) }}
+            </RowNote>
+        </RowGroup>
+    </div>
+</template>

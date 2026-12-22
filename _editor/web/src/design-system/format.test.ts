@@ -4,11 +4,14 @@ import {
     formatBytes,
     formatCompact,
     formatCount,
+    formatClock,
     formatDate,
+    formatDayFull,
     formatElapsed,
     formatList,
     formatMoney,
     formatTokens,
+    formatZoneOffset,
     setFormatLocale,
     timeAgo,
 } from "@intentic/ui/format";
@@ -137,5 +140,35 @@ describe(`timeAgo with days: an age for a week, then the day itself`, () => {
     it(`gives the calendar day from a week back`, () => {
         const old = now - 7 * 86_400_000;
         expect(timeAgo(old, { now, days: true })).toBe(formatDate(old));
+    });
+});
+
+describe(`dates and clocks: the machine's own zone, also after it changes`, () => {
+    const zone = process.env[`TZ`];
+    afterEach(() => {
+        process.env[`TZ`] = zone ?? `UTC`;
+    });
+
+    it(`tells the time where the machine is now, not where the page was opened`, () => {
+        const at = Date.UTC(2026, 11, 22, 23, 30);
+        process.env[`TZ`] = `UTC`;
+        expect([formatClock(at), formatDate(at)]).toEqual([`23:30`, `Dec 22, 2026`]);
+        // The time zone set in Intentic OS's System settings, under a bar that has been up since the machine started.
+        process.env[`TZ`] = `Europe/Warsaw`;
+        expect([formatClock(at), formatDate(at)]).toEqual([`00:30`, `Dec 23, 2026`]);
+    });
+
+    it(`tells it in the zone a clock names, and keeps the two apart`, () => {
+        const at = Date.UTC(2026, 11, 22, 23, 30);
+        process.env[`TZ`] = `UTC`;
+        expect([formatClock(at, `Asia/Tokyo`), formatDayFull(at, `Asia/Tokyo`)]).toEqual([`08:30`, `Wednesday, December 23, 2026`]);
+        expect([formatClock(at), formatDayFull(at)]).toEqual([`23:30`, `Tuesday, December 22, 2026`]);
+    });
+
+    it(`says how far a zone is from GMT on that day, and nothing of one it does not know`, () => {
+        const [winter, summer] = [Date.UTC(2026, 11, 22, 12), Date.UTC(2026, 5, 22, 12)];
+        expect([formatZoneOffset(`Europe/Warsaw`, winter), formatZoneOffset(`Europe/Warsaw`, summer)]).toEqual([`GMT+1`, `GMT+2`]);
+        expect([formatZoneOffset(`Asia/Kolkata`, winter), formatZoneOffset(`UTC`, winter)]).toEqual([`GMT+5:30`, `GMT`]);
+        expect(formatZoneOffset(`Mars/Olympus`, winter)).toBeUndefined();
     });
 });

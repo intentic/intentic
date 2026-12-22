@@ -427,8 +427,31 @@
         }
     },
     "os": {
-        "title": "This system",
         "version": "Intentic OS {version}",
+        "settings": {
+            "title": "System settings",
+            "shutDown": "Shut down",
+            "section": {
+                "network": "Network",
+                "sound": "Sound",
+                "displays": "Displays",
+                "input": "Keyboard and pointer",
+                "clock": "Date and time",
+                "lock": "Screen lock",
+                "windows": "Sandbox windows",
+                "system": "System"
+            },
+            "now": {
+                "cable": "Cable",
+                "offline": "Offline",
+                "screens": "{count} screen | {count} screens",
+                "locksAfter": "After {count} minute | After {count} minutes",
+                "noLock": "Off",
+                "sandboxes": "{count} sandbox | {count} sandboxes",
+                "restart": "Waiting for a restart",
+                "failing": "Problem found"
+            }
+        },
         "edition": {
             "desktop": "Desktop edition",
             "server": "Server edition"
@@ -439,18 +462,24 @@
         },
         "channelLabel": "Channel",
         "channelNext": "{channel} from the next restart. Until then this computer stays on {current}.",
+        "channelHint": {
+            "stable": "Each version once it has run on beta",
+            "beta": "New versions first, before stable"
+        },
         "health": {
             "healthy": "healthy",
             "failing": "failing",
             "unknown": "not checked yet"
         },
         "failedChecks": "These checks failed when this computer started:",
+        "previous": "Previous version",
         "updateFailed": "An update didn't start properly on this computer, so it went back to the version before. It won't be installed again; the next version will be.",
         "updateFailedVersion": "Version {version} didn't start properly on this computer, so it went back to the version before. It won't be installed again; the next version will be.",
         "kernelCrash": "This computer's system crashed on {when}.",
         "kernelCrashVersion": "This computer's system crashed on {when}, running version {version}.",
+        "isolationTitle": "Sandbox isolation",
         "isolation": {
-            "auto": "Sandboxes that can use Docker each run in a microVM of their own, the rest in a container.",
+            "auto": "MicroVMs for sandboxes that can use Docker, containers for the rest.",
             "vm": "Every sandbox runs in a microVM of its own.",
             "container": "Every sandbox runs in a container."
         },
@@ -459,10 +488,10 @@
             "vm": "MicroVMs aren't available on this computer, so every sandbox runs in a container."
         },
         "waiting": {
-            "update": "An update is ready. It runs from the next restart.",
-            "updateTo": "Version {version} is ready. It runs from the next restart.",
-            "rollback": "This computer goes back to the previous version at the next restart.",
-            "rollbackTo": "This computer goes back to version {version} at the next restart."
+            "update": "Restart to use the update.",
+            "updateTo": "Restart to use version {version}.",
+            "rollback": "Restart to go back to the previous version.",
+            "rollbackTo": "Restart to go back to version {version}."
         },
         "restartToUpdate": "Restart to update",
         "restartIntoPrevious": "Restart into the previous version",
@@ -474,7 +503,8 @@
             "rollbackApply": "Restarting into the previous version",
             "channel": "Switching channel",
             "channelTo": "Switching to {channel}",
-            "reboot": "Restarting this computer"
+            "reboot": "Restarting this computer",
+            "shutdown": "Shutting down this computer"
         },
         "keepsGoing": "Closing this window doesn't stop it.",
         "restarting": "This computer is restarting. Your sandboxes come back with it and carry on with their turns.",
@@ -484,7 +514,8 @@
             "update": "The update didn't finish",
             "rollback": "Going back didn't finish",
             "channel": "The switch didn't finish",
-            "reboot": "The restart didn't happen"
+            "reboot": "The restart didn't happen",
+            "shutdown": "This computer didn't shut down"
         },
         "timedOut": "It was stopped after an hour.",
         "showLog": "Show log",
@@ -515,47 +546,42 @@
                 "stable": "Stable gets each version of Intentic OS once it has run on beta. Its version downloads now and runs from the next restart.",
                 "beta": "Beta gets new versions of Intentic OS first, before stable does. Its version downloads now and runs from the next restart."
             },
-            "switch": "Switch"
+            "switch": "Switch",
+            "shutDownTitle": "Shut down this computer?",
+            "shutDown": "Every sandbox on this computer stops with it, and starts again when you turn it back on."
         },
         "security": {
-            "title": "Security",
-            "lead": "A PIN keeps your screen private when you step away.",
-            "loading": "Checking screen lock…",
-            "on": "Locks after {minutes} minutes without activity.",
-            "off": "Screen lock is off.",
+            "on": "Asked for when the screen locks",
+            "off": "The screen never locks",
             "set": "Set a PIN",
-            "change": "Change PIN",
-            "turnOff": "Turn off screen lock",
-            "pin": "New PIN",
-            "repeat": "Repeat PIN",
-            "pinHint": "Use 4 to 12 digits.",
-            "mismatch": "The PINs do not match.",
-            "savePin": "Save PIN",
-            "idle": "Lock after (minutes)",
-            "saveIdle": "Save",
-            "readFailure": "Could not read the screen lock. Try opening this page again.",
-            "changeFailure": "Could not change the screen lock. Try again."
+            "change": "Change",
+            "turnOff": "Turn off",
+            "pin": "PIN",
+            "new": "New PIN",
+            "repeat": "Repeat it",
+            "pinHint": "4 to 12 digits",
+            "mismatch": "The PINs don't match",
+            "savePin": "Save",
+            "idle": "Lock after",
+            "minutes": "{count} minute | {count} minutes",
+            "didntChange": "The screen lock didn't change"
         },
         "windows": {
-            "title": "Sandbox windows",
-            "lead": "Let a sandbox open its own windows on this screen, each in an amber frame with the sandbox's name that never covers the whole screen. One you use yourself, like your everyday browser, can work like your own apps instead: ready to type into, full screen, no frame. Ctrl+Alt+Delete always brings back the bar. Every sandbox is off until you turn it on.",
+            "allow": "May open windows on this screen",
             "paused": "Sandbox windows are paused for a moment and come back on their own.",
             "none": "There are no sandboxes on this computer yet.",
             "switch": "Let {name} show windows on this screen",
+            "docked": "In your bar",
+            "framed": "In an amber frame",
             "ownApps": "Works like my own apps",
-            "ownAppsSwitch": "Let {name} work like your own apps",
-            "docked": "Pinned to your bar: its apps open wherever you are",
+            "ownAppsHint": "No frame, full screen, ready to type into. Ctrl+Alt+Delete always brings back the bar.",
             "makeNative": "Make it work like my own apps",
             "controllers": "Game controllers",
-            "controllersSwitch": "Let {name} use this computer's game controllers",
-            "machines": "Run virtual machines",
-            "machinesSwitch": "Let {name} run virtual machines",
-            "devicesNote": "Game controllers gives a sandbox the gamepads and joysticks plugged into this computer, never the keyboard or mouse, and /dev/ntsync, which makes Windows programs run faster in Wine. Run virtual machines lets it run another operating system at full speed. Each reaches a running sandbox the next time it is updated. A sandbox with its own Docker already reaches every device on this computer, so neither adds anything there.",
-            "drawing": "Can show windows now",
-            "allowed": "Allowed, shows windows while it runs",
+            "controllersHint": "Gamepads and joysticks plugged in here, from its next update",
+            "machines": "Virtual machines",
+            "machinesHint": "At full speed, from its next update",
             "off": "Off",
-            "readFailure": "Could not read which sandboxes may show windows. Try opening this page again.",
-            "changeFailure": "Could not change that. Try again."
+            "didntChange": "That didn't change"
         },
         "thisComputer": "This computer",
         "network": {
@@ -599,7 +625,15 @@
             "muted": "Off",
             "playsOn": "Plays on",
             "noOutput": "No speakers or headphones found",
-            "didntChange": "The sound didn't change"
+            "didntChange": "The sound didn't change",
+            "speakers": "Speakers",
+            "microphone": "Microphone",
+            "microphoneLevel": "Microphone level",
+            "muteMicrophone": "Turn the microphone off",
+            "unmuteMicrophone": "Turn the microphone back on",
+            "hearsThrough": "Listens through",
+            "noMicrophone": "No microphone found",
+            "microphoneDidntChange": "The microphone didn't change"
         },
         "power": {
             "title": "Battery",
@@ -613,11 +647,9 @@
         },
         "panel": {
             "updateTitle": "Update ready",
-            "later": "Later",
-            "systemSettings": "More in This system"
+            "later": "Later"
         },
         "display": {
-            "title": "Screen | Screens",
             "builtIn": "Built-in screen",
             "numbered": "Screen {number}",
             "off": "Not in use",
@@ -638,8 +670,25 @@
             "layout": "Layout",
             "variant": "Variant",
             "standard": "Standard",
-            "tryIt": "Type here to try it",
+            "tryIt": "Try it",
+            "typeHere": "Type here",
             "didntChange": "The keyboard layout didn't change"
+        },
+        "pointer": {
+            "touchpad": "Touchpad",
+            "mouse": "Mouse",
+            "tap": "Tap to click",
+            "naturalScroll": "Natural scrolling",
+            "naturalScrollHint": "The page follows your fingers",
+            "speed": "Speed",
+            "slow": "Slow",
+            "fast": "Fast",
+            "didntChange": "The pointer didn't change"
+        },
+        "clock": {
+            "zone": "Time zone",
+            "notSynced": "The network isn't setting this clock right now, so it may drift.",
+            "didntChange": "The time zone didn't change"
         },
         "drives": {
             "title": "USB drives and memory cards",

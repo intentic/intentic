@@ -2,7 +2,7 @@ import type { IntenticOsChannel, IntenticOsStatus, IntenticOsUpdateCheck } from 
 import type { StatusVariant } from "@intentic/ui";
 import type { OsRunEnd, OsRunEvent, OsVerb } from "../../desktopOs";
 
-// THIS SYSTEM, READ (src-tauri/src/os.rs runs `ic os`, system.ts holds it, SystemCard.vue draws it): what waits for the
+// THIS SYSTEM, READ (src-tauri/src/os.rs runs `ic os`, system.ts holds it, System settings' SystemPane.vue draws it): what waits for the
 // next boot and the press that restarts into it, the boot's health, how sandboxes are isolated, the channel the next
 // boot runs, what a check found, and a change's lines as every window hears them. Pure, so each case is tested by value
 // (systemCard.test.ts).
@@ -181,13 +181,16 @@ export const endOf = (event: OsRunEvent): OsRunEnd | undefined => {
     return end;
 };
 
-/** What the card says of how a change ended: nothing for one whose result the status read after it shows. */
-export type EndSaid = `restarting` | `failed` | `timedOut` | `notOs` | `busy` | undefined;
+/** What is said of how a change ended: nothing for one whose result the status read after it shows. */
+export type EndSaid = `restarting` | `shuttingDown` | `failed` | `timedOut` | `notOs` | `busy` | undefined;
 
 export const endSaidOf = (end: OsRunEnd | undefined): EndSaid => {
     switch (end?.outcome) {
         case `done`:
-            // A restart is on its way; any other change shows itself in the status read after it.
+            // This computer is on its way down; any other change shows itself in the status read after it.
+            if (end.verb === `shutdown`) {
+                return `shuttingDown`;
+            }
             return end.apply ? `restarting` : undefined;
         case `failed`:
             return end.timedOut ? `timedOut` : `failed`;

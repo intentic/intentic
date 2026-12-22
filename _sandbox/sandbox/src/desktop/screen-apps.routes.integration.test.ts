@@ -125,7 +125,7 @@ test("only the owner reaches the launcher's routes, and no control token does", 
 test("lists the apps a launcher shows, each with its icon, the sandbox's own Chromium first, and whether it may draw", async () => {
     const off = await call(routes.screenApps, undefined, { context });
     expect(off.drawing).toBe(false);
-    expect(off.reason).toContain("the owner has not let it draw there (This computer, Sandbox windows)");
+    expect(off.reason).toContain("the owner has not let it draw there (System settings, Sandbox windows)");
     expect(off.apps).toEqual([
         { id: OWN_BROWSER_APP, name: "Chromium", note: "This sandbox's web browser", icon: pngUrl, drivable: true },
         { id: "big", name: "Big icon", note: null, icon: null, drivable: false },

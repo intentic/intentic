@@ -41,7 +41,7 @@ const t = useT();
 const want = card.want;
 
 // On Linux the desktop draws no shadow under a window without a title bar: the window is transparent with room around
-// the card, which draws its own (close.rs `CARD_GUTTER`, the `p-6` below), as the quit card does.
+// the card, which draws its own (close.rs `card_gutter`, the `p-6` below), as the quit card does.
 const ownShadow = framed && window.__INTENTIC_CARD_SHADOW__ === true;
 if (ownShadow) {
     document.documentElement.style.background = `transparent`;

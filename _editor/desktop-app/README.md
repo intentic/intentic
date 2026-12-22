@@ -45,7 +45,8 @@ flowchart LR
   (`dist/files/`, `local/main.ts`), on a folder of this computer. A panel the editor floats out gets a frameless window
   of its own, and so does a folder or document opened on its own. This package's own `src/` bundle (`index.html`) now
   draws only the cards the app puts over a window: the quit card (`src/quit/QuitCard.vue`), and on Intentic OS the file
-  picker (`src/picker/`), the link card's strip (`src/link/`) and the system bar's panel (`src/osPanel/`). _(2026-10-21) Each face was a window of its own, and a
+  picker (`src/picker/`), the link card's strip (`src/link/`), the system bar's panel (`src/osPanel/`) and System
+  settings (`src/systemSettings/`). _(2026-10-21) Each face was a window of its own, and a
   switch swapped the two in one place. The first switch after a launch built the second window on the spot and showed
   it before its page had drawn, so the reader saw their window close and an empty one open where it had been; every
   later switch still made and dropped a taskbar button and played Windows' open and close animations._
@@ -224,7 +225,7 @@ flowchart LR
   or `dev.intentic.trusted-sandbox` for a sandbox the owner trusts; both from the shared sway-ipc crate) and the attested
   `sandbox_app_id` (the security context’s app id), then the slug’s `ic sandbox list --json` platform id. Unknown ids stay where they opened. Holding those
   windows to their rules (an ordinary sandbox's never fullscreen, closed once their sandbox may not draw) is `ic os screen serve`’s, which
-  hands out the sockets; This computer’s Sandbox windows card (`device/intenticOs/screen/SandboxWindowsCard.vue`,
+  hands out the sockets; System settings’ Sandbox windows (`systemSettings/WindowsPane.vue`,
   `shell/screen.rs`) is where the owner lets each sandbox draw, and every one is off until they do. Under one that may,
   a second switch (“Works like my own apps”, `ic os screen allow <slug> --trusted`) lets its windows open with the
   keyboard, go fullscreen and drop the amber title; only a local window can call it. Under every sandbox, whether it may
@@ -239,18 +240,19 @@ flowchart LR
   runs past any shortcut inhibitor and on the lock screen, after taking every sandbox window out of fullscreen) by
   bringing the frame to the Space on screen with the keyboard, without moving its page. Roster handovers also emit `desktop://roster` to the windows and rename occupied
   Spaces. Super+Space uses `/chat?sandbox=<id>&shellChat=<nonce>` to reveal an empty draft and focus its message box;
-  the query is consumed once and sends no message. External `intentic://shell?open=desktop`, `?open=device[&card=system|network|sound]` and
+  the query is consumed once and sends no message. External `intentic://shell?open=desktop`, `?open=device[&card=system|network|sound|screen]`, `?open=settings[&at=<section>]` and
   `?open=sandbox&id=<id>[&at=agents | &app=<extension>[&view=<key>]]` links only navigate, and a sandbox must still
   belong to the stored roster. This computer's own window, which draws the system bar too, is heard on them; a folder's
-  window is not. A `card` opens This device at that card (`/device?card=sound`, `src/device/intenticOs/cardInView.ts`),
-  which the bar asks for only when the app says `osCards`; a bare `open=device` is This computer gone into, at
+  window is not. A `card` opens System settings at that section (a card on This device until 2026-12-22, and still the link an
+  editor from before sends), which the bar asks for only when the app says `osCards`; `open=settings` opens them where
+  they are, or at the section named, and is offered only by an app that says `osSettings`. A bare `open=device` is This computer gone into, at
   `/desktop`. Where the app says `osPanels`, a sign opens its own small panel under it instead
   (`?panel=network|sound|power|update&x=…&y=…&w=…`, the system bar's panels below). The bar draws its Desktop corner only when the app says `osDesktop`. In kiosk mode the page draws the system bar (the web's `shell/os/`): the
   app tells it so (`osShell` on `__INTENTIC_DESKTOP__`), pushes the machine's network, sound, battery and staged update
   into every face as the `intentic-os-status` event (`shell/status.rs`, from the one `ic os watch --json` it keeps
   running, a line per change, started again when it ends), and on the page's first
   `intentic://shell?status=hello` pushes it again and hides swaybar, which `kiosk-app` docks again when the app exits.
-  The desktop edition’s Security card calls `ic os lock` through local-only commands; PINs travel on stdin, and
+  Its Screen lock calls `ic os lock` through local-only commands; PINs travel on stdin, and
   settings store no PIN. The machine agent’s lock tools are separate from this shell.
 - **Devices.** A view this app adds to the local shell (`src/host.ts`, the web's
   `app/environments/localHost.ts`), named and tiled as the workspace's Devices view is, so one glyph on the rail has one
@@ -553,6 +555,9 @@ flowchart LR
   or `softpipe` sets `WEBKIT_DISABLE_COMPOSITING_MODE=1`. A value already set is the person's and is kept (`0` keeps
   compositing). Measured on Ubuntu 24.04 in a 4-CPU VM without 3D: the main window's web process 401 → 250 MB PSS,
   the workspace's 416 → 259 MB, the window drawn as soon, and less CPU while idle.
+  Without compositing the app's cards are plain windows with a line along their edge, not clear windows with a shadow
+  of their own (2026-12-22, `see_through`): WebKitGTK 2.54.3 drawing a page with a clear background that way keeps only
+  the part that changed last, so a card emptied itself at the first press. The same page composited stays whole.
 - **The wake word, with the window in the tray** (`src-tauri/src/wake.rs`, 2026-10-13). The workspace's page can listen
   on the microphone for a wake word ("Leon" unless the reader named another) and does all of it itself: the microphone,
   the audio worklet, the transcription. The app's part is to keep that page where it can go on listening, and to say in
@@ -731,7 +736,7 @@ flowchart LR
   **Every question a close or a quit asks is on one card** (`src-tauri/src/windows/quit_card.rs`, drawn by
   `src/quit/QuitCard.vue` in the `confirm-close` window, worded in every language by `src/quit/quitCard.ts`; on Linux,
   where the desktop draws no shadow under a window without a title bar, the window is transparent with 24 px around the
-  card, which draws its own shadow, `close.rs` `CARD_GUTTER`). The app
+  card, which draws its own shadow, `close.rs` `card_gutter`). The app
   gathers what a quit would interrupt as facts (windows with unsaved changes, agents at work, work under way, a move
   between engines, what happens to the sandboxes here) and hands them to the page before it runs
   (`__INTENTIC_QUIT_CARD__`). The card shows each one as a row with an icon and what quitting does to it (lost, stops,
@@ -987,29 +992,48 @@ flowchart LR
   under an install that said it completed, and the command stayed missing._ Linux gets no
   launcher: the deb and rpm put `intentic-desktop` itself on PATH, and it reads the same path arguments.
 - **Intentic OS** ([src-tauri/src/os.rs](src-tauri/src/os.rs), 2026-10-13), the immutable Linux whose desktop edition
-  boots into this app ([_hosts](../../_hosts/README.md)). Where `/usr/lib/intentic-os/release.json` exists, Devices draws
-  a This system card (`src/device/intenticOs/`): edition, version and channel from `ic os status --json`, the boot's
-  health with each failed check, how sandboxes are isolated, and, with an update staged or a rollback queued, "Restart
-  to update" or "Restart into the previous version", confirmed first: every sandbox restarts with the computer and its
-  running turns resume after. Below that: Check for updates (and Download), Roll back, and the stable/beta channel. Every
+  boots into this app ([_hosts](../../_hosts/README.md)). Where `/usr/lib/intentic-os/release.json` exists, Devices shows
+  the system's version and what about it wants the reader, with the way to System settings (below), and holds none of its
+  settings itself. System settings' own System section (`systemSettings/SystemPane.vue`, over `device/intenticOs/`) has
+  the edition, version and channel from `ic os status --json`, the boot's health with each failed check, how sandboxes
+  are isolated, the check for updates (and Download), Roll back and the stable/beta channel; with an update staged or a
+  rollback queued, the restart into it. A restart and shutting down are confirmed first: every sandbox stops with the
+  computer, and its running turns resume after. Every
   call runs the OS's own `/usr/bin/ic`, never the `ic` beside the app (only the OS's is sure to know `ic os`), and never
   bootc or systemctl. Changes run one at a time and stream like an engine move, each line to every window on
   `desktop://os-run`; a restart is refused while any other run of the app's is going. The sway session starts the app
   with `INTENTIC_KIOSK=1`: sway tiles both faces below its system bar, the × is refused instead of hiding the only thing on screen,
   minimise and maximise do nothing, and the app never updates itself, since the OS image carries it (nor anywhere
   release.json is present).
-- **This computer's own settings on Intentic OS** ([src-tauri/src/os_settings.rs](src-tauri/src/os_settings.rs),
-  2026-10-16). Under This system, a This computer heading holds five cards (`src/device/intenticOs/ThisComputer.vue`),
-  each shown once `ic os` has said what it is and hidden where it says there is nothing (exit 3, not Intentic OS; exit 4,
-  no screen on the server edition, for the screen and keyboard cards). Network: online by Wi-Fi (with its strength), by
+- **System settings on Intentic OS** ([src-tauri/src/windows/system_settings.rs](src-tauri/src/windows/system_settings.rs),
+  [src/systemSettings](src/systemSettings), 2026-12-22): this computer's own settings in a window of the app's bundle
+  (`index.html` handed `window.__INTENTIC_SYSTEM_SETTINGS__`), a card as the file picker's is, floating over whichever
+  Space is on screen. What belongs in it, and why it is neither a page of the bar's nor of This computer's, is in
+  [os.md](../../docs/architecture/os.md#system-settings). It opens from the bar's account menu, the foot of each of the
+  bar's panels (`os_panel_settings(section)`), Super+I, Devices' row (`system_settings_open`) and the links above. One
+  window: a second ask brings it to the Space on screen, at the section asked for (`desktop://system-settings`).
+  Unlike a panel it stays when it loses the keyboard, since a setting is judged against what is behind it; × and Escape
+  close it, first putting back a screen's change still on trial. Its page alone is granted the commands that change
+  these (`capabilities/system-settings.json`; the bar's panels have the few they draw). _(Until 2026-12-22) they were
+  eight cards down the Devices page, between the machine and its sandboxes._
+  An index down the side (a menu at the top where the screen is narrow) says each section's state beside its name, and
+  a section is there once `ic os` has said there is something to set (exit 4, no screen on the server edition, for the
+  screens, the keyboard and pointer, the lock and Sandbox windows). Each is read as it opens and as the window gets the
+  keyboard back, and the network and sound also as the bar hears them change: nothing in it reads on a timer.
+  Restart and Shut down are at the index's foot, in reach from every section.
+  Network: online by Wi-Fi (with its strength), by
   cable or not at all, Wi-Fi on and off, the networks nearby with a lock on those that want a password, Join (a locked
   network not joined before asks for its password first, and again after a wrong one, `ic os network wifi connect`
   exit 5), and Forget for one joined before. The password goes to ic on its stdin (`--password-stdin`, through
   `intentic_bounded::capture_with_input`), never on its command line. Sound: a volume slider sent once it rests,
-  mute, and which speaker it plays on. Screens: each by what a person calls it (the built-in one, else its model), its
+  mute, and which speaker it plays on, and the same three for the microphone. Screens: each by what a person calls it (the built-in one, else its model), its
   resolution and refresh rate, and the size of text and apps (100% to 200%); a change is on trial for 15 seconds and
-  goes back by itself unless the reader keeps it, since a screen that went black cannot be read to undo it. Keyboard:
-  every layout by name with a box to find one, its variants, and a line to try it in. USB drives and memory cards: each
+  goes back by itself unless the reader keeps it, since a screen that went black cannot be read to undo it. Keyboard
+  and pointer: every layout by name with a box to find one, its variants, and a line to try it in; the touchpad's and
+  the mouse's speed and scroll direction, and tap to click, each while one is plugged in. Clock: the time zone, found by
+  city, and whether the network sets the clock. Screen lock and Sandbox windows as above.
+- **The drives plugged into a machine on Intentic OS** ([src-tauri/src/os_settings.rs](src-tauri/src/os_settings.rs),
+  `src/device/intenticOs/drives/`, 2026-10-16) stay on Devices, beside the sandboxes they are copied into. Each
   by its label, else its model, with its size; Show files (2026-12-09, `DriveFiles.vue`, `driveFiles.ts`), what is on
   it one folder at a time through `ic os drives files` (`os_drive_files`), which opens the drive read-only the first
   time and leaves it open until Eject: the way from the drive's name to the folder shown, each step a press away, Up,
@@ -1020,8 +1044,7 @@ flowchart LR
   and nothing was copied; and Eject. The commands, one per verb, check what reaches ic's command line as the
   contract's schemas do (a drive is `/dev/…`, a folder stays inside `/work`, a screen or layout is a plain name, a
   network's name goes after `--`), and read ic's answers strictly, tested against the contract's golden examples.
-  The statuses are read as the page opens and every 10 seconds while it is on screen; the Wi-Fi list (a rescan of
-  seconds) as the card opens and at Look again. A thread of the app's (`os_settings::start`) asks `ic os drives list`
+  A thread of the app's (`os_settings::start`) asks `ic os drives list`
   when the system says the drives changed (`udevadm monitor` for block devices, `findmnt --poll` for mounts; every 3
   seconds only where neither runs) while the app runs on Intentic OS, and tells every window when the list changes
   (`desktop://os-drives`). A drive plugged in after its first read is fresh: it gets a system notification ("USB drive
@@ -1109,8 +1132,8 @@ flowchart LR
   on its own link again; the link of the sign whose click just closed it, within 400 ms, is swallowed, so a second press
   closes it. While it is up sway's `focus_follows_mouse` is off, so the pointer crossing the bar does not close it.
   Each open and close is told to the pages that draw the bar as `intentic-os-panel` (`{ panel }` or `{ panel: null }`),
-  and the panel itself hears `intentic-os-status`. `os_panel_settings(card)` closes it and opens This computer at that
-  card. Its page is granted the four, `fit_to_content`, and the status, update, restart, network, Wi-Fi and sound
+  and the panel itself hears `intentic-os-status`. `os_panel_settings(section)` closes it and opens System settings at that
+  section. Its page is granted the four, `fit_to_content`, and the status, update, restart, network, Wi-Fi and sound
   commands, nothing else (`capabilities/os-panel.json`). Outside kiosk mode the link does nothing but a line in the log.
 - **Deletes go to the Recycle Bin.** A delete in a local window reaches the sidecar, which asks the app (`ask`,
   `verb: trash`); the app moves the entry to the OS's Recycle Bin or Trash (the `trash` crate) when it lies strictly
@@ -1325,8 +1348,9 @@ reloaded onto their new address and token.
 - [src/device/useDevice.ts](src/device/useDevice.ts) — Devices' store: the machine's sandboxes, agent and engine, and the setups, recreates and syncs the app runs here.
 - [src-tauri/src/engine.rs](src-tauri/src/engine.rs) and [src/components/EngineCard.vue](src/components/EngineCard.vue) — which engine this PC's sandboxes run on (Docker Desktop or Intentic's own), and the move between them (`ic engine move`), step by step on the card.
 - [src-tauri/src/engine_keeper.rs](src-tauri/src/engine_keeper.rs) — Intentic's engine started again when it stops while this app runs.
-- [src-tauri/src/os.rs](src-tauri/src/os.rs) and [src/device/intenticOs/SystemCard.vue](src/device/intenticOs/SystemCard.vue) — Intentic OS: the system as `ic os` reports it, the changes Devices makes to it, and kiosk mode.
-- [src-tauri/src/os_settings.rs](src-tauri/src/os_settings.rs) and [src/device/intenticOs/ThisComputer.vue](src/device/intenticOs/ThisComputer.vue) — Intentic OS: this computer's network, sound, screens, keyboard and drives as `ic os` reports them, the changes the This computer cards make, and the thread that watches the drives.
+- [src-tauri/src/windows/system_settings.rs](src-tauri/src/windows/system_settings.rs) and [src/systemSettings/SystemSettings.vue](src/systemSettings/SystemSettings.vue) — Intentic OS: System settings, the window every setting of this computer's own is in, a pane for each section beside it.
+- [src-tauri/src/os.rs](src-tauri/src/os.rs) and [src/device/intenticOs/system.ts](src/device/intenticOs/system.ts) — Intentic OS: the system as `ic os` reports it, the changes made to it, and kiosk mode.
+- [src-tauri/src/os_settings.rs](src-tauri/src/os_settings.rs) and [src/device/intenticOs/settings.ts](src/device/intenticOs/settings.ts) — Intentic OS: this computer's network, sound, screens, keyboard, pointer, clock and drives as `ic os` reports them, the changes made to them, and the thread that watches the drives.
 - [src-tauri/src/picker.rs](src-tauri/src/picker.rs) and [src/picker/FilePicker.vue](src/picker/FilePicker.vue) — every folder or file the app asks for: the app's own picker on Intentic OS (its card's window in `windows/picker_card.rs`), the system's dialog elsewhere.
 - [src-tauri/src/shell/browser.rs](src-tauri/src/shell/browser.rs) — a web link on Intentic OS's screen handed to the workspace's page, for the docked sandbox's browser.
 - [src-tauri/src/windows/link_card.rs](src-tauri/src/windows/link_card.rs) and [src/link/LinkCard.vue](src/link/LinkCard.vue) — a web page a link out of the app opened on Intentic OS's screen while the docked sandbox's browser cannot take it, and the sign-in: the app's own card, its strip over the page.

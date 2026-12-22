@@ -9,7 +9,7 @@ import type { CommandSpan } from "./command-classes.js";
 // may do this at all (the machine's tools/shell.ts). The same verbs and the same wording, so a command and the tool
 // that does the same job cannot drift apart.
 //
-// (2026-10-13) On Intentic OS the machine itself is managed the same way: `ic os update|rollback|reboot|channel`, and the
+// (2026-10-13) On Intentic OS the machine itself is managed the same way: `ic os update|rollback|reboot|shutdown|channel`, and the
 // `bootc upgrade|switch|rollback` under it, change what the whole box boots, and the ones that reboot it stop every
 // sandbox on it at once. They are read here as the os_* device tools' twins, under the same switch.
 
@@ -34,6 +34,8 @@ export type SandboxPowerOp =
     | "os-update"
     | "os-rollback"
     | "os-reboot"
+    // It stays off until someone presses its power button; `ic` refuses it to an agent's command (reboot.rs).
+    | "os-shutdown"
     | "os-channel";
 
 /** The owner's own word for an operation, as a card or a refusal says it ("<doing> this sandbox now?"). */
@@ -56,6 +58,7 @@ export const SANDBOX_POWER_DOING = {
     "os-update": "Update and reboot the machine running",
     "os-rollback": "Roll back and reboot the machine running",
     "os-reboot": "Reboot the machine running",
+    "os-shutdown": "Shut down the machine running",
     "os-channel": "Switch images and reboot the machine running",
 } as const satisfies Record<SandboxPowerOp, string>;
 
@@ -117,6 +120,7 @@ const IC_OS_VERBS = new Map<string, SandboxPowerOp>([
     ["update", "os-update"],
     ["rollback", "os-rollback"],
     ["reboot", "os-reboot"],
+    ["shutdown", "os-shutdown"],
     ["channel", "os-channel"],
 ]);
 
@@ -240,7 +244,7 @@ const osStops = (op: SandboxPowerOp, { flags }: Operands): boolean | undefined =
     if (op === "os-update" && flags.has("--check")) {
         return undefined;
     }
-    return op === "os-reboot" || flags.has("--apply");
+    return op === "os-reboot" || op === "os-shutdown" || flags.has("--apply");
 };
 
 // The OS ops in `command`, through `ic os` or bootc. Each names the whole machine, so none names a target.
@@ -292,8 +296,8 @@ export const touchesOsRecovery = (command: string): boolean => {
 /* TRUST ON INTENTIC OS'S SCREEN IS THE OWNER'S ALONE (2026-12-07). `ic os screen allow <slug> --trusted` lets a sandbox's
    windows act as the owner's own apps (the keyboard as they open, fullscreen, no amber frame), and the list it writes,
    /var/lib/intentic-os/screen-allowed.json, says the same to the screen service. No switch on a device's card covers
-   either: the owner grants it on This computer's Sandbox windows card or at the machine, and the machine agent's doors
-   refuse a command that would (its tools/shell.ts `assertNoScreenTrust`), as ic refuses the verb from a command marked
+   either: the owner grants it in System settings, Sandbox windows, or at the machine's console, and the machine agent's
+   doors refuse a command that would (its tools/shell.ts `assertNoScreenTrust`), as ic refuses the verb from a command marked
    as an agent's. A plain `allow` (the amber frame) and `deny` stay the shell's. Read like the rest of this file: by name,
    over-including, so a mention of the list that only reads it is refused too (`ic os screen status` reads it). */
 
@@ -331,8 +335,8 @@ export const screenTrustCommands = (command: string): ScreenTrustCommand[] => {
 /* A SANDBOX'S REACH INTO THIS COMPUTER'S HARDWARE IS THE OWNER'S TO GRANT (2026-12-07). `ic os devices allow <slug>
    --controllers` lets a sandbox read the game controllers plugged in here, `--kvm` lets it run virtual machines on
    /dev/kvm, and the list both write, /var/lib/intentic-os/devices-allowed.json, says the same to whatever hands the
-   devices over. Every `allow` grants a power, whichever flags it carries, so the verb is the owner's whole: on This
-   computer's Sandbox windows card (its "Game controllers" and "Run virtual machines" switches) or at the machine. The
+   devices over. Every `allow` grants a power, whichever flags it carries, so the verb is the owner's whole: in System
+   settings, Sandbox windows (its "Game controllers" and "Run virtual machines" switches), or at the machine's console. The
    machine agent's doors refuse it with every switch on (tools/shell.ts `assertNoDeviceGrant`), as ic refuses it from a
    command marked as an agent's. `deny` and `status` stay the shell's. Read as the screen's trust is: by name,
    over-including, so a mention of the list that only reads it is refused too. */

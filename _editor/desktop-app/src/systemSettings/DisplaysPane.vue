@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { IntenticOsDisplay } from "@intentic/sandbox-contract/schemas/intentic-os";
-import { Button, Notice, Picker, type PickerOption, SegmentedControl, useNow } from "@intentic/ui";
+import { Button, Notice, Picker, type PickerOption, Row, RowGroup, SegmentedControl, useNow } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import {
@@ -15,13 +15,13 @@ import {
     scaleKeyOf,
     scalesFor,
     screenNameOf,
-} from "./displayCard";
-import { displayChanging, displayError, displays, displayTrial, keepDisplay, setDisplay, undoDisplay } from "./settings";
+} from "../device/intenticOs/displayCard";
+import { displayChanging, displayError, displays, displayTrial, keepDisplay, setDisplay, undoDisplay } from "../device/intenticOs/settings";
+import SettingFailure from "./SettingFailure.vue";
 
-// THE SCREENS, on This computer when this computer runs Intentic OS with a screen (settings.ts holds them, the app's
-// os_settings.rs runs `ic os display`): each by what a person calls it, its resolution and how often it redraws, and how
-// big text and apps are drawn on it. A change is on trial: it goes back by itself unless the reader keeps it, since a
-// screen that went black cannot be read to undo it.
+// THE SCREENS: each by what a person calls it, how big text and apps are drawn on it, its resolution and how often it
+// redraws. A change is on trial: it goes back by itself unless the reader keeps it, since a screen that went black cannot
+// be read to undo it.
 
 const t = useT();
 
@@ -50,7 +50,10 @@ const rateOptions = (display: IntenticOsDisplay): PickerOption[] => {
     return (size?.rates ?? []).map((rate) => ({ value: rateKeyOf(rate), label: t(`desktop.os.display.rateValue`, { rate: rateLabelOf(rate) }) }));
 };
 const scaleOptions = (display: IntenticOsDisplay): readonly PickerOption[] =>
-    scalesFor(display.scale).map((scale) => ({ value: String(percentOf(scale)), label: t(`desktop.os.display.percent`, { percent: percentOf(scale) }) }));
+    scalesFor(display.scale).map((scale) => ({
+        value: String(percentOf(scale)),
+        label: t(`desktop.os.display.percent`, { percent: percentOf(scale) }),
+    }));
 
 const pickSize = (display: IntenticOsDisplay, key: string | undefined): void => {
     const mode = key === undefined ? undefined : modeForSize(display, key);
@@ -74,73 +77,63 @@ const held = computed(() => displayChanging.value !== undefined);
 </script>
 
 <template>
-    <section v-if="screens.length > 0" class="flex flex-col gap-3 rounded-xl border border-line p-4" :aria-busy="held">
-        <header class="flex items-start gap-2.5 text-sm">
-            <Icon name="screen" class="shrink-0 text-link" />
-            <h2 class="min-w-0 flex-1 text-sm leading-tight font-semibold">{{ t(`desktop.os.display.title`, {}, screens.length) }}</h2>
-        </header>
-
-        <!-- ON TRIAL: kept at a press, else put back by itself when the time is up. -->
-        <Notice v-if="displayTrial" tone="info" icon="screen" class="items-center text-xs">
+    <div class="flex flex-col gap-6" :aria-busy="held">
+        <!-- ON TRIAL: kept at a press, else put back by itself when the time is up. In sight wherever the list is scrolled. -->
+        <Notice v-if="displayTrial" tone="info" icon="screen" class="sticky top-0 z-10 items-center text-xs">
             <span class="min-w-0 flex-1">{{ t(`desktop.os.display.trial`, { count: secondsLeft }, secondsLeft) }}</span>
             <template #actions>
-                <Button tier="accent" size="small" :label="t(`desktop.os.display.keep`)" @click="keepDisplay" />
                 <Button size="small" tier="quiet" :label="t(`desktop.os.display.undo`)" @click="undoDisplay" />
+                <Button tier="accent" size="small" :label="t(`desktop.os.display.keep`)" @click="keepDisplay" />
             </template>
         </Notice>
+        <SettingFailure v-model="displayError" :title="t(`desktop.os.display.didntChange`)" />
 
-        <div v-for="(display, index) in screens" :key="display.name" class="flex flex-col gap-2" :class="index > 0 ? `border-t border-line pt-3` : ``">
-            <p class="flex items-center gap-2 text-xs font-medium text-content">
-                <span class="min-w-0 flex-1 truncate">{{ nameOf(display, index) }}</span>
-                <span v-if="!display.enabled" class="shrink-0 text-2xs font-normal text-subtle">{{ t(`desktop.os.display.off`) }}</span>
-                <Icon v-if="displayChanging === display.name" name="spinner" spin class="shrink-0 text-link" />
-            </p>
-            <template v-if="display.enabled && display.current">
-                <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                    <div class="flex min-w-0 flex-col gap-1">
-                        <span class="text-2xs text-subtle">{{ t(`desktop.os.display.resolution`) }}</span>
+        <RowGroup v-for="(display, index) in screens" :key="display.name" :label="nameOf(display, index)">
+            <Row v-if="!display.enabled || !display.current" :title="t(`desktop.os.display.off`)" />
+            <template v-else>
+                <Row v-if="display.scale !== null" :title="t(`desktop.os.display.scale`)">
+                    <template #control>
+                        <SegmentedControl
+                            :class="held && `pointer-events-none opacity-60`"
+                            :options="scaleOptions(display)"
+                            :model-value="String(percentOf(display.scale))"
+                            @update:model-value="(value) => pickScale(display, value)"
+                        />
+                    </template>
+                </Row>
+                <Row :title="t(`desktop.os.display.resolution`)">
+                    <template #control>
+                        <span v-if="sizeOptions(display).length < 2" class="shrink-0 text-sm">
+                            {{ t(`desktop.os.display.size`, { width: display.current.width, height: display.current.height }) }}
+                        </span>
                         <Picker
+                            v-else
                             :model-value="resolutionKeyOf(display.current)"
                             :options="sizeOptions(display)"
-                            variant="input"
+                            variant="ghost"
+                            class="shrink-0"
                             :disabled="held"
                             :aria-label="t(`desktop.os.display.resolution`)"
                             :header="t(`desktop.os.display.resolution`)"
-                            class="ui-field-sm w-full"
                             @update:model-value="(key) => pickSize(display, key)"
                         />
-                    </div>
-                    <div v-if="rateOptions(display).length > 1" class="flex min-w-0 flex-col gap-1">
-                        <span class="text-2xs text-subtle">{{ t(`desktop.os.display.rate`) }}</span>
+                    </template>
+                </Row>
+                <Row v-if="rateOptions(display).length > 1" :title="t(`desktop.os.display.rate`)">
+                    <template #control>
                         <Picker
                             :model-value="rateKeyOf(display.current.refresh)"
                             :options="rateOptions(display)"
-                            variant="input"
+                            variant="ghost"
+                            class="shrink-0"
                             :disabled="held"
                             :aria-label="t(`desktop.os.display.rate`)"
                             :header="t(`desktop.os.display.rate`)"
-                            class="ui-field-sm w-full"
                             @update:model-value="(key) => pickRate(display, key)"
                         />
-                    </div>
-                </div>
-                <div v-if="display.scale !== null" class="flex flex-wrap items-center gap-2">
-                    <span class="text-2xs text-subtle">{{ t(`desktop.os.display.scale`) }}</span>
-                    <SegmentedControl
-                        v-if="!held"
-                        size="xs"
-                        :options="scaleOptions(display)"
-                        :model-value="String(percentOf(display.scale))"
-                        @update:model-value="(value) => pickScale(display, value)"
-                    />
-                    <span v-else class="text-2xs font-medium text-content">{{ t(`desktop.os.display.percent`, { percent: percentOf(display.scale) }) }}</span>
-                </div>
+                    </template>
+                </Row>
             </template>
-        </div>
-
-        <Notice v-if="displayError" tone="warning" class="text-2xs" :dismiss-label="t(`ui.action.dismiss`)" @dismiss="displayError = undefined">
-            <span class="block font-medium">{{ t(`desktop.os.display.didntChange`) }}</span>
-            <span class="mt-0.5 block font-mono break-words">{{ displayError }}</span>
-        </Notice>
-    </section>
+        </RowGroup>
+    </div>
 </template>

@@ -149,6 +149,7 @@ describe("ic os and bootc", () => {
         expect(first("ic os rollback")).toEqual({ via: "ic", op: "os-rollback", stops: false, ...WHOLE_MACHINE });
         expect(first("ic os rollback --apply")).toEqual({ via: "ic", op: "os-rollback", stops: true, ...WHOLE_MACHINE });
         expect(first("ic os reboot")).toEqual({ via: "ic", op: "os-reboot", stops: true, ...WHOLE_MACHINE });
+        expect(first("ic os shutdown")).toEqual({ via: "ic", op: "os-shutdown", stops: true, ...WHOLE_MACHINE });
         // The channel is the verb's operand, not a sandbox it names.
         expect(first("ic os channel beta")).toEqual({ via: "ic", op: "os-channel", stops: false, ...WHOLE_MACHINE });
     });

@@ -20,6 +20,10 @@ import {
     icOsKeyboardStatusArgs,
     icOsNetworkStatusArgs,
     icOsPowerStatusArgs,
+    icOsShutdownArgs,
+    icOsSoundInputArgs,
+    icOsSoundInputsArgs,
+    icOsSoundSetInputArgs,
     icOsSoundOutputArgs,
     icOsSoundOutputsArgs,
     icOsSoundSetArgs,
@@ -37,6 +41,7 @@ import {
     IntenticOsKeyboardStatusSchema,
     IntenticOsNetworkStatusSchema,
     IntenticOsPowerStatusSchema,
+    IntenticOsSoundInputsSchema,
     IntenticOsSoundOutputsSchema,
     IntenticOsSoundStatusSchema,
     IntenticOsWifiListSchema,
@@ -57,6 +62,15 @@ import {
     IntenticOsUpdateCheckSchema,
     isIntenticOs,
 } from "./intentic-os.js";
+import {
+    icOsClockStatusArgs,
+    icOsTimeZoneSetArgs,
+    icOsTimeZonesArgs,
+    IntenticOsClockStatusSchema,
+    IntenticOsTimeZoneSchema,
+    IntenticOsTimeZonesSchema,
+} from "./intentic-os-clock.js";
+import { icOsPointerSetArgs, icOsPointerStatusArgs, IntenticOsPointerStatusSchema } from "./intentic-os-pointer.js";
 
 // What `ic os` answers, as examples: golden/intentic-os.json holds a release.json, the shapes `ic os status --json`
 // gives (a quiet box, one with an update staged and a failed boot, one whose bootc said little) and both answers of
@@ -126,6 +140,7 @@ test("the argv is ic's own verbs, the one spelling every caller uses", () => {
     expect(icOsRollbackArgs(false)).toEqual(["os", "rollback"]);
     expect(icOsRollbackArgs(true)).toEqual(["os", "rollback", "--apply"]);
     expect(icOsRebootArgs()).toEqual(["os", "reboot"]);
+    expect(icOsShutdownArgs()).toEqual(["os", "shutdown"]);
     expect(icOsChannelArgs("beta")).toEqual(["os", "channel", "beta"]);
     expect(icOsChannelArgs("stable")).toEqual(["os", "channel", "stable"]);
 });
@@ -145,10 +160,14 @@ test("every settings answer in the golden reads back field for field", () => {
         wifiList: IntenticOsWifiListSchema,
         soundStatus: IntenticOsSoundStatusSchema,
         soundOutputs: IntenticOsSoundOutputsSchema,
+        soundInputs: IntenticOsSoundInputsSchema,
         powerStatus: IntenticOsPowerStatusSchema,
         displayList: IntenticOsDisplayListSchema,
         keyboardStatus: IntenticOsKeyboardStatusSchema,
         keyboardLayouts: IntenticOsKeyboardLayoutsSchema,
+        pointerStatus: IntenticOsPointerStatusSchema,
+        clockStatus: IntenticOsClockStatusSchema,
+        timeZones: IntenticOsTimeZonesSchema,
         drives: IntenticOsDrivesSchema,
         driveImportProgress: IntenticOsDriveImportProgressSchema,
         driveImport: IntenticOsDriveImportSchema,
@@ -342,4 +361,41 @@ test("the recovery verb is spelled one way, and a key of any other shape is no a
     expect(IntenticOsRecoverySchema.safeParse({ recoveryKeys: [kept], createdAt: null, acknowledged: false, bootMenu: null }).success).toBe(true);
     expect(IntenticOsRecoverySchema.safeParse({ recoveryKeys: [{ ...kept, key: "1234" }], createdAt: null, acknowledged: false, bootMenu: null }).success).toBe(false);
     expect(IntenticOsRecoverySchema.safeParse({ recoveryKeys: [], createdAt: null, acknowledged: false, bootMenu: { user: "root", password: "" } }).success).toBe(false);
+});
+
+test("the microphone, the pointer and the clock are spelled in ic's own verbs", () => {
+    expect(icOsSoundInputsArgs()).toEqual(["os", "sound", "inputs", "--json"]);
+    expect(icOsSoundInputArgs(50)).toEqual(["os", "sound", "input", "50"]);
+    expect(icOsSoundSetInputArgs({ volume: 71.6, muted: false })).toEqual(["os", "sound", "set-input", "--volume", "72", "--unmute", "--json"]);
+    expect(() => icOsSoundSetInputArgs({})).toThrow();
+    expect(icOsPointerStatusArgs()).toEqual(["os", "pointer", "status", "--json"]);
+    expect(icOsPointerSetArgs("touchpad", { tap: true, naturalScroll: false, speed: 25 })).toEqual([
+        "os",
+        "pointer",
+        "set",
+        "touchpad",
+        "--tap",
+        "on",
+        "--natural-scroll",
+        "off",
+        "--speed=25",
+        "--json",
+    ]);
+    // One word, so a slower pointer is not read as a flag.
+    expect(icOsPointerSetArgs("mouse", { speed: -40 })).toEqual(["os", "pointer", "set", "mouse", "--speed=-40", "--json"]);
+    expect(() => icOsPointerSetArgs("mouse", { tap: true })).toThrow();
+    expect(() => icOsPointerSetArgs("mouse", {})).toThrow();
+    expect(() => icOsPointerSetArgs("mouse", { speed: 140 })).toThrow();
+    expect(icOsClockStatusArgs()).toEqual(["os", "clock", "status", "--json"]);
+    expect(icOsTimeZonesArgs()).toEqual(["os", "clock", "zones", "--json"]);
+    expect(icOsTimeZoneSetArgs("Europe/Warsaw")).toEqual(["os", "clock", "set-timezone", "Europe/Warsaw"]);
+});
+
+test("a time zone is a tz database name, never a flag or a path out of it", () => {
+    for (const zone of ["UTC", "Europe/Warsaw", "America/Argentina/Buenos_Aires", "Etc/GMT+5", "America/Port-au-Prince"]) {
+        expect(IntenticOsTimeZoneSchema.safeParse(zone).success, zone).toBe(true);
+    }
+    for (const zone of ["", "--help", "../../etc/passwd", "Europe/../UTC", "/etc/localtime", "Europe/", "Europe Warsaw"]) {
+        expect(IntenticOsTimeZoneSchema.safeParse(zone).success, zone).toBe(false);
+    }
 });

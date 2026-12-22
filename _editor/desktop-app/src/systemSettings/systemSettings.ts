@@ -1,0 +1,80 @@
+import { IntenticOsSettingsSectionSchema, type IntenticOsSettingsSection } from "@intentic/sandbox-contract/schemas/intentic-os";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { loadClock } from "../device/intenticOs/clock";
+import { loadPointer } from "../device/intenticOs/pointer";
+import { absent } from "../device/intenticOs/reading";
+import { loadScreen } from "../device/intenticOs/screen/sandboxWindows";
+import { loadLock } from "../device/intenticOs/screen/security";
+import { loadDisplays, loadKeyboard, loadMicrophone, loadNetwork, loadSound } from "../device/intenticOs/settings";
+import { loadOs } from "../device/intenticOs/system";
+
+/* SYSTEM SETTINGS (2026-12-22): Intentic OS's own settings, in a window of the app's over whichever Space is on screen
+   (src-tauri/src/windows/system_settings.rs says why it is one). What is in it is what still needs an answer with every
+   sandbox stopped: this computer's hardware, which sandbox gets its screen and devices, its lock, its updates and its
+   power. How sandboxes look, notify and work is theirs, or the account's Settings.
+
+   The app names the section to open at (`window.__INTENTIC_SYSTEM_SETTINGS__`, then `desktop://system-settings` while the
+   window is up). Each section is read as it opens and as the window gets the keyboard back, and all of them once as it
+   comes up, for the state its index says beside each; the network and the sound also as the bar hears them change. */
+
+export type SettingsSection = IntenticOsSettingsSection;
+
+declare global {
+    interface Window {
+        /** This window is System settings, and the section it was asked to open at (system_settings.rs `Asked`). */
+        __INTENTIC_SYSTEM_SETTINGS__?: unknown;
+    }
+}
+
+/** Whether this window is System settings. */
+export const isSystemSettings = (): boolean => window.__INTENTIC_SYSTEM_SETTINGS__ !== undefined;
+
+/** The section an ask names; nothing for none, or for one this page does not know. Pure. */
+export const askedSection = (asked: unknown): SettingsSection | undefined => {
+    if (typeof asked !== `object` || asked === null || !(`section` in asked)) {
+        return undefined;
+    }
+    const read = IntenticOsSettingsSectionSchema.safeParse(asked.section);
+    return read.success ? read.data : undefined;
+};
+
+/** Hears the section the app asks for while this window is up; an ask for none leaves the reader where they are. */
+export const onSectionAsked = (handler: (section: SettingsSection) => void): Promise<UnlistenFn> =>
+    listen(`desktop://system-settings`, (event) => {
+        const section = askedSection(event.payload);
+        if (section !== undefined) {
+            handler(section);
+        }
+    });
+
+/** The index, in blocks: the machine's hardware and clock, who may use its screen, the system itself. */
+export const SECTIONS: readonly (readonly SettingsSection[])[] = [
+    [`network`, `sound`, `displays`, `input`, `clock`],
+    [`lock`, `windows`],
+    [`system`],
+];
+
+/** What each section reads. */
+export const LOAD: Readonly<Record<SettingsSection, () => Promise<unknown>>> = {
+    network: loadNetwork,
+    sound: () => Promise.all([loadSound(), loadMicrophone()]),
+    displays: loadDisplays,
+    input: () => Promise.all([loadKeyboard(), loadPointer()]),
+    clock: loadClock,
+    lock: loadLock,
+    windows: loadScreen,
+    system: loadOs,
+};
+
+// The setting whose absence hides a section: ic says there is no screen on the server edition, so there is nothing to
+// lock, to resize or to hand a sandbox there.
+const NEEDS: Partial<Record<SettingsSection, string>> = { displays: `screens`, input: `keyboard`, lock: `screen lock`, windows: `sandbox windows` };
+
+/** The index as this computer has it: without the sections ic said there is nothing for. */
+export const sectionsHere = (missing: ReadonlySet<string> = absent): readonly (readonly SettingsSection[])[] =>
+    SECTIONS.map((block) =>
+        block.filter((section) => {
+            const needs = NEEDS[section];
+            return needs === undefined || !missing.has(needs);
+        }),
+    ).filter((block) => block.length > 0);

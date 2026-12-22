@@ -1,7 +1,7 @@
-//! Which sandboxes may show windows on this computer's screen, and which act as the owner's own apps: This computer's
-//! Sandbox windows card, through the OS's own `ic os screen` (ic's os/screen.rs holds the rules and serves the sockets).
+//! Which sandboxes may show windows on this computer's screen, and which act as the owner's own apps: System
+//! settings' Sandbox windows, through the OS's own `ic os screen` (ic's os/screen.rs holds the rules and serves the sockets).
 //! Off for every sandbox until the owner turns one on; the running service takes a change up within seconds. The same
-//! card hands a sandbox this computer's game controllers or its virtual machines (`ic os devices`, ic's os/devices.rs),
+//! section hands a sandbox this computer's game controllers or its virtual machines (`ic os devices`, ic's os/devices.rs),
 //! which reach it when its container is next created. Only a local window calls these (capabilities/local.json): the
 //! workspace's remote page has no way to them.
 

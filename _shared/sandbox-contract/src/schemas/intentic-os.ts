@@ -159,14 +159,17 @@ export const icOsUpdateArgs = (op: IntenticOsUpdateOp): string[] => {
 export const icOsRollbackArgs = (apply: boolean): string[] => (apply ? ["os", "rollback", "--apply"] : ["os", "rollback"]);
 
 export const icOsRebootArgs = (): string[] => ["os", "reboot"];
+// Turns the machine off, as orderly as a reboot: someone at it has to turn it on again, so no agent's tool runs it.
+export const icOsShutdownArgs = (): string[] => ["os", "shutdown"];
 
 // Checked here too, not only by a caller's schema: a channel is a positional, and one beginning with a hyphen would
 // reach ic as a flag.
 export const icOsChannelArgs = (channel: IntenticOsChannel): string[] => ["os", "channel", IntenticOsChannelSchema.parse(channel)];
 
 // THE MACHINE'S OWN SETTINGS (2026-10-16): the network, the sound, the screen, the keyboard and the drives a person plugs
-// in, each a verb of `ic os` (_hosts/README.md, "Settings"). The desktop app's This computer cards, its status bar and the
-// machine agent's tools all read these shapes, so a person and the agent in the machine's own sandbox change the same
+// in, each a verb of `ic os` (_hosts/README.md, "Settings"). The pointer and the clock are in files beside this one
+// (intentic-os-pointer.ts, intentic-os-clock.ts). The desktop app's System settings, its status bar and the machine
+// agent's tools all read these shapes, so a person and the agent in the machine's own sandbox change the same
 // things the same way ("connect to the guest Wi-Fi"). ic reads NetworkManager, WirePlumber, sway and udisks for them:
 // nothing that calls ic speaks to those.
 
@@ -235,6 +238,16 @@ export const IntenticOsSoundOutputSchema = z.object({
 export type IntenticOsSoundOutput = z.infer<typeof IntenticOsSoundOutputSchema>;
 export const IntenticOsSoundOutputsSchema = z.object({ outputs: z.array(IntenticOsSoundOutputSchema) });
 export type IntenticOsSoundOutputs = z.infer<typeof IntenticOsSoundOutputsSchema>;
+
+// `ic os sound inputs --json` (2026-12-22): every microphone, `default` on the one in use, and how loud that one is taken,
+// 0-100, and whether it is muted (0 and not muted when this machine has none). `id` is what `ic os sound input <id>`
+// takes. Apart from the status above, which the status bar reads and which says nothing of a microphone.
+export const IntenticOsSoundInputsSchema = z.object({
+    volume: percent,
+    muted: z.boolean(),
+    inputs: z.array(IntenticOsSoundOutputSchema),
+});
+export type IntenticOsSoundInputs = z.infer<typeof IntenticOsSoundInputsSchema>;
 
 // `ic os power status --json`: whether this machine has a battery of its own (a mouse's or a headset's is not one), how
 // full it is, 0-100, and whether it charges: true while it charges or sits full on the charger, false while it runs down
@@ -317,6 +330,12 @@ export type IntenticOsKeyboardLayout = z.infer<typeof IntenticOsKeyboardLayoutSc
 export const IntenticOsKeyboardLayoutsSchema = z.object({ layouts: z.array(IntenticOsKeyboardLayoutSchema) });
 export type IntenticOsKeyboardLayouts = z.infer<typeof IntenticOsKeyboardLayoutsSchema>;
 
+// THE SECTIONS OF SYSTEM SETTINGS (2026-12-22), Intentic OS's own settings window (the desktop app's windows/system_settings.rs),
+// by the word a link opens it at (`intentic://shell?open=settings&at=sound`, the app's setup_link.rs). `windows` is which
+// sandboxes may open windows on this screen.
+export const IntenticOsSettingsSectionSchema = z.enum(["network", "sound", "displays", "input", "clock", "lock", "windows", "system"]);
+export type IntenticOsSettingsSection = z.infer<typeof IntenticOsSettingsSectionSchema>;
+
 // The pieces a caller hands ic as positionals and flag values, checked here before they reach its command line: none may
 // begin with a hyphen (it would be a flag), and none is a path out of where it belongs. An SSID is anything a network
 // broadcasts, so it goes after `--` instead.
@@ -341,11 +360,11 @@ export const IntenticOsScaleSchema = z.number().min(0.5).max(4);
 // the screen service runs (`available`, and in words why not), and every sandbox on the machine: whether its owner lets
 // it draw (`allowed`), whether they trust it with their own apps (`trusted`, 2026-12-07: its windows open with the
 // keyboard, may go fullscreen and have no amber frame; never true without `allowed`; absent from an ic before the tier,
-// which trusts none), and whether it has a live socket to draw through now (`socket`). This computer's Sandbox windows
-// card reads exactly this (the desktop app's shell/screen.rs). Only the owner sets `trusted`: no agent's tool runs the
+// which trusts none), and whether it has a live socket to draw through now (`socket`). System settings' Sandbox windows
+// reads exactly this (the desktop app's shell/screen.rs). Only the owner sets `trusted`: no agent's tool runs the
 // verb that does (policy/sandbox-power.ts `screenTrustCommands`). Each row also carries the sandbox's device grants
-// (2026-12-07, `controllers` and `kvm`, as IntenticOsDevicesSandboxSchema below says them), so the card's one read
-// shows its switches too; absent from an ic before them, which grants neither.
+// (2026-12-07, `controllers` and `kvm`, as IntenticOsDevicesSandboxSchema below says them), so the section's one
+// read shows its switches too; absent from an ic before them, which grants neither.
 //
 // THE SCREEN'S SHARE OF GRAPHICS MEMORY (2026-12-07, ic's os/devices/gpu_memory.rs). `gpuMemory` beside `sandboxes`:
 // whether the machine keeps graphics memory for the screen through the kernel's device memory controller (`available`,
@@ -469,6 +488,13 @@ export const icOsSoundSetArgs = (change: { readonly volume?: number; readonly mu
 };
 export const icOsSoundOutputsArgs = (): string[] => ["os", "sound", "outputs", "--json"];
 export const icOsSoundOutputArgs = (id: number): string[] => ["os", "sound", "output", String(z.number().int().nonnegative().parse(id))];
+export const icOsSoundInputsArgs = (): string[] => ["os", "sound", "inputs", "--json"];
+export const icOsSoundInputArgs = (id: number): string[] => ["os", "sound", "input", String(z.number().int().nonnegative().parse(id))];
+// The microphone's own level and mute, as `sound set` is the speaker's. Answers with `sound inputs` after.
+export const icOsSoundSetInputArgs = (change: { readonly volume?: number; readonly muted?: boolean }): string[] => {
+    const [os, sound, , ...flags] = icOsSoundSetArgs(change);
+    return [String(os), String(sound), "set-input", ...flags];
+};
 export const icOsPowerStatusArgs = (): string[] => ["os", "power", "status", "--json"];
 
 export const icOsDisplayListArgs = (): string[] => ["os", "display", "list", "--json"];

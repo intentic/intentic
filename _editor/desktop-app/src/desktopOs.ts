@@ -3,15 +3,15 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
 /* INTENTIC OS (src-tauri/src/os.rs runs the OS's own `ic os`): the system this computer runs, when it is Intentic OS,
-   and the changes This device makes to it. The answers are ic's JSON (the contract's intentic-os schema). */
+   and the changes System settings makes to it. The answers are ic's JSON (the contract's intentic-os schema). */
 
 /** A change to the OS, as every window hears it named. */
-export type OsVerb = `update` | `rollback` | `channel` | `reboot`;
+export type OsVerb = `update` | `rollback` | `channel` | `reboot` | `shutdown`;
 
 /** How a change ended (os.rs `RunEnd`). */
 export interface OsRunEnd {
     readonly verb: OsVerb;
-    /** It was to restart this computer into what it staged or queued. */
+    /** It was to take this computer down: a restart into what it staged or queued, a plain one, a shutdown. */
     readonly apply: boolean;
     /** `done`: ic did it. `failed`: it stopped. `notOs`: ic says this is not Intentic OS. `busy`: another change, or other
      *  work of the app's on this computer, was running, and this one never started. */
@@ -40,6 +40,7 @@ export const osUpdateCheck = (): Promise<IntenticOsUpdateCheck> => invoke(`os_up
 export const osUpdate = (apply: boolean): Promise<OsRunEnd> => invoke(`os_update`, { apply });
 export const osRollback = (apply: boolean): Promise<OsRunEnd> => invoke(`os_rollback`, { apply });
 export const osReboot = (): Promise<OsRunEnd> => invoke(`os_reboot`);
+export const osShutdown = (): Promise<OsRunEnd> => invoke(`os_shutdown`);
 export const osChannel = (channel: IntenticOsChannel): Promise<OsRunEnd> => invoke(`os_channel`, { channel });
 export const onOsRun = (handler: (event: OsRunEvent) => void): Promise<UnlistenFn> =>
     listen<OsRunEvent>(`desktop://os-run`, (event) => handler(event.payload));

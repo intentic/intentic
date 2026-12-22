@@ -387,7 +387,7 @@ fn socket_exists(directory: &Path) -> bool {
 }
 
 /// One row per sandbox on the machine: whether its owner lets it draw, whether they trust it with their own apps, the
-/// devices they hand it (devices.rs, so the Sandbox windows card's one read shows those switches too), and whether it
+/// devices they hand it (devices.rs, so System settings' one read of them shows those switches too), and whether it
 /// has a live socket now. Pure but for the socket's file, which `socket` answers.
 fn rows(
     seen: &[Seen],
@@ -450,7 +450,7 @@ const NOT_RUNNING: &str = "The screen service is not running.";
 
 /// `ic os screen status [--json]`: `{"available", "reason", "sandboxes": [{"slug", "allowed", "trusted", "controllers",
 /// "kvm", "socket", "gpuMemory"}], "gpuMemory"}` (the contract's IntenticOsScreenStatusSchema), every sandbox on this
-/// machine whether it may draw or not, so This computer can offer the switches for each, and the graphics memory the
+/// machine whether it may draw or not, so System settings can offer the switches for each, and the graphics memory the
 /// screen keeps with each drawing sandbox's cap.
 pub fn status(json: bool) -> Result<()> {
     if json {
@@ -619,7 +619,7 @@ pub(super) fn from_an_agent() -> bool {
     agent_asked(std::env::var_os(AGENT_COMMAND).as_deref())
 }
 
-const OWNER_ONLY: &str = "Only the owner can let a sandbox's windows act as their own apps: on This computer's Sandbox windows card, or with this command typed at the machine. This command came from an agent, so nothing was changed; ask the owner to turn it on themselves.";
+const OWNER_ONLY: &str = "Only the owner can let a sandbox's windows act as their own apps: in System settings, Windows, or with this command typed at the machine. This command came from an agent, so nothing was changed; ask the owner to turn it on themselves.";
 
 /// What the owner is told after `leave`, given what held before and whether the sandbox runs now. Pure.
 fn told(slug: &str, before: &Grants, leave: Leave, running: bool) -> Vec<String> {
@@ -1037,7 +1037,7 @@ mod tests {
         assert!(!agent_asked(None));
         assert!(!agent_asked(Some(std::ffi::OsStr::new("0"))));
         assert!(!agent_asked(Some(std::ffi::OsStr::new(""))));
-        assert!(OWNER_ONLY.contains("Sandbox windows card"));
+        assert!(OWNER_ONLY.contains("System settings, Windows"));
     }
 
     #[test]

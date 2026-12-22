@@ -15792,6 +15792,7 @@
             "volume": "Son {percent} %",
             "battery": "Batterie {percent} %",
             "charging": "En charge, {percent} %",
+            "systemSettings": "Réglages du système",
             "appDrivable": "son agent peut utiliser ce navigateur",
             "dock": {
                 "label": "Sandbox épinglé",
@@ -15821,7 +15822,7 @@
                 "stepDraw": "Il peut ouvrir des fenêtres sur cet écran",
                 "stepTrust": "Ses fenêtres se comportent comme vos propres apps",
                 "stepTrustNote": "Elles s'ouvrent prêtes à la saisie, peuvent remplir l'écran et n'ont pas de cadre ambre. Ctrl+Alt+Suppr ramène toujours la barre.",
-                "onlyYou": "Vous seul pouvez l'activer, dans Cet ordinateur, Fenêtres des sandboxes.",
+                "onlyYou": "Vous seul pouvez l'activer, dans Fenêtres des sandboxes.",
                 "later": "Pas maintenant",
                 "openSetup": "Ouvrir Fenêtres des sandboxes",
                 "done": "Fait",

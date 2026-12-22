@@ -5,11 +5,12 @@ import type {
     IntenticOsKeyboardLayouts,
     IntenticOsKeyboardStatus,
     IntenticOsNetworkStatus,
+    IntenticOsSoundInputs,
     IntenticOsSoundOutputs,
     IntenticOsSoundStatus,
     IntenticOsWifiList,
 } from "@intentic/sandbox-contract/schemas/intentic-os";
-import { ref, type Ref } from "vue";
+import { ref } from "vue";
 import {
     osDisplayList,
     osDisplaySet,
@@ -17,9 +18,12 @@ import {
     osKeyboardSet,
     osKeyboardStatus,
     osNetworkStatus,
+    osSoundInput,
+    osSoundInputs,
     osSoundOutput,
     osSoundOutputs,
     osSoundSet,
+    osSoundSetInput,
     osSoundStatus,
     osWifiConnect,
     osWifiForget,
@@ -28,14 +32,16 @@ import {
 } from "../../osSettings";
 import { DISPLAY_TRIAL_MS } from "./displayCard";
 import { joinSaidOf } from "./networkCard";
-import { mergeChange, SOUND_SETTLE_MS, soundAfter, type SoundChange, volumeChange } from "./soundCard";
+import { readInto } from "./reading";
+import { soundLevel } from "./soundLevel";
 
-// THIS COMPUTER'S SETTINGS (src-tauri/src/os_settings.rs runs the OS's own `ic os network|sound|display|keyboard`): what
-// each reads, held for the cards (NetworkCard.vue, SoundCard.vue, DisplayCard.vue, KeyboardCard.vue), and the changes a
-// person makes there. Read when This computer opens and every few seconds while it is on screen (ThisComputer.vue), the
-// Wi-Fi networks when the card asks (a rescan takes seconds), and each again after a change. Undefined is "nothing to
-// show": not Intentic OS, an edition with no screen, or ic not answered yet; the card hides. Kept at module scope, one
-// reading per window, like the rest of This device.
+// INTENTIC OS'S SETTINGS (src-tauri/src/os_settings.rs runs the OS's own `ic os network|sound|display|keyboard`): what
+// each reads, held for System settings (../../systemSettings/) and the bar's network and sound panels (../../osPanel/),
+// and the changes a person makes there. The pointer and the clock are beside this (pointer.ts, clock.ts). Each is read as
+// its section or panel opens, and again after a change; the network and the sound also as the bar hears them change
+// (`takeBarReading`); the Wi-Fi networks when the list asks, since a rescan takes seconds. Undefined is "nothing to show":
+// ic not answered yet, or answered that there is none, which `absent` tells apart. Kept at module scope, one reading per
+// window.
 
 export const network = ref<IntenticOsNetworkStatus | undefined>(undefined);
 export const wifi = ref<IntenticOsWifiList | undefined>(undefined);
@@ -52,6 +58,8 @@ export const wifiError = ref<{ readonly ssid: string | undefined; readonly reaso
 export const sound = ref<IntenticOsSoundStatus | undefined>(undefined);
 export const soundOutputs = ref<IntenticOsSoundOutputs | undefined>(undefined);
 export const soundError = ref<string | undefined>(undefined);
+export const soundInputs = ref<IntenticOsSoundInputs | undefined>(undefined);
+export const microphoneError = ref<string | undefined>(undefined);
 
 export const displays = ref<IntenticOsDisplayList | undefined>(undefined);
 /** The screen whose change is being made. */
@@ -65,47 +73,33 @@ export const keyboardLayouts = ref<IntenticOsKeyboardLayouts | undefined>(undefi
 export const keyboardChanging = ref(false);
 export const keyboardError = ref<string | undefined>(undefined);
 
-/* Only the newest read of each writes: an answer from before a change would put the old setting back on screen. */
-const reads = new Map<string, number>();
+/** How this computer is online now: the Network section, and the system bar's network panel as it opens. */
+export const loadNetwork = (): Promise<void> => readInto(`network`, osNetworkStatus, network);
 
-/** Read one setting into `into`. A read that failed keeps what was last known, and says why in `error`. */
-const readInto = async <T>(name: string, ask: () => Promise<T | null>, into: Ref<T | undefined>, error?: Ref<string | undefined>): Promise<void> => {
-    const read = (reads.get(name) ?? 0) + 1;
-    reads.set(name, read);
-    try {
-        const answer = await ask();
-        if (reads.get(name) === read) {
-            into.value = answer ?? undefined;
-        }
-    } catch (failure) {
-        console.error(`[device] this computer's ${name} could not be read:`, failure);
-        if (error !== undefined && reads.get(name) === read && into.value === undefined) {
-            error.value = String(failure);
-        }
+/** The sound and the places it can play: the Sound section, and the system bar's sound panel as it opens. A sound whose
+ *  change is still on its way is not read, which would undo it on screen. */
+export const loadSound = async (): Promise<void> => {
+    await Promise.all([speaker.pending() ? undefined : readSound(), readInto(`sound outputs`, osSoundOutputs, soundOutputs)]);
+};
+
+/** The microphones, and how loud the one in use hears. */
+export const loadMicrophone = async (): Promise<void> => {
+    if (!microphone.pending()) {
+        await readInputs();
     }
 };
 
-/** How this computer is online now: This computer's cards, and the system bar's network panel as it opens. */
-export const loadNetwork = (): Promise<void> => readInto(`network`, osNetworkStatus, network);
-
-/** The sound and the places it can play: This computer's cards, and the system bar's sound panel as it opens. A sound
- *  whose change is still on its way is not read, which would undo it on screen. */
-export const loadSound = async (): Promise<void> => {
-    await Promise.all([
-        soundPending() ? undefined : readInto(`sound`, osSoundStatus, sound, soundError),
-        readInto(`sound outputs`, osSoundOutputs, soundOutputs),
-    ]);
+/** The screens; not while a change of one is being made, whose own read says what came of it. */
+export const loadDisplays = async (): Promise<void> => {
+    if (displayChanging.value === undefined) {
+        await readInto(`screens`, osDisplayList, displays, displayError);
+    }
 };
 
-/** Every setting the cards show but the Wi-Fi networks and the keyboard layouts, which are read when their card asks. A
- *  read is skipped for a setting whose change is still on its way, which it would undo on screen. */
-export const loadSettings = async (): Promise<void> => {
-    await Promise.all([
-        loadNetwork(),
-        loadSound(),
-        displayChanging.value === undefined ? readInto(`screens`, osDisplayList, displays, displayError) : undefined,
-        keyboardChanging.value ? undefined : readInto(`keyboard`, osKeyboardStatus, keyboard, keyboardError),
-    ]);
+export const loadKeyboard = async (): Promise<void> => {
+    if (!keyboardChanging.value) {
+        await readInto(`keyboard`, osKeyboardStatus, keyboard, keyboardError);
+    }
 };
 
 /** The system bar's own reading (the app's shell/status.rs), seconds old at most, drawn while the panel it opened reads
@@ -115,7 +109,7 @@ export const takeBarReading = (reading: IntenticOsBarStatus): void => {
     if (reading.network !== null) {
         network.value = reading.network;
     }
-    if (reading.sound !== null && !soundPending()) {
+    if (reading.sound !== null && !speaker.pending()) {
         sound.value = reading.sound;
     }
 };
@@ -156,7 +150,7 @@ export const joinWifi = async (ssid: string, password?: string): Promise<void> =
     } finally {
         joining.value = undefined;
     }
-    await Promise.all([readInto(`network`, osNetworkStatus, network), scanWifi()]);
+    await Promise.all([loadNetwork(), scanWifi()]);
 };
 
 /** Put the password field away. */
@@ -177,7 +171,7 @@ const wifiChange = async (ssid: string | undefined, change: () => Promise<void>)
     } finally {
         wifiChanging.value = false;
     }
-    await Promise.all([readInto(`network`, osNetworkStatus, network), scanWifi()]);
+    await Promise.all([loadNetwork(), scanWifi()]);
 };
 
 /** This computer no longer joins `ssid` by itself, and asks for its password again next time. */
@@ -185,60 +179,15 @@ export const forgetWifi = (ssid: string): Promise<void> => wifiChange(ssid, () =
 
 export const setWifiRadio = (on: boolean): Promise<void> => wifiChange(undefined, () => osWifiRadio(on));
 
-/* THE SOUND: a slider sends its volume once it rests, and what it shows meanwhile is the change, not the last read. */
+/* THE SOUND: the speaker's level and the microphone's, each a slider of its own (soundLevel.ts). */
 
-let waiting: SoundChange | undefined;
-let timer: ReturnType<typeof setTimeout> | undefined;
-let sending = 0;
+const readSound = (): Promise<void> => readInto(`sound`, osSoundStatus, sound, soundError);
+const readInputs = (): Promise<void> => readInto(`microphones`, osSoundInputs, soundInputs, microphoneError);
+const speaker = soundLevel({ status: sound, error: soundError, send: osSoundSet, read: readSound });
+const microphone = soundLevel({ status: soundInputs, error: microphoneError, send: osSoundSetInput, read: readInputs });
 
-const soundPending = (): boolean => waiting !== undefined || sending > 0;
-
-const sendSound = async (): Promise<void> => {
-    const change = waiting;
-    waiting = undefined;
-    timer = undefined;
-    if (change === undefined) {
-        return;
-    }
-    sending += 1;
-    soundError.value = undefined;
-    let after: IntenticOsSoundStatus | null = null;
-    try {
-        after = await osSoundSet(change);
-    } catch (error) {
-        soundError.value = String(error);
-    } finally {
-        sending -= 1;
-    }
-    // A later change is on its way: its own answer says what is true.
-    if (soundPending()) {
-        return;
-    }
-    if (after === null) {
-        await readInto(`sound`, osSoundStatus, sound, soundError);
-    } else {
-        sound.value = after;
-    }
-};
-
-const changeSound = (change: SoundChange, settle: number): void => {
-    if (sound.value === undefined) {
-        return;
-    }
-    sound.value = soundAfter(sound.value, change);
-    waiting = mergeChange(waiting, change);
-    clearTimeout(timer);
-    timer = setTimeout(() => void sendSound(), settle);
-};
-
-/** The slider moved: sent once it rests. */
-export const setVolume = (value: number): void => {
-    if (sound.value !== undefined) {
-        changeSound(volumeChange(sound.value, value), SOUND_SETTLE_MS);
-    }
-};
-
-export const setMuted = (muted: boolean): void => changeSound({ muted }, 0);
+export const { setVolume, setMuted } = speaker;
+export const { setVolume: setMicrophoneVolume, setMuted: setMicrophoneMuted } = microphone;
 
 /** Play through another speaker from now on. */
 export const pickSoundOutput = async (id: number): Promise<void> => {
@@ -248,7 +197,18 @@ export const pickSoundOutput = async (id: number): Promise<void> => {
     } catch (error) {
         soundError.value = String(error);
     }
-    await Promise.all([readInto(`sound outputs`, osSoundOutputs, soundOutputs), readInto(`sound`, osSoundStatus, sound, soundError)]);
+    await Promise.all([readInto(`sound outputs`, osSoundOutputs, soundOutputs), readSound()]);
+};
+
+/** Hear through another microphone from now on. */
+export const pickSoundInput = async (id: number): Promise<void> => {
+    microphoneError.value = undefined;
+    try {
+        await osSoundInput(id);
+    } catch (error) {
+        microphoneError.value = String(error);
+    }
+    await readInputs();
 };
 
 /* THE SCREENS: a new mode or size is on trial until the reader keeps it, and goes back by itself when they cannot. */

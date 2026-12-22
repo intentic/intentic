@@ -128,6 +128,7 @@ export const installOsScreen = (): void => {
         osPanels: true,
         osDock: true,
         osCards: true,
+        osSettings: true,
         osPages: true,
     };
     takeAppLinks();

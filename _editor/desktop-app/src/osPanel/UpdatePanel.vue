@@ -1,16 +1,16 @@
 <script setup lang="ts">
 import type { IntenticOsBarStatus, IntenticOsStatus } from "@intentic/sandbox-contract/schemas/intentic-os";
-import { Button, Notice, ui } from "@intentic/ui";
+import { Button, Notice } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, onMounted, ref } from "vue";
 import { osReboot, osStatus, osUpdate, type OsRunEnd } from "../desktopOs";
 import { endSaidOf, restartOf, waitingVersionOf } from "../device/intenticOs/systemCard";
-import { osPanelClose, osPanelSettings } from "./osPanel";
+import { osPanelClose } from "./osPanel";
 
 // A STAGED UPDATE, in the system bar's panel under its sign: which version waits, what a restart does to the sandboxes,
 // and the restart itself, or later. The panel is the question, so the press is the yes: no dialog over it, which would
 // take the focus and put the panel away. While it runs it says so until this computer goes down; if it does not finish,
-// why, with This system (its log, the channel, going back) one press away.
+// why, with its log, the channel and going back one press away in System settings (OsPanel.vue's foot).
 
 const t = useT();
 const { status } = defineProps<{ status: IntenticOsBarStatus | undefined }>();
@@ -114,14 +114,5 @@ const goingDown = computed(() => running.value || said.value === `restarting`);
                 </Button>
             </div>
         </template>
-
-        <!-- The rest of what This system holds (the log of a change that did not finish, the channel, the version before)
-             is one press away, not repeated here. -->
-        <div v-if="!goingDown" class="border-t border-line pt-1">
-            <button type="button" :class="ui.textButton({ tone: `quiet`, size: `xs` }, `-mb-1.5`)" @click="osPanelSettings(`system`)">
-                <span>{{ t(`desktop.os.panel.systemSettings`) }}</span>
-                <Icon name="chevron-right" class="shrink-0" />
-            </button>
-        </div>
     </section>
 </template>

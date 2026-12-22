@@ -30,17 +30,19 @@ pub(super) const BROWSER_ARGS: &str = concat!(
 /// through `intentic://machine-face` (setup_link.rs), which only the workspace window is heard on.
 /// osShell says this app is Intentic OS's screen (os.rs `kiosk`): every page then draws the system bar itself
 /// from the status the app pushes (shell/status.rs, `intentic-os-status`), and swaybar's text bar is put away at its first
-/// `intentic://shell?status=hello`. osCards says a press on one of the bar's signs may name This device's card for it
-/// (`intentic://shell?open=device&card=sound`, setup_link.rs `DeviceCard`), which a build from before refuses whole.
+/// `intentic://shell?status=hello`. osCards says a press on one of the bar's signs may name what it is about
+/// (`intentic://shell?open=device&card=sound`, setup_link.rs `SettingsSection::of_card`), which a build from before refuses whole.
 /// osDesktop says the bar may show the desktop (`intentic://shell?open=desktop`, shell/spaces.rs): a build from before
 /// refuses that link, so the bar draws no such press for it.
 /// osPanels says a press on one of the bar's signs may open its small panel under it rather than This device's page
 /// (`intentic://shell?panel=sound&x=…&y=…&w=…`, windows/os_panel.rs), which a build from before refuses whole.
 /// osDock says this build takes the sandbox in the dock on the roster (`intentic://roster?…&docked=<id>`, whose windows
-/// then open on the Space on screen, shell/spaces.rs) and opens This device at its Sandbox windows card
+/// then open on the Space on screen, shell/spaces.rs) and opens the settings of which sandboxes may open windows here
 /// (`intentic://shell?open=device&card=screen`): a build from before ignores the first and refuses the second whole.
 /// osPages says a sandbox link may name any of its pages (`intentic://shell?open=sandbox&id=…&page=board`), as the pinned
 /// sandbox's rail tiles in the bar do: a build from before refuses it whole, so the bar draws only its agents and apps.
+/// osSettings says this build has the system settings and opens them from a link (`intentic://shell?open=settings`, and at a
+/// section with `at=sound`, windows/system_settings.rs): a build from before refuses it whole, so the page offers no way there.
 /// presence says this build carries how each sandbox stands to This computer's rail (`intentic://presence`, presence.rs)
 /// and says when that rail is on screen (shown.rs `mirrored`): a build from before drops the link, so none is sent.
 pub(super) fn workspace_init_script(
@@ -54,7 +56,7 @@ pub(super) fn workspace_init_script(
         None => "null".to_string(),
     };
     format!(
-        "{}(function () {{ if (!window.__INTENTIC_DESKTOP__) {{ window.__INTENTIC_DESKTOP__ = Object.freeze({{ version: \"{}\", installId: \"{install_id}\", update: {update}, loopbackUngated: true, frameless: true, projectSync: true, notices: true, nativeCopy: {}, wake: {wake}, sandboxWakes: true, processes: true, devicePair: true, machineFace: {machine_face}, osShell: {}, osCards: true, osDesktop: true, osPanels: true, osDock: true, osPages: true, presence: true, internal: {} }}); }} }})();",
+        "{}(function () {{ if (!window.__INTENTIC_DESKTOP__) {{ window.__INTENTIC_DESKTOP__ = Object.freeze({{ version: \"{}\", installId: \"{install_id}\", update: {update}, loopbackUngated: true, frameless: true, projectSync: true, notices: true, nativeCopy: {}, wake: {wake}, sandboxWakes: true, processes: true, devicePair: true, machineFace: {machine_face}, osShell: {}, osCards: true, osDesktop: true, osPanels: true, osDock: true, osPages: true, osSettings: true, presence: true, internal: {} }}); }} }})();",
         launch_id_script(),
         crate::commands::VERSION,
         // Only where the page's message reaches drop_copy.rs: WebView2 is what says where a dropped file is.
@@ -216,7 +218,7 @@ mod tests {
         assert!(workspace_init_script("install-1", None, false, false).contains(&shell));
     }
 
-    /// The system bar's signs open This device at their own card only on this word (the web's shell/os/osShell.ts).
+    /// The system bar's signs name what they are about only on this word (the web's shell/os/osShell.ts).
     #[test]
     fn the_page_is_told_this_build_opens_this_devices_cards() {
         assert!(workspace_init_script("install-1", None, false, false).contains("osCards: true"));
@@ -236,7 +238,7 @@ mod tests {
         assert!(workspace_init_script("install-1", None, true, true).contains("osPanels: true"));
     }
 
-    /// The editor sends the docked sandbox on the roster, and offers the dock's way to the Sandbox windows card, only on
+    /// The editor sends the docked sandbox on the roster, and offers the dock's way to Sandbox windows, only on
     /// this word (the web's shell/os/).
     #[test]
     fn the_page_is_told_this_build_keeps_a_sandbox_in_the_dock() {
@@ -250,6 +252,13 @@ mod tests {
     fn the_page_is_told_this_build_opens_any_page_of_a_sandbox() {
         assert!(workspace_init_script("install-1", None, false, false).contains("osPages: true"));
         assert!(workspace_init_script("install-1", None, true, true).contains("osPages: true"));
+    }
+
+    /// The bar's account menu offers the system settings only on this word (the web's shell/os/osShell.ts).
+    #[test]
+    fn the_page_is_told_this_build_has_the_system_settings() {
+        assert!(workspace_init_script("install-1", None, false, false).contains("osSettings: true"));
+        assert!(workspace_init_script("install-1", None, true, true).contains("osSettings: true"));
     }
 
     /// The page reads its sandboxes for This computer's rail, and says how they stand, only on this word (the web's

@@ -48,9 +48,14 @@ interface DesktopWebview {
     /* THIS APP IS THE WHOLE SCREEN OF AN INTENTIC OS MACHINE (the app's os.rs `kiosk`): the page draws the system bar
      * itself (shell/os/), and the app hides sway's own bar while it is up. */
     osShell?: boolean;
-    /* THIS BUILD OPENS THIS DEVICE AT ONE OF ITS CARDS FROM THE SYSTEM BAR (`intentic://shell?open=device&card=sound`, the
-     * app's setup_link.rs `DeviceCard`). An older one refuses the link whole, so the bar then opens This device bare. */
+    /* THIS BUILD OPENS ONE OF THE SYSTEM'S OWN SETTINGS FROM THE SYSTEM BAR (`intentic://shell?open=device&card=sound`, the
+     * app's setup_link.rs `DeviceCard`): a card on This device before `osSettings`, its section of System settings from it
+     * on. An older one refuses the link whole, so the bar then opens This device bare. */
     osCards?: boolean;
+    /* THIS BUILD HAS SYSTEM SETTINGS (2026-12-22, `intentic://shell?open=settings[&at=sound]`, the app's
+     * windows/system_settings.rs): this computer's network, sound, screens, lock, updates and power in a window of its own
+     * over whatever is on screen. An older one refuses the link, so the page then offers no way there. */
+    osSettings?: boolean;
     /* THIS BUILD SHOWS THE DESKTOP FROM THE SYSTEM BAR (`intentic://shell?open=desktop`, the app's shell/spaces.rs): the bar
      * over the wallpaper in a Space of its own. An older one refuses the link, so the bar then draws no such press. */
     osDesktop?: boolean;
@@ -60,9 +65,8 @@ interface DesktopWebview {
     osPanels?: boolean;
     /* THIS BUILD KEEPS THE DOCKED SANDBOX'S WINDOWS WHERE THE READER IS (2026-12-08): it takes the sandbox Intentic OS's
      * dock holds on the roster (`intentic://roster?…&docked=<id>`) and leaves that sandbox's windows on the Space on screen
-     * instead of moving them to its own (the app's shell/spaces.rs), and opens This device at its Sandbox windows card
-     * (`card=screen`). An older one moves them to its Space, so a start from the dock follows them there, and opens This
-     * device bare. */
+     * instead of moving them to its own (the app's shell/spaces.rs), and opens Sandbox windows (`card=screen`). An older
+     * one moves them to its Space, so a start from the dock follows them there, and opens This device bare. */
     osDock?: boolean;
     /* THIS BUILD OPENS ANY PAGE OF A SANDBOX FROM THE SYSTEM BAR (`intentic://shell?open=sandbox&id=…&page=board`, the
      * app's setup_link.rs `SandboxAt::Page`): every rail tile the pinned sandbox keeps. An older one refuses the link

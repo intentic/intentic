@@ -81,6 +81,7 @@ afterEach(() => {
     invite.note.value = false;
     invite.seen.mockReset();
     invite.answer.mockReset();
+    delete window.__INTENTIC_DESKTOP__;
 });
 
 // The press settles a few ticks after it lands. Microtasks only: the overlay's own timers are not this test's business.
@@ -94,7 +95,7 @@ const settle = async (): Promise<void> => {
 // Where the menu sent the reader in this window, address by address.
 const pushed: string[] = [];
 
-const mountPanel = async (): Promise<void> => {
+const mountPanel = async (place?: `rail` | `bar`): Promise<void> => {
     const router = createRouter({ history: createMemoryHistory(), routes: [{ path: `/:all(.*)*`, component: { render: () => null } }] });
     await router.push(`/workspace`);
     router.afterEach((to) => {
@@ -102,7 +103,7 @@ const mountPanel = async (): Promise<void> => {
     });
     el = document.createElement(`div`);
     document.body.append(el);
-    app = createApp({ render: () => h(AccountPanel) });
+    app = createApp({ render: () => h(AccountPanel, place === undefined ? {} : { place }) });
     app.use(router);
     app.use(PrimeVue);
     app.component(`Icon`, IconStub);
@@ -172,6 +173,29 @@ test(`a waiting ask wears a dot on the avatar and reads as a note inside the men
     invite.note.value = true;
     await mountPanel();
     expect([found(`community-dot`) !== null, found(`community-invite`) !== null, invite.seen.mock.calls]).toEqual([true, true, [[`menu-note`]]]);
+});
+
+// Intentic OS's bar has no other place that opens this computer's own settings by name.
+test(`on Intentic OS's bar the menu opens System settings and closes, in an app that has them and nowhere else`, async () => {
+    window.__INTENTIC_DESKTOP__ = { version: `1.0.0`, installId: `id`, update: null, osShell: true, osSettings: true };
+    await mountPanel(`bar`);
+    // The link leaves as a navigation, which the app takes (desktop.ts `openDesktopLink`).
+    const page = globalThis.location;
+    const left = { href: `` };
+    Object.defineProperty(globalThis, `location`, { value: left, configurable: true, writable: true });
+    found(`system-settings`)?.click();
+    Object.defineProperty(globalThis, `location`, { value: page, configurable: true, writable: true });
+    await settle();
+    expect([left.href, found(`system-settings`)]).toEqual([`intentic://shell?open=settings`, null]);
+});
+
+test.each([
+    [`the bar of an app from before them`, `bar`, false],
+    [`the editor's own rail`, `rail`, true],
+] as const)(`%s offers no System settings`, async (_name, place, osSettings) => {
+    window.__INTENTIC_DESKTOP__ = { version: `1.0.0`, installId: `id`, update: null, osShell: true, osSettings };
+    await mountPanel(place);
+    expect([found(`community-row`) === null, found(`system-settings`)]).toEqual([false, null]);
 });
 
 describe(`the browser's other accounts`, () => {

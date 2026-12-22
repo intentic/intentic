@@ -15792,6 +15792,7 @@
             "volume": "Ton {percent} %",
             "battery": "Akku {percent} %",
             "charging": "Lädt, {percent} %",
+            "systemSettings": "Systemeinstellungen",
             "appDrivable": "ihr Agent kann diesen Browser bedienen",
             "dock": {
                 "label": "Angeheftete Sandbox",
@@ -15821,7 +15822,7 @@
                 "stepDraw": "Sie darf Fenster auf diesem Bildschirm öffnen",
                 "stepTrust": "Ihre Fenster verhalten sich wie deine eigenen Apps",
                 "stepTrustNote": "Sie öffnen sich bereit zur Eingabe, dürfen den Bildschirm füllen und tragen keinen bernsteinfarbenen Rahmen. Strg+Alt+Entf holt die Leiste immer zurück.",
-                "onlyYou": "Nur du kannst das einschalten, unter Dieser Computer, Sandbox-Fenster.",
+                "onlyYou": "Nur du kannst das einschalten, unter Sandbox-Fenster.",
                 "later": "Nicht jetzt",
                 "openSetup": "Sandbox-Fenster öffnen",
                 "done": "Erledigt",

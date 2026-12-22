@@ -1,19 +1,28 @@
 import type { DeviceScopes } from "@intentic/sandbox-contract/schemas/capabilities";
+import { IC_OS_NO_SCREEN_EXIT } from "@intentic/sandbox-contract/schemas/intentic-os";
 import type { z } from "zod";
 import type { IcRun } from "../sandboxes.js";
 import { answerOf, assertSeeing, notIntenticOs, type OsDeps } from "./os.js";
 
-// ONE `ic os` VERB, CALLED: what the settings tools (settings.ts) and the drive tools (drives.ts) share. Its exit codes
+// ONE `ic os` VERB, CALLED: what the settings tools (settings.ts, pointer.ts, clock.ts) and the drive tools (drives.ts) share. Its exit codes
 // said in words, what went to its stdin cut out of what comes back, and a read held to the contract's schema.
 
 // A read of what the machine has now: seconds on a machine that is well.
 const READ_DEADLINE_MS = 30_000;
+// A change that applies at once: a volume, a screen's mode, a layout, a network forgotten, the radio.
+export const CHANGE_DEADLINE_MS = 60_000;
 
 // A verb's own exit code, said in words from what ic printed.
 export interface Refusal {
     readonly code: number;
     readonly says: (output: string) => string;
 }
+
+export const NO_SCREEN: Refusal = {
+    code: IC_OS_NO_SCREEN_EXIT,
+    says: (output) =>
+        `This device's edition of Intentic OS has no screen (it is the server edition), so it has no displays, keyboard, touchpad or mouse to read or change.\n\n${output}`,
+};
 
 interface IcAsk {
     readonly args: string[];

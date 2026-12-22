@@ -378,7 +378,7 @@ pub fn status(json: bool) -> Result<()> {
     Ok(())
 }
 
-const OWNER_ONLY: &str = "Only the owner can let a sandbox read game controllers or run virtual machines: on This computer's Sandbox windows card, or with this command typed at the machine. This command came from an agent, so nothing was changed; ask the owner to turn it on themselves.";
+const OWNER_ONLY: &str = "Only the owner can let a sandbox read game controllers or run virtual machines: in System settings, Windows, or with this command typed at the machine. This command came from an agent, so nothing was changed; ask the owner to turn it on themselves.";
 
 /// What this machine cannot give now, as `told` says it: None for what it can.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -560,7 +560,7 @@ mod tests {
 
     #[test]
     fn only_a_command_marked_as_an_agents_is_refused_and_the_owner_is_told_where() {
-        assert!(OWNER_ONLY.contains("Sandbox windows card"));
+        assert!(OWNER_ONLY.contains("System settings, Windows"));
         assert!(OWNER_ONLY.contains("came from an agent"));
     }
 

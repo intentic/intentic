@@ -247,7 +247,7 @@ test("granting a sandbox's windows the owner's own trust is refused at every doo
         "printf '{\"allowed\":[\"home\"],\"trusted\":[\"home\"]}' > /var/lib/intentic-os/screen-allowed.json",
     ]) {
         expect(() => assertNoScreenTrust(command), command).toThrow(ScopeError);
-        await expect(runCommand({ command }, everything), command).rejects.toThrow(/Only the owner grants that, on This computer's Sandbox windows card/);
+        await expect(runCommand({ command }, everything), command).rejects.toThrow(/Only the owner grants that, in System settings, Sandbox windows/);
     }
     expect(() => assertNoScreenTrust("ic os screen allow home --trusted\n", "typed")).toThrow(/^Refused: typed into a terminal, this would let a sandbox's windows act as the owner's own apps/);
     // The amber frame, taking leave away and reading stay the shell's, and so does a sentence that only quotes the verb.
@@ -267,7 +267,7 @@ test("granting a sandbox this computer's game controllers or virtual machines is
         "printf '{\"controllers\":[\"home\"],\"kvm\":[\"home\"]}' > /var/lib/intentic-os/devices-allowed.json",
     ]) {
         expect(() => assertNoDeviceGrant(command), command).toThrow(ScopeError);
-        await expect(runCommand({ command }, everything), command).rejects.toThrow(/Only the owner grants that, on This computer's Sandbox windows card/);
+        await expect(runCommand({ command }, everything), command).rejects.toThrow(/Only the owner grants that, in System settings, Sandbox windows/);
     }
     expect(() => assertNoDeviceGrant("ic os devices allow home --kvm\n", "typed")).toThrow(
         /^Refused: typed into a terminal, this would let a sandbox read the game controllers plugged into this computer or run virtual machines on it/,

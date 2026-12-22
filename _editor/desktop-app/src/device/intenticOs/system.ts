@@ -1,18 +1,27 @@
 import type { IntenticOsChannel, IntenticOsStatus, IntenticOsUpdateCheck } from "@intentic/sandbox-contract/schemas/intentic-os";
 import { t } from "@intentic/ui/i18n";
-import { confirm } from "@tauri-apps/plugin-dialog";
-import { ref } from "vue";
+import { ref, shallowRef } from "vue";
 import { track } from "../../analytics";
 import { revealLog } from "../../desktop";
-import { osChannel, osReboot, osRollback, osStatus, osUpdate, osUpdateCheck, type OsRunEnd, type OsRunEvent, type OsVerb } from "../../desktopOs";
-import { running, start } from "../runs";
-import { endOf, foldRun, startRun, waitingVersionOf, type OsRestart, type OsRunProgress } from "./systemCard";
+import {
+    osChannel,
+    osReboot,
+    osRollback,
+    osShutdown,
+    osStatus,
+    osUpdate,
+    osUpdateCheck,
+    type OsRunEnd,
+    type OsRunEvent,
+    type OsVerb,
+} from "../../desktopOs";
+import { endOf, foldRun, restartOf, startRun, waitingOf, waitingVersionOf, type OsRunProgress } from "./systemCard";
 
 // THIS SYSTEM (src-tauri/src/os.rs runs the OS's own `ic os`): what Intentic OS says of itself, read when a window
-// starts, when This device opens, now and then while it is on screen, and after every change; and the changes the
-// reader makes here, each asked about first in the system's own dialog where it restarts this computer or changes what
-// its next boot runs. Every window hears every change's lines (`desktop://os-run`), whichever started it. The card
-// draws it (SystemCard.vue); on a computer that is not Intentic OS there is nothing here and no card.
+// starts, when This device or System settings opens, now and then while This device is on screen, and after every change;
+// and the changes the reader makes in System settings (../../systemSettings/), each asked about first in the window itself
+// (`osQuestion`) where it takes this computer down or changes what its next boot runs. Every window hears every change's
+// lines (`desktop://os-run`), whichever started it. On a computer that is not Intentic OS there is nothing here.
 
 /** What ic last said of this system; undefined on a computer that is not Intentic OS, and until ic has said. */
 export const osState = ref<IntenticOsStatus | undefined>(undefined);
@@ -30,9 +39,6 @@ export const osCheckError = ref<string | undefined>(undefined);
 export const showOsLog = (path: string): void => {
     revealLog(path).catch((error) => console.error(`[device] the system change's log could not be shown:`, error));
 };
-
-// Each change streams under a run of its own (os.rs `Verb::run`), which the page's other verbs wait for.
-const RUN_OF = { update: `os-update`, rollback: `os-rollback`, channel: `os-channel`, reboot: `os-reboot` } as const satisfies Record<OsVerb, string>;
 
 /* Only the newest read writes: an answer from before a change ended would put the old state back on screen. */
 let reads = 0;
@@ -92,36 +98,61 @@ export const hearOsRun = (event: OsRunEvent): void => {
     }
 };
 
-interface Question {
+/** What is asked before a change that takes this computer down or changes what its next boot runs. */
+export interface OsQuestion {
     readonly title: string;
     readonly body: string;
+    /** The press that says yes, named for what it does. */
     readonly ok: string;
+    readonly answer: (yes: boolean) => void;
 }
 
+/** The question on screen, which System settings draws; none while nothing is asked. */
+export const osQuestion = shallowRef<OsQuestion | undefined>(undefined);
+
+/** Put a question up, and what the reader said to it. A second one asked meanwhile answers the first with a no. */
+const agreed = (question: Omit<OsQuestion, `answer`>): Promise<boolean> =>
+    new Promise((resolve) => {
+        osQuestion.value?.answer(false);
+        osQuestion.value = {
+            ...question,
+            answer: (yes) => {
+                osQuestion.value = undefined;
+                resolve(yes);
+            },
+        };
+    });
+
 /**
- * Run one change, once the reader says yes where there is a `question`. Minutes long for a download: the card follows its
- * lines, and the page's other verbs wait for it.
+ * Run one change, once the reader says yes where there is a `question`. Minutes long for a download: the window follows
+ * its lines. Two at once are the app's to refuse, which it answers as `busy`, whichever window asked.
  */
-const change = async (verb: OsVerb, apply: boolean, ask: () => Promise<OsRunEnd>, question?: Question, channel?: IntenticOsChannel): Promise<void> => {
-    if (running.value || osRun.value !== undefined) {
+const change = async (
+    verb: OsVerb,
+    apply: boolean,
+    ask: () => Promise<OsRunEnd>,
+    question?: Omit<OsQuestion, `answer`>,
+    channel?: IntenticOsChannel,
+): Promise<void> => {
+    if (osRun.value !== undefined) {
         return;
     }
-    if (question !== undefined) {
-        const agreed = await confirm(question.body, { title: question.title, kind: `warning`, okLabel: question.ok });
-        // Asked again: another window may have started a change while the dialog was up.
-        if (!agreed || running.value || osRun.value !== undefined) {
-            return;
-        }
+    // Asked again after the answer: another window may have started a change while the question was up.
+    if (question !== undefined && (!(await agreed(question)) || osRun.value !== undefined)) {
+        return;
     }
     osRunEnd.value = undefined;
     osRunError.value = undefined;
     const mine = startRun(verb, apply, channel);
     osRun.value = mine;
     const startedAt = Date.now();
-    // Asked here and awaited through `start`, which owns the run's bookkeeping, as a move's is (../engine/engine.ts).
-    const asked = ask();
-    const failure = await start(RUN_OF[verb], () => asked.then(() => undefined));
-    const end = failure === undefined ? await asked : undefined;
+    let end: OsRunEnd | undefined;
+    let failure: string | undefined;
+    try {
+        end = await ask();
+    } catch (error) {
+        failure = String(error);
+    }
     // Outcomes and a duration: never a line of what ic said.
     track(`desktop_os_change`, { verb, apply, outcome: end?.outcome ?? `failed`, seconds: Math.round((Date.now() - startedAt) / 1000) });
     if (end?.ran === false && osRun.value !== mine) {
@@ -138,19 +169,36 @@ const change = async (verb: OsVerb, apply: boolean, ask: () => Promise<OsRunEnd>
     await loadOs();
 };
 
-/** Restart this computer into what waits for its next boot: every sandbox restarts with it, its turns resumed after. */
-export const restartOs = (restart: OsRestart): Promise<void> => {
-    const version = osState.value === undefined ? undefined : waitingVersionOf(osState.value);
-    const question = (body: string): Question => ({ title: t(`desktop.os.confirm.restartTitle`), body, ok: t(`desktop.os.confirm.restart`) });
-    return restart === `applyUpdate`
-        ? change(`update`, true, () => osUpdate(true), question(t(`desktop.os.confirm.restartUpdate`)))
-        : change(
-              `reboot`,
-              true,
-              osReboot,
-              question(version === undefined ? t(`desktop.os.confirm.restartRollback`) : t(`desktop.os.confirm.restartRollbackTo`, { version })),
-          );
+/** What restarting comes to, in the reader's words: into a staged update, into the version before, or as it is. */
+const restartWords = (status: IntenticOsStatus | undefined): string => {
+    const version = status === undefined ? undefined : waitingVersionOf(status);
+    switch (status === undefined ? undefined : waitingOf(status)) {
+        case `update`:
+            return t(`desktop.os.confirm.restartUpdate`);
+        case `rollback`:
+            return version === undefined ? t(`desktop.os.confirm.restartRollback`) : t(`desktop.os.confirm.restartRollbackTo`, { version });
+        default:
+            return t(`desktop.os.restartNote`);
+    }
 };
+
+/** Restart this computer, into what waits for its next boot where something does: every sandbox restarts with it, its
+ *  turns resumed after. */
+export const restartOs = (): Promise<void> => {
+    const status = osState.value;
+    const question = { title: t(`desktop.os.confirm.restartTitle`), body: restartWords(status), ok: t(`desktop.os.confirm.restart`) };
+    return status !== undefined && restartOf(status) === `applyUpdate`
+        ? change(`update`, true, () => osUpdate(true), question)
+        : change(`reboot`, true, osReboot, question);
+};
+
+/** Turn this computer off, once the reader says yes. */
+export const shutDownOs = (): Promise<void> =>
+    change(`shutdown`, true, osShutdown, {
+        title: t(`desktop.os.confirm.shutDownTitle`),
+        body: t(`desktop.os.confirm.shutDown`),
+        ok: t(`desktop.os.settings.shutDown`),
+    });
 
 /** Download the newer version a check found and stage it for the next boot. Nothing restarts, so nothing is asked. */
 export const downloadOsUpdate = (): Promise<void> => change(`update`, false, () => osUpdate(false));

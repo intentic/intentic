@@ -4,6 +4,8 @@ import {
     type IntenticOsKeyboardLayouts,
     type IntenticOsKeyboardStatus,
     type IntenticOsNetworkStatus,
+    type IntenticOsSoundInputs,
+    IntenticOsSoundInputsSchema,
     type IntenticOsSoundOutputs,
     type IntenticOsSoundStatus,
     IntenticOsSoundStatusSchema,
@@ -17,7 +19,7 @@ import { example, GOLDEN } from "./golden.testing";
 import { SOUND_SETTLE_MS } from "./soundCard";
 
 // This computer's settings as a window holds them: read, re-read, hidden where ic says there is nothing to show, and each
-// change made the way the card makes it: a Wi-Fi join that asks for its password and again after a wrong one, a slider
+// change made the way its section makes it: a Wi-Fi join that asks for its password and again after a wrong one, a slider
 // sent once it rests, a screen's new mode on trial until kept, a layout picked. The app is Tauri's own IPC mock, and
 // ic's answers are the contract's own examples.
 
@@ -31,6 +33,7 @@ interface Answers {
     wifi: IntenticOsWifiList;
     sound: IntenticOsSoundStatus;
     outputs: IntenticOsSoundOutputs;
+    inputs: IntenticOsSoundInputs;
     displays: IntenticOsDisplayList | null;
     keyboard: IntenticOsKeyboardStatus | null;
     layouts: IntenticOsKeyboardLayouts;
@@ -41,6 +44,7 @@ const goldenAnswers = (): Answers => ({
     wifi: example(GOLDEN.wifiList),
     sound: example(GOLDEN.soundStatus),
     outputs: example(GOLDEN.soundOutputs),
+    inputs: example(GOLDEN.soundInputs),
     displays: example(GOLDEN.displayList),
     keyboard: example(GOLDEN.keyboardStatus),
     layouts: example(GOLDEN.keyboardLayouts),
@@ -61,6 +65,13 @@ const soundSet = (sent: Record<string, unknown>): IntenticOsSoundStatus => {
     return answers.sound;
 };
 
+/** `ic os sound set-input --json`, the same for the microphone in use. */
+const inputSet = (sent: Record<string, unknown>): IntenticOsSoundInputs => {
+    const named = Object.fromEntries(Object.entries(sent).filter(([, value]) => value !== null));
+    answers.inputs = IntenticOsSoundInputsSchema.parse({ ...answers.inputs, ...named });
+    return answers.inputs;
+};
+
 const answer = (command: string, sent: Record<string, unknown>): object | null => {
     switch (command) {
         case `os_network_status`:
@@ -75,6 +86,10 @@ const answer = (command: string, sent: Record<string, unknown>): object | null =
             return soundSet(sent);
         case `os_sound_outputs`:
             return answers.outputs;
+        case `os_sound_inputs`:
+            return answers.inputs;
+        case `os_sound_set_input`:
+            return inputSet(sent);
         case `os_display_list`:
             return answers.displays;
         case `os_keyboard_status`:
@@ -107,29 +122,38 @@ afterEach(() => {
     jest.useRealTimers();
 });
 
-it(`reads what each card shows, keeps it through a read that failed, and has nothing where ic says there is none`, async () => {
+/** Every setting, as the window reads them all once as it comes up. */
+const readAll = (settings: Awaited<ReturnType<typeof load>>) =>
+    Promise.all([settings.loadNetwork(), settings.loadSound(), settings.loadMicrophone(), settings.loadDisplays(), settings.loadKeyboard()]);
+
+it(`reads what each section shows, keeps it through a read that failed, and says which ones ic has nothing for`, async () => {
     const settings = await load();
-    await settings.loadSettings();
+    // allow(test-dynamic-import): the fresh settings' own copy, loaded with them, so nothing is loaded here
+    const { absent } = await import("./reading");
+    await readAll(settings);
     expect(settings.network.value?.name).toBe(`Home Fiber`);
     expect(settings.sound.value?.volume).toBe(40);
     expect(settings.soundOutputs.value?.outputs).toHaveLength(2);
+    expect(settings.soundInputs.value?.volume).toBe(100);
     expect(settings.displays.value?.outputs).toHaveLength(3);
     expect(settings.keyboard.value?.layout).toBe(`de`);
-    // The Wi-Fi networks and the layouts are read when their card asks, never on the timer.
+    // The Wi-Fi networks and the layouts are read when their list asks, never with the rest.
     expect(asked(`os_wifi_list`)).toHaveLength(0);
     expect(asked(`os_keyboard_layouts`)).toHaveLength(0);
 
     failing.set(`os_network_status`, `ic os network status did not answer within 20s`);
-    await settings.loadSettings();
+    await readAll(settings);
     expect(settings.network.value?.name).toBe(`Home Fiber`);
 
-    // The server edition: no screen, no keyboard; their cards hide.
+    // The server edition: no screen, no keyboard; ic says so, which is not the same as not having answered.
+    expect(absent.has(`screens`)).toBe(false);
     failing.clear();
     answers = { ...goldenAnswers(), displays: null, keyboard: null };
-    await settings.loadSettings();
+    await readAll(settings);
     expect(settings.displays.value).toBeUndefined();
     expect(settings.keyboard.value).toBeUndefined();
     expect(settings.network.value).toMatchObject({ kind: `wifi` });
+    expect([absent.has(`screens`), absent.has(`keyboard`), absent.has(`network`)]).toEqual([true, true, false]);
 });
 
 it(`joins a network, asking for its password when it wants one and again after a wrong one`, async () => {
@@ -177,14 +201,14 @@ it(`sends a slider's volume once it rests, turns the sound back on with it, and 
     jest.useFakeTimers();
     const settings = await load();
     answers.sound = { ...example(GOLDEN.soundStatus), muted: true };
-    await settings.loadSettings();
+    await readAll(settings);
     expect(settings.sound.value?.muted).toBe(true);
 
     settings.setVolume(52);
     settings.setVolume(61.4);
     expect(settings.sound.value).toEqual({ volume: 61, muted: false, output: `Built-in Audio Analog Stereo` });
-    // A read on the timer while the change is on its way does not put the old volume back.
-    await settings.loadSettings();
+    // A read while the change is on its way does not put the old volume back.
+    await readAll(settings);
     expect(settings.sound.value?.volume).toBe(61);
     expect(asked(`os_sound_set`)).toHaveLength(0);
     const reads = asked(`os_sound_status`).length;
@@ -201,6 +225,25 @@ it(`sends a slider's volume once it rests, turns the sound back on with it, and 
     await advanceTimersByTimeAsync(1);
     await waitFor(() => expect(asked(`os_sound_set`)).toHaveLength(2));
     expect(asked(`os_sound_set`)[1]?.args).toEqual({ volume: null, muted: true });
+});
+
+it(`moves the microphone's own level, and hears through another one, without touching the speaker's`, async () => {
+    jest.useFakeTimers();
+    const settings = await load();
+    await readAll(settings);
+    settings.setMicrophoneVolume(40);
+    expect(settings.soundInputs.value?.volume).toBe(40);
+    expect(settings.sound.value?.volume).toBe(40);
+    await advanceTimersByTimeAsync(SOUND_SETTLE_MS);
+    await waitFor(() => expect(asked(`os_sound_set_input`)).toHaveLength(1));
+    expect(asked(`os_sound_set_input`)[0]?.args).toEqual({ volume: 40, muted: null });
+    expect(asked(`os_sound_set`)).toHaveLength(0);
+
+    failing.set(`os_sound_input`, `no microphone 99`);
+    await settings.pickSoundInput(99);
+    expect(asked(`os_sound_input`)[0]?.args).toEqual({ id: 99 });
+    expect(settings.microphoneError.value).toContain(`no microphone 99`);
+    expect(settings.soundError.value).toBeUndefined();
 });
 
 it(`paints a bar panel from the bar's own reading at once, never over a sound change on its way, and reads only its own`, async () => {
@@ -246,7 +289,7 @@ it(`plays through another speaker, and says when it could not`, async () => {
 it(`keeps a screen's new mode only at the reader's word, and puts it back by itself when nobody says so`, async () => {
     jest.useFakeTimers();
     const settings = await load();
-    await settings.loadSettings();
+    await readAll(settings);
     const fullHd = { width: 1920, height: 1080, refresh: 60 };
     const native = { width: 3840, height: 2160, refresh: 60 };
 

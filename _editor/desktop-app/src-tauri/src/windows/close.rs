@@ -1,12 +1,10 @@
-use super::bounds::{
-    center_over, window_on_screen, CARD_GUTTER, CONFIRM_WINDOW_OPENING_HEIGHT, CONFIRM_WINDOW_WIDTH,
-};
+use super::bounds::{card_gutter, center_over, confirm_window, window_on_screen};
 use super::mode::{face_background, face_init_script, settle_background};
 use super::scripts::{launch_id_script, BROWSER_ARGS};
 use super::unsaved::forget_unsaved;
 use super::{folder_window_on_screen, shown_face};
 use crate::state::CloseAction;
-use tauri::{AppHandle, LogicalSize, Manager, WebviewUrl, WebviewWindowBuilder, Window};
+use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder, Window};
 
 /// The third label, and NOT a third face: the quit card (quit_card.rs), a dialog the app draws about the window it is
 /// standing in front of. It keeps to the one-window rule the way a dialog does — off the taskbar, owned by the frame it
@@ -97,9 +95,7 @@ pub(super) fn show_card(app: &AppHandle, card: Option<String>) -> Result<(), Str
             .ok()
             .zip(window.scale_factor().ok())
             .map(|(size, scale)| size.to_logical::<f64>(scale))
-            .unwrap_or_else(|| {
-                LogicalSize::new(CONFIRM_WINDOW_WIDTH, CONFIRM_WINDOW_OPENING_HEIGHT)
-            });
+            .unwrap_or_else(confirm_window);
         center_over(&window, face.as_ref(), size);
         let _ = window.show();
         let _ = window.set_focus();
@@ -119,10 +115,11 @@ pub(super) fn show_card(app: &AppHandle, card: Option<String>) -> Result<(), Str
         face.filter(window_on_screen)
     };
     let mode = app.state::<crate::state::AppState>().ui_mode();
+    let opening = confirm_window();
     let mut builder =
         WebviewWindowBuilder::new(app, CONFIRM_CLOSE, WebviewUrl::App("index.html".into()))
             .title("Intentic")
-            .inner_size(CONFIRM_WINDOW_WIDTH, CONFIRM_WINDOW_OPENING_HEIGHT)
+            .inner_size(opening.width, opening.height)
             // A card, not a window: the page draws its own header and ×, and there is nothing in a two-answer
             // question for an OS title bar to add. Its shadow is what separates it from the workspace under
             // it once the frame is gone: Windows' own, and on Linux the card's, in a transparent window with
@@ -142,11 +139,7 @@ pub(super) fn show_card(app: &AppHandle, card: Option<String>) -> Result<(), Str
             .transparent(own_shadow())
             .initialization_script(launch_id_script())
             .initialization_script(face_init_script(mode))
-            .initialization_script(if own_shadow() {
-                "window.__INTENTIC_CARD_SHADOW__ = true;"
-            } else {
-                ""
-            })
+            .initialization_script(card_edge_script())
             .initialization_script(card)
             // Nothing here reaches loopback. It carries the arguments so every window in this process agrees
             // on them, because the first one built is the one that configures the environment (BROWSER_ARGS).
@@ -171,19 +164,29 @@ pub(super) fn show_card(app: &AppHandle, card: Option<String>) -> Result<(), Str
     if !own_shadow() {
         settle_background(&window.as_ref().window(), mode);
     }
-    center_over(
-        &window,
-        parent.as_ref(),
-        LogicalSize::new(CONFIRM_WINDOW_WIDTH, CONFIRM_WINDOW_OPENING_HEIGHT),
-    );
+    center_over(&window, parent.as_ref(), opening);
     let _ = window.show();
     let _ = window.set_focus();
     Ok(())
 }
 
-/// Whether the card draws its own shadow in a transparent window with room around it ([`CARD_GUTTER`]): on Linux.
+/// Whether the card draws its own shadow in a transparent window with room around it ([`card_gutter`]): on Linux, where
+/// WebKit can draw such a window.
 pub(super) fn own_shadow() -> bool {
-    CARD_GUTTER > 0.0
+    card_gutter() > 0.0
+}
+
+/// What tells the card's page how it is set off from what is under it: by its own shadow, by a line along its window's
+/// edge where Linux gives it neither shadow nor room for one (styles.css `data-card-edge`), or by Windows, which does it
+/// itself. Pure.
+pub(super) fn card_edge_script() -> &'static str {
+    if own_shadow() {
+        "window.__INTENTIC_CARD_SHADOW__ = true;"
+    } else if cfg!(target_os = "linux") {
+        "window.__INTENTIC_CARD_EDGE__ = true;"
+    } else {
+        ""
+    }
 }
 
 /// What the card's window shows before its page paints: the canvas the card will paint, or nothing at all where the

@@ -25,6 +25,8 @@ pub mod lock;
 #[cfg(unix)]
 mod bootc;
 #[cfg(unix)]
+pub mod clock;
+#[cfg(unix)]
 pub mod crash;
 #[cfg(unix)]
 pub mod display;
@@ -42,6 +44,8 @@ pub mod network;
 pub mod nvidia;
 #[cfg(unix)]
 pub mod pair;
+#[cfg(unix)]
+pub mod pointer;
 #[cfg(unix)]
 pub mod power;
 #[cfg(unix)]

@@ -8,16 +8,25 @@ import type {
     IntenticOsKeyboardStatus,
     IntenticOsNetworkStatus,
     IntenticOsScreenStatus,
+    IntenticOsSettingsSection,
+    IntenticOsSoundInputs,
     IntenticOsSoundOutputs,
     IntenticOsSoundStatus,
     IntenticOsWifiList,
 } from "@intentic/sandbox-contract/schemas/intentic-os";
+import type { IntenticOsClockStatus, IntenticOsTimeZones } from "@intentic/sandbox-contract/schemas/intentic-os-clock";
+import type { IntenticOsPointerChange, IntenticOsPointerDevice, IntenticOsPointerStatus } from "@intentic/sandbox-contract/schemas/intentic-os-pointer";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
-/* THIS COMPUTER'S SETTINGS, ON INTENTIC OS: the screen lock (src-tauri/src/shell/lock.rs) and the network, sound, screens,
-   keyboard and drives (src-tauri/src/os_settings.rs), each a Tauri command running `ic os … --json`. Beside desktop.ts
-   rather than in it, which holds the app's other commands and is past the size a reader takes in at once. */
+/* INTENTIC OS'S OWN SETTINGS: the screen lock (src-tauri/src/shell/lock.rs) and the network, sound, screens, keyboard,
+   pointer, clock and drives (src-tauri/src/os_settings.rs), each a Tauri command running `ic os … --json`. The app gives
+   them to System settings (systemSettings/) and the few a bar panel changes to that, never to a page; the drives are This
+   device's. Beside desktop.ts rather than in it, which holds the app's other commands and is past the size a reader takes
+   in at once. */
+
+/** System settings, at a section when one is named (src-tauri/src/windows/system_settings.rs): This device's way to them. */
+export const systemSettingsOpen = (section?: IntenticOsSettingsSection): Promise<void> => invoke(`system_settings_open`, { section: section ?? null });
 
 export interface OsLockStatus {
     readonly enabled: boolean;
@@ -38,8 +47,8 @@ export type OsScreenStatus = IntenticOsScreenStatus;
 
 /** null where there is no screen to show windows on: not Intentic OS, or its server edition. */
 export const osScreenStatus = (): Promise<OsScreenStatus | null> => invoke(`os_screen_status`);
-/** `trusted` only with `allowed`: the sandbox's windows then work like the owner's own apps. The person pressing the card
- *  is the owner; nothing else reaches this command (capabilities/local.json). */
+/** `trusted` only with `allowed`: the sandbox's windows then work like the owner's own apps. The person pressing it is
+ *  the owner; nothing else reaches this command (capabilities/system-settings.json). */
 export const osScreenAllow = (slug: string, allowed: boolean, trusted = false): Promise<OsScreenStatus | null> =>
     invoke(`os_screen_allow`, { slug, allowed, trusted: allowed && trusted });
 /** A device of this computer the owner hands one sandbox: its game controllers, or its hardware virtualization to run
@@ -49,9 +58,9 @@ export type OsScreenDevice = `controllers` | `kvm`;
  *  both grants. It reaches the sandbox when its container is next created. Only the owner's card calls it. */
 export const osScreenDevice = (slug: string, power: OsScreenDevice, on: boolean): Promise<OsScreenStatus | null> =>
     invoke(`os_screen_device`, { slug, power, on });
-/* INTENTIC OS'S OWN SETTINGS (src-tauri/src/os_settings.rs runs `ic os network|sound|display|keyboard|drives`): what This
-   computer's cards show and change. Each read is null where ic says this is not Intentic OS, and the screen's and the
-   keyboard's on an edition with no screen: the card hides. Each change rejects with ic's words when it was not made. */
+/* WHAT EACH SECTION SHOWS AND CHANGES. Each read is null where ic says this is not Intentic OS, and the screen's, the
+   keyboard's and the pointer's on an edition with no screen: the section hides. Each change rejects with ic's words when
+   it was not made. */
 
 /** How joining a Wi-Fi network went: `needsPassword` asks the person for one, `wrongPassword` for it again. */
 export interface OsWifiJoin {
@@ -72,6 +81,12 @@ export const osSoundSet = async (change: { readonly volume?: number; readonly mu
     (await invoke<IntenticOsSoundStatus | null>(`os_sound_set`, { volume: change.volume ?? null, muted: change.muted ?? null })) ?? null;
 export const osSoundOutputs = async (): Promise<IntenticOsSoundOutputs | null> => (await invoke<IntenticOsSoundOutputs | null>(`os_sound_outputs`)) ?? null;
 export const osSoundOutput = (id: number): Promise<void> => invoke(`os_sound_output`, { id });
+/** The microphones, and how loud the one in use hears. */
+export const osSoundInputs = async (): Promise<IntenticOsSoundInputs | null> => (await invoke<IntenticOsSoundInputs | null>(`os_sound_inputs`)) ?? null;
+export const osSoundInput = (id: number): Promise<void> => invoke(`os_sound_input`, { id });
+/** The microphones after the change, or null where ic printed none the app could read. */
+export const osSoundSetInput = async (change: { readonly volume?: number; readonly muted?: boolean }): Promise<IntenticOsSoundInputs | null> =>
+    (await invoke<IntenticOsSoundInputs | null>(`os_sound_set_input`, { volume: change.volume ?? null, muted: change.muted ?? null })) ?? null;
 export const osDisplayList = async (): Promise<IntenticOsDisplayList | null> => (await invoke<IntenticOsDisplayList | null>(`os_display_list`)) ?? null;
 export const osDisplaySet = (output: string, change: { readonly mode?: IntenticOsDisplayMode; readonly scale?: number }): Promise<void> =>
     invoke(`os_display_set`, { output, mode: change.mode ?? null, scale: change.scale ?? null });
@@ -79,6 +94,20 @@ export const osKeyboardStatus = async (): Promise<IntenticOsKeyboardStatus | nul
 /** Every layout the system knows, about 40 KB: read when the picker first opens. */
 export const osKeyboardLayouts = async (): Promise<IntenticOsKeyboardLayouts | null> => (await invoke<IntenticOsKeyboardLayouts | null>(`os_keyboard_layouts`)) ?? null;
 export const osKeyboardSet = (layout: string, variant?: string): Promise<void> => invoke(`os_keyboard_set`, { layout, variant: variant ?? null });
+/** The touchpad and the mouse, each null while none is plugged in. */
+export const osPointerStatus = async (): Promise<IntenticOsPointerStatus | null> => (await invoke<IntenticOsPointerStatus | null>(`os_pointer_status`)) ?? null;
+/** Both after the change, or null where ic printed none the app could read. */
+export const osPointerSet = async (device: IntenticOsPointerDevice, change: IntenticOsPointerChange): Promise<IntenticOsPointerStatus | null> =>
+    (await invoke<IntenticOsPointerStatus | null>(`os_pointer_set`, {
+        device,
+        tap: change.tap ?? null,
+        naturalScroll: change.naturalScroll ?? null,
+        speed: change.speed ?? null,
+    })) ?? null;
+export const osClockStatus = async (): Promise<IntenticOsClockStatus | null> => (await invoke<IntenticOsClockStatus | null>(`os_clock_status`)) ?? null;
+/** Every zone the system knows, some six hundred: read when the section first opens. */
+export const osTimeZones = async (): Promise<IntenticOsTimeZones | null> => (await invoke<IntenticOsTimeZones | null>(`os_time_zones`)) ?? null;
+export const osTimeZoneSet = (zone: string): Promise<void> => invoke(`os_time_zone_set`, { zone });
 
 /** The drives plugged in, and the devices of those plugged in since the reader last looked at the Drives card. */
 export interface OsDrivesSeen {

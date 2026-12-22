@@ -1,9 +1,12 @@
-import type { InjectionKey } from "vue";
+import { ref } from "vue";
+import { sandboxList } from "../../../desktop";
 import { osScreenAllow, osScreenDevice, osScreenStatus, type OsScreenDevice, type OsScreenStatus } from "../../../osSettings";
+import { readInto } from "../reading";
 
-// SANDBOX WINDOWS, on This computer when it runs Intentic OS with a screen: which of this computer's sandboxes may open
-// windows of their own on it. Every one is off until the owner turns it on here; ic's screen service (`ic os screen`)
-// holds the rest (an amber frame and the sandbox's name on every such window, never fullscreen, closed when turned off).
+// SANDBOX WINDOWS (src-tauri/src/shell/screen.rs runs `ic os screen`), as System settings' section of that name changes
+// them (../../../systemSettings/WindowsPane.vue): which of this computer's sandboxes may open windows of their own on its
+// screen. Every one is off until the owner turns it on here; ic's screen service holds the rest (an amber frame and the
+// sandbox's name on every such window, never fullscreen, closed when turned off).
 // (2026-12-07) A sandbox the owner uses themselves, their everyday browser, can work like their own apps instead: its
 // windows open ready to type into, may fill the screen and have no amber frame, and Ctrl+Alt+Delete always brings back
 // the bar. Only the owner turns that on, here or at the machine; no agent's tool can.
@@ -13,27 +16,58 @@ import { osScreenAllow, osScreenDevice, osScreenStatus, type OsScreenDevice, typ
 // (2026-12-08) The sandbox the reader keeps in Intentic OS's dock comes first and says so: its apps open on whatever
 // Space is on screen. Until it may show windows and work like the owner's own apps, its row offers both in one press.
 
-export interface ScreenActions {
-    readonly status: () => Promise<OsScreenStatus | null>;
-    /** `trusted` with `allowed` only: off, in the amber frame, or like the owner's own apps. */
-    readonly allow: (slug: string, allowed: boolean, trusted: boolean) => Promise<OsScreenStatus | null>;
-    /** Grant or withdraw one device, whatever the sandbox may draw. */
-    readonly device: (slug: string, power: OsScreenDevice, on: boolean) => Promise<OsScreenStatus | null>;
-}
+export const screenStatus = ref<OsScreenStatus | undefined>(undefined);
+/** The sandbox whose switch is being changed: one at a time, and its switches hold still meanwhile. */
+export const screenChanging = ref<string | undefined>(undefined);
+export const screenError = ref<string | undefined>(undefined);
+/** This computer's sandboxes as the app lists them: the names the rows are read by. */
+export const listed = ref<readonly ListedSandbox[]>([]);
 
-/** The card's one seam: a preview or test supplies it without making a web page look like a Tauri window. */
-export const SCREEN_ACTIONS: InjectionKey<ScreenActions> = Symbol(`sandbox windows`);
-export const screenActions: ScreenActions = { status: osScreenStatus, allow: osScreenAllow, device: osScreenDevice };
+const loadNames = async (): Promise<void> => {
+    try {
+        listed.value = await sandboxList();
+    } catch (error) {
+        // Docker down: each row falls back to its slug, or to the name read before.
+        console.error(`[system settings] this computer's sandboxes could not be listed:`, error);
+    }
+};
 
-/** One switch on the card: a sandbox by the name the app knows it by, else its slug. */
+export const loadScreen = async (): Promise<void> => {
+    await Promise.all([
+        screenChanging.value === undefined ? readInto(`sandbox windows`, osScreenStatus, screenStatus, screenError) : undefined,
+        loadNames(),
+    ]);
+};
+
+const change = async (slug: string, make: () => Promise<OsScreenStatus | null>): Promise<void> => {
+    if (screenChanging.value !== undefined) {
+        return;
+    }
+    screenChanging.value = slug;
+    screenError.value = undefined;
+    try {
+        screenStatus.value = (await make()) ?? undefined;
+    } catch (error) {
+        screenError.value = String(error);
+    } finally {
+        screenChanging.value = undefined;
+    }
+};
+
+/** Off, in the amber frame, or like the owner's own apps: turning a sandbox off takes its trust with it. */
+export const allowWindows = (slug: string, allowed: boolean, trusted = false): Promise<void> =>
+    change(slug, () => osScreenAllow(slug, allowed, allowed && trusted));
+
+/** A device grant, apart from drawing. */
+export const grantDevice = (slug: string, power: OsScreenDevice, on: boolean): Promise<void> => change(slug, () => osScreenDevice(slug, power, on));
+
+/** One row: a sandbox by the name the app knows it by, else its slug. */
 export interface WindowRow {
     readonly slug: string;
     readonly name: string;
     readonly allowed: boolean;
     /** Allowed, and its windows work like the owner's own apps. */
     readonly trusted: boolean;
-    /** Allowed, running, and the screen service has its socket open: it can draw now. */
-    readonly drawing: boolean;
     /** Granted this computer's game controllers, whether or not it may draw. */
     readonly controllers: boolean;
     /** Granted the processor's virtualization, to run whole virtual machines, whether or not it may draw. */
@@ -62,7 +96,6 @@ export const windowRowsOf = (status: OsScreenStatus, sandboxes: readonly ListedS
             name: names.get(row.slug) || row.slug,
             allowed: row.allowed,
             trusted: row.allowed && row.trusted === true,
-            drawing: row.allowed && row.socket,
             controllers: row.controllers === true,
             kvm: row.kvm === true,
             docked: row.slug === dockedSlug,

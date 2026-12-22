@@ -68,6 +68,8 @@ const DATE_STYLES = {
     weekdayLong: { weekday: `long` },
     // A day said whole, for a calendar day's accessible name: "Tuesday, October 14".
     dayLong: { weekday: `long`, month: `long`, day: `numeric` },
+    // A day with everything said, under a clock: "Tuesday, October 14, 2026".
+    dayFull: { weekday: `long`, year: `numeric`, month: `long`, day: `numeric` },
     // Today on a screen's clock, beside the time: "Tue, Oct 14".
     weekdayDayMonth: { weekday: `short`, month: `short`, day: `numeric` },
     dateTime: { year: `numeric`, month: `short`, day: `numeric`, hour: `2-digit`, minute: `2-digit`, hour12: false },
@@ -89,7 +91,7 @@ const formatLocale = ref(`en`);
 
 // Built on first use and kept, since constructing an Intl formatter is expensive and these run per row; cleared
 // wholesale when the language changes, which happens at most once per reader per session.
-const dateFormats = new Map<DateStyle, Intl.DateTimeFormat>();
+const dateFormats = new Map<string, Intl.DateTimeFormat>();
 const relativeFormats = new Map<Intl.RelativeTimeFormatNumeric, Intl.RelativeTimeFormat>();
 const numberFormats = new Map<number, Intl.NumberFormat>();
 const percentFormats = new Map<number, Intl.NumberFormat>();
@@ -122,14 +124,29 @@ const shapedFormat = (key: string, options: Intl.NumberFormatOptions): Intl.Numb
     return format;
 };
 
-const dateFormat = (style: DateStyle): Intl.DateTimeFormat => {
+// The zone the date formats were built in, by its offset now. An Intl formatter keeps the zone it was built with, while
+// the machine's can change under a page that stays open for weeks: Intentic OS's System settings, a laptop carried across
+// a border. Two zones with one offset tell the same time, so nothing is missed, and a summer-time change only builds anew.
+let zoneOffset = new Date().getTimezoneOffset();
+const followZone = (): void => {
+    const now = new Date().getTimezoneOffset();
+    if (now !== zoneOffset) {
+        zoneOffset = now;
+        dateFormats.clear();
+    }
+};
+
+// In the machine's zone unless one is named, by its tz database name.
+const dateFormat = (style: DateStyle, timeZone?: string): Intl.DateTimeFormat => {
     const locale = formatLocale.value;
-    const had = dateFormats.get(style);
+    followZone();
+    const key = timeZone === undefined ? style : `${style} ${timeZone}`;
+    const had = dateFormats.get(key);
     if (had !== undefined) {
         return had;
     }
-    const built = new Intl.DateTimeFormat(locale, DATE_STYLES[style]);
-    dateFormats.set(style, built);
+    const built = new Intl.DateTimeFormat(locale, { ...DATE_STYLES[style], timeZone });
+    dateFormats.set(key, built);
     return built;
 };
 
@@ -209,6 +226,9 @@ export const formatWeekdayLong = (at: number): string => dateFormat(`weekdayLong
 /** A day said whole, the year left to context: "Tuesday, October 14". A calendar day's accessible name. */
 export const formatDayLong = (at: number): string => dateFormat(`dayLong`).format(at);
 
+/** A day with everything said: "Tuesday, October 14, 2026", in `timeZone` where one is named. The date under a clock. */
+export const formatDayFull = (at: number, timeZone?: string): string => dateFormat(`dayFull`, timeZone).format(at);
+
 /** A day in short, the year left to context: "Tue, Oct 14". The date beside a screen's clock. */
 export const formatWeekdayDayMonth = (at: number): string => dateFormat(`weekdayDayMonth`).format(at);
 
@@ -242,8 +262,28 @@ export const formatTimestamp = (at: number): string => dateFormat(`timestamp`).f
 export const formatTime = (at: number): string => dateFormat(`time`).format(at);
 
 // Wall-clock minute alone: "15:45". The narrowest "when" label, for a row that states the day separately (e.g.
-// the chat transcript's per-prompt stamp).
-export const formatClock = (at: number): string => dateFormat(`clock`).format(at);
+// the chat transcript's per-prompt stamp). In `timeZone` where one is named, for a clock that shows another place's time.
+export const formatClock = (at: number, timeZone?: string): string => dateFormat(`clock`, timeZone).format(at);
+
+/**
+ * How far a time zone is from GMT at an instant: "GMT+1", "GMT+5:30", and "GMT" where it is not ahead or behind. The same
+ * in every language, as the zones' own names are, and not kept: a list asks each of its few hundred zones once. Nothing
+ * for a zone this engine does not know, which it says with a RangeError.
+ */
+export const formatZoneOffset = (timeZone: string, at: number): string | undefined => {
+    let parts: Intl.DateTimeFormatPart[];
+    try {
+        parts = new Intl.DateTimeFormat(`en`, { timeZone, timeZoneName: `shortOffset` }).formatToParts(at);
+    } catch (error) {
+        if (error instanceof RangeError) {
+            return undefined;
+        }
+        throw error;
+    }
+    const said = parts.find((part) => part.type === `timeZoneName`)?.value;
+    // WebKit's own way to write no offset.
+    return said === `GMT+0` ? `GMT` : said;
+};
 
 /** A weekday and time, for instants within the coming week: "Tue 15:45". */
 export const formatWeekdayTime = (at: number): string => dateFormat(`weekdayTime`).format(at);

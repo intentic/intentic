@@ -11,8 +11,14 @@
 //! Asked once, before anything else runs (lib.rs `run`): a computer whose render node a known GPU driver holds is not
 //! asked at all; anything else is asked of Mesa through EGL (`EGL_MESA_query_driver`), as WebKit would find it. A
 //! `WEBKIT_DISABLE_COMPOSITING_MODE` already set (`0` keeps compositing) is the person's, and is left as it is.
+//!
+//! NO COMPOSITING, NO SEE-THROUGH WINDOW (2026-12-22). A page with a clear background drawn without compositing loses
+//! everything but the part that changed last: seen in WebKitGTK 2.54.3 under sway, in a bare GTK window with one web
+//! view as in this app's cards, while the same page composited, on the CPU too, stays whole. So the cards that stand in
+//! a clear window for their own shadow ([`see_through`], windows/close.rs `own_shadow`) are plain windows there.
 
 use std::ffi::{c_char, c_void, CStr};
+use std::sync::OnceLock;
 
 const COMPOSITING: &str = "WEBKIT_DISABLE_COMPOSITING_MODE";
 
@@ -42,22 +48,42 @@ const GPU_DRIVERS: [&str; 17] = [
 /// Mesa's names for the drivers that render on the CPU.
 const SOFTWARE_DRIVERS: [&str; 4] = ["swrast", "kms_swrast", "llvmpipe", "softpipe"];
 
+/// Whether WebKit composites here, as [`choose`] settled it.
+static COMPOSITED: OnceLock<bool> = OnceLock::new();
+
+/// Whether a window may be clear around what its page draws: only where WebKit composites. Yes before [`choose`] has
+/// run, which is only in the tests.
+pub fn see_through() -> bool {
+    COMPOSITED.get().copied().unwrap_or(true)
+}
+
 /// Tell WebKit to draw without compositing when this computer renders OpenGL in software. Before any thread starts.
 pub fn choose() {
-    if std::env::var_os(COMPOSITING).is_some() {
-        return;
+    let _ = COMPOSITED.set(settle());
+}
+
+/// [`choose`], answering whether WebKit composites. Where Mesa answers nothing, WebKit is told nothing, and is taken not
+/// to: it finds no OpenGL either, and a window that is plain for no reason is better than one that empties itself.
+fn settle() -> bool {
+    if let Some(said) = std::env::var_os(COMPOSITING) {
+        return said == "0";
     }
     let kernel = render_node_drivers();
     if !worth_asking(&kernel) {
-        return;
+        return true;
     }
-    let Some(driver) = mesa_driver() else {
-        return;
-    };
-    if SOFTWARE_DRIVERS.contains(&driver.as_str()) {
+    let driver = mesa_driver();
+    let composited = composites(driver.as_deref());
+    if let (Some(driver), false) = (driver, composited) {
         eprintln!("intentic: OpenGL renders in software here (Mesa's {driver}): WebKit draws without compositing");
         std::env::set_var(COMPOSITING, "1");
     }
+    composited
+}
+
+/// Whether WebKit composites with the OpenGL driver Mesa named: a GPU's, never one that renders on the CPU, nor none. Pure.
+fn composites(driver: Option<&str>) -> bool {
+    driver.is_some_and(|driver| !SOFTWARE_DRIVERS.contains(&driver))
 }
 
 /// Whether Mesa is worth asking, from the kernel drivers holding this computer's render nodes: not when a GPU driver
@@ -188,6 +214,14 @@ mod tests {
         );
         assert!(worth_asking(&drivers(&["vmwgfx"])));
         assert!(worth_asking(&[]), "no render node at all");
+    }
+
+    #[test]
+    fn webkit_composites_on_a_gpu_alone() {
+        assert!(composites(Some("virgl")), "a VM lent its host's 3D");
+        assert!(!composites(Some("llvmpipe")));
+        assert!(!composites(Some("kms_swrast")));
+        assert!(!composites(None), "no OpenGL at all");
     }
 
     #[test]

@@ -11,14 +11,19 @@ import type {
     IntenticOsKeyboardLayouts,
     IntenticOsKeyboardStatus,
     IntenticOsNetworkStatus,
+    IntenticOsSoundInputs,
     IntenticOsSoundOutputs,
     IntenticOsSoundStatus,
     IntenticOsWifiList,
 } from "@intentic/sandbox-contract/schemas/intentic-os";
+import type { IntenticOsClockStatus } from "@intentic/sandbox-contract/schemas/intentic-os-clock";
+import type { IntenticOsPointerStatus } from "@intentic/sandbox-contract/schemas/intentic-os-pointer";
 import { ScopeError } from "../../policy.js";
 import { icInFlight, type IcRun } from "../sandboxes.js";
+import { clockStatus, timeZoneSet } from "./clock.js";
 import { driveEject, driveFiles, driveImport, drivesList } from "./drives.js";
 import type { OsDeps } from "./os.js";
+import { pointerSet, pointerStatus } from "./pointer.js";
 import {
     displayList,
     displaySet,
@@ -28,6 +33,8 @@ import {
     layoutsMatching,
     networkStatus,
     osSettingsTools,
+    soundInputs,
+    soundInputSet,
     soundOutput,
     soundOutputs,
     soundSet,
@@ -53,6 +60,9 @@ const GOLDEN = JSON.parse(readFileSync(GOLDEN_PATH, "utf8")) as {
     readonly wifiList: IntenticOsWifiList[];
     readonly soundStatus: IntenticOsSoundStatus[];
     readonly soundOutputs: IntenticOsSoundOutputs[];
+    readonly soundInputs: IntenticOsSoundInputs[];
+    readonly pointerStatus: IntenticOsPointerStatus[];
+    readonly clockStatus: IntenticOsClockStatus[];
     readonly displayList: IntenticOsDisplayList[];
     readonly keyboardStatus: IntenticOsKeyboardStatus[];
     readonly keyboardLayouts: IntenticOsKeyboardLayouts[];
@@ -103,6 +113,9 @@ describe("the reads", () => {
             { read: wifiList, answers: GOLDEN.wifiList, args: ["os", "network", "wifi", "list", "--json"], deadlineMs: 60_000 },
             { read: soundStatus, answers: GOLDEN.soundStatus, args: ["os", "sound", "status", "--json"], deadlineMs: 30_000 },
             { read: soundOutputs, answers: GOLDEN.soundOutputs, args: ["os", "sound", "outputs", "--json"], deadlineMs: 30_000 },
+            { read: soundInputs, answers: GOLDEN.soundInputs, args: ["os", "sound", "inputs", "--json"], deadlineMs: 30_000 },
+            { read: pointerStatus, answers: GOLDEN.pointerStatus, args: ["os", "pointer", "status", "--json"], deadlineMs: 30_000 },
+            { read: clockStatus, answers: GOLDEN.clockStatus, args: ["os", "clock", "status", "--json"], deadlineMs: 30_000 },
             { read: displayList, answers: GOLDEN.displayList, args: ["os", "display", "list", "--json"], deadlineMs: 30_000 },
             { read: keyboardStatus, answers: GOLDEN.keyboardStatus, args: ["os", "keyboard", "status", "--json"], deadlineMs: 30_000 },
             { read: drivesList, answers: GOLDEN.drives, args: ["os", "drives", "list", "--json"], deadlineMs: 30_000 },
@@ -138,6 +151,7 @@ describe("the reads", () => {
         const noScreen = fakeIc({ code: 4, output: "this edition has no screen" });
         await expect(displayList(scopes(), noScreen.deps)).rejects.toThrow(/has no screen \(it is the server edition\)/);
         await expect(keyboardStatus(scopes(), noScreen.deps)).rejects.toThrow(/has no screen/);
+        await expect(pointerStatus(scopes(), noScreen.deps)).rejects.toThrow(/has no screen/);
         await expect(keyboardLayouts(undefined, scopes(), noScreen.deps)).rejects.toThrow(/has no screen/);
         await expect(networkStatus(scopes(), fakeIc({ code: 3, output: "not Intentic OS" }).deps)).rejects.toThrow(/not running Intentic OS/);
     });
@@ -150,8 +164,11 @@ describe("every change", () => {
         ["os_wifi_radio", async (grant, deps) => await wifiRadio(false, grant, deps)],
         ["os_sound_set", async (grant, deps) => await soundSet({ volume: 20 }, grant, deps)],
         ["os_sound_output", async (grant, deps) => await soundOutput(58, grant, deps)],
+        ["os_sound_input_set", async (grant, deps) => await soundInputSet({ muted: true }, grant, deps)],
         ["os_display_set", async (grant, deps) => await displaySet("DP-2", { scale: 1.5 }, grant, deps)],
         ["os_keyboard_set", async (grant, deps) => await keyboardSet("de", undefined, grant, deps)],
+        ["os_pointer_set", async (grant, deps) => await pointerSet("touchpad", { tap: true }, grant, deps)],
+        ["os_time_zone_set", async (grant, deps) => await timeZoneSet("Europe/Warsaw", grant, deps)],
         ["os_drive_import", async (grant, deps) => await driveImport({ device: "/dev/sda1", sandbox: "work" }, grant, deps)],
         ["os_drive_eject", async (grant, deps) => await driveEject("/dev/sda1", grant, deps)],
     ];
@@ -165,7 +182,15 @@ describe("every change", () => {
     });
 
     test("runs the contract's argv: each a short change behind a deadline but the import, which is left to finish", async () => {
-        const ic = answering((asked) => (asked.args[1] === "sound" && asked.args[2] === "set" ? printed(GOLDEN.soundStatus[0] ?? {}) : ok("")));
+        const after = new Map<string, object | undefined>([
+            ["sound set", GOLDEN.soundStatus[0]],
+            ["sound set-input", GOLDEN.soundInputs[0]],
+            ["pointer set", GOLDEN.pointerStatus[0]],
+        ]);
+        const ic = answering(({ args }) => {
+            const answer = after.get(args.slice(1, 3).join(" "));
+            return answer === undefined ? ok("") : printed(answer);
+        });
         const imported = fakeIc(printed(GOLDEN.driveImport[0] ?? {}));
         for (const [name, change] of changes) {
             await change(scopes(), name === "os_drive_import" ? imported.deps : ic.deps);
@@ -176,8 +201,11 @@ describe("every change", () => {
             [["os", "network", "wifi", "off"], 60_000],
             [["os", "sound", "set", "--volume", "20", "--json"], 60_000],
             [["os", "sound", "output", "58"], 60_000],
+            [["os", "sound", "set-input", "--mute", "--json"], 60_000],
             [["os", "display", "set", "DP-2", "--scale", "1.5"], 60_000],
             [["os", "keyboard", "set", "de"], 60_000],
+            [["os", "pointer", "set", "touchpad", "--tap", "on", "--json"], 60_000],
+            [["os", "clock", "set-timezone", "Europe/Warsaw"], 60_000],
             [["os", "drives", "eject", "/dev/sda1"], 300_000],
         ]);
         expect(imported.asked).toEqual([{ args: ["os", "drives", "import", "/dev/sda1", "--to", "work", "--json"], deadlineMs: undefined, input: undefined }]);
@@ -207,7 +235,7 @@ describe("os_wifi_connect", () => {
         const refused = wifiConnect("Office", undefined, scopes(), fakeIc({ code: 5, output: "error: Office needs a password" }).deps);
         await expect(refused).rejects.toThrow(/"Office" needs a password this machine does not know/);
         await expect(wifiConnect("Office", undefined, scopes(), fakeIc({ code: 5, output: "" }).deps)).rejects.toThrow(
-            /Do not ask the owner to paste it into chat.*the Devices page on this machine's own screen/,
+            /Do not ask the owner to paste it into chat.*System settings on this machine's own screen/,
         );
     });
 
@@ -239,6 +267,43 @@ describe("the other changes", () => {
         expect(JSON.parse(await soundSet({ volume: 99.6, muted: true }, scopes(), ic.deps))).toEqual(after);
         await expect(soundSet({}, scopes(), ic.deps)).rejects.toThrow(/Nothing was changed: give `volume`, `muted`, or both/);
         expect(ic.asked.map((asked) => asked.args)).toEqual([["os", "sound", "set", "--volume", "100", "--mute", "--json"]]);
+    });
+
+    test("a microphone is picked before its level is set, so the level is the picked one's, and a pick alone reads them after", async () => {
+        const after = GOLDEN.soundInputs[0];
+        const ic = answering(({ args }) => (args[2] === "input" ? ok("") : printed(after ?? {})));
+        expect(JSON.parse(await soundInputSet({ id: 61, volume: 80, muted: false }, scopes(), ic.deps))).toEqual(after);
+        expect(JSON.parse(await soundInputSet({ id: 61 }, scopes(), ic.deps))).toEqual(after);
+        expect(ic.asked.map((asked) => asked.args)).toEqual([
+            ["os", "sound", "input", "61"],
+            ["os", "sound", "set-input", "--volume", "80", "--unmute", "--json"],
+            ["os", "sound", "input", "61"],
+            ["os", "sound", "inputs", "--json"],
+        ]);
+    });
+
+    test("a microphone that cannot be picked leaves the level alone, and a change naming nothing is refused before ic", async () => {
+        const gone = fakeIc({ code: 1, output: "error: no microphone 61" });
+        await expect(soundInputSet({ id: 61, volume: 80 }, scopes(), gone.deps)).rejects.toThrow(/could not hear through microphone 61\.\n\nerror: no microphone 61/);
+        expect(gone.asked).toHaveLength(1);
+        await expect(soundInputSet({}, scopes(), gone.deps)).rejects.toThrow(/Nothing was changed: give `id`, `volume` or `muted`/);
+        expect(gone.asked).toHaveLength(1);
+    });
+
+    test("a pointer change answers with both devices after it, and one naming nothing is refused before ic", async () => {
+        const after = GOLDEN.pointerStatus[0];
+        const ic = fakeIc(printed(after ?? {}));
+        expect(JSON.parse(await pointerSet("mouse", { naturalScroll: false, speed: -20 }, scopes(), ic.deps))).toEqual(after);
+        await expect(pointerSet("mouse", {}, scopes(), ic.deps)).rejects.toThrow(/Nothing was changed: give `tap`, `naturalScroll` or `speed`/);
+        expect(ic.asked.map((asked) => asked.args)).toEqual([["os", "pointer", "set", "mouse", "--natural-scroll", "off", "--speed=-20", "--json"]]);
+        await expect(pointerSet("mouse", { speed: 0 }, scopes(), fakeIc({ code: 4, output: "" }).deps)).rejects.toThrow(/has no screen/);
+    });
+
+    test("a time zone says the one it is, and ic's own words when it knows none by that name", async () => {
+        expect(await timeZoneSet("Europe/Warsaw", scopes(), fakeIc(ok("")).deps)).toStartWith("The time zone is Europe/Warsaw now.");
+        await expect(timeZoneSet("Europe/Atlantis", scopes(), fakeIc({ code: 1, output: "error: no time zone Europe/Atlantis" }).deps)).rejects.toThrow(
+            /could not be set to Europe\/Atlantis\.\n\nerror: no time zone Europe\/Atlantis/,
+        );
     });
 
     test("a screen change takes a mode as the listing gives it, refuses one naming nothing, and says so on the server edition", async () => {
@@ -381,11 +446,17 @@ describe("the tools", () => {
             ["os_sound_set", false, false],
             ["os_sound_outputs", true, false],
             ["os_sound_output", false, false],
+            ["os_sound_inputs", true, false],
+            ["os_sound_input_set", false, false],
             ["os_display_list", true, false],
             ["os_display_set", false, false],
             ["os_keyboard_status", true, false],
             ["os_keyboard_layouts", true, false],
             ["os_keyboard_set", false, false],
+            ["os_pointer_status", true, false],
+            ["os_pointer_set", false, false],
+            ["os_clock_status", true, false],
+            ["os_time_zone_set", false, false],
             ["os_drives_list", true, false],
             ["os_drive_files", true, false],
             ["os_drive_import", false, false],
@@ -421,6 +492,8 @@ describe("the tools", () => {
         expect(await call("os_keyboard_set", { layout: "--help" })).toMatchObject({ isError: true });
         expect(await call("os_sound_set", { volume: 140 })).toMatchObject({ isError: true });
         expect(await call("os_display_set", { output: "DP-2", scale: 9 })).toMatchObject({ isError: true });
+        expect(await call("os_pointer_set", { device: "touchpad", speed: 101 })).toMatchObject({ isError: true });
+        expect(await call("os_time_zone_set", { zone: "../../etc/shadow" })).toMatchObject({ isError: true });
         expect(ic.asked).toEqual([]);
         await call("os_wifi_connect", { ssid: "Office", password: "hunter22" });
         expect(ic.asked).toEqual([{ args: ["os", "network", "wifi", "connect", "--password-stdin", "--", "Office"], deadlineMs: 120_000, input: "hunter22" }]);

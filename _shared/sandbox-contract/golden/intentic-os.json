@@ -109,6 +109,10 @@
     },
     { "outputs": [] }
   ],
+  "soundInputs": [
+    { "volume": 100, "muted": false, "inputs": [{ "id": 50, "name": "Built-in Audio Analog Stereo", "default": true }] },
+    { "volume": 0, "muted": false, "inputs": [] }
+  ],
   "powerStatus": [
     { "battery": true, "percent": 80, "charging": false },
     { "battery": true, "percent": 100, "charging": true },
@@ -170,6 +174,16 @@
       ]
     }
   ],
+  "pointerStatus": [
+    { "touchpad": { "tap": true, "naturalScroll": true, "speed": 25 }, "mouse": { "naturalScroll": false, "speed": 0 } },
+    { "touchpad": null, "mouse": { "naturalScroll": false, "speed": -40 } },
+    { "touchpad": null, "mouse": null }
+  ],
+  "clockStatus": [
+    { "timezone": "Europe/Warsaw", "synced": true },
+    { "timezone": "UTC", "synced": false }
+  ],
+  "timeZones": [{ "zones": ["Africa/Abidjan", "America/Argentina/Buenos_Aires", "Europe/Warsaw", "UTC"] }],
   "drives": [
     {
       "drives": [

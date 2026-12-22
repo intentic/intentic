@@ -1,9 +1,9 @@
 import type { IntenticOsKeyboardLayout, IntenticOsKeyboardLayouts, IntenticOsKeyboardStatus } from "@intentic/sandbox-contract/schemas/intentic-os";
 import type { PickerOption } from "@intentic/ui";
 
-// THE KEYBOARD, READ (src-tauri/src/os_settings.rs runs `ic os keyboard`, settings.ts holds it, KeyboardCard.vue draws it):
-// the layout in use by its name, every layout to pick from in alphabetical order, and the variants of the one picked.
-// Pure, so each case is tested by value (keyboardCard.test.ts).
+// THE KEYBOARD, READ (src-tauri/src/os_settings.rs runs `ic os keyboard`, settings.ts holds it, System settings'
+// InputPane.vue draws it): the layout in use by its name, every layout to pick from in alphabetical order, and the variants
+// of the one picked. Pure, so each case is tested by value (keyboardCard.test.ts).
 
 /** The variant picker's value for a layout's own, which `ic os keyboard set` takes as no `--variant` at all. */
 export const STANDARD = ``;

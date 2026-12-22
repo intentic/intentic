@@ -1,10 +1,10 @@
 import type { IntenticOsNetworkStatus, IntenticOsWifiList, IntenticOsWifiNetwork } from "@intentic/sandbox-contract/schemas/intentic-os";
 import type { OsWifiJoin } from "../../osSettings";
 
-// THE NETWORK, READ (src-tauri/src/os_settings.rs runs `ic os network`, settings.ts holds it, NetworkCard.vue and the
-// bar's network panel draw it, the list of networks through WifiNetworks.vue):
-// how this computer is online, the Wi-Fi networks in reach in the order a person looks for theirs, which of them asks for
-// a password before joining, and what a join came to. Pure, so each case is tested by value (networkCard.test.ts).
+// THE NETWORK, READ (src-tauri/src/os_settings.rs runs `ic os network`, settings.ts holds it, the bar's network panel and
+// System settings draw it, the list of networks through WifiNetworks.vue): how this computer is online, the Wi-Fi networks
+// in reach in the order a person looks for theirs, which of them asks for a password before joining, and what a join came
+// to. Pure, so each case is tested by value (networkCard.test.ts).
 
 /** How strong a signal is, in the four steps the bars draw. */
 export type Strength = 1 | 2 | 3 | 4;
@@ -19,7 +19,7 @@ export const strengthOf = (signal: number): Strength => {
     return signal >= 25 ? 2 : 1;
 };
 
-/** How this computer is online, as the card's first line says it. A cable's connection is NetworkManager's own name
+/** How this computer is online, as the first line about it says it. A cable's connection is NetworkManager's own name
  *  ("Wired connection 1"), which says nothing a person needs, so it is not repeated. */
 export type Online =
     | { readonly kind: `wifi`; readonly name: string | undefined; readonly strength: Strength | undefined }
@@ -36,7 +36,7 @@ export const onlineOf = (status: IntenticOsNetworkStatus): Online => {
     return { kind: `wifi`, name: status.name ?? undefined, strength: status.signal === null ? undefined : strengthOf(status.signal) };
 };
 
-/** The words for how this computer is online, as the Network card's line and the network panel's head say it: what it
+/** The words for how this computer is online, as the network panel's head says it: what it
  *  is (each kind its own message), the Wi-Fi network's name, and its strength as a word. Unread is offline. Pure. */
 export interface OnlineSentence {
     kind: Online[`kind`];
@@ -71,7 +71,7 @@ const rankOf = (network: IntenticOsWifiNetwork): number => {
     return network.known ? 1 : 2;
 };
 
-/** The networks the card lists: the one in use first, then those joined before, then the rest, each strongest first. A
+/** The networks the list shows: the one in use first, then those joined before, then the rest, each strongest first. A
  *  hidden network broadcasts no name, and cannot be picked by one. */
 export const networksShown = (list: IntenticOsWifiList): readonly IntenticOsWifiNetwork[] =>
     list.networks.filter((network) => network.ssid !== ``).sort((one, other) => rankOf(one) - rankOf(other) || other.signal - one.signal);
@@ -95,7 +95,7 @@ export const networksDrawn = (
  *  known one rejoins by itself, and an open one needs none. */
 export const asksPassword = (network: IntenticOsWifiNetwork): boolean => network.secured && !network.known && !network.active;
 
-/** What the card says after a join: nothing more to say, the password field (again, after a wrong one), or why not. */
+/** What is said after a join: nothing more to say, the password field (again, after a wrong one), or why not. */
 export type JoinSaid =
     | { readonly kind: `joined` }
     | { readonly kind: `ask`; readonly wrong: boolean }

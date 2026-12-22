@@ -15792,6 +15792,7 @@
             "volume": "Sound {percent}%",
             "battery": "Battery {percent}%",
             "charging": "Charging, {percent}%",
+            "systemSettings": "System settings",
             "appDrivable": "its agent can use this browser",
             "dock": {
                 "label": "Pinned sandbox",
@@ -15821,7 +15822,7 @@
                 "stepDraw": "It may open windows on this screen",
                 "stepTrust": "Its windows behave like your own apps",
                 "stepTrustNote": "They open ready to type into, may fill the screen and wear no amber frame. Ctrl+Alt+Delete always brings the bar back.",
-                "onlyYou": "Only you can turn these on, in This computer under Sandbox windows.",
+                "onlyYou": "Only you can turn these on, under Sandbox windows.",
                 "later": "Not now",
                 "openSetup": "Open Sandbox windows",
                 "done": "Done",

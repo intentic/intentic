@@ -5,6 +5,7 @@ import {
     type IntenticOsBarStatus,
     type IntenticOsFocus,
     type IntenticOsPanel,
+    type IntenticOsSettingsSection,
 } from "@intentic/sandbox-contract/schemas/intentic-os";
 import type { IconName } from "@intentic/ui";
 import { useNow } from "@intentic/ui/async";
@@ -232,8 +233,21 @@ export function useShownPanel(): Readonly<ShallowRef<IntenticOsPanel | null>> {
     return shown;
 }
 
-/** One of This device's cards a sign or the dock opens, by the word the app's link names it with (setup_link.rs
- *  `DeviceCard`): `screen` is Sandbox windows, where the dock's sandbox is let draw and trusted. */
+/* SYSTEM SETTINGS (the app's windows/system_settings.rs, 2026-12-22): this computer's own settings, in a window of the
+   app's over whatever is on screen, since this page can run none of them. */
+
+/** Whether the app has them (`osSettings`): one from before refuses the link, so nothing here offers it. */
+export const hasSystemSettings = (): boolean => desktopApp()?.osSettings === true;
+
+/** The link to them, at `section` when given, else wherever they are open or at their first. Pure. */
+export const systemSettingsLink = (section?: IntenticOsSettingsSection): string =>
+    `intentic://shell?${new URLSearchParams(section === undefined ? { open: `settings` } : { open: `settings`, at: section }).toString()}`;
+
+export const openSystemSettings = (section?: IntenticOsSettingsSection): void => openDesktopLink(systemSettingsLink(section));
+
+/** One of the system's settings a sign or the dock opens, by the word the app's link names it with (setup_link.rs
+ *  `DeviceCard`): `screen` is Sandbox windows, where the dock's sandbox is let draw and trusted. A card on This device
+ *  until 2026-12-22; the app opens System settings at the same one since. */
 export type OsCard = `system` | `network` | `sound` | `screen`;
 
 /** The card each sign opens in an app that opens no panel: the update This system, where it is restarted into; the battery
@@ -245,13 +259,13 @@ export const OS_SIGN_CARD: Readonly<Record<OsSign[`id`], OsCard | undefined>> = 
     power: undefined,
 };
 
-/** The link to This computer, at `card` when given and the app opens one (`osCards`); bare for an app from before. Pure. */
+/** The link to This computer, or to System settings at `card` when given and the app opens one (`osCards`); bare for an app from before. Pure. */
 export const thisComputerLink = (card: OsCard | undefined, opensCards: boolean): string =>
     card === undefined || !opensCards
         ? `intentic://shell?open=device`
         : `intentic://shell?${new URLSearchParams({ open: `device`, card }).toString()}`;
 
-/** Whether the app opens This device at `card`: the signs' cards with `osCards`, Sandbox windows only from `osDock` on,
+/** Whether the app takes the link to `card`: the signs' cards with `osCards`, Sandbox windows only from `osDock` on,
  *  since an app refuses a card it does not know, link and all. Pure. */
 export const opensCard = (card: OsCard, app: { readonly osCards?: boolean; readonly osDock?: boolean } | undefined): boolean =>
     app?.osCards === true && (card !== `screen` || app.osDock === true);

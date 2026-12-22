@@ -1,21 +1,19 @@
 <script setup lang="ts">
+import { Notice } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import { sound, soundOutputs } from "./settings";
-import SoundControls from "./SoundControls.vue";
+import LevelControls from "./LevelControls.vue";
+import { speakerWords } from "./levelWords";
+import { pickSoundOutput, setMuted, setVolume, sound, soundError, soundOutputs } from "./settings";
 import { volumeIconOf } from "./soundCard";
 
-// THE SOUND, on This computer when this computer runs Intentic OS (settings.ts holds it, the app's os_settings.rs runs
-// `ic os sound`): which speaker it plays on, over the controls the system bar's sound panel draws too (SoundControls.vue).
+// THE SOUND, in the system bar's panel under its sign (osPanel/OsPanel.vue): which speaker it plays on, over the controls
+// System settings draws too (LevelControls.vue).
 
 const t = useT();
-const { bare = false } = defineProps<{
-    /** In the bar's sound panel (osPanel/OsPanel.vue), which is the frame: no border of its own. */
-    bare?: boolean;
-}>();
 </script>
 
 <template>
-    <section v-if="sound" class="flex flex-col gap-3" :class="!bare && `rounded-xl border border-line p-4`">
+    <section v-if="sound" class="flex flex-col gap-3">
         <header class="flex items-start gap-2.5 text-sm">
             <Icon :name="volumeIconOf(sound)" class="shrink-0 text-link" />
             <div class="min-w-0 flex-1">
@@ -26,6 +24,18 @@ const { bare = false } = defineProps<{
                 </p>
             </div>
         </header>
-        <SoundControls />
+        <LevelControls
+            :level="sound"
+            :icon="volumeIconOf(sound)"
+            :places="soundOutputs?.outputs ?? []"
+            :words="speakerWords()"
+            @volume="setVolume"
+            @muted="setMuted"
+            @pick="pickSoundOutput"
+        />
+        <Notice v-if="soundError" tone="warning" class="text-2xs" :dismiss-label="t(`ui.action.dismiss`)" @dismiss="soundError = undefined">
+            <span class="block font-medium">{{ t(`desktop.os.sound.didntChange`) }}</span>
+            <span class="mt-0.5 block font-mono break-words">{{ soundError }}</span>
+        </Notice>
     </section>
 </template>

@@ -3,13 +3,14 @@ import type { IntenticOsStatus } from "@intentic/sandbox-contract/schemas/intent
 import { freshImport, waitFor } from "@intentic/testing/bun";
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import type { OsRunEnd, OsRunEvent } from "../../desktopOs";
+import { watch } from "vue";
 import { registerDesktopCatalog } from "../../i18n";
 
 // This system as a window holds it: ic's status read and re-read, each change run at the reader's yes where it restarts
 // this computer or changes its next boot, every change any window starts heard line by line, its end said once whichever
 // of its answer and its last event reaches the window first, and a check for updates. The app is Tauri's own IPC mock.
 
-// The kit's device readout (reached through ../runs and ../machine) asks media queries at import; nothing here is about the screen.
+// The kit asks media queries at import; nothing here is about the screen.
 Object.defineProperty(window, `matchMedia`, {
     value: (query: string) => ({ matches: false, media: query, addEventListener: () => undefined, removeEventListener: () => undefined }),
     configurable: true,
@@ -59,12 +60,30 @@ let yes = true;
 let changing: (command: string, args: Record<string, unknown>) => OsRunEnd | Promise<OsRunEnd> = () => ended();
 
 const asked = (command: string) => calls.filter((call) => call.command === command);
-const question = () => asked(`plugin:dialog|message`).map((call) => `${String(call.args[`title`])} ${String(call.args[`message`])}`);
+/** What was asked, in the order it was, each answered with `yes` as it comes up. */
+let questions: string[] = [];
+const question = () => questions;
+/** A window with somebody at it, who answers every question it puts up. */
+const loadAnswered = async () => {
+    const system = await load();
+    watch(
+        system.osQuestion,
+        (asking) => {
+            if (asking !== undefined) {
+                questions.push(`${asking.title} ${asking.body}`);
+                asking.answer(yes);
+            }
+        },
+        { flush: `sync` },
+    );
+    return system;
+};
 
 beforeEach(() => {
     calls = [];
     status = BOOTED;
     yes = true;
+    questions = [];
     changing = () => ended();
     mockIPC((command, args) => {
         // SAFETY: every command this store invokes passes a plain object of named arguments, or none.
@@ -78,15 +97,10 @@ beforeEach(() => {
                 return status;
             case `os_update_check`:
                 return { available: true, version: `2026.10.20.0`, digest: `sha256:c` };
-            // The system's own dialog, as plugin-dialog asks it: the label of the button pressed.
-            case `plugin:dialog|message`: {
-                // SAFETY: `confirm` with an okLabel always sends its two labels as `OkCancelCustom` (plugin-dialog's message).
-                const [ok, cancel] = (sent[`buttons`] as { OkCancelCustom: [string, string] }).OkCancelCustom;
-                return yes ? ok : cancel;
-            }
             case `os_update`:
             case `os_rollback`:
             case `os_reboot`:
+            case `os_shutdown`:
             case `os_channel`:
                 return changing(command, sent);
             default:
@@ -132,12 +146,12 @@ it(`reads again on the page's timer only once the status is old, or while the bo
 });
 
 it(`restarts into a staged update only at the reader's yes, saying every sandbox restarts and its turns resume`, async () => {
-    const system = await load();
+    const system = await loadAnswered();
     status = STAGED;
     await system.loadOs();
 
     yes = false;
-    await system.restartOs(`applyUpdate`);
+    await system.restartOs();
     expect(question()).toHaveLength(1);
     expect(question()[0]).toContain(`Every sandbox on this computer restarts with it, and their running turns resume after.`);
     expect(asked(`os_update`)).toHaveLength(0);
@@ -145,25 +159,62 @@ it(`restarts into a staged update only at the reader's yes, saying every sandbox
 
     yes = true;
     changing = () => ended({ apply: true });
-    await system.restartOs(`applyUpdate`);
+    await system.restartOs();
     expect(asked(`os_update`)).toEqual([{ command: `os_update`, args: { apply: true } }]);
     expect(system.osRunEnd.value).toEqual(ended({ apply: true }));
     expect(system.osRun.value).toBeUndefined();
 });
 
 it(`restarts into a queued rollback with a plain restart, naming the version it goes back to`, async () => {
-    const system = await load();
+    const system = await loadAnswered();
     status = { ...BOOTED, rollbackQueued: true, rebootRequired: true };
     await system.loadOs();
     changing = () => ended({ verb: `reboot`, apply: true });
-    await system.restartOs(`reboot`);
+    await system.restartOs();
     expect(question()[0]).toContain(`version 2026.10.06.0`);
     expect(asked(`os_reboot`)).toHaveLength(1);
     expect(asked(`os_rollback`)).toHaveLength(0);
 });
 
-it(`queues the previous version and switches channel at the reader's yes, and downloads an update without asking`, async () => {
+it(`restarts and shuts down a computer nothing waits on, each only at the reader's yes`, async () => {
+    const system = await loadAnswered();
+    await system.loadOs();
+    yes = false;
+    await system.shutDownOs();
+    expect(question()[0]).toContain(`Shut down this computer?`);
+    expect(asked(`os_shutdown`)).toHaveLength(0);
+
+    yes = true;
+    changing = () => ended({ verb: `shutdown`, apply: true });
+    await system.shutDownOs();
+    expect(asked(`os_shutdown`)).toHaveLength(1);
+    expect(system.osRunEnd.value?.verb).toBe(`shutdown`);
+
+    changing = () => ended({ verb: `reboot`, apply: true });
+    await system.restartOs();
+    expect(asked(`os_reboot`)).toHaveLength(1);
+    expect(asked(`os_update`)).toHaveLength(0);
+});
+
+it(`takes a second question for a no to the first, and asks nothing while a change runs`, async () => {
     const system = await load();
+    await system.loadOs();
+    const first = system.restartOs();
+    const second = system.shutDownOs();
+    await first;
+    expect(asked(`os_reboot`)).toHaveLength(0);
+    system.osQuestion.value?.answer(true);
+    await second;
+    expect(asked(`os_shutdown`)).toHaveLength(1);
+
+    system.hearOsRun({ kind: `started`, verb: `update`, apply: false, channel: null });
+    await system.restartOs();
+    expect(system.osQuestion.value).toBeUndefined();
+    expect(asked(`os_reboot`)).toHaveLength(0);
+});
+
+it(`queues the previous version and switches channel at the reader's yes, and downloads an update without asking`, async () => {
+    const system = await loadAnswered();
     await system.loadOs();
 
     changing = () => ended({ verb: `rollback` });

@@ -1,8 +1,8 @@
 import { offersNative, windowRowsOf } from "./sandboxWindows";
 
-// The card's rows, from `ic os screen status` and the names the app knows this computer's sandboxes by.
+// The section's rows, from `ic os screen status` and the names the app knows this computer's sandboxes by.
 
-describe(`the sandbox windows card`, () => {
+describe(`which sandboxes may open windows`, () => {
     it(`lists every sandbox ic lists, by the app's name for it else its slug, in name order`, () => {
         const rows = windowRowsOf(
             {
@@ -21,24 +21,10 @@ describe(`the sandbox windows card`, () => {
             ],
         );
         expect(rows).toEqual([
-            { slug: `held`, name: `held`, allowed: true, trusted: false, drawing: false, controllers: false, kvm: false, docked: false },
-            { slug: `lab`, name: `lab`, allowed: false, trusted: false, drawing: false, controllers: false, kvm: true, docked: false },
-            { slug: `work`, name: `Website`, allowed: true, trusted: true, drawing: true, controllers: true, kvm: false, docked: false },
+            { slug: `held`, name: `held`, allowed: true, trusted: false, controllers: false, kvm: false, docked: false },
+            { slug: `lab`, name: `lab`, allowed: false, trusted: false, controllers: false, kvm: true, docked: false },
+            { slug: `work`, name: `Website`, allowed: true, trusted: true, controllers: true, kvm: false, docked: false },
         ]);
-    });
-
-    it(`never says a sandbox is drawing that may not, whatever the socket says`, () => {
-        const [row] = windowRowsOf({ available: true, reason: null, sandboxes: [{ slug: `work`, allowed: false, socket: true }] }, []);
-        expect(row).toEqual({
-            slug: `work`,
-            name: `work`,
-            allowed: false,
-            trusted: false,
-            drawing: false,
-            controllers: false,
-            kvm: false,
-            docked: false,
-        });
     });
 
     it(`shows a sandbox as working like the owner's own apps only while it may show windows at all`, () => {

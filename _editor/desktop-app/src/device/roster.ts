@@ -3,8 +3,8 @@ import { computed, ref } from "vue";
 import { type LocalRoster, localRoster } from "../desktop";
 
 // WHO IS SIGNED IN, as the workspace last told the app (`roster.json`, `desktop://roster`): what This computer's card
-// for this PC asks the sign-in by, and the sandbox in Intentic OS's dock, which the Sandbox windows card puts first. Read
-// once when a window opens, then every roster the workspace sends heard.
+// for this PC asks the sign-in by, and the sandbox in Intentic OS's dock, which System settings puts first among its
+// Sandbox windows. Read once when a window opens, then every roster the workspace sends heard.
 
 /** The account and its sandboxes, once read; undefined before. */
 const roster = ref<LocalRoster | undefined>(undefined);

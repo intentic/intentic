@@ -5,7 +5,7 @@ use serde_json::{json, Value};
 use super::tool;
 use crate::util::{bail, Result};
 
-/* `ic os sound`: THE VOLUME, MUTE AND WHICH SPEAKER PLAYS. PipeWire carries the sound on Intentic OS and WirePlumber
+/* `ic os sound`: THE VOLUME, MUTE AND WHICH SPEAKER PLAYS, and the same for the microphone that hears. PipeWire carries the sound on Intentic OS and WirePlumber
 manages it; `wpctl` is WirePlumber's own command line, and the pure functions below read what it prints (as
 WirePlumber 0.5.18 prints it on Fedora 44, recorded). PipeWire runs in the `intentic` user's systemd user manager, which linger starts at boot,
 so the machine agent's tool call reaches the same sound server as the screen's session, with nobody signed in
@@ -20,25 +20,38 @@ const WPCTL_LIMIT: Duration = Duration::from_secs(10);
 /// The node every volume and mute change goes to: whatever plays now.
 const DEFAULT_SINK: &str = "@DEFAULT_AUDIO_SINK@";
 
-/// One place sound plays, as `wpctl status` lists it under Audio, Sinks.
+/// The microphone in use, the same way.
+const DEFAULT_SOURCE: &str = "@DEFAULT_AUDIO_SOURCE@";
+
+/// One place sound plays or is heard, as `wpctl status` lists it under Audio, Sinks or Sources.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Sink {
+pub struct Node {
     pub id: u32,
     pub name: String,
     pub default: bool,
 }
 
-/// The sinks in what `wpctl status` printed: the `Sinks:` group of the `Audio` section, each line
+/// Where sound plays, in what `wpctl status` printed. Pure.
+pub fn sinks(status: &str) -> Vec<Node> {
+    nodes(status, "Sinks:")
+}
+
+/// The microphones, in the same. Pure.
+pub fn sources(status: &str) -> Vec<Node> {
+    nodes(status, "Sources:")
+}
+
+/// One group of the `Audio` section of what `wpctl status` printed, each line
 /// `│  *   49. Built-in Audio Analog Stereo        [vol: 0.40]` with `*` on the default. Pure.
-pub fn sinks(status: &str) -> Vec<Sink> {
+fn nodes(status: &str, group: &str) -> Vec<Node> {
     let mut in_audio = false;
-    let mut in_sinks = false;
+    let mut in_group = false;
     let mut found = Vec::new();
     for line in status.lines() {
         if !line.starts_with(' ') && !line.starts_with('│') && !line.trim().is_empty() {
             // A section heading (`Audio`, `Video`, `Settings`), or the server's own line.
             in_audio = line.trim() == "Audio";
-            in_sinks = false;
+            in_group = false;
             continue;
         }
         if !in_audio {
@@ -46,10 +59,10 @@ pub fn sinks(status: &str) -> Vec<Sink> {
         }
         let body = line.trim_start_matches([' ', '│']).trim_end();
         if let Some(heading) = body.strip_prefix("├─").or_else(|| body.strip_prefix("└─")) {
-            in_sinks = heading.trim() == "Sinks:";
+            in_group = heading.trim() == group;
             continue;
         }
-        if !in_sinks || body.is_empty() {
+        if !in_group || body.is_empty() {
             continue;
         }
         let (default, entry) = match body.strip_prefix('*') {
@@ -66,7 +79,7 @@ pub fn sinks(status: &str) -> Vec<Sink> {
         if name.is_empty() {
             continue;
         }
-        found.push(Sink {
+        found.push(Node {
             id,
             name: name.to_string(),
             default,
@@ -88,7 +101,7 @@ pub fn volume_of(said: &str) -> Option<(u8, bool)> {
 
 /// `ic os sound status --json`: `{volume, muted, output}`, with output the default sink's name; a machine with nothing
 /// to play on reads 0, not muted, no output. Pure.
-pub fn status_value(sinks: &[Sink], volume: Option<(u8, bool)>) -> Value {
+pub fn status_value(sinks: &[Node], volume: Option<(u8, bool)>) -> Value {
     let Some(output) = sinks.iter().find(|sink| sink.default) else {
         return json!({ "volume": 0, "muted": false, "output": null });
     };
@@ -96,14 +109,25 @@ pub fn status_value(sinks: &[Sink], volume: Option<(u8, bool)>) -> Value {
     json!({ "volume": volume, "muted": muted, "output": output.name })
 }
 
+fn listed(nodes: &[Node]) -> Vec<Value> {
+    nodes
+        .iter()
+        .map(|node| json!({ "id": node.id, "name": node.name, "default": node.default }))
+        .collect()
+}
+
 /// `ic os sound outputs --json`. Pure.
-pub fn outputs_value(sinks: &[Sink]) -> Value {
-    json!({
-        "outputs": sinks
-            .iter()
-            .map(|sink| json!({ "id": sink.id, "name": sink.name, "default": sink.default }))
-            .collect::<Vec<_>>(),
-    })
+pub fn outputs_value(sinks: &[Node]) -> Value {
+    json!({ "outputs": listed(sinks) })
+}
+
+/// `ic os sound inputs --json`: `{volume, muted, inputs}`, the level and mute the microphone in use has; a machine
+/// with none reads 0, not muted, no inputs. Pure.
+pub fn inputs_value(sources: &[Node], volume: Option<(u8, bool)>) -> Value {
+    let (volume, muted) = volume
+        .filter(|_| sources.iter().any(|source| source.default))
+        .unwrap_or((0, false));
+    json!({ "volume": volume, "muted": muted, "inputs": listed(sources) })
 }
 
 /// A volume as wpctl takes it: 40 → `0.40`. Pure.
@@ -120,8 +144,23 @@ fn wpctl(args: &[&str]) -> Result<String> {
     })
 }
 
-fn read_sinks() -> Result<Vec<Sink>> {
+fn read_sinks() -> Result<Vec<Node>> {
     Ok(sinks(&wpctl(&["status"])?))
+}
+
+fn read_sources() -> Result<Vec<Node>> {
+    Ok(sources(&wpctl(&["status"])?))
+}
+
+/// The microphones now, with the level of the one in use.
+fn read_inputs() -> Result<Value> {
+    let sources = read_sources()?;
+    let volume = if sources.iter().any(|source| source.default) {
+        volume_of(&wpctl(&["get-volume", DEFAULT_SOURCE])?)
+    } else {
+        None
+    };
+    Ok(inputs_value(&sources, volume))
 }
 
 /// The status now: the sinks, and the default one's volume when there is one.
@@ -164,7 +203,37 @@ pub fn status(json: bool) -> Result<()> {
     Ok(())
 }
 
-/// What `ic os sound set` was asked to change.
+fn show_inputs(status: &Value) {
+    let inputs: Vec<&Value> = status["inputs"].as_array().into_iter().flatten().collect();
+    if inputs.is_empty() {
+        crate::ui::quiet("This machine has no microphone.");
+        return;
+    }
+    crate::ui::report("What hears", None);
+    let fields: Vec<(String, String)> = inputs
+        .iter()
+        .map(|input| {
+            let name = input["name"].as_str().unwrap_or_default();
+            let said = if input["default"] != true {
+                name.to_string()
+            } else {
+                format!(
+                    "{name} (in use, {}%{})",
+                    status["volume"],
+                    if status["muted"] == true {
+                        ", muted"
+                    } else {
+                        ""
+                    }
+                )
+            };
+            (input["id"].to_string(), said)
+        })
+        .collect();
+    crate::ui::fields(&fields);
+}
+
+/// What `ic os sound set` and `set-input` were asked to change.
 pub struct Change {
     pub volume: Option<u8>,
     /// Some(true) to mute, Some(false) to unmute.
@@ -172,27 +241,41 @@ pub struct Change {
     pub json: bool,
 }
 
+impl Change {
+    /// Refuse a change that names nothing, or a level there is not. The human lines go to stderr from here when the
+    /// answer is JSON.
+    fn check(&self) -> Result<()> {
+        if self.json {
+            crate::ui::send_human_to_stderr();
+        }
+        if self.volume.is_none() && self.muted.is_none() {
+            bail!("Say what to change: --volume 0-100, --mute or --unmute.");
+        }
+        if self.volume.is_some_and(|volume| volume > 100) {
+            bail!("A volume is 0 to 100.");
+        }
+        Ok(())
+    }
+
+    fn apply(&self, node: &str) -> Result<()> {
+        if let Some(volume) = self.volume {
+            // `-l 1.0`: never louder than the device's own maximum, whatever is asked.
+            wpctl(&["set-volume", "-l", "1.0", node, &level(volume)])?;
+        }
+        if let Some(muted) = self.muted {
+            wpctl(&["set-mute", node, if muted { "1" } else { "0" }])?;
+        }
+        Ok(())
+    }
+}
+
 /// `ic os sound set [--volume N] [--mute|--unmute] [--json]`: the change, then the status after it.
 pub fn set(change: Change) -> Result<()> {
-    if change.json {
-        crate::ui::send_human_to_stderr();
-    }
-    if change.volume.is_none() && change.muted.is_none() {
-        bail!("Say what to change: --volume 0-100, --mute or --unmute.");
-    }
-    if change.volume.is_some_and(|volume| volume > 100) {
-        bail!("A volume is 0 to 100.");
-    }
+    change.check()?;
     if !read_sinks()?.iter().any(|sink| sink.default) {
         bail!("This machine has no speaker or headphones to set.");
     }
-    if let Some(volume) = change.volume {
-        // `-l 1.0`: never louder than the device's own maximum, whatever is asked.
-        wpctl(&["set-volume", "-l", "1.0", DEFAULT_SINK, &level(volume)])?;
-    }
-    if let Some(muted) = change.muted {
-        wpctl(&["set-mute", DEFAULT_SINK, if muted { "1" } else { "0" }])?;
-    }
+    change.apply(DEFAULT_SINK)?;
     let status = read_status()?;
     if change.json {
         super::emit_json(&status);
@@ -250,6 +333,55 @@ pub fn output(id: u32) -> Result<()> {
     };
     wpctl(&["set-default", &id.to_string()])?;
     crate::ui::done(&format!("Sound plays on {} now.", sink.name));
+    Ok(())
+}
+
+/// `ic os sound inputs [--json]`.
+pub fn inputs(json: bool) -> Result<()> {
+    if json {
+        crate::ui::send_human_to_stderr();
+    }
+    let status = read_inputs()?;
+    if json {
+        super::emit_json(&status);
+    } else {
+        show_inputs(&status);
+    }
+    Ok(())
+}
+
+/// `ic os sound input <id>`: hear through that microphone from now on. Only a microphone's id is taken, as [`output`]
+/// takes only a speaker's.
+pub fn input(id: u32) -> Result<()> {
+    let sources = read_sources()?;
+    let Some(source) = sources.iter().find(|source| source.id == id) else {
+        bail!(
+            "{}",
+            crate::ui::explain(
+                &format!("{id} is not a microphone on this machine."),
+                None,
+                Some("ic os sound inputs"),
+            )
+        );
+    };
+    wpctl(&["set-default", &id.to_string()])?;
+    crate::ui::done(&format!("{} is the microphone now.", source.name));
+    Ok(())
+}
+
+/// `ic os sound set-input [--volume N] [--mute|--unmute] [--json]`: the microphone in use, then the status after it.
+pub fn set_input(change: Change) -> Result<()> {
+    change.check()?;
+    if !read_sources()?.iter().any(|source| source.default) {
+        bail!("This machine has no microphone to set.");
+    }
+    change.apply(DEFAULT_SOURCE)?;
+    let status = read_inputs()?;
+    if change.json {
+        super::emit_json(&status);
+    } else {
+        show_inputs(&status);
+    }
     Ok(())
 }
 
@@ -357,12 +489,12 @@ mod tests {
         assert_eq!(
             sinks(fixture::STATUS),
             vec![
-                Sink {
+                Node {
                     id: 49,
                     name: "Built-in Audio Analog Stereo".into(),
                     default: true
                 },
-                Sink {
+                Node {
                     id: 58,
                     name: "HDMI / DisplayPort 1 Output".into(),
                     default: false
@@ -371,6 +503,24 @@ mod tests {
         );
         assert_eq!(sinks(fixture::STATUS_SILENT), vec![]);
         assert_eq!(sinks(""), vec![]);
+    }
+
+    #[test]
+    fn the_microphones_are_the_audio_sources_and_never_a_camera() {
+        assert_eq!(
+            sources(fixture::STATUS),
+            vec![Node {
+                id: 50,
+                name: "Built-in Audio Analog Stereo".into(),
+                default: true
+            }]
+        );
+        assert_eq!(sources(fixture::STATUS_SILENT), vec![]);
+        // A level answered with no microphone chosen is nobody's.
+        assert_eq!(
+            inputs_value(&[], Some((80, true))),
+            json!({ "volume": 0, "muted": false, "inputs": [] })
+        );
     }
 
     #[test]
@@ -415,5 +565,14 @@ mod tests {
         let outputs = golden["soundOutputs"].as_array().expect("examples");
         assert_eq!(outputs_value(&sinks(fixture::STATUS)), outputs[0]);
         assert_eq!(outputs_value(&sinks(fixture::STATUS_SILENT)), outputs[1]);
+        let inputs = golden["soundInputs"].as_array().expect("examples");
+        assert_eq!(
+            inputs_value(&sources(fixture::STATUS), volume_of("Volume: 1.00")),
+            inputs[0]
+        );
+        assert_eq!(
+            inputs_value(&sources(fixture::STATUS_SILENT), None),
+            inputs[1]
+        );
     }
 }

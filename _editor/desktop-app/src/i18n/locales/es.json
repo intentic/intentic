@@ -427,8 +427,31 @@
         }
     },
     "os": {
-        "title": "Este sistema",
         "version": "Intentic OS {version}",
+        "settings": {
+            "title": "Ajustes del sistema",
+            "shutDown": "Apagar",
+            "section": {
+                "network": "Red",
+                "sound": "Sonido",
+                "displays": "Pantallas",
+                "input": "Teclado y puntero",
+                "clock": "Fecha y hora",
+                "lock": "Bloqueo de pantalla",
+                "windows": "Ventanas de sandboxes",
+                "system": "Sistema"
+            },
+            "now": {
+                "cable": "Cable",
+                "offline": "Sin conexión",
+                "screens": "{count} pantalla | {count} pantallas",
+                "locksAfter": "Tras {count} minuto | Tras {count} minutos",
+                "noLock": "Desactivado",
+                "sandboxes": "{count} sandbox | {count} sandboxes",
+                "restart": "Pendiente de reiniciar",
+                "failing": "Hay un problema"
+            }
+        },
         "edition": {
             "desktop": "Edición de escritorio",
             "server": "Edición de servidor"
@@ -439,18 +462,24 @@
         },
         "channelLabel": "Canal",
         "channelNext": "{channel} a partir del próximo reinicio. Hasta entonces, este ordenador sigue en {current}.",
+        "channelHint": {
+            "stable": "Cada versión cuando ya ha funcionado en beta",
+            "beta": "Las versiones nuevas primero, antes que el estable"
+        },
         "health": {
             "healthy": "en buen estado",
             "failing": "con fallos",
             "unknown": "sin comprobar"
         },
         "failedChecks": "Estas comprobaciones fallaron al arrancar este ordenador:",
+        "previous": "Versión anterior",
         "updateFailed": "Una actualización no arrancó bien en este ordenador, así que volvió a la versión anterior. No se volverá a instalar; la siguiente versión sí.",
         "updateFailedVersion": "La versión {version} no arrancó bien en este ordenador, así que volvió a la versión anterior. No se volverá a instalar; la siguiente versión sí.",
         "kernelCrash": "El sistema de este ordenador falló el {when}.",
         "kernelCrashVersion": "El sistema de este ordenador falló el {when}, con la versión {version}.",
+        "isolationTitle": "Aislamiento de los sandboxes",
         "isolation": {
-            "auto": "Los sandboxes que pueden usar Docker se ejecutan cada uno en su propia microVM, y el resto en un contenedor.",
+            "auto": "MicroVM para los sandboxes que pueden usar Docker; contenedor para el resto.",
             "vm": "Cada sandbox se ejecuta en su propia microVM.",
             "container": "Cada sandbox se ejecuta en un contenedor."
         },
@@ -459,10 +488,10 @@
             "vm": "Las microVM no están disponibles en este ordenador, así que cada sandbox se ejecuta en un contenedor."
         },
         "waiting": {
-            "update": "Hay una actualización lista. Se aplica a partir del próximo reinicio.",
-            "updateTo": "La versión {version} está lista. Se aplica a partir del próximo reinicio.",
-            "rollback": "Este ordenador vuelve a la versión anterior en el próximo reinicio.",
-            "rollbackTo": "Este ordenador vuelve a la versión {version} en el próximo reinicio."
+            "update": "Reinicia para usar la actualización.",
+            "updateTo": "Reinicia para usar la versión {version}.",
+            "rollback": "Reinicia para volver a la versión anterior.",
+            "rollbackTo": "Reinicia para volver a la versión {version}."
         },
         "restartToUpdate": "Reiniciar para actualizar",
         "restartIntoPrevious": "Reiniciar en la versión anterior",
@@ -474,7 +503,8 @@
             "rollbackApply": "Reiniciando en la versión anterior",
             "channel": "Cambiando de canal",
             "channelTo": "Cambiando a {channel}",
-            "reboot": "Reiniciando este ordenador"
+            "reboot": "Reiniciando este ordenador",
+            "shutdown": "Apagando este ordenador"
         },
         "keepsGoing": "Cerrar esta ventana no lo detiene.",
         "restarting": "Este ordenador se está reiniciando. Tus sandboxes vuelven con él y continúan con sus turnos.",
@@ -484,7 +514,8 @@
             "update": "La actualización no terminó",
             "rollback": "La vuelta atrás no terminó",
             "channel": "El cambio de canal no terminó",
-            "reboot": "El reinicio no se produjo"
+            "reboot": "El reinicio no se produjo",
+            "shutdown": "Este ordenador no se apagó"
         },
         "timedOut": "Se detuvo al cabo de una hora.",
         "showLog": "Mostrar el registro",
@@ -515,47 +546,42 @@
                 "stable": "El canal estable recibe cada versión de Intentic OS después de que haya funcionado en beta. Su versión se descarga ahora y se aplica a partir del próximo reinicio.",
                 "beta": "El canal beta recibe las versiones nuevas de Intentic OS primero, antes que el estable. Su versión se descarga ahora y se aplica a partir del próximo reinicio."
             },
-            "switch": "Cambiar"
+            "switch": "Cambiar",
+            "shutDownTitle": "¿Apagar este ordenador?",
+            "shutDown": "Cada sandbox de este ordenador se detiene con él y vuelve a arrancar cuando lo enciendas."
         },
         "security": {
-            "title": "Seguridad",
-            "lead": "Un PIN protege tu pantalla cuando te alejas.",
-            "loading": "Comprobando el bloqueo…",
-            "on": "Se bloquea tras {minutes} minutos sin actividad.",
-            "off": "El bloqueo de pantalla está desactivado.",
+            "on": "Se pide cuando la pantalla se bloquea",
+            "off": "La pantalla nunca se bloquea",
             "set": "Establecer un PIN",
-            "change": "Cambiar el PIN",
-            "turnOff": "Desactivar el bloqueo",
-            "pin": "Nuevo PIN",
-            "repeat": "Repetir el PIN",
-            "pinHint": "Usa entre 4 y 12 dígitos.",
-            "mismatch": "Los PIN no coinciden.",
-            "savePin": "Guardar el PIN",
-            "idle": "Bloquear después de (minutos)",
-            "saveIdle": "Guardar",
-            "readFailure": "No se pudo consultar el bloqueo. Vuelve a abrir esta página.",
-            "changeFailure": "No se pudo cambiar el bloqueo. Inténtalo de nuevo."
+            "change": "Cambiar",
+            "turnOff": "Desactivar",
+            "pin": "PIN",
+            "new": "Nuevo PIN",
+            "repeat": "Repetirlo",
+            "pinHint": "De 4 a 12 dígitos",
+            "mismatch": "Los PIN no coinciden",
+            "savePin": "Guardar",
+            "idle": "Bloquear tras",
+            "minutes": "{count} minuto | {count} minutos",
+            "didntChange": "El bloqueo de pantalla no ha cambiado"
         },
         "windows": {
-            "title": "Ventanas de sandboxes",
-            "lead": "Permite que un sandbox abra sus propias ventanas en esta pantalla, cada una en un marco ámbar con el nombre del sandbox que nunca ocupa toda la pantalla. Uno que usas tú, como tu navegador de siempre, puede funcionar como tus propias apps: listo para escribir, a pantalla completa y sin marco. Ctrl+Alt+Supr siempre trae de vuelta la barra. Todos los sandboxes están desactivados hasta que tú los actives.",
+            "allow": "Pueden abrir ventanas en esta pantalla",
             "paused": "Las ventanas de sandboxes están en pausa un momento y vuelven solas.",
             "none": "Todavía no hay sandboxes en este ordenador.",
             "switch": "Permitir que {name} muestre ventanas en esta pantalla",
+            "docked": "En tu barra",
+            "framed": "En un marco ámbar",
             "ownApps": "Funciona como mis propias apps",
-            "ownAppsSwitch": "Permitir que {name} funcione como tus propias apps",
-            "docked": "Fijado en tu barra: sus apps se abren donde estés",
+            "ownAppsHint": "Sin marco, a pantalla completa, listo para escribir. Ctrl+Alt+Supr siempre trae de vuelta la barra.",
             "makeNative": "Que funcione como mis propias apps",
             "controllers": "Mandos de juego",
-            "controllersSwitch": "Permitir que {name} use los mandos de juego de este ordenador",
-            "machines": "Ejecutar máquinas virtuales",
-            "machinesSwitch": "Permitir que {name} ejecute máquinas virtuales",
-            "devicesNote": "«Mandos de juego» da a un sandbox los mandos y joysticks conectados a este ordenador, nunca el teclado ni el ratón, y /dev/ntsync, con el que los programas de Windows van más rápido en Wine. «Ejecutar máquinas virtuales» le permite ejecutar otro sistema operativo a toda velocidad. Cada uno llega a un sandbox en marcha la próxima vez que se actualice. Un sandbox con su propio Docker ya llega a todos los dispositivos de este ordenador, así que a él no le añaden nada.",
-            "drawing": "Puede mostrar ventanas ahora",
-            "allowed": "Permitido, muestra ventanas mientras se ejecuta",
+            "controllersHint": "Los mandos y joysticks conectados aquí, desde su próxima actualización",
+            "machines": "Máquinas virtuales",
+            "machinesHint": "A toda velocidad, desde su próxima actualización",
             "off": "Desactivado",
-            "readFailure": "No se pudo consultar qué sandboxes pueden mostrar ventanas. Vuelve a abrir esta página.",
-            "changeFailure": "No se pudo cambiar. Inténtalo de nuevo."
+            "didntChange": "No ha cambiado nada"
         },
         "thisComputer": "Este ordenador",
         "network": {
@@ -599,7 +625,15 @@
             "muted": "Silenciado",
             "playsOn": "Suena en",
             "noOutput": "No se han encontrado altavoces ni auriculares",
-            "didntChange": "El sonido no ha cambiado"
+            "didntChange": "El sonido no ha cambiado",
+            "speakers": "Altavoces",
+            "microphone": "Micrófono",
+            "microphoneLevel": "Nivel del micrófono",
+            "muteMicrophone": "Apagar el micrófono",
+            "unmuteMicrophone": "Volver a encender el micrófono",
+            "hearsThrough": "Escucha por",
+            "noMicrophone": "No se ha encontrado ningún micrófono",
+            "microphoneDidntChange": "El micrófono no ha cambiado"
         },
         "power": {
             "title": "Batería",
@@ -613,11 +647,9 @@
         },
         "panel": {
             "updateTitle": "Actualización lista",
-            "later": "Más tarde",
-            "systemSettings": "Más en Este sistema"
+            "later": "Más tarde"
         },
         "display": {
-            "title": "Pantalla | Pantallas",
             "builtIn": "Pantalla integrada",
             "numbered": "Pantalla {number}",
             "off": "Sin usar",
@@ -638,8 +670,25 @@
             "layout": "Distribución",
             "variant": "Variante",
             "standard": "Estándar",
-            "tryIt": "Escribe aquí para probarla",
+            "tryIt": "Probarla",
+            "typeHere": "Escribe aquí",
             "didntChange": "La distribución del teclado no ha cambiado"
+        },
+        "pointer": {
+            "touchpad": "Panel táctil",
+            "mouse": "Ratón",
+            "tap": "Tocar para hacer clic",
+            "naturalScroll": "Desplazamiento natural",
+            "naturalScrollHint": "La página sigue tus dedos",
+            "speed": "Velocidad",
+            "slow": "Lento",
+            "fast": "Rápido",
+            "didntChange": "El puntero no ha cambiado"
+        },
+        "clock": {
+            "zone": "Zona horaria",
+            "notSynced": "La red no está ajustando este reloj ahora mismo, así que puede desviarse.",
+            "didntChange": "La zona horaria no ha cambiado"
         },
         "drives": {
             "title": "Unidades USB y tarjetas de memoria",

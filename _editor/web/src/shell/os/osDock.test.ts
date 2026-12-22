@@ -133,7 +133,7 @@ describe(`what the app is told`, () => {
         expect(new URL(desktopRosterLink(rows, undefined, `../etc`)).searchParams.has(`docked`)).toBe(false);
     });
 
-    it(`opens This computer at Sandbox windows only in an app that knows the card, since one that does not refuses the link`, () => {
+    it(`opens Sandbox windows only in an app that knows the card, since one that does not refuses the link`, () => {
         expect(opensCard(`screen`, { osCards: true, osDock: true })).toBe(true);
         expect(opensCard(`screen`, { osCards: true })).toBe(false);
         expect(opensCard(`sound`, { osCards: true })).toBe(true);

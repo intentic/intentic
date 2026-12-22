@@ -218,6 +218,13 @@ enum OsCommand {
         #[arg(long = "no-resume")]
         no_resume: bool,
     },
+    /// Turn the machine off the same orderly way; only its power button starts it again. Refused to an agent's command
+    Shutdown {
+        /// Leave the agents' turns the shutdown cuts for you instead of having each sandbox pick them up at the next
+        /// start
+        #[arg(long = "no-resume")]
+        no_resume: bool,
+    },
     /// Record which sandboxes run now, for the next boot's health check (the shutdown unit runs this)
     Record,
     /// This boot's health verdict: docker answers and every sandbox recorded as running answers again. Exit 0 healthy,
@@ -242,7 +249,7 @@ enum OsCommand {
     /// How this machine is online, and the Wi-Fi it joins
     #[command(subcommand)]
     Network(OsNetworkCommand),
-    /// The volume, mute, and which speaker or headphones play
+    /// The volume, mute, which speaker or headphones play and which microphone hears
     #[command(subcommand)]
     Sound(OsSoundCommand),
     /// The battery: whether there is one, how full it is, and whether it charges
@@ -254,6 +261,12 @@ enum OsCommand {
     /// The keyboard layout (desktop edition; exit 4 on the server edition)
     #[command(subcommand)]
     Keyboard(OsKeyboardCommand),
+    /// The touchpad and the mouse: speed, scrolling, tap to click (desktop edition; exit 4 on the server edition)
+    #[command(subcommand)]
+    Pointer(OsPointerCommand),
+    /// The time zone this machine shows its time in
+    #[command(subcommand)]
+    Clock(OsClockCommand),
     /// USB drives and memory cards: list them, copy one into a sandbox, eject it
     #[command(subcommand)]
     Drives(OsDrivesCommand),
@@ -356,6 +369,30 @@ enum OsSoundCommand {
         /// The output's id
         id: u32,
     },
+    /// Every microphone, and the level of the one in use: {"volume","muted","inputs":[{"id","name","default"}]}
+    Inputs {
+        /// One line of JSON; every human line goes to stderr
+        #[arg(long)]
+        json: bool,
+    },
+    /// Hear through this microphone from now on (its id from `ic os sound inputs`)
+    Input {
+        /// The microphone's id
+        id: u32,
+    },
+    /// Set the level (0-100) of the microphone in use, mute or unmute it
+    SetInput {
+        /// The level, 0 to 100
+        #[arg(long, value_parser = clap::value_parser!(u8).range(0..=100))]
+        volume: Option<u8>,
+        #[arg(long, conflicts_with = "unmute")]
+        mute: bool,
+        #[arg(long)]
+        unmute: bool,
+        /// Answer with the status after, as one line of JSON
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 #[derive(Subcommand)]
@@ -386,6 +423,63 @@ enum OsDisplayCommand {
         /// How much bigger everything is drawn: 1 is actual size, 2 twice as big (0.5 to 4)
         #[arg(long)]
         scale: Option<f64>,
+    },
+}
+
+#[derive(Subcommand)]
+enum OsPointerCommand {
+    /// The touchpad and the mouse plugged in, and how each moves: {"touchpad":{"tap","naturalScroll","speed"}|null,
+    /// "mouse":{"naturalScroll","speed"}|null}
+    Status {
+        /// One line of JSON; every human line goes to stderr
+        #[arg(long)]
+        json: bool,
+    },
+    /// Change one of them, now and at every start
+    Set {
+        /// Which: touchpad or mouse
+        #[arg(value_enum)]
+        device: PointerDevice,
+        /// Whether a tap on the touchpad clicks
+        #[arg(long, value_enum)]
+        tap: Option<Switch>,
+        /// Whether the page follows the fingers instead of the wheel
+        #[arg(long = "natural-scroll", value_enum)]
+        natural_scroll: Option<Switch>,
+        /// How fast the pointer moves, -100 to 100; 0 is the device's own speed
+        #[arg(long, allow_hyphen_values = true, value_parser = clap::value_parser!(i8).range(-100..=100))]
+        speed: Option<i8>,
+        /// Answer with the status after, as one line of JSON
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+/// The pointing devices of `ic os pointer`.
+#[derive(Clone, Copy, clap::ValueEnum)]
+enum PointerDevice {
+    Touchpad,
+    Mouse,
+}
+
+#[derive(Subcommand)]
+enum OsClockCommand {
+    /// The time zone, and whether the clock is set from the network: {"timezone","synced"}
+    Status {
+        /// One line of JSON; every human line goes to stderr
+        #[arg(long)]
+        json: bool,
+    },
+    /// Every time zone this machine knows
+    Zones {
+        /// One line of JSON: {"zones":["Africa/Abidjan",…]}
+        #[arg(long)]
+        json: bool,
+    },
+    /// Show the time in this zone from now on
+    SetTimezone {
+        /// The zone, by its tz database name (Europe/Warsaw)
+        zone: String,
     },
 }
 
@@ -2334,6 +2428,7 @@ fn run_os(command: OsCommand) -> util::Result<()> {
         }
         OsCommand::Channel { name } => os::update::channel(&name),
         OsCommand::Reboot { no_resume } => resumed(no_resume, os::reboot::orderly),
+        OsCommand::Shutdown { no_resume } => resumed(no_resume, os::reboot::shutdown),
         OsCommand::Record => os::reboot::record(),
         OsCommand::Health { wait } => os::health::run(wait),
         OsCommand::Pair {
@@ -2362,6 +2457,32 @@ fn run_os(command: OsCommand) -> util::Result<()> {
             OsKeyboardCommand::Set { layout, variant } => {
                 os::keyboard::set(&layout, variant.as_deref())
             }
+        },
+        OsCommand::Pointer(command) => match command {
+            OsPointerCommand::Status { json } => os::pointer::status(json),
+            OsPointerCommand::Set {
+                device,
+                tap,
+                natural_scroll,
+                speed,
+                json,
+            } => os::pointer::set(
+                match device {
+                    PointerDevice::Touchpad => os::pointer::Device::Touchpad,
+                    PointerDevice::Mouse => os::pointer::Device::Mouse,
+                },
+                os::pointer::Choice {
+                    tap: tap.map(|switch| switch == Switch::On),
+                    natural_scroll: natural_scroll.map(|switch| switch == Switch::On),
+                    speed,
+                },
+                json,
+            ),
+        },
+        OsCommand::Clock(command) => match command {
+            OsClockCommand::Status { json } => os::clock::status(json),
+            OsClockCommand::Zones { json } => os::clock::list(json),
+            OsClockCommand::SetTimezone { zone } => os::clock::set_timezone(&zone),
         },
         OsCommand::Drives(command) => match command {
             OsDrivesCommand::List { json } => os::drives::list(json),
@@ -2408,6 +2529,17 @@ fn run_os_network(command: OsNetworkCommand) -> util::Result<()> {
 /// `ic os sound …` (os/sound.rs).
 #[cfg(unix)]
 fn run_os_sound(command: OsSoundCommand) -> util::Result<()> {
+    let change = |volume, mute, unmute, json| os::sound::Change {
+        volume,
+        muted: if mute {
+            Some(true)
+        } else if unmute {
+            Some(false)
+        } else {
+            None
+        },
+        json,
+    };
     match command {
         OsSoundCommand::Status { json } => os::sound::status(json),
         OsSoundCommand::Set {
@@ -2415,19 +2547,17 @@ fn run_os_sound(command: OsSoundCommand) -> util::Result<()> {
             mute,
             unmute,
             json,
-        } => os::sound::set(os::sound::Change {
-            volume,
-            muted: if mute {
-                Some(true)
-            } else if unmute {
-                Some(false)
-            } else {
-                None
-            },
-            json,
-        }),
+        } => os::sound::set(change(volume, mute, unmute, json)),
         OsSoundCommand::Outputs { json } => os::sound::outputs(json),
         OsSoundCommand::Output { id } => os::sound::output(id),
+        OsSoundCommand::Inputs { json } => os::sound::inputs(json),
+        OsSoundCommand::Input { id } => os::sound::input(id),
+        OsSoundCommand::SetInput {
+            volume,
+            mute,
+            unmute,
+            json,
+        } => os::sound::set_input(change(volume, mute, unmute, json)),
     }
 }
 
@@ -3234,6 +3364,14 @@ mod tests {
             os(&["reboot"]),
             OsCommand::Reboot { no_resume: false }
         ));
+        assert!(matches!(
+            os(&["shutdown"]),
+            OsCommand::Shutdown { no_resume: false }
+        ));
+        assert!(matches!(
+            os(&["shutdown", "--no-resume"]),
+            OsCommand::Shutdown { no_resume: true }
+        ));
         assert!(matches!(os(&["record"]), OsCommand::Record));
         assert!(matches!(os(&["health"]), OsCommand::Health { wait: 600 }));
         assert!(matches!(
@@ -3371,6 +3509,69 @@ mod tests {
                 if layout == "de" && variant == "nodeadkeys"
         ));
         assert!(matches!(
+            os(&["sound", "inputs", "--json"]),
+            OsCommand::Sound(OsSoundCommand::Inputs { json: true })
+        ));
+        assert!(matches!(
+            os(&["sound", "input", "50"]),
+            OsCommand::Sound(OsSoundCommand::Input { id: 50 })
+        ));
+        assert!(matches!(
+            os(&["sound", "set-input", "--volume", "70", "--mute", "--json"]),
+            OsCommand::Sound(OsSoundCommand::SetInput {
+                volume: Some(70),
+                mute: true,
+                unmute: false,
+                json: true
+            })
+        ));
+        assert!(matches!(
+            os(&["pointer", "status", "--json"]),
+            OsCommand::Pointer(OsPointerCommand::Status { json: true })
+        ));
+        assert!(matches!(
+            os(&[
+                "pointer",
+                "set",
+                "touchpad",
+                "--tap",
+                "on",
+                "--natural-scroll",
+                "off",
+                "--speed=-35",
+                "--json"
+            ]),
+            OsCommand::Pointer(OsPointerCommand::Set {
+                device: PointerDevice::Touchpad,
+                tap: Some(Switch::On),
+                natural_scroll: Some(Switch::Off),
+                speed: Some(-35),
+                json: true
+            })
+        ));
+        assert!(matches!(
+            os(&["pointer", "set", "mouse", "--speed", "-35"]),
+            OsCommand::Pointer(OsPointerCommand::Set {
+                device: PointerDevice::Mouse,
+                tap: None,
+                natural_scroll: None,
+                speed: Some(-35),
+                json: false
+            })
+        ));
+        assert!(matches!(
+            os(&["clock", "status", "--json"]),
+            OsCommand::Clock(OsClockCommand::Status { json: true })
+        ));
+        assert!(matches!(
+            os(&["clock", "zones", "--json"]),
+            OsCommand::Clock(OsClockCommand::Zones { json: true })
+        ));
+        assert!(matches!(
+            os(&["clock", "set-timezone", "Europe/Warsaw"]),
+            OsCommand::Clock(OsClockCommand::SetTimezone { zone }) if zone == "Europe/Warsaw"
+        ));
+        assert!(matches!(
             os(&["drives", "list", "--json"]),
             OsCommand::Drives(OsDrivesCommand::List { json: true })
         ));
@@ -3425,6 +3626,14 @@ mod tests {
             &["os", "sound", "set", "--volume", "101"],
             &["os", "sound", "set", "--mute", "--unmute"],
             &["os", "sound", "output"],
+            &["os", "sound", "input"],
+            &["os", "sound", "set-input", "--volume", "101"],
+            &["os", "sound", "set-input", "--mute", "--unmute"],
+            &["os", "pointer", "set"],
+            &["os", "pointer", "set", "trackball"],
+            &["os", "pointer", "set", "mouse", "--speed", "101"],
+            &["os", "pointer", "set", "touchpad", "--tap", "yes"],
+            &["os", "clock", "set-timezone"],
             &["os", "display", "set"],
             &["os", "keyboard", "set"],
             &["os", "drives", "import", "/dev/sda1"],

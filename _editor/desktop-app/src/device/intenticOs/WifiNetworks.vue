@@ -20,25 +20,29 @@ import {
     wifiScanning,
 } from "./settings";
 
-// THE WI-FI, drawn the same on This computer's Network card (NetworkCard.vue) and in the system bar's network panel
-// (osPanel/NetworkPanel.vue): Wi-Fi on or off, and the networks in reach with how strong each is and whether it is locked.
+// THE WI-FI, drawn the same in the system bar's network panel (NetworkCard.vue) and in System settings
+// (systemSettings/NetworkPane.vue): Wi-Fi on or off, and the networks in reach with how strong each is and whether it is locked.
 // A network is one press: it joins, or a locked one this computer has not joined before asks for its password right under
 // it first (and again after a wrong one). One joined before can be forgotten, the press showing where the pointer is. The
 // networks are looked for as this opens and at the reader's word, never on a timer: a look takes the adapter seconds.
 // Until the first look answers, the network in use stands alone, from the quick status read.
 
 const t = useT();
+const { roomy = false } = defineProps<{
+    /** In System settings, a page that scrolls: more of the list before "Show all", and no scrolling of its own after. */
+    roomy?: boolean;
+}>();
 
 onMounted(() => void scanWifi());
 
 /** How many networks show before "Show all": a busy street has dozens. */
-const FIRST = 6;
+const first = computed(() => (roomy ? 12 : 6));
 
 const strengthWord = (strength: Strength): string => t(`desktop.os.network.strength.${STRENGTH_WORDS[strength]}`);
 
 const all = ref(false);
 const drawn = computed(() => networksDrawn(wifi.value, network.value));
-const listed = computed(() => (all.value ? drawn.value : drawn.value.slice(0, FIRST)));
+const listed = computed(() => (all.value ? drawn.value : drawn.value.slice(0, first.value)));
 const busy = computed(() => joining.value !== undefined || wifiChanging.value);
 /** Whether the networks are worth listing: Wi-Fi there and on, or not known yet. */
 const listing = computed(() => wifi.value === undefined || (wifi.value.adapter && wifi.value.enabled));
@@ -118,7 +122,7 @@ const labelOf = (each: IntenticOsWifiNetwork): string =>
 
         <!-- THE NETWORKS IN REACH: the one in use, those joined before, the rest; each with its strength and its lock. -->
         <template v-else>
-            <ul v-if="listed.length > 0" class="-mx-2 flex flex-col" :class="all && `max-h-80 overflow-y-auto`">
+            <ul v-if="listed.length > 0" class="-mx-2 flex flex-col" :class="all && !roomy && `max-h-80 overflow-y-auto`">
                 <li v-for="each in listed" :key="each.ssid" class="flex flex-col">
                     <div
                         class="group flex items-center rounded-md transition-colors"
@@ -225,7 +229,7 @@ const labelOf = (each: IntenticOsWifiNetwork): string =>
             </p>
             <p v-else-if="wifi" class="text-2xs text-subtle">{{ t(`desktop.os.network.none`) }}</p>
             <button
-                v-if="!all && drawn.length > FIRST"
+                v-if="!all && drawn.length > first"
                 type="button"
                 :class="ui.textButton({ tone: `quiet`, size: `xs` }, `self-start`)"
                 @click="all = true"

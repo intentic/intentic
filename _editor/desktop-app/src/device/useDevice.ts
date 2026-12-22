@@ -46,7 +46,7 @@ import { tellSetups } from "./processes/setupAsProcess";
 // parts are modules of their own: the machine's reading (machine.ts), the app's runs on it (runs.ts), the engine
 // (docker.ts), which engine the sandboxes run on and the move to the other (engine.ts), a setup (setup.ts), the
 // sandboxes' verbs (sandboxes.ts), a sync enrollment (sync.ts), the recovery panel's fix (fix.ts) and, on Intentic OS,
-// the system itself and the changes made to it (intenticOs/system.ts). This one starts them.
+// the system itself (intenticOs/system.ts) and the drives plugged in (intenticOs/drives/). This one starts them.
 //
 // Only the app's main window TAKES WORK (`takesWork`): a setup, a recreate, a sync or a fix the app parked for it, and the
 // Docker start a launch asked for. Every other local window draws the same view of the machine and runs its verbs, but

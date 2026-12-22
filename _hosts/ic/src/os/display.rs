@@ -16,7 +16,7 @@ pub fn config_path(paths: &Paths) -> std::path::PathBuf {
 }
 
 /// What heads the file: who writes it, so a person reading it knows not to.
-const CONFIG_HEAD: &str = "# Written by `ic os display set` (This computer, Screens): each screen's resolution and size.\n# Changed from there; a line edited by hand is replaced the next time its screen is set.\n";
+const CONFIG_HEAD: &str = "# Written by `ic os display set` (System settings, Displays): each screen's resolution and size.\n# Changed from there; a line edited by hand is replaced the next time its screen is set.\n";
 
 /// A mode: pixels across and down, and the refresh rate in millihertz, as sway counts it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

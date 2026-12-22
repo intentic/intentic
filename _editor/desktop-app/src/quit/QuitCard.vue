@@ -21,7 +21,7 @@ const content = ref<HTMLElement | undefined>(undefined);
 useFitToContent(content);
 
 // On Linux the desktop draws no shadow under a window without a title bar, so the app makes this window transparent with
-// room around the card (close.rs `CARD_GUTTER`, the `p-6` below) and the card draws its own. Windows draws one itself.
+// room around the card (close.rs `card_gutter`, the `p-6` below) and the card draws its own. Windows draws one itself.
 const ownShadow = window.__INTENTIC_CARD_SHADOW__ === true;
 if (ownShadow) {
     document.documentElement.style.background = `transparent`;

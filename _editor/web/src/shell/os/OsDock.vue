@@ -15,7 +15,7 @@
        (osDock.ts `dockViewsOf`): a press opens that page of it in its Space. Its agents alone for one never opened here.
      - On this computer, its apps, each started where the reader is. Before its owner has let it open windows here they
        are dimmed, and a press on one, or on the setup's press after them, opens the setup instead: what makes them feel
-       like this computer's own, and the way to the switches (This computer's Sandbox windows card). It opens by itself
+       like this computer's own, and the way to the switches (System settings, Sandbox windows). It opens by itself
        once, as the sandbox is pinned. With no browser among them, Add a browser asks an agent in it for one.
      - Anywhere else, or someone else's, no apps: they would open on another screen. Its mark says so with a small sign in
        its logo's lower left corner, the corner where a desktop marks a shortcut to something that lives elsewhere, and

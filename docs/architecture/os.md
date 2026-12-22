@@ -64,7 +64,7 @@ converging when the agent gets something wrong, the agent is down, or the machin
   an update that keeps panicking before its first healthy boot runs out of tries and is rolled back, instead of
   rebooting into itself forever. The kernel's last messages are kept (EFI pstore, saved by `systemd-pstore`), and
   `ic os status` names the newest crash as `kernelCrash` ([crash.rs](../../_hosts/ic/src/os/crash.rs)), which the
-  steward's `os_status` and This computer's System card show. A crash never changes the health verdict: a panic after
+  steward's `os_status` and System settings show. A crash never changes the health verdict: a panic after
   an update's first healthy boot is reported only, since one panic on an image that has worked here is no proof
   against it (a hardware fault looks the same), and going back is the owner's `ic os rollback`.
 - Both editions must boot in a VM and pass signature verification before CI moves their channel tags.
@@ -104,8 +104,9 @@ only configuration that may go back with the image (decided 2026-12-07):
   Only a person at the machine writes it, by hand, and its values are read by the image's own `ic`, which a rollback
   also takes back: an older `ic` may not know a key a newer one added. A rollback that takes back a change made to it
   since the update takes back the owner's own edit of a system file, as for any other file in `/etc`.
-- **The keyboard layout and screen settings** (`/etc/intentic/sway.d`) stay in `/etc` as well: sway syntax read by the
-  image's own sway, put back to the older choice by a rollback and set again from This computer. One cost remains. A PIN
+- **The keyboard layout, the screens, the touchpad and mouse** (`/etc/intentic/sway.d`) stay in `/etc` as well: sway
+  syntax read by the image's own sway, put back to the older choice by a rollback and set again in System settings. So
+  does **the time zone** (`/etc/localtime`), which is where every program looks for it. One cost remains. A PIN
   typed on the number row under a layout a rollback took back may come out as other keys; the keypad types the same
   digits under every layout.
 
@@ -177,7 +178,7 @@ since that would hide both and let it imitate the system; the service that hands
 cannot enforce that.
 
 The owner's own browser and apps live in a sandbox too, and those rules made them strangers on their own screen. A
-sandbox the owner trusts (2026-12-07; This computer's Sandbox windows card, or `ic os screen allow <slug> --trusted` at
+sandbox the owner trusts (2026-12-07; System settings, Sandbox windows, or `ic os screen allow <slug> --trusted` at
 the machine) draws windows that behave as native ones: they open with the keyboard, may go fullscreen and wear a
 hairline instead of the amber title. The compositor tells the two apart by the security context the service registers
 each sandbox's socket under, which no window can choose. Since the frame no longer proves which windows are the
@@ -234,11 +235,41 @@ be opening a full-screen view", a neat overlay instead, as omarchy does; the acc
 draws the bar is remote content that can change no setting, so the app draws the panel in a window of its own bundle
 ([os_panel.rs](../../_editor/desktop-app/src-tauri/src/windows/os_panel.rs), [`src/osPanel`](../../_editor/desktop-app/src/osPanel)),
 kept alive between presses and put under the sign through sway's IPC. Each panel answers what its sign's reader came
-for and changes it there: the networks in reach to join or forget and Wi-Fi on or off (This computer's own Network
-card, drawn bare), the volume, mute and the speaker it plays on (the Sound card, likewise), the battery's level and
-whether it charges, and the restart into the waiting update with what it does to the sandboxes. Escape, a press
+for and changes it there: the networks in reach to join or forget and Wi-Fi on or off, the volume, mute and the speaker
+it plays on, the battery's level and whether it charges, and the restart into the waiting update with what it does to
+the sandboxes. Its foot opens System settings (below) at the same subject, for the rest. Escape, a press
 anywhere else, or the same sign again put it away, and the sign is lit while its panel is up. A system dialog would take
 the focus and put the panel away, so nothing in one asks through a dialog: the restart's press is the yes.
+
+### System settings
+
+What the computer itself needs set lives in one window of the app's, System settings (2026-12-22;
+[`src/systemSettings`](../../_editor/desktop-app/src/systemSettings),
+[system_settings.rs](../../_editor/desktop-app/src-tauri/src/windows/system_settings.rs)), over whichever Space is on
+screen. It opens from the account's menu on the bar, from the foot of a sign's panel, from Super+I, and from This
+computer's Devices page. Until then these were eight cards down that page, between the machine and its sandboxes: a
+person after the volume scrolled past the update channel, and nothing on the bar said where the rest was.
+
+Almost every setting on this OS belongs to a sandbox or to the account, and stays there. The rule for what is in System
+settings is whether it still needs an answer with every sandbox stopped: the hardware (network, sound, screens, keyboard,
+touchpad and mouse, the clock's zone), who gets to use the screen and the devices (the lock, Sandbox windows), and the
+system itself (its version, updates, isolation, restart and shut down). So the look, the language and notifications are
+not in it: those are the account's, and follow it to every machine. For the same reason it is not a page of the bar's,
+which is remote content that can change nothing, nor of a sandbox's, which may not be running; and it is not a page of
+This computer, which would take the reader out of the sandbox they were in to change a volume.
+
+Every change applies as it is made; there is no Save. A restart, shutting down and another update channel ask first,
+since the first two stop every sandbox and the third changes what the machine becomes. A screen's new mode or scale puts itself back unless it is kept, since a wrong one may leave no screen to
+undo it on.
+
+This computer's Devices page keeps what a computer holds: its sandboxes, its engine and the drives plugged into it. One
+row there names the system's version, says when it needs the reader, and opens System settings.
+
+The machine's agent has a tool for each of these but three (`os_*`, the [machine agent](../../_devices/machine/README.md)):
+the lock and what a sandbox may do on the screen, which are the owner's alone to grant, and shutting down, after which
+nothing on its side could turn the computer on again.
+
+### The apps pinned to the bar
 
 The apps that live in sandboxes open from the bar's right end, where the reader pins one sandbox (2026-12-08,
 the owner: "dock one of sandboxes", keeping "his personal sandbox apps" at hand). The reader drags one of their
@@ -292,8 +323,8 @@ A sandbox pinned on this computer is offered the setup that makes its windows fe
 it is pinned and from its apps' menu after. The setup has three steps: its apps open wherever you are (pinning did
 that), it may open windows on this screen (the sandbox says whether it may), and its windows behave like your own apps
 (the trusted tier below: focused, fullscreen if they ask, no amber frame). The page cannot read the third, so it stays a
-step to take. The page that draws the bar can change none of them, so its one button opens This computer at Sandbox
-windows (`intentic://shell?open=device&card=screen`). There the pinned sandbox stands first, with one press, Make it
+step to take. The page that draws the bar can change none of them, so its one button opens System settings at Sandbox
+windows (`intentic://shell?open=device&card=screen`, the link it had as a card of This computer). There the pinned sandbox stands first, with one press, Make it
 work like my own apps, that turns on both. Until the sandbox may draw, its pinned apps are dimmed and a press on
 one opens the setup. A start the sandbox refuses is reported as a notice with its reason: it may not draw yet, or the
 app ended as it started, in its own last words.
@@ -382,8 +413,8 @@ makes either fail waits on an event instead.
 
 ## Devices the owner hands a sandbox
 
-Games and virtual machines need two powers beyond drawing (2026-12-07), and each is the owner's own switch on This
-computer's Sandbox windows card ("Game controllers", "Run virtual machines"), or `ic os devices allow <slug>
+Games and virtual machines need two powers beyond drawing (2026-12-07), and each is the owner's own switch in System
+settings, Sandbox windows ("Game controllers", "Run virtual machines"), or `ic os devices allow <slug>
 --controllers|--kvm` at the machine. No agent's tool grants either, and the machine agent refuses a command that would.
 Both reach a sandbox when its container is next created, as the GPU does, and both work on either edition. Neither is
 about Windows: an emulator wants a gamepad, an Android emulator wants KVM, and the Windows apps extension is one user of
@@ -409,7 +440,7 @@ capability, at the cost of the kernel's KVM code being in its reach. The image t
 guest's accelerated 3D through QEMU's patched VMware display needs. That holds for every VM on the machine, Kata's
 microVMs included; what it costs them is in the [modprobe file](../../_hosts/os-image/rootfs/usr/lib/modprobe.d/50-intentic-kvm.conf).
 A privileged sandbox already sees every host device, so neither switch adds anything there, and a microVM reaches
-neither; the card and `ic` both say so. [The host interface](../../_hosts/README.md#device-grants) has the run line's
+neither; System settings and `ic` both say so. [The host interface](../../_hosts/README.md#device-grants) has the run line's
 flags and the service.
 
 ## Not done yet
@@ -444,10 +475,16 @@ flags and the service.
   covers older signed versions. Enforcing a minimum security version needs a separate rollback policy.
 - Validate the legacy desktop recovery prompt with a physical keyboard and a configured PIN.
 - The hosted plan on bare metal: the same image with `isolation: vm` could replace the per-sandbox Fly machine.
-- The desktop shell on physical hardware: the bar, Spaces, sandbox windows, the lock and the settings cards were checked
+- The desktop shell on physical hardware: the bar, Spaces, sandbox windows, the lock and the settings were checked
   piece by piece (a headless sway 1.10 for security contexts, recorded tool output for the settings parsers), never
   together on a screen, and never on sway 1.11, which first matches windows by their security context. The app-drawn
   bar was looked at in the demo editor only, with the machine's state pushed by hand.
+- System settings (2026-12-22) were run as the real app under a headless sway 1.10 with the image's session settings,
+  with compositing and without: opened by link and by Super+I, a section changing under the reader, a smaller screen,
+  Escape, and a new scale going back by itself when nobody keeps it. The screen's own verbs ran the real `ic`; every
+  other answer was recorded. Never on a real machine, nor on sway 1.11. Unchecked there: Super+I as the image binds it
+  (`--to-code`, which the run's virtual keyboard cannot press), a new resolution, a time zone, microphone or touchpad
+  change taking hold, the shutdown, and WebKitGTK as Fedora builds it (the run used nixpkgs').
 - The trusted tier (2026-12-07) is held by unit tests only: the allowed list, the rules by tier, the sway rules matched
   against the service's engines, the bar's reading of the focused window. Unchecked on sway 1.11: that a trusted
   window opens focused, keeps its fullscreen and wears the hairline; that Ctrl+Alt+Delete fires under a fullscreen
@@ -462,10 +499,10 @@ flags and the service.
 - The pinned apps (2026-12-08) were checked in the demo editor with the app faked (a mouse drag along the bar pinning a
   sandbox, the roster link naming it, its apps from the demo's fixture, the setup's link to Sandbox windows) and by unit tests in
   the page, the app's Rust (the roster's `docked`, the Space rule exempting it, the `screen` card) and the app's
-  Sandbox windows card. Never on a screen. Unchecked there:
+  Sandbox windows. Never on a screen. Unchecked there:
   - A pinned sandbox's window staying on the Space on screen as sway maps it, and going back to its own Space at the
     next roster change once unpinned.
-  - The setup's link opening This computer at Sandbox windows and scrolling to it.
+  - The setup's link opening System settings at Sandbox windows.
   - Chromium on the sandbox's security-context socket with `--ozone-platform=wayland`.
   - Real apps' icons and Flatpak exports.
   - An X11-only app ending soon enough to be reported.

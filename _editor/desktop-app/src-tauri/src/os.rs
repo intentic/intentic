@@ -1,6 +1,6 @@
 //! INTENTIC OS (2026-10-13): this computer as the OS itself reports it, when it is Intentic OS, and the changes the
-//! reader makes to it from This device (src/device/intenticOs/): an update downloaded and staged for the next boot, the
-//! previous version queued instead, the other channel, the restart into what is waiting. Every answer and every change
+//! reader makes to it from its settings (src/systemSettings/): an update downloaded and staged for the next boot, the
+//! previous version queued instead, the other channel, the restart into what is waiting, and turning it off. Every answer and every change
 //! is `ic os`'s own (_hosts/README.md, "The host interface"): this app runs it and reads what it prints, never bootc or
 //! systemctl. It runs the OS's own `ic` (`/usr/bin/ic`, baked into the image), never the one beside this app: the two
 //! can be at different versions, and only the OS's is sure to know `ic os`.
@@ -131,6 +131,8 @@ pub enum Verb {
     Channel(Channel),
     /// Restart into whatever waits, the orderly way.
     Reboot,
+    /// Turn this computer off, the same way.
+    Shutdown,
 }
 
 impl Verb {
@@ -152,6 +154,7 @@ impl Verb {
             }
             Verb::Channel(channel) => args.extend(["channel", channel.as_str()]),
             Verb::Reboot => args.push("reboot"),
+            Verb::Shutdown => args.push("shutdown"),
         }
         args
     }
@@ -163,6 +166,7 @@ impl Verb {
             Verb::Rollback { .. } => "rollback",
             Verb::Channel(_) => "channel",
             Verb::Reboot => "reboot",
+            Verb::Shutdown => "shutdown",
         }
     }
 
@@ -174,15 +178,16 @@ impl Verb {
             Verb::Rollback { .. } => "os-rollback",
             Verb::Channel(_) => "os-channel",
             Verb::Reboot => "os-reboot",
+            Verb::Shutdown => "os-shutdown",
         }
     }
 
-    /// It ends with this computer restarting, and every sandbox on it with it.
+    /// It ends with this computer going down, and every sandbox on it with it.
     pub fn restarts(self) -> bool {
         match self {
             Verb::Update { apply } | Verb::Rollback { apply } => apply,
             Verb::Channel(_) => false,
-            Verb::Reboot => true,
+            Verb::Reboot | Verb::Shutdown => true,
         }
     }
 
@@ -239,9 +244,9 @@ pub(crate) fn last_words(stdout: &str, stderr: &str, what: &str) -> String {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RunEnd {
-    /// `update`, `rollback`, `channel` or `reboot`.
+    /// `update`, `rollback`, `channel`, `reboot` or `shutdown`.
     pub verb: &'static str,
-    /// It was to restart this computer into what it staged or queued.
+    /// It was to restart this computer into what it staged or queued, or to turn it off.
     pub apply: bool,
     /// `done`: ic did it (a restart is on its way when `apply`). `failed`: it stopped. `notOs`: ic says this is not
     /// Intentic OS. `busy`: another change to the OS, or other work of this app's, was running, and this one never
@@ -554,6 +559,12 @@ pub async fn os_reboot(app: AppHandle) -> Result<RunEnd, String> {
     change(app, Verb::Reboot).await
 }
 
+/// `ic os shutdown`: turn this computer off, as orderly as a restart; every sandbox picks its turns up at the next start.
+#[tauri::command]
+pub async fn os_shutdown(app: AppHandle) -> Result<RunEnd, String> {
+    change(app, Verb::Shutdown).await
+}
+
 /// `ic os channel <stable|beta>`: stage the same edition from the other channel for the next boot.
 #[tauri::command]
 pub async fn os_channel(app: AppHandle, channel: String) -> Result<RunEnd, String> {
@@ -630,7 +641,7 @@ mod tests {
 
     #[test]
     fn each_change_is_its_verb_on_ics_command_line() {
-        let cases: [(Verb, &[&str]); 7] = [
+        let cases: [(Verb, &[&str]); 8] = [
             (Verb::Update { apply: false }, &["os", "update"]),
             (Verb::Update { apply: true }, &["os", "update", "--apply"]),
             (Verb::Rollback { apply: false }, &["os", "rollback"]),
@@ -641,6 +652,7 @@ mod tests {
             (Verb::Channel(Channel::Beta), &["os", "channel", "beta"]),
             (Verb::Channel(Channel::Stable), &["os", "channel", "stable"]),
             (Verb::Reboot, &["os", "reboot"]),
+            (Verb::Shutdown, &["os", "shutdown"]),
         ];
         for (verb, args) in cases {
             assert_eq!(verb.args(), args.to_vec(), "{verb:?}");
@@ -657,6 +669,7 @@ mod tests {
         assert!(Verb::Rollback { apply: true }.restarts());
         assert!(!Verb::Channel(Channel::Beta).restarts());
         assert!(Verb::Reboot.restarts());
+        assert!(Verb::Shutdown.restarts());
         // Each streams under a run of its own, which a Quit names.
         for verb in [
             Verb::Update { apply: true },

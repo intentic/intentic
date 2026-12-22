@@ -191,8 +191,8 @@ export const assertNoSandboxPower = (commandLine: string, scopes: DeviceScopes, 
 
 // TRUST ON INTENTIC OS'S SCREEN IS THE OWNER'S, AND NO SWITCH HANDS IT TO AN AGENT (2026-12-07). A sandbox the owner trusts
 // draws windows that act as their own apps (the keyboard as they open, fullscreen, no amber frame): `ic os screen allow
-// <slug> --trusted`, or the list it writes. The owner says yes on This computer's Sandbox windows card or at the machine;
-// an agent with every switch on still cannot, by any door that carries a command (run_command, app_start, open, typed
+// <slug> --trusted`, or the list it writes. The owner says yes in System settings, Sandbox windows, or at the machine's
+// console; an agent with every switch on still cannot, by any door that carries a command (run_command, app_start, open, typed
 // text), and ic refuses the verb from a command marked as an agent's. Not a boundary against a command that hides what
 // it does (the shell switch reaches what this machine's user can, Docker included): the refusal an agent that means
 // well needs, saying where the owner does it.
@@ -204,15 +204,15 @@ export const assertNoScreenTrust = (commandLine: string, how: "command" | "typed
     }
     throw new ScopeError(
         `Refused: ${how === "typed" ? "typed into a terminal, this" : "this command"} would let a sandbox's windows act as the owner's own apps on this computer's screen (open ready to type into, fill the screen, no amber frame), or change the list that says which may. ` +
-            `Only the owner grants that, on This computer's Sandbox windows card on this machine's own screen, and no switch on this device's card lets an agent do it. ` +
+            `Only the owner grants that, in System settings, Sandbox windows, on this machine's own screen, and no switch on this device's card lets an agent do it. ` +
             `Ask the owner to turn it on there themselves. \`ic os screen status --json\` reads which sandboxes may show windows; \`ic os screen allow <slug>\` (in the amber frame) and \`deny\` stay yours to run.`,
     );
 };
 
 // A SANDBOX'S REACH INTO THIS COMPUTER'S HARDWARE IS THE OWNER'S TOO (2026-12-07). `ic os devices allow <slug>
 // --controllers|--kvm` hands a sandbox the game controllers plugged in here or /dev/kvm to run virtual machines on, and
-// the list it writes says the same. Every `allow` grants, whatever its flags; the owner says yes on This computer's
-// Sandbox windows card or at the machine, and the same doors refuse it as refuse the screen's trust, with every switch on.
+// the list it writes says the same. Every `allow` grants, whatever its flags; the owner says yes in System
+// settings, Sandbox windows, or at the machine's console, and the same doors refuse it as refuse the screen's trust, with every switch on.
 
 /** Throws the refusal for a command that would grant a sandbox this computer's controllers or KVM, whatever the switches. */
 export const assertNoDeviceGrant = (commandLine: string, how: "command" | "typed" = "command"): void => {
@@ -221,7 +221,7 @@ export const assertNoDeviceGrant = (commandLine: string, how: "command" | "typed
     }
     throw new ScopeError(
         `Refused: ${how === "typed" ? "typed into a terminal, this" : "this command"} would let a sandbox read the game controllers plugged into this computer or run virtual machines on it, or change the list that says which may. ` +
-            `Only the owner grants that, on This computer's Sandbox windows card on this machine's own screen, and no switch on this device's card lets an agent do it. ` +
+            `Only the owner grants that, in System settings, Sandbox windows, on this machine's own screen, and no switch on this device's card lets an agent do it. ` +
             `Ask the owner to turn it on there themselves. \`ic os devices status --json\` reads which sandboxes have them; \`ic os devices deny <slug>\` stays yours to run.`,
     );
 };

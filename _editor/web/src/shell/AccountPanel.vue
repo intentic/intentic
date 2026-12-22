@@ -19,9 +19,10 @@ import { localPath } from "@intentic/sandbox-contract/app-routes";
 import { here, isPage, page } from "../lib/routes/links";
 import { useDeletedCount } from "../models/home/sandboxTrash";
 import { joinOsBar } from "./os/osBarPanels";
+import { hasSystemSettings, openSystemSettings } from "./os/osShell";
 
 // The rail's bottom account control: an avatar opening a popover with account identity (email, name,
-// plan) and actions (Settings, Recently deleted while a sandbox can come back, Sign out). This computer is not one: it is a place, the first row of the sandbox switcher at the rail's top (2026-11-10). It opens as the sandbox logo at the rail's top does (useHoverMenu): resting
+// plan) and actions (Settings, System settings on Intentic OS's bar, Recently deleted while a sandbox can come back, Sign out). This computer is not one: it is a place, the first row of the sandbox switcher at the rail's top (2026-11-10). It opens as the sandbox logo at the rail's top does (useHoverMenu): resting
 // on it raises the panel, a passing pointer raises nothing, and a press pins it. The rail's two end controls are the
 // same kind of thing, an identity with a short menu under it, so they answer the pointer the same way. The sandbox switcher lives above; theme lives in the account's settings. The same control at
 // the foot of a desktop window on a folder of this computer (local/LocalShell.vue), drawn and pressed the same: there the
@@ -229,6 +230,14 @@ const logout = async (): Promise<void> => {
     leaveAfterSignOut();
 };
 
+// On Intentic OS's bar, this computer's own settings beside the account's: the app draws them (its
+// windows/system_settings.rs), over whatever is on screen.
+const systemSettings = place === `bar` && hasSystemSettings();
+const showSystemSettings = (): void => {
+    open.value = false;
+    openSystemSettings();
+};
+
 const tour = useGettingStarted();
 const reopenTour = (): void => {
     open.value = false;
@@ -402,6 +411,17 @@ const communityPressed = (): void => {
                 <span class="flex h-5 w-5 shrink-0 items-center justify-center"><Icon name="cog" class="text-base text-muted" /></span>
                 {{ t(`shared.settings`) }}
             </RouterLink>
+            <button
+                v-if="systemSettings"
+                type="button"
+                data-menu-row
+                data-test="system-settings"
+                class="flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-xs text-content transition-colors hover:bg-content/5 pointer-coarse:py-2.5 pointer-coarse:text-sm"
+                @click="showSystemSettings"
+            >
+                <span class="flex h-5 w-5 shrink-0 items-center justify-center"><Icon name="sliders-h" class="text-base text-muted" /></span>
+                {{ t(`shell.os.systemSettings`) }}
+            </button>
             <RouterLink
                 v-if="deletedCount > 0"
                 :to="here(page.deletedSandboxes())"

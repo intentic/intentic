@@ -1279,8 +1279,8 @@ flowchart LR
   first's socket. A program started before the bus came up, such as one left on a desktop adopted from an older
   daemon, stays unreadable until it is started again.
 - On Intentic OS desktop edition, `on-screen <command>` can also show native Wayland apps on the owner's physical
-  screen through `/run/intentic/screen/wayland-0`, once the owner has allowed this sandbox to (This computer's Sandbox
-  windows card). The host mounts its per-sandbox security-context directory read-only when creating or recreating a
+  screen through `/run/intentic/screen/wayland-0`, once the owner has allowed this sandbox to (System settings, Sandbox
+  windows). The host mounts its per-sandbox security-context directory read-only when creating or recreating a
   runc container, and its screen service puts a socket there only while the owner allows it; Kata VMs cannot use
   the socket. The launcher unsets `DISPLAY` and `WAYLAND_SOCKET`, selects Wayland for GTK, Qt, SDL, Firefox and
   Electron, and gives the app a private writable `XDG_RUNTIME_DIR`. Missing sockets produce a plain explanation;

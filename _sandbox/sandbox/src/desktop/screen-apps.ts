@@ -52,7 +52,7 @@ export const screenDrawing = async (socket: string): Promise<Pick<ScreenApps, "d
     return {
         drawing: false,
         reason:
-            "This sandbox can't show windows on this computer's screen now: the owner has not let it draw there (This computer, Sandbox windows), or this computer is not running Intentic OS's desktop edition with its screen session.",
+            "This sandbox can't show windows on this computer's screen now: the owner has not let it draw there (System settings, Sandbox windows), or this computer is not running Intentic OS's desktop edition with its screen session.",
     };
 };
 

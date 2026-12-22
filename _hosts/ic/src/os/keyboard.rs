@@ -143,7 +143,7 @@ pub fn chosen(config: &str) -> Option<(String, Option<String>)> {
 /// The settings file for a layout and variant. Pure.
 pub fn config_for(layout: &str, variant: Option<&str>) -> String {
     let mut text = String::from(
-        "# Written by `ic os keyboard set` (This computer, Keyboard): the layout of every keyboard on this screen.\n# Changed from there; a hand edit is replaced the next time a layout is chosen.\ninput type:keyboard {\n",
+        "# Written by `ic os keyboard set` (System settings, Input): the layout of every keyboard on this screen.\n# Changed from there; a hand edit is replaced the next time a layout is chosen.\ninput type:keyboard {\n",
     );
     text.push_str(&format!("    xkb_layout {layout}\n"));
     if let Some(variant) = variant {
