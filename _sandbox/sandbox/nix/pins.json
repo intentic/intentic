@@ -7,10 +7,10 @@
         }
     },
     "devin": {
-        "version": "3000.17.27",
+        "version": "3000.18.2",
         "hash": {
-            "x86_64-linux": "sha512-XA0tkjlKmy/LExASq2juLizDtosZ7LWcjdsKNAkaA4XUxUiFtPOhUk8pNFjGp6meJCYFHlye19J6ZBFI2rKFWw==",
-            "aarch64-linux": "sha512-+7XA5L+AUQqlDvhWJf5zp/TzC2YSXKW4x86y2Bb+UF8wDTC1JQzLrKb+DNQesQxed4k2qZGtEEINn0YvpZEZQg=="
+            "x86_64-linux": "sha512-CgWLG4m0y63c1RXQCPgdJh+SmeWx4tkOoqWz+r6EyluqcwLaRC2CDve9JG+o1WU6jUDg+wCewFwf1egeoPcV5Q==",
+            "aarch64-linux": "sha512-u0gCiGaAWsv0CzrsteSyK1yv6C0JONfYcUxYlMQWbQGMP4O1uMdo8NdQlS4tZSxUoyVZFF7sbwRXjfNPgq3AIw=="
         }
     },
     "grok-build": {
@@ -21,8 +21,8 @@
         }
     },
     "kimi": {
-        "version": "2.10.1",
-        "hash": "sha512-8E6z6esfQnTYaiKuXOMrcjdz9Yh32H7MALFDU4cRXtHRFn8VI3/8WsGHxd5epO15SSp9w+fq3RxJVsppSQuYug=="
+        "version": "2.10.2",
+        "hash": "sha512-OWtJT5dMPNSmQCFxNQhnKPExOuODQ+onWb1o8WVbELK8rNCh/RhIotyr3EiFTVc065seulUAlpCoXqxviQ6PpA=="
     },
     "muse": {
         "version": "1.5.1-R11278.1",
@@ -32,17 +32,17 @@
         }
     },
     "opencode": {
-        "version": "2.6.6",
+        "version": "2.6.7",
         "hash": {
-            "x86_64-linux": "sha512-Hf7kfkEGVWB4DVRNYoVuGv6kGZXOeRmyeQQEoRJC1Y8ucGrxjlrdIg5TH8ovSnjq1v/y3PBG3lQolvMNbyVjwA==",
-            "aarch64-linux": "sha512-fRVjNMeXr2wWKay90Zb31FAZQmTawM3Izwd3jOMA/FB2cF1zqfHd9ScaC6udfoay2drUxFhXqHGzj4y7P7OcrQ=="
+            "x86_64-linux": "sha512-4pfpm0qmYurFPWJe30ev/hw6BTub0mgdLkBgqukTsQxwOh/DIF0erJsB0mSbT6VSMJS8i/ZyHlMOQVAvSfbvRA==",
+            "aarch64-linux": "sha512-AorHS/AjYMOe28JI/EWBVpNLf7eQSMpU8sGf8rK8SENixtiKGtYxPRGdwPvNUVtyf+5tuVgiwmmOiZdiS4K1Ug=="
         }
     },
     "translator": {
-        "version": "8.1.33",
+        "version": "8.1.36",
         "hash": {
-            "x86_64-linux": "a996a1489b2feeab76556dc4c18e9dfc138db37e54298fb4e67b726d23c57e2a",
-            "aarch64-linux": "09468b9fc69985a8beebfcfc3954b891c93c1de52093b3f99b4cd4da0fb70171"
+            "x86_64-linux": "def5fbd8a5f95e25430ec98f886ee792751cddce994f7469bd7587c963713632",
+            "aarch64-linux": "858af61f047a3f6380f0a3553754799fb53638f185925741cdd4b1eff954e4af"
         }
     }
 }
